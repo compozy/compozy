@@ -17,6 +17,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -32,6 +33,17 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 
 	nativeDescriptors := NativeDescriptors()
 	descriptors := descriptorMap(nativeDescriptors)
+
+	t.Run("Should advertise enums without empty strings", func(t *testing.T) {
+		t.Parallel()
+		for _, descriptor := range nativeDescriptors {
+			assertNoEmptySchemaEnum(t, descriptor.ID, "input", descriptor.InputSchema)
+			assertNoEmptySchemaEnum(t, descriptor.ID, "output", descriptor.OutputSchema)
+			if views := descriptor.ResultViews(); views != nil {
+				assertNoEmptySchemaEnum(t, descriptor.ID, "full output", views.Full.Schema)
+			}
+		}
+	})
 
 	t.Run("Should keep retired native tool IDs reserved", func(t *testing.T) {
 		t.Parallel()
@@ -338,49 +350,6 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
-	t.Run("Should expose bounded execution management and worktree schemas", func(t *testing.T) {
-		t.Parallel()
-
-		var profileInput nativeObjectSchema
-		profileDescriptor := descriptors[toolspkg.ToolIDTaskExecutionProfileSet]
-		if err := json.Unmarshal(profileDescriptor.InputSchema, &profileInput); err != nil {
-			t.Fatalf("%s input schema unmarshal error = %v", profileDescriptor.ID, err)
-		}
-		var profile nativeObjectSchema
-		if err := json.Unmarshal(profileInput.Properties["profile"], &profile); err != nil {
-			t.Fatalf("%s profile schema unmarshal error = %v", profileDescriptor.ID, err)
-		}
-		var worktreePolicy nativeObjectSchema
-		if err := json.Unmarshal(profile.Properties["worktree"], &worktreePolicy); err != nil {
-			t.Fatalf("%s worktree schema unmarshal error = %v", profileDescriptor.ID, err)
-		}
-		assertClosedObjectSchema(
-			t,
-			profileDescriptor.ID.String()+" worktree",
-			worktreePolicy,
-			[]string{"mode", "worktree_ref"},
-		)
-		worktreeDescriptor := descriptors[toolspkg.ToolIDTaskWorktreePolicySet]
-		var worktreeInput nativeObjectSchema
-		if err := json.Unmarshal(worktreeDescriptor.InputSchema, &worktreeInput); err != nil {
-			t.Fatalf("%s input schema unmarshal error = %v", worktreeDescriptor.ID, err)
-		}
-		assertClosedObjectSchema(
-			t,
-			worktreeDescriptor.ID.String(),
-			worktreeInput,
-			[]string{"mode", "task_id", "worktree_ref"},
-		)
-
-		var taskListSchema nativeObjectSchema
-		if err := json.Unmarshal(descriptors[toolspkg.ToolIDTaskList].InputSchema, &taskListSchema); err != nil {
-			t.Fatalf("%s input schema unmarshal error = %v", toolspkg.ToolIDTaskList, err)
-		}
-		if _, ok := taskListSchema.Properties["worktree"]; !ok {
-			t.Fatalf("%s input schema omits worktree", toolspkg.ToolIDTaskList)
-		}
-	})
-
 	t.Run("Should expose the closed Loop environment on create configure and run", func(t *testing.T) {
 		t.Parallel()
 
@@ -452,6 +421,11 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertSessionClarifyAnswerSchema(t, descriptors[toolspkg.ToolIDSessionClarifyAnswer])
 		assertSessionRuntimeMutationSchemas(t, descriptors)
 		assertSessionInputSchemas(t, descriptors)
+	})
+
+	t.Run("Should validate the serialized origins in input and event results", func(t *testing.T) {
+		t.Parallel()
+		assertPromptOriginOutputSchemas(t, descriptors)
 	})
 
 	t.Run("Should describe canonical agent name constraints on native inputs", func(t *testing.T) {
@@ -769,8 +743,55 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 				t.Fatalf("extensions_publish schema contains forbidden credential field %q", forbidden)
 			}
 		}
-		if got := descriptors[toolspkg.ToolIDTaskRunReviewSubmit].Backend.NativeName; got != "submit_run_review" {
-			t.Fatalf("submit review native name = %q, want submit_run_review", got)
+	})
+
+	t.Run("Should accept bounded execution inputs and exact read payloads", func(t *testing.T) {
+		t.Parallel()
+		for _, testCase := range []struct {
+			id     toolspkg.ToolID
+			inputs []string
+			output any
+		}{
+			{
+				id: toolspkg.ToolIDLoopExecutions,
+				inputs: []string{
+					`{}`,
+					`{"run_id":"run-a","node_id":"build","kind":["worker","goal_segment"],` +
+						`"status":"failed","cursor":"next","limit":200}`,
+				},
+				output: execution.List{
+					Executions: []execution.Record{{ID: "exec-a", Kind: execution.KindWorker, Status: execution.StatusCompleted}},
+					Page:       execution.Page{Total: 1, Limit: 50},
+				},
+			},
+			{
+				id: toolspkg.ToolIDLoopExecutionResult,
+				inputs: []string{
+					`{"run_id":"run-a","execution_id":"exec-a"}`,
+					`{"run_id":"run-a","execution_id":"exec-a","offset":65536,"limit":65536}`,
+				},
+				output: execution.ResultPage{DataBase64: "YQ==", NextOffset: 1, EOF: true, TotalBytes: 1},
+			},
+		} {
+			descriptor := descriptors[testCase.id]
+			if !descriptor.ReadOnly || descriptor.Risk != toolspkg.RiskRead {
+				t.Fatalf("execution descriptor = %#v", descriptor)
+			}
+			inputSchema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+			for _, input := range testCase.inputs {
+				value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+				if err != nil {
+					t.Fatalf("decode input: %v", err)
+				}
+				if err := inputSchema.Validate(value); err != nil {
+					t.Fatalf("%s input %s: %v", testCase.id, input, err)
+				}
+			}
+			output, err := json.Marshal(testCase.output)
+			if err != nil {
+				t.Fatalf("encode read payload: %v", err)
+			}
+			assertNativeOutputSchemaAccepts(t, descriptor, string(output))
 		}
 	})
 	t.Run("Should expose the closed clarification contract without approval recursion", func(t *testing.T) {
@@ -1391,6 +1412,14 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDSessionComputerMoveStart, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSessionComputerMoveStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionComputerMoveCancel, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionComputerMoveConfirm, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSessionComputerMovePropose, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionComputerMoveReleaseCheckout, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSessionPanelList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionPanelRead, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},
@@ -1428,6 +1457,10 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDSubagentDelegate, risk: toolspkg.RiskDestructive, destructive: true, openWorld: true},
 		{id: toolspkg.ToolIDSubagentStatus, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSubagentCancel, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSubagentDelete, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSubagentArchive, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSubagentUnarchive, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSubagentRename, risk: toolspkg.RiskMutating},
 		{id: "compozy__agent_create", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__agent_heartbeat_sources", risk: toolspkg.RiskRead, readOnly: true},
@@ -1631,6 +1664,16 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__loop_delete", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: false},
+		{id: "compozy__loop_executions", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__loop_execution_result", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__loop_nodes_requeue", risk: toolspkg.RiskMutating,
+			readOnly: false, destructive: false, openWorld: false},
+		{id: "compozy__loop_nodes_cancel", risk: toolspkg.RiskDestructive,
+			readOnly: false, destructive: true, openWorld: false},
+		{id: "compozy__loop_nodes_amend", risk: toolspkg.RiskMutating,
+			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__loop_inspect", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__loop_list", risk: toolspkg.RiskRead,
@@ -1806,6 +1849,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_stop", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: false},
+		{id: toolspkg.ToolIDSessionToolGrantList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionToolGrantRevoke, risk: toolspkg.RiskMutating},
 		{id: "compozy__session_unarchive", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_archive_stopped", risk: toolspkg.RiskMutating,
@@ -1826,58 +1871,6 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__skill_view", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_block", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_blocks", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_cancel", risk: toolspkg.RiskDestructive,
-			readOnly: false, destructive: true, openWorld: false},
-		{id: "compozy__task_child_create", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_create", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_execution_profile_delete", risk: toolspkg.RiskDestructive,
-			readOnly: false, destructive: true, openWorld: false},
-		{id: "compozy__task_execution_profile_get", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_execution_profile_set", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_worktree_policy_set", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_fanout_runs", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_list", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_read", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_recover", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_claim_next", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_complete", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_fail", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_heartbeat", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_list", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_result", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_release", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_list", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_request", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_show", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_submit", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_unblock", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_update", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__terminal_close", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: true},
 		{id: "compozy__terminal_exec", risk: toolspkg.RiskDestructive,
@@ -2654,6 +2647,37 @@ func assertSteerDeliverySchema(t *testing.T, owner string, raw json.RawMessage) 
 	if !slices.Equal(schema.Enum, store.SteerDeliveryModeValues()) {
 		t.Fatalf("%s steering deliveries=%v", owner, schema.Enum)
 	}
+}
+
+func assertNoEmptySchemaEnum(t *testing.T, id toolspkg.ToolID, direction string, raw json.RawMessage) {
+	t.Helper()
+	if len(raw) == 0 {
+		return
+	}
+	schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("%s %s schema: %v", id, direction, err)
+	}
+	if hasEmptySchemaEnum(schema) {
+		t.Errorf("%s %s schema has an enum containing an empty string", id, direction)
+	}
+}
+
+func hasEmptySchemaEnum(value any) bool {
+	switch node := value.(type) {
+	case map[string]any:
+		if enum, ok := node["enum"].([]any); ok && slices.Contains(enum, any("")) {
+			return true
+		}
+		for _, child := range node {
+			if hasEmptySchemaEnum(child) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(node, hasEmptySchemaEnum)
+	}
+	return false
 }
 
 func assertWindowManagerMoveSchema(t *testing.T, raw json.RawMessage) {
@@ -3470,41 +3494,6 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			t.Fatalf("clarify expansion = %#v, want %#v", clarify, want)
 		}
 
-		tasks, err := catalog.Expand(toolspkg.ToolsetIDTasks, universe)
-		if err != nil {
-			t.Fatalf("Expand(tasks) error = %v", err)
-		}
-		if !slices.Contains(tasks, toolspkg.ToolIDTaskChildCreate) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskBlock) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskUnblock) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskBlocks) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRecover) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRunReviewRequest) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRunReviewList) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRunReviewShow) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskExecutionProfileGet) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskExecutionProfileSet) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskWorktreePolicySet) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskExecutionProfileDelete) ||
-
-			slices.Contains(tasks, toolspkg.ToolIDTaskRunClaimNext) {
-			t.Fatalf("task toolset expansion = %#v, want bounded task scope", tasks)
-		}
-		autonomy, err := catalog.Expand(toolspkg.ToolsetIDAutonomy, universe)
-		if err != nil {
-			t.Fatalf("Expand(autonomy) error = %v", err)
-		}
-		if want := []toolspkg.ToolID{
-			toolspkg.ToolIDTaskRunClaimNext,
-			toolspkg.ToolIDTaskRunComplete,
-			toolspkg.ToolIDTaskRunFail,
-			toolspkg.ToolIDTaskRunHeartbeat,
-			toolspkg.ToolIDTaskRunRelease,
-			toolspkg.ToolIDTaskRunReviewSubmit,
-		}; !slices.Equal(autonomy, want) {
-			t.Fatalf("autonomy expansion = %#v, want %#v", autonomy, want)
-		}
-
 		sessions, err := catalog.Expand(toolspkg.ToolsetIDSessions, universe)
 		if err != nil {
 			t.Fatalf("Expand(sessions) error = %v", err)
@@ -3856,9 +3845,19 @@ func TestSubagentDescriptorSchemas(t *testing.T) {
 		schema := compileNativeSchema(t, d, d.InputSchema, "input")
 		for _, input := range []map[string]any{
 			{}, {"task": ""}, {"task": "work", "mode": "poll"}, {"task": "work", "role": "owner"}, {"task": "work", "permission_mode": "admin"},
+			{"task": "work", "target": map[string]any{"runtime_policy": "explicit"}},
+			{"task": "work", "target": map[string]any{"unknown_field": true}},
 		} {
 			if err := schema.Validate(input); err == nil {
 				t.Fatalf("accepted %#v", input)
+			}
+		}
+		for _, policy := range []string{"inherit", "pinned"} {
+			if err := schema.Validate(map[string]any{
+				"task":   "work",
+				"target": map[string]any{"agent": "reviewer", "runtime_policy": policy},
+			}); err != nil {
+				t.Fatalf("rejected runtime_policy=%s: %v", policy, err)
 			}
 		}
 		for _, mode := range []string{"async", "wait"} {
@@ -3909,6 +3908,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__monitor_create",
 			"compozy__notify",
 			"compozy__session_compact",
+			"compozy__session_computer_move_propose",
 			"compozy__session_continue",
 			"compozy__session_create",
 			"compozy__session_folder_create",
@@ -3937,22 +3937,9 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_worktree_unbind",
 			"compozy__subagent_cancel",
 			"compozy__subagent_delegate",
+			"compozy__subagent_rename",
 			"compozy__subagent_status",
-			"compozy__task_block",
-			"compozy__task_child_create",
-			"compozy__task_create",
-			"compozy__task_fanout_runs",
-			"compozy__task_recover",
-			"compozy__task_run_claim_next",
-			"compozy__task_run_complete",
-			"compozy__task_run_fail",
-			"compozy__task_run_heartbeat",
-			"compozy__task_run_release",
-			"compozy__task_run_review_request",
-			"compozy__task_run_review_submit",
-			"compozy__task_unblock",
-			"compozy__task_update",
-			"compozy__task_worktree_policy_set",
+			"compozy__subagent_unarchive",
 			"compozy__terminal_request_input",
 			"compozy__ui",
 			"compozy__window_activate",
@@ -4074,194 +4061,189 @@ func TestCheckInWritableInventory(t *testing.T) {
 	t.Run("Should confine native check-in writes to operator notifications [UT-005]", func(t *testing.T) {
 		t.Parallel()
 		classified := map[toolspkg.ToolID]bool{
-			toolspkg.ToolIDMCPAllow:                      false,
-			toolspkg.ToolIDMCPImport:                     false,
-			"compozy__agent_create":                      false,
-			"compozy__agent_draft_instructions":          false,
-			"compozy__agent_heartbeat_wake":              false,
-			"compozy__agent_instance_archive":            false,
-			"compozy__agent_instance_check":              false,
-			"compozy__agent_instance_skill_auto_approve": false,
-			"compozy__agent_instance_checks":             false,
-			"compozy__agent_instance_clear_main":         false,
-			"compozy__agent_instance_create":             false,
-			"compozy__agent_instance_ensure_main":        false,
-			"compozy__agent_instance_mark_seen":          false,
-			"compozy__agent_instance_pause":              false,
-			"compozy__agent_instance_resume":             false,
-			"compozy__agent_memory_add":                  false,
-			"compozy__agent_memory_remove":               false,
-			"compozy__agent_memory_replace":              false,
-			"compozy__agent_skill_propose":               false,
-			"compozy__automation_jobs_create":            false,
-			"compozy__automation_jobs_delete":            false,
-			"compozy__automation_jobs_disable":           false,
-			"compozy__automation_jobs_enable":            false,
-			"compozy__automation_jobs_trigger":           false,
-			"compozy__automation_jobs_update":            false,
-			"compozy__automation_runs_cancel":            false,
-			"compozy__automation_suggestions_accept":     false,
-			"compozy__automation_suggestions_dismiss":    false,
-			"compozy__automation_triggers_create":        false,
-			"compozy__automation_triggers_delete":        false,
-			"compozy__automation_triggers_disable":       false,
-			"compozy__automation_triggers_enable":        false,
-			"compozy__automation_triggers_update":        false,
-			"compozy__cmd_palette_invoke":                false,
-			"compozy__computer_add":                      false,
-			"compozy__computer_remove":                   false,
-			"compozy__computer_rename":                   false,
-			"compozy__account_device_rename":             false,
-			"compozy__computer_setup_answer":             false,
-			"compozy__computer_setup_cancel":             false,
-			"compozy__config_set":                        false,
-			"compozy__config_unset":                      false,
-			"compozy__desktop_create":                    false,
-			"compozy__desktop_delete":                    false,
-			"compozy__desktop_reorder":                   false,
-			"compozy__desktop_switch":                    false,
-			"compozy__desktop_update":                    false,
-			"compozy__extensions_build":                  false,
-			"compozy__extensions_dev":                    false,
-			"compozy__extensions_disable":                false,
-			"compozy__extensions_enable":                 false,
-			"compozy__extensions_init":                   false,
-			"compozy__extensions_install":                false,
-			"compozy__extensions_publish":                false,
-			"compozy__extensions_reload":                 false,
-			"compozy__extensions_remove":                 false,
-			"compozy__extensions_restore":                false,
-			"compozy__extensions_setup":                  false,
-			"compozy__extensions_update":                 false,
-			"compozy__goal_control":                      false,
-			"compozy__goal_report":                       false,
-			"compozy__hooks_create":                      false,
-			"compozy__hooks_delete":                      false,
-			"compozy__hooks_disable":                     false,
-			"compozy__hooks_enable":                      false,
-			"compozy__hooks_update":                      false,
-			"compozy__layout_apply":                      false,
-			"compozy__layout_arrange":                    false,
-			"compozy__layout_balance":                    false,
-			"compozy__layout_frame_resize":               false,
-			"compozy__layout_redo":                       false,
-			"compozy__layout_resize":                     false,
-			"compozy__layout_undo":                       false,
-			"compozy__loop_approve":                      false,
-			"compozy__loop_cancel":                       false,
-			"compozy__loop_configure":                    false,
-			"compozy__loop_create":                       false,
-			"compozy__loop_delete":                       false,
-			"compozy__loop_fork":                         false,
-			"compozy__loop_node_amend":                   false,
-			"compozy__loop_node_cancel":                  false,
-			"compozy__loop_node_pause":                   false,
-			"compozy__loop_node_requeue":                 false,
-			"compozy__loop_node_resume":                  false,
-			"compozy__loop_pause":                        false,
-			"compozy__loop_rerun":                        false,
-			"compozy__loop_respond":                      false,
-			"compozy__loop_resume":                       false,
-			"compozy__loop_run":                          false,
-			"compozy__monitor_cancel":                    false,
-			"compozy__monitor_create":                    false,
-			"compozy__notify":                            true,
-			"compozy__provider_models_curate":            false,
-			"compozy__provider_models_refresh":           false,
-			"compozy__provider_usage_refresh":            false,
-			"compozy__session_approve":                   false,
-			"compozy__session_archive":                   false,
-			"compozy__session_clarify_answer":            false,
-			"compozy__session_archive_stopped":           false,
-			"compozy__session_cleanup":                   false,
-			"compozy__session_compact":                   false,
-			"compozy__session_continue":                  false,
-			"compozy__session_create":                    false,
-			"compozy__session_folder_create":             false,
-			"compozy__session_folder_delete":             false,
-			"compozy__session_folder_rename":             false,
-			"compozy__session_folder_reorder":            false,
-			"compozy__session_fork":                      false,
-			"compozy__session_side_open":                 false,
-			"compozy__session_input_cancel":              false,
-			"compozy__session_input_promote":             false,
-			"compozy__session_input_replace":             false,
-			"compozy__session_inputs_clear":              false,
-			"compozy__session_later":                     false,
-			"compozy__session_link":                      false,
-			"compozy__session_mark_seen":                 false,
-			"compozy__session_move":                      false,
-			"compozy__session_move_to_profile":           false,
-			"compozy__session_processes_terminate":       false,
-			"compozy__session_prompt":                    false,
-			"compozy__session_prompt_cancel":             false,
-			"compozy__session_rename":                    false,
-			"compozy__session_reorder":                   false,
-			"compozy__session_reparent":                  false,
-			"compozy__session_resume_later":              false,
-			"compozy__session_rewind":                    false,
-			"compozy__session_runtime_clear":             false,
-			"compozy__session_runtime_set":               false,
-			"compozy__session_spawn":                     false,
-			"compozy__session_stop":                      false,
-			"compozy__session_unarchive":                 false,
-			"compozy__session_unlink":                    false,
-			"compozy__session_worktree_bind":             false,
-			"compozy__session_worktree_unbind":           false,
-			"compozy__subagent_cancel":                   false,
-			"compozy__subagent_delegate":                 false,
-			"compozy__subagent_status":                   false,
-			"compozy__task_block":                        false,
-			"compozy__task_cancel":                       false,
-			"compozy__task_child_create":                 false,
-			"compozy__task_create":                       false,
-			"compozy__task_execution_profile_delete":     false,
-			"compozy__task_execution_profile_set":        false,
-			"compozy__task_fanout_runs":                  false,
-			"compozy__task_recover":                      false,
-			"compozy__task_run_claim_next":               false,
-			"compozy__task_run_complete":                 false,
-			"compozy__task_run_fail":                     false,
-			"compozy__task_run_heartbeat":                false,
-			"compozy__task_run_release":                  false,
-			"compozy__task_run_review_request":           false,
-			"compozy__task_run_review_submit":            false,
-			"compozy__task_unblock":                      false,
-			"compozy__task_update":                       false,
-			"compozy__task_worktree_policy_set":          false,
-			"compozy__terminal_close":                    false,
-			"compozy__terminal_exec":                     false,
-			"compozy__terminal_open":                     false,
-			"compozy__terminal_request_input":            false,
-			"compozy__ui":                                false,
-			"compozy__terminal_signal":                   false,
-			"compozy__terminal_write":                    false,
-			"compozy__tool_approvals_revoke":             false,
-			"compozy__tool_approvals_set":                false,
-			"compozy__window_activate":                   false,
-			"compozy__window_close":                      false,
-			"compozy__window_float":                      false,
-			"compozy__window_focus":                      false,
-			"compozy__window_group":                      false,
-			"compozy__window_move":                       false,
-			"compozy__window_navigate":                   false,
-			"compozy__window_open":                       false,
-			"compozy__window_pin":                        false,
-			"compozy__window_reopen":                     false,
-			"compozy__window_reorder":                    false,
-			"compozy__window_resize":                     false,
-			"compozy__window_swap":                       false,
-			"compozy__window_zoom":                       false,
-			"compozy__workspace_archive":                 false,
-			"compozy__workspace_folder_create":           false,
-			"compozy__workspace_folder_delete":           false,
-			"compozy__workspace_folder_rename":           false,
-			"compozy__workspace_folder_reorder":          false,
-			"compozy__workspace_move":                    false,
-			"compozy__workspace_reorder":                 false,
-			"compozy__workspace_unarchive":               false,
-			"compozy__worktree_create":                   false,
-			"compozy__worktree_remove":                   false,
+			"compozy__ui":                                     false,
+			toolspkg.ToolIDMCPAllow:                           false,
+			toolspkg.ToolIDMCPImport:                          false,
+			"compozy__agent_create":                           false,
+			"compozy__agent_draft_instructions":               false,
+			"compozy__agent_heartbeat_wake":                   false,
+			"compozy__agent_instance_archive":                 false,
+			"compozy__agent_instance_check":                   false,
+			"compozy__agent_instance_skill_auto_approve":      false,
+			"compozy__agent_instance_checks":                  false,
+			"compozy__agent_instance_clear_main":              false,
+			"compozy__agent_instance_create":                  false,
+			"compozy__agent_instance_ensure_main":             false,
+			"compozy__agent_instance_mark_seen":               false,
+			"compozy__agent_instance_pause":                   false,
+			"compozy__agent_instance_resume":                  false,
+			"compozy__agent_memory_add":                       false,
+			"compozy__agent_memory_remove":                    false,
+			"compozy__agent_memory_replace":                   false,
+			"compozy__agent_skill_propose":                    false,
+			"compozy__automation_jobs_create":                 false,
+			"compozy__automation_jobs_delete":                 false,
+			"compozy__automation_jobs_disable":                false,
+			"compozy__automation_jobs_enable":                 false,
+			"compozy__automation_jobs_trigger":                false,
+			"compozy__automation_jobs_update":                 false,
+			"compozy__automation_runs_cancel":                 false,
+			"compozy__automation_suggestions_accept":          false,
+			"compozy__automation_suggestions_dismiss":         false,
+			"compozy__automation_triggers_create":             false,
+			"compozy__automation_triggers_delete":             false,
+			"compozy__automation_triggers_disable":            false,
+			"compozy__automation_triggers_enable":             false,
+			"compozy__automation_triggers_update":             false,
+			"compozy__cmd_palette_invoke":                     false,
+			"compozy__computer_add":                           false,
+			"compozy__computer_remove":                        false,
+			"compozy__computer_rename":                        false,
+			"compozy__account_device_rename":                  false,
+			"compozy__computer_setup_answer":                  false,
+			"compozy__computer_setup_cancel":                  false,
+			"compozy__config_set":                             false,
+			"compozy__config_unset":                           false,
+			"compozy__desktop_create":                         false,
+			"compozy__desktop_delete":                         false,
+			"compozy__desktop_reorder":                        false,
+			"compozy__desktop_switch":                         false,
+			"compozy__desktop_update":                         false,
+			"compozy__extensions_build":                       false,
+			"compozy__extensions_dev":                         false,
+			"compozy__extensions_disable":                     false,
+			"compozy__extensions_enable":                      false,
+			"compozy__extensions_init":                        false,
+			"compozy__extensions_install":                     false,
+			"compozy__extensions_publish":                     false,
+			"compozy__extensions_reload":                      false,
+			"compozy__extensions_remove":                      false,
+			"compozy__extensions_restore":                     false,
+			"compozy__extensions_setup":                       false,
+			"compozy__extensions_update":                      false,
+			"compozy__goal_control":                           false,
+			"compozy__goal_report":                            false,
+			"compozy__hooks_create":                           false,
+			"compozy__hooks_delete":                           false,
+			"compozy__hooks_disable":                          false,
+			"compozy__hooks_enable":                           false,
+			"compozy__hooks_update":                           false,
+			"compozy__layout_apply":                           false,
+			"compozy__layout_arrange":                         false,
+			"compozy__layout_balance":                         false,
+			"compozy__layout_frame_resize":                    false,
+			"compozy__layout_redo":                            false,
+			"compozy__layout_resize":                          false,
+			"compozy__layout_undo":                            false,
+			"compozy__loop_approve":                           false,
+			"compozy__loop_cancel":                            false,
+			"compozy__loop_configure":                         false,
+			"compozy__loop_create":                            false,
+			"compozy__loop_delete":                            false,
+			"compozy__loop_fork":                              false,
+			"compozy__loop_node_amend":                        false,
+			"compozy__loop_node_cancel":                       false,
+			"compozy__loop_node_pause":                        false,
+			"compozy__loop_node_requeue":                      false,
+			"compozy__loop_node_resume":                       false,
+			"compozy__loop_nodes_amend":                       false,
+			"compozy__loop_nodes_cancel":                      false,
+			"compozy__loop_nodes_requeue":                     false,
+			"compozy__loop_pause":                             false,
+			"compozy__loop_rerun":                             false,
+			"compozy__loop_respond":                           false,
+			"compozy__loop_resume":                            false,
+			"compozy__loop_run":                               false,
+			"compozy__monitor_cancel":                         false,
+			"compozy__monitor_create":                         false,
+			"compozy__notify":                                 true,
+			"compozy__provider_models_curate":                 false,
+			"compozy__provider_models_refresh":                false,
+			"compozy__provider_usage_refresh":                 false,
+			"compozy__session_approve":                        false,
+			"compozy__session_archive":                        false,
+			"compozy__session_clarify_answer":                 false,
+			"compozy__session_archive_stopped":                false,
+			"compozy__session_cleanup":                        false,
+			"compozy__session_compact":                        false,
+			"compozy__session_computer_move_cancel":           false,
+			"compozy__session_computer_move_confirm":          false,
+			"compozy__session_computer_move_propose":          false,
+			"compozy__session_computer_move_release_checkout": false,
+			"compozy__session_computer_move_start":            false,
+			"compozy__session_continue":                       false,
+			"compozy__session_create":                         false,
+			"compozy__session_folder_create":                  false,
+			"compozy__session_folder_delete":                  false,
+			"compozy__session_folder_rename":                  false,
+			"compozy__session_folder_reorder":                 false,
+			"compozy__session_fork":                           false,
+			"compozy__session_side_open":                      false,
+			"compozy__session_input_cancel":                   false,
+			"compozy__session_input_promote":                  false,
+			"compozy__session_input_replace":                  false,
+			"compozy__session_inputs_clear":                   false,
+			"compozy__session_later":                          false,
+			"compozy__session_link":                           false,
+			"compozy__session_mark_seen":                      false,
+			"compozy__session_move":                           false,
+			"compozy__session_move_to_profile":                false,
+			"compozy__session_processes_terminate":            false,
+			"compozy__session_prompt":                         false,
+			"compozy__session_prompt_cancel":                  false,
+			"compozy__session_rename":                         false,
+			"compozy__session_reorder":                        false,
+			"compozy__session_reparent":                       false,
+			"compozy__session_resume_later":                   false,
+			"compozy__session_rewind":                         false,
+			"compozy__session_runtime_clear":                  false,
+			"compozy__session_runtime_set":                    false,
+			"compozy__session_spawn":                          false,
+			"compozy__session_stop":                           false,
+			toolspkg.ToolIDSessionToolGrantRevoke:             false,
+			"compozy__session_unarchive":                      false,
+			"compozy__session_unlink":                         false,
+			"compozy__session_worktree_bind":                  false,
+			"compozy__session_worktree_unbind":                false,
+			"compozy__subagent_cancel":                        false,
+			"compozy__subagent_delegate":                      false,
+			"compozy__subagent_status":                        false,
+			"compozy__subagent_archive":                       false,
+			"compozy__subagent_unarchive":                     false,
+			"compozy__subagent_rename":                        false,
+			"compozy__subagent_delete":                        false,
+			"compozy__terminal_close":                         false,
+			"compozy__terminal_exec":                          false,
+			"compozy__terminal_open":                          false,
+			"compozy__terminal_request_input":                 false,
+			"compozy__terminal_signal":                        false,
+			"compozy__terminal_write":                         false,
+			"compozy__tool_approvals_revoke":                  false,
+			"compozy__tool_approvals_set":                     false,
+			"compozy__window_activate":                        false,
+			"compozy__window_close":                           false,
+			"compozy__window_float":                           false,
+			"compozy__window_focus":                           false,
+			"compozy__window_group":                           false,
+			"compozy__window_move":                            false,
+			"compozy__window_navigate":                        false,
+			"compozy__window_open":                            false,
+			"compozy__window_pin":                             false,
+			"compozy__window_reopen":                          false,
+			"compozy__window_reorder":                         false,
+			"compozy__window_resize":                          false,
+			"compozy__window_swap":                            false,
+			"compozy__window_zoom":                            false,
+			"compozy__workspace_archive":                      false,
+			"compozy__workspace_folder_create":                false,
+			"compozy__workspace_folder_delete":                false,
+			"compozy__workspace_folder_rename":                false,
+			"compozy__workspace_folder_reorder":               false,
+			"compozy__workspace_move":                         false,
+			"compozy__workspace_reorder":                      false,
+			"compozy__workspace_unarchive":                    false,
+			"compozy__worktree_create":                        false,
+			"compozy__worktree_remove":                        false,
 		}
 
 		found := false
@@ -4447,4 +4429,40 @@ func TestNativeResultCatalog(t *testing.T) {
 			}
 		})
 	}
+}
+
+// UT-093 and UT-097. Status and checkout release can be forwarded.
+func TestComputerMoveToolScopes(t *testing.T) {
+	t.Run("Should forward computer move status and release", func(t *testing.T) {
+		t.Parallel()
+		for _, id := range []toolspkg.ToolID{
+			toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel,
+			toolspkg.ToolIDSessionComputerMovePropose, toolspkg.ToolIDSessionComputerMoveConfirm,
+		} {
+			if _, ok := RemoteToolScope(id.String()); ok {
+				t.Errorf("computer move tool %s is forwardable", id)
+			}
+		}
+		if scope, ok := RemoteToolScope(
+			toolspkg.ToolIDSessionComputerMoveStatus.String(),
+		); !ok ||
+			string(scope) != "sessions:operate" {
+			t.Fatalf("status tool scope = %q, %t", scope, ok)
+		}
+		if scope, ok := RemoteToolScope(
+			toolspkg.ToolIDSessionComputerMoveReleaseCheckout.String(),
+		); !ok ||
+			string(scope) != "sessions:operate" {
+			t.Fatalf("release tool scope = %q, %t", scope, ok)
+		}
+		for _, d := range NativeDescriptors() {
+			if d.ID == toolspkg.ToolIDSessionComputerMoveReleaseCheckout &&
+				(d.Risk != toolspkg.RiskDestructive || !d.Destructive) {
+				t.Fatalf("release tool must require destructive approval: %+v", d)
+			}
+			if d.ID == toolspkg.ToolIDSessionComputerMoveStatus && d.Risk != toolspkg.RiskRead {
+				t.Fatalf("status tool risk = %q", d.Risk)
+			}
+		}
+	})
 }

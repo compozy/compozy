@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,7 +26,6 @@ import (
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -895,10 +895,15 @@ func seedHarnessSituationTaskRun(
 ) {
 	t.Helper()
 
-	if daemonInstance.tasks == nil || daemonInstance.tasks.store == nil {
-		t.Fatal("daemon task store is unavailable")
+	if daemonInstance.loops == nil || daemonInstance.loops.store == nil {
+		t.Fatal("daemon loop execution store is unavailable")
+	}
+	dbProvider, ok := daemonInstance.registry.(interface{ DB() *sql.DB })
+	if !ok {
+		t.Fatal("daemon registry does not expose SQL DB")
 	}
 	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+	ts := now.Format(time.RFC3339Nano)
 	if err := daemonInstance.registry.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
 		ID:        workspaceID,
 		RootDir:   workspaceRoot,
@@ -908,35 +913,22 @@ func seedHarnessSituationTaskRun(
 	}); err != nil {
 		t.Fatalf("InsertWorkspace() error = %v", err)
 	}
-	taskRecord := taskpkg.Task{
-		ID:          "task-run-context",
-		ProfileID:   store.DefaultProfileID,
-		Identifier:  "AUTO-CTX",
-		Scope:       taskpkg.ScopeWorkspace,
-		WorkspaceID: workspaceID,
-		Title:       "Render situation context",
-		Status:      taskpkg.TaskStatusInProgress,
-		Priority:    taskpkg.PriorityHigh,
-		CreatedBy:   taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "test"},
-		Origin:      taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "test"},
-		CreatedAt:   now,
-		UpdatedAt:   now,
+	ctx := testutil.Context(t)
+	if _, err := dbProvider.DB().ExecContext(ctx, `INSERT INTO loop_runs (
+		id, profile_id, workspace_id, loop_name, status, generation, last_progress_at, inputs_json, created_at, started_at
+	) VALUES (?, ?, ?, ?, 'running', 1, ?, '{}', ?, ?)`,
+		"looprun-context", store.DefaultProfileID, workspaceID, "situation-probe", ts, ts, ts,
+	); err != nil {
+		t.Fatalf("insert loop_runs error = %v", err)
 	}
-	if err := daemonInstance.tasks.store.CreateTask(testutil.Context(t), taskRecord); err != nil {
-		t.Fatalf("CreateTask() error = %v", err)
+	if _, err := dbProvider.DB().ExecContext(ctx, `INSERT INTO loop_executions (
+		id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index, attempt, cell_epoch,
+		status, session_id, origin_kind, origin_ref, metadata_json, queued_at, started_at
+	) VALUES (?, ?, ?, ?, 'worker', 1, 'step_1', 0, 1, 1, 'running', ?, 'daemon', 'test', '{"workflow_id":"wf-run-1"}', ?, ?)`,
+		"exec-context", store.DefaultProfileID, workspaceID, "looprun-context", sessionID, ts, now.Add(time.Minute).Format(time.RFC3339Nano),
+	); err != nil {
+		t.Fatalf("insert loop_executions error = %v", err)
 	}
-	run := taskpkg.Run{
-		ID:        "run-context",
-		TaskID:    taskRecord.ID,
-		Status:    taskpkg.TaskRunStatusRunning,
-		Attempt:   1,
-		SessionID: sessionID,
-		Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "test"},
-		Metadata:  json.RawMessage(`{"workflow_id":"wf-run-1"}`),
-		QueuedAt:  now,
-		StartedAt: now.Add(time.Minute),
-	}
-	seedDaemonTaskRunLifecycle(t, daemonInstance.tasks.store, run)
 }
 
 func bootHarnessPolicyDaemon(

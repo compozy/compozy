@@ -41,7 +41,16 @@ func marshalAgentEvent(event acp.AgentEvent, authoredText string) (string, error
 	if len(event.Raw) > 0 {
 		var rawPayload map[string]any
 		if err := json.Unmarshal(event.Raw, &rawPayload); err == nil {
+			hadToolInput := len(payload.ToolInput) > 0
 			applyLegacyRawPayload(&payload, event, rawPayload, typedToolPayload)
+			payload.ToolName = redactStructuralString(payload.ToolName)
+			payload.ToolKind = redactStructuralString(payload.ToolKind)
+			if !hadToolInput && len(payload.ToolInput) > 0 {
+				payload.ToolInput = redactRawMessage(payload.ToolInput)
+			}
+			if payload.ToolResult != nil {
+				payload.ToolResult = redactTranscriptToolResult(payload.ToolResult)
+			}
 		}
 	}
 	if detail := strings.TrimSpace(event.ToolErrorDetail()); detail != "" {
@@ -52,7 +61,7 @@ func marshalAgentEvent(event acp.AgentEvent, authoredText string) (string, error
 	}
 
 	payload.ToolName = firstNonEmpty(payload.ToolName, event.Title)
-	redactCanonicalPayload(&payload)
+	payload.AuthoredText = redactDisplayString(payload.AuthoredText)
 
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -135,6 +144,7 @@ func applyLegacyRawPayload(
 			extractLegacyContentText(rawPayload[legacyEventContentKey]),
 			rawPayload["rawOutput"],
 		)
+		projectEditToolResult(payload, rawPayload)
 		payload.ToolError = effectiveToolError
 	}
 }
@@ -167,7 +177,10 @@ func UnmarshalAgentEvent(payload string) (acp.AgentEvent, error) {
 	if err != nil {
 		return acp.AgentEvent{}, fmt.Errorf("transcript: unmarshal agent event: %w", err)
 	}
+	return agentEventFromCanonicalPayload(&decoded), nil
+}
 
+func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEvent {
 	event := acp.AgentEvent{
 		Type:             strings.TrimSpace(decoded.Type),
 		SessionID:        strings.TrimSpace(decoded.SessionID),
@@ -231,7 +244,7 @@ func UnmarshalAgentEvent(payload string) (acp.AgentEvent, error) {
 	if decoded.AvailableCommands != nil || event.Type == acp.EventTypeAvailableCommands {
 		event = event.WithAvailableCommands(decoded.AvailableCommands)
 	}
-	return RedactAgentEvent(event), nil
+	return RedactAgentEvent(event)
 }
 
 func decodeAgentEventPayload(raw []byte) (canonicalEventPayload, error) {

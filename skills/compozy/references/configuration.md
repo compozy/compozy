@@ -9,12 +9,13 @@
 - Marketplace catalog
 - Skill sources
 - Tool and Loop action result bounds
-- Autonomy scheduler
+- Worktrees and retired task config
 - Loop defaults and observability
 - Goals
 - Profile selection environment
 - Automation schedules
 - Session rebuild bounds
+- Session moves
 - Host load management
 - Stdio MCP server processes
 - Runtime MCP switch and external tool policy
@@ -220,10 +221,11 @@ exposure — read the Skill sources and exposure section of `references/tools-an
 `tools.default_max_result_bytes` defaults to 256 KiB. It is the outer bound for tool results and
 Loop action persistence; a smaller tool descriptor limit wins. Set `0` only to select the 16 MiB
 platform ceiling. Accepted Loop action values above 16 KiB are stored by content reference and read
-through the task-run result paging surface. This setting is restart-required and has no second
+through the Loop execution result paging surface (`compozy__loop_execution_result` /
+`compozy loop execution result`). This setting is restart-required and has no second
 Loop-specific key or Settings control.
 
-## Autonomy Scheduler
+## Worktrees And Retired Task Config
 
 `[worktrees]` controls the parent-workspace Worktree lifecycle. `root` defaults to
 `$COMPOZY_HOME/worktrees`; `run_branch_namespace` defaults to `run/`; `copy_list`,
@@ -239,22 +241,23 @@ setup environment. Failure or timeout emits a redacted `worktree.teardown_failed
 continues; stdout/stderr use `worktree.teardown_output`. Dismiss never executes commands. See
 `references/worktrees.md` for ordering, retries and missing-checkout behavior.
 
-`task.orchestration.profile.default_worktree_mode` resolves an inherited task worktree policy before
-enqueue and accepts `inherit`, `none`, or `per_run`. It defaults to `inherit`, which has root
-semantics when no higher policy supplies a mode. The key applies live to later enqueues; existing run
-snapshots do not change.
-
-`[autonomy.scheduler]` tunes the mechanical scheduler's convergence escalation ladder for starved runs. Keys are wake-cycle counts that must stay positive and monotonic (`fan_out_after` ≤ `spawn_after` ≤ `event_after` ≤ `needs_attention_after`) plus a `min_queued_age` duration. Defaults: `fan_out_after = 2`, `spawn_after = 4`, `event_after = 6`, `needs_attention_after = 10`, `min_queued_age = "2m"`. Validation rejects non-monotonic or non-positive values at load.
-
-These thresholds apply only to true convergence episodes. Compatible sessions that are starting, prompting, processing another run, or reserved earlier in the scheduler cycle hold serial backlog without consuming the ladder. Policy remains serial: saturation does not start extra task-role capacity.
+In CompozyOS v0.9.0, `[task]`, `[autonomy]`, and `[roles.coordinator]` are permanently recognized at
+load and ignored without rewriting `config.toml`, emitting a diagnostic warning. Loop execution
+capacity moved to `[loops] max_active_executions_per_workspace` (default `16`, `0` disables,
+restart-required, `@user` exempt). When unset in a config layer, CompozyOS translates any saved
+`task.orchestration.max_active_runs_per_workspace` value from that same layer automatically.
 
 ## Loop Defaults And Observability
 
+`loops.max_active_executions_per_workspace` defaults to `16` (`0` disables) and is
+restart-required. It bounds active daemon-owned Loop executions per project workspace; User-scope
+(`@user`) executions are exempt.
+
 `loops.reconcile_interval` defaults to `1m`, accepts only positive durations, and is
 restart-required. The interval controls the daemon sweep that settles execution records owned by a
-terminal or missing Loop run. Startup performs the same repair before task recovery even when the
-next interval has not elapsed. Read or change it through the structured config surfaces and confirm
-the stored value before restarting the daemon.
+terminal or missing Loop run. Startup performs the same repair before execution recovery even when
+the next interval has not elapsed. Read or change it through the structured config surfaces and
+confirm the stored value before restarting the daemon.
 
 `[loops.defaults.delivery]` and `[loops.defaults.watch]` seed new loop effective config before per-loop `loop_config` overrides; they are desired-state defaults, not the DB-backed override plane. Delivery defaults are `iteration_cap = 50`, `no_progress.window = 3`, `gates.max_revisions = 10`, `budget.tokens = 0`, `budget.wall_clock_sec = 0`, `budget.on_exceeded = "halt"`, and `fan_out_width = 4`. Watch defaults are `iteration_cap = 0`, `no_progress.window = 2`, `budget.tokens = 0`, `budget.wall_clock_sec = 0`, `budget.on_exceeded = "halt"`, and `fan_out_width = 2`; gate revisions remain unset for watch unless configured. Both families accept optional positive `requests.expire_after`, used when an ask or review request omits authored expiry, plus field-merged `runtime_defaults.worker|judge.{provider,model,reasoning}` and ordered `runtime_rules`. Rules match one exact `id`, one `type`, one `complexity`, or the conjunction `type + complexity`. The conjunction is AND. Specificity is `id > type + complexity > type > complexity`; later equal-specificity rules win per non-empty runtime field. Operator config may set any nonnegative `fan_out_width`; it controls the active lane window while each node's positive `max_fan_out` bounds logical width. No-progress window must not exceed `30`, and gate revisions must not exceed `64`. `budget.on_exceeded` accepts only `halt` or `escalate`. These paths are restart-required config lifecycle entries; use `compozy config reload -o json` and apply history to inspect activation.
 
@@ -311,12 +314,29 @@ choice shared by every workspace. `daemon`, `doctor`, and `update` ignore both i
 choice with `compozy profile use`; read `references/profiles.md` for the complete precedence and
 lifecycle contract.
 
+## Time Zone
+
+`defaults.timezone` is the user's IANA zone for CompozyOS as a whole. First creation of the user
+config writes the host's detected, loadable IANA zone there, or `UTC` if detection fails. Agents
+receive the zone in the situation context `clock` block (`timezone`, `utc_offset`, local `now`);
+every other context timestamp stays UTC, so convert those with the clock block and show times to
+the user in their zone. The agent zone resolves `defaults.timezone`, then an explicit
+`automation.timezone`, then the detected host zone, then `UTC`. Set it at user scope with
+`compozy config set --scope user defaults.timezone America/Sao_Paulo` or Settings → General → Time
+zone, then restart the daemon; profile and workspace writes are refused and overlay values ignored.
+Both zone keys reject names Go cannot load in the file being written, even when a higher layer
+overrides them.
+
 ## Automation Schedules
 
-Schedules use the single shared `automation.timezone`. First creation of the user config writes the
-host's detected, loadable IANA zone, or `UTC` if detection fails. Existing configs without the key
-retain UTC on upgrade and reinstall. Set a local IANA zone with
-`compozy config set automation.timezone America/Sao_Paulo` or the searchable Settings picker.
+Schedules use `automation.timezone` when it is set, else `defaults.timezone`, else `UTC`. The key is
+an optional override; Settings → Automation shows the inherited zone and can clear an override.
+Existing configs without either key retain UTC schedules on upgrade and reinstall, and an explicit
+`automation.timezone` written by an earlier release keeps its schedules. Set an override with
+`compozy config set automation.timezone America/Sao_Paulo` or the searchable Settings picker; clear
+it with `compozy config unset automation.timezone`. `config get automation.timezone` and the
+Automation settings `config.timezone` report the effective zone; `config.timezone_inherited` tells
+whether it inherits.
 Settings offers the daemon host zone (not the browser zone) and signals a mismatch; detection failure
 omits the shortcut. Review existing schedules before changing the shared zone. Keep cron in local
 time: manually converting it to a fixed UTC offset breaks where daylight saving time changes.
@@ -359,6 +379,19 @@ default; the value is forwarded on new, load and resume. This is independent of 
 requested through the surfaces in
 `references/runtime-operations.md`. Changes to `session.*` keys are restart-required and do not mutate
 the policy bound to the running daemon.
+
+## Session Moves
+
+`[session.move]` bounds "Continue on another computer": `max_bundle_bytes` (200 MiB, 1 MiB–2 GiB),
+`max_transcript_bytes` (8 MiB, 64 KiB–64 MiB), `retention` (`336h`, `0s` deletes the sent copy at
+completion), `phase_timeout` (`10m`, `1m`–`15m`; read on the source and the controller),
+`writer_stop_timeout` (`10s`, `1s`–`2m`), `clone_root` (`~/Code`, absolute after `~` expansion; read
+on the target) and `ignored_regenerable` (plain top-level folder names such as `node_modules`; they
+are left out of the deleted-files warning and the release preview, but removal still deletes them).
+The keys are global: `compozy config set session.move.<key> <value>` and `compozy__config_set` write
+the user config, and a workspace scope returns `session.move must be set in user config`. Changes
+are restart-required. The wait for a running turn is not counted in `phase_timeout`; the target's
+`worktrees.setup_timeout` is added to the source deadline while setup runs.
 
 ## Host Load Management
 
@@ -826,6 +859,8 @@ collapsed whitespace when no keys remain. Body edits do not create a new identit
 only duplicates records `duplicate_suppressed` without inserting another report; mixed batches
 retain only new proposals. Deduplication and finalization commit in the same transaction.
 
+`agents.heartbeat.triage_provider` optionally overrides the provider used for hidden
+proactive checks while keeping the agent's main session provider unchanged (empty by default).
 `[agents.heartbeat.triage_models]` maps provider names to model IDs for hidden
 proactive checks. It is empty by default. Providers omitted from the map retain
 the agent's model. A more specific configuration layer replaces the map; an empty

@@ -208,3 +208,45 @@ func TestHumanFormattingUsesRuneWidths(t *testing.T) {
 		}
 	})
 }
+
+// The output suite owns format selection when a command reserves --output for a file.
+func TestResultOutputFormatErrors(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "Should preserve the short format before a file flag",
+			args: []string{"loop", "execution", "result", "-o", "json", "--output", "result.txt"},
+		},
+		{
+			name: "Should preserve the long format with global selectors",
+			args: []string{
+				"--profile", "missing", "loop", "execution", "result", "--format=json", "--output=result.txt",
+			},
+		},
+		{
+			name: "Should preserve the root output format for other reads",
+			args: []string{"loop", "executions", "--output", "json"},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr bytes.Buffer
+			err := newProfileSelectionError("profile_not_found", "Profile missing", "Select a profile")
+			code := writeExecutionError(&stderr, testCase.args, err)
+			var payload struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if decodeErr := json.Unmarshal(stderr.Bytes(), &payload); decodeErr != nil {
+				t.Fatalf("structured error: %v; %s", decodeErr, stderr.String())
+			}
+			if code != 1 || payload.Error.Code != "profile_not_found" {
+				t.Fatalf("exit %d, payload %#v", code, payload)
+			}
+		})
+	}
+}

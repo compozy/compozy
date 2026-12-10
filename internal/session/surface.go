@@ -14,10 +14,13 @@ import (
 
 // SurfaceBatch is one validated tool call: ordered A2UI messages for a session.
 type SurfaceBatch struct {
-	Timestamp time.Time
-	SessionID string
-	AgentName string
-	Messages  []json.RawMessage
+	Timestamp         time.Time
+	SessionID         string
+	TurnID            string
+	AgentName         string
+	ExpectedSurfaceID string
+	ExpectedRevision  int
+	Messages          []json.RawMessage
 }
 
 // SurfaceSummary is the minimal acknowledgement for one accepted surface.
@@ -36,8 +39,7 @@ type surfaceSessionState struct {
 	through  int64
 }
 
-// PublishSurface validates, folds, and durably records A2UI messages. Nothing is
-// persisted unless the whole batch is valid.
+// PublishSurface validates the complete batch before recording its messages in order.
 func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (SurfacePublishResult, error) {
 	sessionID := strings.TrimSpace(batch.SessionID)
 	if sessionID == "" {
@@ -59,6 +61,12 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	state, err := m.loadSurfaceState(ctx, sessionID)
 	if err != nil {
 		return SurfacePublishResult{}, err
+	}
+	if batch.ExpectedRevision > 0 {
+		current := state.surfaces[batch.ExpectedSurfaceID]
+		if current == nil || current.Deleted || current.Revision != batch.ExpectedRevision {
+			return SurfacePublishResult{}, a2ui.Errorf(a2ui.ReasonStaleRevision, "/expected_revision", "surface revision changed")
+		}
 	}
 	applied, next, err := validator.ApplyBatch(state.surfaces, batch.Messages)
 	if err != nil {
@@ -82,10 +90,14 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 		if err != nil {
 			return SurfacePublishResult{}, fmt.Errorf("session: encode surface envelope: %w", err)
 		}
+		turnID := strings.TrimSpace(batch.TurnID)
+		if turnID == "" {
+			turnID = "surface:" + item.Envelope.SurfaceID
+		}
 		persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
 			ID:        a2ui.EventID(item.Envelope.SurfaceID, item.Envelope.Revision),
 			SessionID: sessionID,
-			TurnID:    "surface:" + item.Envelope.SurfaceID,
+			TurnID:    turnID,
 			Type:      a2ui.SurfaceEventType,
 			AgentName: agentName,
 			Content:   string(content),
@@ -217,8 +229,15 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 			if err := json.Unmarshal([]byte(event.Content), &envelope); err != nil {
 				continue
 			}
-			_, next, err := validator.ApplyBatch(state.surfaces, []json.RawMessage{envelope.Message})
-			if err != nil {
+			if envelope.SurfaceID == "" || envelope.Revision < 1 {
+				continue
+			}
+			if current := state.surfaces[envelope.SurfaceID]; current != nil && envelope.Revision <= current.Revision {
+				continue
+			}
+			applied, next, err := validator.ApplyBatch(state.surfaces, []json.RawMessage{envelope.Message})
+			if err != nil || len(applied) != 1 || applied[0].Envelope.SurfaceID != envelope.SurfaceID ||
+				applied[0].Envelope.Revision != envelope.Revision {
 				continue
 			}
 			state.surfaces = next
@@ -232,4 +251,20 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 	m.surfacesHighWater = highWater
 	m.surfacesMu.Unlock()
 	return state, nil
+}
+
+func (m *Manager) validateSurfaceAdmission(ctx context.Context, sessionID string, action *SurfaceActionAdmission) error {
+	state, err := m.loadSurfaceState(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	surface := state.surfaces[action.SurfaceID]
+	if surface == nil {
+		return a2ui.Errorf(a2ui.ReasonInvalidMessage, "", "surface %q does not exist", action.SurfaceID)
+	}
+	validator, err := a2ui.NewValidator()
+	if err != nil {
+		return err
+	}
+	return validator.ValidateAction(surface, action.Action, action.ExpectedRevision)
 }

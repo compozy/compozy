@@ -28,12 +28,11 @@ const (
 )
 
 const (
-	approveReads   = "approve-reads"
-	approveAll     = "approve-all"
-	toolTaskList   = "compozy__task_list"
-	toolTaskRead   = "compozy__task_read"
-	toolTaskUpdate = "compozy__task_update"
-	toolLoopStatus = "compozy__loop_status"
+	approveReads       = "approve-reads"
+	approveAll         = "approve-all"
+	toolLoopStatus     = "compozy__loop_status"
+	toolLoopExecutions = "compozy__loop_executions"
+	toolLoopExecResult = "compozy__loop_execution_result"
 	// Orchestrating engineers delegate to subagents and wait on monitors.
 	toolSubagentDelegate = "compozy__subagent_delegate"
 	toolMonitorCreate    = "compozy__monitor_create"
@@ -56,39 +55,11 @@ const (
 )
 
 const (
-	taskStatusCompleted     = "completed"
-	taskStatusBlocked       = "blocked"
-	taskStatusReady         = "ready"
-	taskStatusInProgress    = "in_progress"
-	taskStatusPending       = "pending"
-	taskStatusDraft         = "draft"
-	taskStatusFailed        = "failed"
-	taskStatusCanceled      = "canceled"
-	taskStatusNeedsAttn     = "needs_attention"
-	taskPriorityUrgent      = "urgent"
-	taskPriorityHigh        = "high"
-	taskPriorityMedium      = "medium"
-	taskPriorityLow         = "low"
-	approvalPolicyNone      = "none"
-	approvalPolicyManual    = "manual"
-	approvalNotRequired     = "not_required"
-	approvalPending         = "pending"
-	ownerAgentSession       = "agent_session"
-	ownerHuman              = "human"
-	ownerPool               = "pool"
-	ownerAutomation         = "automation"
-	operatorRef             = "operator:pedro"
-	originWebRef            = "launch-console"
-	poolPlatform            = "platform"
-	poolCheckout            = "checkout"
-	categoryEngineering     = "Engineering"
-	categoryOperations      = "Operations"
-	categoryRisk            = "Risk"
-	taskSupportID           = "task_northstar_support_handoff"
-	taskLaunchDecisionID    = "task_northstar_launch_decision"
-	taskPlatformReleaseID   = "task_northstar_release_train"
-	taskPlatformQuarantine  = "task_northstar_settlement_retry"
-	taskPlatformDocsRefresh = "task_northstar_docs_refresh"
+	operatorRef         = "operator:pedro"
+	originWebRef        = "launch-console"
+	categoryEngineering = "Engineering"
+	categoryOperations  = "Operations"
+	categoryRisk        = "Risk"
 )
 
 const (

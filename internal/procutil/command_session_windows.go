@@ -20,3 +20,11 @@ func ConfigureCommandSession(command *exec.Cmd) {
 	command.SysProcAttr.HideWindow = true
 	command.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 }
+
+// SetWindowsCommandLine sets the raw command line and preserves process attributes.
+func SetWindowsCommandLine(command *exec.Cmd, commandLine string) {
+	if command.SysProcAttr == nil {
+		command.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	command.SysProcAttr.CmdLine = commandLine
+}

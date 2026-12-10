@@ -14,21 +14,23 @@ const (
 	// LoopInputsConfigKey is the dynamic per-Loop input-default section.
 	LoopInputsConfigKey = "inputs"
 
-	loopDefaultsMaxNoProgressWindow = 30
-	loopDefaultRetryBackoffBase     = "1s"
-	loopDefaultRetryBackoffMax      = "30s"
-	loopDefaultSilenceWindow        = "30m"
-	loopDefaultAdmissionInterval    = "60s"
-	loopDefaultTombstoneHorizon     = "168h"
-	loopDefaultReconcileInterval    = "1m"
+	loopDefaultsMaxNoProgressWindow            = 30
+	loopDefaultRetryBackoffBase                = "1s"
+	loopDefaultRetryBackoffMax                 = "30s"
+	loopDefaultSilenceWindow                   = "30m"
+	loopDefaultAdmissionInterval               = "60s"
+	loopDefaultTombstoneHorizon                = "168h"
+	loopDefaultReconcileInterval               = "1m"
+	DefaultLoopMaxActiveExecutionsPerWorkspace = 16
 )
 
 // LoopsConfig holds global and workspace defaults used to seed new loop runs.
 type LoopsConfig struct {
-	ReconcileInterval string              `toml:"reconcile_interval"`
-	Defaults          LoopsDefaultsConfig `toml:"defaults"`
-	Breaker           LoopBreakerConfig   `toml:"breaker"`
-	Inputs            LoopInputDefaults   `toml:"inputs,omitempty"`
+	MaxActiveExecutionsPerWorkspace *int                `toml:"max_active_executions_per_workspace"`
+	ReconcileInterval               string              `toml:"reconcile_interval"`
+	Defaults                        LoopsDefaultsConfig `toml:"defaults"`
+	Breaker                         LoopBreakerConfig   `toml:"breaker"`
+	Inputs                          LoopInputDefaults   `toml:"inputs,omitempty"`
 
 	inputSources LoopInputDefaultSources
 }
@@ -105,7 +107,8 @@ type LoopBudgetDefaultConfig struct {
 // DefaultLoopsConfig returns the TechSpec `[loops.defaults.*]` layer.
 func DefaultLoopsConfig() LoopsConfig {
 	return LoopsConfig{
-		ReconcileInterval: loopDefaultReconcileInterval,
+		MaxActiveExecutionsPerWorkspace: new(DefaultLoopMaxActiveExecutionsPerWorkspace),
+		ReconcileInterval:               loopDefaultReconcileInterval,
 		Defaults: LoopsDefaultsConfig{
 			Delivery: LoopDefaultConfig{
 				IterationCap: 50,
@@ -163,6 +166,9 @@ func DefaultLoopsConfig() LoopsConfig {
 
 // Validate enforces write-time loop default bounds.
 func (c *LoopsConfig) Validate() error {
+	if c.ActiveExecutionLimit() < 0 {
+		return ValidationError{Path: "loops.max_active_executions_per_workspace", Message: "must be nonnegative"}
+	}
 	if _, err := parsePositiveLoopDuration("loops.reconcile_interval", c.ReconcileInterval, false); err != nil {
 		return ValidationError{Path: "loops.reconcile_interval", Message: "reconcile_interval must be positive"}
 	}
@@ -170,6 +176,14 @@ func (c *LoopsConfig) Validate() error {
 		return err
 	}
 	return c.Breaker.validate("loops.breaker")
+}
+
+// ActiveExecutionLimit preserves explicit zero as unlimited and uses 16 only when absent.
+func (c *LoopsConfig) ActiveExecutionLimit() int {
+	if c.MaxActiveExecutionsPerWorkspace == nil {
+		return DefaultLoopMaxActiveExecutionsPerWorkspace
+	}
+	return *c.MaxActiveExecutionsPerWorkspace
 }
 
 // Validate enforces delivery and watch default bounds.

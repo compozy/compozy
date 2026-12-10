@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type loopRunScanner interface {
@@ -34,6 +34,7 @@ type loopRunScanValues struct {
 	startMetadataRaw  string
 	parentID          sql.NullString
 	pauseRequested    int
+	pauseReason       sql.NullString
 	controlActorKind  sql.NullString
 	controlActorID    sql.NullString
 	controlRequested  sql.NullString
@@ -93,6 +94,7 @@ func (v *loopRunScanValues) scan(row loopRunScanner) error {
 		&v.run.TokensUsed,
 		&v.parentID,
 		&v.pauseRequested,
+		&v.pauseReason,
 		&v.controlActorKind,
 		&v.controlActorID,
 		&v.controlRequested,
@@ -149,6 +151,9 @@ func (v *loopRunScanValues) toRun() (looppkg.Run, error) {
 		run.ParentLoopRunID = looppkg.RunID(v.parentID.String)
 	}
 	run.PauseRequested = v.pauseRequested != 0
+	if v.pauseReason.Valid {
+		run.SetPauseReason(strings.TrimSpace(v.pauseReason.String))
+	}
 	if err := applyLoopRunControlScan(&run, v); err != nil {
 		return looppkg.Run{}, err
 	}
@@ -159,12 +164,12 @@ func (v *loopRunScanValues) toRun() (looppkg.Run, error) {
 }
 
 func applyLoopRunPayloadScan(run *looppkg.Run, v *loopRunScanValues) error {
-	run.StartedBy = taskpkg.ActorIdentity{
-		Kind: taskpkg.ActorKind(strings.TrimSpace(v.startedByKind)),
+	run.StartedBy = actor.Identity{
+		Kind: actor.Kind(strings.TrimSpace(v.startedByKind)),
 		Ref:  strings.TrimSpace(v.startedByRef),
 	}
-	run.StartedOrigin = taskpkg.Origin{
-		Kind: taskpkg.OriginKind(strings.TrimSpace(v.startedOriginKind)),
+	run.StartedOrigin = actor.Origin{
+		Kind: actor.OriginKind(strings.TrimSpace(v.startedOriginKind)),
 		Ref:  strings.TrimSpace(v.startedOriginRef),
 	}
 	origin := looppkg.RunOrigin{

@@ -1,17 +1,12 @@
 // Data visualization: charts, meters, metrics, timelines.
-export {
-  DayAreaChart,
-  type DayAreaChartDatum,
-  type DayAreaChartProps,
-} from "../components/custom/day-area-chart";
-export {
-  DayStackedBars,
-  type DayStackedBarsDatum,
-  type DayStackedBarsProps,
-  type DayStackedBarsSeries,
-} from "../components/custom/day-stacked-bars";
-export { Chart, type ChartProps } from "../components/chart";
-export { chartScale, chartY, type ChartSeries } from "../lib/chart-scale";
+export { Chart, type ChartProps } from "../components/custom/chart/chart";
+export type {
+  ChartFormat,
+  ChartKind,
+  ChartLimit,
+  ChartSeries,
+  ChartTone,
+} from "../components/custom/chart/chart-types";
 export { Sparkline, type SparklineProps } from "../components/custom/sparkline";
 export { IntensityMeter, type IntensityMeterProps } from "../components/custom/intensity-meter";
 export {
@@ -32,3 +27,13 @@ export {
 } from "../components/custom/metric-grid";
 export { Timeline, type TimelineProps } from "../components/custom/timeline";
 export { TimelineEvent, type TimelineEventProps } from "../components/custom/timeline-event";
+export {
+  LaneChart,
+  type LaneChartLane,
+  type LaneChartLegendItem,
+  type LaneChartMark,
+  type LaneChartMarkTone,
+  type LaneChartProps,
+  type LaneChartSpan,
+  type LaneChartSpanTone,
+} from "../components/custom/lane-chart";

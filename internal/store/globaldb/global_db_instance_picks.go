@@ -154,7 +154,7 @@ func pickQueueState(status string) string {
 	case "canceled":
 		return "cancelled" //nolint:misspell // projected wire enum
 	default:
-		return "failed"
+		return pickStateFailed
 	}
 }
 
@@ -165,6 +165,7 @@ const (
 	instanceStateActive    = "active"
 	pickActorAutoAccept    = "auto_accept"
 	pickActorOperator      = "operator"
+	pickStateFailed        = "failed"
 	inputStatusQueued      = "queued"
 	autoAcceptStatusNone   = "none"
 )
@@ -185,12 +186,12 @@ func setAutoPickMetadata(
 		}
 		metadata, err := json.Marshal(
 			map[string]any{
-				"kind":           pickActorAutoAccept,
-				"reason":         "proposal_auto_accept",
-				"summary":        p.Title,
-				"instance_id":    req.InstanceID,
-				"report_id":      req.ReportID,
-				"proposal_index": req.ProposalIndex,
+				"kind":                       pickActorAutoAccept,
+				loopRunEventPayloadKeyReason: "proposal_auto_accept",
+				"summary":                    p.Title,
+				"instance_id":                req.InstanceID,
+				"report_id":                  req.ReportID,
+				"proposal_index":             req.ProposalIndex,
 			},
 		)
 		if err != nil {

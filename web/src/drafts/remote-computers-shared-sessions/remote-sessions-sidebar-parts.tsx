@@ -1,4 +1,5 @@
-import { RefreshCw, TriangleAlert } from "@compozy/ui/icons";
+import { ArrowRight, RefreshCw, TriangleAlert } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
 import {
   Button,
@@ -47,7 +48,7 @@ export interface PerComputerPaginationBlock {
 }
 
 function glyphStateFor(entry: RemoteSessionRowEntry): StateGlyphState {
-  if (entry.computerOffline) return "idle";
+  if (entry.computerOffline || entry.movedTo) return "idle";
   if (entry.state === "running") return "running";
   if (entry.state === "attention") return "attention";
   if (entry.state === "done") return "done";
@@ -60,15 +61,18 @@ export function RemoteSessionRow({
   hideProject = false,
   hideComputer = false,
   onSelect,
+  end,
 }: {
   entry: RemoteSessionRowEntry;
   current: boolean;
   hideProject?: boolean;
   hideComputer?: boolean;
   onSelect: () => void;
+  /** Replaces the age in the row's end slot (e.g. its `…` menu). */
+  end?: ReactNode;
 }) {
   const isOffline = Boolean(entry.computerOffline);
-  const isAttention = entry.state === "attention" && !isOffline;
+  const isAttention = entry.state === "attention" && !isOffline && !entry.movedTo;
 
   return (
     <div
@@ -100,13 +104,23 @@ export function RemoteSessionRow({
         type="button"
       >
         <span className="grid size-3 shrink-0 place-items-center">
-          <StateGlyph size="sm" state={glyphStateFor(entry)} />
+          {entry.movedTo ? (
+            <ArrowRight aria-hidden="true" className="size-3 text-subtle" />
+          ) : isAttention ? (
+            <TriangleAlert aria-label="Needs you" className="size-3 text-attn" />
+          ) : (
+            <StateGlyph size="sm" state={glyphStateFor(entry)} />
+          )}
         </span>
         <span className="min-w-0 truncate">{entry.title}</span>
       </button>
 
       <span className={SESSION_ROW_END_SLOT_FRAME}>
-        <span className="font-mono text-micro text-subtle tabular-nums">{entry.updatedLabel}</span>
+        {end ?? (
+          <span className="font-mono text-micro text-subtle tabular-nums">
+            {entry.updatedLabel}
+          </span>
+        )}
       </span>
 
       <RemoteSessionRowMeta entry={entry} hideComputer={hideComputer} hideProject={hideProject} />
@@ -123,54 +137,87 @@ function RemoteSessionRowMeta({
   hideComputer: boolean;
   hideProject: boolean;
 }) {
-  const isOffline = Boolean(entry.computerOffline);
-  const attention = entry.state === "attention" && !isOffline ? entry.needsYouPhrase : undefined;
-  const showComputer = !entry.isLocal && !hideComputer;
-  const showModel = !attention && (entry.isLocal || hideComputer);
-  const separator = (
-    <span aria-hidden="true" className="text-faint">
-      ·
-    </span>
-  );
-
+  const hasLocation =
+    !hideProject || (hideComputer ? Boolean(entry.computerOffline) : !entry.isLocal);
+  const status = remoteSessionRowDetail(entry, hideComputer);
   return (
     <span className={SESSION_ROW_META_FRAME}>
       <span className={SESSION_ROW_WHO_FRAME}>
-        {!hideProject && (
-          <WorkspaceBadge
-            className="max-w-24 shrink-[1000]"
-            identity={{ kind: "project", name: entry.project }}
-          />
-        )}
-        {showComputer && (
+        <RemoteSessionLocation
+          entry={entry}
+          hideComputer={hideComputer}
+          hideProject={hideProject}
+        />
+        {status ? (
           <>
-            {!hideProject && separator}
-            <ComputerMetaLabel
-              className="shrink-0"
-              iconKind={entry.iconKind}
-              name={entry.computerName}
-              offline={isOffline}
-              platform={entry.platform}
-            />
+            {hasLocation && (
+              <span aria-hidden="true" className="text-faint">
+                ·
+              </span>
+            )}
+            {status}
           </>
-        )}
-        {isOffline && hideComputer && (
-          <span className="shrink-0 text-micro text-faint">Offline</span>
-        )}
-        {attention && (
-          <>
-            {separator}
-            <span className="min-w-0 truncate text-attn">{attention}</span>
-          </>
-        )}
-        {showModel && (
-          <>
-            {(!hideProject || isOffline) && separator}
-            <span className="min-w-0 truncate text-fg-2">{entry.model}</span>
-          </>
-        )}
+        ) : null}
       </span>
     </span>
+  );
+}
+
+function remoteSessionRowDetail(entry: RemoteSessionRowEntry, hideComputer: boolean) {
+  if (entry.movedTo) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1 text-fg-2">
+        <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+        <span className="truncate">Moved to {entry.movedTo}</span>
+      </span>
+    );
+  }
+  if (entry.state === "attention" && !entry.computerOffline && entry.needsYouPhrase) {
+    return <span className="min-w-0 truncate text-attn">{entry.needsYouPhrase}</span>;
+  }
+  if (entry.isLocal || hideComputer) {
+    return <span className="min-w-0 truncate text-fg-2">{entry.model}</span>;
+  }
+  return null;
+}
+
+function RemoteSessionLocation({
+  entry,
+  hideComputer,
+  hideProject,
+}: {
+  entry: RemoteSessionRowEntry;
+  hideComputer: boolean;
+  hideProject: boolean;
+}) {
+  const isOffline = Boolean(entry.computerOffline);
+  const showComputer = !entry.isLocal && !hideComputer;
+  return (
+    <>
+      {!hideProject && (
+        <WorkspaceBadge
+          className="max-w-24 shrink-[1000]"
+          identity={{ kind: "project", name: entry.project }}
+        />
+      )}
+      {showComputer && (
+        <>
+          {!hideProject && (
+            <span aria-hidden="true" className="text-faint">
+              ·
+            </span>
+          )}
+          <ComputerMetaLabel
+            className="shrink-0"
+            iconKind={entry.iconKind}
+            name={entry.computerName}
+            offline={isOffline}
+            platform={entry.platform}
+          />
+        </>
+      )}
+      {isOffline && hideComputer && <span className="shrink-0 text-micro text-faint">Offline</span>}
+    </>
   );
 }
 

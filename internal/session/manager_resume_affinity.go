@@ -44,22 +44,12 @@ func (m *Manager) applyResumeRouteAffinity(
 	}
 	primary := FallbackRoute{Provider: spec.provider, Model: spec.model, ReasoningEffort: spec.reasoningEffort}
 	candidates := append([]FallbackRoute{primary}, fallbackRoutesForAgent(&spec.workspace.Config, agentDef)...)
-	if spec.sessionType == SessionTypeCoordinator {
-		role := spec.workspace.Config.Roles.Coordinator
-		primary = FallbackRoute{Provider: role.Provider, Model: role.Model, ReasoningEffort: role.ReasoningEffort,
-			Speed: role.Speed, ACPOptions: ACPOptionSelectionsFromConfig(role.ACPOptions)}
-		candidates = append(
-			[]FallbackRoute{primary},
-			fallbackRoutesForChain(spec.workspace.Config.Roles.Coordinator.FallbackChain)...)
-	}
 	for index, route := range candidates {
 		if m.fallbackRouteMatchesAcceptedRoute(ctx, spec, agentDef, route, record) {
 			spec.command = strings.TrimSpace(route.Command)
 			spec.sessionEnv = compozyconfig.MergeSessionEnv(nil, route.SessionEnv)
 			spec.fallbackAttempt = index
-			if spec.sessionType == SessionTypeCoordinator {
-				spec.fallbackAttempt = record.Attempt
-			} else if index == 0 {
+			if index == 0 {
 				// A confirmed selection also governs a resume that keeps the primary AGY route.
 				applyResumeRuntimeOptions(spec)
 			}
@@ -78,9 +68,6 @@ func (m *Manager) applyResumeRouteAffinity(
 	spec.sessionEnv = nil
 	spec.fallbackAttempt = 0
 	switch {
-	case spec.sessionType == SessionTypeCoordinator:
-		spec.provider, spec.model, spec.reasoningEffort = primary.Provider, primary.Model, primary.ReasoningEffort
-		spec.speed, spec.acpOptions = primary.Speed, primary.ACPOptions
 	case record.Attempt > 0:
 		// The recorded binding came from a chain route: return to the primary route.
 		resetSpecToPrimaryRoute(spec)

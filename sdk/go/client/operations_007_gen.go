@@ -10,40 +10,6 @@ import (
 	"strings"
 )
 
-// DeleteTask Delete one task
-func (c *Client) DeleteTask(ctx context.Context, params DeleteTaskParams) error {
-	path := "/api/tasks/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteTaskExecutionProfileParams carries the path, query, and header parameters.
-type DeleteTaskExecutionProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteTaskExecutionProfile Delete one task execution profile
-func (c *Client) DeleteTaskExecutionProfile(ctx context.Context, params DeleteTaskExecutionProfileParams) error {
-	path := "/api/tasks/{id}/execution-profile"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
 // DeleteTerminalParams carries the path, query, and header parameters.
 type DeleteTerminalParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -332,6 +298,22 @@ func (c *Client) DismissAutomationSuggestion(ctx context.Context, params Dismiss
 	return &out, nil
 }
 
+// DismissComputerMoveParams carries the path, query, and header parameters.
+type DismissComputerMoveParams struct {
+	RequestID string `url:"request_id"`
+}
+
+// DismissComputerMove Dismiss an agent move proposal
+func (c *Client) DismissComputerMove(ctx context.Context, params DismissComputerMoveParams, body DismissComputerMoveRequest) (*DismissComputerMoveResponse, error) {
+	path := "/api/session-moves/requests/{request_id}/dismiss"
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	var out DismissComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DismissMigrationNoticeParams carries the path, query, and header parameters.
 type DismissMigrationNoticeParams struct {
 	Key string `url:"key"`
@@ -344,25 +326,17 @@ func (c *Client) DismissMigrationNotice(ctx context.Context, params DismissMigra
 	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
 }
 
-// DismissTaskParams carries the path, query, and header parameters.
-type DismissTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
+// DismissPeerComputerMoveParams carries the path, query, and header parameters.
+type DismissPeerComputerMoveParams struct {
+	RequestID string `url:"request_id"`
 }
 
-// DismissTask Dismiss one task inbox item
-func (c *Client) DismissTask(ctx context.Context, params DismissTaskParams) (*TaskTriageStateResponse, error) {
-	path := "/api/tasks/{id}/triage/dismiss"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskTriageStateResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+// DismissPeerComputerMove Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+func (c *Client) DismissPeerComputerMove(ctx context.Context, params DismissPeerComputerMoveParams, body DismissRequest) (*DismissComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/requests/{request_id}/dismiss"
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	var out DismissComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -446,4 +420,12 @@ func (c *Client) DownloadTerminalArtifact(ctx context.Context, params DownloadTe
 		return nil, err
 	}
 	return &out, nil
+}
+
+// DownloadTerminalRecordingParams carries the path, query, and header parameters.
+type DownloadTerminalRecordingParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -1,5 +1,6 @@
 import {
   apiClient,
+  apiClientFor,
   apiErrorCode,
   apiErrorDiagnosticMessage,
   apiRequestFailed,
@@ -7,6 +8,7 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
+import type { ComputerId } from "@/lib/computer-scope";
 
 import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
@@ -61,7 +63,12 @@ export function throwSessionDeriveError(
   );
 }
 
-export interface SessionDerivePreviewParams {
+export interface SessionDeriveScope {
+  computerId?: ComputerId;
+  profile?: string;
+}
+
+export interface SessionDerivePreviewParams extends SessionDeriveScope {
   /** Durable user message to cut through (fork from here); absent for the whole session. */
   messageId?: string;
 }
@@ -73,12 +80,13 @@ export async function fetchSessionDerivePreview(
   signal?: AbortSignal
 ): Promise<SessionDerivePreview> {
   const messageId = params.messageId?.trim();
-  const { data, error, response } = await apiClient.GET(
+  const { profile, computerId } = params;
+  const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/derive/preview",
     {
       params: {
         path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: sessionId },
-        query: messageId ? { message_id: messageId } : undefined,
+        query: messageId || profile ? { message_id: messageId || undefined, profile } : undefined,
       },
       signal,
     }
@@ -94,13 +102,17 @@ export async function continueSession(
   workspaceId: string,
   sessionId: string,
   body: ContinueSessionRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  { computerId, profile }: SessionDeriveScope = {}
 ): Promise<SessionDeriveResult> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/continue",
     {
       body,
-      params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: sessionId } },
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: sessionId },
+        query: profile ? { profile } : undefined,
+      },
       signal,
     }
   );

@@ -8,32 +8,28 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
 type hooksNotifier struct {
 	mu sync.RWMutex
 
-	logger                    *slog.Logger
-	now                       func() time.Time
-	hooks                     hookRuntime
-	agentEventNotify          session.Notifier
-	subprocessHealthRuntime   subprocessHealthRuntimeNotifier
-	eventSummaries            hookEventSummaryWriter
-	profileForSession         func(context.Context, string) (string, error)
-	taskRunEnqueuedHooks      []taskRunEnqueuedObserver
-	taskRunTerminalHooks      []taskRunTerminalObserver
-	loopStartedHooks          []loopStartedObserver
-	loopTerminalHooks         []loopTerminalObserver
-	taskStatusChangedHooks    []taskStatusChangedObserver
-	taskStatusProjectionHooks []taskStatusProjectionConsumer
-	taskLifecycleWatchHooks   []taskLifecycleWatchObserver
-	loopNodeTerminalHooks     []loopNodeTerminalObserver
-	automationRunWatchHooks   []automationRunWatchObserver
+	logger                     *slog.Logger
+	now                        func() time.Time
+	hooks                      hookRuntime
+	agentEventNotify           session.Notifier
+	subprocessHealthRuntime    subprocessHealthRuntimeNotifier
+	eventSummaries             hookEventSummaryWriter
+	profileForSession          func(context.Context, string) (string, error)
+	loopExecutionEnqueuedHooks []loopExecutionEnqueuedObserver
+	loopExecutionTerminalHooks []loopExecutionTerminalObserver
+	loopStartedHooks           []loopStartedObserver
+	loopTerminalHooks          []loopTerminalObserver
+	loopNodeTerminalHooks      []loopNodeTerminalObserver
+	automationRunWatchHooks    []automationRunWatchObserver
 
-	coordinatorWatchHooks []coordinatorWatchObserver
 	eventRecordWatchHooks []eventRecordWatchObserver
 	terminals             terminalRuntimeRecovery
 }
@@ -60,7 +56,7 @@ var _ session.CompactionHooks = (*hooksNotifier)(nil)
 var _ session.SpawnHooks = (*hooksNotifier)(nil)
 var _ session.AuthoredContextHooks = (*hooksNotifier)(nil)
 var _ session.AttentionHooks = (*hooksNotifier)(nil)
-var _ taskpkg.RunHookDispatcher = (*hooksNotifier)(nil)
+var _ execution.HookDispatcher = (*hooksNotifier)(nil)
 var _ session.AgentEventNotifier = (*hooksNotifier)(nil)
 var _ session.SubprocessHealthNotifier = (*hooksNotifier)(nil)
 
@@ -208,40 +204,4 @@ func (n *hooksNotifier) subprocessHealthNotifier() subprocessHealthRuntimeNotifi
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return n.subprocessHealthRuntime
-}
-
-func (n *hooksNotifier) AddTaskRunEnqueuedObserver(observer taskRunEnqueuedObserver) {
-	if n == nil || observer == nil {
-		return
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.taskRunEnqueuedHooks = append(n.taskRunEnqueuedHooks, observer)
-}
-
-func (n *hooksNotifier) taskRunEnqueuedObservers() []taskRunEnqueuedObserver {
-	if n == nil {
-		return nil
-	}
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	return append([]taskRunEnqueuedObserver(nil), n.taskRunEnqueuedHooks...)
-}
-
-func (n *hooksNotifier) AddTaskRunTerminalObserver(observer taskRunTerminalObserver) {
-	if n == nil || observer == nil {
-		return
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.taskRunTerminalHooks = append(n.taskRunTerminalHooks, observer)
-}
-
-func (n *hooksNotifier) taskRunTerminalObservers() []taskRunTerminalObserver {
-	if n == nil {
-		return nil
-	}
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	return append([]taskRunTerminalObserver(nil), n.taskRunTerminalHooks...)
 }

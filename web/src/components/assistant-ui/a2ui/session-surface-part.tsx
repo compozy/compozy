@@ -1,19 +1,19 @@
 import { Alert, AlertDescription, AlertTitle, Button, Card, CardContent, Pill } from "@compozy/ui";
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 
 import { cancelQueuedSessionPrompt } from "@/systems/session/adapters/session-input-api";
 import { submitSurfaceAction } from "@/systems/session/adapters/surface-action-api";
 import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
 import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
 
-import { resolveContext } from "./surface-data";
-import { SurfaceNode, type SurfaceActionEvent, type SurfaceRenderContext } from "./surface-node";
+import { OfficialSurface, type SurfaceActionEvent } from "./official-surface";
 import { useSessionSurfaceScope } from "./hooks/use-session-surface-scope";
 
 type ActionState =
   | { kind: "idle" }
   | { kind: "pending"; name: string }
   | { kind: "queued"; name: string; queueEntryId: string; position: number }
+  | { kind: "accepted"; name: string }
   | { kind: "expired"; name: string }
   | { kind: "error"; name: string; message: string };
 
@@ -44,14 +44,9 @@ export function SessionSurfacePart({ data }: { data: SurfacePayload }) {
  */
 function SurfaceCard({ data }: { data: SurfacePayload }) {
   const scope = useSessionSurfaceScope();
-  const [model, setModel] = useState<unknown>(data.data_model ?? {});
   const [action, setAction] = useState<ActionState>({ kind: "idle" });
-  const components = useMemo(
-    () => new Map((data.components ?? []).map(component => [component.id, component])),
-    [data.components]
-  );
-
-  if (!components.has("root")) {
+  const pendingAction = useRef(false);
+  if (!data.components?.some(component => component.id === "root")) {
     return (
       <Card size="sm">
         <CardContent>
@@ -64,7 +59,8 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
   }
 
   const dispatch = (event: SurfaceActionEvent) => {
-    if (!scope || action.kind === "pending") return;
+    if (!scope || pendingAction.current) return;
+    pendingAction.current = true;
     setAction({ kind: "pending", name: event.name });
     void submitSurfaceAction(scope.workspaceId, scope.sessionId, data.surface_id, {
       action: {
@@ -74,7 +70,7 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
           surfaceId: data.surface_id,
           sourceComponentId: event.componentId,
           timestamp: new Date().toISOString(),
-          context: resolveContext(event.context, model),
+          context: event.context,
           ...(event.userMessage ? { userMessage: event.userMessage } : {}),
         },
       },
@@ -82,12 +78,16 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
       idempotency_key: `surface-${data.surface_id}-${crypto.randomUUID()}`,
     })
       .then(result => {
-        setAction({
-          kind: "queued",
-          name: event.name,
-          queueEntryId: result.queue_entry_id ?? "",
-          position: result.queue_position ?? 1,
-        });
+        if (result.status === "queued") {
+          setAction({
+            kind: "queued",
+            name: event.name,
+            queueEntryId: result.queue_entry_id ?? "",
+            position: result.queue_position,
+          });
+        } else {
+          setAction({ kind: "accepted", name: event.name });
+        }
       })
       .catch((error: unknown) => {
         if (error instanceof SessionApiError && error.status === 409) {
@@ -99,6 +99,9 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
           name: event.name,
           message: error instanceof Error ? error.message : "The action could not be queued.",
         });
+      })
+      .finally(() => {
+        pendingAction.current = false;
       });
   };
 
@@ -115,14 +118,6 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
       });
   };
 
-  const context: SurfaceRenderContext = {
-    components,
-    model,
-    disabled: !scope || action.kind === "pending",
-    onModelChange: setModel,
-    onAction: dispatch,
-  };
-
   return (
     <section aria-label={`Surface ${data.surface_id}`} data-surface-id={data.surface_id}>
       <Card size="sm" className="w-full">
@@ -135,7 +130,11 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
               revision {data.revision}
             </span>
           </div>
-          <SurfaceNode ctx={context} id="root" />
+          <OfficialSurface
+            data={data}
+            disabled={!scope || action.kind === "pending"}
+            onAction={dispatch}
+          />
           <ActionFeedback action={action} onCancelQueued={cancelQueued} />
         </CardContent>
       </Card>
@@ -155,6 +154,12 @@ function ActionFeedback({
       return (
         <p aria-live="polite" className="text-caption text-muted-foreground">
           Sending {action.name}…
+        </p>
+      );
+    case "accepted":
+      return (
+        <p aria-live="polite" className="text-caption text-muted-foreground">
+          {action.name} sent to the session.
         </p>
       );
     case "queued":

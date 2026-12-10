@@ -62,6 +62,31 @@ func (d *Daemon) bootToolRegistry(
 			state.toolArtifacts,
 		)),
 	}
+	registryOptions = d.toolRegistryObservabilityOptions(ctx, state, workspaceBinder, registryOptions)
+	registry, err = toolspkg.NewRegistry(registryOptions...)
+	if err != nil {
+		return fmt.Errorf("daemon: create tool registry: %w", err)
+	}
+	bindSessionMCPAuthority(state, policyResolver, registry)
+	if commands, ok := state.commandService.(*sessionCommandService); ok {
+		commands.grantPolicy = policyResolver
+		commands.invalidateGrantTools = goalToolProjectionInvalidator(state)
+	}
+	state.toolRegistry = registry
+	state.toolsets = registry
+	state.toolApprovals = &boundToolApprovalIssuer{tokens: approvalTokens, registry: registry, binder: workspaceBinder}
+	state.deps.ToolRegistry = registry
+	state.deps.Toolsets = registry
+	state.deps.ToolApprovals = state.toolApprovals
+	return nil
+}
+
+func (d *Daemon) toolRegistryObservabilityOptions(
+	ctx context.Context,
+	state *bootState,
+	workspaceBinder *nativeWorkspaceInputBinder,
+	registryOptions []toolspkg.RegistryOption,
+) []toolspkg.RegistryOption {
 	if state.hooks != nil {
 		registryOptions = append(registryOptions, toolspkg.WithHookRunner(&nativeToolHookRunner{
 			hooks: state.hooks, binder: workspaceBinder, now: d.now,
@@ -74,25 +99,13 @@ func (d *Daemon) bootToolRegistry(
 			toolspkg.WithProjectionGeneration(state.toolProjectionEpoch.Snapshot),
 		)
 	}
-	registryOptions = appendToolEventSinkOption(
+	return appendToolEventSinkOption(
 		ctx,
 		registryOptions,
 		state.registry,
 		d.now,
 		optionalDaemonSessionProfileResolver(state.sessions, "daemon: tool event session profile is unavailable"),
 	)
-	registry, err = toolspkg.NewRegistry(registryOptions...)
-	if err != nil {
-		return fmt.Errorf("daemon: create tool registry: %w", err)
-	}
-	bindSessionMCPAuthority(state, policyResolver, registry)
-	state.toolRegistry = registry
-	state.toolsets = registry
-	state.toolApprovals = &boundToolApprovalIssuer{tokens: approvalTokens, registry: registry, binder: workspaceBinder}
-	state.deps.ToolRegistry = registry
-	state.deps.Toolsets = registry
-	state.deps.ToolApprovals = state.toolApprovals
-	return nil
 }
 
 func nativeWorkspaceIDResolver(state *bootState) func(context.Context, string) (string, error) {

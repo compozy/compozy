@@ -420,9 +420,11 @@ func (c *Client) DeleteSettingsProvider(ctx context.Context, params DeleteSettin
 
 // DeleteSubagentParams carries the path, query, and header parameters.
 type DeleteSubagentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SubagentID  string  `url:"subagent_id"`
-	Profile     *string `url:"profile"`
+	WorkspaceID  string  `url:"workspace_id"`
+	SubagentID   string  `url:"subagent_id"`
+	Processes    *string `url:"processes"`
+	WithChildren *bool   `url:"with_children"`
+	Profile      *string `url:"profile"`
 }
 
 // DeleteSubagent Delete a delegated subagent and its child session
@@ -431,6 +433,12 @@ func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
 	query := url.Values{}
+	if params.Processes != nil {
+		query.Set("processes", *params.Processes)
+	}
+	if params.WithChildren != nil {
+		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -438,10 +446,4 @@ func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams
 		path += "?" + query.Encode()
 	}
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteTaskParams carries the path, query, and header parameters.
-type DeleteTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

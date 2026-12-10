@@ -15,9 +15,11 @@ import {
 
 import { cn } from "@/lib/utils";
 
-import type { SessionSelectionVerbs } from "../../lib/session-selection-verbs";
+import {
+  selectionMembersLabel,
+  type SessionSelectionVerbs,
+} from "../../lib/session-selection-verbs";
 import { SESSION_LIST_BAR_CLASS } from "../../lib/session-list-bar-class";
-import { sessionCountLabel } from "../../lib/session-folders";
 import { SessionSelectionMenuItems } from "./session-list-selection-menu";
 
 interface SessionListSelectionBarProps {
@@ -43,7 +45,7 @@ export function SessionListSelectionBar({
 }: SessionListSelectionBarProps) {
   const { count, disabled, onDelete } = verbs;
   const allLabel = allSelected ? "Clear selection" : "Select all";
-  const deleteLabel = `Delete ${sessionCountLabel(count)}`;
+  const deleteLabel = `Delete ${selectionMembersLabel(count, verbs.subagents?.count)}`;
   return (
     <div
       role="toolbar"

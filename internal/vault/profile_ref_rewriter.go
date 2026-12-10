@@ -10,8 +10,9 @@ import (
 
 const (
 	//nolint:gosec // These values are SQL table identifiers, not credentials.
-	mcpAuthTokensTable         = "mcp_auth_tokens"
-	mcpOAuthRegistrationsTable = "mcp_oauth_registrations"
+	mcpAuthTokensTable          = "mcp_auth_tokens"
+	mcpOAuthRegistrationsTable  = "mcp_oauth_registrations"
+	mcpAuthGrantRejectionsTable = "mcp_auth_grant_rejections"
 )
 
 // ProfileRefRewrite identifies one persisted ref mutation included in a profile rename.
@@ -36,6 +37,13 @@ type profileRefLocation struct {
 	column string
 }
 
+// profileMCPOwnerLocation is a column that stores a profile or workspace-profile MCP owner ID.
+type profileMCPOwnerLocation struct {
+	profileRefLocation
+	// touch is true when the table records the rewrite time in updated_at.
+	touch bool
+}
+
 type profileRefPrefix struct {
 	old string
 	new string
@@ -55,9 +63,16 @@ var profileRefLocations = []profileRefLocation{
 	},
 }
 
-var profileMCPRowLocations = []profileRefLocation{
-	{name: "mcp_auth_tokens.workspace_id", table: mcpAuthTokensTable, column: "workspace_id"},
-	{name: "mcp_oauth_registrations.workspace_id", table: mcpOAuthRegistrationsTable, column: "workspace_id"},
+var profileMCPRowLocations = []profileMCPOwnerLocation{
+	{name: "mcp_auth_tokens.workspace_id", table: mcpAuthTokensTable, column: "workspace_id", touch: true},
+	{
+		name:   "mcp_oauth_registrations.workspace_id",
+		table:  mcpOAuthRegistrationsTable,
+		column: "workspace_id",
+		touch:  true,
+	},
+	// A rejected grant keeps its notice ID through the rename, so the bell and its acknowledgement stay intact.
+	{name: "mcp_auth_grant_rejections.scope_id", table: mcpAuthGrantRejectionsTable, column: "scope_id"},
 }
 
 // ProfileRefRewriter rebinds profile-owned ciphertext and every daemon-owned ref atomically in a caller transaction.
@@ -147,9 +162,10 @@ func listProfileMCPOwnerRewrites(
 ) ([]ProfileRefRewrite, error) {
 	rewrites := make([]ProfileRefRewrite, 0)
 	for _, location := range profileMCPRowLocations {
-		query := "SELECT scope, workspace_id FROM " + location.table +
-			" WHERE (scope = 'profile' AND workspace_id = ?) OR" +
-			" (scope = 'workspace_profile' AND SUBSTR(workspace_id, -LENGTH(?)) = ?) ORDER BY scope, workspace_id"
+		column := location.column
+		query := "SELECT scope, " + column + " FROM " + location.table +
+			" WHERE (scope = 'profile' AND " + column + " = ?) OR" +
+			" (scope = 'workspace_profile' AND SUBSTR(" + column + ", -LENGTH(?)) = ?) ORDER BY scope, " + column
 		suffix := "@pf:" + strings.TrimSpace(oldName)
 		rows, queryErr := q.QueryContext(ctx, query, strings.TrimSpace(oldName), suffix, suffix)
 		if queryErr != nil {
@@ -221,18 +237,38 @@ func (r *ProfileRefRewriter) RewriteProfileRefs(
 		}
 	}
 	for _, location := range profileMCPRowLocations {
-		query := "UPDATE " + location.table +
-			" SET workspace_id = CASE WHEN scope = 'profile' THEN ? ELSE" +
-			" SUBSTR(workspace_id, 1, LENGTH(workspace_id) - LENGTH(?)) || ? END, updated_at = ?" +
-			" WHERE (scope = 'profile' AND workspace_id = ?) OR" +
-			" (scope = 'workspace_profile' AND SUBSTR(workspace_id, -LENGTH(?)) = ?)"
-		oldSuffix := "@pf:" + strings.TrimSpace(oldName)
-		if _, err := exec.ExecContext(
-			ctx, query, strings.TrimSpace(newName), oldSuffix, "@pf:"+strings.TrimSpace(newName), updatedAt,
-			strings.TrimSpace(oldName), oldSuffix, oldSuffix,
-		); err != nil {
-			return fmt.Errorf("vault: rewrite profile MCP owner in %s: %w", location.name, err)
+		if err := rewriteProfileMCPOwners(ctx, exec, location, oldName, newName, updatedAt); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func rewriteProfileMCPOwners(
+	ctx context.Context,
+	exec profileRefSQLExecutor,
+	location profileMCPOwnerLocation,
+	oldName string,
+	newName string,
+	updatedAt string,
+) error {
+	oldName = strings.TrimSpace(oldName)
+	newName = strings.TrimSpace(newName)
+	oldSuffix := "@pf:" + oldName
+	column := location.column
+	set := column + " = CASE WHEN scope = 'profile' THEN ? ELSE" +
+		" SUBSTR(" + column + ", 1, LENGTH(" + column + ") - LENGTH(?)) || ? END"
+	args := []any{newName, oldSuffix, "@pf:" + newName}
+	if location.touch {
+		set += ", updated_at = ?"
+		args = append(args, updatedAt)
+	}
+	query := "UPDATE " + location.table + " SET " + set +
+		" WHERE (scope = 'profile' AND " + column + " = ?) OR" +
+		" (scope = 'workspace_profile' AND SUBSTR(" + column + ", -LENGTH(?)) = ?)"
+	args = append(args, oldName, oldSuffix, oldSuffix)
+	if _, err := exec.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("vault: rewrite profile MCP owner in %s: %w", location.name, err)
 	}
 	return nil
 }

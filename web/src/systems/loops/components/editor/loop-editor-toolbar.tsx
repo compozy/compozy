@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { Button, cn, PillGroup, type PillGroupItem } from "@compozy/ui";
 
 import type { LoopEditorView } from "../../hooks/use-loop-editor-state";
+import { LOOP_EDITOR_FIT_VIEW_OPTIONS } from "../../lib/loop-editor-layout";
 import type { PaletteItem } from "../../lib/loop-palette";
 import type { LoopEditorPaletteMode } from "../../lib/loop-editor-types";
 import { EDITOR_TOOLBAR_CLASS } from "./loop-editor-chrome-parts";
@@ -121,7 +122,10 @@ export function LoopEditorToolbar({
           <ToolIcon label="Zoom in" onClick={() => void flow.zoomIn()}>
             <ZoomIn aria-hidden="true" className="size-3.5" />
           </ToolIcon>
-          <ToolIcon label="Fit view" onClick={() => void flow.fitView()}>
+          <ToolIcon
+            label="Fit view"
+            onClick={() => void flow.fitView(LOOP_EDITOR_FIT_VIEW_OPTIONS)}
+          >
             <Maximize aria-hidden="true" className="size-3.5" />
           </ToolIcon>
         </div>

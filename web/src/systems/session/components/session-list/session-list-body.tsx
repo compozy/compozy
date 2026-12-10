@@ -25,7 +25,7 @@ import type { SessionListComputerLayout } from "../../lib/session-list-preferenc
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import type { buildSessionListThreads } from "../../lib/session-list-threads";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, WorkspaceFolderPayload } from "../../types";
 import { SessionListComputerBody } from "./session-list-computer-body";
@@ -65,7 +65,7 @@ export interface SessionListSingleBodyProps {
   rankPrefix?: readonly number[];
   filtering: boolean;
   normalizedFilter: string;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -132,7 +132,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
     <div
       className={singleBodyScrollClass(embedded)}
       data-session-list-scroll={embedded ? undefined : true}
-      aria-busy={view.catalog?.paging || undefined}
+      aria-busy={view.catalog?.placeholder || undefined}
     >
       {pinnedSection}
       <SessionListSections
@@ -150,7 +150,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
         onThreadBranchChange={props.onThreadBranchChange}
         onToggleFolder={folders.toggleFolder}
         onSelectSession={session => {
-          if (view.partitions || !view.catalog?.paging) props.onSelectSession(session);
+          if (view.partitions || !view.catalog?.placeholder) props.onSelectSession(session);
         }}
         onNewSessionInFolder={folderId => props.onNewSession({ folderId })}
         onFolderDialog={folders.setDialog}
@@ -175,7 +175,7 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
     <div
       className={singleBodyScrollClass(embedded)}
       data-session-list-scroll={embedded ? undefined : true}
-      aria-busy={view.catalog?.paging || undefined}
+      aria-busy={view.catalog?.placeholder || undefined}
     >
       {pinnedSection}
       <SessionListBadgeContext value={view.badgeOf}>
@@ -187,7 +187,7 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
           ownerOf={ownerOf}
           onThreadBranchChange={props.onThreadBranchChange}
           onSelectSession={session => {
-            if (!view.catalog?.paging) props.onSelectSession(session);
+            if (!view.catalog?.placeholder) props.onSelectSession(session);
           }}
           selection={readOnly ? undefined : rowSelection}
           readOnly={readOnly}
@@ -223,7 +223,7 @@ export interface SessionListMultiComputerBodyProps {
   bulk: ReturnType<typeof useSessionListBulkSelection>;
   groupSelection: SessionListGroupSelection;
   filtering: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;

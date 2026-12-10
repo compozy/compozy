@@ -2,11 +2,27 @@ import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
 import { activityEntriesFixture, activityRollupFixture } from "./activity-fixtures";
-import { homeActivityFixture, homeOverviewFixture } from "./fixtures";
+import {
+  homeActivityFixture,
+  homeFinishedSessionsSummaryFixture,
+  homeLoopAttentionNodesFixture,
+  homeLoopExecutionsSummaryFixture,
+  homeOverviewFixture,
+} from "./fixtures";
 
 export const handlers: HttpHandler[] = [
   compozyApiMock.get("/api/observe/overview", () =>
     HttpResponse.json({ overview: homeOverviewFixture })
+  ),
+  compozyApiMock.get("/api/loop-executions/summary", () =>
+    HttpResponse.json(homeLoopExecutionsSummaryFixture)
+  ),
+  compozyApiMock.get("/api/sessions/finished-summary", () =>
+    HttpResponse.json(homeFinishedSessionsSummaryFixture)
+  ),
+  compozyApiMock.get("/api/loop-nodes", () => HttpResponse.json(homeLoopAttentionNodesFixture)),
+  compozyApiMock.get("/api/workspaces/{workspace_id}/loop-nodes", () =>
+    HttpResponse.json(homeLoopAttentionNodesFixture)
   ),
   compozyApiMock.get("/api/permissions/rollup", ({ request }) =>
     HttpResponse.json(

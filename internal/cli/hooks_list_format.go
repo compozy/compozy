@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // collapseWorkspaceScopedHooks keeps one entry per set of hooks that differ only in their
@@ -34,6 +35,16 @@ func workspaceScopedHookKey(hook HookCatalogRecord) string {
 	return string(encoded)
 }
 
+func hookCatalogStateLabel(item HookCatalogRecord) string {
+	if !item.Retired {
+		return cliActiveKey
+	}
+	if replacement := strings.TrimSpace(item.RetirementReplacement); replacement != "" {
+		return fmt.Sprintf("retired (use %s)", replacement)
+	}
+	return "retired"
+}
+
 func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 	return listBundle(
 		hooks,
@@ -44,8 +55,9 @@ func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 			automationNameValue,
 			hooksEventValue,
 			authoredContextSourceValue,
-			taskModeValue,
+			cliOutputModeValue,
 			cliPriorityValue,
+			cliOutputStateValue,
 		},
 		"hooks",
 		[]string{
@@ -57,6 +69,7 @@ func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 			hooksModeKey,
 			configRequiredKey,
 			"priority",
+			cliOutputStateKey,
 		},
 		func(item HookCatalogRecord) []string {
 			return []string{
@@ -66,6 +79,7 @@ func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 				stringOrDash(item.Source),
 				stringOrDash(item.Mode),
 				strconv.Itoa(item.Priority),
+				hookCatalogStateLabel(item),
 			}
 		},
 		func(item HookCatalogRecord) []string {
@@ -78,6 +92,7 @@ func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 				item.Mode,
 				strconv.FormatBool(item.Required),
 				strconv.Itoa(item.Priority),
+				hookCatalogStateLabel(item),
 			}
 		},
 	)

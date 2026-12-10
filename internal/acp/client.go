@@ -29,7 +29,6 @@ const (
 	defaultPermissionWait       = 5 * time.Minute
 	defaultProcessRecordTimeout = time.Second
 	defaultClientName           = "compozy"
-	defaultClientVersion        = "dev"
 )
 
 // defaultModelCatalogBudget bounds how long a model pin waits for a catalog that the

@@ -36,7 +36,6 @@ type nativeToolAvailabilitySet struct {
 	agentCreate          *toolspkg.NativeAvailabilityGroup
 	agentCatalog         *toolspkg.NativeAvailabilityGroup
 	vault                *toolspkg.NativeAvailabilityGroup
-	tasks                *toolspkg.NativeAvailabilityGroup
 	observe              *toolspkg.NativeAvailabilityGroup
 	config               *toolspkg.NativeAvailabilityGroup
 	hookRead             *toolspkg.NativeAvailabilityGroup
@@ -144,7 +143,6 @@ func (n *daemonNativeTools) applySessionNativeToolAvailability(availability *nat
 		return n.deps.AgentCatalog != nil && n.deps.Workspaces != nil
 	})
 	availability.vault = n.dependencyAvailability(func() bool { return n.deps.Vault != nil })
-	n.applyTaskNativeToolAvailability(availability)
 }
 
 func (n *daemonNativeTools) worktreeAvailability() *toolspkg.NativeAvailabilityGroup {
@@ -168,10 +166,6 @@ func (n *daemonNativeTools) worktreeAvailability() *toolspkg.NativeAvailabilityG
 			return toolspkg.Unavailable(toolspkg.ReasonWorktreeGitUnavailable)
 		}
 	})
-}
-
-func (n *daemonNativeTools) applyTaskNativeToolAvailability(availability *nativeToolAvailabilitySet) {
-	availability.tasks = n.dependencyAvailability(func() bool { return n.deps.Tasks != nil })
 }
 
 func (n *daemonNativeTools) applyServiceNativeToolAvailability(availability *nativeToolAvailabilitySet) {

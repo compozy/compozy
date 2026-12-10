@@ -108,73 +108,42 @@ type hookRuntime interface {
 		context.Context,
 		hookspkg.ContextPostCompactPayload,
 	) (hookspkg.ContextPostCompactPayload, error)
-	DispatchCoordinatorPreSpawn(
+	DispatchLoopExecutionEnqueued(
 		context.Context,
-		hookspkg.CoordinatorPreSpawnPayload,
-	) (hookspkg.CoordinatorPreSpawnPayload, error)
-	DispatchCoordinatorSpawned(
+		hookspkg.LoopExecutionEnqueuedPayload,
+	) (hookspkg.LoopExecutionEnqueuedPayload, error)
+	DispatchLoopExecutionPreClaim(
 		context.Context,
-		hookspkg.CoordinatorSpawnedPayload,
-	) (hookspkg.CoordinatorSpawnedPayload, error)
-	DispatchCoordinatorDecision(
+		hookspkg.LoopExecutionPreClaimPayload,
+	) (hookspkg.LoopExecutionPreClaimPayload, error)
+	DispatchLoopExecutionClaimed(
 		context.Context,
-		hookspkg.CoordinatorDecisionPayload,
-	) (hookspkg.CoordinatorDecisionPayload, error)
-	DispatchCoordinatorStopped(
+		hookspkg.LoopExecutionClaimedPayload,
+	) (hookspkg.LoopExecutionClaimedPayload, error)
+	DispatchLoopExecutionLeaseExtended(
 		context.Context,
-		hookspkg.CoordinatorStoppedPayload,
-	) (hookspkg.CoordinatorStoppedPayload, error)
-	DispatchCoordinatorFailed(
+		hookspkg.LoopExecutionLeaseExtendedPayload,
+	) (hookspkg.LoopExecutionLeaseExtendedPayload, error)
+	DispatchLoopExecutionLeaseExpired(
 		context.Context,
-		hookspkg.CoordinatorFailedPayload,
-	) (hookspkg.CoordinatorFailedPayload, error)
-	DispatchTaskBlocked(context.Context, hookspkg.TaskBlockedPayload) (hookspkg.TaskBlockedPayload, error)
-	DispatchTaskUnblocked(context.Context, hookspkg.TaskUnblockedPayload) (hookspkg.TaskUnblockedPayload, error)
-	DispatchTaskNeedsAttention(
+		hookspkg.LoopExecutionLeaseExpiredPayload,
+	) (hookspkg.LoopExecutionLeaseExpiredPayload, error)
+	DispatchLoopExecutionLeaseRecovered(
 		context.Context,
-		hookspkg.TaskNeedsAttentionPayload,
-	) (hookspkg.TaskNeedsAttentionPayload, error)
-	DispatchTaskRecovered(context.Context, hookspkg.TaskRecoveredPayload) (hookspkg.TaskRecoveredPayload, error)
-	DispatchTaskStatusChanged(
+		hookspkg.LoopExecutionLeaseRecoveredPayload,
+	) (hookspkg.LoopExecutionLeaseRecoveredPayload, error)
+	DispatchLoopExecutionReleased(
 		context.Context,
-		hookspkg.TaskStatusChangedPayload,
-	) (hookspkg.TaskStatusChangedPayload, error)
-	DispatchTaskRunEnqueued(
+		hookspkg.LoopExecutionReleasedPayload,
+	) (hookspkg.LoopExecutionReleasedPayload, error)
+	DispatchLoopExecutionCompleted(
 		context.Context,
-		hookspkg.TaskRunEnqueuedPayload,
-	) (hookspkg.TaskRunEnqueuedPayload, error)
-	DispatchTaskRunPreClaim(
+		hookspkg.LoopExecutionTerminalPayload,
+	) (hookspkg.LoopExecutionTerminalPayload, error)
+	DispatchLoopExecutionFailed(
 		context.Context,
-		hookspkg.TaskRunPreClaimPayload,
-	) (hookspkg.TaskRunPreClaimPayload, error)
-	DispatchTaskRunPostClaim(
-		context.Context,
-		hookspkg.TaskRunPostClaimPayload,
-	) (hookspkg.TaskRunPostClaimPayload, error)
-	DispatchTaskRunLeaseExtended(
-		context.Context,
-		hookspkg.TaskRunLeaseExtendedPayload,
-	) (hookspkg.TaskRunLeaseExtendedPayload, error)
-	DispatchTaskRunLeaseExpired(
-		context.Context,
-		hookspkg.TaskRunLeaseExpiredPayload,
-	) (hookspkg.TaskRunLeaseExpiredPayload, error)
-	DispatchTaskRunLeaseRecovered(
-		context.Context,
-		hookspkg.TaskRunLeaseRecoveredPayload,
-	) (hookspkg.TaskRunLeaseRecoveredPayload, error)
-	DispatchTaskRunReleased(
-		context.Context,
-		hookspkg.TaskRunReleasedPayload,
-	) (hookspkg.TaskRunReleasedPayload, error)
-	DispatchTaskRunCompleted(
-		context.Context,
-		hookspkg.TaskRunCompletedPayload,
-	) (hookspkg.TaskRunCompletedPayload, error)
-	DispatchTaskRunFailed(
-		context.Context,
-		hookspkg.TaskRunFailedPayload,
-	) (hookspkg.TaskRunFailedPayload, error)
+		hookspkg.LoopExecutionTerminalPayload,
+	) (hookspkg.LoopExecutionTerminalPayload, error)
 	DispatchLoopStarted(
 		context.Context,
 		hookspkg.LoopStartedPayload,

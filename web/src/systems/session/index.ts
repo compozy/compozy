@@ -58,6 +58,7 @@ export type {
   SessionAttentionEventPayload,
   SessionAttentionSummary,
   OperatorNotificationEventPayload,
+  MCPAuthGrantRejectedEventPayload,
   SessionCatalogEventPayload,
   SessionCommandPayload,
   SessionCommandsResponse,
@@ -240,6 +241,7 @@ export {
   SessionTransportHistoryResetNotice,
 } from "./components/session-transport-notices";
 export { sessionKeys } from "./lib/query-keys";
+export { sessionRowKey } from "./lib/session-row-ref";
 export { sessionLaunchPreviewOptions } from "./lib/session-catalog-options";
 export {
   cachedForeignSessionOwner,
@@ -290,7 +292,6 @@ export {
 } from "./lib/session-query-invalidation";
 // Busy-input surface — default mode, steer delivery, refusals, send outcome (./busy-input).
 export * from "./busy-input";
-
 export type {
   SessionGoalFeedback,
   SessionStoreContext,
@@ -313,8 +314,6 @@ export {
 } from "./components/session-create-dialog";
 export { SessionCreateDialogHost } from "./components/session-create-dialog-host";
 export { SessionLoadOlderButton } from "./components/session-load-older-button";
-export { SessionForkMessageAction } from "./components/session-fork-message-action";
-export { SessionRewindMessageAction } from "./components/session-rewind-message-action";
 export {
   SessionResumeFailure,
   type SessionResumeFailureProps,
@@ -474,6 +473,7 @@ export {
 export * from "./environment";
 // Derive surface — continue (and fork) plus origin display (./derive).
 export * from "./derive";
+export * from "./computer-move";
 // Board surface — Sessions board plus its pull-request facts (./board).
 export * from "./board";
 export { sendFirstPrompt, FIRST_PROMPT_SEND_FAILED } from "./lib/session-first-prompt";
@@ -497,3 +497,4 @@ export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
+export * from "./transcript-components";

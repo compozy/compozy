@@ -1352,6 +1352,57 @@ func TestSubagentUIProjection(t *testing.T) {
 
 // Invariant: one authored send projects one updatable card with typed reply metadata; owner: transcript.
 func TestSessionMessageUIProjection(t *testing.T) {
+	t.Run("Should resolve hosted envelopes only with consistent identity", func(t *testing.T) {
+		t.Parallel()
+		const canonical = "mcp__compozy-hosted-tools__compozy__session_prompt"
+		for _, test := range []struct {
+			name, identity, server, tool string
+			wantCard                     bool
+		}{
+			{"absent name", canonical, "compozy-hosted-tools", "", true},
+			{"matching name", canonical, "compozy-hosted-tools", "compozy__session_prompt", true},
+			{"conflicting name", canonical, "compozy-hosted-tools", "compozy__notify", false},
+			{"foreign server", canonical, "other", "", false},
+			{"noncanonical identity", "compozy__session_prompt", "compozy-hosted-tools", "", false},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
+				envelope := map[string]any{
+					"ServerName":  test.server,
+					"Arguments":   map[string]any{"session_id": "target", "message": "example"},
+					"toolSummary": "Send example",
+				}
+				if test.tool != "" {
+					envelope["ToolName"] = test.tool
+				}
+				input, err := json.Marshal(envelope)
+				if err != nil {
+					t.Fatal(err)
+				}
+				call := acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "send", TurnID: "turn"}.
+					WithTool(test.identity, input, false)
+				content, err := MarshalAgentEvent(call)
+				if err != nil {
+					t.Fatal(err)
+				}
+				row := store.SessionEvent{Type: call.Type, TurnID: "turn", Sequence: 1, Content: content}
+				card, ok := SessionMessagePartForStoredEvent(row)
+				if ok != test.wantCard || ok && card.TargetSessionID != "target" {
+					t.Fatalf("card = %+v, present = %t, want %t", card, ok, test.wantCard)
+				}
+				var stored struct {
+					Input json.RawMessage `json:"tool_input"`
+				}
+				if err := json.Unmarshal([]byte(content), &stored); err != nil {
+					t.Fatal(err)
+				}
+				if string(stored.Input) != string(input) {
+					t.Fatalf("stored input changed: %s", stored.Input)
+				}
+			})
+		}
+	})
+
 	t.Run("Should keep a send made inside a provider-native subagent attributed to it", func(t *testing.T) {
 		t.Parallel()
 		call := acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "child-send", TurnID: "turn"}.WithTool(

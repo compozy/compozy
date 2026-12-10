@@ -7,7 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 func promptRedactRaw(raw json.RawMessage) json.RawMessage {
@@ -52,7 +52,7 @@ func promptRedactValue(value any) any {
 }
 
 func promptRedactString(value string) string {
-	return diagnostics.Redact(taskpkg.RedactClaimTokens(value))
+	return diagnostics.Redact(actorpkg.RedactClaimTokens(value))
 }
 
 func promptKeyCarriesSecret(key string) bool {

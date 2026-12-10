@@ -144,7 +144,6 @@ func newHTTPModelCatalogRouter(
 		agentLoader:  compozyconfig.LoadAgentDef,
 		httpPort:     cfg.HTTP.Port,
 		workspaces:   stubWorkspaceService{},
-		tasks:        &stubTaskManager{},
 	})
 	return newTestRouter(t, handlers)
 }

@@ -38,3 +38,107 @@ WHERE receipt.child_session_id = sqlc.arg(session_id)
   AND receipt.kind = 'side'
   AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
 LIMIT 1;
+
+-- name: GetSessionReplacement :one
+SELECT child_session_id FROM session_replacements WHERE source_session_id = ?;
+
+-- name: ReplaceDerivedSource :execrows
+INSERT INTO session_replacements (source_session_id, child_session_id)
+VALUES (sqlc.arg(source_id), sqlc.arg(child_id))
+ON CONFLICT (source_session_id) DO NOTHING;
+
+-- name: CopyReplacementPin :exec
+UPDATE sessions
+SET pinned_at = (SELECT source.pinned_at FROM sessions AS source WHERE source.id = sqlc.arg(source_id)),
+    pin_position = (SELECT source.pin_position FROM sessions AS source WHERE source.id = sqlc.arg(source_id))
+WHERE sessions.id = sqlc.arg(child_id);
+
+-- name: CopyReplacementPlacement :exec
+INSERT INTO session_placements (session_id, profile_id, workspace_id, folder_id, position, updated_at)
+SELECT sqlc.arg(child_id), source.profile_id, source.workspace_id, source.folder_id, source.position, source.updated_at
+FROM session_placements AS source
+WHERE source.session_id = sqlc.arg(source_id);
+
+-- name: ListSessionReplacements :many
+SELECT source_session_id, child_session_id FROM session_replacements;
+
+-- name: SessionReplacementBlockingWork :one
+WITH RECURSIVE family_parents(id) AS (
+  SELECT CAST(sqlc.arg(source_id) AS TEXT) AS id
+  UNION
+  SELECT edge.source_session_id AS id
+  FROM family_parents JOIN session_replacements AS edge ON edge.child_session_id = family_parents.id
+), family_children(id) AS (
+  SELECT child.id AS id FROM family_parents
+  JOIN sessions AS parent ON parent.id = family_parents.id
+  JOIN sessions AS child ON child.parent_session_id = parent.id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind NOT IN ('continue','fork')
+  UNION
+  SELECT edge.child_session_id AS id
+  FROM family_children JOIN session_replacements AS edge ON edge.source_session_id = family_children.id
+)
+SELECT CAST(CASE
+  WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = sqlc.arg(source_id)
+    AND status IN ('active', 'delivering')) THEN 'monitors'
+  WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = sqlc.arg(source_id)
+    AND status IN ('queued', 'dispatching'))
+   OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = sqlc.arg(source_id)
+    AND state IN ('reserved','dispatch_committed')) THEN 'messages'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE sender_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'replies'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
+  WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
+    WHERE child.state IN ('starting','active','stopping')
+      AND NOT EXISTS (SELECT 1 FROM session_replacements AS edge WHERE edge.source_session_id = child.id))
+   OR EXISTS (SELECT 1 FROM family_parents
+    JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
+    WHERE subagent.status IN ('queued','running','waiting')) THEN 'children'
+  ELSE '' END AS TEXT) AS blocking_work;
+
+-- name: GetCurrentSessionReplacement :one
+WITH RECURSIVE successors(id) AS (
+ SELECT first.child_session_id FROM session_replacements AS first WHERE first.source_session_id = sqlc.arg(source_id)
+ UNION
+ SELECT replacement.child_session_id FROM session_replacements AS replacement
+ JOIN successors ON successors.id = replacement.source_session_id
+)
+SELECT CAST(successors.id AS TEXT) FROM successors
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = successors.id);
+
+-- name: GetSessionReplacementSource :one
+SELECT source_session_id FROM session_replacements WHERE child_session_id = ?;
+
+-- name: ListPendingReplacementStops :many
+SELECT replacement.source_session_id, replacement.child_session_id
+FROM session_replacements AS replacement
+JOIN sessions AS source ON source.id = replacement.source_session_id
+WHERE (replacement.source_session_id = sqlc.arg(source_id)
+  OR (sqlc.arg(source_id) = '' AND source.state IN ('starting', 'active', 'stopping')))
+AND NOT EXISTS (
+  SELECT 1 FROM session_derivations AS receipt
+  WHERE receipt.child_session_id = replacement.child_session_id
+    AND receipt.source_session_id = replacement.source_session_id
+    AND receipt.child_deleted_at IS NULL
+    AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
+    AND NOT EXISTS (
+      SELECT 1 FROM session_prompt_admissions AS admission
+      WHERE admission.workspace_id = receipt.workspace_id
+        AND admission.session_id = receipt.child_session_id
+        AND admission.idempotency_key = receipt.outcome_json ->> '$.first_admission_key'
+        AND admission.operation = 'prompt'
+    )
+)
+ORDER BY replacement.source_session_id;
+
+-- name: ListReplacementDisplayParents :many
+WITH RECURSIVE chain(source, successor) AS (
+  SELECT source_session_id, child_session_id FROM session_replacements
+  WHERE source_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids)))
+  UNION
+  SELECT chain.source, replacement.child_session_id FROM chain
+  JOIN session_replacements AS replacement ON replacement.source_session_id = chain.successor
+)
+SELECT CAST(source AS TEXT) AS source_id, CAST(successor AS TEXT) AS successor_id FROM chain
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor);

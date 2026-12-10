@@ -4,12 +4,17 @@ import {
   Bookmark,
   ChevronsDownUp,
   ChevronsUpDown,
+  Pin,
   type LucideIcon,
 } from "@compozy/ui/icons";
 
 import { Button, Icon, Toggle, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
-import { SESSION_ARCHIVED_COPY, SESSION_LATER_COPY } from "../../lib/session-toolbar-copy";
+import {
+  SESSION_ARCHIVED_COPY,
+  SESSION_LATER_COPY,
+  SESSION_PINNED_COPY,
+} from "../../lib/session-toolbar-copy";
 
 interface ToolbarToggleCopy {
   controlName: string;
@@ -29,6 +34,17 @@ interface ToolbarToggleProps {
   testId: string;
   /** A quiet population count beside the icon; nothing renders at zero or while unknown. */
   count?: number;
+  /**
+   * Whether turning off announces the off words. False while another shelf took over, so a switch
+   * between shelves announces only the destination, through the toggle that turned on.
+   */
+  announceOff?: boolean;
+}
+
+/** The words a toggle's change announces: its on words, its off words, or none while another shelf took over. */
+function toggleAnnouncement(copy: ToolbarToggleCopy, on: boolean, announceOff: boolean): string {
+  if (on) return copy.liveOn;
+  return announceOff ? copy.liveOff : "";
 }
 
 /**
@@ -46,13 +62,14 @@ function ToolbarToggle({
   slot,
   testId,
   count,
+  announceOff,
 }: ToolbarToggleProps) {
   const shownCount = count !== undefined && count > 0 ? (count > 99 ? "99+" : String(count)) : null;
   const [prevOn, setPrevOn] = useState(on);
   const [announcement, setAnnouncement] = useState("");
   if (on !== prevOn) {
     setPrevOn(on);
-    setAnnouncement(on ? copy.liveOn : copy.liveOff);
+    setAnnouncement(toggleAnnouncement(copy, on, announceOff !== false));
   }
 
   const handlePressedChange = (next: boolean) => {
@@ -104,6 +121,8 @@ function ToolbarToggle({
 
 export interface SessionArchivedToggleProps {
   archived: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
   onArchivedChange: (archived: boolean) => void;
   testId: string;
 }
@@ -111,6 +130,7 @@ export interface SessionArchivedToggleProps {
 /** Session-list contents: the active catalog, or the archive. */
 export function SessionArchivedToggle({
   archived,
+  announceOff,
   onArchivedChange,
   testId,
 }: SessionArchivedToggleProps) {
@@ -120,6 +140,7 @@ export function SessionArchivedToggle({
       icon={Archive}
       on={archived}
       busy={false}
+      announceOff={announceOff}
       onChange={onArchivedChange}
       slot="session-archived-toggle"
       testId={testId}
@@ -129,6 +150,8 @@ export function SessionArchivedToggle({
 
 export interface SessionLaterToggleProps {
   later: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
   onLaterChange: (later: boolean) => void;
   /** Sessions parked in Later across the list's scope; `undefined` until the count loads. */
   count?: number;
@@ -138,6 +161,7 @@ export interface SessionLaterToggleProps {
 /** Session-list contents: the active catalog, or the sessions parked in Later. */
 export function SessionLaterToggle({
   later,
+  announceOff,
   onLaterChange,
   count,
   testId,
@@ -149,8 +173,42 @@ export function SessionLaterToggle({
       icon={Bookmark}
       on={later}
       busy={false}
+      announceOff={announceOff}
       onChange={onLaterChange}
       slot="session-later-toggle"
+      testId={testId}
+    />
+  );
+}
+
+export interface SessionPinnedToggleProps {
+  pinned: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
+  onPinnedChange: (pinned: boolean) => void;
+  /** Pins the list's Pinned read holds; `undefined` while it is not read (the archive, Later). */
+  count?: number;
+  testId: string;
+}
+
+/** Session-list contents: the active catalog, or only the pinned sessions (#2136). */
+export function SessionPinnedToggle({
+  pinned,
+  announceOff,
+  onPinnedChange,
+  count,
+  testId,
+}: SessionPinnedToggleProps) {
+  return (
+    <ToolbarToggle
+      copy={SESSION_PINNED_COPY}
+      count={count}
+      icon={Pin}
+      on={pinned}
+      busy={false}
+      announceOff={announceOff}
+      onChange={onPinnedChange}
+      slot="session-pinned-toggle"
       testId={testId}
     />
   );

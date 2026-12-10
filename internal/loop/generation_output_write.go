@@ -3,13 +3,11 @@ package loop
 import (
 	"context"
 	"fmt"
-
-	"github.com/compozy/compozy/internal/task"
 )
 
 func writeGenerationOutput(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	generation int,
 	output GenerationOutput, resolvedRuntime any,
@@ -23,7 +21,7 @@ func writeGenerationOutput(
 		ctx,
 		`INSERT INTO loop_generation_outputs (
 			loop_run_id, generation, node_id, item_index, status, output_id, artifact_name,
-			output_ref, task_run_id, child_loop_run_id, resolved_runtime_json, attempt, next_attempt_at,
+			output_ref, execution_id, child_loop_run_id, resolved_runtime_json, attempt, next_attempt_at,
 			first_scheduled_at, epoch
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(loop_run_id, generation, node_id, item_index) DO UPDATE SET
@@ -31,7 +29,7 @@ func writeGenerationOutput(
 			output_id = excluded.output_id,
 			artifact_name = excluded.artifact_name,
 			output_ref = excluded.output_ref,
-			task_run_id = excluded.task_run_id,
+			execution_id = excluded.execution_id,
 			child_loop_run_id = excluded.child_loop_run_id,
 			resolved_runtime_json = COALESCE(
 				excluded.resolved_runtime_json,
@@ -52,8 +50,8 @@ func writeGenerationOutput(
 			AND NOT (
 				loop_generation_outputs.status = 'succeeded'
 				AND excluded.status = 'awaiting_child'
-				AND excluded.task_run_id IS NOT NULL
-				AND loop_generation_outputs.task_run_id IS excluded.task_run_id
+				AND excluded.execution_id IS NOT NULL
+				AND loop_generation_outputs.execution_id IS excluded.execution_id
 				AND loop_generation_outputs.child_loop_run_id IS NULL AND excluded.child_loop_run_id IS NOT NULL
 			)
 		  )`,
@@ -65,7 +63,7 @@ func writeGenerationOutput(
 		sqlNullString(output.OutputID),
 		sqlNullString(output.ArtifactName),
 		sqlNullString(output.OutputRef),
-		sqlNullString(output.TaskRunID),
+		sqlNullString(output.ExecutionID),
 		sqlNullString(output.ChildLoopRunID),
 		resolvedRuntime,
 		output.Attempt,

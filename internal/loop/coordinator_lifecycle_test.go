@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -78,7 +78,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		}
 		output := payload.Outputs[0]
 		if output.Status != generationOutputPaused || output.Attempt != 2 || output.Epoch != 1 ||
-			!plan.GenerationInFlight || !plan.Yield || len(plan.NodeRuns) != 0 {
+			!plan.GenerationInFlight || !plan.Yield || len(plan.NodeExecutions) != 0 {
 			t.Fatalf("autopause output = %#v plan = %#v", output, plan)
 		}
 	})
@@ -145,7 +145,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		now := time.Date(2026, time.August, 2, 19, 0, 0, 0, time.UTC)
 		loopRun := controlLoopRun("looprun-lifecycle-retry", nil)
 		coordinatorRun := controlCoordinatorRun(loopRun, 1)
-		workerRun := lifecycleWorkerRun(loopRun, "work", task.TaskRunStatusFailed, now)
+		workerRun := lifecycleWorkerRun(loopRun, "work", execution.StatusFailed, now)
 		failureRef := lifecycleFailureRef(t, string(toolsUnavailableCodeForTest), "provider unavailable")
 		firstScheduledAt := now.Add(-time.Second)
 		outputs := &lifecycleCoordinatorStore{
@@ -154,7 +154,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 				NodeID:           "work",
 				Status:           generationOutputFailed,
 				OutputRef:        failureRef,
-				TaskRunID:        workerRun.ID,
+				ExecutionID:      workerRun.ID,
 				Attempt:          1,
 				FirstScheduledAt: &firstScheduledAt,
 				Epoch:            3,
@@ -163,8 +163,8 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		runner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			loopRun,
-			coordinatorRun,
-			map[string]task.Run{coordinatorRun.ID: coordinatorRun, workerRun.ID: workerRun},
+			&coordinatorRun,
+			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, workerRun.ID: workerRun},
 			outputs,
 			lifecycleDefinition(lifecycleNode("work")),
 			WithCoordinatorNodeAttemptReader(outputs),
@@ -172,7 +172,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -189,7 +189,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		if output.Status != generationOutputRetrying || output.NextAttemptAt == nil || output.Epoch != 4 {
 			t.Fatalf("retry output = %#v, want retrying epoch 4", output)
 		}
-		if !plan.GenerationInFlight || !plan.Yield || len(plan.NodeRuns) != 0 {
+		if !plan.GenerationInFlight || !plan.Yield || len(plan.NodeExecutions) != 0 {
 			t.Fatalf("retry plan = %#v, want yielded in-flight generation", plan)
 		}
 		if len(plan.PostCommitTimers) != 1 || plan.PostCommitTimers[0].IssuedEpoch != 4 ||
@@ -213,27 +213,27 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		dueRunner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			loopRun,
-			dueCoordinatorRun,
-			map[string]task.Run{dueCoordinatorRun.ID: dueCoordinatorRun, workerRun.ID: workerRun},
+			&dueCoordinatorRun,
+			map[string]execution.Execution{dueCoordinatorRun.ID: dueCoordinatorRun, workerRun.ID: workerRun},
 			outputs,
 			lifecycleDefinition(lifecycleNode("work")),
 			WithCoordinatorNodeAttemptReader(outputs),
 		)
 		dueRunner.now = func() time.Time { return output.NextAttemptAt.Add(time.Millisecond) }
 
-		duePlan, err := dueRunner.Run(t.Context(), task.RunID(dueCoordinatorRun.ID))
+		duePlan, err := dueRunner.Run(t.Context(), dueCoordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run(due) error = %v", err)
 		}
-		if got, want := len(duePlan.NodeRuns), 1; got != want {
-			t.Fatalf("due node runs = %d, want %d", got, want)
+		if got, want := len(duePlan.NodeExecutions), 1; got != want {
+			t.Fatalf("due node executions = %d, want %d", got, want)
 		}
 		wantRetryRunID := NodeCellAttemptRunID(loopRun.ID, 1, "work", 0, 2)
-		if got, want := duePlan.NodeRuns[0].RunID, wantRetryRunID; got != want {
-			t.Fatalf("retry run id = %q, want %q", got, want)
+		if got, want := duePlan.NodeExecutions[0].ExecutionID, wantRetryRunID; got != want {
+			t.Fatalf("retry execution id = %q, want %q", got, want)
 		}
 		var metadata coordinatorActionRunMetadata
-		if err := json.Unmarshal(duePlan.NodeRuns[0].Metadata, &metadata); err != nil {
+		if err := json.Unmarshal(duePlan.NodeExecutions[0].Metadata, &metadata); err != nil {
 			t.Fatalf("decode retry metadata: %v", err)
 		}
 		if metadata.Attempt != 2 || metadata.Epoch != 4 {
@@ -266,9 +266,9 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		if got := outputs["success/0"]; got.OutputRef != branchSkippedOutputRef {
 			t.Fatalf("success path = %#v, want skipped", got)
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want || plan.NodeRuns[0].TaskID !=
-			coordinatorNodeTaskID("looprun-lifecycle-route", 1, "fallback", 0) {
-			t.Fatalf("route node runs = %#v, want fallback only", plan.NodeRuns)
+		if got, want := len(plan.NodeExecutions), 1; got != want || enqueueSpecCellID(plan.NodeExecutions[0]) !=
+			coordinatorNodeCellID("looprun-lifecycle-route", 1, "fallback", 0) {
+			t.Fatalf("route node executions = %#v, want fallback only", plan.NodeExecutions)
 		}
 		if payload.Attempts[0].Disposition != AttemptRouted {
 			t.Fatalf("route attempt = %#v, want routed", payload.Attempts[0])
@@ -284,14 +284,14 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		if got := preterminalOutputs["success/0"]; got.OutputRef != branchSkippedOutputRef {
 			t.Fatalf("preterminal success path = %#v, want skipped", got)
 		}
-		if got, want := len(preterminalPlan.NodeRuns), 1; got != want ||
-			preterminalPlan.NodeRuns[0].TaskID != coordinatorNodeTaskID(
+		if got, want := len(preterminalPlan.NodeExecutions), 1; got != want ||
+			enqueueSpecCellID(preterminalPlan.NodeExecutions[0]) != coordinatorNodeCellID(
 				"looprun-lifecycle-route-preterminal",
 				1,
 				"fallback",
 				0,
 			) {
-			t.Fatalf("preterminal route node runs = %#v, want fallback only", preterminalPlan.NodeRuns)
+			t.Fatalf("preterminal route node executions = %#v, want fallback only", preterminalPlan.NodeExecutions)
 		}
 	})
 
@@ -316,7 +316,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		if payload.Attempts[0].Disposition != AttemptAbsorbed {
 			t.Fatalf("absorbed attempt = %#v", payload.Attempts[0])
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want {
+		if got, want := len(plan.NodeExecutions), 1; got != want {
 			t.Fatalf("node runs = %d, want downstream continuation", got)
 		}
 	})
@@ -343,7 +343,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 
 		failure := classifyGenerationOutputFailure(
 			GenerationOutput{Status: generationOutputFailed, OutputRef: strings.Repeat("raw-reference-", 300)},
-			task.Run{Error: "worker failed"},
+			&execution.Execution{Error: "worker failed"},
 		)
 		if failure.Class != FailurePayloadDeclared || failure.Code != string(FailurePayloadDeclared) ||
 			!strings.Contains(failure.Cause, "raw-reference-") || len(failure.Cause) > actionFailureTextLimit {
@@ -394,7 +394,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		const taskRunID = "taskrun-terminal-read-failure"
 		firstScheduledAt := time.Now().UTC()
 		runner := &CoordinatorRunner{
-			taskRuns:     &coordinatorRunnerTaskRunReader{runs: map[string]task.Run{}},
+			executions:   &coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{}},
 			targetHealth: newRecordingTargetHealth(),
 		}
 		runner.targetProbes.Store(taskRunID, targetProbeObservation{})
@@ -410,7 +410,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 			newControlTopology(graph),
 			[]GenerationOutput{{
 				Generation: 1, NodeID: "work", Status: generationOutputFailed,
-				TaskRunID: taskRunID, Attempt: 1, FirstScheduledAt: &firstScheduledAt,
+				ExecutionID: taskRunID, Attempt: 1, FirstScheduledAt: &firstScheduledAt,
 			}},
 			0,
 			nil,
@@ -430,8 +430,8 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 
 		const taskRunID = "taskrun-no-target-health"
 		firstScheduledAt := time.Date(2026, time.August, 3, 20, 30, 0, 0, time.UTC)
-		runner := &CoordinatorRunner{taskRuns: &coordinatorRunnerTaskRunReader{runs: map[string]task.Run{
-			taskRunID: {ID: taskRunID, Status: task.TaskRunStatusCompleted},
+		runner := &CoordinatorRunner{executions: &coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{
+			taskRunID: {ID: taskRunID, Status: execution.StatusCompleted},
 		}}}
 		runner.now = func() time.Time { return firstScheduledAt }
 		graph := dsl.Graph{Nodes: []dsl.Node{{
@@ -446,7 +446,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 			newControlTopology(graph),
 			[]GenerationOutput{{
 				Generation: 2, NodeID: "work", Status: generationOutputSucceeded,
-				TaskRunID: taskRunID, Attempt: 1, FirstScheduledAt: &firstScheduledAt,
+				ExecutionID: taskRunID, Attempt: 1, FirstScheduledAt: &firstScheduledAt,
 			}},
 			0,
 			nil,
@@ -505,7 +505,7 @@ func lifecycleDefinition(nodes ...dsl.Node) dsl.Definition {
 	return dsl.Definition{Graph: dsl.Graph{Nodes: nodes, Edges: []dsl.Edge{}}}
 }
 
-func lifecycleWorkerRun(loopRun Run, nodeID dsl.NodeID, status task.RunStatus, now time.Time) task.Run {
+func lifecycleWorkerRun(loopRun Run, nodeID dsl.NodeID, status execution.Status, now time.Time) execution.Execution {
 	run := controlWorkerRun(loopRun, nodeID, 0, status)
 	run.QueuedAt = now.Add(-2 * time.Second)
 	run.StartedAt = now.Add(-time.Second)
@@ -528,7 +528,7 @@ func runLifecycleFailurePlan(
 	slug string,
 	now time.Time,
 	def dsl.Definition,
-) task.CoordinatorCompletionPlan {
+) CoordinatorCompletionPlan {
 	t.Helper()
 	return runLifecycleFailurePlanWithConfigAndControls(t, slug, now, def, LifecycleConfig{}, nil)
 }
@@ -539,7 +539,7 @@ func runLifecycleFailurePlanWithConfig(
 	now time.Time,
 	def dsl.Definition,
 	lifecycle LifecycleConfig,
-) task.CoordinatorCompletionPlan {
+) CoordinatorCompletionPlan {
 	t.Helper()
 	return runLifecycleFailurePlanWithConfigAndControls(t, slug, now, def, lifecycle, nil)
 }
@@ -551,11 +551,11 @@ func runLifecycleFailurePlanWithConfigAndControls(
 	def dsl.Definition,
 	lifecycle LifecycleConfig,
 	controls []NodeControl,
-) task.CoordinatorCompletionPlan {
+) CoordinatorCompletionPlan {
 	t.Helper()
 	loopRun := controlLoopRun("looprun-lifecycle-"+slug, nil)
 	coordinatorRun := controlCoordinatorRun(loopRun, 1)
-	workerRun := lifecycleWorkerRun(loopRun, "work", task.TaskRunStatusFailed, now)
+	workerRun := lifecycleWorkerRun(loopRun, "work", execution.StatusFailed, now)
 	firstScheduledAt := now.Add(-time.Second)
 	outputRows := make([]GenerationOutput, 0, len(def.Graph.Nodes))
 	for _, node := range def.Graph.Nodes {
@@ -568,7 +568,7 @@ func runLifecycleFailurePlanWithConfigAndControls(
 		if node.ID == "work" {
 			output.Status = generationOutputFailed
 			output.OutputRef = lifecycleFailureRef(t, string(toolsUnavailableCodeForTest), "provider unavailable")
-			output.TaskRunID = workerRun.ID
+			output.ExecutionID = workerRun.ID
 			output.FirstScheduledAt = &firstScheduledAt
 		}
 		outputRows = append(outputRows, output)
@@ -583,10 +583,10 @@ func runLifecycleFailurePlanWithConfigAndControls(
 		)
 	}
 	runner := newCoordinatorRunnerForLifecycleTest(
-		t, loopRun, coordinatorRun, workerRun, outputs, def, lifecycle, options...,
+		t, loopRun, &coordinatorRun, &workerRun, outputs, def, lifecycle, options...,
 	)
 	runner.now = func() time.Time { return now }
-	plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -596,8 +596,8 @@ func runLifecycleFailurePlanWithConfigAndControls(
 func newCoordinatorRunnerForLifecycleTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun task.Run,
-	workerRun task.Run,
+	coordinatorRun *execution.Execution,
+	workerRun *execution.Execution,
 	outputs GenerationOutputReader,
 	def dsl.Definition,
 	lifecycle LifecycleConfig,
@@ -619,9 +619,9 @@ func newCoordinatorRunnerForLifecycleTest(
 	}
 	loopRun, snapshot := pinCoordinatorResolvedForTest(t, loopRun, resolved, effective)
 	runner, err := NewCoordinatorRunner(
-		&coordinatorRunnerTaskRunReader{runs: map[string]task.Run{
-			coordinatorRun.ID: coordinatorRun,
-			workerRun.ID:      workerRun,
+		&coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{
+			coordinatorRun.ID: *coordinatorRun,
+			workerRun.ID:      *workerRun,
 		}},
 		&coordinatorRunnerLoopStore{run: loopRun, snapshot: snapshot},
 		outputs,
@@ -638,11 +638,11 @@ func runLifecyclePayloadFailurePlan(
 	t *testing.T,
 	now time.Time,
 	def dsl.Definition,
-) task.CoordinatorCompletionPlan {
+) CoordinatorCompletionPlan {
 	t.Helper()
 	loopRun := controlLoopRun("looprun-lifecycle-route-preterminal", nil)
 	coordinatorRun := controlCoordinatorRun(loopRun, 1)
-	workerRun := lifecycleWorkerRun(loopRun, "work", task.TaskRunStatusCompleted, now)
+	workerRun := lifecycleWorkerRun(loopRun, "work", execution.StatusCompleted, now)
 	workerRun.SetResult(json.RawMessage(`{"summary":"failed","error":"provider unavailable"}`))
 	firstScheduledAt := now.Add(-time.Second)
 	outputRows := make([]GenerationOutput, 0, len(def.Graph.Nodes))
@@ -656,7 +656,7 @@ func runLifecyclePayloadFailurePlan(
 		if node.ID == "work" {
 			output.Status = generationOutputSucceeded
 			output.OutputRef = string(workerRun.ResultValue())
-			output.TaskRunID = workerRun.ID
+			output.ExecutionID = workerRun.ID
 			output.FirstScheduledAt = &firstScheduledAt
 		}
 		outputRows = append(outputRows, output)
@@ -666,14 +666,14 @@ func runLifecyclePayloadFailurePlan(
 	runner := newCoordinatorRunnerForTestWithDefinition(
 		t,
 		loopRun,
-		coordinatorRun,
-		map[string]task.Run{coordinatorRun.ID: coordinatorRun, workerRun.ID: workerRun},
+		&coordinatorRun,
+		map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, workerRun.ID: workerRun},
 		outputs,
 		def,
 		WithCoordinatorNodeAttemptReader(outputs),
 	)
 	runner.now = func() time.Time { return now }
-	plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -842,11 +842,11 @@ func TestCoordinatorPausedNodeControlsShouldPreserveSettledPlan(t *testing.T) {
 	runner := &CoordinatorRunner{controls: coordinatorNodeControlReaderStub{controls: []NodeControl{{
 		LoopRunID: run.ID, NodeID: "work", Paused: true,
 	}}}}
-	plan := task.CoordinatorCompletionPlan{
-		Snapshot: task.GenerationSnapshot{Payload: GenerationSnapshotPayload{Outputs: []GenerationOutput{{
+	plan := CoordinatorCompletionPlan{
+		Snapshot: GenerationSnapshot{Payload: GenerationSnapshotPayload{Outputs: []GenerationOutput{{
 			Generation: 1, NodeID: "work", Status: generationOutputSucceeded,
 		}}}},
-		Terminal: &task.CoordinatorTerminal{Status: string(StatusDone)},
+		Terminal: &CoordinatorTerminal{Status: string(StatusDone)},
 	}
 
 	updated, err := runner.applyPausedNodeControls(t.Context(), run, plan)
@@ -904,7 +904,7 @@ func TestCoordinatorParkedDependencyShouldSurfaceNeedsAttention(t *testing.T) {
 			materialized := coordinatorFinisherPlan(
 				Run{ID: "looprun-parked-dependency", WorkspaceID: "ws-1"}, 2, outputs, nil,
 			)
-			if err := appendCoordinatorTasksForOutputs(
+			if err := appendCoordinatorCellsForOutputs(
 				&materialized,
 				Run{ID: "looprun-parked-dependency", WorkspaceID: "ws-1", LoopName: "delivery"},
 				2,
@@ -913,10 +913,10 @@ func TestCoordinatorParkedDependencyShouldSurfaceNeedsAttention(t *testing.T) {
 				false,
 				outputs,
 			); err != nil {
-				t.Fatalf("appendCoordinatorTasksForOutputs() error = %v", err)
+				t.Fatalf("appendCoordinatorCellsForOutputs() error = %v", err)
 			}
-			if len(materialized.NodeTasks) != 0 {
-				t.Fatalf("node tasks = %#v, want parked producer and dependents excluded", materialized.NodeTasks)
+			if len(materialized.NodeCells) != 0 {
+				t.Fatalf("node tasks = %#v, want parked producer and dependents excluded", materialized.NodeCells)
 			}
 		})
 	}
@@ -945,7 +945,7 @@ func TestCoordinatorParkedDependencyShouldSurfaceNeedsAttention(t *testing.T) {
 			t.Fatalf("applyParkedDependencyAttention() error = %v", err)
 		}
 		if !parked || !updated.Yield || !updated.GenerationInFlight || updated.Terminal != nil ||
-			len(updated.NodeRuns) != 0 {
+			len(updated.NodeExecutions) != 0 {
 			t.Fatalf("all-paused plan = %#v, want live paused-dominant yield without work", updated)
 		}
 	})
@@ -969,7 +969,7 @@ func TestCoordinatorInvalidInputFailure(t *testing.T) {
 			now := time.Date(2026, time.September, 29, 12, 0, 0, 0, time.UTC)
 			parent := controlLoopRun("looprun-invalid-input", nil)
 			coordinator := controlCoordinatorRun(parent, 1)
-			worker := lifecycleWorkerRun(parent, "work", task.TaskRunStatusFailed, now)
+			worker := lifecycleWorkerRun(parent, "work", execution.StatusFailed, now)
 			node := lifecycleNode("work")
 			node.NodeLifecycleState = &dsl.NodeLifecycleState{OnError: tc.policy}
 			node.Retry = &dsl.RetrySpec{MaxAttempts: 0}
@@ -981,7 +981,7 @@ func TestCoordinatorInvalidInputFailure(t *testing.T) {
 				Generation:       1,
 				NodeID:           "work",
 				Status:           generationOutputFailed,
-				TaskRunID:        worker.ID,
+				ExecutionID:      worker.ID,
 				Attempt:          1,
 				OutputRef: lifecycleFailureRef(
 					t,
@@ -997,15 +997,15 @@ func TestCoordinatorInvalidInputFailure(t *testing.T) {
 			runner := newCoordinatorRunnerForLifecycleTest(
 				t,
 				parent,
-				coordinator,
-				worker,
+				&coordinator,
+				&worker,
 				outputs,
 				def,
 				LifecycleConfig{},
 				WithCoordinatorNodeAttemptReader(outputs),
 			)
 			runner.now = func() time.Time { return now }
-			plan, err := runner.Run(t.Context(), task.RunID(coordinator.ID))
+			plan, err := runner.Run(t.Context(), coordinator.ID)
 			if err != nil {
 				t.Fatalf("run invalid input: %v", err)
 			}
@@ -1015,7 +1015,7 @@ func TestCoordinatorInvalidInputFailure(t *testing.T) {
 					plan.NextCoordinator != nil {
 					t.Fatalf("invalid input plan = %#v", plan)
 				}
-			} else if plan.Terminal != nil || len(plan.NodeRuns) != 1 || plan.NextCoordinator != nil {
+			} else if plan.Terminal != nil || len(plan.NodeExecutions) != 1 || plan.NextCoordinator != nil {
 				t.Fatalf("authored correction plan = %#v", plan)
 			}
 		})
@@ -1061,12 +1061,12 @@ func TestCoordinatorParallelInvalidInputFailure(t *testing.T) {
 			runner := newCoordinatorRunnerForTestWithGraph(
 				t,
 				parent,
-				coordinator,
-				map[string]task.Run{coordinator.ID: coordinator},
+				&coordinator,
+				map[string]execution.Execution{coordinator.ID: coordinator},
 				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: outputs}},
 				graph,
 			)
-			plan, err := runner.Run(t.Context(), task.RunID(coordinator.ID))
+			plan, err := runner.Run(t.Context(), coordinator.ID)
 			if err != nil {
 				t.Fatalf("parallel failure: %v", err)
 			}

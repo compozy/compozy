@@ -17,11 +17,12 @@ import type { SessionRowComputerInfo } from "../../lib/session-list-computer";
 import { SessionListPinnedSectionContext } from "../../lib/session-list-pinned";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import type { RowMeta } from "../../lib/session-row-meta";
+import { sessionRowLocationText, type SessionRowLocation } from "../../lib/session-row-location";
 import { hasRunningDescendant } from "../../lib/session-running";
 import { sessionCheckboxGesture } from "../../lib/session-selection-gesture";
 import { sessionIsUnrestricted } from "../../lib/session-unrestricted";
 import type { SessionPayload } from "../../types";
-import { SessionBadgeMark } from "../session-badge-mark";
+import { SessionBadgeMark, type SessionDescendantsEscalation } from "../session-badge-mark";
 import { SessionUnrestrictedBadge } from "../session-unrestricted-badge";
 import {
   SESSION_ROW_END_SLOT_FRAME,
@@ -37,6 +38,7 @@ export function SessionRowTarget({
   session,
   title,
   meta,
+  location,
   emphasized,
   current,
   selected,
@@ -50,6 +52,8 @@ export function SessionRowTarget({
   session: SessionPayload;
   title: string;
   meta: RowMeta;
+  /** A Pinned row's location (#2136): its full path leads the tooltip and joins the name. */
+  location?: SessionRowLocation;
   emphasized: boolean;
   current: boolean;
   selected: boolean;
@@ -63,6 +67,7 @@ export function SessionRowTarget({
 }) {
   const inPinnedSection = useContext(SessionListPinnedSectionContext);
   const pinnedMark = Boolean(session.pinned_at) && !inPinnedSection;
+  const path = location ? sessionRowLocationText(location) : undefined;
   return (
     <button
       type="button"
@@ -74,7 +79,7 @@ export function SessionRowTarget({
       data-slot="session-row-target"
       data-sidebar-stop="session"
       data-session-id={session.id}
-      title={[formatAbsoluteTime(session.updated_at), meta.reason?.detail]
+      title={[path, formatAbsoluteTime(session.updated_at), meta.reason?.detail]
         .filter(Boolean)
         .join("\n")}
       data-status={session.badge}
@@ -103,6 +108,7 @@ export function SessionRowTarget({
       ) : (
         <span className="min-w-0 truncate">{title}</span>
       )}
+      {path ? <span className="sr-only">, in {path}</span> : null}
       <span className="sr-only">{meta.spoken}</span>
     </button>
   );
@@ -122,6 +128,7 @@ export function SessionRowMetaLine({
   meta,
   mark,
   trailing,
+  className,
 }: {
   session: SessionPayload;
   model: string;
@@ -132,9 +139,11 @@ export function SessionRowMetaLine({
   meta: RowMeta;
   mark: ReactNode;
   trailing: ReactNode;
+  /** Moves the line down a row under a Pinned row's location line. */
+  className?: string;
 }) {
   return (
-    <span className={SESSION_ROW_META_FRAME}>
+    <span className={cn(SESSION_ROW_META_FRAME, className)}>
       <span className={SESSION_ROW_WHO_FRAME}>
         {badge ? (
           <WorkspaceBadge
@@ -202,16 +211,20 @@ export function SessionRowBadgeMark({
   session,
   selection,
   descendantsRunning = hasRunningDescendant(session, []),
+  descendantsEscalation = null,
 }: {
   session: SessionPayload;
   selection: SessionRowSelection | undefined;
   descendantsRunning?: boolean;
+  /** A folded annotated branch below needs you or failed (US-018). */
+  descendantsEscalation?: SessionDescendantsEscalation | null;
 }) {
   return (
     <SessionBadgeMark
       badge={session.badge}
       waitingOn={sessionWaitingOn(session)}
       descendantsRunning={descendantsRunning}
+      descendantsEscalation={descendantsEscalation}
       className={badgeMarkClass(selection)}
     />
   );

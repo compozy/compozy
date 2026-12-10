@@ -16,10 +16,15 @@ var (
 	errStopDeclinedEnded = fmt.Errorf("%w: session ended", errStopDeclined)
 )
 
-// stopGuard decides whether a stop may commit, given the session as it is now. It
-// runs with m.lifecycleMu held and returns errStopDeclined, errStopDeclinedEnded, or
-// the error that kept it from deciding.
-type stopGuard func(ctx context.Context, info *Info) error
+// A stopGuard checks lifecycle ownership and can require an idle session at the stop transition.
+type stopGuard struct {
+	check                    func(context.Context, *Info) error
+	guardHookPatch           bool
+	idleOnly                 bool
+	settleUnbound            bool
+	sourceOnly               bool
+	tryRecoveredConversation bool
+}
 
 // ParentStopOutcome reports what StopIfParentStopped did.
 type ParentStopOutcome int
@@ -52,12 +57,14 @@ func (m *Manager) StopIfParentStopped(
 		return ParentStopEnded, errors.New("session: manager is required")
 	}
 	committed := false
-	_, err := m.guardedStopWithCauseReceipt(ctx, id, CauseUserRequested, detail, m.parentStopGuard, func() {
-		committed = true
-		if onCommitted != nil {
-			onCommitted()
-		}
-	})
+	_, err := m.guardedStopWithCauseReceipt(
+		WithDaemonStopActor(ctx), id, CauseUserRequested, detail, &stopGuard{check: m.parentStopGuard}, func() {
+			committed = true
+			if onCommitted != nil {
+				onCommitted()
+			}
+		},
+	)
 	switch {
 	case committed:
 		return ParentStopCommitted, err
@@ -87,7 +94,7 @@ func (m *Manager) commitStopIntent(
 	run *sessionStopRun,
 ) (bool, <-chan struct{}, error) {
 	if run == nil || run.guard == nil {
-		return session.prepareStop(m.now(), cause, detail)
+		return session.prepareStopWithIdleGuard(m.now(), cause, detail, false, m.stopActorForRequest(ctx, cause))
 	}
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
@@ -99,7 +106,7 @@ func (m *Manager) commitStopIntent(
 		return false, nil, errStopDeclined
 	}
 	info := session.Info()
-	if err := run.guard(ctx, info); err != nil {
+	if err := run.guard.check(ctx, info); err != nil {
 		return false, nil, err
 	}
 	// A claimed run that finds the session stopping retries a stop whose persistence
@@ -107,7 +114,13 @@ func (m *Manager) commitStopIntent(
 	if info.State == StateStopping {
 		run.onCommitted = nil
 	}
-	writeMeta, promptSetupDone, err := session.prepareStop(m.now(), cause, detail)
+	writeMeta, promptSetupDone, err := session.prepareStopWithIdleGuard(
+		m.now(),
+		cause,
+		detail,
+		run.guard.idleOnly,
+		m.stopActorForRequest(ctx, cause),
+	)
 	run.stopCommitted = err == nil
 	return writeMeta, promptSetupDone, err
 }
@@ -124,7 +137,7 @@ func (m *Manager) commitRecoveredStop(ctx context.Context, run *sessionStopRun, 
 	if _, active := m.Get(meta.ID); active || m.isPending(meta.ID) {
 		return errStopDeclined
 	}
-	if err := run.guard(ctx, sessionInfoFromMeta(meta)); err != nil {
+	if err := run.guard.check(ctx, sessionInfoFromMeta(meta)); err != nil {
 		return err
 	}
 	run.stopCommitted = true

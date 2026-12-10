@@ -6,6 +6,7 @@ import (
 
 	"strings"
 
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/spf13/cobra"
 )
 
@@ -173,7 +174,14 @@ func newWorkspaceInfoCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, workspaceDetailBundle(resolved.Detail))
+			var detail WorkspaceDetailRecord
+			if resolved.ID != workspaceaccess.UserSelector {
+				detail, err = client.GetWorkspace(cmd.Context(), resolved.ID)
+				if err != nil {
+					return err
+				}
+			}
+			return writeCommandOutput(cmd, workspaceDetailBundle(detail))
 		},
 	}
 	cmd.Flags().
@@ -247,7 +255,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 				return errors.New("cli: at least one edit flag is required")
 			}
 
-			detail, err := client.GetWorkspace(cmd.Context(), args[0])
+			registration, err := client.GetWorkspaceRegistration(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -262,7 +270,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 			}
 			if cmd.Flags().Changed("add-dir") || cmd.Flags().Changed("remove-dir") {
 				mergedDirs, err := mergeWorkspaceAddDirs(
-					detail.Workspace.AddDirs,
+					registration.AddDirs,
 					addDirs,
 					removeDirs,
 				)
@@ -275,7 +283,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 				request.DefaultAgent = new(strings.TrimSpace(defaultAgent))
 			}
 
-			updated, err := client.UpdateWorkspace(cmd.Context(), detail.Workspace.ID, request)
+			updated, err := client.UpdateWorkspace(cmd.Context(), registration.ID, request)
 			if err != nil {
 				return err
 			}
@@ -311,7 +319,7 @@ non-zero. Run it again with the workspace ID once that layout is readable to fin
 				return err
 			}
 
-			detail, err := client.GetWorkspace(cmd.Context(), args[0])
+			registration, err := client.GetWorkspaceRegistration(cmd.Context(), args[0])
 			if err != nil {
 				if !isDaemonNotFound(err) {
 					return err
@@ -326,11 +334,11 @@ non-zero. Run it again with the workspace ID once that layout is readable to fin
 				}
 				return writeCommandOutput(cmd, workspaceRecordBundle(WorkspaceRecord{ID: args[0]}))
 			}
-			if err := client.DeleteWorkspace(cmd.Context(), detail.Workspace.ID); err != nil {
+			if err := client.DeleteWorkspace(cmd.Context(), registration.ID); err != nil {
 				return err
 			}
 
-			return writeCommandOutput(cmd, workspaceRecordBundle(detail.Workspace))
+			return writeCommandOutput(cmd, workspaceRecordBundle(registration))
 		},
 	}
 }

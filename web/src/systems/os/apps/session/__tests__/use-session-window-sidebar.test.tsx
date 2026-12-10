@@ -439,9 +439,14 @@ describe("useSessionBoardWindow", () => {
     });
   });
 
-  it("Should open a remote card when the drawer shows a local session with the same ID", () => {
+  // Invariant: an in-place remote open keeps the target binding even for a User session.
+  // Owner: session window navigation. Suite: useSessionWindowSidebar.
+  it.each([
+    ["workspace-1", "workspace-1"],
+    ["", "@user"],
+  ])("Should retarget a colliding session ID with remote workspace %s", (workspaceId, binding) => {
     const local = session("workspace-1");
-    const target = { ...local, computerId: "cmp_remote" };
+    const target = { ...local, workspace_id: workspaceId, computerId: "cmp_remote" };
     getState.mockReturnValue({
       windows: {
         source: {
@@ -463,7 +468,7 @@ describe("useSessionBoardWindow", () => {
       instanceKey: `cmp_remote:${target.id}`,
       route: {
         pathname: `/agents/claude/sessions/${target.id}`,
-        search: expect.objectContaining({ computer: "cmp_remote", drawer: "open" }),
+        search: { computer: "cmp_remote", drawer: "open", workspace: binding },
       },
     });
   });

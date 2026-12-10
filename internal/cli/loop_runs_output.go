@@ -22,6 +22,9 @@ func loopStatusOutputBundle(response *contract.LoopRunResponse) outputBundle {
 			{Label: "Loop", Value: stringOrDash(response.Run.LoopName)},
 			{Label: automationStatusValue, Value: stringOrDash(string(response.Run.Status))},
 		}
+		if reason := strings.TrimSpace(response.Run.PauseReason); reason != "" {
+			fields = append(fields, keyValue{Label: "Pause reason", Value: reason})
+		}
 		if terminal := response.Run.Terminal; terminal != nil {
 			fields = append(fields,
 				keyValue{Label: "Terminal cause", Value: stringOrDash(terminal.Cause)},
@@ -76,7 +79,7 @@ func loopRunsOutputBundle(
 		response,
 		response.Runs,
 		"Loop runs",
-		[]string{cliStatusHeader, cliProfileHeader, taskLoopColumn, "PROGRESS", cliStartedHeader, loopDurationHeader},
+		[]string{cliStatusHeader, cliProfileHeader, cliLoopHeader, "PROGRESS", cliStartedHeader, loopDurationHeader},
 		"loop_runs",
 		[]string{
 			"id",
@@ -109,7 +112,7 @@ func loopRunsOutputBundle(
 		headers := []string{
 			cliStatusHeader,
 			cliProfileHeader,
-			taskLoopColumn,
+			cliLoopHeader,
 			"PROGRESS",
 			cliStartedHeader,
 			loopDurationHeader,

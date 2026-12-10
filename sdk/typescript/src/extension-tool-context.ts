@@ -16,6 +16,8 @@ export function makeExtensionToolContext<TInput = JSONValue>(
     handler: call.handler,
     ...(call.trusted_workspace !== undefined ? { trustedWorkspace: call.trusted_workspace } : {}),
     ...(invocationId !== undefined ? { invocationId } : {}),
+    ...(call.caller !== undefined ? { caller: call.caller } : {}),
+    ...(call.subject_session_id !== undefined ? { subjectSessionId: call.subject_session_id } : {}),
     askClarification: async question => {
       if (invocationId === undefined || invocationId.trim() === "") {
         throw new InvalidParamsError("tool invocation context is required");

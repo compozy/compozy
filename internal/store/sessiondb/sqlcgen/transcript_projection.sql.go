@@ -305,6 +305,94 @@ func (q *Queries) ListEventsForTranscriptEntryAfter(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const listLatestTranscriptConversationEntries = `-- name: ListLatestTranscriptConversationEntries :many
+WITH recent AS (
+    SELECT e.entry_key, COUNT(*) OVER () AS message_count
+    FROM transcript_entries AS e
+    WHERE e.kind IN ('user', 'assistant') AND e.message_json IS NOT NULL
+      AND CASE WHEN e.part_count = 0 THEN EXISTS (
+          SELECT 1
+          FROM json_each(e.message_json, '$.parts') AS part
+          WHERE json_extract(part.value, '$.type') = 'text'
+            AND COALESCE(json_extract(part.value, '$.parentToolCallId'), '') = ''
+            AND trim(json_extract(part.value, '$.text'), ?1) <> ''
+      ) ELSE EXISTS (
+          SELECT 1
+          FROM transcript_entry_parts AS header
+          JOIN transcript_entry_parts AS chunk
+            ON chunk.entry_key = header.entry_key AND chunk.part_index = header.part_index
+          WHERE header.entry_key = e.entry_key AND header.field = ?2
+            AND json_extract(header.content, '$.type') = 'text'
+            AND COALESCE(json_extract(header.content, '$.parentToolCallId'), '') = ''
+            AND chunk.field = ?3 AND trim(chunk.content, ?1) <> ''
+      ) END
+    ORDER BY e.start_sequence DESC
+    LIMIT ?4
+)
+SELECT e.entry_key, e.part_count, e.complete, e.message_json, e.start_sequence, e.updated_sequence,
+       e.event_type, e.marker_json, CAST(recent.message_count AS INTEGER) AS message_count
+FROM recent
+JOIN transcript_entries AS e ON e.entry_key = recent.entry_key
+ORDER BY e.start_sequence DESC
+`
+
+type ListLatestTranscriptConversationEntriesParams struct {
+	Whitespace  string `json:"whitespace"`
+	HeaderField int64  `json:"header_field"`
+	TextField   int64  `json:"text_field"`
+	RowLimit    int64  `json:"row_limit"`
+}
+
+type ListLatestTranscriptConversationEntriesRow struct {
+	EntryKey        string         `json:"entry_key"`
+	PartCount       int64          `json:"part_count"`
+	Complete        int64          `json:"complete"`
+	MessageJson     sql.NullString `json:"message_json"`
+	StartSequence   int64          `json:"start_sequence"`
+	UpdatedSequence int64          `json:"updated_sequence"`
+	EventType       string         `json:"event_type"`
+	MarkerJson      sql.NullString `json:"marker_json"`
+	MessageCount    int64          `json:"message_count"`
+}
+
+func (q *Queries) ListLatestTranscriptConversationEntries(ctx context.Context, arg ListLatestTranscriptConversationEntriesParams) ([]ListLatestTranscriptConversationEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLatestTranscriptConversationEntries,
+		arg.Whitespace,
+		arg.HeaderField,
+		arg.TextField,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestTranscriptConversationEntriesRow{}
+	for rows.Next() {
+		var i ListLatestTranscriptConversationEntriesRow
+		if err := rows.Scan(
+			&i.EntryKey,
+			&i.PartCount,
+			&i.Complete,
+			&i.MessageJson,
+			&i.StartSequence,
+			&i.UpdatedSequence,
+			&i.EventType,
+			&i.MarkerJson,
+			&i.MessageCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLatestTranscriptEntries = `-- name: ListLatestTranscriptEntries :many
 SELECT entry_key, part_count, complete, message_json, start_sequence, updated_sequence, event_type, marker_json
 FROM transcript_entries

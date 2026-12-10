@@ -62,7 +62,32 @@ func validateHandoff(req *SubagentRequest) error {
 	return nil
 }
 
+func validateSubagentTargetPolicy(target SubagentTarget) error {
+	switch target.RuntimePolicy {
+	case "", RuntimePolicyInherit:
+		return nil
+	case RuntimePolicyPinned:
+		if strings.TrimSpace(target.Agent) == "" {
+			return invalidSubagent(`target.agent is required when target.runtime_policy is "pinned".`)
+		}
+		if strings.TrimSpace(target.Provider) != "" ||
+			strings.TrimSpace(target.Model) != "" ||
+			strings.TrimSpace(target.ReasoningEffort) != "" ||
+			strings.TrimSpace(target.Speed) != "" {
+			return invalidSubagent(
+				`target.runtime_policy "pinned" cannot be combined with explicit provider, model, reasoning_effort, or speed.`,
+			)
+		}
+		return nil
+	default:
+		return invalidSubagent(`target.runtime_policy must be "inherit" or "pinned".`)
+	}
+}
+
 func normalizeSubagentRequest(req SubagentRequest) (SubagentRequest, error) {
+	if err := validateSubagentTargetPolicy(req.Target); err != nil {
+		return req, err
+	}
 	if err := normalizeIsolation(&req); err != nil {
 		return req, err
 	}

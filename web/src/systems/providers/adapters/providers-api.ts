@@ -35,9 +35,11 @@ function throwProvidersError(response: Response, error: unknown, fallback: strin
 
 export async function listProviders(
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string
 ): Promise<ProviderListResponse> {
   const { data, error, response } = await apiClientFor(computerId).GET("/api/providers", {
+    params: { query: { profile } },
     signal,
   });
   if (apiRequestFailed(response, error)) {

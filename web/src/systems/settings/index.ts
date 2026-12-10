@@ -47,6 +47,7 @@ export {
   getSettingsUpdate,
   applySettingsUpdate,
   cancelSettingsUpdate,
+  listHookCatalog,
   listSettingsApplyRecords,
   listSettingsHooks,
   listSettingsMCPServers,
@@ -145,6 +146,7 @@ export {
   settingsAttentionFilterForProfile,
   settingsPersonaFilterForProfile,
   settingsPersonaOptions,
+  settingsHookCatalogOptions,
   settingsHooksExtensionsOptions,
   settingsHooksListOptions,
   settingsMCPServersListOptions,
@@ -307,6 +309,7 @@ export {
   type SettingsAttentionPageModel,
 } from "./hooks/use-settings-attention-page";
 export {
+  useHookCatalog,
   useSettingsHooks,
   useSettingsMCPServers,
   useSettingsMCPServer,
@@ -354,6 +357,12 @@ export {
 } from "./lib/session-defaults";
 export { useSettingsSaveBarState } from "./hooks/use-settings-save-bar-state";
 export { useSettingsTopbar, type UseSettingsTopbarOptions } from "./hooks/use-settings-topbar";
+export {
+  SETTINGS_STALE_ERROR_CODE,
+  isSettingsStaleError,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "./lib/revision";
 export type { SettingsSaveBarState } from "./lib/save-state";
 export { parsePositiveDurationMilliseconds } from "./lib/terminal-settings-duration";
 export {
@@ -418,4 +427,12 @@ export {
 } from "./lib/provider-usage-settings";
 
 export type { SettingsMarketplaceSection, SettingsUpdateMarketplaceRequest } from "./types";
+export {
+  buildHookRetirementInfo,
+  buildHooksDisplayRows,
+  hasRetiredHookMatcher,
+  resolveHookRetirement,
+  type HookDisplayRow,
+  type HookRetirementInfo,
+} from "./lib/retired-hooks";
 export { RuntimeRestartNoticeHost } from "./components/runtime-restart-notice-host";

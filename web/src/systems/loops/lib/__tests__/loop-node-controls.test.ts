@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { loopNodeLifecycleFixture } from "../../testing/loop-node-lifecycle-fixture";
 import type { LoopNodeLifecycle } from "../loop-node-lifecycle";
 import {
+  loopControlAnswer,
   loopNodeVerbCommitMode,
   loopNodeVerbs,
   loopNodeWaitResumeItemIndex,
@@ -51,6 +52,55 @@ describe("loopNodeVerbs", () => {
     const verbs = loopNodeVerbs(node({ quarantined: true, state: "quarantined" }), "running");
     expect(verbs).toEqual(["open-quarantine", "requeue", "cancel"]);
     expect(verbs).not.toContain("resume");
+  });
+
+  it("Should omit requeue on a watch-quarantined node until its watch is amended", () => {
+    const unamended = node({
+      quarantined: true,
+      state: "quarantined",
+      quarantineEntry: {
+        nodeId: "watch_tasks",
+        reason: "retired_watch_event",
+        inputRef: "",
+        target: "task.run.completed",
+        episodes: [],
+        requeues: [],
+        truncated: false,
+        attemptCount: 0,
+        hint: "",
+      },
+    });
+    expect(loopNodeVerbs(unamended, "running")).toEqual(["open-quarantine", "cancel"]);
+
+    const amended = node({
+      quarantined: true,
+      state: "quarantined",
+      quarantineEntry: {
+        ...unamended.quarantineEntry!,
+        watchAmendment: {
+          events: [{ kind: "loop.execution.completed" }],
+          actorKind: "user",
+          actorId: "pedro",
+        },
+      },
+    });
+    expect(loopNodeVerbs(amended, "running")).toEqual(["open-quarantine", "requeue", "cancel"]);
+  });
+
+  it("Should explain node_amend_required in plain words", () => {
+    const answer = loopControlAnswer({
+      code: "node_amend_required",
+      message: "watch amend required",
+      actualState: "quarantined",
+      allowedTransitions: [],
+      winnerActorKind: "",
+      winnerActorId: "",
+      winnerReason: "",
+      winnerRequestedAt: "",
+      subject: "watch_tasks",
+    });
+    expect(answer.tone).toBe("warning");
+    expect(answer.detail).toContain("retired event or filter field");
   });
 
   it("Should offer a payload resume only while a wait is genuinely open", () => {

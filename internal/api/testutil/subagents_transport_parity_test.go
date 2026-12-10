@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
 	"github.com/compozy/compozy/internal/listcursor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -26,6 +28,8 @@ import (
 // IT-018, UT-034: transport routing preserves scoped DTOs and cancellation semantics.
 func TestSubagentHTTPUDSParity(t *testing.T) {
 	t.Parallel()
+	const processUnavailable = `{"error":"Session processes are unavailable.","code":"session_processes_unavailable"}`
+	const invalidWithChildren = `query parameter \"with_children\" must be a boolean`
 	for _, tc := range []struct {
 		name, method, path, body, contains string
 		status                             int
@@ -42,6 +46,12 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"unknown order", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?order=oldest", "", `"code":"invalid_request"`, 400},
 		{"cancel native", "POST", "/api/workspaces/ws-public/subagents/native/cancel", `{}`, `"code":"subagent_not_cancelable"`, 409},
 		{"delete", "DELETE", "/api/workspaces/ws-public/subagents/sub-1", "", "", 204},
+		{"delete tree and keep processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=keep", "", "", 204},
+		{"delete tree and terminate processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=terminate", "", "", 204},
+		{"delete invalid tree value", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?with_children=invalid", "", invalidWithChildren, 400},
+		{"delete invalid process policy", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=invalid", "", "processes must be keep or terminate", 400},
+		{"delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=terminate", "", processUnavailable, 503},
+		{"session delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/sessions/idle-child?processes=terminate", "", processUnavailable, 503},
 		{"delete native", "DELETE", "/api/workspaces/ws-public/subagents/native", "", `"code":"subagent_not_deletable"`, 409},
 		{"delete unknown row", "DELETE", "/api/workspaces/ws-public/subagents/missing", "", `"code":"subagent_not_found"`, 404},
 		{"delete foreign row", "DELETE", "/api/workspaces/ws-public/subagents/foreign", "", `"code":"subagent_not_found"`, 404},
@@ -66,12 +76,28 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"bad limit", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?limit=201", "", `"code":"invalid_request"`, 400},
 		{"bad cursor", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?cursor=bad", "", `"code":"invalid_request"`, 400},
 		{"malformed body", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", `{`, `"code":"invalid_request"`, 400},
-		{"archive child", "POST", "/api/workspaces/ws-public/sessions/child/archive", `{}`, `"code":"subagent_archive_follows_parent"`, 409},
-		{"unarchive child", "POST", "/api/workspaces/ws-public/sessions/child/unarchive", `{}`, `"code":"subagent_archive_follows_parent"`, 409},
+		{"refuse archive of busy child even with stop flag", "POST", "/api/workspaces/ws-public/sessions/child/archive?stop=true", "", `"code":"subagent_archive_requires_settled"`, 409},
+		{"archive idle child without stop flag", "POST", "/api/workspaces/ws-public/sessions/idle-child/archive", "", `"archived_at":"2026-10-09T00:00:00Z"`, 200},
+		{"restore child with archived parent", "POST", "/api/workspaces/ws-public/sessions/child/unarchive", "", `"code":"subagent_unarchive_parent_archived"`, 409},
+		{"archive delegated row", "POST", "/api/workspaces/ws-public/subagents/completed/archive", "", `"archived_at":"2026-10-09T00:00:00Z"`, 200},
+		{"restore delegated row", "POST", "/api/workspaces/ws-public/subagents/completed/unarchive", "", `"archived_at":null`, 200},
+		{"archive native row", "POST", "/api/workspaces/ws-public/subagents/native/archive", "", `"code":"subagent_not_archivable"`, 409},
+		{"restore native row", "POST", "/api/workspaces/ws-public/subagents/native/unarchive", "", `"code":"subagent_not_archivable"`, 409},
+		{"rename delegated row", "PATCH", "/api/workspaces/ws-public/subagents/completed", `{"title":"Review"}`, `"title":"Review"`, 200},
+		{"rename native row", "PATCH", "/api/workspaces/ws-public/subagents/native", `{"title":"Review"}`, `"code":"subagent_not_renamable"`, 409},
+		{"rename wrong profile", "PATCH", "/api/workspaces/ws-public/subagents/private?profile=default", `{"title":"Review"}`, `"code":"subagent_not_found"`, 404},
+		{"list invalid archive filter", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?archived=bad", "", `"code":"invalid_request"`, 400},
+		{"list archived rows", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?archived=only", "", `"subagent_id":"only"`, 200},
+		{"list rows under archived parent", "GET", "/api/workspaces/ws-public/sessions/archived-parent/subagents", "", `"subagent_id":"include"`, 200},
 	} {
 		t.Run("Should match "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			service := &subagentParityService{}
+			var processes *subagentParityProcesses
+			if tc.name == "delete tree and terminate processes" {
+				processes = &subagentParityProcesses{}
+				service.processes = processes
+			}
 			httpRouter, udsRouter := subagentParityRouters(t, service)
 			a := testutil.PerformRequest(t, httpRouter, tc.method, tc.path, []byte(tc.body))
 			b := testutil.PerformRequest(t, udsRouter, tc.method, tc.path, []byte(tc.body))
@@ -86,6 +112,9 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 					tc.status,
 					tc.contains,
 				)
+			}
+			if processes != nil && (processes.captures != 2 || processes.terminations != 2) {
+				t.Fatalf("captures = %d, terminations = %d", processes.captures, processes.terminations)
 			}
 		})
 	}
@@ -140,10 +169,38 @@ func TestSubagentSessionCatalog(t *testing.T) {
 	})
 }
 
+type subagentParityProcesses struct {
+	core.SessionProcessService
+	captures     int
+	terminations int
+}
+
+func (p *subagentParityProcesses) Refresh(context.Context) (sessionprocess.Snapshot, error) {
+	p.captures++
+	return sessionprocess.Snapshot{Supported: true}, nil
+}
+
+func (p *subagentParityProcesses) Terminate(
+	_ context.Context,
+	id string,
+	_ []sessionprocess.Identity,
+	scope sessionprocess.Scope,
+	allow func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	if id != "child-tree" || scope != sessionprocess.AllIncludingTools ||
+		!allow(sessionprocess.Owner{WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID}) ||
+		allow(sessionprocess.Owner{WorkspaceID: "other", ProfileID: store.DefaultProfileID}) {
+		return nil, errors.New("unexpected process termination scope")
+	}
+	p.terminations++
+	return nil, nil
+}
+
 type subagentParityService struct {
 	session.SubagentService
 	summaries int
 	filter    string
+	processes core.SessionProcessService
 }
 
 var _ session.SubagentService = (*subagentParityService)(nil)
@@ -187,12 +244,14 @@ func (s *subagentParityService) List(_ context.Context, q store.SubagentListQuer
 		}
 		return store.SubagentPage{Items: []store.SessionSubagent{}, NextCursor: "next"}, nil
 	}
-	if (q.ParentSessionID != "parent" && q.ParentSessionID != "private") ||
+	if (q.ParentSessionID != "parent" && q.ParentSessionID != "private" && q.ParentSessionID != "archived-parent") ||
 		q.WorkspaceID != "ws-registry" || q.Limit != 50 {
 		return store.SubagentPage{}, errors.New("unexpected query")
 	}
 	return store.SubagentPage{
-		Items: []store.SessionSubagent{{ID: "sub-1", ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID}},
+		Items: []store.SessionSubagent{
+			{ID: string(q.Archive), ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID},
+		},
 	}, nil
 }
 
@@ -212,27 +271,80 @@ func (s *subagentParityService) Cancel(
 
 // Delete refuses a provider-native row exactly as the owner service does; the
 // transport must surface that mapping identically on HTTP and UDS.
-func (s *subagentParityService) Delete(_ context.Context, _ session.SubagentActor, workspaceID, id string) error {
+func (s *subagentParityService) Delete(
+	ctx context.Context, _ session.SubagentActor, workspaceID, id string, opts session.SubagentDeleteOptions,
+) error {
 	if workspaceID != "ws-registry" {
 		return errors.New("unexpected delete workspace")
+	}
+	if opts.WithChildren != (id == "tree") || (opts.BeforeDelete != nil) != (s.processes != nil) {
+		return errors.New("unexpected delete options")
 	}
 	if id == "native" {
 		return session.ErrSubagentNotDeletable
 	}
+	if opts.BeforeDelete != nil {
+		return opts.BeforeDelete(
+			ctx,
+			&session.Info{ID: "child-tree", WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID},
+		)
+	}
 	return nil
 }
+func (s *subagentParityService) SetArchived(
+	ctx context.Context, _ session.SubagentActor, workspaceID, id string, archived bool,
+) (session.Subagent, error) {
+	if id == "native" {
+		return session.Subagent{}, store.ErrSubagentNotArchivable
+	}
+	row, err := s.Get(ctx, workspaceID, id)
+	if archived {
+		row.ArchivedAt = new(row.CreatedAt)
+	}
+	return row, err
+}
+
+func (s *subagentParityService) Rename(
+	ctx context.Context, _ session.SubagentActor, workspaceID, id, title string,
+) (session.Subagent, error) {
+	if id == "native" {
+		return session.Subagent{}, store.ErrSubagentNotRenamable
+	}
+	row, err := s.Get(ctx, workspaceID, id)
+	row.Title = title
+	return row, err
+}
+
 func (s *subagentParityService) Summaries(_ context.Context, ids []string) (map[string]store.SubagentSummary, error) {
 	s.summaries++
-	if len(ids) != 1 || ids[0] != "parent" {
-		return nil, errors.New("unexpected summary ids")
+	if len(ids) == 1 {
+		switch ids[0] {
+		case "parent":
+			return map[string]store.SubagentSummary{"parent": {Total: 30, Live: 3}}, nil
+		case "idle-child":
+			return nil, nil
+		}
 	}
-	return map[string]store.SubagentSummary{"parent": {Total: 30, Live: 3}}, nil
+	return nil, errors.New("unexpected summary ids")
 }
 
 // subagentParityRouters gives HTTP and UDS the same workspace and profile authorization fixtures.
 func subagentParityRouters(t *testing.T, service *subagentParityService) (http.Handler, http.Handler) {
 	t.Helper()
+	lineage := &store.SessionLineage{ParentSessionID: "parent", SpawnRole: store.SubagentSpawnRole}
 	manager := &testutil.StubSessionManager{
+		ArchiveWithStopFn: func(_ context.Context, workspace, id string) (*session.Info, error) {
+			if id == "idle-child" {
+				return &session.Info{
+					ID: id, WorkspaceID: workspace, ProfileID: store.DefaultProfileID, State: session.StateStopped,
+					ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)), Lineage: lineage,
+				}, nil
+			}
+			return nil, store.ErrSubagentArchiveRequiresSettled
+		},
+		UnarchiveFn: func(context.Context, string, string) (*session.Info, error) {
+			return nil, store.ErrSubagentUnarchiveParentArchived
+		},
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			if id == "missing" {
 				return nil, session.ErrSessionNotFound
@@ -249,8 +361,14 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 			if id == "private" {
 				info.ProfileID = "other-profile"
 			}
-			if id == "child" {
-				info.Lineage = &store.SessionLineage{SpawnRole: store.SubagentSpawnRole}
+			if id == "archived-parent" {
+				info.ArchivedAt = new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))
+			}
+			if id == "child" || id == "idle-child" {
+				info.Lineage = lineage
+			}
+			if id == "idle-child" {
+				info.State = session.StateActive
 			}
 			return info, nil
 		},
@@ -281,8 +399,10 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 		},
 	}
 	var dependency session.SubagentService
+	var processes core.SessionProcessService
 	if service != nil {
 		dependency = service
+		processes = service.processes
 	}
 	home := newShortParityHomePaths(t)
 	cfg := testutil.ConfigForTest(home)
@@ -305,10 +425,10 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 		httpapi.WithPort(cfg.HTTP.Port),
 		httpapi.WithLogger(logger),
 		httpapi.WithSessionManager(manager),
-		httpapi.WithTaskService(&testutil.StubTaskManager{}),
 		httpapi.WithObserver(testutil.StubObserver{}),
 		httpapi.WithWorkspaceResolver(workspaceService),
 		httpapi.WithSubagentService(dependency),
+		httpapi.WithSessionProcessService(processes),
 		httpapi.WithProfileService(profiles),
 	); err != nil {
 		t.Fatal(err)
@@ -319,10 +439,10 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 		udsapi.WithConfig(&cfg),
 		udsapi.WithLogger(logger),
 		udsapi.WithSessionManager(manager),
-		udsapi.WithTaskService(&testutil.StubTaskManager{}),
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(workspaceService),
 		udsapi.WithSubagentService(dependency),
+		udsapi.WithSessionProcessService(processes),
 		udsapi.WithProfileService(profiles),
 	); err != nil {
 		t.Fatal(err)

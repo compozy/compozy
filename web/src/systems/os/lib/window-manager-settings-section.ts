@@ -53,6 +53,7 @@ export interface WindowManagerSettingsSection {
   scope: WindowManagerSettingsScope;
   availableScopes: readonly WindowManagerSettingsScope[];
   workspaceId: string | null;
+  revision?: string;
   config: WindowManagerConfig;
   commands: readonly WindowManagerShortcutCommand[];
   aliases: WindowManagerAliasMap;
@@ -92,6 +93,7 @@ const settingsWindowManagerSectionSchema = z.strictObject({
   scope: scopeSchema,
   available_scopes: z.array(scopeSchema),
   workspace_id: z.string().optional(),
+  revision: z.string().optional(),
   config: windowManagerWireConfigSchema,
   defaults: shortcutsSchema,
   effective_shortcuts: shortcutsSchema,
@@ -119,6 +121,7 @@ export function parseSettingsWindowManagerSection(payload: unknown): WindowManag
     scope: response.scope,
     availableScopes: response.available_scopes,
     workspaceId: response.workspace_id ?? null,
+    ...(response.revision !== undefined ? { revision: response.revision } : {}),
     config: toWindowManagerConfig(response.config, response.defaults, response.effective_shortcuts),
     commands: response.commands,
     aliases: response.aliases,

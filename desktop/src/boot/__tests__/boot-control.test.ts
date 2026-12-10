@@ -44,6 +44,12 @@ describe("boot control", () => {
     ).rejects.toThrow("No application opens this file.");
   });
 
+  it("Should open the hardcoded GitHub issues page for open_issues", async () => {
+    const { handle, openExternal } = control(undefined);
+    await expect(handle("open_issues", {})).resolves.toEqual({ opened: true });
+    expect(openExternal).toHaveBeenCalledWith("https://github.com/compozy/compozy/issues");
+  });
+
   it("Should forward retry and refuse unknown actions", async () => {
     const { handle, forward } = control("0.6.0");
     await expect(handle("retry", {})).resolves.toEqual({ accepted: true });

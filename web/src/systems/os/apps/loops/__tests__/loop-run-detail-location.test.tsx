@@ -100,6 +100,29 @@ vi.mock("../use-loop-node-controls", () => ({
   }),
 }));
 
+vi.mock("../use-loop-quarantine-recovery", () => ({
+  useLoopQuarantineRecovery: () => ({
+    activeGroup: null,
+    openCauseReason: null,
+    dialogRequest: null,
+    dialogError: undefined,
+    report: null,
+    remainingUnchangedForReport: 0,
+    isPending: false,
+    openGroup: vi.fn(),
+    closeGroup: vi.fn(),
+    openGroupAction: vi.fn(),
+    openSingleWatchAmend: vi.fn(),
+    closeDialog: vi.fn(),
+    closeReport: vi.fn(),
+    confirmBulkReason: vi.fn(),
+    confirmBulkAmend: vi.fn(),
+    confirmSingleAmend: vi.fn(),
+    repeatFailed: vi.fn(),
+    retryAfterAmend: vi.fn(),
+  }),
+}));
+
 vi.mock("../use-loop-run-requests-state", () => ({
   useLoopRunRequestsState: () => ({
     engagedKey: undefined,
@@ -133,11 +156,14 @@ vi.mock("@/systems/loops", async () => ({
   ...(await vi.importActual<typeof import("@/systems/loops/lib/loop-formatters")>(
     "@/systems/loops/lib/loop-formatters"
   )),
+  LoopExecutionSheet: () => null,
   LoopForkDialog: () => null,
   LoopNodeAmendDialog: () => null,
   LoopNodeControlDialog: () => null,
   LoopNodeRerunDialog: () => null,
   LoopNodeRowActions: () => null,
+  LoopQuarantineBulkDialog: () => null,
+  LoopQuarantineResultsSheet: () => null,
   LoopQuarantineSheet: (props: Record<string, unknown>) => quarantineSheetSpy(props),
   LoopRunControlDialog: () => null,
   LoopRunControls: () => null,

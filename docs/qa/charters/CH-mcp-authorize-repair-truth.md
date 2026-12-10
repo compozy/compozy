@@ -11,7 +11,7 @@ charter:
     network: wifi-fast
     locale: en-US
   journey: J-mcp-authorize-repair
-  scenarios: [ET-web-mcp-status-matrix, ET-web-mcp-authorize, ET-web-mcp-remote-editor, MS-029]
+  scenarios: [ET-web-mcp-status-matrix, ET-web-mcp-authorize, ET-web-mcp-remote-editor, MS-029, ET-mcp-oauth-refresh-ended-grant]
   tour: Interrupt Tour
   time_box_minutes: 60
   guidance:

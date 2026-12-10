@@ -124,6 +124,10 @@ func catalogProjectionWithRedactionCheck(
 			return built, err
 		}
 		response = built
+		// A retry must list against the new secrets, even when the caller pinned a read context.
+		if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
+			ctx = runtime.FreshReadContext(ctx)
+		}
 	}
 	return filterUnsafeMCPMetadata(response, record), nil
 }
@@ -207,30 +211,14 @@ func buildHostedProjection(
 	profiling.Do(ctx, func(ctx context.Context) {
 		var views []tools.ToolView
 		ctx = tools.EnsureProjectionListings(ctx)
-		views, err = registry.List(ctx, record.scope())
+		if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
+			// hostedProjectionResponse takes its own copy of the selected descriptors.
+			views, err = runtime.HostedSessionProjection(tools.WithImmutableProjection(ctx), record.scope())
+		} else {
+			views, err = registry.List(ctx, record.scope())
+		}
 		if err == nil {
-			if advertised, ok := registry.(interface {
-				AdvertisedSessionProjection(context.Context, tools.Scope) ([]tools.ToolView, error)
-			}); ok {
-				var catalogViews []tools.ToolView
-				catalogViews, err = advertised.AdvertisedSessionProjection(ctx, record.scope())
-				if err == nil {
-					// Keep entitled external tools advertised during health-only outages.
-					native := make([]tools.ToolView, 0, len(views)+len(catalogViews))
-					for i := range views {
-						view := &views[i]
-						if view.Descriptor.Source.Kind != tools.SourceMCP &&
-							view.Descriptor.Source.Kind != tools.SourceExtension {
-							native = append(native, *view)
-						}
-					}
-					views = native
-					views = append(views, catalogViews...)
-				}
-			}
-			if err == nil {
-				response = hostedProjectionResponse(views, record.digestMemo)
-			}
+			response = hostedProjectionResponse(views, record.digestMemo)
 		}
 	}, "operation", "hosted_mcp_projection", "session_id", record.sessionID)
 	return response, err

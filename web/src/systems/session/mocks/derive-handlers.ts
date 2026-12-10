@@ -1,6 +1,9 @@
 import { delay, HttpResponse, type HttpHandler } from "msw";
+import { createOpenApiHttp } from "openapi-msw";
+import type { paths as compozyPaths } from "@compozy/client";
 
 import type { OperationResponse } from "@/lib/api-contract";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
 import type {
@@ -21,11 +24,13 @@ export interface SessionDeriveMockError {
   status: number;
   error: string;
   code?: string;
+  details?: Record<string, string>;
   child_session_id?: string;
   diagnostic?: OperationResponse<"continueSession", 422>["diagnostic"];
 }
 
 export interface SessionDeriveHandlerOptions {
+  computerId?: ComputerId;
   preview?: SessionDerivePreviewMock;
   /**
    * The continue or fork outcome; `"pending"` never answers (the pending
@@ -35,7 +40,7 @@ export interface SessionDeriveHandlerOptions {
   result?: SessionDeriveMockResult | readonly SessionDeriveMockResult[];
   /** Served on the session detail route: the child a post-commit refusal names. */
   committedChild?: SessionPayload;
-  onContinue?: (request: ContinueSessionRequest) => void;
+  onContinue?: (request: ContinueSessionRequest, url: URL) => void;
   onFork?: (request: ForkSessionRequest) => void;
   /** Sees each preview request's `message_id` (absent for the whole session). */
   onPreview?: (messageId: string | null) => void;
@@ -43,6 +48,7 @@ export interface SessionDeriveHandlerOptions {
 
 /** MSW handlers for the derive preview and the continue and fork routes (stories and tests). */
 export function sessionDeriveHandlers({
+  computerId,
   preview = derivePreviewFixture,
   result = deriveResultFixture(),
   onContinue,
@@ -50,6 +56,9 @@ export function sessionDeriveHandlers({
   onPreview,
   committedChild,
 }: SessionDeriveHandlerOptions = {}): HttpHandler[] {
+  const api = isRemoteComputerId(computerId)
+    ? createOpenApiHttp<compozyPaths>({ baseUrl: `*/c/${computerId}` })
+    : compozyApiMock;
   const results: readonly SessionDeriveMockResult[] = Array.isArray(result) ? result : [result];
   let submits = 0;
   const nextResult = (): SessionDeriveMockResult =>
@@ -57,12 +66,12 @@ export function sessionDeriveHandlers({
   return [
     ...(committedChild
       ? [
-          compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}", () =>
+          api.get("/api/workspaces/{workspace_id}/sessions/{session_id}", () =>
             HttpResponse.json({ session: committedChild })
           ),
         ]
       : []),
-    compozyApiMock.get(
+    api.get(
       "/api/workspaces/{workspace_id}/sessions/{session_id}/derive/preview",
       async ({ request }) => {
         onPreview?.(new URL(request.url).searchParams.get("message_id"));
@@ -75,10 +84,10 @@ export function sessionDeriveHandlers({
         return HttpResponse.json(preview);
       }
     ),
-    compozyApiMock.post(
+    api.post(
       "/api/workspaces/{workspace_id}/sessions/{session_id}/continue",
       async ({ request }) => {
-        onContinue?.((await request.json()) as ContinueSessionRequest);
+        onContinue?.((await request.json()) as ContinueSessionRequest, new URL(request.url));
         const result = nextResult();
         if (result === "pending") {
           await delay("infinite");
@@ -90,21 +99,18 @@ export function sessionDeriveHandlers({
         return HttpResponse.json(result, { status: result.derived.replayed ? 200 : 201 });
       }
     ),
-    compozyApiMock.post(
-      "/api/workspaces/{workspace_id}/sessions/{session_id}/fork",
-      async ({ request }) => {
-        onFork?.((await request.json()) as ForkSessionRequest);
-        const result = nextResult();
-        if (result === "pending") {
-          await delay("infinite");
-          return HttpResponse.json({ error: "never" }, { status: 500 });
-        }
-        if ("error" in result) {
-          return HttpResponse.json(deriveErrorBody(result), { status: result.status });
-        }
-        return HttpResponse.json(result, { status: result.derived.replayed ? 200 : 201 });
+    api.post("/api/workspaces/{workspace_id}/sessions/{session_id}/fork", async ({ request }) => {
+      onFork?.((await request.json()) as ForkSessionRequest);
+      const result = nextResult();
+      if (result === "pending") {
+        await delay("infinite");
+        return HttpResponse.json({ error: "never" }, { status: 500 });
       }
-    ),
+      if ("error" in result) {
+        return HttpResponse.json(deriveErrorBody(result), { status: result.status });
+      }
+      return HttpResponse.json(result, { status: result.derived.replayed ? 200 : 201 });
+    }),
   ];
 }
 
@@ -112,6 +118,7 @@ function deriveErrorBody(result: SessionDeriveMockError) {
   return {
     error: result.error,
     ...(result.code ? { code: result.code } : {}),
+    ...(result.details ? { details: result.details } : {}),
     ...(result.diagnostic ? { diagnostic: result.diagnostic } : {}),
     ...(result.child_session_id ? { child_session_id: result.child_session_id } : {}),
   };

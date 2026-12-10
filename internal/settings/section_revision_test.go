@@ -1,0 +1,709 @@
+package settings
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/cmdpalette"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/config/lifecycle"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/windowmanager"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+)
+
+const testOverlayLockHelperHomeEnv = "COMPOZY_TEST_OVERLAY_LOCK_HOME"
+
+type countingInvalidatingWorkspaceResolver struct {
+	fakeWorkspaceResolver
+	invalidations atomic.Int32
+}
+
+func (r *countingInvalidatingWorkspaceResolver) Invalidate(string) {
+	r.invalidations.Add(1)
+}
+
+type failAfterInvalidationCatalog struct {
+	*recordingCmdPaletteCatalog
+	resolver *countingInvalidatingWorkspaceResolver
+	fail     atomic.Bool
+	err      error
+}
+
+func (c *failAfterInvalidationCatalog) Catalog(
+	ctx context.Context,
+	request cmdpalette.CatalogRequest,
+) (cmdpalette.Catalog, error) {
+	if c.fail.Load() && c.resolver.invalidations.Load() > 0 {
+		return cmdpalette.Catalog{}, c.err
+	}
+	return c.recordingCmdPaletteCatalog.Catalog(ctx, request)
+}
+
+type runtimeApplierFunc func(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
+
+func (fn runtimeApplierFunc) ApplyActiveConfig(
+	ctx context.Context, snap *compozyconfig.Config,
+) []ApplyFailure {
+	return fn(ctx, snap)
+}
+
+func testSectionRevisionServiceWithDeps(
+	t *testing.T, homePaths compozyconfig.HomePaths, deps Dependencies,
+) Service {
+	t.Helper()
+	db, err := openSettingsTestGlobalDB(t.Context(), t, homePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(context.Background()); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	deps.ApplyRecords = NewConfigApplyRecordRepository(db.DB(), nil)
+	return testService(t, homePaths, deps)
+}
+
+func testSectionRevisionService(t *testing.T, homePaths compozyconfig.HomePaths) Service {
+	t.Helper()
+	return testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{})
+}
+
+// TestConfigOverlayLockHelperProcess acts as a second OS process holding the config
+// overlay file lock until its parent closes stdin, then commits an overlay edit.
+func TestConfigOverlayLockHelperProcess(t *testing.T) {
+	homeDir := strings.TrimSpace(os.Getenv(testOverlayLockHelperHomeEnv))
+	if homeDir == "" {
+		return
+	}
+	homePaths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+	if err != nil {
+		t.Fatalf("ResolveHomePathsFrom(%q) error = %v", homeDir, err)
+	}
+	target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, "", compozyconfig.WriteScopeUser, "")
+	if err != nil {
+		t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
+	}
+	err = compozyconfig.WithConfigOverlayLock(
+		t.Context(),
+		homePaths,
+		func(lock *compozyconfig.OverlayWriteLock) error {
+			if _, writeErr := fmt.Fprintln(os.Stdout, "OVERLAY_LOCKED"); writeErr != nil {
+				return writeErr
+			}
+			scanner := bufio.NewScanner(os.Stdin)
+			scanner.Scan()
+			_, editErr := lock.EditConfigOverlay("", target, func(editor *compozyconfig.OverlayEditor) error {
+				return editor.SetValue([]string{"automation", "max_concurrent_jobs"}, int64(8))
+			})
+			return editErr
+		},
+	)
+	if err != nil {
+		t.Fatalf("helper WithConfigOverlayLock() error = %v", err)
+	}
+}
+
+// Invariant: section revisions detect concurrent and cross-section inherited-state changes
+// before any disk write occurs, while omitting expected_revision stays accepted for compatibility.
+func TestSectionRevisionStaleWriteProtection(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should reject stale writes with StaleRevisionError without modifying config", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		svc := testSectionRevisionService(t, homePaths)
+
+		firstRead, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(first) error = %v", err)
+		}
+		if !strings.HasPrefix(firstRead.Revision, "sha256:") {
+			t.Fatalf("first revision = %q, want sha256: prefix", firstRead.Revision)
+		}
+		secondRead, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(second) error = %v", err)
+		}
+		if secondRead.Revision != firstRead.Revision {
+			t.Fatalf("revision drifted across identical reads: %q != %q", secondRead.Revision, firstRead.Revision)
+		}
+
+		// Writer A saves with the current revision.
+		writerA := firstRead.Automation.Config
+		writerA.MaxConcurrentJobs = 7
+		applyA, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:          SectionAutomation,
+			ExpectedRevision: firstRead.Revision,
+			Automation:       &writerA,
+		})
+		if err != nil {
+			t.Fatalf("ApplySection(writer A) error = %v", err)
+		}
+		if applyA.Revision == "" || applyA.Revision == firstRead.Revision {
+			t.Fatalf(
+				"writer A revision = %q, want updated revision distinct from %q",
+				applyA.Revision,
+				firstRead.Revision,
+			)
+		}
+
+		// Writer B attempts to save with the stale revision.
+		writerB := firstRead.Automation.Config
+		writerB.MaxConcurrentJobs = 2
+		_, err = svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:          SectionAutomation,
+			ExpectedRevision: firstRead.Revision,
+			Automation:       &writerB,
+		})
+		stale, ok := errors.AsType[*StaleRevisionError](err)
+		if !ok {
+			t.Fatalf("ApplySection(writer B) error = %v, want *StaleRevisionError", err)
+		}
+		if !errors.Is(err, ErrConflict) {
+			t.Fatalf("StaleRevisionError does not unwrap to ErrConflict: %v", err)
+		}
+		if stale.CurrentRevision != applyA.Revision {
+			t.Fatalf("stale.CurrentRevision = %q, want %q", stale.CurrentRevision, applyA.Revision)
+		}
+
+		// Persisted config must still hold writer A's value.
+		after, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(after) error = %v", err)
+		}
+		if after.Automation.Config.MaxConcurrentJobs != 7 {
+			t.Fatalf("MaxConcurrentJobs = %d, want 7 (writer A preserved)", after.Automation.Config.MaxConcurrentJobs)
+		}
+	})
+
+	t.Run("Should invalidate automation revision when defaults.timezone changes in general", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, "[defaults]\ntimezone = \"UTC\"\n")
+		svc := testSectionRevisionService(t, homePaths)
+
+		automationBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(automation before) error = %v", err)
+		}
+		if !automationBefore.Automation.Config.TimezoneInherited {
+			t.Fatalf("expected automation timezone to be inherited initially")
+		}
+
+		generalBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionGeneral})
+		if err != nil {
+			t.Fatalf("GetSection(general before) error = %v", err)
+		}
+		updatedGeneral := generalBefore.General.Settings
+		updatedGeneral.Timezone = new("America/Sao_Paulo")
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:          SectionGeneral,
+			ExpectedRevision: generalBefore.Revision,
+			General:          &updatedGeneral,
+		}); err != nil {
+			t.Fatalf("ApplySection(general timezone) error = %v", err)
+		}
+
+		// Stale automation editor still carrying UTC and old revision must be rejected so it
+		// cannot write an unintended automation.timezone = "UTC" override.
+		staleAutomation := automationBefore.Automation.Config
+		staleAutomation.MaxConcurrentJobs = 9
+		_, err = svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:          SectionAutomation,
+			ExpectedRevision: automationBefore.Revision,
+			Automation:       &staleAutomation,
+		})
+		if _, ok := errors.AsType[*StaleRevisionError](err); !ok {
+			t.Fatalf("ApplySection(stale automation) error = %v, want *StaleRevisionError", err)
+		}
+
+		automationAfter, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(automation after) error = %v", err)
+		}
+		if !automationAfter.Automation.Config.TimezoneInherited ||
+			automationAfter.Automation.Config.Timezone != "America/Sao_Paulo" {
+			t.Fatalf(
+				"automation timezone = (%q, inherited=%v), want (America/Sao_Paulo, true)",
+				automationAfter.Automation.Config.Timezone,
+				automationAfter.Automation.Config.TimezoneInherited,
+			)
+		}
+	})
+
+	t.Run("Should keep persona revision valid when general timezone changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, "[defaults]\ntimezone = \"UTC\"\n")
+		svc := testSectionRevisionService(t, homePaths)
+
+		personaBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionPersona})
+		if err != nil {
+			t.Fatalf("GetSection(persona before) error = %v", err)
+		}
+		generalBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionGeneral})
+		if err != nil {
+			t.Fatalf("GetSection(general before) error = %v", err)
+		}
+		updatedGeneral := generalBefore.General.Settings
+		updatedGeneral.Timezone = new("America/Sao_Paulo")
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:          SectionGeneral,
+			ExpectedRevision: generalBefore.Revision,
+			General:          &updatedGeneral,
+		}); err != nil {
+			t.Fatalf("ApplySection(general timezone) error = %v", err)
+		}
+
+		// Saving Persona with its pre-change revision must succeed because General owns timezone.
+		updatedPersona := personaBefore.Persona.Config
+		updatedPersona.Agent = "reviewer"
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:          SectionPersona,
+			ExpectedRevision: personaBefore.Revision,
+			Persona:          &updatedPersona,
+		}); err != nil {
+			t.Fatalf("ApplySection(persona after general timezone) error = %v", err)
+		}
+	})
+
+	t.Run(
+		"Should capture the written revision inside the overlay lock before concurrent post-unlock edits",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, "", compozyconfig.WriteScopeUser, "")
+			if err != nil {
+				t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
+			}
+			interleaved := false
+			var interleaveErr error
+			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
+				RuntimeApplier: runtimeApplierFunc(func(context.Context, *compozyconfig.Config) []ApplyFailure {
+					if interleaved {
+						return nil
+					}
+					interleaved = true
+					_, interleaveErr = compozyconfig.EditConfigOverlay(
+						homePaths,
+						"",
+						target,
+						func(editor *compozyconfig.OverlayEditor) error {
+							return editor.SetValue([]string{"provider_usage", "refresh_interval"}, "15m")
+						},
+					)
+					return nil
+				}),
+			})
+
+			before, err := svc.GetSection(ctx, SectionRequest{Section: SectionProviderUsage})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+			writerB := before.ProviderUsage.Config.Clone()
+			writerB.RefreshInterval = 10 * time.Minute
+			applyB, err := svc.ApplySection(ctx, SectionUpdateRequest{
+				Section:          SectionProviderUsage,
+				ExpectedRevision: before.Revision,
+				ProviderUsage:    &writerB,
+			})
+			if err != nil {
+				t.Fatalf("ApplySection(writer B) error = %v", err)
+			}
+			if !interleaved || interleaveErr != nil {
+				t.Fatalf("post-unlock interleave = (%t, %v), want (true, nil)", interleaved, interleaveErr)
+			}
+
+			afterC, err := svc.GetSection(ctx, SectionRequest{Section: SectionProviderUsage})
+			if err != nil {
+				t.Fatalf("GetSection(after C) error = %v", err)
+			}
+			if afterC.ProviderUsage.Config.RefreshInterval != 15*time.Minute {
+				t.Fatalf(
+					"RefreshInterval after C = %s, want 15m",
+					afterC.ProviderUsage.Config.RefreshInterval,
+				)
+			}
+			if applyB.Envelope == nil || applyB.Envelope.ProviderUsage == nil ||
+				applyB.Envelope.ProviderUsage.Config.RefreshInterval != 10*time.Minute {
+				t.Fatalf(
+					"applyB.Envelope = %#v, want writer B state (RefreshInterval=10m)",
+					applyB.Envelope,
+				)
+			}
+			if applyB.Revision == "" ||
+				applyB.Revision == before.Revision ||
+				applyB.Revision == afterC.Revision ||
+				applyB.Revision != applyB.Envelope.Revision {
+				t.Fatalf(
+					"applyB.Revision = %q, want writer B revision %q (distinct from before %q and writer C %q)",
+					applyB.Revision,
+					applyB.Envelope.Revision,
+					before.Revision,
+					afterC.Revision,
+				)
+			}
+
+			// Re-submitting with writer B's revision must conflict against writer C instead of clobbering C.
+			retryB := writerB.Clone()
+			retryB.RefreshInterval = 20 * time.Minute
+			_, err = svc.ApplySection(ctx, SectionUpdateRequest{
+				Section:          SectionProviderUsage,
+				ExpectedRevision: applyB.Revision,
+				ProviderUsage:    &retryB,
+			})
+			stale, ok := errors.AsType[*StaleRevisionError](err)
+			if !ok || stale.CurrentRevision != afterC.Revision {
+				t.Fatalf("retry with B revision = %v, want *StaleRevisionError(%q)", err, afterC.Revision)
+			}
+		})
+
+	t.Run(
+		"Should serialize section revision check against concurrent overlay writes across processes",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			homePaths := testHomePaths(t)
+			svc := testSectionRevisionService(t, homePaths)
+			if _, err := svc.ActiveConfig(ctx); err != nil {
+				t.Fatalf("ActiveConfig() error = %v", err)
+			}
+
+			before, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestConfigOverlayLockHelperProcess$")
+			cmd.Env = append(os.Environ(), testOverlayLockHelperHomeEnv+"="+homePaths.HomeDir)
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatalf("StdinPipe() error = %v", err)
+			}
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatalf("StdoutPipe() error = %v", err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("Start(helper) error = %v", err)
+			}
+			t.Cleanup(func() {
+				_ = stdin.Close()
+				if cmd.ProcessState == nil && cmd.Process != nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			})
+
+			reader := bufio.NewScanner(stdout)
+			locked := false
+			for reader.Scan() {
+				if strings.TrimSpace(reader.Text()) == "OVERLAY_LOCKED" {
+					locked = true
+					break
+				}
+			}
+			if !locked {
+				t.Fatalf("helper exited before signaling OVERLAY_LOCKED (scan err=%v)", reader.Err())
+			}
+
+			// Proves cross-process OS flock blocks another process and reports actionable timeout guidance.
+			timeoutCtx, timeoutCancel := context.WithTimeout(ctx, 40*time.Millisecond)
+			timeoutErr := compozyconfig.WithConfigOverlayLock(
+				timeoutCtx,
+				homePaths,
+				func(*compozyconfig.OverlayWriteLock) error { return nil },
+			)
+			timeoutCancel()
+			if !errors.Is(timeoutErr, context.DeadlineExceeded) ||
+				!strings.Contains(timeoutErr.Error(), "another Compozy process is updating config") {
+				t.Fatalf(
+					"cross-process lock timeout err = %v, want DeadlineExceeded with operator guidance",
+					timeoutErr,
+				)
+			}
+
+			// Queue ApplySection behind the child process's held OS file lock.
+			applyDone := make(chan error, 1)
+			go func() {
+				next := before.Automation.Config
+				next.MaxConcurrentJobs = 3
+				_, applyErr := svc.ApplySection(ctx, SectionUpdateRequest{
+					Section:          SectionAutomation,
+					ExpectedRevision: before.Revision,
+					Automation:       &next,
+				})
+				applyDone <- applyErr
+			}()
+
+			svcImpl, ok := svc.(*service)
+			if !ok {
+				t.Fatalf("svc type = %T, want *service", svc)
+			}
+			for svcImpl.applyMu.TryLock() {
+				svcImpl.applyMu.Unlock()
+				select {
+				case earlyErr := <-applyDone:
+					t.Fatalf("ApplySection completed while child held cross-process lock: %v", earlyErr)
+				case <-ctx.Done():
+					t.Fatalf("timed out waiting for ApplySection to queue behind OS flock: %v", ctx.Err())
+				default:
+					runtime.Gosched()
+				}
+			}
+			select {
+			case earlyErr := <-applyDone:
+				t.Fatalf("ApplySection completed while child held cross-process lock: %v", earlyErr)
+			default:
+			}
+
+			if err := stdin.Close(); err != nil {
+				t.Fatalf("close helper stdin error = %v", err)
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatalf("helper process error = %v", err)
+			}
+
+			applyErr := <-applyDone
+			if _, ok := errors.AsType[*StaleRevisionError](applyErr); !ok {
+				t.Fatalf(
+					"ApplySection() after concurrent process write error = %v, want *StaleRevisionError",
+					applyErr,
+				)
+			}
+			after, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(after) error = %v", err)
+			}
+			if after.Automation.Config.MaxConcurrentJobs != 8 {
+				t.Fatalf(
+					"MaxConcurrentJobs = %d, want 8 (concurrent process write preserved)",
+					after.Automation.Config.MaxConcurrentJobs,
+				)
+			}
+		})
+
+	t.Run("Should allow writes without expected_revision during compatibility window", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		svc := testSectionRevisionService(t, homePaths)
+
+		read, err := svc.GetSection(ctx, SectionRequest{Section: SectionObservability})
+		if err != nil {
+			t.Fatalf("GetSection(observability) error = %v", err)
+		}
+		next := read.Observability.Config
+		next.RetentionDays = 21
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section:       SectionObservability,
+			Observability: &next,
+		}); err != nil {
+			t.Fatalf("ApplySection(without expected_revision) error = %v", err)
+		}
+
+		cfg, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+		if cfg.Observability.RetentionDays != 21 {
+			t.Fatalf("observability.retention_days = %d, want 21", cfg.Observability.RetentionDays)
+		}
+	})
+}
+
+// Invariant: ApplySection surfaces post-write section projection errors explicitly instead of
+// returning a nil error with an empty revision or nil envelope, and invalidates workspace caches once.
+func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should fail explicitly when post-write projection fails and invalidate workspace cache once",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			workspaceRoot := t.TempDir()
+			resolver := &countingInvalidatingWorkspaceResolver{
+				resolved: map[string]workspacepkg.ResolvedWorkspace{
+					"ws-1": {ID: "ws-1", RootDir: workspaceRoot},
+				},
+			}
+			projectionErr := errors.New("command catalog unavailable after commit")
+			catalog := &failAfterInvalidationCatalog{
+				recordingCmdPaletteCatalog: &recordingCmdPaletteCatalog{
+					catalog: cmdpalette.Catalog{
+						Commands: []cmdpalette.ResolvedCommand{
+							{ID: "session.new", Source: cmdpalette.Source{Kind: cmdpalette.SourceKindCore}},
+						},
+					},
+				},
+				resolver: resolver,
+				err:      projectionErr,
+			}
+			catalog.fail.Store(true)
+			eventStore := &recordingEventSummaryStore{}
+			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
+				WorkspaceResolver: resolver,
+				CmdPalette:        catalog,
+				EventSummaries:    eventStore,
+			})
+
+			before, err := svc.GetSection(ctx, SectionRequest{
+				Section:     SectionWindowManager,
+				Scope:       ScopeWorkspace,
+				WorkspaceID: "ws-1",
+			})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+			shortcuts := map[string]windowmanager.ShortcutBinding{"session.new": {"alt+shift+KeyN"}}
+			failed, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
+				Section:                SectionWindowManager,
+				Scope:                  ScopeWorkspace,
+				WorkspaceID:            "ws-1",
+				ExpectedRevision:       before.Revision,
+				WindowManagerShortcuts: &shortcuts,
+			})
+			if !errors.Is(err, projectionErr) {
+				t.Fatalf("ApplySection(projection failure) error = %v, want %v", err, projectionErr)
+			}
+			if failed.Applied || failed.Revision != "" || failed.Envelope != nil {
+				t.Fatalf("failed apply = %#v, want non-applied result without leaked revision", failed)
+			}
+			if got := resolver.invalidations.Load(); got != 1 {
+				t.Fatalf("workspace invalidations after failed projection = %d, want 1", got)
+			}
+			summaries, err := eventStore.ListEventSummaries(
+				ctx,
+				store.EventSummaryQuery{ReadScope: store.ReadScope{AllProfiles: true}},
+			)
+			if err != nil {
+				t.Fatalf("ListEventSummaries() error = %v", err)
+			}
+			if len(summaries) != 1 || summaries[0].Type != "settings.changed" {
+				t.Fatalf("event summaries after committed projection error = %#v, want 1 settings.changed", summaries)
+			}
+			var content map[string]string
+			if err := json.Unmarshal(summaries[0].ContentValue(), &content); err != nil {
+				t.Fatalf("Unmarshal(summary content) error = %v", err)
+			}
+			if content["section"] != string(SectionWindowManager) ||
+				content["operation"] != "patch" ||
+				content["source"] != "http" ||
+				content["workspace_id"] != "ws-1" {
+				t.Fatalf(
+					"summary content = %#v, want window-manager patch from http for ws-1",
+					content,
+				)
+			}
+			records, err := svc.ListApplyRecords(ctx, ApplyRecordFilter{})
+			if err != nil {
+				t.Fatalf("ListApplyRecords() error = %v", err)
+			}
+			if len(records) == 0 || records[0].WriteTarget != WriteTargetWorkspaceConfig ||
+				records[0].Status == lifecycle.StatusFailed {
+				t.Fatalf("apply records after committed write = %#v, want committed workspace target", records)
+			}
+
+			// Succeeding workspace write captures revision+envelope and invalidates cache exactly once.
+			catalog.fail.Store(false)
+			afterFirst, err := svc.GetSection(ctx, SectionRequest{
+				Section:     SectionWindowManager,
+				Scope:       ScopeWorkspace,
+				WorkspaceID: "ws-1",
+			})
+			if err != nil {
+				t.Fatalf("GetSection(afterFirst) error = %v", err)
+			}
+			nextShortcuts := map[string]windowmanager.ShortcutBinding{"session.new": {"alt+shift+KeyM"}}
+			applied, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
+				Section:                SectionWindowManager,
+				Scope:                  ScopeWorkspace,
+				WorkspaceID:            "ws-1",
+				ExpectedRevision:       afterFirst.Revision,
+				WindowManagerShortcuts: &nextShortcuts,
+			})
+			if err != nil {
+				t.Fatalf("ApplySection(success) error = %v", err)
+			}
+			if applied.Revision == "" || applied.Envelope == nil {
+				t.Fatalf("applied = %#v, want captured revision and envelope", applied)
+			}
+			if got := resolver.invalidations.Load(); got != 2 {
+				t.Fatalf("workspace invalidations across two writes = %d, want 2 (1 per write)", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should succeed for apply-only Automation updates when runtime status is unavailable",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			healthySvc := testSectionRevisionService(t, homePaths)
+			before, err := healthySvc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+
+			runtimeErr := errors.New("automation scheduler unavailable")
+			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
+				AutomationRuntime: failingAutomationRuntimeProvider{err: runtimeErr},
+			})
+
+			desired := before.Automation.Config
+			desired.MaxConcurrentJobs = 6
+			applied, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
+				Section:          SectionAutomation,
+				ExpectedRevision: before.Revision,
+				Automation:       &desired,
+			})
+			if err != nil {
+				t.Fatalf("ApplySection(automation with failing runtime) error = %v", err)
+			}
+			if applied.Revision == "" {
+				t.Fatalf("applied = %#v, want non-empty committed revision", applied)
+			}
+
+			// Verify revision matches a healthy read of the same committed config.
+			after, err := healthySvc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(after) error = %v", err)
+			}
+			if applied.Revision != after.Revision {
+				t.Fatalf("applied.Revision = %q, want %q", applied.Revision, after.Revision)
+			}
+		},
+	)
+}
+
+type failingAutomationRuntimeProvider struct {
+	err error
+}
+
+func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
+	context.Context,
+) (AutomationRuntimeStatus, error) {
+	return AutomationRuntimeStatus{}, f.err
+}

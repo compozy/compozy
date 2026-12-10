@@ -15,6 +15,12 @@ func normalizeScheduledJob(job Job) (Job, error) {
 	if job.ID == "" {
 		return Job{}, errors.New("automation: job.id is required for scheduler registration")
 	}
+	if job.IsRetiredTaskTarget() {
+		if err := job.ValidateLoaded("job"); err != nil {
+			return Job{}, err
+		}
+		return job, nil
+	}
 	if err := job.Validate("job"); err != nil {
 		return Job{}, err
 	}

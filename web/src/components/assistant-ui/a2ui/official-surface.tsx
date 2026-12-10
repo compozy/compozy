@@ -1,0 +1,81 @@
+import { A2uiSurface } from "@a2ui/react";
+import { MessageProcessor } from "@a2ui/web_core";
+import { useEffect, useState } from "react";
+
+import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
+import { officialCatalog } from "./official-catalog";
+export interface SurfaceActionEvent {
+  componentId: string;
+  name: string;
+  context: Record<string, unknown>;
+  userMessage?: string;
+}
+
+function createSurface(data: SurfacePayload) {
+  if (data.catalog_id && data.catalog_id !== officialCatalog.id) return null;
+  if (data.components?.some(component => !officialCatalog.components.has(component.component)))
+    return null;
+  const processor = new MessageProcessor([officialCatalog]);
+  try {
+    processor.processMessages([
+      {
+        version: "1.0",
+        createSurface: { surfaceId: data.surface_id, catalogId: officialCatalog.id },
+      },
+      {
+        version: "1.0",
+        updateDataModel: { surfaceId: data.surface_id, path: "/", value: data.data_model ?? {} },
+      },
+      {
+        version: "1.0",
+        updateComponents: { surfaceId: data.surface_id, components: data.components ?? [] },
+      },
+    ] as never);
+    const surface = processor.model.surfacesMap.get(data.surface_id);
+    if (!surface) throw new Error("Surface was not created");
+    return { processor, surface };
+  } catch {
+    processor.dispose();
+    return null;
+  }
+}
+
+export function OfficialSurface({
+  data,
+  disabled,
+  onAction,
+}: {
+  data: SurfacePayload;
+  disabled: boolean;
+  onAction: (action: SurfaceActionEvent) => void;
+}) {
+  const [instance] = useState(() => createSurface(data));
+  useEffect(() => {
+    if (!instance) return;
+    const subscription = instance.surface.onAction.subscribe(action => {
+      onAction({
+        componentId: action.sourceComponentId,
+        name: action.name,
+        context: action.context,
+        userMessage: action.userMessage,
+      });
+    });
+    return () => subscription.unsubscribe();
+  }, [instance, onAction]);
+  if (!instance) {
+    return (
+      <div role="status">
+        <p>Unsupported surface {data.surface_id}</p>
+        <details>
+          <summary>Show details</summary>
+          <p>This surface could not be rendered with the supported catalog.</p>
+        </details>
+      </div>
+    );
+  }
+  return (
+    <fieldset disabled={disabled} className="min-w-0 border-0 p-0">
+      <A2uiSurface surface={instance.surface} />
+    </fieldset>
+  );
+}

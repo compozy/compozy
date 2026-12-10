@@ -23,6 +23,38 @@ func TestTranscriptRedactsSecretsAcrossDisplaySurfaces(t *testing.T) {
 	cleanup := diagnostics.RegisterDynamicSecret(runtimeSecret)
 	t.Cleanup(cleanup)
 
+	t.Run("Should preserve safe provider JSON and remove claim fields before display", func(t *testing.T) {
+		t.Parallel()
+
+		const safe = `{ "session_id": "session-visible", "count":9007199254740993 }`
+		event := acp.AgentEvent{Raw: json.RawMessage(safe)}
+		result := RedactAgentEvent(event)
+		if string(result.Raw) != safe {
+			t.Fatalf("safe raw JSON = %s", result.Raw)
+		}
+		result.Raw[0] = '['
+		if string(event.Raw) != safe {
+			t.Fatal("redacted event aliases the provider buffer")
+		}
+
+		event.Raw = json.RawMessage(`{"items":[{"Claim_Token":"private","password":42}],"count":9007199254740993}`)
+		var payload struct {
+			Items []map[string]string `json:"items"`
+			Count int64               `json:"count"`
+		}
+		if err := json.Unmarshal(RedactAgentEvent(event).Raw, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Count != 9007199254740993 || len(payload.Items) != 1 ||
+			len(payload.Items[0]) != 1 || payload.Items[0]["password"] != redactpkg.Marker {
+			t.Fatalf("redacted provider JSON = %+v", payload)
+		}
+		event.Raw = json.RawMessage(`{"text":"` + runtimeSecret + `","text":"visible"}`)
+		if got := string(RedactAgentEvent(event).Raw); got != `{"text":"visible"}` {
+			t.Fatalf("redacted duplicate field = %s", got)
+		}
+	})
+
 	t.Run("Should redact live event payloads before UI projection", func(t *testing.T) {
 		t.Parallel()
 

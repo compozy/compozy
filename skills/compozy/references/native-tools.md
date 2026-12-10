@@ -12,7 +12,7 @@
 - Window management tools
 - Terminal tools
 - Command and skill tools
-- Task and autonomy tools
+- Loop tools (executions, bulk node recovery, Goals)
 - Loop tools
 - Config, hooks, automation, marketplace, extensions, resources, and MCP tools
 - Observability tools
@@ -37,7 +37,7 @@ Inside CompozyOS, prefer callable daemon-native tools over shelling out. They ar
 
 Never guess a tool schema from this reference. Resolve canonical `compozy__tool_info` for the exact descriptor, input schema, risks, and availability diagnostics before the first call.
 
-Management-only surfaces include diagnostics, support bundles, scheduler controls, task inspection/pause/force recovery, config apply history, and some session repair/recap/approval flows.
+Management-only surfaces include diagnostics, support bundles, scheduler controls, archived Task export, config apply history, and some session repair/recap/approval flows.
 
 `workspace` is optional and defaults to the bound session's workspace. `"@user"` names the User scope of the caller's profile (work that belongs to no project). Naming another workspace, or User from a project session, is a cross-scope request governed by the session permission mode; see Workspace Boundary below. Reads of another profile and All projects aggregate reads follow the same permission mode; writes there require an operator or an effective unrestricted grant. Desktop `global` remains operator-only.
 
@@ -51,7 +51,12 @@ authoritative. The error envelope is unchanged; messages can include a bounded, 
 | Code                                           | Meaning and next action                                                                                                                    |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `daemon_starting` with `retryable: true`       | Boot recovery is still running. Wait for daemon readiness, then retry the same message identity.                                           |
-| `subagent_archive_follows_parent`              | A child cannot be archived independently. Archive through its parent.                                                                      |
+| `subagent_archive_follows_parent`              | Legacy archive conflict code. Earlier daemons required the parent to own the archive.                                                      |
+| `subagent_archive_requires_settled`            | The delegation must settle. The child session must have no turn in flight.                                                                 |
+| `subagent_unarchive_parent_archived`           | Restore the parent session first.                                                                                                          |
+| `subagent_not_archivable`                      | The subagent has no delegated child session to archive or restore.                                                                         |
+| `subagent_not_renamable`                       | The subagent has no delegated child session to rename.                                                                                     |
+| `subagent_not_deletable`                       | The subagent is provider-native and follows its parent turn.                                                                               |
 | `session_archive_requires_stopped`             | Stop the session before archiving. A detached runtime is not a stopped session.                                                            |
 | `session_in_later`                             | The session is parked in Later. Bring it back with `compozy__session_resume_later`, or let the operator prompt it.                         |
 | `subagent_later_follows_parent`                | A subagent moves to Later with its parent. Park the parent instead.                                                                        |
@@ -142,6 +147,9 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_events`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
 `compozy__session_runtime_clear`, `compozy__session_archive`,
 `compozy__session_unarchive`, `compozy__session_archive_stopped`, `compozy__session_cleanup`, `compozy__session_later`, `compozy__session_resume_later`, `compozy__session_mark_seen`, `compozy__session_rename`, `compozy__session_reparent`, `compozy__session_move_to_profile`, `compozy__session_wait`,
+`compozy__session_computer_move_propose`, `compozy__session_computer_move_start`,
+`compozy__session_computer_move_status`, `compozy__session_computer_move_confirm`,
+`compozy__session_computer_move_cancel`, `compozy__session_computer_move_release_checkout`,
 `compozy__session_spawn`, `compozy__session_stop`, `compozy__session_approve`,
 `compozy__session_clarify_answer`, `compozy__session_prompt_cancel`, `compozy__session_changes`.
 
@@ -157,6 +165,9 @@ turns by their first sequence and returns their complete matching events, includ
 interleaved beyond the cursor. `before_sequence`
 cannot be combined with `after_sequence`. `compozy__session_describe` applies the same defaults and
 returns `events_page` and `history_page`; page further through the dedicated tools.
+
+When a session carries extension-owned metadata, `compozy__session_describe` includes
+`session.annotation` with `namespace`, `key`, `kind`, `name`, and `fold` in both result views.
 
 For an agent's answer, call `compozy__session_history` with `session_id`,
 `type: "agent_message"`, and `limit: 1`; include `turn_id` when recovering a specific reply.
@@ -421,9 +432,18 @@ that main is stopped or in Later. Canceling a monitor after it covered a result
 does not replay that result through the automatic path.
 
 Subagent tools, also in the `sessions` toolset: `compozy__subagent_capabilities`,
-`compozy__subagent_delegate`, `compozy__subagent_status`, `compozy__subagent_cancel`. A subagent is a
-delegated child session owned by the caller's current turn. Every subagent tool requires the caller to
-have an active turn and otherwise returns `parent_not_active`.
+`compozy__subagent_delegate`, `compozy__subagent_status`, `compozy__subagent_cancel`,
+`compozy__subagent_delete`, `compozy__subagent_archive`, `compozy__subagent_unarchive`, and
+`compozy__subagent_rename`.
+
+Agent calls require an active turn. A missing active turn returns `parent_not_active`.
+An agent can act on subagents from its own session. Operator calls to delete, archive, unarchive,
+and rename use the selected workspace and profile. Pass `subagent_id` to each tool.
+Pass `title` to rename. Archive requires a terminal delegation. It stops an idle child session first.
+Unarchive requires an unarchived parent. Delete permanently removes the child session and roster row.
+Pass `with_children: true` to delete descendants of the child session.
+Pass `processes: "terminate"` to terminate session-owned processes. The default is `"keep"`.
+A failed delete keeps the child link and roster row available for a retry.
 
 Use the workflow below when the operator asks to use subagents, delegate, spawn agents, or parallelize
 work. CompozyOS manages the child's runtime selection, worktree isolation, and monitor wakes. When
@@ -541,7 +561,24 @@ network effects, or external provider actions. Resolve its descriptor and obtain
 before calling it.
 
 `compozy__session_continue` (risk `mutating`, same permission as `compozy__session_create`) starts a
-new user session for `agent` with the source conversation carried over; the source is never changed.
+new user session for `agent` and carries the source conversation. Set `replace_source: true` to
+stop the source and put the child in its place in session lists. The source remains readable by ID.
+A replacement requires an idle, unarchived user session under operator control. The replacement
+uses the same approval class as `compozy__session_stop`. It also cannot stop the caller through
+an automatic parent stop. Wait for active monitors, queued or Later messages, pending replies,
+and running child sessions or subagents to finish before you replace the source. A refusal with
+`derive_source_busy` names the blocking work in `details.work`. With `replies`, wait for the other
+session to reply. With `reply_owed`, let the source reply to the other session.
+
+The source stays unchanged by default. Replacement makes the source read-only. New messages,
+Clear, and Rewind return `session_replaced` with the current successor ID. Replays of completed
+messages still return their recorded result. The predecessor keeps its attachments. Use the
+current session for Archive or Later. Its existing children follow it in the catalog. Goal starts,
+Goal replacements, and Task Run bindings require a session that has no successor. To delete the
+conversation, delete its current session. This returns its immediate predecessor to the list.
+Profile moves are unavailable for
+a replacement successor, even after Clear.
+
 Required: `session_id`, `agent`, `idempotency_key`. Optional: `workspace`, `message`, `name`, `runtime`
 `{provider, model, reasoning_effort, speed, acp_options}` **or** `route` (1-based declared route of the
 agent's `fallback_chain`), and the three transcript fences together. The result is `{session,
@@ -633,7 +670,7 @@ Rows report `pinned_at` only for the pinned session itself. Pinning has no nativ
 are refused. `compozy__session_reorder` with `pinned: true` orders the Pinned section: the listed
 pins trade the Pinned slots they hold, and other pins keep theirs.
 Use `type: "user"` when a workflow needs operator-created sessions without
-daemon-managed system, coordinator, or spawned sessions. `compozy__session_archive` archives a
+daemon-managed system or spawned sessions. `compozy__session_archive` archives a
 stopped session; a live session is refused unless the input sets `stop: true`, which stops it
 through the normal stop path (canceling any active turn and cascading to subagents) and then
 archives it. A failed stop leaves the session unarchived with code `session_archive_stop_failed`.
@@ -714,6 +751,27 @@ any other cross-profile write, so it needs the unrestricted grant. Refusals carr
 `session_move_to_profile_*` code (`same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_changed`, `recovery_incomplete`). The CLI fallback is
 `compozy session move-to-profile <id> <profile>`. Not `compozy__session_move`, which only places a
 session in a folder.
+`compozy__session_computer_move_*` move a session to another linked computer ("Continue on another
+computer"; flow and states in `references/runtime-operations.md`). An agent uses only two of them:
+
+- `compozy__session_computer_move_propose` (`computer`, `reason`, `continuation_prompt`; risk
+  `write`; not forwardable) records a move card and returns `status: "pending"`, `request_id`,
+  the resolved `computer` and an `instruction`. End the turn after it. The tool never starts a
+  move. A newer card supersedes the older one, and a human message dismisses it.
+- `compozy__session_computer_move_status` (`move_id`, or `state: "open"`; risk `read`; forwardable
+  with `sessions:operate`) returns the move record or the open-move list. It never adopts a move.
+
+The operator-only tools refuse an agent caller with `move_operator_only`:
+`compozy__session_computer_move_start` (the `POST /api/session-moves` body plus `wait`; risk
+`destructive`; controller only), `compozy__session_computer_move_confirm` (`move_id`,
+`writers_revision`, `confirmed_writers`; risk `destructive`), `compozy__session_computer_move_cancel`
+(`move_id`, or `request_id` to dismiss a card; returns `move_committed` after the commit), and
+`compozy__session_computer_move_release_checkout` (`session_id`, optional `computer`; without
+`preview_digest` it returns the release preview, with it it removes the kept worktree or returns
+`release_preview_stale`; risk `destructive`; forwardable with `sessions:operate` and `files:write`).
+`compozy__session_describe`, `_list` and `_status` add `computer_move` and `computer_move_request`;
+`_list` hides prepared targets. The gated session tools return `session_moved` on a moved source and
+`session_move_in_progress` during an open move.
 
 Daemon-owned approval expiry returns `approval_timed_out`, including identical retries suppressed
 as `repeat_denied`. Finish unaffected work and ask the operator to prompt the session before
@@ -856,7 +914,7 @@ A call that names a workspace other than the bound session's, another profile (`
 
 - `approve-all`: another workspace is allowed at every seam, for reads and writes, as before. Another profile and aggregates are allowed for reads (read-only tools, `GET` routes); writes there are denied and need the grant.
 - `deny-all`: denied at every seam, including native tools. CompozyOS never prompts for crossing under this mode.
-- `approve-reads`: the native-tool seam prompts the operator while the session is running; the agent-identity, task, spawn, and workspace-coordination seams deny unless an `allow_session` answer is already recorded. A write to another profile or through an aggregate is asked like any crossing and, once allowed, still denied for lack of the grant, so a missing target and a real one get the same prompt.
+- `approve-reads`: the native-tool seam prompts the operator while the session is running; the agent-identity, spawn, and workspace-coordination seams deny unless an `allow_session` answer is already recorded. A write to another profile or through an aggregate is asked like any crossing and, once allowed, still denied for lack of the grant, so a missing target and a real one get the same prompt.
 
 A session tool called with a `session_id` and no `workspace` resolves the target from that session: the daemon fills in its workspace (or `@user`) and authorizes against its own workspace and profile, so an `approve-all` session reads `compozy__session_status`, `compozy__session_history`, and the other session tools of any session by id alone. `compozy__session_describe` still describes the calling session. A caller the policy denies gets the same denial, and an `approve-reads` caller the same prompt (`Read session <id> outside this workspace or profile`), whether the session exists or not; a caller the policy allows gets `session_not_found` for a missing id.
 
@@ -986,22 +1044,21 @@ to another skill source.
 
 Resolve canonical `compozy__skill_view`, then use its returned tool reference with a file/resource argument when reading `skills/compozy/references/*.md` from inside CompozyOS.
 
-## Task And Autonomy Tools
-
-Task tools: `compozy__task_list`, `compozy__task_read`, `compozy__task_create`, `compozy__task_child_create`, `compozy__task_update`, `compozy__task_cancel`, `compozy__task_fanout_runs`, `compozy__task_run_list`, `compozy__task_run_result`, `compozy__task_run_review_request`, `compozy__task_run_review_list`, `compozy__task_run_review_show`, `compozy__task_execution_profile_get`, `compozy__task_execution_profile_set`, `compozy__task_execution_profile_delete`, `compozy__task_worktree_policy_set`.
-
-Session-bound autonomy tools: `compozy__task_run_claim_next`, `compozy__task_run_heartbeat`, `compozy__task_run_complete`, `compozy__task_run_fail`, `compozy__task_run_release`, `compozy__task_run_review_submit`.
-
-Autonomy tools are bound to the caller session. `compozy__task_run_claim_next` claims and starts a worker run; a different returned `session_id` means execution moved to that dedicated session and the caller must end its turn. Do not substitute general task mutation tools for session-bound lease operations. Read references/tasks-and-orchestration.md before claiming, heartbeating, completing, failing, releasing, or submitting review verdicts.
-
 ## Loop Tools
 
-Toolset `compozy__loops` has 29 tools: Goal get/control/report; Loop
-list/inspect/validate/create/run/status/runs/turns/cancel/pause/resume/configure/approve/delete;
-node list/pause/resume/cancel/requeue; request list/get/respond/amend; and diff/rerun/fork.
+Toolset `compozy__loops` has 34 tools: Goal get/control/report; Loop
+list/inspect/validate/create/run/status/runs/executions/execution_result/turns/cancel/pause/resume/configure/approve/delete;
+node list/pause/resume/cancel/requeue/amend plus bulk quarantined node recovery
+(`compozy__loop_nodes_requeue`, `compozy__loop_nodes_cancel`, `compozy__loop_nodes_amend`); request
+list/get/respond; and diff/rerun/fork.
 
-No `compozy__loop_edit`. See references/loops.md for publishing, approval/self-approval, and Goal report
-binding semantics.
+All `compozy__task_*` tools and the `compozy__tasks` and `compozy__autonomy` toolsets were removed
+in CompozyOS v0.9.0; saved `AGENT.md` entries referencing them are dropped at load with a
+diagnostic warning and never fail agent loading.
+
+No `compozy__loop_edit`. See references/loops.md and references/tasks-and-orchestration.md for
+publishing, execution result paging, bulk quarantine recovery, approval/self-approval, and Goal
+report binding semantics.
 
 ## UI Surface Tools
 
@@ -1033,7 +1090,7 @@ native calls record hook runs and lifecycle events in the owning session.
 
 Background-role inspection has no `compozy__roles_*` native tool. Use `compozy roles list|show -o json` or
 the HTTP/UDS `GET /api/roles` reads. Scalar `roles.<role>.*` routing and role-policy keys are exposed
-through the live `compozy__config_set`/`compozy__config_unset` descriptors, including coordinator limits.
+through the live `compozy__config_set`/`compozy__config_unset` descriptors.
 Fallback chains are structured arrays and must be changed through
 `config.toml` or the Settings Roles API/UI, not guessed into a scalar config-tool call. Inspect the
 live descriptor before any mutation; successful role writes report the `live` lifecycle and affect
@@ -1044,12 +1101,13 @@ scheduled automation, a trigger an automation on an event, a webhook trigger a l
 Manual `compozy__automation_jobs_trigger` calls return the run id and `running` status after prompt
 admission. Completion waiting is opt-in with `wait: true` and `timeout` (default `1m`, maximum `24h`).
 An expired wait returns the running receipt without canceling execution. Read `compozy__automation_runs_get`
-for current state. Task and Loop targets retain their `delegated` receipts. CLI uses `--wait --timeout`;
+for current state. Loop targets retain their `delegated` receipts (retired `job.task` definitions
+load disabled in v0.9.0). CLI uses `--wait --timeout`;
 HTTP/UDS uses `?wait=true&timeout=5m` on the existing trigger route.
 Tools, CLI verbs, routes, and config keep `job`/`trigger`; never send `automations` to them.
 Automation catalogs use CLI, HTTP/UDS, and `compozy__automation_jobs_list` / `compozy__automation_triggers_list`.
 Their counted cursor pages filter by scope/workspace, source, enabled, Loop target, `target`
-(`agent`|`loop`|`task`|`agent_instance`; `task` matches no trigger; `agent_instance` is trigger-only), search, and event;
+(`agent`|`loop`|`agent_instance`; `agent_instance` is trigger-only), search, and event;
 run history stays uncounted and defaults to 50 records per page (maximum 200; zero uses 50).
 `automation_runs_list`, `automation_jobs_history`, and `automation_triggers_history` return
 `page.limit`, `page.has_more`, and `page.next_cursor`. Continue with `cursor` and unchanged filters
@@ -1145,7 +1203,7 @@ accept `workspace: "@user"` to read only User events in the selected profile. Th
 ## CLI/HTTP-Only Management Surfaces
 
 CLI/HTTP/UDS owns diagnostics (`compozy status`, `compozy doctor`), session repair, recap, approval,
-inspection, SOUL refresh, task controls, schedulers, config reload/history, and support bundles.
+inspection, SOUL refresh, scheduler controls, archived Task export, config reload/history, and support bundles.
 
 ## Descriptor Discipline
 
@@ -1166,17 +1224,17 @@ The additive HTTP/UDS routes are operator surfaces; no new native tool or CLI ve
   Repeated requests are safe; later occurrences are excluded. Writes are atomic.
 - Home uses `GET /api/observe/overview`'s `attention.snapshot`. Submit the acknowledgement with
   `surface=home` and the same `workspace`, `profile`/`all_profiles` and `receipt_profile` values.
-  Empty workspace selects global tasks. `receipt_profile` identifies the receipt owner when the
-  view aggregates source profiles; it is operator-only.
+  `receipt_profile` identifies the receipt owner when the view aggregates source profiles; it is
+  operator-only.
 - `204` confirms the receipts committed. Refresh both notification and overview reads. `409` means
   the snapshot expired (24-hour lifetime), is unavailable or belongs to another population; refresh
   before retrying. Other failures leave the requested set unacknowledged and must remain visible.
 
 Acknowledgement never approves, rejects, retries, cancels, deletes or completes source work. Pending
 requests remain reachable in their owning app. Session badges and attention-summary still represent
-runtime state; bell/title counts represent unread notifications. Task candidates honor existing inbox
-triage. An acknowledged occurrence stays hidden across reconnects; a new source revision/run/request
-can notify again.
+runtime state; bell/title counts represent unread notifications. An acknowledged occurrence stays
+hidden across reconnects; a new source revision/run/request can notify again. Safety notices for
+retired `task.run.pre_claim` hooks remain visible across Clear-all until individually dismissed.
 
 ## All-Projects Aggregates
 
@@ -1201,25 +1259,25 @@ population, and envelope):
 - Cursors embed breadth, filter, and profile. Reusing one under another selection fails with the
   route's existing query-invalid error; restart paging instead.
 
-| Read                                  | CLI (`--all-workspaces`, exclusive with `--workspace`) | HTTP/UDS                                                                                     |
-| ------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Sessions                              | `compozy session list --all-workspaces`                | `GET /api/sessions?all_workspaces=true`, facets add `by_profile`                             |
-| Tasks                                 | `compozy task list --all-workspaces`                   | `GET /api/tasks?all_workspaces=true` (same population as operator omission; rejects `scope`) |
-| Task dashboard, Home overview         | —                                                      | `GET /api/observe/tasks/dashboard`, `GET /api/observe/overview` with `all_workspaces=true`   |
-| Loop runs (Goals: `--origin session`) | `compozy loop runs --all-workspaces`                   | `GET /api/loop-runs?all_workspaces=true`                                                     |
-| Loop requests                         | `compozy loop requests --all-workspaces`               | `GET /api/loop-requests?all_workspaces=true`                                                 |
-| Loop definitions                      | `compozy loop list --all-workspaces`                   | `GET /api/loops?all_workspaces=true`                                                         |
-| Automation jobs, triggers             | `compozy automation jobs\|triggers --all-workspaces`   | `GET /api/automation/jobs\|triggers?all_workspaces=true`                                     |
-| Automation runs                       | `compozy automation runs --all-workspaces`             | `GET /api/automation/runs?all_workspaces=true`                                               |
-| Automation suggestions                | `compozy automation suggestions --all-workspaces`      | `GET /api/automation/suggestions?all_workspaces=true`                                        |
-| Worktrees                             | `compozy worktree list --all-workspaces`               | `GET /api/worktrees?all_workspaces=true`                                                     |
-| Terminals (local listener only)       | `compozy terminal list --all-workspaces`               | `GET /api/terminals`, `/api/terminals/catalog-stream` with `all_workspaces=true`             |
-| Agents                                | `compozy agent list --all-workspaces`                  | `GET /api/agents/aggregate`                                                                  |
+| Read                                  | CLI (`--all-workspaces`, exclusive with `--workspace`) | HTTP/UDS                                                                                                |
+| ------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Sessions (finished summary)           | `compozy session list --all-workspaces`                | `GET /api/sessions?all_workspaces=true` (facets add `by_profile`), `GET /api/sessions/finished-summary` |
+| Home overview                         | —                                                      | `GET /api/observe/overview` with `all_workspaces=true`                                                  |
+| Loop executions & outcomes summary    | `compozy loop executions --all-workspaces`             | `GET /api/loop-executions?all_workspaces=true`, `GET /api/loop-executions/summary`                      |
+| Loop runs (Goals: `--origin session`) | `compozy loop runs --all-workspaces`                   | `GET /api/loop-runs?all_workspaces=true`                                                                |
+| Loop attention nodes                  | `compozy loop nodes --all-workspaces`                  | `GET /api/loop-nodes?attention=true&all_workspaces=true`                                                |
+| Loop requests                         | `compozy loop requests --all-workspaces`               | `GET /api/loop-requests?all_workspaces=true`                                                            |
+| Loop definitions                      | `compozy loop list --all-workspaces`                   | `GET /api/loops?all_workspaces=true`                                                                    |
+| Automation jobs, triggers             | `compozy automation jobs\|triggers --all-workspaces`   | `GET /api/automation/jobs\|triggers?all_workspaces=true`                                                |
+| Automation runs                       | `compozy automation runs --all-workspaces`             | `GET /api/automation/runs?all_workspaces=true`                                                          |
+| Automation suggestions                | `compozy automation suggestions --all-workspaces`      | `GET /api/automation/suggestions?all_workspaces=true`                                                   |
+| Worktrees                             | `compozy worktree list --all-workspaces`               | `GET /api/worktrees?all_workspaces=true`                                                                |
+| Terminals (local listener only)       | `compozy terminal list --all-workspaces`               | `GET /api/terminals`, `/api/terminals/catalog-stream` with `all_workspaces=true`                        |
+| Agents                                | `compozy agent list --all-workspaces`                  | `GET /api/agents/aggregate`                                                                             |
 
 Human CLI output adds a `PROJECT` column: the project name, `User` for User rows, `?` for unknown.
 JSON keeps `workspace_id` (and `attribution` on automation runs); join names from
-`GET /api/workspaces`. On `/api/tasks`, `all_workspaces=true&workspace_ids=@user` equals
-`scope=global`.
+`GET /api/workspaces`.
 
 Route specifics:
 
@@ -1246,10 +1304,9 @@ Route specifics:
   `Last-Event-ID` is `<sequence>.<selection-fingerprint>`; a profile or filter change, or a replay
   older than retention, yields a fresh `terminal.snapshot` with `reset: true`. Workspace-path
   streams keep numeric cursors.
-- **Existing app-allowed routes** (`/api/tasks`, `/api/automation/{jobs,triggers,runs}`,
-  `/api/agents/catalog`) keep their app access; `all_workspaces=true` never widens what an app token
-  already reads by omission. `/api/agents/catalog` rejects `all_workspaces`; use
-  `/api/agents/aggregate`.
+- **Existing app-allowed routes** (`/api/automation/{jobs,triggers,runs}`, `/api/agents/catalog`)
+  keep their app access; `all_workspaces=true` never widens what an app token already reads by
+  omission. `/api/agents/catalog` rejects `all_workspaces`; use `/api/agents/aggregate`.
 
 The needs-you bell (`GET /api/notifications/attention`) stays operator-wide across every profile and
 labels User items `"User"` (previously `"Global"`; a display string).

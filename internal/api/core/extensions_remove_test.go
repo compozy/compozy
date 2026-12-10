@@ -7,27 +7,26 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gin-gonic/gin"
-
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/gin-gonic/gin"
 )
 
 // removeStub overrides the removal methods of the shared extension stub so each case controls them.
 // Without RemovePermanently it models a service that lacks the permanent-removal capability.
 type removeStub struct {
 	extensionServiceStub
-	removeFn    func(context.Context, string, taskpkg.ActorContext) (contract.ManagedExtensionRemovePayload, error)
-	permanentFn func(context.Context, string, taskpkg.ActorContext) (contract.ManagedExtensionRemovePayload, error)
+	removeFn    func(context.Context, string, actorpkg.Context) (contract.ManagedExtensionRemovePayload, error)
+	permanentFn func(context.Context, string, actorpkg.Context) (contract.ManagedExtensionRemovePayload, error)
 }
 
 func (s removeStub) Remove(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if s.removeFn != nil {
 		return s.removeFn(ctx, name, actor)
@@ -38,7 +37,7 @@ func (s removeStub) Remove(
 func (s removeStub) RemovePermanently(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if s.permanentFn != nil {
 		return s.permanentFn(ctx, name, actor)
@@ -67,7 +66,7 @@ func TestRemoveExtensionNonPermanentKeepsPayloadWithoutTombstone(t *testing.T) {
 				removeFn: func(
 					_ context.Context,
 					name string,
-					_ taskpkg.ActorContext,
+					_ actorpkg.Context,
 				) (contract.ManagedExtensionRemovePayload, error) {
 					return contract.ManagedExtensionRemovePayload{
 						Name:   name,
@@ -78,7 +77,7 @@ func TestRemoveExtensionNonPermanentKeepsPayloadWithoutTombstone(t *testing.T) {
 				permanentFn: func(
 					context.Context,
 					string,
-					taskpkg.ActorContext,
+					actorpkg.Context,
 				) (contract.ManagedExtensionRemovePayload, error) {
 					permanentCalls++
 					return contract.ManagedExtensionRemovePayload{}, nil
@@ -122,7 +121,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 			removeFn: func(
 				context.Context,
 				string,
-				taskpkg.ActorContext,
+				actorpkg.Context,
 			) (contract.ManagedExtensionRemovePayload, error) {
 				removeCalls++
 				return contract.ManagedExtensionRemovePayload{}, nil
@@ -130,7 +129,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 			permanentFn: func(
 				_ context.Context,
 				name string,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.ManagedExtensionRemovePayload, error) {
 				return contract.ManagedExtensionRemovePayload{
 					Name:         name,
@@ -164,7 +163,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			return contract.ManagedExtensionRemovePayload{}, &extensionpkg.ExtensionNotBuiltinError{
 				Name:   "dev-cycle",
@@ -192,7 +191,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			return contract.ManagedExtensionRemovePayload{}, &extensionpkg.ExtensionNotFoundError{Name: "missing"}
 		}}
@@ -211,7 +210,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			calls++
 			return contract.ManagedExtensionRemovePayload{}, nil
@@ -238,7 +237,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			calls++
 			return contract.ManagedExtensionRemovePayload{}, nil
@@ -273,9 +272,9 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
-			return contract.ManagedExtensionRemovePayload{}, taskpkg.ErrPermissionDenied
+			return contract.ManagedExtensionRemovePayload{}, actorpkg.ErrPermissionDenied
 		}}
 		response := performRequest(
 			t, removeEngine(service), http.MethodDelete, "/extensions/spec-cycle?permanent=true", nil,
@@ -291,7 +290,7 @@ func TestRemoveExtensionPermanentStatusCodes(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			return contract.ManagedExtensionRemovePayload{}, errors.New("disk unavailable")
 		}}
@@ -315,7 +314,7 @@ func TestRemoveExtensionCompensationFailureCode(t *testing.T) {
 		service := removeStub{permanentFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			return contract.ManagedExtensionRemovePayload{}, errors.Join(
 				extensionpkg.ErrExtensionBuiltinRemovalCompensationFailed,
@@ -334,7 +333,7 @@ func TestRemoveExtensionCompensationFailureCode(t *testing.T) {
 		service := removeStub{removeFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			return contract.ManagedExtensionRemovePayload{}, extensionpkg.ErrExtensionRemovalCompensationFailed
 		}}
@@ -376,7 +375,7 @@ func TestRemoveExtensionDependencyGuard(t *testing.T) {
 
 		dependents := []contract.ExtensionDependentPayload{{Name: "acme-tool", WorkspaceID: "ws-1", Profile: "work"}}
 		service := removeStub{removeFn: func(
-			context.Context, string, taskpkg.ActorContext,
+			context.Context, string, actorpkg.Context,
 		) (contract.ManagedExtensionRemovePayload, error) {
 			return contract.ManagedExtensionRemovePayload{}, &extensionpkg.DependencyInUseError{
 				Name: "acme-core", Dependents: dependents,
@@ -409,7 +408,7 @@ func TestRemoveExtensionDependencyGuard(t *testing.T) {
 
 			forced := !testCase.want
 			service := removeStub{removeFn: func(
-				ctx context.Context, name string, _ taskpkg.ActorContext,
+				ctx context.Context, name string, _ actorpkg.Context,
 			) (contract.ManagedExtensionRemovePayload, error) {
 				forced = extensionpkg.DependencyForced(ctx)
 				return contract.ManagedExtensionRemovePayload{Name: name, Status: "removed"}, nil

@@ -14,6 +14,7 @@ import {
 import { isSessionUnavailable, isTerminalInputReadError } from "../adapters/session-api-errors";
 import { fetchSessionAttentionSummary } from "../adapters/session-attention-api";
 import { fetchSessionCommands } from "../adapters/session-command-api";
+import { fetchSessionSurfaces } from "../adapters/session-surface-api";
 import { listSessionDescendants } from "../adapters/session-archive-api";
 import { fetchSessionOwner } from "../adapters/session-owner-api";
 import { fetchToolArtifactPage } from "../adapters/tool-artifact-api";
@@ -27,6 +28,7 @@ import {
   isLiveSessionState,
   SESSION_LIVE_REFETCH_INTERVAL_MS,
   SESSION_STARTING_REFETCH_INTERVAL_MS,
+  SESSION_STREAM_SAFETY_REFETCH_INTERVAL_MS,
   sessionStreamBackedRefetchInterval,
 } from "./session-stream-liveness";
 import { expiredInteractionsByRequest } from "./session-pending-interactions";
@@ -46,6 +48,17 @@ import { withSessionComputer, withSessionsComputer } from "./session-row-ref";
 const SESSION_DETAIL_STALE_TIME_MS = 2_000;
 export const SESSION_OWNER_STALE_TIME_MS = 30_000;
 const TOOL_ARTIFACT_PAGE_BYTES = 64 * 1_024;
+
+export function sessionSurfacesOptions(
+  workspaceId: string,
+  sessionId: string,
+  computerId: ComputerId
+) {
+  return queryOptions({
+    queryKey: sessionKeys.forComputer(computerId).surfaces(workspaceId, sessionId),
+    queryFn: ({ signal }) => fetchSessionSurfaces(workspaceId, sessionId, computerId, signal),
+  });
+}
 
 /**
  * The only workspace-agnostic session key. Owner projections select a workspace but never carry
@@ -90,7 +103,12 @@ function sessionDetailRefetchInterval(
     state === "starting"
       ? SESSION_STARTING_REFETCH_INTERVAL_MS
       : sessionStreamBackedRefetchInterval(sessionId, state, computerId);
-  return withPullRequestReread(interval, session);
+  // Remote windows do not subscribe to the local catalog stream.
+  const cadence =
+    interval === false && isRemoteComputerId(computerId) && session?.supports_source_replacement
+      ? SESSION_STREAM_SAFETY_REFETCH_INTERVAL_MS
+      : interval;
+  return withPullRequestReread(cadence, session);
 }
 
 export function sessionsListOptions(filters: SessionListFilters = {}, computerId?: ComputerId) {

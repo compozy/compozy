@@ -25,6 +25,7 @@ describe("fetchSessionClarifications", () => {
       agent_name: "mock",
       asked_at: "2026-07-16T00:00:00Z",
       choices: ["Fast", "Safe"],
+      choices_only: false,
       deadline: "2026-07-16T00:05:00Z",
       question: "Which path?",
       request_id: "req-1",

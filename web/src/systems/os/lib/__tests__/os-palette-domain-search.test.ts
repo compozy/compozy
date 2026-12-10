@@ -20,12 +20,10 @@ import {
   extensionRowDetail,
   loopRoute,
   marketplaceEntryRoute,
-  paletteTaskFilters,
   paletteWorkspaceCatalogFilters,
   projectAutomationRows,
   projectWorktreeRows,
   section,
-  taskRoute,
   terminalRoute,
   vaultRoute,
   workspaceLabel,
@@ -50,23 +48,22 @@ const SIGNALS: CmdPaletteRankSignals = {
 
 function seed(label: string, index: number) {
   return {
-    stableKey: `task:${index}`,
-    id: `task:${index}`,
+    stableKey: `loop:${index}`,
+    id: `loop:${index}`,
     label,
-    group: "Tasks",
+    group: "Loops",
     subtype: "path" as const,
     row: {
-      key: `task:${index}`,
+      key: `loop:${index}`,
       label,
-      app: "tasks" as const,
-      route: taskRoute(`task-${index}`),
+      app: "loops" as const,
+      route: loopRoute(`loop-${index}`),
     },
   };
 }
 
 describe("os-palette-domain-search helpers", () => {
   it("Should build identity-bearing routes for concrete entities", () => {
-    expect(taskRoute("task/42")).toEqual({ pathname: "/tasks/task%2F42", search: {} });
     expect(loopRoute("Release / Ops", "ws-a")).toEqual({
       pathname: "/loops/Release%20%2F%20Ops",
       search: { workspace: "ws-a" },
@@ -77,10 +74,10 @@ describe("os-palette-domain-search helpers", () => {
       search: {},
     });
 
-    const sameNameRoutes = ["task-a", "task-b"].map(id => taskRoute(id));
+    const sameNameRoutes = ["loop-a", "loop-b"].map(name => loopRoute(name));
     expect(sameNameRoutes).toEqual([
-      { pathname: "/tasks/task-a", search: {} },
-      { pathname: "/tasks/task-b", search: {} },
+      { pathname: "/loops/loop-a", search: {} },
+      { pathname: "/loops/loop-b", search: {} },
     ]);
   });
 
@@ -205,8 +202,6 @@ describe("os-palette-domain-search helpers", () => {
 
   it("Should scope catalog filters to one project, User, or every project", () => {
     const project = { kind: "project", workspaceId: "ws-a" } as const;
-    expect(paletteTaskFilters(project)).toEqual({ scope: "workspace", workspace: "ws-a" });
-    expect(paletteTaskFilters({ kind: "all" })).toEqual({ all_workspaces: true });
     expect(paletteWorkspaceCatalogFilters(project)).toEqual({
       scope: "workspace",
       workspace_id: "ws-a",
@@ -215,7 +210,6 @@ describe("os-palette-domain-search helpers", () => {
   });
 
   it("Should read only workspace-less items under User, never the aggregate", () => {
-    expect(paletteTaskFilters({ kind: "user" })).toEqual({ scope: "global" });
     expect(paletteWorkspaceCatalogFilters({ kind: "user" })).toEqual({ scope: "global" });
   });
 
@@ -228,9 +222,9 @@ describe("os-palette-domain-search helpers", () => {
   });
 
   it("Should keep the server catalog total when the visible list is capped", () => {
-    const seeds = Array.from({ length: 4 }, (_, index) => seed(`Task ${index}`, index));
+    const seeds = Array.from({ length: 4 }, (_, index) => seed(`Loop ${index}`, index));
     const projected = section(
-      "Tasks",
+      "Loops",
       seeds,
       { isLoading: false, isError: false, error: null },
       true,
@@ -243,9 +237,9 @@ describe("os-palette-domain-search helpers", () => {
   });
 
   it("Should leave a pushed domain uncapped when no limit is supplied", () => {
-    const seeds = Array.from({ length: 4 }, (_, index) => seed(`Task ${index}`, index));
+    const seeds = Array.from({ length: 4 }, (_, index) => seed(`Loop ${index}`, index));
     const projected = section(
-      "Tasks",
+      "Loops",
       seeds,
       { isLoading: false, isError: false, error: null },
       true,

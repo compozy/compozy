@@ -54,8 +54,14 @@ func (h *BaseHandlers) WorkspaceReferenceGuard(c *gin.Context) {
 	if routeRef == "" && strings.Contains(c.FullPath(), "/workspaces/:id") {
 		routeRef = c.Param("id")
 	}
-	for _, raw := range []string{routeRef, c.Query("workspace"), c.Query("workspace_id")} {
-		if !h.RequireProjectReference(c, raw) {
+	if routeRef != "" && !h.RequireProjectReference(c, routeRef) {
+		return
+	}
+	if c.Request != nil && c.Request.URL != nil && c.Request.URL.RawQuery != "" {
+		if raw := c.Query("workspace"); raw != "" && !h.RequireProjectReference(c, raw) {
+			return
+		}
+		if raw := c.Query("workspace_id"); raw != "" && !h.RequireProjectReference(c, raw) {
 			return
 		}
 	}

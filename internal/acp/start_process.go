@@ -30,6 +30,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 	}
 
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
+	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
 	launcher := d.launcherForStart(normalized)
 	identity := startOptsPreparedLaunchIdentity(normalized)
 
@@ -166,6 +167,7 @@ func (d *Driver) newAgentProcess(
 	}
 	return &AgentProcess{
 		logger:                 d.logger,
+		discardedProbe:         newAgyProbeFiles(normalized),
 		caps:                   Caps{SteerCapability: steerCapabilityForStart(normalized)},
 		PID:                    handle.PID(),
 		AgentName:              normalized.AgentName,
@@ -275,10 +277,7 @@ func (d *Driver) initializeConnection(
 				Compaction: &acpsdk.CompactionCapabilities{},
 			},
 		},
-		ClientInfo: &acpsdk.Implementation{
-			Name:    defaultClientName,
-			Version: defaultClientVersion,
-		},
+		ClientInfo: clientImplementation(),
 	}
 	initializeResponse, err := process.sendControlRequest[acpsdk.InitializeResponse](ctx,
 		acpsdk.AgentMethodInitialize,
@@ -302,6 +301,7 @@ func (d *Driver) initializeConnection(
 		PromptAudio:           initializeResponse.AgentCapabilities.PromptCapabilities.Audio,
 		PromptEmbeddedContext: initializeResponse.AgentCapabilities.PromptCapabilities.EmbeddedContext,
 	}, nil, nil))
+	process.captureRuntimeIdentity(initializeResponse.AgentInfo)
 	return nil
 }
 

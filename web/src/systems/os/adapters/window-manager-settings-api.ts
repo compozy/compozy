@@ -38,6 +38,8 @@ export interface WindowManagerBindingUpdate extends WindowManagerSettingsScopeIn
   aliases?: Readonly<Record<string, string>>;
   /** Transfers a contested chord or alias away from its current owner. */
   overwrite?: boolean;
+  /** Optimistic concurrency revision token from the loaded section. */
+  expectedRevision?: string;
 }
 
 /** The daemon replaces the map wholesale, so the wire copy is always complete. */
@@ -48,7 +50,11 @@ function shortcutsBody(shortcuts: WindowManagerShortcutMap | undefined) {
   );
 }
 
-export type WindowManagerMutationCode = "shortcut_conflict" | "alias_conflict" | "invalid_alias";
+export type WindowManagerMutationCode =
+  | "shortcut_conflict"
+  | "alias_conflict"
+  | "invalid_alias"
+  | "settings_stale";
 
 /**
  * A refused binding mutation, carrying the daemon's own naming of the clash.
@@ -63,7 +69,8 @@ export class WindowManagerSettingsError extends Error {
     public readonly code: WindowManagerMutationCode | null = null,
     public readonly owner: string | null = null,
     public readonly chord: string | null = null,
-    public readonly alias: string | null = null
+    public readonly alias: string | null = null,
+    public readonly currentRevision: string | null = null
   ) {
     super(message);
     this.name = "WindowManagerSettingsError";
@@ -89,7 +96,10 @@ function scopeQuery({ workspaceId, clientId, clientProfile }: WindowManagerSetti
 }
 
 function mutationCode(value: unknown): WindowManagerMutationCode | null {
-  return value === "shortcut_conflict" || value === "alias_conflict" || value === "invalid_alias"
+  return value === "shortcut_conflict" ||
+    value === "alias_conflict" ||
+    value === "invalid_alias" ||
+    value === "settings_stale"
     ? value
     : null;
 }
@@ -100,15 +110,19 @@ function optionalText(value: unknown): string | null {
 
 function settingsError(response: Response, error: unknown, fallback: string) {
   const payload = error != null && typeof error === "object" ? error : {};
-  const code = mutationCode(Reflect.get(payload, "error"));
-  const message = optionalText(Reflect.get(payload, "message"));
+  const code =
+    mutationCode(Reflect.get(payload, "code")) ?? mutationCode(Reflect.get(payload, "error"));
+  const message =
+    optionalText(Reflect.get(payload, "message")) ??
+    (code === "settings_stale" ? optionalText(Reflect.get(payload, "error")) : null);
   return new WindowManagerSettingsError(
     message ?? fallback,
     response.status,
     code,
     optionalText(Reflect.get(payload, "owner")),
     optionalText(Reflect.get(payload, "chord")),
-    optionalText(Reflect.get(payload, "alias"))
+    optionalText(Reflect.get(payload, "alias")),
+    optionalText(Reflect.get(payload, "current_revision"))
   );
 }
 
@@ -158,6 +172,9 @@ export async function updateWindowManagerBindings(
         update.globalShortcuts === undefined ? undefined : { ...update.globalShortcuts },
       aliases: update.aliases === undefined ? undefined : { ...update.aliases },
       ...(update.overwrite === true ? { overwrite: true } : {}),
+      ...(update.expectedRevision?.trim()
+        ? { expected_revision: update.expectedRevision.trim() }
+        : {}),
     },
     params: { query: scopeQuery(update) },
     signal,

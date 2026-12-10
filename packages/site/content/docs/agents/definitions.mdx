@@ -256,7 +256,7 @@ These are the frontmatter fields accepted by the current `internal/config` parse
 | `speed`            | string                      | no       | `normal`                                             | `normal` or `fast`. A session or prompt override wins; `fast` must be present in the selected model's valid configurations.                                                                                                                                                                                             |
 | `acp_options`      | object array                | no       | empty                                                | Typed ACP option defaults. Every entry requires `id` and exactly one of `value_id` or `bool_value`; live descriptors validate the final selection.                                                                                                                                                                      |
 | `tools`            | string array                | no       | empty                                                | Optional agent-local allowlist of exact canonical ToolIDs such as `compozy__skill_view`, or namespace-prefix wildcards such as `compozy__skill_*` and `mcp__github__*`. Empty leaves the hosted projection uncapped by the agent definition.                                                                            |
-| `toolsets`         | string array                | no       | empty                                                | Optional agent-local allowlist of canonical ToolsetIDs such as `compozy__tasks` or `linear__read`. Empty leaves the hosted projection uncapped by the agent definition.                                                                                                                                                 |
+| `toolsets`         | string array                | no       | empty                                                | Optional agent-local allowlist of canonical ToolsetIDs such as `compozy__loops` or `linear__read`. Empty leaves the hosted projection uncapped by the agent definition.                                                                                                                                                 |
 | `deny_tools`       | string array                | no       | empty                                                | Same grammar as `tools`. Denies can overlap allows and are interpreted as a narrowing layer by registry policy.                                                                                                                                                                                                         |
 | `permissions`      | string                      | no       | `[permissions].mode`                                 | `deny-all`, `approve-reads`, or `approve-all`.                                                                                                                                                                                                                                                                          |
 | `skills`           | object                      | no       | empty                                                | Currently supports `disabled`, a string array of logical skill names disabled for this agent after precedence resolution.                                                                                                                                                                                               |
@@ -404,8 +404,8 @@ provider: claude
 model: claude-sonnet-5
 reasoning_effort: max
 tools: ["mcp__github__*"]
-toolsets: ["compozy__coordination"]
-deny_tools: ["compozy__task_create"]
+toolsets: ["compozy__sessions"]
+deny_tools: ["compozy__session_stop"]
 permissions: approve-reads
 mcp_servers:
   - name: github

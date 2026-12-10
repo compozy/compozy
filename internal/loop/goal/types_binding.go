@@ -70,7 +70,7 @@ type GetOrCreateBindingRequest struct {
 	CheckpointKey                  TurnKey
 	ExpectedControlEpoch           int64
 	ExpectedCheckpointPhase        string
-	ExpectedTaskRunID              string
+	ExpectedExecutionID            string
 	ExpectedQueueEntryID           string
 	ExpectedPromptID               string
 	ExpectedCheckpointBindingEpoch int64
@@ -108,7 +108,7 @@ type AllocateBindingAttemptRequest struct {
 	TargetBindingEpoch             int64
 	ExpectedControlEpoch           int64
 	ExpectedCheckpointPhase        string
-	ExpectedTaskRunID              string
+	ExpectedExecutionID            string
 	ExpectedQueueEntryID           string
 	ExpectedPromptID               string
 	ExpectedCheckpointBindingEpoch int64
@@ -131,7 +131,7 @@ type AdvanceBindingCreationFailureRequest struct {
 	CheckpointKey                  TurnKey
 	ExpectedControlEpoch           int64
 	ExpectedCheckpointPhase        string
-	ExpectedTaskRunID              string
+	ExpectedExecutionID            string
 	ExpectedQueueEntryID           string
 	ExpectedPromptID               string
 	ExpectedCheckpointBindingEpoch int64
@@ -177,9 +177,9 @@ type ActivateBindingRequest struct {
 
 // BindingCellFence identifies the ordinary loop cell allowed to activate a created session.
 type BindingCellFence struct {
-	Key       TurnKey
-	Epoch     int64
-	TaskRunID string
+	Key         TurnKey
+	Epoch       int64
+	ExecutionID string
 }
 
 // CloseBindingRequest closes one exact active binding without adopting another epoch.

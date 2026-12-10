@@ -1,6 +1,7 @@
 import {
   type SessionOriginContextValue,
   type SessionPayload,
+  sessionDeriveWorkspaceId,
   sessionInheritedView,
   useSessionDeriveHost,
   useSessionOrigin,
@@ -26,7 +27,8 @@ export function useSessionWindowDerive({
 }) {
   const jump = useAttentionJump();
   const deriveHost = useSessionDeriveHost({ workspaceId, currentSession: session });
-  const origin = useSessionOrigin(session, workspaceId);
+  const sourceWorkspaceId = sessionDeriveWorkspaceId(session, workspaceId);
+  const origin = useSessionOrigin(session, sourceWorkspaceId);
   const subagentOrigin = useSubagentOrigin(session, workspaceId);
 
   // New window keeps the source visible, so the child splits beside it rather
@@ -35,27 +37,35 @@ export function useSessionWindowDerive({
     jump({
       sessionId: child.id,
       agentName: child.agent_name,
-      workspaceId: child.workspace_id?.trim() || workspaceId,
+      workspaceId: sessionDeriveWorkspaceId(child, workspaceId),
       placement: "split",
       ...(isRemoteComputerId(child.computerId) ? { computerId: child.computerId } : {}),
+    });
+  const openReplacement = (child: SessionPayload, source: SessionPayload) =>
+    jump({
+      sessionId: child.id,
+      agentName: child.agent_name,
+      workspaceId: sessionDeriveWorkspaceId(child, workspaceId),
+      computerId: child.computerId,
+      replaceSessionId: source.id,
     });
   const onOpenOriginSource = (sessionId: string) =>
     jump({
       sessionId,
-      workspaceId,
+      workspaceId: sourceWorkspaceId,
       ...(isRemoteComputerId(session.computerId) ? { computerId: session.computerId } : {}),
     });
-  const originContext: SessionOriginContextValue | null = origin
-    ? {
-        origin,
-        onOpenSource: onOpenOriginSource,
-        inherited: sessionInheritedView(session, workspaceId),
-      }
-    : null;
+  const inherited = sessionInheritedView(session, sourceWorkspaceId);
+  // A moved copy has no origin divider, only the earlier conversation it carried.
+  const originContext: SessionOriginContextValue | null =
+    origin || inherited
+      ? { origin: origin ?? null, onOpenSource: onOpenOriginSource, inherited }
+      : null;
 
   return {
     deriveHost,
     openInNewWindow,
+    openReplacement,
     origin,
     originContext,
     onOpenOriginSource,

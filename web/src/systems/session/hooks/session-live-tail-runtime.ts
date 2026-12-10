@@ -45,8 +45,13 @@ import type {
   TranscriptSnapshotPayload,
 } from "../types";
 import {
+  applySessionMoveEventsToCache,
+  entriesSessionMoveEvents,
+} from "../lib/session-move-events";
+import {
   entriesContainClarifyEvent,
   entriesContainMCPEvent,
+  entriesContainSurface,
   numberFromEventID,
   parseSessionStreamPayload,
   terminalFailureMessage,
@@ -298,9 +303,12 @@ export function createSessionLiveTailRuntime({
       const message = event as MessageEvent;
       const payload = parseSessionStreamPayload<TranscriptSnapshotPayload>(message);
       if (!payload) return;
+      if (entriesContainSurface(payload.entries))
+        invalidateExact(keys.surfaces(workspaceId, sessionId), "session surfaces");
       handlers.frame({
         containsClarification: entriesContainClarifyEvent(payload.entries),
         containsMCPChange: entriesContainMCPEvent(payload.entries),
+        moveEvents: entriesSessionMoveEvents(payload.entries),
         cursor: Math.max(payload.max_sequence, numberFromEventID(message.lastEventId) ?? 0),
         kind: "snapshot",
         payload,
@@ -310,9 +318,12 @@ export function createSessionLiveTailRuntime({
       const message = event as MessageEvent;
       const payload = parseSessionStreamPayload<TranscriptDeltaPayload>(message);
       if (!payload) return;
+      if (entriesContainSurface(payload.entries))
+        invalidateExact(keys.surfaces(workspaceId, sessionId), "session surfaces");
       handlers.frame({
         containsClarification: entriesContainClarifyEvent(payload.entries),
         containsMCPChange: entriesContainMCPEvent(payload.entries),
+        moveEvents: entriesSessionMoveEvents(payload.entries),
         cursor: Math.max(payload.cursor, numberFromEventID(message.lastEventId) ?? 0),
         kind: "delta",
         payload,
@@ -427,6 +438,8 @@ export function createSessionLiveTailRuntime({
     invalidateClarifications: () =>
       invalidateExact(keys.clarifications(workspaceId, sessionId), "clarifications"),
     invalidateMCP: () => invalidateExact(keys.mcp(workspaceId, sessionId), "session MCP"),
+    applyMoveEvents: events =>
+      applySessionMoveEventsToCache(queryClient, workspaceId, sessionId, events, computerId),
     invalidateCommands: () =>
       invalidateExact(keys.commands(workspaceId, sessionId), "session commands"),
     invalidateGoal: () => invalidateExact(keys.goal(workspaceId, sessionId), "session Goal"),

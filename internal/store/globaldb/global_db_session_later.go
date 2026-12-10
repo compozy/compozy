@@ -63,6 +63,10 @@ func (g *SessionRepo) ParkSession(ctx context.Context, park store.SessionLaterPa
 		if e != nil {
 			return e
 		}
+		queries := sqlcgen.New(exec)
+		if e := guardSessionReplacement(ctx, queries, sessionID, false); e != nil {
+			return e
+		}
 		if current.ArchivedAt != nil {
 			return fmt.Errorf("%w: %s", store.ErrSessionArchived, sessionID)
 		}
@@ -74,7 +78,7 @@ func (g *SessionRepo) ParkSession(ctx context.Context, park store.SessionLaterPa
 			until = sql.NullString{String: store.FormatTimestamp(*park.ReturnAt), Valid: true}
 		}
 		now := sql.NullString{String: store.FormatTimestamp(g.now()), Valid: true}
-		if _, e = sqlcgen.New(exec).ParkSession(ctx, sqlcgen.ParkSessionParams{
+		if _, e = queries.ParkSession(ctx, sqlcgen.ParkSessionParams{
 			ParkedAt:    now,
 			ParkReason:  strings.TrimSpace(park.Reason),
 			ParkUntil:   until,
@@ -126,6 +130,9 @@ func (g *SessionRepo) UnparkSessions(ctx context.Context, workspaceID string, se
 	return g.withImmediateTransaction(ctx, "unpark sessions", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		for _, id := range sessionIDs {
+			if err := guardSessionReplacement(ctx, q, strings.TrimSpace(id), false); err != nil {
+				return err
+			}
 			if _, err := q.UnparkSession(ctx, sqlcgen.UnparkSessionParams{
 				UpdatedAt: at, WorkspaceID: strings.TrimSpace(workspaceID), ID: strings.TrimSpace(id),
 			}); err != nil {

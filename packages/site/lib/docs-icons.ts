@@ -144,6 +144,7 @@ export const API_TAG_ICONS: Record<string, string> = {
   remote: "Network",
   resources: "Database",
   roles: "Users",
+  scheduler: "Clock",
   sessions: "Send",
   settings: "Settings",
   skills: "FileCode",

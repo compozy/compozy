@@ -261,11 +261,21 @@ including models hidden for unavailable providers. Any model ID advertised by th
 even if it is not listed in this preview; delegation validates the full catalog.
 
 Omit `target` to inherit the caller's active runtime, including speed and ACP options. Set
-`target.agent` to use that agent's configured provider, model, and reasoning effort. Explicit
-`target.provider`, `target.model`, and `target.reasoning_effort` take precedence. If the requested
-provider differs from the agent's provider, omitted model and effort use the selected provider's
-defaults. A different model uses its own reasoning defaults. If the named agent leaves provider,
-model, and effort blank, omitted values inherit from the caller on the same provider.
+`target.agent` to use that agent's configured provider, model, and reasoning effort. By default
+(`target.runtime_policy: "inherit"`), explicit `target.provider`, `target.model`,
+`target.reasoning_effort`, and `target.speed` take precedence; if the requested provider differs
+from the agent's provider, omitted model and effort use the selected provider's defaults, a different
+model uses its own reasoning defaults, and if the named agent leaves provider, model, and effort
+blank, omitted values inherit from the caller on the same provider.
+
+Set `target.runtime_policy: "pinned"` to require the named agent's configured runtime (`agents.overrides.<agent>`,
+agent definition, or `defaults.provider`), including `speed`, without inheriting from the caller.
+`pinned` requires `target.agent`, rejects explicit `provider`, `model`, `reasoning_effort`, or
+`speed` (`invalid_request`), allows `acp_options`, and fails with `runtime_unpinned` before
+reserving a row when no provider is configured. `pinned` guarantees runtime selection, not the
+launch route: the agent's `fallback_chain` may still reroute at launch.
+`compozy__subagent_capabilities` also reports each agent's resolved `model`, `reasoning_effort`,
+and `speed`.
 
 The intended loop is: check capabilities, delegate with `mode: "async"`, end the turn, get woken, call
 `compozy__subagent_status`, answer. The wake message is a pointer, not the answer:

@@ -1,33 +1,37 @@
 package httpapi
 
 import (
+	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/gin-gonic/gin"
 )
 
 func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations := api.group("", remoteproto.ScopeSessions)
+	core.RegisterExtensionAssetRoutes(sessionOperations, handlers.BaseHandlers)
 	registerSessionProcessRoutes(sessionOperations, handlers)
 	sessions := sessionOperations.Group("/sessions")
 	sessions.GET("", handlers.ListSessions)
 	sessions.GET("/facets", handlers.ListSessionFacets)
 	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
+	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
 	registerSessionHistoryCleanupRoutes(sessions, handlers)
 	sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
 	sessions.GET("/:session_id", handlers.GetSessionByID)
 	sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 	sessions.GET("/:session_id/owner", handlers.GetSessionOwner)
 	registerSessionReadRoutes(sessions, handlers)
+	registerSessionComponentRoutes(sessions, handlers)
 	sessions.POST("", handlers.CreateSession)
 
-	sessionOperations.GET("/workspaces/:workspace_id/subagents/:subagent_id", handlers.GetSubagent)
-	sessionOperations.POST("/workspaces/:workspace_id/subagents/:subagent_id/cancel", handlers.CancelSubagent)
-	sessionOperations.DELETE("/workspaces/:workspace_id/subagents/:subagent_id", handlers.DeleteSubagent)
+	registerSubagentRoutes(sessionOperations, handlers)
 	registerSessionLayoutRoutes(sessionOperations, handlers)
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)
 	workspaceSessions.GET("", handlers.ListSessions)
+	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
+	core.RegisterSessionToolGrantRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
 	workspaceSessions.GET("/:session_id/subagents", handlers.ListSessionSubagents)
 	workspaceSessions.GET("/:session_id/monitors", handlers.ListSessionMonitors)
@@ -63,9 +67,23 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerSessionPromptRoutes(workspaceSessions, handlers)
 	registerSessionReadRoutes(workspaceSessions, handlers)
 	registerSessionSummaryRoutes(workspaceSessions, handlers)
-	workspaceSessions.POST("/:session_id/approve", handlers.approveSession)
-	workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
-	workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+	registerSessionDecisionRoutes(workspaceSessions, handlers)
+}
+
+func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/:session_id/approve", handlers.approveSession)
+	sessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
+	sessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+}
+
+func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {
+	const path = "/workspaces/:workspace_id/subagents/:subagent_id"
+	api.GET(path, handlers.GetSubagent)
+	api.POST(path+"/cancel", handlers.CancelSubagent)
+	api.DELETE(path, handlers.DeleteSubagent)
+	api.POST(path+"/archive", handlers.ArchiveSubagent)
+	api.POST(path+"/unarchive", handlers.UnarchiveSubagent)
+	api.PATCH(path, handlers.RenameSubagent)
 }
 
 func registerSessionSummaryRoutes(sessions gin.IRouter, handlers *Handlers) {
@@ -161,6 +179,8 @@ func registerSessionPromptRoutes(workspaceSessions gin.IRouter, handlers *Handle
 	workspaceSessions.PUT("/:session_id/prompt/queue/:queue_entry_id", handlers.replaceSessionInput)
 	workspaceSessions.POST("/:session_id/prompt/queue/:queue_entry_id/steer", handlers.promoteSessionInput)
 	workspaceSessions.DELETE("/:session_id/prompt/queue/:queue_entry_id", handlers.cancelQueuedSessionPrompt)
+	workspaceSessions.GET("/:session_id/surfaces", handlers.listSessionSurfaces)
+	workspaceSessions.POST("/:session_id/surfaces/:surface_id/clear", handlers.clearSessionSurface)
 	workspaceSessions.POST("/:session_id/surfaces/:surface_id/actions", handlers.postSurfaceAction)
 }
 
@@ -194,4 +214,31 @@ func registerSessionDeriveRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/derive/preview", handlers.PreviewSessionDerive)
 	sessions.POST("/:session_id/sides", handlers.OpenSessionSide)
 	sessions.GET("/:session_id/sides", handlers.ListSessionSides)
+}
+
+func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/:session_id/components/library", handlers.SessionComponentLibrary)
+	sessions.POST("/:session_id/components/resolve", handlers.ResolveSessionComponent)
+	sessions.GET("/:session_id/components/:block_id/actions", handlers.SessionComponentActions)
+	sessions.POST(
+		"/:session_id/components/:block_id/actions/:action_id",
+		handlers.privilegedMutationGuard(),
+		handlers.RunSessionComponentAction,
+	)
+	sessions.POST(
+		"/:session_id/components/:block_id/live",
+		handlers.privilegedMutationGuard(),
+		handlers.OpenSessionComponentLive,
+	)
+	sessions.GET("/:session_id/components/:block_id/live/:view_session/stream", handlers.StreamSessionComponentLive)
+	sessions.POST(
+		"/:session_id/components/:block_id/live/:view_session/events",
+		handlers.privilegedMutationGuard(),
+		handlers.AdmitSessionComponentLiveEvent,
+	)
+	sessions.DELETE(
+		"/:session_id/components/:block_id/live/:view_session",
+		handlers.privilegedMutationGuard(),
+		handlers.CloseSessionComponentLive,
+	)
 }

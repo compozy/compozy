@@ -380,7 +380,6 @@ function DesktopMenubarChrome({
               error={attention.acknowledgementError}
               onAcknowledge={attention.onAcknowledge}
               sessionsDisconnected={attention.attentionSessionsDisconnected}
-              tasksDisconnected={attention.tasksDisconnected}
               loopRequestsDisconnected={attention.loopRequestsDisconnected}
               loading={attention.loading}
               onSelect={focusAttentionRow}

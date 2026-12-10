@@ -37,22 +37,33 @@ export function readRouteHelpers(source: string, prefix = ""): Map<string, Route
 export function extractRegisteredRoutes(
   sourcePath: string,
   source: string,
-  sharedHelpers: ReadonlyMap<string, RouteHelper> = new Map()
+  sharedHelpers: ReadonlyMap<string, RouteHelper> = new Map(),
+  routeConstants: ReadonlyMap<string, string> = new Map()
 ): APIRoute[] {
   const routes: APIRoute[] = [];
   const helpers = readRouteHelpers(source);
-  const assignmentMatcher = /^\s*(\w+)\s*:=\s*(\w+)\.Group\("([^"]*)"/;
+  const groupMatcher = /^(\w+)\.[Gg]roup\((?:"([^"]*)"|([\w.]+))/;
+  const assignmentMatcher = /^\s*(\w+)\s*:=\s*(.+)/;
   const methodMatcher = /^\s*(\w+)\.(GET|POST|PATCH|PUT|DELETE)\("([^"]*)"/;
-  const helperMatcher = /^\s*((?:\w+\.)?\w+)\((\w+),/;
+  const helperMatcher = /^\s*((?:\w+\.)?\w+)\((\w+\.[Gg]roup\([^)]+\)|[\w.]+),/;
+
+  function resolveGroup(expression: string, groups: ReadonlyMap<string, string>) {
+    const groupCall = expression.match(groupMatcher);
+    if (!groupCall) return groups.get(expression.replace(/\.router$/, ""));
+    const [, parent, literal, constant] = groupCall;
+    const parentPath = groups.get(parent ?? "");
+    const suffix = literal ?? routeConstants.get(constant ?? "");
+    if (parentPath !== undefined && suffix !== undefined) return joinRoute(parentPath, suffix);
+  }
 
   function visit(body: string, groups: Map<string, string>, packagePrefix = "") {
     for (const line of body.split("\n")) {
       const assignment = line.match(assignmentMatcher);
       if (assignment) {
-        const [, target, parent, suffix] = assignment;
-        const parentPath = groups.get(parent ?? "");
-        if (target && parentPath !== undefined) {
-          groups.set(target, joinRoute(parentPath, suffix ?? ""));
+        const [, target, expression] = assignment;
+        if (target && expression) {
+          const path = resolveGroup(expression, groups);
+          if (path !== undefined) groups.set(target, path);
         }
         continue;
       }
@@ -76,7 +87,7 @@ export function extractRegisteredRoutes(
         const name = call[1] ?? "";
         const helperName = name.includes(".") ? name : `${packagePrefix}${name}`;
         const helper = helpers.get(helperName) ?? sharedHelpers.get(helperName);
-        const prefix = groups.get(call[2] ?? "");
+        const prefix = resolveGroup(call[2] ?? "", groups);
         if (helper && prefix !== undefined) {
           const helperPackagePrefix = helperName.slice(0, helperName.lastIndexOf(".") + 1);
           visit(helper.body, new Map([[helper.router, prefix]]), helperPackagePrefix);
@@ -90,11 +101,18 @@ export function extractRegisteredRoutes(
 }
 
 export function readRegisteredAPIRoutes(repoRoot: string): APIRoute[] {
-  const sharedHelpers = new Map(
-    listRouteSourcePaths(repoRoot, "internal/api/core").flatMap(path => [
-      ...readRouteHelpers(readFileSync(resolve(repoRoot, path), "utf8"), "core."),
-    ])
+  const coreSources = listRouteSourcePaths(repoRoot, "internal/api/core").map(path =>
+    readFileSync(resolve(repoRoot, path), "utf8")
   );
+  const sharedHelpers = new Map(
+    coreSources.flatMap(source => [...readRouteHelpers(source, "core.")])
+  );
+  const routeConstants = new Map<string, string>();
+  for (const source of coreSources) {
+    for (const [, name, path] of source.matchAll(/^const (\w+) = "(\/[^"]*)"$/gm)) {
+      if (name && path) routeConstants.set(`core.${name}`, path);
+    }
+  }
   return [
     ...listRouteSourcePaths(repoRoot, "internal/api/httpapi"),
     ...listRouteSourcePaths(repoRoot, "internal/api/udsapi"),
@@ -102,7 +120,8 @@ export function readRegisteredAPIRoutes(repoRoot: string): APIRoute[] {
     extractRegisteredRoutes(
       sourcePath,
       readFileSync(resolve(repoRoot, sourcePath), "utf8"),
-      sharedHelpers
+      sharedHelpers,
+      routeConstants
     )
   );
 }

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 )
 
 const (
 	completionSessionCap = 50
-	completionTaskCap    = 50
 	completionLoopCap    = 50
 	completionJobCap     = 50
 )
@@ -163,33 +163,6 @@ func (r *completionRuntime) sessions(ctx context.Context, workspaceRef string) [
 	return candidates
 }
 
-func (r *completionRuntime) tasks(ctx context.Context, workspaceRef string) []completionCandidate {
-	query := TaskListQuery{Limit: completionTaskCap}
-	if workspaceRef != "" {
-		query.Workspace = workspaceRef
-	} else {
-		query.AllWorkspaces = true
-	}
-	resp, err := r.client.ListTasks(ctx, query)
-	if err != nil {
-		return nil
-	}
-	candidates := make([]completionCandidate, 0, len(resp.Tasks))
-	for _, item := range resp.Tasks {
-		id := strings.TrimSpace(item.ID)
-		if id == "" {
-			continue
-		}
-		description := cmp.Or(
-			strings.TrimSpace(item.Title),
-			strings.TrimSpace(item.Identifier),
-			strings.TrimSpace(string(item.Status)),
-		)
-		candidates = append(candidates, completionCandidate{value: id, description: description})
-	}
-	return candidates
-}
-
 func (r *completionRuntime) loops(ctx context.Context, workspaceRef string) []completionCandidate {
 	query := LoopListQuery{Limit: completionLoopCap}
 	if workspaceRef == "" {
@@ -334,6 +307,20 @@ func (r *completionRuntime) extensions(ctx context.Context) []completionCandidat
 		}
 		description := cmp.Or(strings.TrimSpace(item.Description), strings.TrimSpace(item.Version))
 		candidates = append(candidates, completionCandidate{value: name, description: description})
+	}
+	return candidates
+}
+
+func (r *completionRuntime) extensionComponents(ctx context.Context, workspaceID string) []completionCandidate {
+	response, err := r.client.ListExtensionComponents(ctx, "", workspaceID)
+	if err != nil {
+		return nil
+	}
+	candidates := make([]completionCandidate, 0, len(response.Components))
+	for _, component := range response.Components {
+		if component.Status != contract.ExtensionComponentInactive {
+			candidates = append(candidates, completionCandidate{value: component.ID, description: component.Title})
+		}
 	}
 	return candidates
 }

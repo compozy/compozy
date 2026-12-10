@@ -73,25 +73,35 @@ const (
 	BusyInputModeSteer     BusyInputMode = "steer"
 )
 
+// SurfaceActionAdmission binds prompt admission to a validated surface revision.
+type SurfaceActionAdmission struct {
+	SurfaceID        string
+	ExpectedRevision int
+	Action           []byte
+}
+
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
+	SurfaceAction  *SurfaceActionAdmission
 	InstanceTarget *store.InstancePromptTarget
 	// humanSpawnOrigin is attested by SendSpawnPrompt, never by a public request.
 	humanSpawnOrigin bool
 	Origin           *acp.PromptOriginMeta
 	NotifyOnComplete bool
 	// Supersede replaces the same sender's older queued entry to the same target.
-	Supersede       bool
-	Message         string
-	MessageID       string
-	IdempotencyKey  string
-	Mode            BusyInputMode
-	Runtime         *RuntimeSelection
-	ExpectedTurnID  string
-	DeliveryContext context.Context
-	Caller          PromptCaller
-	AllowCommands   bool
-	Attachments     []AttachmentMeta
+	Supersede         bool
+	Message           string
+	MessageID         string
+	IdempotencyKey    string
+	Mode              BusyInputMode
+	RefuseIfStoppedBy []string
+	WhenBusyQueue     bool
+	Runtime           *RuntimeSelection
+	ExpectedTurnID    string
+	DeliveryContext   context.Context
+	Caller            PromptCaller
+	AllowCommands     bool
+	Attachments       []AttachmentMeta
 }
 
 // ReplyWatchRef identifies the optional reply watch registered by the admission owner.
@@ -99,6 +109,7 @@ type ReplyWatchRef struct{ ID, State string }
 
 // SendPromptResult reports how and when the daemon accepted input for delivery.
 type SendPromptResult struct {
+	ToolGrant             *store.SessionToolGrantResult
 	HeldReason            string
 	HeldInstanceID        string
 	TargetSessionID       string

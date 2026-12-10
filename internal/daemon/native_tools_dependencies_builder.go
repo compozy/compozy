@@ -5,6 +5,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -23,6 +24,7 @@ func (d *Daemon) nativeToolsDeps(
 		Logger:                  state.logger,
 		Registry:                registryRef,
 		CmdPalette:              func() cmdpalette.Registry { return state.cmdPalette },
+		SessionPanels:           func() *sessionpanel.Service { return state.deps.SessionPanels },
 		ToolArtifacts:           state.toolArtifacts,
 		Config:                  state.cfg,
 		Skills:                  skillsRegistryAPI(state.skillsRegistry),
@@ -37,17 +39,16 @@ func (d *Daemon) nativeToolsDeps(
 		WorkspaceResolver:       state.workspaceResolver,
 		ModelCatalog:            state.deps.ModelCatalog,
 		ProviderUsage:           state.deps.ProviderUsage,
+		ComponentActions:        state.transcriptComponents,
 		MarketplaceCatalog:      state.deps.MarketplaceCatalog,
 		Settings:                func() core.SettingsService { return state.deps.Settings },
 
-		Tasks:            state.deps.Tasks,
-		TaskDesignations: state.registry,
-		TaskClaimHandoff: taskClaimHandoffForState(state),
-		Roles:            roleResolverForState(state),
+		Roles: roleResolverForState(state),
 
 		Remote:          state.deps.Remote,
 		Account:         state.deps.Account,
 		Computers:       func() core.ComputersService { return state.deps.Computers },
+		MoveCoordinator: state.moveCoordinator,
 		HomePaths:       d.homePaths,
 		Observer:        state.observer,
 		HookBindings:    state.hookBindings,

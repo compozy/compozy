@@ -40,25 +40,42 @@ func TestProviderAbsorption(t *testing.T) {
 		}
 	})
 
-	// Invariant: the side shortcut resolves to a real palette client operation (catalog owner).
-	t.Run("Should catalog the side chat toggle with its default shortcuts", func(t *testing.T) {
+	// Invariant: each session-window shortcut resolves to a real palette client operation (catalog owner).
+	t.Run("Should catalog the session window toggles with their default shortcuts", func(t *testing.T) {
 		t.Parallel()
 		commands := mustCommands(t)
-		index := slices.IndexFunc(
-			commands,
-			func(command cmdpalette.Descriptor) bool { return command.ID == "session.side.toggle" },
-		)
-		if index < 0 {
-			t.Fatal("side toggle is missing from the command catalog")
+		cases := []struct {
+			id    cmdpalette.CommandID
+			title string
+			want  windowmanager.ShortcutBinding
+		}{
+			{
+				"session.side.toggle",
+				"Toggle side chats",
+				windowmanager.ShortcutBinding{"meta+alt+KeyS", "control+alt+KeyS"},
+			},
+			{
+				"session.panel.toggle",
+				"Toggle session panel",
+				windowmanager.ShortcutBinding{"meta+alt+KeyP", "control+alt+KeyP"},
+			},
 		}
-		command := commands[index]
-		if command.Title != "Toggle side chats" || command.Action.Kind != cmdpalette.ActionKindClientOp ||
-			command.Action.Op != "session.side.toggle" {
-			t.Fatalf("side toggle = %+v", command)
-		}
-		want := windowmanager.ShortcutBinding{"meta+alt+KeyS", "control+alt+KeyS"}
-		if !slices.Equal(windowmanager.DefaultKeymap()[string(command.ID)], want) {
-			t.Fatal("side toggle lost its default shortcuts")
+		for _, tc := range cases {
+			index := slices.IndexFunc(
+				commands,
+				func(command cmdpalette.Descriptor) bool { return command.ID == tc.id },
+			)
+			if index < 0 {
+				t.Fatalf("%s is missing from the command catalog", tc.id)
+			}
+			command := commands[index]
+			if command.Title != tc.title || command.Action.Kind != cmdpalette.ActionKindClientOp ||
+				command.Action.Op != string(tc.id) {
+				t.Fatalf("%s = %+v", tc.id, command)
+			}
+			if !slices.Equal(windowmanager.DefaultKeymap()[string(command.ID)], tc.want) {
+				t.Fatalf("%s lost its default shortcuts", tc.id)
+			}
 		}
 	})
 
@@ -309,7 +326,7 @@ func TestProviderAbsorption(t *testing.T) {
 		commands := mustCommands(t)
 		want := []string{
 			"agents", "automations", "extensions", "loops", "marketplace",
-			"profiles", "sessions", "tasks", "vault", "worktrees",
+			"profiles", "sessions", "vault", "worktrees",
 		}
 		actual := make([]string, 0, len(want))
 		seen := make(map[string]int, len(want))

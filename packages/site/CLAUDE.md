@@ -10,7 +10,7 @@ Fumadocs/Next.js site at `compozy.com`, with Velite blog content and Bun workspa
 - Reuse `@compozy/ui`; tokens and generated `DESIGN.md` own visual values. Site-only extensions live in `app/global.css` `@theme inline`. Token changes run `make codegen` and `make codegen-check`.
 - Marketing pages compose `components/site/primitives.tsx`: `LandingEyebrow` (the pill label above a heading), `H1`–`H3`, `Lead`, `Muted`, `Small`, `TextLink`, `PrimaryCta`, `SecondaryCta`, and the capture frames it re-exports. Layout constants live in `components/site/layout.ts`, motion in `components/site/motion.tsx`. Error and not-found pages (`app/not-found.tsx`, `app/changelog/[version]/not-found.tsx`, `app/error.tsx`) compose the same primitives, with a mono `Small` status label above `H1`.
 - MDX docs live in `content/docs/`, network protocol docs under `content/docs/network/protocol/`, blog posts under `content/blog/posts/`, and authors under `content/blog/authors/`. Preserve existing metadata and syntax-highlighting conventions.
-- Use kebab-case files, named exports, functional components, strict types, and `@/*` imports. Generated `.source/`, `.velite/`, `out/`, `.next/`, and `tsconfig.tsbuildinfo` are not committed.
+- Use kebab-case files, named exports, functional components, strict types, and `@/*` imports. Generated `.velite/`, `out/`, `.next/`, and `tsconfig.tsbuildinfo` are not committed.
 
 ## References and Validation
 
@@ -26,7 +26,7 @@ make cli-docs
 make cli-docs-check
 ```
 
-The Turbo `generate:openapi → generate:content` graph owns generation; local `make site-dev` runs dev generators. After `source.config.ts` changes, regenerate before pushing; CI runs the typecheck.
+The Turbo `generate:openapi → generate:content` graph owns generation. Local `make site-dev` runs dev generators. `packages/site/lib/docs-collection.ts` owns the Fumadocs collection, and the Next.js build compiles its MDX macro.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

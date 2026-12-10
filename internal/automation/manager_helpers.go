@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	modelpkg "github.com/compozy/compozy/internal/automation/model"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func countEnabledJobs(jobs []Job) int {
@@ -88,6 +87,7 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.Prompt == right.Prompt &&
 		sameSchedule(left.Schedule, right.Schedule) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
+		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
 		left.Enabled == right.Enabled &&
 		left.Retry == right.Retry &&
@@ -192,20 +192,11 @@ func sameJobTaskConfig(left *JobTaskConfig, right *JobTaskConfig) bool {
 	case left == nil || right == nil:
 		return false
 	default:
+		sameOwner := (left.Owner == nil && right.Owner == nil) ||
+			(left.Owner != nil && right.Owner != nil && *left.Owner == *right.Owner)
 		return left.Title == right.Title &&
 			left.Description == right.Description &&
-			sameTaskOwnership(left.Owner, right.Owner)
-	}
-}
-
-func sameTaskOwnership(left *taskpkg.Ownership, right *taskpkg.Ownership) bool {
-	switch {
-	case left == nil && right == nil:
-		return true
-	case left == nil || right == nil:
-		return false
-	default:
-		return left.Kind == right.Kind && left.Ref == right.Ref
+			sameOwner
 	}
 }
 

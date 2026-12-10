@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/jonboulle/clockwork"
 )
@@ -32,6 +34,13 @@ func WithHostedRouteTransport(transport http.RoundTripper) Option {
 
 func WithRemoteHostClock(clock clockwork.Clock) Option {
 	return func(d *Daemon) { d.remoteHostClock = clock }
+}
+
+func (d *Daemon) remoteAuthTime() time.Time {
+	if d.remoteAuthNow != nil {
+		return d.remoteAuthNow()
+	}
+	return d.now()
 }
 
 type remoteOperatorHandler struct {
@@ -66,6 +75,10 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		return fmt.Errorf("daemon: load hosted web app: %w", err)
 	}
 	state.remoteOperator = &remoteOperatorHandler{}
+	var retireMoveKey func(context.Context, remoteproto.ComputerID, func() error) error
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		retireMoveKey = manager.RetireSessionMoveKey
+	}
 	host, err := remotehost.NewHost(
 		ctx,
 		storage,
@@ -73,7 +86,8 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		workers.account,
 		state.cfg.Remote,
 		remotehost.HostOptions{
-			Now:                  d.now,
+			Now:                  d.remoteAuthTime,
+			MoveKeyRetirement:    retireMoveKey,
 			Clock:                d.remoteHostClock,
 			Logger:               state.logger,
 			Home:                 d.homePaths.HomeDir,
@@ -88,6 +102,9 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 	)
 	if err != nil {
 		return fmt.Errorf("daemon: start remote host: %w", err)
+	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.SetMoveDecisionCrypto(host.SignMoveDecision, remoteproto.VerifyMoveDecision)
 	}
 	workers.remote = host
 	state.deps.Remote = host

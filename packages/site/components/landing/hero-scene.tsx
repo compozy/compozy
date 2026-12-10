@@ -46,17 +46,17 @@ function HeroClip() {
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     if (reduced) return;
-    const settle = window.setTimeout(() => setSettled(true), 500);
     const timer = window.setInterval(() => {
       setSettled(false);
       setFrame(current => (current + 1) % CLIP.length);
-      window.setTimeout(() => setSettled(true), 500);
     }, STEP_MS);
-    return () => {
-      window.clearTimeout(settle);
-      window.clearInterval(timer);
-    };
+    return () => window.clearInterval(timer);
   }, [reduced]);
+  useEffect(() => {
+    if (reduced) return;
+    const settle = window.setTimeout(() => setSettled(true), 500);
+    return () => window.clearTimeout(settle);
+  }, [frame, reduced]);
   const shown = reduced ? POSTER : frame;
   return (
     <>

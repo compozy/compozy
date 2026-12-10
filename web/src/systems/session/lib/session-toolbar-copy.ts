@@ -18,3 +18,11 @@ export const SESSION_LATER_COPY = {
   liveOn: "Sessions in Later",
   liveOff: "Active sessions",
 } as const;
+
+export const SESSION_PINNED_COPY = {
+  controlName: "Pinned",
+  tooltipOn: "Showing pinned sessions",
+  tooltipOff: "Pinned",
+  liveOn: "Pinned sessions",
+  liveOff: "Active sessions",
+} as const;

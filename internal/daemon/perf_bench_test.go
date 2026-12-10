@@ -22,19 +22,90 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
-	"github.com/compozy/compozy/internal/situation"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/otlptest"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
+
+// BenchmarkDisplayedLinkedWork uses the same SQLite and forge adapters as a visible catalog page.
+func BenchmarkDisplayedLinkedWork(b *testing.B) {
+	ctx := b.Context()
+	db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(b.TempDir(), store.GlobalDatabaseName))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	ws := workspacepkg.Workspace{ID: "ws-links", Name: "Links", RootDir: b.TempDir()}
+	if err := db.InsertWorkspace(ctx, ws); err != nil {
+		b.Fatal(err)
+	}
+	git, err := worktree.NewRealGitRunner(0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err := git.Run(ctx, ws.RootDir, "init", "--initial-branch=main"); err != nil {
+		b.Fatal(err)
+	}
+	service := worktree.NewPullRequestService(ctx, db.Worktrees, nil, git, nil)
+	b.Cleanup(service.Close)
+	resolver := daemonWorktreeWorkspaceResolver{resolver: &daemonWorktreeResolverStub{
+		resolved: workspacepkg.ResolvedWorkspace{Workspace: ws},
+	}}
+	manager := &session.Manager{}
+	manager.ConfigurePullRequests(sessionPullRequestAdapter{service: service, resolver: resolver}, db)
+	const depth = 4
+	var page []*session.Info
+	for i := range 24 {
+		row := store.SessionInfo{
+			ID: fmt.Sprintf("link-%02d", i), WorkspaceID: ws.ID, ProfileID: store.DefaultProfileID,
+			AgentName: "coder", Provider: "codex", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
+		}
+		if level := i % depth; level > 0 {
+			row.Lineage = &store.SessionLineage{
+				Kind: store.LineageKindProvenance, ParentSessionID: page[i-1].ID,
+				RootSessionID: page[i-level].ID, SpawnDepth: level,
+			}
+		}
+		if err := db.RegisterSession(ctx, &row); err != nil {
+			b.Fatal(err)
+		}
+		page = append(page, &session.Info{ID: row.ID, WorkspaceID: ws.ID, ProfileID: row.ProfileID})
+	}
+	measure := func(b *testing.B, rows []*session.Info, wantLinks int) {
+		b.Helper()
+		b.ReportAllocs()
+		for b.Loop() {
+			views, err := manager.SessionDisplayedLinkedWork(b.Context(), rows)
+			if err != nil || len(views) != len(rows) || views[page[0].ID].Summary.Total != wantLinks {
+				b.Fatalf("views = %d, first root = %+v, error = %v", len(views), views[page[0].ID], err)
+			}
+		}
+	}
+	b.Run("EmptyPage", func(b *testing.B) { measure(b, nil, 0) })
+	b.Run("BranchlessPage", func(b *testing.B) { measure(b, page, 0) })
+	for i, info := range page {
+		link := store.SessionWorkLink{
+			SessionID: info.ID, WorkspaceID: ws.ID, Repository: "local:" + ws.ID,
+			Branch: info.ID, PRNumber: i + 1, Provenance: session.LinkProvenanceUser,
+		}
+		if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Run("OverlappingRoots", func(b *testing.B) { measure(b, page, depth) })
+}
 
 func BenchmarkBoundSessionMCPSummaryIdleTick(b *testing.B) {
 	fixture := newInstanceMCPProjectionFixture(b, 22, 0, 806, false)
@@ -44,6 +115,27 @@ func BenchmarkBoundSessionMCPSummaryIdleTick(b *testing.B) {
 	for b.Loop() {
 		if err := fixture.model.refresh(b.Context()); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSessionMCPServerCounts(b *testing.B) {
+	const toolsPerServer = 128
+	fixture := newInstanceMCPProjectionFixture(b, 1, 0, toolsPerServer, false)
+	b.ReportAllocs()
+	for b.Loop() {
+		result, err := fixture.model.ListSessionMCP(b.Context(), fixture.ids[0])
+		if err != nil || len(result.CompozyServers) != 1 {
+			b.Fatalf("session MCP status returned %d servers: %v", len(result.CompozyServers), err)
+		}
+		row := result.CompozyServers[0]
+		if row.ToolCount != toolsPerServer || row.CallableCount != toolsPerServer {
+			b.Fatalf(
+				"expected %d discovered and callable tools, got %d and %d",
+				toolsPerServer,
+				row.ToolCount,
+				row.CallableCount,
+			)
 		}
 	}
 }
@@ -423,72 +515,6 @@ func daemonBenchmarkKernel(b *testing.B) *resources.Kernel {
 		b.Fatalf("resources.NewKernel() error = %v", err)
 	}
 	return kernel
-}
-
-func BenchmarkSchedulerSessionCapabilities(b *testing.B) {
-	db, err := openDaemonTestGlobalDBAtPath(b.Context(), filepath.Join(b.TempDir(), store.GlobalDatabaseName))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() {
-		if err := db.Close(context.Background()); err != nil {
-			b.Error(err)
-		}
-	})
-	infos := make([]*session.Info, 128)
-	for i := range infos {
-		infos[i] = &session.Info{
-			ID:        fmt.Sprintf("session-%d", i),
-			ProfileID: store.DefaultProfileID,
-			State:     session.StateActive,
-		}
-	}
-	source := schedulerSessionSource{
-		sessions:  &fakeSessionManager{infos: infos},
-		situation: situation.NewService(situation.Deps{TaskStore: db}),
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		snapshots, err := source.Sessions(b.Context())
-		if err != nil || len(snapshots) != len(infos) {
-			b.Fatalf("Sessions() = %d, %v", len(snapshots), err)
-		}
-	}
-}
-
-func BenchmarkSchedulerTaskReadProjection(b *testing.B) {
-	db, err := openDaemonTestGlobalDBAtPath(b.Context(), filepath.Join(b.TempDir(), store.GlobalDatabaseName))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() {
-		if err := db.Close(context.Background()); err != nil {
-			b.Error(err)
-		}
-	})
-	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	runs := make([]taskpkg.Run, 0, 256)
-	for taskIndex := range 64 {
-		record := daemonTaskRecordForTest(fmt.Sprintf("task-%d", taskIndex), now)
-		if err := db.CreateTask(b.Context(), record); err != nil {
-			b.Fatal(err)
-		}
-		for runIndex := range 4 {
-			runs = append(runs, taskpkg.Run{ID: fmt.Sprintf("run-%d-%d", taskIndex, runIndex), TaskID: record.ID})
-		}
-	}
-	source := schedulerTaskSource{store: db}
-	b.ReportAllocs()
-	for b.Loop() {
-		snapshots, err := source.joinRunsWithTasks(b.Context(), runs)
-		if err != nil {
-			b.Fatal(err)
-		}
-		snapshots, err = source.filterPausedRuns(b.Context(), snapshots)
-		if err != nil || len(snapshots) != len(runs) {
-			b.Fatalf("scheduler projection = %d, %v", len(snapshots), err)
-		}
-	}
 }
 
 // The daemon owns this fixture: it drives the real session, repository, policy and

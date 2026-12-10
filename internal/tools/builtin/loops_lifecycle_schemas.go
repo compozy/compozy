@@ -76,7 +76,7 @@ const loopGenerationOutputSchema = `{
 		"item_index":{"type":"integer","minimum":0},
 		"status":{"type":"string"},
 		"output_ref":{"type":"string"},
-		"task_run_id":{"type":"string"},
+		"execution_id":{"type":"string"},
 		"session_id":{"type":"string"},
 		"child_loop_run_id":{"type":"string"},
 		"resolved_runtime":{"type":"object"},

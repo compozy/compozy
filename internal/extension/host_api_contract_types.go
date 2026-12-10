@@ -26,6 +26,8 @@ type hostAPISessionEventsParams = extensioncontract.SessionEventsParams
 
 type hostAPIListLogsParams = extensioncontract.ListLogsParams
 
+type hostAPILoopsUsageParams = extensioncontract.LoopsUsageParams
+
 type hostAPISkillsListParams = extensioncontract.SkillsListParams
 
 type hostAPISessionSummary = extensioncontract.SessionSummary
@@ -69,42 +71,6 @@ type hostAPIAutomationTriggerUpdateParams = extensioncontract.AutomationTriggerU
 type hostAPIAutomationTriggerRunsParams = extensioncontract.AutomationTriggerRunsParams
 
 type hostAPIAutomationTriggerFireParams = extensioncontract.AutomationTriggerFireParams
-
-type hostAPITasksParams = extensioncontract.TasksParams
-
-type hostAPITaskTargetParams = extensioncontract.TaskTargetParams
-
-type hostAPITaskTimelineParams = extensioncontract.TaskTimelineParams
-
-type hostAPITaskTreeParams = extensioncontract.TaskTreeParams
-
-type hostAPITaskDashboardParams = extensioncontract.TaskDashboardParams
-
-type hostAPITaskInboxParams = extensioncontract.TaskInboxParams
-
-type hostAPITaskCreateParams = extensioncontract.TaskCreateParams
-
-type hostAPITaskUpdateParams = extensioncontract.TaskUpdateParams
-
-type hostAPITaskCancelParams = extensioncontract.TaskCancelParams
-
-type hostAPITaskRunsParams = extensioncontract.TaskRunsParams
-
-type hostAPITaskRunGetParams = extensioncontract.TaskRunGetParams
-
-type hostAPITaskRunResultParams = extensioncontract.TaskRunResultParams
-
-type hostAPITaskRunEnqueueParams = extensioncontract.TaskRunEnqueueParams
-
-type hostAPITaskRunStartParams = extensioncontract.TaskRunStartParams
-
-type hostAPITaskRunAttachSessionParams = extensioncontract.TaskRunAttachSessionParams
-
-type hostAPITaskRunCompleteParams = extensioncontract.TaskRunCompleteParams
-
-type hostAPITaskRunFailParams = extensioncontract.TaskRunFailParams
-
-type hostAPITaskRunCancelParams = extensioncontract.TaskRunCancelParams
 
 type hostAPIResourcesListParams = extensioncontract.ResourcesListParams
 

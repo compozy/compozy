@@ -39,6 +39,7 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     [...detail(ws, id), "transcript-search"] as const;
   const fileSearchRoot = (ws: string, id: string) => [...detail(ws, id), "files"] as const;
   const subagents = (ws: string, id: string) => [...detail(ws, id), "subagents"] as const;
+  const surfaces = (ws: string, id: string) => [...detail(ws, id), "surfaces"] as const;
   const sides = (ws: string, id: string) => [...detail(ws, id), "sides"] as const;
   const processes = (ws: string, id: string) => [...detail(ws, id), "processes"] as const;
   const linkCandidatesRoot = (ws: string, id: string) =>
@@ -122,8 +123,13 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     usage: (ws: string, id: string) => [...detail(ws, id), "usage"] as const,
     usageTurns: (ws: string, id: string) => [...detail(ws, id), "usage-turns"] as const,
     /** What a continue/fork would carry; `""` is the whole-session cut. */
-    derivePreview: (ws: string, id: string, messageId = "") =>
-      [...detail(ws, id), "derive-preview", messageId.trim()] as const,
+    derivePreview: (ws: string, id: string, messageId = "", profile?: string) =>
+      [
+        ...detail(ws, id),
+        "derive-preview",
+        messageId.trim(),
+        ...(profile ? [profile] : []),
+      ] as const,
     /** Client-held roster the session stream writes (`subagents_snapshot` / `subagent_updated`). */
     subagentRoster: (ws: string, id: string) => [...detail(ws, id), "subagent-roster"] as const,
     /** The bounded mid-prompt read that feeds the roster while the session SSE is closed. */
@@ -131,6 +137,7 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...detail(ws, id), "subagent-roster-poll"] as const,
     /** A parent's direct subagents, every page of the list route (S10, chip preview). */
     subagents,
+    surfaces,
     /** Short pages of the same list for a session row's subagent branch; parent invalidation reaches it. */
     subagentBranch: (ws: string, id: string) => [...subagents(ws, id), "branch"] as const,
     /** A session's side chats; `session_side_changed` for this parent rereads every variant. */
@@ -151,6 +158,15 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     linkCandidatesRoot,
     linkCandidates: (ws: string, id: string, kind: string, query: string) =>
       [...linkCandidatesRoot(ws, id), { kind, q: query }] as const,
+    /** The agent-callable component library one profile sees for this session. */
+    componentLibrary: (ws: string, id: string, profile: string) =>
+      [...detail(ws, id), "component-library", profile.trim()] as const,
+    /** The snapshot action ids one profile can run now on a persisted component block. */
+    componentActions: (ws: string, id: string, profile: string, blockId: string) =>
+      [...detail(ws, id), "component-actions", profile.trim(), blockId] as const,
+    /** A tool approval one component action opened. */
+    componentApproval: (ws: string, id: string, profile: string, approvalId: string) =>
+      [...detail(ws, id), "component-approval", profile.trim(), approvalId] as const,
     contextReset: (ws: string, id: string) => [...detail(ws, id), "context-reset"] as const,
     toolArtifact: (ws: string, artifactURI: string) =>
       [...workspace(ws), "tool-artifact", artifactURI] as const,

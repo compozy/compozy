@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 
 const (
 	// SkillResourceKind is the canonical desired-state resource kind for skill definitions.
-	SkillResourceKind     resources.ResourceKind = "skill"
-	skillResourceMaxBytes                        = 512 << 10
+	SkillResourceKind resources.ResourceKind = "skill"
+	// ManagedSkillResourceSourceID is stamped by the daemon's agent and skill publisher.
+	ManagedSkillResourceSourceID = "agent-skill-sync"
+	skillResourceMaxBytes        = 512 << 10
 )
 
 // SkillResourceSpec is the resource-backed metadata index for one parsed skill.
@@ -21,6 +24,7 @@ const (
 // The full SKILL.md body intentionally remains outside the resource record and
 // is loaded through the skills package when callers need content.
 type SkillResourceSpec struct {
+	AllowedTools           []string            `json:"allowed_tools,omitempty"`
 	Name                   string              `json:"name"`
 	Description            string              `json:"description"`
 	Version                string              `json:"version,omitempty"`
@@ -55,6 +59,7 @@ func SkillToResourceSpec(skill *Skill) SkillResourceSpec {
 		Description:            strings.TrimSpace(skill.Meta.Description),
 		Version:                strings.TrimSpace(skill.Meta.Version),
 		Metadata:               cloneMetadataMap(skill.Meta.Metadata),
+		AllowedTools:           slices.Clone(skill.Meta.AllowedTools),
 		Source:                 skillSourceName(skill.Source),
 		Dir:                    strings.TrimSpace(skill.Dir),
 		FilePath:               strings.TrimSpace(skill.FilePath),
@@ -79,10 +84,11 @@ func SkillFromResourceSpec(spec SkillResourceSpec) (*Skill, error) {
 	}
 	skill := &Skill{
 		Meta: SkillMeta{
-			Name:        strings.TrimSpace(spec.Name),
-			Description: strings.TrimSpace(spec.Description),
-			Version:     strings.TrimSpace(spec.Version),
-			Metadata:    cloneMetadataMap(spec.Metadata),
+			Name:         strings.TrimSpace(spec.Name),
+			Description:  strings.TrimSpace(spec.Description),
+			Version:      strings.TrimSpace(spec.Version),
+			Metadata:     cloneMetadataMap(spec.Metadata),
+			AllowedTools: slices.Clone(spec.AllowedTools),
 		},
 		Source:                 source,
 		Dir:                    strings.TrimSpace(spec.Dir),
@@ -122,6 +128,7 @@ func validateSkillResourceSpec(
 		Description:            strings.TrimSpace(spec.Description),
 		Version:                strings.TrimSpace(spec.Version),
 		Metadata:               cloneMetadataMap(spec.Metadata),
+		AllowedTools:           slices.Clone(spec.AllowedTools),
 		Source:                 strings.TrimSpace(spec.Source),
 		Dir:                    strings.TrimSpace(spec.Dir),
 		FilePath:               strings.TrimSpace(spec.FilePath),

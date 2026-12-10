@@ -7,12 +7,11 @@ import (
 	"log/slog"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
-
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonLoopAPIService) startSessionGoal(
@@ -21,8 +20,13 @@ func (s *daemonLoopAPIService) startSessionGoal(
 	sessionID string,
 	objective string,
 	runtime *looppkg.RuntimeSpec,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
+	ctx, releaseMove, err := session.GuardMoveWrite(ctx, s.sessionStatus, sessionID)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	defer releaseMove()
 	contract, err := session.ParseGoalObjective(objective)
 	if err != nil {
 		return s.commandErrorDecision(ctx, workspaceID, sessionID, err)
@@ -77,7 +81,7 @@ func (s *daemonLoopAPIService) replaceSessionGoal(
 	expectedRunID string,
 	objective string,
 	runtime *looppkg.RuntimeSpec,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	contract, err := session.ParseGoalObjective(objective)
 	if err != nil {

@@ -254,43 +254,8 @@ func TestCloneAsyncPayloadCopiesReferenceFields(t *testing.T) {
 	})
 }
 
-func TestCloneAsyncPayloadCopiesTaskAndSpawnReferences(t *testing.T) {
+func TestCloneAsyncPayloadCopiesSpawnReferences(t *testing.T) {
 	t.Parallel()
-
-	t.Run("Should task pre claim criteria", func(t *testing.T) {
-		t.Parallel()
-
-		original := TaskRunPreClaimPayload{
-			TaskRunContext: &TaskRunContext{},
-			Criteria: TaskRunClaimCriteria{
-				RequiredCapabilities: []string{"coding"},
-			},
-		}
-		cloned := cloneAsyncPayload(original)
-		original.Criteria.RequiredCapabilities[0] = "mutated"
-
-		if cloned.Criteria.RequiredCapabilities[0] != "coding" {
-			t.Fatalf("cloned required capability = %q, want coding", cloned.Criteria.RequiredCapabilities[0])
-		}
-	})
-
-	t.Run("Should task value payloads", func(t *testing.T) {
-		t.Parallel()
-
-		enqueued := cloneAsyncPayload(TaskRunEnqueuedPayload{TaskID: "task-enqueued"})
-		postClaim := cloneAsyncPayload(TaskRunPostClaimPayload{TaskID: "task-claim"})
-		lease := cloneAsyncPayload(TaskRunLeasePayload{TaskID: "task-lease"})
-
-		if enqueued.TaskID != "task-enqueued" {
-			t.Fatalf("enqueued task id = %q, want task-enqueued", enqueued.TaskID)
-		}
-		if postClaim.TaskID != "task-claim" {
-			t.Fatalf("post-claim task id = %q, want task-claim", postClaim.TaskID)
-		}
-		if lease.TaskID != "task-lease" {
-			t.Fatalf("lease task id = %q, want task-lease", lease.TaskID)
-		}
-	})
 
 	t.Run("Should spawn permissions", func(t *testing.T) {
 		t.Parallel()

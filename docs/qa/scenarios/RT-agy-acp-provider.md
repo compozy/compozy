@@ -36,6 +36,19 @@ story: As an operator with a Google Antigravity account I sign in once explicitl
 2. Capture `compozy session prompt <id> <message> -o jsonl` and read back `compozy session events <id> -o json`. Match each provider-native file `tool_call` to its own successful `tool_result` by tool call ID. Results should arrive during the turn, before subsequent tool activity or the final reply, without a turn-end batch or `client_*` file calls. Confirm the edits and creation on disk. Verify the terminal call returns `QA_TERMINAL` with its own result.
 3. Note on Ask before changes (`approve-reads`): built-in native `agy acp` rejects `approve-reads` pre-launch (`native_tool_policy_unsupported`); an explicitly gateway-routed agent with ACP client FS enabled preserves pending edit approval (`compozy session approve <id> --request-id <request-id> --decision allow-once`).
 
+## Full access file approvals outside the session directory
+
+1. Create a disposable text file in a sibling directory. Leave that directory unregistered.
+2. Start a native `agy acp` session with Full access (`approve-all`).
+3. Ask Antigravity to read the sibling file with its native read tool.
+4. Ask Antigravity to edit the same file with its native edit tool.
+5. Confirm the reported original contents and the new contents on disk.
+6. Check the session events for a policy decision of `allow-once` if Antigravity requests approval.
+
+The outside-directory regression in `TestAgyACPBuiltInEntry` uses the real daemon session and
+ACP transport with a deterministic Antigravity peer. The peer requests read and edit approval
+before it writes to the sibling file.
+
 ## Repair without restart
 
 1. With the provider logged out, attempt session creation and observe the authentication-required diagnostic.
@@ -179,6 +192,45 @@ and creation time. The original marker was recovered after both replay and resto
 Durable source receipts and `native-continuity-verdict.json` are linked from the current report.
 This closes the targeted real-continuity leg; the separate round-2 consent addendum closes the
 authentication leg.
+
+## Hosted MCP core builtin deferral (#1969)
+
+Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
+drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog
+(reported in #1969 on both standalone `antigravity-acp` and native `agy` 1.5.12). CompozyOS
+therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
+standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
+
+1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
+2. Confirm the hosted MCP proxy receives `--defer-builtins` while leaving any operator-configured
+   `tools.hosted_mcp.tool_list_threshold` untouched.
+3. Confirm core native tools (`compozy__subagent_delegate`, `compozy__subagent_capabilities`,
+   `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
+   `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
+   and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
+4. Search for a deferred non-core native tool through `compozy__tool_search` and verify whether the
+   active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
+   document CLI/UDS fallback if the runtime does not consume `list_changed`).
+
+Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
+"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold"
+(`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
+standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
+subtest "Should expose core builtins eagerly and activate deferred builtins on search"
+(`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
+via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-12-06, `Q1 - a`):
+residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
+1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
+
+## Builtin enum compatibility (#2151)
+
+In an authenticated `agy` session, activate `compozy__agent_create` and `compozy__window_move`
+through tool search. Once the provider consumes the updated tool list, verify that both tools
+remain callable and the turn has no `INVALID_ARGUMENT` about an empty enum member. In a disposable
+workspace, omit `workspace_access` when creating an agent and omit `placement` when moving a
+window out of a split. Confirm default workspace access and a separate tab with a deprecation
+receipt. The builtin descriptor suite checks the declarations in CI. The authenticated provider
+walk is pending.
 
 ## Browser management and selection (E2E-003, deterministic peer)
 
@@ -358,3 +410,67 @@ Closed the remaining unwalked native CLI legs from `2026-11-17` against `agy` CL
 - `#1889` native file tools: session `sess-31d991eea6e2afc8` completed 6 individual mid-turn `tool_call`/`tool_result` pairs (`read`/`edit` `alpha.txt` & `beta.txt`, `create` `gamma.txt`, terminal `printf QA_TERMINAL`) with `client_calls_count: 0`.
 - Narrow policies & refusals: built-in `agy` and flag-bearing `agy --disable-telemetry acp` refused `approve-reads` pre-launch with `native_tool_policy_unsupported`; `Hydrogen --reasoning-effort max` exited 71 with `reasoning_effort_unsupported` preserving `xhigh`.
 - Steps 7–8 & `#1883`: removing `agy` with `agy_acp_server.par` on `PATH` reported `missing_cli` / `provider_cli_missing` on both `--local` and `--remote` (`par_never_executed=true`); clean `HOME` reported `needs_login` / `provider_not_authenticated`, refused session start, and kept both dummy `.gemini/antigravity` & `.antigravity` sentinels byte-identical; `compozy provider auth login agy --timeout 30s` reused operator sign-in with immediate `authenticated` + `last_probe_at`. (Clean-HOME interactive consent remains covered by `2026-11-17` Round 2; gateway-routed ACP client FS edit approval was not separately re-walked.)
+
+## T3 Code parity — 2026-12-07 (automated coverage only; live walk pending)
+
+These steps cover the Antigravity fixes ported from T3 Code. No step in this section has a live
+walk yet. Unit coverage owns each invariant until an operator walks the steps on a signed-in `agy`.
+
+Wire evidence: a live `agy` 1.5.18 capture of `initialize` and `session/new` with no prompt, and
+the stored events of 10 real `agy` sessions (about 1,900 tool calls).
+
+1. Slash commands before the first prompt. Start an `agy` session and send no prompt. Within a few
+   seconds the composer lists the Antigravity commands (for example `/goal`, `/compact`, `/plan`).
+   Stop and resume the session: the list shows again within a few seconds, with no prompt.
+2. Question form. Ask Antigravity to use its question tool with two or more questions and a free-text
+   option. Each question shows its own title in numeric order (`q2` before `q10`). The free-text
+   field shows inside its question. Answer one question with a choice and one with text: Antigravity
+   receives both answers.
+3. Failed command. Ask for a command that exits with a non-zero code (for example `ls /no-such-dir`).
+   The tool card shows failed, and the output and exit code stay visible. A `tool.post_error` hook
+   fires for the call, and `tool.post_call` does not.
+4. Hosted tool identity. Ask Antigravity to call `compozy__notify` and `compozy__subagent_delegate`.
+   The transcript shows the same cards as on Claude and Codex, and a `tool.post_call` hook receives
+   the `compozy__…` tool name.
+5. Task list. Give a multi-step task. The `update_steps` calls show as a checklist with pending,
+   in-progress, and completed items.
+6. Edit card. Ask for one edit and one new file. Each card shows the file path and the change.
+7. Discarded probe sessions. Count the files in `~/.gemini/antigravity-cli/conversations/`. Run
+   `compozy provider auth status agy --remote` and `compozy provider models refresh agy`. The count
+   is the same after both commands. A real session keeps its files.
+8. Custom data directory. Set the provider command to `agy --gemini-dir <dir> acp` and repeat step 7.
+   CompozyOS deletes nothing.
+9. Stale sign-in verdict. With a stored `needs_login` verdict and a valid Antigravity login, start
+   an `agy` session. The session starts, and `compozy provider list` no longer reports `needs_login`.
+10. Replayed history. In a session whose history quotes a line that starts with `/goal`, switch the
+    runtime to `agy` so that CompozyOS replays the history. Antigravity does not run the command,
+    and the stored transcript is unchanged.
+11. Operator MCP file. Make `~/.gemini/config/mcp_config.json` empty: Settings → MCP servers shows no
+    Antigravity server and no error. Add a server with a `serverUrl` key: the row shows as an HTTP
+    server and Copy keeps the URL.
+12. Usage rows. Open the usage tray with an Antigravity row. Gemini model groups come first. A group
+    with no usage shows no reset time.
+
+Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestAdvertisedCommandSnapshots`,
+`TestPrebindCommandAdmission`, `TestTranslateAgyHostedToolCalls`, `TestTranslateAgyExecuteResults`,
+`TestTranslateAgyTodoSteps`, `TestTranslateAgyEditInput`, `TestTranslateAgyProviderIsolation`,
+`TestAgyToolResultAdmission`, `TestAgyEditLocationUpdates`), `internal/acp/elicitation_test.go`,
+`internal/acp/authentication_test.go` (`TestAgyProbeFileCleanup`, `TestAgyProbeFileCleanupBoundaries`,
+`TestAgyProbeCleanupRefusesSymlink`, `TestAgyProbeDirectoryHandle`, `TestAgyProbeForcedStopCleanup`,
+`TestAgyProbeExitedLeaderCleanup`),
+`internal/transcript/subagent_replay_integration_test.go` (`TestAgyFixtureReplay`),
+`internal/providers/auth_verdicts_test.go` (`TestAuthVerdictsRecordSignIn`),
+`internal/session/session_test.go` (`TestLatestProcessAdvertisements`,
+`TestProcessBindingAdvertisedCommands`, `TestAdvertisedCommandsPersistence`,
+`TestRuntimeRollbackLatestCommands`, `TestAdvertisedCommandsWriteRetry`,
+`TestAdvertisedCommandsNewerDuringWrite`, `TestTurnUsageProjection`),
+`internal/session/prompt_activity_test.go` (`TestIdleReleaseRollbackCommands`),
+`internal/session/manager_prompt_contract_test.go` (`TestAgentCommandsFollowCurrentRuntime`),
+`internal/daemon/loop_goal_executor_test.go` (`TestGoalStoredCompactionCommands`,
+`TestGoalIdleReleasedCompactionCommands`),
+`internal/daemon/loop_goal_managed_runtime_integration_test.go` (`TestGoalActiveCompactionCommands`),
+`internal/session/manager_resume_test.go` (`TestResumeReplayNativeAgyCommands`),
+`internal/session/manager_start_test.go` (`TestStartAgySignInProof`),
+`internal/runtimemcp/read_test.go`, and
+`internal/providerusage/collector_agy_test.go`.
+

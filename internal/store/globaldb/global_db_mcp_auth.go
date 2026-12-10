@@ -97,7 +97,7 @@ func (g *VaultRepo) SaveMCPAuthToken(ctx context.Context, token mcpauth.TokenRec
 		if err != nil {
 			return fmt.Errorf("store: save MCP auth token for %q: %w", normalized.Target.ServerName, err)
 		}
-		return nil
+		return deleteMCPAuthGrantRejection(ctx, sqlcgen.New(tx), normalized.Target)
 	})
 }
 
@@ -187,27 +187,38 @@ func (g *VaultRepo) DeleteMCPAuthToken(ctx context.Context, target mcpauth.Targe
 		return fmt.Errorf("store: invalid MCP auth target: %w", err)
 	}
 	return store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
-		accessTokenRef, refreshTokenRef, err := getMCPAuthTokenRefsWithExecutor(ctx, tx, target)
-		if err != nil && !errors.Is(err, mcpauth.ErrTokenNotFound) {
-			return err
-		}
-		if _, err := sqlcgen.New(tx).DeleteMCPAuthToken(ctx, mcpAuthDeleteParams(target)); err != nil {
-			return fmt.Errorf("store: delete MCP auth token for %q: %w", target.ServerName, err)
-		}
-		service, err := g.vaultServiceForStore(transactionVaultStore{owner: g, exec: tx})
+		_, err := g.deleteMCPAuthTokenTx(ctx, tx, target)
 		if err != nil {
 			return err
 		}
-		for _, ref := range []string{accessTokenRef, refreshTokenRef} {
-			if strings.TrimSpace(ref) == "" {
-				continue
-			}
-			if err := service.DeleteSecret(ctx, ref); err != nil && !errors.Is(err, vault.ErrSecretNotFound) {
-				return fmt.Errorf("store: delete MCP auth token secret for %q: %w", target.ServerName, err)
-			}
-		}
-		return nil
+		return deleteMCPAuthGrantRejection(ctx, sqlcgen.New(tx), target)
 	})
+}
+
+func (g *VaultRepo) deleteMCPAuthTokenTx(ctx context.Context, tx *store.WriteTx, target mcpauth.Target) (bool, error) {
+	accessTokenRef, refreshTokenRef, err := getMCPAuthTokenRefsWithExecutor(ctx, tx, target)
+	if errors.Is(err, mcpauth.ErrTokenNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := sqlcgen.New(tx).DeleteMCPAuthToken(ctx, mcpAuthDeleteParams(target)); err != nil {
+		return false, fmt.Errorf("store: delete MCP auth token for %q: %w", target.ServerName, err)
+	}
+	service, err := g.vaultServiceForStore(transactionVaultStore{owner: g, exec: tx})
+	if err != nil {
+		return false, err
+	}
+	for _, ref := range []string{accessTokenRef, refreshTokenRef} {
+		if strings.TrimSpace(ref) == "" {
+			continue
+		}
+		if err := service.DeleteSecret(ctx, ref); err != nil && !errors.Is(err, vault.ErrSecretNotFound) {
+			return false, fmt.Errorf("store: delete MCP auth token secret for %q: %w", target.ServerName, err)
+		}
+	}
+	return true, nil
 }
 
 func normalizeMCPAuthToken(token mcpauth.TokenRecord, now time.Time) (mcpauth.TokenRecord, error) {

@@ -7,6 +7,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -433,4 +434,20 @@ func WithSessionDeriveConfig(cfg compozyconfig.SessionDeriveConfig) Option {
 
 func WithCheckInTools(enabled bool) Option {
 	return func(m *Manager) { m.checkInToolsDisabled = !enabled }
+}
+
+// WithProviderAuthVerdicts injects the daemon-scoped live native-CLI auth verdict cache
+// so automatic provider selection respects verified sign-in and needs_login outcomes.
+func WithProviderAuthVerdicts(verdicts *authproviders.AuthVerdicts) Option {
+	return func(manager *Manager) {
+		manager.providerAuthVerdicts = verdicts
+	}
+}
+
+// WithAutomaticProviderProbeTimeout bounds per-candidate readiness probing during
+// automatic provider selection; non-positive values use the default timeout.
+func WithAutomaticProviderProbeTimeout(timeout time.Duration) Option {
+	return func(manager *Manager) {
+		manager.automaticProviderProbeTimeout = timeout
+	}
 }

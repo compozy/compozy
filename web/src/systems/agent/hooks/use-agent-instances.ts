@@ -30,6 +30,7 @@ import type {
 } from "../types";
 
 const NO_INSTANCES: readonly AgentInstancePayload[] = [];
+const NO_PROFILES: readonly string[] = [];
 
 /**
  * Merges one instance into every view that holds it; an unknown id rereads, since order is the
@@ -82,37 +83,77 @@ export function invalidateAgentInstances(queryClient: QueryClient, computerId?: 
   });
 }
 
-function useAgentInstancesRead(computerId?: ComputerId) {
+/** Where the profile list behind an instance read stands: answered, failed, or still loading. */
+interface ProfileListState {
+  settled: boolean;
+  failed: boolean;
+}
+
+/**
+ * Whether an instance read settled or failed. An empty profile list settles it only once that
+ * list answered or failed; a failed list, like a failed read, leaves "no instances" unknown.
+ */
+function instancesReadState(
+  query: { isPending: boolean; isError: boolean; data: unknown },
+  {
+    enabled,
+    empty,
+    profileList,
+  }: { enabled: boolean; empty: boolean; profileList: ProfileListState }
+) {
+  const unread = query.data === undefined;
+  return {
+    settled: !enabled || !query.isPending || (empty && profileList.settled),
+    failed: enabled && unread && (query.isError || (empty && profileList.failed)),
+  };
+}
+
+function remoteProfileListState(profiles: { data: unknown; isError: boolean }): ProfileListState {
+  const answered = profiles.data !== undefined;
+  return { settled: answered || profiles.isError, failed: !answered && profiles.isError };
+}
+
+function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const remote = isRemoteComputerId(computerId);
-  const { key, names: localNames } = useProfilePerProfileScope();
-  const remoteProfiles = useProfiles(remote, remote ? computerId : undefined);
+  const { key, names: localNames, listPending, listFailed } = useProfilePerProfileScope();
+  const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
   const names = remote ? (remoteProfiles.data ?? []).map(profile => profile.name) : localNames;
-  const viewKey = remote ? "remote-all" : key;
   const query = useQuery({
-    ...agentInstancesOptions(viewKey, names, computerId),
-    enabled: names.length > 0,
+    ...agentInstancesOptions(remote ? "remote-all" : key, names, computerId),
+    enabled: enabled && names.length > 0,
   });
+  const profileList = remote
+    ? remoteProfileListState(remoteProfiles)
+    : { settled: !listPending, failed: listFailed };
   return {
     query,
-    settled:
-      !query.isPending ||
-      (names.length === 0 &&
-        (!remote || remoteProfiles.data !== undefined || remoteProfiles.isError)),
+    names,
+    ...instancesReadState(query, { enabled, empty: names.length === 0, profileList }),
   };
 }
 
 /**
  * The instances with whether their read has settled: answered, failed, or never enabled. Surfaces
  * that act on an instance's profile wait for this rather than treating "not loaded" as "none".
+ * `failed` is true while a failed read (the profile list or the instances) left no instances: the
+ * empty list then means "unknown", never "none".
  */
 export function useAgentInstancesState(computerId?: ComputerId): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
+  failed: boolean;
+  /** Profiles the read asks for; a profile outside them has unknown instances. */
+  readProfiles: readonly string[];
+  /** Profiles the last read could not reach; their instances are unknown. */
+  unreadProfiles: readonly string[];
 } {
-  const { query, settled } = useAgentInstancesRead(computerId);
+  const { query, names, settled, failed } = useAgentInstancesRead(computerId);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
+    failed,
+    readProfiles: names,
+    unreadProfiles: query.data?.unreadProfiles ?? NO_PROFILES,
   };
 }
 
@@ -125,10 +166,10 @@ export function useAgentInstances(computerId?: ComputerId): readonly AgentInstan
  * The slots of the profile a new instance would land in, as the daemon reports them. `profile`
  * names another one, e.g. the profile a duplicate's copy lands in.
  */
-export function useAgentInstanceCapacity(profile?: string) {
+export function useAgentInstanceCapacity(profile?: string, enabled = true) {
   const { destination } = useProfilePerProfileScope();
   return agentInstanceCapacity(
-    useAgentInstancesRead().query.data?.capacity[profile ?? destination]
+    useAgentInstancesRead(undefined, enabled).query.data?.capacity[profile ?? destination]
   );
 }
 

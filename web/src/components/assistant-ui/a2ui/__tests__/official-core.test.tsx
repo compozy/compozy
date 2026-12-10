@@ -1,0 +1,193 @@
+import { Catalog, MessageProcessor } from "@a2ui/web_core";
+import { A2uiSurface } from "@a2ui/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { UIProvider } from "@compozy/ui";
+import { officialTextField } from "../official-text-field";
+import { officialText } from "../official-text";
+import { officialCheckBox } from "../official-inputs";
+import { officialColumn } from "../official-layout";
+import { officialButton } from "../official-button";
+
+// This suite owns the official core's compatibility with our catalog boundary.
+describe("A2UI official core", () => {
+  it("renders bound markdown as text without links or HTML", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialText], []);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [{ id: "root", component: "Text", text: { "@path": "/text" } }],
+        },
+      },
+      {
+        version: "1.0",
+        updateDataModel: {
+          surfaceId: "sample",
+          path: "/",
+          value: {
+            text: "**Hello** [link](https://example.com) <script>bad</script>",
+          },
+        },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(<A2uiSurface surface={surface} />);
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+    expect(view.container.querySelector("a, script")).toBeNull();
+    view.unmount();
+    processor.dispose();
+  });
+
+  it("renders a templated child for each bound list item", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialColumn, officialText], []);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      {
+        version: "1.0",
+        updateDataModel: {
+          surfaceId: "sample",
+          path: "/",
+          value: { items: [{ name: "Ana" }, { name: "Bia" }] },
+        },
+      },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [
+            { id: "root", component: "Column", children: { componentId: "item", path: "/items" } },
+            { id: "item", component: "Text", text: { "@path": "name" } },
+          ],
+        },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(<A2uiSurface surface={surface} />);
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(screen.getByText("Bia")).toBeInTheDocument();
+    view.unmount();
+    processor.dispose();
+  });
+
+  it("dispatches an event with its resolved context", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialButton, officialText], []);
+    const action = vi.fn();
+    const processor = new MessageProcessor([catalog], action);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      { version: "1.0", updateDataModel: { surfaceId: "sample", path: "/", value: { party: 2 } } },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [
+            {
+              id: "root",
+              component: "Button",
+              child: "label",
+              action: { event: { name: "confirm", context: { party: { "@path": "/party" } } } },
+            },
+            { id: "label", component: "Text", text: "Confirm" },
+          ],
+        },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(
+      <UIProvider>
+        <A2uiSurface surface={surface} />
+      </UIProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "confirm", sourceComponentId: "root", context: { party: 2 } })
+    );
+    view.unmount();
+    processor.dispose();
+  });
+
+  it("writes checkbox changes to the bound data model", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialCheckBox], []);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [
+            {
+              id: "root",
+              component: "CheckBox",
+              label: "Confirm",
+              value: { "@path": "/accepted" },
+            },
+          ],
+        },
+      },
+      {
+        version: "1.0",
+        updateDataModel: { surfaceId: "sample", path: "/", value: { accepted: false } },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(
+      <UIProvider>
+        <A2uiSurface surface={surface} />
+      </UIProvider>
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Confirm" }));
+    expect(surface.dataModel.get("/accepted")).toBe(true);
+    view.unmount();
+    processor.dispose();
+  });
+
+  it("resolves a binding and writes an edit to the surface data model", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialTextField], []);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [
+            {
+              id: "root",
+              component: "TextField",
+              value: { "@path": "/name" },
+              "@accessibility": { label: "Name" },
+            },
+          ],
+        },
+      },
+      {
+        version: "1.0",
+        updateDataModel: { surfaceId: "sample", path: "/", value: { name: "Ana" } },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    expect(surface).toBeDefined();
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(
+      <UIProvider>
+        <A2uiSurface surface={surface} />
+      </UIProvider>
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    expect(input).toHaveValue("Ana");
+    fireEvent.change(input, { target: { value: "Bia" } });
+    expect(surface.dataModel.get("/name")).toBe("Bia");
+    view.unmount();
+    processor.dispose();
+  });
+});

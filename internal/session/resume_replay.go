@@ -11,6 +11,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -41,6 +42,7 @@ type rebuildReplayContext struct {
 	workspace        *workspacepkg.ResolvedWorkspace
 	historyAvailable bool
 	reason           string
+	command          string
 }
 
 func (m *Manager) buildResumeReplay(
@@ -106,6 +108,13 @@ func (m *Manager) reboundResumeReplay(
 	if err := json.Unmarshal([]byte(payload), &messages); err != nil {
 		return "", 0, fmt.Errorf("session: decode persisted resume replay: %w", err)
 	}
+	if !compozyconfig.IsNativeAgyACPCommand(options.command) {
+		canonical, err := unquoteAgyReplayMessages(messages)
+		if err != nil {
+			return "", 0, err
+		}
+		messages = canonical
+	}
 	// Reuse the original cut so maintenance events cannot become carried history.
 	return m.renderBoundedResumeReplay(session, messages, session.importedContextSnapshot(), options)
 }
@@ -116,6 +125,13 @@ func (m *Manager) renderBoundedResumeReplay(
 	imported *store.SessionImportedContext,
 	options rebuildReplayContext,
 ) (string, int, error) {
+	if compozyconfig.IsNativeAgyACPCommand(options.command) {
+		quoted, err := quoteAgyReplayMessages(messages)
+		if err != nil {
+			return "", 0, err
+		}
+		messages = quoted
+	}
 	previouslyOmitted := slices.ContainsFunc(messages, func(message transcript.Message) bool {
 		return message.ID == deriveOmittedMessageID
 	})
@@ -151,7 +167,10 @@ func (m *Manager) resolveRebuildReplayContext(
 	imported *store.SessionImportedContext,
 	rebuild []rebuildReplayContext,
 ) (rebuildReplayContext, error) {
-	options := rebuildReplayContext{reason: "resume"}
+	session.mu.RLock()
+	command := session.providerRoute.Command
+	session.mu.RUnlock()
+	options := rebuildReplayContext{reason: "resume", command: command}
 	if len(rebuild) > 0 {
 		options = rebuild[0]
 	} else {
@@ -192,12 +211,12 @@ func renderResumeReplay(
 	historyAvailable, omitted bool,
 ) string {
 	historyID := sessionID
-	if imported != nil {
+	if imported != nil && imported.Kind != store.LineageKindMove {
 		historyID = imported.SourceSessionID
 	}
 	pointer := ""
 	// Imported context may already contain an omission note from the source bound.
-	if omitted && historyAvailable {
+	if omitted && historyAvailable && (imported == nil || imported.Kind != store.LineageKindMove) {
 		pointer = fmt.Sprintf(
 			"Earlier messages were omitted. Read them with the compozy__session_history tool "+
 				"(session_id: %s) when you need them.",

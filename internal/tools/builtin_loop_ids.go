@@ -15,6 +15,10 @@ const (
 	ToolIDLoopStatus ToolID = "compozy__loop_status"
 	// ToolIDLoopRuns lists workspace-scoped Loop runs.
 	ToolIDLoopRuns ToolID = "compozy__loop_runs"
+	// ToolIDLoopExecutions lists Loop execution attempts.
+	ToolIDLoopExecutions ToolID = "compozy__loop_executions"
+	// ToolIDLoopExecutionResult reads one byte page of a Loop execution result.
+	ToolIDLoopExecutionResult ToolID = "compozy__loop_execution_result"
 	// ToolIDLoopTurns lists one Loop run's total-order Goal turn audit.
 	ToolIDLoopTurns ToolID = "compozy__loop_turns"
 	// ToolIDLoopCancel immediately terminalizes one Loop run and stops its owned sessions.
@@ -29,6 +33,12 @@ const (
 	ToolIDLoopNodeCancel ToolID = "compozy__loop_node_cancel"
 	// ToolIDLoopNodeRequeue clears one Loop node quarantine.
 	ToolIDLoopNodeRequeue ToolID = "compozy__loop_node_requeue"
+	// ToolIDLoopNodesRequeue clears quarantined nodes matching one reason in bulk.
+	ToolIDLoopNodesRequeue ToolID = "compozy__loop_nodes_requeue"
+	// ToolIDLoopNodesCancel cancels quarantined nodes matching one reason in bulk.
+	ToolIDLoopNodesCancel ToolID = "compozy__loop_nodes_cancel"
+	// ToolIDLoopNodesAmend amends quarantined watch nodes matching one reason in bulk.
+	ToolIDLoopNodesAmend ToolID = "compozy__loop_nodes_amend"
 	// ToolIDLoopPause pauses one running Loop at a generation boundary.
 	ToolIDLoopPause ToolID = "compozy__loop_pause"
 	// ToolIDLoopResume resumes one paused Loop run.

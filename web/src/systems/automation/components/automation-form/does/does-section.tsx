@@ -1,8 +1,8 @@
-import { Bot, Radar, Repeat2, SquareCheck } from "@compozy/ui/icons";
+import { Bot, Radar, Repeat2 } from "@compozy/ui/icons";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
-import type { AutomationDoes } from "../../../lib/automation-sentence";
+import type { AutomationFormDoes } from "../../../lib/automation-sentence";
 import {
   AutomationChoiceCards,
   AutomationLockLine,
@@ -11,15 +11,13 @@ import {
 import { AutomationFormSection } from "../automation-form-section";
 import { AgentTarget } from "./agent-target";
 import { AlwaysOnTarget } from "./always-on-target";
-import { TaskTarget } from "./task-target";
 import type { AgentPayload } from "@/systems/agent";
 import { LoopTargetFields } from "@/systems/loops";
 
-const TASK_SCHEDULE_ONLY = "Only scheduled automations can create tasks";
 const FROM_LOOP_PAGE = "Chosen from the Loop page";
 const ALWAYS_ON_TRIGGER_ONLY = "Only events and links can reach an always-on agent";
 
-const DOES_CHOICES: readonly AutomationChoice<AutomationDoes>[] = [
+const DOES_CHOICES: readonly AutomationChoice<AutomationFormDoes>[] = [
   {
     value: "agent",
     icon: Bot,
@@ -38,16 +36,10 @@ const DOES_CHOICES: readonly AutomationChoice<AutomationDoes>[] = [
     title: "Start a Loop",
     description: "Run one of your Loops with set inputs.",
   },
-  {
-    value: "task",
-    icon: SquareCheck,
-    title: "Create a task",
-    description: "Add a task for an agent pool or a person.",
-  },
 ];
 
 /** What the fixed target is, with a lock: `summarizer 🔒`. */
-function fixedTargetName(draft: AutomationFormDraft, does: AutomationDoes): string | null {
+function fixedTargetName(draft: AutomationFormDraft, does: AutomationFormDoes): string | null {
   if (does === "agent" || does === "always-on") return draft.agent_name.trim() || null;
   if (does === "loop") return draft.loop_target?.loop_name.trim() || null;
   return null;
@@ -59,20 +51,18 @@ interface DoesSectionProps {
   agentsLoading?: boolean;
   draft: AutomationFormDraft;
   form: AutomationFormModel;
-  isPending: boolean;
   lockedLoop?: string;
   mode: "create" | "edit";
   number: number;
 }
 
-/** Does: ask an agent, start a Loop, or create a task (schedules only). */
+/** Does: ask an agent, tell an always-on agent, or start a Loop. */
 export function DoesSection({
   agents,
   agentsError,
   agentsLoading,
   draft,
   form,
-  isPending,
   lockedLoop,
   mode,
   number,
@@ -88,9 +78,6 @@ export function DoesSection({
       return name
         ? { ...choice, description: <AutomationLockLine>{name}</AutomationLockLine> }
         : choice;
-    }
-    if (choice.value === "task" && draft.start !== "schedule") {
-      return { ...choice, lockedReason: TASK_SCHEDULE_ONLY };
     }
     if (choice.value === "always-on" && draft.start === "schedule") {
       return { ...choice, lockedReason: ALWAYS_ON_TRIGGER_ONLY };
@@ -153,9 +140,6 @@ export function DoesSection({
             value={form.loopTarget}
             workspaceId={form.loopWorkspaceId}
           />
-        ) : null}
-        {form.does === "task" && draft.task ? (
-          <TaskTarget disabled={isPending} form={form} name={draft.name} task={draft.task} />
         ) : null}
       </div>
     </AutomationFormSection>

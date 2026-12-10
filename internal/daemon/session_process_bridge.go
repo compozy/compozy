@@ -88,17 +88,24 @@ func (b sessionProcessSource) Terminals(ctx context.Context) ([]sessionprocess.T
 	if b.state.processRegistry == nil {
 		return out, nil
 	}
+	owners := make(map[string]sessionprocess.Owner)
 	for _, item := range b.state.processRegistry.SessionProcessObservations() {
 		record := item.Record
 		if record.Owner.TerminalID == "" {
 			continue
 		}
-		owner, ok, err := b.Owner(ctx, record.Owner.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			owner = sessionprocess.Owner{SessionID: record.Owner.SessionID}
+		sessionID := record.Owner.SessionID
+		owner, cached := owners[sessionID]
+		if !cached {
+			resolved, ok, err := b.Owner(ctx, sessionID)
+			if err != nil {
+				return nil, err
+			}
+			owner = resolved
+			if !ok {
+				owner = sessionprocess.Owner{SessionID: sessionID}
+			}
+			owners[sessionID] = owner
 		}
 		out = append(
 			out,

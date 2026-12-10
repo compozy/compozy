@@ -11,8 +11,8 @@
 - Send a prompt with `compozy session prompt <session_id> --computer <name|id> "<message>"`. The host acknowledges acceptance and continues the turn after the controller disconnects. Read the reply with `compozy session history <session_id> --computer <name|id> --json`. Use `-o jsonl` on the prompt command to follow the live stream.
 - Use `GET /api/computers` for the registry and `GET /api/computers/stream` for `computer.changed`. Reconnect with `Last-Event-ID` or `after_sequence`; refetch after `stream_reset`.
 - Forward an operator API call through `/c/{computer_id}/api/…` on local HTTP or UDS. The registry and event cursors belong to the active account. The controller injects the remote proof, rejects requests carrying claim tokens, and refuses to chain through another controller.
-- Use the target's operator routes for files, Changes, worktrees, Tasks, the scheduler, settings, extensions, provider status, and Vault metadata. The target returns `remote_scope_denied` with the required scope in `details.scope`. Open and attach to a terminal with the target workspace and `terminal:operate`. Reconnect a live terminal with a fresh attach ticket and its last output cursor.
-- To execute a task there, enqueue it with `POST /api/tasks/{id}/runs` through the bridge. Prompt an agent session on the target to call `compozy__task_run_claim_next`. The lease owner calls the heartbeat and completion tools locally on that computer. Read the run through `GET /api/task-runs/{run_id}`.
+- Use the target's operator routes for files, Changes, worktrees, Loops, the scheduler, settings, extensions, provider status, and Vault metadata. The target returns `remote_scope_denied` with the required scope in `details.scope`. Open and attach to a terminal with the target workspace and `terminal:operate`. Reconnect a live terminal with a fresh attach ticket and its last output cursor.
+- To run a Loop on a remote computer, start it through `/c/{computer_id}/api/workspaces/{workspace_id}/loops/{name}/run` and inspect its execution attempts through `/c/{computer_id}/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`.
 - A tool descriptor's `remote_scope` is the scope required for a remote operator invocation. Send `workspace_id` to select a target workspace. The destination applies its operator policy. Supplying `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `remote_caller_override_forbidden`.
 - The controller bridge accepts local operators. It returns `app_token_route_forbidden` for app tokens and `agent_scope_denied` for identified agent callers. The controller renews the device credential five minutes before expiry on the current tunnel.
 - Account, controller registry, agent-kernel, and computer link and unlink routes return `route_not_remote` through a tunnel. A second bridge hop returns `remote_bridge_not_transitive`.
@@ -24,7 +24,20 @@ Use `compozy__computer_list` for the registry and local execution settings. Pass
 The Web shows linked computers in separate List sections or Kanban bands by default. The operator
 can combine computers in one view or scope a window to one computer. Each folder belongs to one computer.
 
-Call native tools with a declared `remote_scope` using an optional `computer` name or ID. `compozy__session_list` with `{"computer":"devbox"}` lists sessions in User on the destination. Supply the destination's workspace name or ID in `workspace` to list a project. The source session policy, pre-call hooks and approvals apply before the destination checks the device's scopes and its own operator policy. The result is the destination's result and `_meta.computer_id` identifies where it ran. A session confined to workspace paths receives `tool_forward_denied`. Task leases and controller-local tools return `tool_not_forwardable` when given `computer`.
+Call native tools with a declared `remote_scope` using an optional `computer` name or ID. `compozy__session_list` with `{"computer":"devbox"}` lists sessions in User on the destination. Supply the destination's workspace name or ID in `workspace` to list a project. The source session policy, pre-call hooks and approvals apply before the destination checks the device's scopes and its own operator policy. The result is the destination's result and `_meta.computer_id` identifies where it ran. A session confined to workspace paths receives `tool_forward_denied`. Session-bound Goal reports and controller-local tools return `tool_not_forwardable` when given `computer`.
+
+## Move a session to another computer
+
+The controller moves a running session, with its conversation and code, between any two linked
+computers, including back to this computer: `compozy session move-to-computer <session> --to <name|id|local>`
+(`--computer` selects a remote source). It needs Compozy Pro, `session_move/1` in each computer's
+`GET /api/status/identity` `capabilities`, a connected target with `local_run_agents` on, and the
+source's `signing_jwk` and `signing_kid` in the account computer list
+(`move_source_key_unavailable` otherwise). The controller's device needs `sessions:operate`,
+`terminal:operate` and `files:write` on the source and `sessions:operate` and `files:write` on the
+target (`move_scope_missing`). A browser on a hosted route can read move status only. Agents
+propose with `compozy__session_computer_move_propose` and never start a move. Flow, states and
+errors: `references/runtime-operations.md` "Continue on another computer".
 
 ## Automatic session placement
 

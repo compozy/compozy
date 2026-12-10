@@ -13,19 +13,26 @@ const (
 )
 
 type drainClient interface {
-	Drain(context.Context) (DrainStatusRecord, error)
-	Undrain(context.Context) (DrainStatusRecord, error)
+	GetDrainStatus(context.Context) (DrainStatusRecord, error)
+	Drain(context.Context, string) (DrainStatusRecord, error)
+	Undrain(context.Context, string) (DrainStatusRecord, error)
 }
 
 func newDrainCommand(deps commandDeps) *cobra.Command {
-	return newDrainStateCommand(
+	var statusOnly bool
+	cmd := newDrainStateCommand(
 		drainCommandKey,
 		"Stop admitting new work while in-flight work completes",
 		deps,
 		func(client drainClient, cmd *cobra.Command) (DrainStatusRecord, error) {
-			return client.Drain(cmd.Context())
+			if statusOnly {
+				return client.GetDrainStatus(cmd.Context())
+			}
+			return client.Drain(cmd.Context(), "")
 		},
 	)
+	cmd.Flags().BoolVar(&statusOnly, "status", false, "Read drain status without changing admission")
+	return cmd
 }
 
 func newUndrainCommand(deps commandDeps) *cobra.Command {
@@ -34,7 +41,7 @@ func newUndrainCommand(deps commandDeps) *cobra.Command {
 		"Resume admission of new work",
 		deps,
 		func(client drainClient, cmd *cobra.Command) (DrainStatusRecord, error) {
-			return client.Undrain(cmd.Context())
+			return client.Undrain(cmd.Context(), "")
 		},
 	)
 }

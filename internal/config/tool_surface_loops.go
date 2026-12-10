@@ -13,6 +13,7 @@ const (
 func loopAndGoalToolPathKinds() map[string]ValueKind {
 	return map[string]ValueKind{
 		"loops.reconcile_interval":                                  ConfigValueDuration,
+		"loops.max_active_executions_per_workspace":                 ConfigValueInt,
 		goalMaxTurnsPath:                                            ConfigValueInt,
 		goalContextNudgeRatioPath:                                   ConfigValueFloat,
 		goalOutboxBatchSizePath:                                     ConfigValueInt,

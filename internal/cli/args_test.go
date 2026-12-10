@@ -13,8 +13,8 @@ func TestExactOneNonBlankArgRejectsBlankArgument(t *testing.T) {
 		args []string
 	}{
 		{
-			name: "Should reject blank task id",
-			args: []string{"task", "get", ""},
+			name: "Should reject blank role name",
+			args: []string{"roles", "show", ""},
 		},
 		{
 			name: "Should reject whitespace session id",

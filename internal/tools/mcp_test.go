@@ -164,11 +164,16 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				catalog.descriptors = append(catalog.descriptors, descriptor)
 			}
 			before := redact.RegisteredSecretSnapshot()
+			initial := catalog.descriptorsAt(before)
+			if len(initial) != 2 || initial[1].Description != marker {
+				t.Fatal("initial catalog lacks the fixture description")
+			}
 			secret := marker
 			if !scenario.related {
 				secret += "-outside-the-catalog"
 			}
-			t.Cleanup(redact.RegisterRequiredSecret(secret))
+			release := redact.RegisterRequiredSecret(secret)
+			t.Cleanup(release)
 			got := catalog.descriptorsAt(before)
 			ids := make([]ToolID, 0, len(got))
 			for _, descriptor := range got {
@@ -181,6 +186,11 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				next := catalog.currentDescriptors()
 				if len(next) != 2 || strings.Contains(next[1].Description, marker) {
 					t.Fatal("complete catalog was not available with its metadata redacted")
+				}
+				release()
+				restored := catalog.currentDescriptors()
+				if len(restored) != 2 || restored[1].Description != marker {
+					t.Fatal("releasing the fixture secret did not restore its description")
 				}
 			}
 		})
@@ -223,6 +233,26 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				second,
 				known,
 				first,
+			)
+		}
+		provider.recordDiscoveryReason(t.Context(), source, ReasonMCPUnreachable)
+		unreachable, known := provider.ProjectionGeneration(t.Context(), Scope{})
+		if !known || unreachable == second {
+			t.Fatalf(
+				"ProjectionGeneration(unreachable) = %q, %t, want token different from %q",
+				unreachable,
+				known,
+				second,
+			)
+		}
+		provider.recordDiscoveryReason(t.Context(), source, ReasonMCPAuthRequired)
+		authRequired, known := provider.ProjectionGeneration(t.Context(), Scope{})
+		if !known || authRequired == unreachable {
+			t.Fatalf(
+				"ProjectionGeneration(auth_required) = %q, %t, want token different from %q",
+				authRequired,
+				known,
+				unreachable,
 			)
 		}
 	})
@@ -580,8 +610,130 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 		if got.Executable || !slices.Contains(got.ReasonCodes, ReasonBackendUnhealthy) {
 			t.Fatalf("availability after failed check = %+v", got)
 		}
-		if reason := provider.CatalogDiscoveryReason(ctx, Scope{}, source.Owner); reason != "Tool discovery timed out" {
-			t.Fatalf("catalog diagnostic = %q, want discovery timeout", reason)
+		if code, reason := provider.CatalogDiscoveryStatus(
+			ctx, Scope{}, source.Owner,
+		); code != ReasonCallTimedOut || reason != "Tool discovery timed out" {
+			t.Fatalf("catalog diagnostic = (%q, %q), want (%q, discovery timeout)", code, reason, ReasonCallTimedOut)
+		}
+	})
+
+	// Invariant: CatalogDiscoveryStatus keeps structured auth failure codes and survives restart via dead-entity state.
+	// Owner: MCP provider catalog status; canonical suite: retained discovery and recovery.
+	t.Run("Should preserve auth discovery failure codes over generic failure", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name        string
+			err         error
+			wantCode    ReasonCode
+			wantMessage string
+		}{
+			{
+				name: "Should preserve auth required discovery failure",
+				err: NewToolError(
+					ErrorCodeUnavailable, "", "mcp: remote server requires authorization",
+					ErrToolUnavailable, ReasonMCPAuthRequired,
+				),
+				wantCode:    ReasonMCPAuthRequired,
+				wantMessage: "Authentication required during tool discovery",
+			},
+			{
+				name: "Should preserve auth refresh failed discovery failure",
+				err: NewToolError(
+					ErrorCodeUnavailable, "", "mcp auth refresh failed",
+					ErrToolUnavailable, ReasonMCPAuthRefreshFailed,
+				),
+				wantCode:    ReasonMCPAuthRefreshFailed,
+				wantMessage: "Authentication required during tool discovery",
+			},
+			{
+				name: "Should preserve auth unconfigured rejection without treating as sign-in",
+				err: NewToolError(
+					ErrorCodeUnavailable,
+					"",
+					"mcp: remote server rejected authentication without offering OAuth sign-in",
+					ErrToolUnavailable,
+					ReasonMCPAuthUnconfigured,
+				),
+				wantCode:    ReasonMCPAuthUnconfigured,
+				wantMessage: "Server rejected authentication",
+			},
+			{
+				name: "Should keep unreachable discovery failures distinct",
+				err: NewToolError(
+					ErrorCodeUnavailable, "", "connection refused",
+					ErrToolUnavailable, ReasonMCPUnreachable,
+				),
+				wantCode:    ReasonMCPUnreachable,
+				wantMessage: "Server unavailable during tool discovery",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				source := SourceRef{Kind: SourceMCP, Owner: "notion", RawServerName: "notion"}
+				executor := newFakeMCPExecutor(nil)
+				executor.setListError(tc.err)
+				provider, err := NewMCPProvider(
+					MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+						return []SourceRef{source}, nil
+					}),
+					executor, nil, WithMCPBackgroundDiscovery(nil, nil),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := provider.CheckMCPServer(t.Context(), Scope{}, source.Owner); err != nil {
+					t.Fatal(err)
+				}
+				code, message := provider.CatalogDiscoveryStatus(t.Context(), Scope{}, source.Owner)
+				if code != tc.wantCode || message != tc.wantMessage {
+					t.Fatalf(
+						"CatalogDiscoveryStatus() = (%q, %q), want (%q, %q)",
+						code, message, tc.wantCode, tc.wantMessage,
+					)
+				}
+			})
+		}
+	})
+
+	t.Run("Should report auth required from persisted dead-entity auth failure after restart", func(t *testing.T) {
+		t.Parallel()
+		deadService := deadentity.New(newMCPReliabilityStore())
+		source := SourceRef{
+			Kind: SourceMCP, Scope: mcpSourceScopeWorkspace, WorkspaceID: "ws-auth",
+			Owner: "notion", RawServerName: "notion",
+		}
+		scope := Scope{ProfileID: "prof-auth", WorkspaceID: "ws-auth"}
+		key, tracked := mcpDeadEntityKey(source, scope.ProfileID)
+		if !tracked {
+			t.Fatal("expected workspace MCP source to be tracked")
+		}
+		for range deadentity.DefaultPermanentFailureThreshold {
+			if err := deadService.RecordFailure(
+				t.Context(), key, deadentity.FailurePermanent, "mcp: remote server requires authorization",
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		executor := newFakeMCPExecutor(nil)
+		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusUnconfigured, TokenPresent: false})
+		provider, err := NewMCPProvider(
+			MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) { return []SourceRef{source}, nil }),
+			executor, executor, WithMCPDeadEntityService(deadService),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, message := provider.CatalogDiscoveryStatus(t.Context(), scope, source.Owner)
+		if code != ReasonMCPAuthRequired || message != "Authentication required during tool discovery" {
+			t.Fatalf(
+				"CatalogDiscoveryStatus(persisted dead auth) = (%q, %q), want (%q, %q)",
+				code, message, ReasonMCPAuthRequired, "Authentication required during tool discovery",
+			)
+		}
+		if !MCPAuthenticationFailure("mcp: remote server requires authorization") ||
+			!MCPAuthenticationFailure("linear's sign-in was ended by the provider (HTTP 400 invalid_grant)") ||
+			MCPAuthenticationFailure("mcp: remote server rejected authentication without offering OAuth sign-in") {
+			t.Fatal("MCPAuthenticationFailure classification mismatch")
 		}
 	})
 
@@ -1795,6 +1947,85 @@ func TestMCPProjectionDiscoveryIsBounded(t *testing.T) {
 		}
 	})
 
+	// Invariant: signaling a catalog refresh wakes background discovery immediately for already-bound scopes.
+	// Owner: MCP background catalog refresh; canonical suite: TestMCPProjectionDiscoveryIsBounded.
+	t.Run("Should wake background discovery immediately when SignalCatalogRefresh is called", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			source := SourceRef{Kind: SourceMCP, Owner: "sentry", Scope: mcpSourceScopeWorkspace, WorkspaceID: "ws-a"}
+			executor := newFakeMCPExecutor([]MCPToolDescriptor{{
+				RawName: "echo", InputSchema: json.RawMessage(`{"type":"object"}`),
+			}})
+			var mu sync.Mutex
+			admitted := false
+			invalidations := 0
+			provider, err := NewMCPProvider(
+				MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+					return []SourceRef{source}, nil
+				}),
+				executor,
+				nil,
+				WithMCPBackgroundDiscovery(func() {
+					mu.Lock()
+					invalidations++
+					mu.Unlock()
+				}, nil),
+				WithMCPConsent(func(context.Context, SourceRef, string) (bool, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					return admitted, nil
+				}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry := newMCPRegistry(t, provider)
+			release := registry.BindHostedCatalog(Scope{WorkspaceID: "ws-a", SessionID: "sess-1"})
+			defer release()
+			workerCtx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				provider.RunCatalogRefresh(workerCtx)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			synctest.Wait()
+			executor.mu.Lock()
+			beforeCount := len(executor.listedSources)
+			executor.mu.Unlock()
+			if beforeCount != 0 {
+				t.Fatalf("listedSources before consent = %d, want 0", beforeCount)
+			}
+
+			mu.Lock()
+			admitted = true
+			mu.Unlock()
+			provider.SignalCatalogRefresh()
+			synctest.Wait()
+
+			executor.mu.Lock()
+			afterCount := len(executor.listedSources)
+			executor.mu.Unlock()
+			if afterCount != 1 {
+				t.Fatalf("listedSources after SignalCatalogRefresh = %d, want 1", afterCount)
+			}
+			mu.Lock()
+			gotInvalidations := invalidations
+			mu.Unlock()
+			if gotInvalidations != 1 {
+				t.Fatalf("invalidations after SignalCatalogRefresh = %d, want 1", gotInvalidations)
+			}
+			views := provider.cachedSourceDescriptors(source)
+			if len(views) != 1 || views[0].ID != "mcp__sentry__echo" {
+				t.Fatalf("cachedSourceDescriptors = %+v, want mcp__sentry__echo", views)
+			}
+		})
+	})
+
 	t.Run("Should omit a stalled source within budget and still discover healthy sources", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -2254,32 +2485,41 @@ func TestMCPProviderAdvertisedDiscoveryRetention(t *testing.T) {
 		policy := DefaultPolicyInputs()
 		policy.ExternalDefault = ExternalDefaultEnabled
 		policy.SystemPermissionMode = PermissionModeApproveAll
-		registry, err := NewRegistry(WithProviders(provider), WithPolicyInputs(policy, ToolsetCatalog{}))
+		descriptor := validDescriptor()
+		native := &projectionAvailabilityTestProvider{
+			registryTestProvider: providerWithDescriptors(descriptor.Source, descriptor),
+			availability: func(context.Context, Scope, []ToolID) map[ToolID]Availability {
+				t.Fatal("reading MCP server counts queried native tool availability")
+				return nil
+			},
+		}
+		registry, err := NewRegistry(WithProviders(native, provider), WithPolicyInputs(policy, ToolsetCatalog{}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		catalog := func() AdvertisedCatalog {
+		catalog := func() SessionMCPCatalog {
 			t.Helper()
-			views, err := registry.AdvertisedSessionProjection(
+			got, err := registry.SessionMCPCatalog(
 				t.Context(),
 				Scope{SessionID: "retained", ProfileID: "default", WorkspaceID: "workspace-a"},
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return NewAdvertisedCatalog(views)
+			return got
 		}
-		bound := catalog()
-		if bound.Servers["echo"] != 1 {
-			t.Fatal("initial source not discovered")
+		initial := catalog()
+		bound := initial.Advertised
+		if bound.Servers["echo"] != 1 || initial.ToolCounts["echo"] != 1 || initial.CallableCounts["echo"] != 1 {
+			t.Fatalf("initial MCP catalog = %+v", initial)
 		}
 		executor.setListError(errors.New("peer restarting"))
-		if catalog().Digest != bound.Digest {
+		if catalog().Advertised.Digest != bound.Digest {
 			t.Fatal("health loss discarded source views")
 		}
 		executor.setListError(nil)
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusExpired, TokenPresent: true, Refreshable: true})
-		if catalog().Digest != bound.Digest {
+		if catalog().Advertised.Digest != bound.Digest {
 			t.Fatal("refreshable expiry discarded source entitlement")
 		}
 		views, err := registry.AdvertisedSessionProjection(
@@ -2294,17 +2534,17 @@ func TestMCPProviderAdvertisedDiscoveryRetention(t *testing.T) {
 			{Status: mcpAuthStatusExpired, Refreshable: true},
 		} {
 			executor.setStatus(status)
-			if len(catalog().Servers) != 0 {
+			if current := catalog(); len(current.Advertised.Servers) != 0 || current.CallableCounts["echo"] != 0 {
 				t.Fatal("expiry without usable credentials retained source entitlement")
 			}
 		}
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusNeedsLogin})
-		if catalog().Digest == bound.Digest {
+		if catalog().Advertised.Digest == bound.Digest {
 			t.Fatal("sign-out retained source entitlement")
 		}
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusAuthenticated})
 		executor.setListError(nil)
-		if catalog().Digest != bound.Digest {
+		if catalog().Advertised.Digest != bound.Digest {
 			t.Fatal("same-tool recovery changed catalog")
 		}
 		executor.mu.Lock()
@@ -2312,11 +2552,11 @@ func TestMCPProviderAdvertisedDiscoveryRetention(t *testing.T) {
 			{RawName: "replacement", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		}
 		executor.mu.Unlock()
-		if catalog().Digest == bound.Digest {
+		if catalog().Advertised.Digest == bound.Digest {
 			t.Fatal("recovery ignored changed tools")
 		}
 		sources = nil
-		if len(catalog().Servers) != 0 {
+		if current := catalog(); len(current.Advertised.Servers) != 0 || len(current.ToolCounts) != 0 {
 			t.Fatal("removed source remained advertised")
 		}
 	})

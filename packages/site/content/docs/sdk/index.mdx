@@ -37,6 +37,19 @@ description: Typed TypeScript and Go clients for apps built on the CompozyOS dae
 
 <SdkGuideLinks />
 
+## Extension prompts
+
+In a Go tool handler, use `req.Host.PromptSession(ctx, params)` with
+`contracts.SessionsPromptParams` and `req.InvocationID`. Use
+`req.Host.SessionPromptStatus(ctx, params)` with `contracts.SessionPromptStatusParams`
+to read the receipt.
+
+In TypeScript, use `request.host.sessions.prompt(params)` with
+`invocation_id: request.invocationId` when the ID is present. Read the receipt with
+`request.host.sessions.promptStatus(params)`.
+
+[Session prompt Host API and tool caller fields](/docs/extensions/develop#submit-a-prompt-and-read-its-status)
+
 ## Resources
 
 <SdkResourceGrid />

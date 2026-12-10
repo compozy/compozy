@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/store"
@@ -24,14 +25,14 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 	// Owner: durable Loop read model; canonical read integration suite.
 	t.Run("Should expose a live lease before the first coordinator completes", func(t *testing.T) {
 		t.Parallel()
-		db, key, taskID, now := seedGoalTurnRuntime(t, "run-work-evidence")
+		db, key, execID, now := seedGoalTurnRuntime(t, "run-work-evidence")
 		ctx := testutil.Context(t)
 		until := now.Add(time.Minute)
 		if _, err := db.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET status = 'running', ended_at = NULL, lease_until = ? WHERE id = ?`,
+			`UPDATE loop_executions SET status = 'running', ended_at = NULL, lease_until = ? WHERE id = ?`,
 			store.FormatTimestamp(until),
-			taskID,
+			execID,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -376,13 +377,15 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 			t.Fatalf("NodeRoster(before requeue) error = %v", err)
 		}
 		assertReadRosterStates(t, before, map[looppkg.NodeID]looppkg.NodeState{"finish": looppkg.NodeStateQuarantined})
+		readActor := operatorActorContextForTest("operator:read")
+		readActor.ReadScope = actor.ReadScope{ProfileID: store.DefaultProfileID}
 		if _, err := lifecycle.RequeueNode(
 			ctx,
 			run.WorkspaceID,
 			run.ID,
 			"finish",
 			"operator repaired the target",
-			operatorActorContextForTest("operator:read"),
+			readActor,
 		); err != nil {
 			t.Fatalf("RequeueNode() error = %v", err)
 		}
@@ -416,7 +419,7 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 			run.ID,
 			"finish",
 			"stale replay",
-			operatorActorContextForTest("operator:read"),
+			readActor,
 		)
 		if !errors.Is(err, looppkg.ErrTransitionConflict) {
 			t.Fatalf("RequeueNode(stale) error = %v, want transition conflict", err)

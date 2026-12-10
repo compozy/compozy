@@ -45,12 +45,12 @@ describe("describeAutomation", () => {
       "Every day at 02:00 UTC, start the Loop software-delivery on main."
     );
     expect(text(job("dependency-review"))).toBe(
-      "Every Monday at 08:00 UTC, create a task Review dependency updates for reviewers."
+      "Every Monday at 08:00 UTC, used to create a task Review dependency updates."
     );
-    // A blank task title is valid: the daemon titles the task with the job name.
+    // A blank task title falls back to the job name on preserved retired task jobs.
     const untitled = job("dependency-review");
     expect(text({ ...untitled, task: { ...untitled.task!, title: "  " } })).toBe(
-      "Every Monday at 08:00 UTC, create a task dependency-review for reviewers."
+      "Every Monday at 08:00 UTC, used to create a task dependency-review."
     );
     expect(text(job("release-checklist"))).toBe(
       "Every 30 minutes, ask release-manager to check the release checklist."
@@ -120,7 +120,14 @@ describe("toAutomationView", () => {
     });
     const fallback = toAutomationView({ ...job("morning-digest"), scheduler: null }, ctx);
     expect(fallback.nextRunAt).toBe(job("morning-digest").next_run);
-    expect(toAutomationView(job("dependency-review"), ctx).does).toBe("task");
+    expect(toAutomationView({ ...job("dependency-review"), enabled: true }, ctx)).toMatchObject({
+      does: "retired",
+      enabled: false,
+      canRunNow: false,
+      canEdit: false,
+      retiredNote: "Retired task target — no longer runs. Switch to an agent or Loop target.",
+    });
+    expect(toAutomationView(job("dependency-review"), ctx).nextRunAt).toBeUndefined();
   });
 
   it("Should project webhooks and managed sources without Run now or Edit", () => {

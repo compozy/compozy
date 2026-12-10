@@ -12,7 +12,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 vi.mock("../../adapters/session-api", () => ({ fetchSessions: vi.fn() }));
 vi.mock("../../adapters/session-catalog-api", () => ({
@@ -41,6 +41,7 @@ import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/sess
 import { sessionCatalogOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { useSessionListGroups, type SessionListGroupsInput } from "../use-session-list-groups";
 import { SESSION_LIST_MANUAL_SORT_NOTE, useSessionListView } from "../use-session-list-view";
+import { sessionListShelfStore } from "../../lib/session-list-shelf";
 import { useSessionSidebarState } from "../use-session-sidebar-state";
 import { useWorkspaceWorkingSessions } from "../use-workspace-working-sessions";
 
@@ -302,6 +303,32 @@ describe("useSessionListGroups", () => {
     );
   });
 
+  // Invariant: the Archived shelf lists archived subagent sessions, since an active parent's
+  // subagent list hides them; the active shelf keeps them out. Owner: the list's population.
+  it("Should widen subagent sessions on the Archived shelf only", async () => {
+    vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse());
+    const { rerender } = renderHook(
+      ({ shelf }: { shelf: SessionListGroupsInput["shelf"] }) =>
+        useSessionListGroups(groupsInput({ shelf })),
+      { wrapper, initialProps: { shelf: "active" } }
+    );
+    rerender({ shelf: "archive" });
+    await waitFor(() =>
+      expect(fetchSessionFacets).toHaveBeenCalledWith(
+        expect.objectContaining({ archive: "only", subagents: "include" }),
+        expect.any(AbortSignal)
+      )
+    );
+    expect(fetchSessionFacets).toHaveBeenCalledWith(
+      expect.not.objectContaining({ archive: "only" }),
+      expect.any(AbortSignal)
+    );
+    for (const [filters] of vi.mocked(fetchSessionFacets).mock.calls) {
+      expect(filters).toBeDefined();
+      expect(filters!.subagents).toBe(filters!.archive === "only" ? "include" : "exclude");
+    }
+  });
+
   it("Should count automation runs only while a search or the window's filter shows them", async () => {
     vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse());
     const { rerender } = renderHook(
@@ -372,7 +399,7 @@ describe("useSessionListView", () => {
   let moveResponse: Promise<Response> | undefined;
   let sessionFolders: unknown[];
   const shell = { sort: "created", group_by: "none" };
-  let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+  let fetcher: MockInstance<typeof globalThis.fetch>;
   let registered: Array<[string, string]> = [];
   let layout: { folders: unknown[]; placements: unknown[] } = { folders: [], placements: [] };
   let workspaceOrders: unknown[] = [];
@@ -498,6 +525,53 @@ describe("useSessionListView", () => {
     act(() => result.current.setShelf("active"));
   });
 
+  // #2136: the Pinned shelf shows the pins alone, so it reads only the Pinned read: neither this
+  // computer's groups and rows nor a computer section's (whose view reads the same window shelf).
+  it("Should read only the pins on the Pinned shelf, here and in a computer's section", async () => {
+    const pinnedRow = { id: "pinned", pinned_at: "2026-11-18T09:00:00Z" };
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async query =>
+        (query?.pinned === "only"
+          ? { sessions: [pinnedRow], page: { has_more: false, limit: 100 } }
+          : { sessions: [], page: { has_more: false, limit: 100 } }) as never
+    );
+    const scopeId = "w-2136-pinned";
+    sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "pinned" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const withClient = clientWrapper(client);
+    const inWindow = ({ children }: { children: ReactNode }) =>
+      createElement(
+        WindowScopeContext,
+        { value: scopeId },
+        createElement(withClient, null, children)
+      );
+
+    const local = renderHook(() => useSessionListView(), { wrapper: inWindow });
+    const section = renderHook(
+      () =>
+        useSessionListView({
+          computerId: "cmp_devbox",
+          workspaces: [{ id: "ws_r1", name: "Alpha" }],
+          multiComputer: true,
+          includePinned: false,
+        }),
+      { wrapper: inWindow }
+    );
+
+    await waitFor(() => expect(local.result.current.pinned?.sessions).toEqual([pinnedRow]));
+    expect(local.result.current.shelf).toBe("pinned");
+    expect(section.result.current.shelf).toBe("pinned");
+    expect(section.result.current.pinned).toBeUndefined();
+    const pages = vi.mocked(fetchSessionCatalogPage).mock.calls;
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages.every(([query]) => query?.pinned === "only")).toBe(true);
+    expect(pages.some(([, , computerId]) => computerId === "cmp_devbox")).toBe(false);
+    expect(local.result.current.groups).toEqual([]);
+    expect(section.result.current.groups).toEqual([]);
+
+    act(() => sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "active" }));
+  });
+
   it("W-11: Should render a stored project grouping flat inside one project without rewriting it", async () => {
     shell.group_by = "project";
     const { result } = renderHook(() => useSessionListView(), { wrapper });
@@ -584,33 +658,14 @@ describe("useSessionListView", () => {
     expect(result.current.partitions?.get("@root")).toMatchObject({
       sessions: [{ id: "older-root" }],
       total: 1,
-      next: false,
+      hasMore: false,
     });
-    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({ total: 101, next: true });
-
-    act(() => result.current.partitions?.get("sfold-alpha")?.nextPage());
-    await waitFor(() =>
-      expect(result.current.catalog?.sessions).toEqual([
-        { id: "older-root" },
-        { id: "folder-tail" },
-      ])
-    );
     expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
       total: 101,
-      previous: true,
-      next: false,
-    });
-    expect(result.current.partitions?.get("@root")).toMatchObject({
-      total: 1,
-      previous: false,
-      next: false,
+      hasMore: true,
     });
 
-    act(() => result.current.partitions?.get("sfold-alpha")?.previousPage());
-    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(101));
-    expect(result.current.partitions?.get("@root")?.sessions).toEqual([{ id: "older-root" }]);
-
-    // A draft search pauses navigation without adding a pager to the one-page root.
+    // A draft search pauses load-more without adding a footer to the one-page root.
     act(() => result.current.setSearch?.("older"));
     expect(result.current.partitions?.get("@root")).toMatchObject({
       paging: true,
@@ -618,9 +673,26 @@ describe("useSessionListView", () => {
     });
     expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
       paging: true,
-      next: false,
+      hasMore: false,
       showNavigation: true,
     });
+    act(() => result.current.setSearch?.(""));
+
+    // Load more appends folder-tail to the existing 100 folder rows instead of replacing them.
+    act(() => result.current.partitions?.get("sfold-alpha")?.loadMore());
+    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(102));
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      total: 101,
+      hasMore: false,
+    });
+    expect(result.current.partitions?.get("sfold-alpha")?.sessions.at(-1)).toEqual({
+      id: "folder-tail",
+    });
+    expect(result.current.partitions?.get("@root")).toMatchObject({
+      total: 1,
+      hasMore: false,
+    });
+    expect(result.current.partitions?.get("@root")?.sessions).toEqual([{ id: "older-root" }]);
 
     shell.sort = "manual";
     const manual = renderHook(() => useSessionListView(), { wrapper: clientWrapper() });
@@ -644,6 +716,90 @@ describe("useSessionListView", () => {
     }
     act(() => manual.result.current.setShelf("active"));
     expect(settingsWrites()).toEqual([]);
+  });
+
+  it("Should auto-fill an expanded folder partition to at least 10 threads and advance on loadMore", async () => {
+    sessionFolders = [{ id: "sfold-alpha", name: "Alpha", position: 0, session_count: 30 }];
+    const folderRoots = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => {
+        const id = `froot-${start + idx}`;
+        return [
+          { id, folder_id: "sfold-alpha" },
+          {
+            id: `${id}-child`,
+            folder_id: "sfold-alpha",
+            lineage: { parent_session_id: id, root_session_id: id, spawn_depth: 1 },
+          },
+        ];
+      }).flat();
+
+    let failCursor3 = true;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query => {
+      if (query?.folder === "@root") {
+        return {
+          sessions: [{ id: "root-only" }],
+          page: { total: 1, has_more: false, limit: 100 },
+        } as never;
+      }
+      if (query?.folder === "sfold-alpha") {
+        if (!query.cursor) {
+          return {
+            sessions: folderRoots(1, 5),
+            page: { total: 30, has_more: true, next_cursor: "fc2", limit: 100 },
+          } as never;
+        }
+        if (query.cursor === "fc2") {
+          return {
+            sessions: folderRoots(6, 5),
+            page: { total: 30, has_more: true, next_cursor: "fc3", limit: 100 },
+          } as never;
+        }
+        if (query.cursor === "fc3") {
+          if (failCursor3) {
+            failCursor3 = false;
+            throw new Error("partition fetch failed");
+          }
+          return {
+            sessions: folderRoots(11, 5),
+            page: { total: 30, has_more: false, limit: 100 },
+          } as never;
+        }
+      }
+      return { sessions: [], page: { has_more: false, limit: 100 } } as never;
+    });
+
+    const { result } = renderHook(() => useSessionListView(), { wrapper });
+    // Page 1 (5 threads) auto-continues to fc2 (10 threads total = 20 rows), then stops.
+    await waitFor(() =>
+      expect(result.current.partitions?.get("sfold-alpha")?.sessions).toHaveLength(20)
+    );
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      hasMore: true,
+      failed: false,
+      placeholder: false,
+    });
+
+    // Debounced draft search marks placeholder=true and pauses loadMore.
+    act(() => result.current.setSearch?.("draft"));
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      placeholder: true,
+      hasMore: false,
+    });
+    act(() => result.current.setSearch?.(""));
+
+    // Explicit loadMore hits transient failure on fc3, retains loaded rows, and retry recovers.
+    act(() => result.current.partitions?.get("sfold-alpha")?.loadMore());
+    await waitFor(() => expect(result.current.partitions?.get("sfold-alpha")?.failed).toBe(true));
+    expect(result.current.partitions?.get("sfold-alpha")?.sessions).toHaveLength(20);
+
+    act(() => result.current.partitions?.get("sfold-alpha")?.retry());
+    await waitFor(() =>
+      expect(result.current.partitions?.get("sfold-alpha")?.sessions).toHaveLength(30)
+    );
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      hasMore: false,
+      failed: false,
+    });
   });
   it("Should project a pending move across partitions and restore the old folder if it fails", async () => {
     sessionFolders = [{ id: "sfold-alpha", name: "Alpha", position: 0, session_count: 0 }];

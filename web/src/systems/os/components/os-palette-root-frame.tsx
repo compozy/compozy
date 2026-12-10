@@ -142,6 +142,7 @@ export function OsPaletteRootFrame({
           onGoToTab={model.goToTab}
           onLinkSession={model.linkSession}
           onMoveSession={model.moveSession}
+          onMoveToComputer={model.moveToComputer}
           onNewSessionSameSetup={model.newSessionSameSetup}
           onOpenSession={model.openSession}
           onSelectWorktree={model.selectWorktree}

@@ -2,7 +2,7 @@
 // Invariant: a Home zone whose read has not answered shows its loading shape under one named busy
 // region and never claims a zero or an empty list; a read that already has data keeps the loaded
 // zone through a refetch.
-// Boundary IN: the overview's loading branch and the zones that read on their own.
+// Boundary IN: the overview's loading branch, first-run CTAs, and the zones that read on their own.
 // Boundary OUT: query composition and scope isolation (use-home-dashboard.test.tsx).
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,9 +31,14 @@ vi.mock("@tanstack/react-router", async importOriginal => {
   };
 });
 
-vi.mock("@/systems/session/hooks/use-session-create", () => ({
-  useSessionCreateActions: () => ({ openForAgent: vi.fn() }),
-}));
+vi.mock("@/systems/session/hooks/use-session-create", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/session/hooks/use-session-create")>();
+  return {
+    ...actual,
+    useSessionCreateActions: () => ({ openForAgent: vi.fn() }),
+  };
+});
 
 const dashboardModel = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("../hooks/use-home-dashboard", () => ({
@@ -44,7 +49,9 @@ const { DashboardWindowSkeleton } = await import("../components/dashboard-window
 const { HomeActivityFeed } = await import("../components/home-activity-feed");
 const { HomeAgentsPanel } = await import("../components/home-agents-panel");
 const { HomeDashboard } = await import("../components/home-dashboard");
+const { HomeFirstRun } = await import("../components/home-first-run");
 const { HomeKpiStrip } = await import("../components/home-kpi-strip");
+const { HomeOutcomesChart } = await import("../components/home-outcomes-chart");
 const { HomeSystemPanel } = await import("../components/home-system-panel");
 const { HomeWorkingNow } = await import("../components/home-working-now");
 const { makeHomeOverview } = await import("../mocks/fixtures");
@@ -88,6 +95,43 @@ function loadingDashboardModel(): HomeDashboardModel {
     overview: undefined,
     overviewStatus: "loading",
     overviewErrorMessage: null,
+    workingNow: {
+      sessions: [],
+      loops: [],
+      cards: [],
+      total: 0,
+      sessionCount: 0,
+      loopCount: 0,
+      status: "loading",
+      errorMessage: null,
+    },
+    needsYou: {
+      items: [],
+      total: 0,
+      hasMoreTotal: false,
+      status: "loading",
+      errorMessage: null,
+    },
+    outcomes: {
+      windowDays: 14,
+      days: [],
+      finished: 0,
+      failed: 0,
+      canceled: 0,
+      replaced: 0,
+      successPct: 0,
+      hasData: false,
+    },
+    outcomesStatus: "loading",
+    outcomesErrorMessage: null,
+    finishedToday: {
+      sessions: 0,
+      loopSteps: 0,
+      failed: 0,
+      sessionsKnown: false,
+      loopsKnown: false,
+      loading: true,
+    },
   } as unknown as HomeDashboardModel;
 }
 
@@ -150,6 +194,42 @@ describe("Home dashboard loading shapes", () => {
       refetching: <HomeWorkingNow cards={[RUN_CARD]} status="loading" total={1} />,
       kept: "Draft the launch post",
     },
+    {
+      zone: "outcomes",
+      region: "Loading outcomes",
+      claim: "No Loop steps ended in the last 14 days",
+      pending: (
+        <HomeOutcomesChart
+          outcomes={{
+            windowDays: 14,
+            days: [],
+            finished: 0,
+            failed: 0,
+            canceled: 0,
+            replaced: 0,
+            successPct: 0,
+            hasData: false,
+          }}
+          status="loading"
+        />
+      ),
+      refetching: (
+        <HomeOutcomesChart
+          outcomes={{
+            windowDays: 14,
+            days: [{ date: "2026-07-23", finished: 3, failed: 0, canceled: 0, replaced: 0 }],
+            finished: 3,
+            failed: 0,
+            canceled: 0,
+            replaced: 0,
+            successPct: 100,
+            hasData: true,
+          }}
+          status="loading"
+        />
+      ),
+      kept: "3 of 3 Loop steps",
+    },
   ])(
     "Should wait on its own read in the $zone zone instead of claiming it is empty",
     ({ region, claim, pending, refetching, kept }) => {
@@ -160,7 +240,8 @@ describe("Home dashboard loading shapes", () => {
 
       rerender(refetching);
 
-      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      // Charts keep a polite tooltip status, so the claim is about the zone's busy region only.
+      expect(screen.queryByText(region)).not.toBeInTheDocument();
       expect(screen.getByText(kept, { exact: false })).toBeInTheDocument();
     }
   );
@@ -192,5 +273,19 @@ describe("Home dashboard loading shapes", () => {
     rerender(<HomeKpiStrip {...props} />);
 
     expect(screen.getByText("no live work")).toBeInTheDocument();
+  });
+
+  it("Should offer session, Loop, and Always-on starts in First run without Task creation", () => {
+    const { container } = render(<HomeFirstRun workspaceName="compozy" />);
+
+    expect(screen.getByText("No agent work yet in compozy")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start a session" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Run a Loop" })).toHaveAttribute("href", "/loops");
+    expect(screen.getByRole("link", { name: "Set up an Always-on agent" })).toHaveAttribute(
+      "href",
+      "/agents"
+    );
+    expect(container.querySelector('a[href*="/tasks"]')).toBeNull();
+    expect(screen.queryByText(/task/i)).not.toBeInTheDocument();
   });
 });

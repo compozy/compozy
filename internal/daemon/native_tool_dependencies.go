@@ -5,11 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
@@ -17,7 +21,6 @@ import (
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -59,15 +62,17 @@ type nativeProfileReader interface {
 }
 
 type daemonNativeToolsDeps struct {
-	AgentInstances  func() *core.AgentInstanceAPI
-	AgentMemory     *agentmemory.Store
-	WorkspaceAccess workspaceaccess.Policy
+	ComponentActions *components.Service
+	AgentInstances   func() *core.AgentInstanceAPI
+	AgentMemory      *agentmemory.Store
+	WorkspaceAccess  workspaceaccess.Policy
 	// WorkspaceAccessPrompter asks the operator when approve-reads meets a profile selection.
 	WorkspaceAccessPrompter workspaceAccessPrompter
 	Subagents               func() sessionpkg.SubagentService
 	Logger                  *slog.Logger
 	Registry                func() toolspkg.Registry
 	CmdPalette              func() cmdpalette.Registry
+	SessionPanels           func() *sessionpanel.Service
 	ToolArtifacts           toolspkg.ToolArtifactStore
 	Config                  compozyconfig.Config
 	Skills                  daemonNativeSkillsRegistry
@@ -85,14 +90,12 @@ type daemonNativeToolsDeps struct {
 	MarketplaceCatalog      core.MarketplaceCatalogService
 	Settings                func() core.SettingsService
 
-	Tasks            taskpkg.Manager
-	TaskDesignations core.TaskDesignationStore
-	TaskClaimHandoff taskClaimHandoffCoordinator
-	Roles            core.RolesStatusProvider
+	Roles core.RolesStatusProvider
 
 	Remote               core.RemoteHostService
 	Account              core.AccountService
 	Computers            func() core.ComputersService
+	MoveCoordinator      *sessionmove.Coordinator
 	HomePaths            compozyconfig.HomePaths
 	Observer             core.Observer
 	HookBindings         hookBindingPublisher

@@ -1,11 +1,13 @@
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
+import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { seedSessionsBoard } from "../fixtures/sessions-board";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -16,7 +18,8 @@ import { ensureProjectWorkspace } from "../fixtures/workspace";
 // card, Back reopens, a reload restores, and "Open full session" turns into List; columns
 // page by 50; archived sessions live in the Archive bar; child sessions start hidden, link
 // to their parent once shown (E2E-005..E2E-007); cards multi-select and run the List's bulk
-// verbs against the daemon (E2E-008).
+// verbs against the daemon (E2E-008). In List, annotated child sessions fold under their lead
+// with the catalog's group summary, and an unfolded branch survives a reload (E2E-003).
 // Owner: public session window + daemon catalog. Durable rows come from the store
 // seeder; mapping rules and rendering states are owned by the Vitest suites.
 // Use the blank page fixture: the seeder restarts the daemon, so loading the app
@@ -248,6 +251,58 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
   await expect(openedList).toHaveAttribute("aria-pressed", "true");
 });
 
+test("E2E-003: annotated members fold under their lead in List, and an unfolded branch survives a reload", async ({
+  page: appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const workspace = await resolveWorkspace(runtime);
+  const seeded = await seedSessionsBoard(runtime, {
+    workspaceId: workspace.id,
+    agentName,
+    prefix: "sess-e2e003",
+    annotated: true,
+  });
+  const lead = seeded.lead!;
+  const members = seeded.members!;
+  const helper = seeded.helper!;
+  const host = await createLiveSession(runtime, workspace.id, "Swarm host session");
+  const { frame } = await openBoardPage(appPage, runtime, host);
+  const sidebar = frame.getByTestId("session-sidebar");
+  const thread = sidebar.getByTestId(`session-sidebar-thread-${lead}`);
+  const row = (id: string) => sidebar.getByTestId(`session-sidebar-session-${id}`);
+  const summary = thread.getByRole("button", { name: "Toggle 4 members" });
+
+  // Folded by default: the lead row carries the group summary and no member row shows.
+  await expect(row(lead)).toBeVisible();
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
+  await expect(summary).toContainText("4 members");
+  for (const id of [...members, helper]) await expect(row(id)).toHaveCount(0);
+  await browserArtifacts.captureScreenshot("session-list-annotated-folded", appPage);
+
+  // Unfold: three member rows nest under the lead; the helper folds under its member.
+  await summary.click();
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  const leadBranch = sidebar.locator(`[id="session-sidebar-branch-${lead}"]`);
+  for (const id of members)
+    await expect(leadBranch.getByTestId(`session-sidebar-session-${id}`)).toBeVisible();
+  await expect(row(helper)).toHaveCount(0);
+  const memberToggle = sidebar.getByTestId(`session-sidebar-thread-toggle-${members[0]}`);
+  await expect(memberToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(memberToggle).toHaveText("+1");
+  await expect(memberToggle).toHaveAccessibleName("Toggle 1 nested session under Member schema");
+  await memberToggle.click();
+  const memberBranch = sidebar.locator(`[id="session-sidebar-branch-${members[0]}"]`);
+  await expect(memberBranch.getByTestId(`session-sidebar-session-${helper}`)).toBeVisible();
+  await browserArtifacts.captureScreenshot("session-list-annotated-unfolded", appPage);
+
+  // The operator's choice persists for that lead and that member.
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  for (const id of members) await expect(row(id)).toBeVisible();
+  await expect(memberBranch.getByTestId(`session-sidebar-session-${helper}`)).toBeVisible();
+});
+
 test("E2E-006: Done pages 50 cards with Load more and archived sessions stay in the Archive bar", async ({
   page: appPage,
   browserArtifacts,
@@ -299,6 +354,111 @@ test("E2E-006: Done pages 50 cards with Load more and archived sessions stay in 
   expect(cardBox.x - clipBox.x).toBeGreaterThanOrEqual(2);
   expect(clipBox.y + clipBox.height - (cardBox.y + cardBox.height)).toBeGreaterThanOrEqual(2);
   await browserArtifacts.captureScreenshot("sessions-board-archive", appPage);
+});
+
+test.describe("Sessions board renderer profile", () => {
+  const report = process.env.COMPOZY_BOARD_PROFILE_OUTPUT;
+  test.skip(!report, "The paired renderer job supplies the output path");
+  test.use({
+    runtimeOptions: {
+      modelsDevEnabled: false,
+      seed: {
+        mockAgents: [{ fixturePath, fixtureAgent: agentName }],
+        marketplaceCatalog: { extensions: [] },
+      },
+    },
+  });
+
+  test("profile a board with 100 cards during catalog updates", async ({ page, runtime }) => {
+    const workspace = await resolveWorkspace(runtime);
+    await seedSessionsBoard(runtime, { workspaceId: workspace.id, agentName, done: 100 });
+    const host = await createLiveSession(runtime, workspace.id, "Board profile host");
+    const { frame } = await openBoardPage(page, runtime, host);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const sample = async () => {
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+      const { metrics } = await cdp.send("Performance.getMetrics");
+      return Object.fromEntries(metrics.map(metric => [metric.name, metric.value]));
+    };
+    const initial = await sample();
+    await switchToKanban(frame);
+    const cards = column(frame, "done").locator(
+      '[data-testid^="session-board-card-"][data-board-column]'
+    );
+    await expect(cards).toHaveCount(50);
+    const firstPage = await sample();
+    await frame.getByTestId("sessions-board-load-more-done").click();
+    await expect(cards).toHaveCount(100);
+    const secondPage = await sample();
+    await expect(frame.getByTestId(`session-board-card-${host}`)).toBeAttached();
+    const catalogReads: Record<string, number> = {};
+    const countRead = (request: Request) => {
+      const url = new URL(request.url());
+      if (request.method() !== "GET") return;
+      let key: string;
+      if (url.pathname === "/api/sessions") key = url.searchParams.get("board_column") ?? "list";
+      else if (url.pathname === "/api/sessions/facets") key = "facets";
+      else return;
+      catalogReads[key] = (catalogReads[key] ?? 0) + 1;
+    };
+    page.on("request", countRead);
+    const updateMs: number[] = [];
+    const renameCards = async () => {
+      for (let index = 0; index < 6; index++) {
+        const name = `Board profile revision ${index}`;
+        const start = performance.now();
+        await runtime.requestJSON(`/api/workspaces/${workspace.id}/sessions/${host}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        });
+        await page.waitForFunction(
+          ({ host, name }) =>
+            document
+              .querySelector(`[data-testid="session-board-card-${CSS.escape(host)}"]`)
+              ?.textContent?.includes(name),
+          { host, name }
+        );
+        updateMs.push(performance.now() - start);
+      }
+      await expect(cards).toHaveCount(100);
+      return await sample();
+    };
+    // Capture daemon CPU and browser activity over the same 35-second workload.
+    const [profile, renames] = await Promise.allSettled([
+      runBrowserRuntimeCLIJSON(
+        runtime,
+        [
+          "daemon",
+          "profile",
+          "cpu",
+          "--seconds",
+          "35",
+          "--file",
+          report!.replace(/\.json$/u, ".pprof"),
+        ],
+        { timeoutMs: 50_000 }
+      ),
+      renameCards(),
+    ]);
+    if (profile.status === "rejected") throw profile.reason;
+    if (renames.status === "rejected") throw renames.reason;
+    const updated = renames.value;
+    const windowEnd = await sample();
+    page.off("request", countRead);
+    expect(Object.values(catalogReads).reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
+    await writeFile(
+      report!,
+      JSON.stringify({ initial, firstPage, secondPage, updated, updateMs, windowEnd, catalogReads })
+    );
+    await cdp.detach();
+    await page.screenshot({ path: report!.replace(/\.json$/u, ".png") });
+  });
 });
 
 test("E2E-007: child sessions start hidden under a highlighted rollup, and showing them adds cards and counts that survive a reload", async ({

@@ -28,13 +28,12 @@ export function useLoopRunForm({
 }: UseLoopRunFormOptions) {
   const contract = loop.definition.contract;
   const schema = loop.definition.inputs;
-  // The run lands in the acting profile — `default` while the aggregate is on,
-  // which is exactly what the destination chip states (ADR-005).
+  // The run lands in the acting profile, including the remembered choice under the aggregate.
   const { aggregate, destination } = useProfileReadScope();
   const formState = useLoopRunFormState({
     effectiveConfig,
     schema,
-    scope: { loopName: loop.name, workspaceId },
+    scope: { loopName: loop.name, profile: destination, workspaceId },
   });
 
   const { inputs, fieldErrors, overrides, pendingRequest, plan, submitAttempted } = formState;

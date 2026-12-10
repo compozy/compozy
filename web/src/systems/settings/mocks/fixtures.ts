@@ -138,6 +138,7 @@ export const settingsAutomationSectionFixture: SettingsAutomationSection = {
   },
   runtime: {
     host_timezone: "America/Sao_Paulo",
+    inherited_timezone: "UTC",
     available: true,
     running: true,
     scheduler_running: true,

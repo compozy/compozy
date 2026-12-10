@@ -14,6 +14,7 @@ describe("product preload contract", () => {
     expect(PRODUCT_METHODS.has("theme.set")).toBe(true);
     expect(PRODUCT_METHODS.has("dialog.pick_directory")).toBe(true);
     expect(PRODUCT_METHODS.has("files.open_in_editor")).toBe(true);
+    expect(PRODUCT_METHODS.has("attention.set_badge")).toBe(true);
     expect(PRODUCT_METHODS.has("shell.execute")).toBe(false);
   });
 
@@ -73,6 +74,17 @@ describe("product preload contract", () => {
     expect(validProductParams("theme.set", { preference: "dark", extra: true })).toBe(false);
     expect(validProductResponse("theme.set", { preference: "light" })).toBe(true);
     expect(validProductResponse("theme.set", [])).toBe(false);
+  });
+
+  it("Should accept only a whole, non-negative attention count and echo it back", () => {
+    expect(validProductParams("attention.set_badge", { count: 0 })).toBe(true);
+    expect(validProductParams("attention.set_badge", { count: 12 })).toBe(true);
+    for (const count of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1_000_001, "3", null]) {
+      expect(validProductParams("attention.set_badge", { count })).toBe(false);
+    }
+    expect(validProductParams("attention.set_badge", { count: 1, extra: true })).toBe(false);
+    expect(validProductResponse("attention.set_badge", { count: 4 })).toBe(true);
+    expect(validProductResponse("attention.set_badge", { count: -4 })).toBe(false);
   });
 
   it("Should accept only an absolute folder to open in and an absolute or canceled pick", () => {

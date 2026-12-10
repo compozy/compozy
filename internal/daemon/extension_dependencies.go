@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // Dependency node states (rule 12). Experimental.
@@ -108,7 +108,7 @@ type dependencyResolver struct {
 	service *daemonExtensionService
 	target  extensionMutationTarget
 	consent map[string]contract.ExtensionDependencyConsent
-	actor   taskpkg.ActorContext
+	actor   actorpkg.Context
 	graph   *dependencyGraph
 }
 
@@ -116,7 +116,7 @@ type dependencyResolver struct {
 // A completed subtree is revisited only for a deeper path or to check a global parent's visibility.
 func (s *daemonExtensionService) resolveDependencies(
 	ctx context.Context, root *extensionpkg.Manifest, rootDir string, target extensionMutationTarget,
-	consent map[string]contract.ExtensionDependencyConsent, actor taskpkg.ActorContext,
+	consent map[string]contract.ExtensionDependencyConsent, actor actorpkg.Context,
 ) (*dependencyGraph, error) {
 	graph := &dependencyGraph{nodes: make(map[string]*dependencyNode)}
 	if root == nil || len(root.Requires.Extensions) == 0 {

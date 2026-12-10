@@ -86,7 +86,7 @@ func loopRunFromGenerated(row *sqlcgen.LoopRun) (looppkg.Run, error) {
 		startedAtRaw: row.StartedAt, lastProgressAtRaw: store.FormatTimestamp(row.LastProgressAt),
 		completedAtRaw: completedAt,
 		activeHumanRaw: row.ActiveHumanCriteriaJson, startMetadataRaw: row.StartMetadataJson,
-		parentID: row.ParentLoopRunID, pauseRequested: int(row.PauseRequested),
+		parentID: row.ParentLoopRunID, pauseRequested: int(row.PauseRequested), pauseReason: row.PauseReason,
 		controlActorKind: row.ControlActorKind, controlActorID: row.ControlActorID,
 		controlRequested: controlRequested, inputsRaw: row.InputsJson,
 		startedByKind: row.StartedByKind, startedByRef: row.StartedByRef,
@@ -133,8 +133,8 @@ func generationOutputFromGenerated(row sqlcgen.ListLoopGenerationOutputsRow) (lo
 	if row.OutputRef.Valid {
 		output.OutputRef = row.OutputRef.String
 	}
-	if row.TaskRunID.Valid {
-		output.TaskRunID = row.TaskRunID.String
+	if row.ExecutionID.Valid {
+		output.ExecutionID = row.ExecutionID.String
 	}
 	if row.ChildLoopRunID.Valid {
 		output.ChildLoopRunID = row.ChildLoopRunID.String

@@ -9,8 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-func WorktreePayloadFromInspection(inspection worktree.Inspection) contract.WorktreePayload {
-	item := inspection.Worktree
+func WorktreePayloadFromInspection(inspection *worktree.Inspection) contract.WorktreePayload {
+	item := &inspection.Worktree
 	payload := contract.WorktreePayload{
 		ID: item.ID, ProfileID: item.ProfileID, ProfileName: item.ProfileName,
 		ProfileColor: item.ProfileColor, ProfileIcon: item.ProfileIcon,
@@ -58,7 +58,7 @@ func WorktreeForgePayloadFromStatus(status *worktree.ForgeStatus) *contract.Work
 }
 
 func WorktreeInspectionPayload(
-	inspection worktree.Inspection,
+	inspection *worktree.Inspection,
 ) contract.WorktreeInspectionResponse {
 	return contract.WorktreeInspectionResponse{
 		Worktree: WorktreePayloadFromInspection(inspection),
@@ -81,7 +81,8 @@ func WorktreesPayloadFromListing(listing *worktree.DetailedListing, includeRemov
 		return payload
 	}
 	payload.Worktrees = make([]contract.WorktreePayload, 0, len(listing.Worktrees))
-	for _, inspection := range listing.Worktrees {
+	for index := range listing.Worktrees {
+		inspection := &listing.Worktrees[index]
 		if !includeRemoved && inspection.Worktree.State == worktree.StateRemoved {
 			continue
 		}

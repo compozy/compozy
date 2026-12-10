@@ -79,6 +79,7 @@ export {
 export type { AutomationLoopTarget, AutomationTargetMode } from "./lib/automation-drafts";
 export {
   LOOP_TARGET_KIND,
+  RETIRED_TARGET_KIND,
   automationJobToDraft,
   automationJobUpdateFromDraft,
   automationTargetMode,
@@ -141,6 +142,7 @@ export {
   compareAutomationViews,
   toAutomationView,
   type AutomationDoes,
+  type AutomationFormDoes,
   type AutomationListTarget,
   type AutomationEntityKind,
   type AutomationLastRun,
@@ -153,6 +155,7 @@ export {
   automationSentenceText,
   describeAutomation,
   describeSchedule,
+  isRetiredAutomationTarget,
   type AutomationDraft,
   type AutomationSentence,
   type AutomationSentenceSegment,
@@ -170,7 +173,7 @@ export type {
   AutomationFilterState,
 } from "./lib/automation-list-filters";
 // Hooks
-export { useAutomationTimeZone } from "./hooks/use-automation-time-zone";
+export { automationTimeZoneOf, useAutomationTimeZone } from "./hooks/use-automation-time-zone";
 export {
   useAutomationJob,
   useAutomationJobs,

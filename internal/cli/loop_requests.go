@@ -54,7 +54,7 @@ func newLoopRequestsCommand(deps commandDeps) *cobra.Command {
 					}
 					return renderHumanTable(
 						"Requests",
-						[]string{cliProjectHeader, "LOOP", "NODE", cliStateHeader},
+						[]string{cliProjectHeader, cliLoopHeader, loopNodeHeader, cliStateHeader},
 						rows,
 					), nil
 				}

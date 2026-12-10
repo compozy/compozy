@@ -3,45 +3,39 @@ package loop
 import "github.com/compozy/compozy/internal/hooks"
 
 const (
-	watchEventsTaskStream       = "task_events"
 	watchEventsLoopStream       = "loop_run_events"
 	watchEventsAutomationStream = "automation_runs"
 	watchEventsObserveStream    = "event_summaries"
 	watchEventsSessionStream    = "session_events"
 	watchEventsSessionSeparator = ":"
 
-	loopRunEventLedgerStatusChanged = "status_changed"
-	loopRunEventLedgerNodeSucceeded = "node_succeeded"
-	loopRunEventLedgerNodeFailed    = "node_failed"
+	loopRunEventLedgerStatusChanged      = "status_changed"
+	loopRunEventLedgerNodeSucceeded      = "node_succeeded"
+	loopRunEventLedgerNodeFailed         = "node_failed"
+	loopRunEventLedgerExecutionCompleted = string(RunEventExecutionCompleted)
+	loopRunEventLedgerExecutionFailed    = string(RunEventExecutionFailed)
 
-	watchEventsPayloadParentTaskID = "parent_task_id"
-	watchEventsPayloadDetails      = "details"
-	watchEventsPayloadError        = "error"
-	watchEventsPayloadReason       = "reason"
-	watchEventsNamespaceEvent      = "event"
+	watchEventsPayloadDetails  = "details"
+	watchEventsPayloadError    = "error"
+	watchEventsPayloadReason   = "reason"
+	watchEventsPayloadDecision = "decision"
+	watchEventsNamespaceEvent  = "event"
 
-	watchEventsPayloadAgentName  = "agent_name"
-	watchEventsPayloadAttempt    = "attempt"
-	watchEventsPayloadDurationMS = "duration_ms"
-	watchEventsPayloadJobID      = "job_id"
-	watchEventsPayloadTriggerID  = "trigger_id"
-	watchEventsPayloadWillRetry  = "will_retry"
+	watchEventsPayloadAgentName   = "agent_name"
+	watchEventsPayloadAttempt     = "attempt"
+	watchEventsPayloadDurationMS  = "duration_ms"
+	watchEventsPayloadJobID       = "job_id"
+	watchEventsPayloadTriggerID   = "trigger_id"
+	watchEventsPayloadWillRetry   = "will_retry"
+	watchEventsPayloadTokensUsed  = "tokens_used"
+	watchEventsPayloadExecutionID = "execution_id"
 
-	watchEventsPayloadCoordinatorSessionID = "coordinator_session_id"
-	watchEventsPayloadDecisionKind         = "decision_kind"
-	watchEventsPayloadDecision             = "decision"
-	watchEventsPayloadModel                = "model"
-	watchEventsPayloadProvider             = "provider"
-	watchEventsPayloadRecordType           = "record_type"
-	watchEventsPayloadSequence             = "sequence"
-	watchEventsPayloadStopReason           = "stop_reason"
-	watchEventsPayloadTurnID               = "turn_id"
-	watchEventsPayloadWorkflowID           = "workflow_id"
+	watchEventsPayloadRecordType = "record_type"
+	watchEventsPayloadSequence   = "sequence"
+	watchEventsPayloadTurnID     = "turn_id"
 )
 
 const (
-	// WatchEventsTaskStream is the task_events replay stream name.
-	WatchEventsTaskStream = watchEventsTaskStream
 	// WatchEventsLoopStream is the loop_run_events replay stream name.
 	WatchEventsLoopStream = watchEventsLoopStream
 	// WatchEventsAutomationStream is the automation_runs replay stream name.

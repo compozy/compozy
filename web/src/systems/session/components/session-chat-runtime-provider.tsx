@@ -31,22 +31,26 @@ import {
   type SessionPromptRecoveryScope,
 } from "@/systems/session/lib/session-prompt-recovery";
 import { stageChosenSessionTerminalQuote } from "@/systems/session/lib/session-terminal-quote";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 
 /** Returns false, touching nothing, when the composer already holds another draft. */
 async function restoreRejectedPromptDraft(
   aui: ReturnType<typeof useAui>,
   draft: RestoredSessionPromptDraft,
-  sessionId: string
+  scope: SessionPromptRecoveryScope
 ): Promise<boolean> {
   const composer = aui.composer.getState();
   if (composer.text.trim().length > 0 || composer.attachments.length > 0) return false;
   if (draft.quote) {
-    stageChosenSessionTerminalQuote(sessionId, draft.quote);
+    stageChosenSessionTerminalQuote(sessionRowKey(scope), draft.quote);
   }
   aui.composer.setText(draft.text);
   if (draft.refusalReason) {
-    sessionStore.trigger.composerPromptRefused({ sessionId, reason: draft.refusalReason });
+    sessionStore.trigger.composerPromptRefused({
+      sessionId: scope.sessionId,
+      reason: draft.refusalReason,
+    });
   }
 
   await draft.files.reduce(
@@ -98,7 +102,7 @@ function SessionPromptRecoveryBridge({
       // The restore fills the composer; pin the draft so that change cannot cancel it.
       setRestore(current => ({ ...current, restoring: draft }));
       let restored = true;
-      void restoreRejectedPromptDraft(aui, draft, sessionId)
+      void restoreRejectedPromptDraft(aui, draft, { computerId, sessionId, workspaceId })
         .then(result => {
           restored = result;
         })

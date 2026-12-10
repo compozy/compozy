@@ -100,7 +100,7 @@ func newProfileCreateCommand(deps commandDeps) *cobra.Command {
 			}
 			recordProfileResolution(cmd, profileResolution{
 				Profile: created, Source: profileResolutionRemembered,
-				WorkspaceID: workspace.ID, WorkspaceName: workspace.Detail.Workspace.Name,
+				WorkspaceID: workspace.ID, WorkspaceName: workspace.Name,
 			})
 			return writeCommandOutput(
 				cmd,

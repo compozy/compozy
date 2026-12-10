@@ -116,5 +116,8 @@ func (c DefaultsConfig) Validate() error {
 	if err := validateAgentNameAtPath(c.Agent, configDefaultsAgentPath); err != nil {
 		return err
 	}
+	if err := ValidateTimezone(configDefaultsTimezonePath, c.Timezone); err != nil {
+		return err
+	}
 	return c.validateSessionRuntime()
 }

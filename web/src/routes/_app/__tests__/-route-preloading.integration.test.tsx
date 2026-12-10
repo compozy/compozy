@@ -26,11 +26,14 @@ import {
   useAgentSessions,
 } from "@/systems/agent";
 import {
+  useAutomationJob,
+  useAutomationJobRuns,
   useAutomationJobs,
   useAutomationSuggestions,
   useAutomationTriggers,
 } from "@/systems/automation";
 import {
+  loopRequestAttentionOptions,
   loopRunTimelineOptions,
   useLoop,
   useLoopAnnotations,
@@ -47,26 +50,21 @@ import {
 import { onboardingStatusOptions, useOnboardingStatus } from "@/systems/onboarding";
 import { providerUsageOptions } from "@/systems/provider-usage";
 import { defaultUsageEnvelope } from "@/systems/provider-usage/mocks";
-import { homeActivityOptions, homeOverviewOptions, homePrefsStore } from "@/systems/dashboard";
+import {
+  homeActivityOptions,
+  homeLoopAttentionNodesOptions,
+  homeOverviewOptions,
+  homePrefsStore,
+} from "@/systems/dashboard";
 import {
   profileSelectionOptions,
   readActingProfile,
   resetProfileViews,
   setProfileView,
 } from "@/systems/profiles";
-import { useSchedulerBacklog, useSchedulerStatus } from "@/systems/scheduler";
 import { useSessions } from "@/systems/session";
 import {
-  taskDashboardOptions,
-  useTask,
-  useTaskDashboard,
-  useTaskInbox,
-  useTaskInboxBadge,
-  useTaskRuns,
-  useTaskRunDetail,
-  useTasks,
-} from "@/systems/tasks";
-import {
+  useHookCatalog,
   useSettingsApplyRecords,
   useSettingsGeneral,
   useSettingsHooksExtensions,
@@ -108,13 +106,10 @@ const adapterMocks = vi.hoisted(() => ({
   getLoopRunTimeline: vi.fn(),
   getAutomationJob: vi.fn(),
   getAutomationTrigger: vi.fn(),
-  getScheduler: vi.fn(),
-  getSchedulerBacklog: vi.fn(),
-  getTask: vi.fn(),
-  getTaskRun: vi.fn(),
-  getTaskDashboard: vi.fn(),
-  listTaskRuns: vi.fn(),
-  getTaskInbox: vi.fn(),
+  getHomeActivity: vi.fn(),
+  getHomeFinishedSessionsSummary: vi.fn(),
+  getHomeLoopExecutionsSummary: vi.fn(),
+  getHomeOverview: vi.fn(),
   getSettingsGeneral: vi.fn(),
   getSettingsHooksExtensions: vi.fn(),
   getSettingsObservability: vi.fn(),
@@ -131,11 +126,14 @@ const adapterMocks = vi.hoisted(() => ({
   listAutomationSuggestions: vi.fn(),
   listAutomationSuggestionsAggregate: vi.fn(),
   listAutomationTriggers: vi.fn(),
+  listHomeAttentionLoopNodes: vi.fn(),
+  listHookCatalog: vi.fn(),
+  listLoopRequests: vi.fn(),
+  listLoopRequestsAggregate: vi.fn(),
   listLoopRuns: vi.fn(),
   listLoopRunsAggregate: vi.fn(),
   listLoops: vi.fn(),
   listLoopsAggregate: vi.fn(),
-  listTasks: vi.fn(),
   listSettingsApplyRecords: vi.fn(),
   listSettingsMCPServers: vi.fn(),
   listSettingsProviders: vi.fn(),
@@ -189,20 +187,17 @@ vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
   fetchStatus: adapterMocks.fetchStatus,
 }));
 
-vi.mock("@/systems/tasks/adapters/tasks-api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/tasks/adapters/tasks-api")>()),
-  getTask: adapterMocks.getTask,
-  getTaskRun: adapterMocks.getTaskRun,
-  getTaskDashboard: adapterMocks.getTaskDashboard,
-  listTaskRuns: adapterMocks.listTaskRuns,
-  listTasks: adapterMocks.listTasks,
-  getTaskInbox: adapterMocks.getTaskInbox,
+vi.mock("@/systems/dashboard/adapters/overview-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/dashboard/adapters/overview-api")>()),
+  getHomeActivity: adapterMocks.getHomeActivity,
+  getHomeOverview: adapterMocks.getHomeOverview,
 }));
 
-vi.mock("@/systems/scheduler/adapters/scheduler-api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/scheduler/adapters/scheduler-api")>()),
-  getScheduler: adapterMocks.getScheduler,
-  getSchedulerBacklog: adapterMocks.getSchedulerBacklog,
+vi.mock("@/systems/dashboard/adapters/home-summary-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/dashboard/adapters/home-summary-api")>()),
+  getHomeFinishedSessionsSummary: adapterMocks.getHomeFinishedSessionsSummary,
+  getHomeLoopExecutionsSummary: adapterMocks.getHomeLoopExecutionsSummary,
+  listHomeAttentionLoopNodes: adapterMocks.listHomeAttentionLoopNodes,
 }));
 
 vi.mock("@/systems/settings/adapters/settings-api", async importOriginal => ({
@@ -213,6 +208,7 @@ vi.mock("@/systems/settings/adapters/settings-api", async importOriginal => ({
   getSettingsPersona: adapterMocks.getSettingsPersona,
   getSettingsSkills: adapterMocks.getSettingsSkills,
   getSettingsUpdate: adapterMocks.getSettingsUpdate,
+  listHookCatalog: adapterMocks.listHookCatalog,
   listSettingsApplyRecords: adapterMocks.listSettingsApplyRecords,
   listSettingsMCPServers: adapterMocks.listSettingsMCPServers,
   listSettingsProviders: adapterMocks.listSettingsProviders,
@@ -255,10 +251,16 @@ vi.mock("@/systems/loops/adapters/loops-api", async importOriginal => ({
   getLoopAnnotations: adapterMocks.getLoopAnnotations,
   getLoopConfig: adapterMocks.getLoopConfig,
   getLoopRun: adapterMocks.getLoopRun,
+  listLoopRequestsAggregate: adapterMocks.listLoopRequestsAggregate,
   listLoopRuns: adapterMocks.listLoopRuns,
   listLoopRunsAggregate: adapterMocks.listLoopRunsAggregate,
   listLoops: adapterMocks.listLoops,
   listLoopsAggregate: adapterMocks.listLoopsAggregate,
+}));
+
+vi.mock("@/systems/loops/adapters/loop-requests-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/loops/adapters/loop-requests-api")>()),
+  listLoopRequests: adapterMocks.listLoopRequests,
 }));
 
 vi.mock("@/systems/loops/adapters/loop-run-reads-api", async importOriginal => ({
@@ -284,9 +286,6 @@ import { Route as LoopRunFormRoute } from "../loops.$name.run";
 import { Route as LoopDetailRoute } from "../loops.$name";
 import { Route as LoopsRoute } from "../loops";
 import { Route as TriggerDetailRoute } from "../automations.triggers.$triggerId";
-import { Route as TasksRoute } from "../tasks";
-import { Route as TaskDetailRoute } from "../tasks.$id";
-import { preloadTaskRunRoute } from "../-tasks-preload";
 import { Route as VaultRoute } from "../vault";
 import { Route as SettingsGeneralRoute } from "../settings/general";
 import { Route as SettingsExtensionsRoute } from "../settings/extensions";
@@ -359,7 +358,7 @@ function createDeferred<T>() {
   return { promise, resolve };
 }
 
-function createRunEntryRouter(queryClient: QueryClient) {
+function createAutomationJobEntryRouter(queryClient: QueryClient) {
   const root = createRootRouteWithContext<RouterContext>()({});
   const app = createRoute({
     getParentRoute: () => root,
@@ -367,20 +366,15 @@ function createRunEntryRouter(queryClient: QueryClient) {
     beforeLoad: ({ context }) => prepareAppProfile(context.queryClient),
     loader: args => invokeLoader(AppRoute, args),
   });
-  const task = createRoute({
+  const job = createRoute({
     getParentRoute: () => app,
-    path: "tasks/$id",
-    loader: args => invokeLoader(TaskDetailRoute, args),
-  });
-  const run = createRoute({
-    getParentRoute: () => task,
-    path: "runs/$runId",
-    loader: ({ params }) => preloadTaskRunRoute(queryClient, params.id, params.runId),
+    path: "automations/jobs/$jobId",
+    loader: args => invokeLoader(JobDetailRoute, { ...args, deps: { fromBell: undefined } }),
   });
   return createRouter({
-    routeTree: root.addChildren([app.addChildren([task.addChildren([run])])]),
+    routeTree: root.addChildren([app.addChildren([job])]),
     context: { queryClient },
-    history: createMemoryHistory({ initialEntries: ["/tasks/task-1/runs/run-1"] }),
+    history: createMemoryHistory({ initialEntries: ["/automations/jobs/job-1"] }),
   });
 }
 
@@ -409,7 +403,7 @@ const cases: PreloadCase[] = [
     ],
   },
   {
-    name: "home → workspace/agent/working-now session options",
+    name: "home → workspace/agent/working-now session and loop options",
     load: queryClient => invokeLoader(HomeRoute, context(queryClient)),
     mountConsumer: queryClient =>
       mountQueries(queryClient, () => {
@@ -426,40 +420,32 @@ const cases: PreloadCase[] = [
             limit: 6,
           },
         });
+        useLoopRunsList({ kind: "workspace", workspaceId: workspace.id }, { live: true, limit: 6 });
+        useQuery(
+          loopRequestAttentionOptions(
+            { kind: "workspace", workspaceId: workspace.id },
+            { profile: "default" }
+          )
+        );
+        useQuery(
+          homeLoopAttentionNodesOptions(
+            { kind: "workspace", workspaceId: workspace.id },
+            { profile: "default" }
+          )
+        );
       }),
-    requests: [adapterMocks.fetchWorkspaces, adapterMocks.fetchAgents, adapterMocks.fetchSessions],
-  },
-  {
-    name: "tasks → exact route-filtered active-workspace catalog options",
-    load: queryClient =>
-      invokeLoader(TasksRoute, {
-        ...context(queryClient),
-        deps: {
-          owner: "agent_session:product",
-          priority: "high" as const,
-          query: "review",
-          sort: "priority" as const,
-          status: "failed" as const,
-        },
-      }),
-    mountConsumer: queryClient =>
-      mountQueries(queryClient, () => {
-        useWorkspaces();
-        useTasks({
-          scope: "workspace",
-          workspace: workspace.id,
-          include_drafts: true,
-          limit: 50,
-          owner_kind: "agent_session",
-          owner_ref: "product",
-          priority: "high",
-          query: "review",
-          sort: "priority",
-          status: "failed",
-        });
-        useTaskInboxBadge({ scope: "workspace", workspace: workspace.id, limit: 1 });
-      }),
-    requests: [adapterMocks.fetchWorkspaces, adapterMocks.listTasks, adapterMocks.getTaskInbox],
+    requests: [
+      adapterMocks.fetchWorkspaces,
+      adapterMocks.fetchAgents,
+      adapterMocks.fetchSessions,
+      adapterMocks.getHomeOverview,
+      adapterMocks.getHomeActivity,
+      adapterMocks.listLoopRuns,
+      adapterMocks.listLoopRequests,
+      adapterMocks.listHomeAttentionLoopNodes,
+      adapterMocks.getHomeLoopExecutionsSummary,
+      adapterMocks.getHomeFinishedSessionsSummary,
+    ],
   },
   {
     name: "agents → the exact team read",
@@ -673,12 +659,15 @@ const cases: PreloadCase[] = [
   },
   {
     name: "loop run detail → run definition, briefing, roster, and timeline",
-    load: queryClient =>
-      invokeLoader(LoopRunDetailRoute, {
+    load: async queryClient => {
+      await invokeLoader(LoopRunDetailRoute, {
         ...context(queryClient),
         deps: { workspace: undefined },
         params: { runId: "run-1" },
-      }),
+      });
+      // The route returns before the run-dependent preloads start.
+      await waitFor(() => expect(adapterMocks.getLoop).toHaveBeenCalledTimes(1));
+    },
     mountConsumer: queryClient =>
       mountQueries(queryClient, () => {
         useWorkspaces();
@@ -752,13 +741,14 @@ const cases: PreloadCase[] = [
     requests: [adapterMocks.getSettingsObservability],
   },
   {
-    name: "hooks settings → section options",
+    name: "hooks settings → section and catalog options",
     load: queryClient => invokeLoader(SettingsHooksRoute, context(queryClient)),
     mountConsumer: queryClient =>
       mountQueries(queryClient, () => {
         useSettingsHooksExtensions();
+        useHookCatalog();
       }),
-    requests: [adapterMocks.getSettingsHooksExtensions],
+    requests: [adapterMocks.getSettingsHooksExtensions, adapterMocks.listHookCatalog],
   },
   {
     name: "extensions settings → combined policy section option",
@@ -815,6 +805,19 @@ describe("route query preloading", () => {
     adapterMocks.getSettingsSkills.mockResolvedValue({ config: {}, scope: "user" });
     adapterMocks.getSettingsObservability.mockResolvedValue({ config: {} });
     adapterMocks.getSettingsHooksExtensions.mockResolvedValue({ config: {} });
+    adapterMocks.listHookCatalog.mockResolvedValue({ hooks: [] });
+    adapterMocks.getHomeOverview.mockResolvedValue({});
+    adapterMocks.getHomeActivity.mockResolvedValue({ events: [] });
+    adapterMocks.listHomeAttentionLoopNodes.mockResolvedValue({ nodes: [], next_cursor: "" });
+    adapterMocks.getHomeLoopExecutionsSummary.mockResolvedValue({
+      total: 0,
+      by_day: [],
+      superseded_count: 0,
+    });
+    adapterMocks.getHomeFinishedSessionsSummary.mockResolvedValue({
+      total: 0,
+      finished_count: 0,
+    });
     adapterMocks.listVaultSecrets.mockResolvedValue([]);
     adapterMocks.listSkills.mockResolvedValue([]);
     adapterMocks.getSkill.mockResolvedValue({ name: "review" });
@@ -845,27 +848,20 @@ describe("route query preloading", () => {
       loops: [],
       page: { has_more: false, limit: 50, total: 0 },
     });
-    adapterMocks.listTasks.mockResolvedValue({
-      facets: { owners: [], statuses: [] },
-      page: { has_more: false, limit: 50, total: 0 },
-      tasks: [],
+    adapterMocks.listLoopRequests.mockResolvedValue({
+      requests: [],
+      aggregates: { pending: 0 },
     });
-    adapterMocks.getTaskInbox.mockResolvedValue({
-      archived_total: 0,
-      facets: { priorities: [], statuses: [] },
-      groups: [],
-      page: { has_more: false, limit: 1, total: 0 },
-      unread_total: 9,
+    adapterMocks.listLoopRequestsAggregate.mockResolvedValue({
+      requests: [],
+      aggregates: { pending: 0 },
     });
-    adapterMocks.getTaskDashboard.mockResolvedValue({});
-    adapterMocks.getScheduler.mockResolvedValue({});
-    adapterMocks.getSchedulerBacklog.mockResolvedValue({ runs: [] });
     adapterMocks.getLoop.mockResolvedValue({ name: "review" });
     adapterMocks.getLoopAnnotations.mockResolvedValue({ annotations: [] });
     adapterMocks.getLoopConfig.mockResolvedValue(null);
     adapterMocks.listLoopRuns.mockResolvedValue({ runs: [] });
     adapterMocks.getLoopRun.mockResolvedValue({
-      run: { loop_name: "review", status: "running" },
+      run: { loop_name: "review", status: "running", profile_name: "default" },
     });
     adapterMocks.getLoopRunBriefing.mockResolvedValue({ status: "running" });
     adapterMocks.getLoopRunRoster.mockResolvedValue({
@@ -1058,6 +1054,36 @@ describe("route query preloading", () => {
     }
   );
 
+  it.each(
+    cases.filter(testCase => /^loop (detail|run form|editor|configure) →/.test(testCase.name))
+  )(
+    "Should preload and mount $name in the aggregate's concrete definition profile",
+    async testCase => {
+      const queryClient = createQueryClient();
+      adapterMocks.fetchProfileSelection.mockResolvedValue({ profile: "marketing" });
+      setProfileView({ kind: "aggregate" });
+      await testCase.load(queryClient);
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const unmount = testCase.mountConsumer(queryClient);
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      for (const request of [
+        adapterMocks.getLoop,
+        adapterMocks.getLoopConfig,
+        adapterMocks.getLoopAnnotations,
+      ]) {
+        if (!testCase.requests.includes(request)) continue;
+        expect(request).toHaveBeenCalledExactlyOnceWith(
+          workspace.id,
+          "review",
+          expect.any(AbortSignal),
+          { profile: "marketing" }
+        );
+      }
+      unmount();
+      queryClient.clear();
+    }
+  );
+
   it("Should preload loop destinations in the workspace carried by a trigger link", async () => {
     const queryClient = createQueryClient();
     const targetWorkspaceId = "ws_target";
@@ -1074,10 +1100,13 @@ describe("route query preloading", () => {
       expect.any(AbortSignal),
       { profile: "default" }
     );
-    expect(adapterMocks.getLoop).toHaveBeenCalledWith(
-      targetWorkspaceId,
-      "review",
-      expect.any(AbortSignal)
+    await waitFor(() =>
+      expect(adapterMocks.getLoop).toHaveBeenCalledWith(
+        targetWorkspaceId,
+        "review",
+        expect.any(AbortSignal),
+        { profile: "default" }
+      )
     );
     expect(adapterMocks.fetchWorkspaces).not.toHaveBeenCalled();
     queryClient.clear();
@@ -1129,18 +1158,23 @@ describe("route query preloading", () => {
     const queryClient = createQueryClient();
     focusUser();
 
-    await invokeLoader(TasksRoute, { ...context(queryClient), deps: {} });
+    await invokeLoader(LoopsRoute, {
+      ...context(queryClient),
+      deps: { limit: 50, sort: "name" as const },
+      location: { pathname: "/loops" },
+    });
     await invokeLoader(AutomationsRoute, {
       ...context(queryClient),
       deps: {},
       location: { pathname: "/automations" },
     });
 
-    expect(adapterMocks.listTasks).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: "global" }),
+    expect(adapterMocks.listLoops).toHaveBeenCalledWith(
+      "@user",
+      expect.objectContaining({ limit: 50, sort: "name", profile: "default" }),
       expect.any(AbortSignal)
     );
-    expect(adapterMocks.listTasks.mock.calls[0]?.[0].workspace).toBeUndefined();
+    expect(adapterMocks.listLoopsAggregate).not.toHaveBeenCalled();
     expect(adapterMocks.listAutomationJobs).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "global" }),
       expect.any(AbortSignal)
@@ -1317,16 +1351,20 @@ describe("route query preloading", () => {
       expect(state?.error).toEqual(new Error("vault unavailable"));
     });
 
-    adapterMocks.getTaskDashboard.mockRejectedValueOnce(new Error("dashboard unavailable"));
+    adapterMocks.getHomeOverview.mockRejectedValueOnce(new Error("overview unavailable"));
     await expect(invokeLoader(HomeRoute, context(queryClient))).resolves.toBeUndefined();
 
     await waitFor(() => {
-      const dashboardState = queryClient.getQueryState(
-        taskDashboardOptions({ scope: "workspace", workspace: workspace.id, profile: "default" })
-          .queryKey
+      const overviewState = queryClient.getQueryState(
+        homeOverviewOptions({
+          workspace: workspace.id,
+          usageWindow: 30,
+          receiptProfile: "default",
+          profile: "default",
+        }).queryKey
       );
-      expect(dashboardState?.status).toBe("error");
-      expect(dashboardState?.error).toEqual(new Error("dashboard unavailable"));
+      expect(overviewState?.status).toBe("error");
+      expect(overviewState?.error).toEqual(new Error("overview unavailable"));
     });
     queryClient.clear();
   });
@@ -1527,7 +1565,9 @@ describe("route query preloading", () => {
 
   it("Should release Loop run navigation and warm only the first projection pages after the run resolves", async () => {
     const queryClient = createQueryClient();
-    const runRead = createDeferred<{ run: { loop_name: string; status: string } }>();
+    const runRead = createDeferred<{
+      run: { loop_name: string; status: string; profile_name: string };
+    }>();
     adapterMocks.getLoopRun.mockReturnValueOnce(runRead.promise);
     adapterMocks.getLoopRunRoster.mockResolvedValue({
       nodes: [],
@@ -1556,7 +1596,7 @@ describe("route query preloading", () => {
       expect(projection).not.toHaveBeenCalled();
     }
 
-    runRead.resolve({ run: { loop_name: "review", status: "running" } });
+    runRead.resolve({ run: { loop_name: "review", status: "running", profile_name: "default" } });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     for (const projection of [
       adapterMocks.getLoopRunBriefing,
@@ -1620,118 +1660,33 @@ describe("route query preloading", () => {
     queryClient.clear();
   });
 
-  it("Should preload the inbox badge and defer the stale inbox request until mount", async () => {
-    const queryClient = createQueryClient();
-    const scope = { scope: "workspace" as const, workspace: workspace.id };
-    setProfileView({ kind: "profile", profile: "marketing" });
-
-    await expect(
-      invokeLoader(TasksRoute, {
-        ...context(queryClient),
-        deps: {
-          mode: "inbox" as const,
-          inboxLane: "approvals" as const,
-          inboxPriority: "high" as const,
-          inboxQuery: "release",
-          inboxStatus: "pending" as const,
-          inboxUnread: true as const,
-        },
-      })
-    ).resolves.toBeUndefined();
-
-    expect(adapterMocks.listTasks).not.toHaveBeenCalled();
-    expect(adapterMocks.getTaskInbox).toHaveBeenCalledTimes(1);
-    expect(adapterMocks.getTaskInbox).toHaveBeenCalledWith(
-      expect.objectContaining({ profile: "marketing" }),
-      expect.any(AbortSignal)
-    );
-    expect(adapterMocks.getTaskDashboard).not.toHaveBeenCalled();
-
-    const unmount = mountQueries(queryClient, () => {
-      useTaskInbox({
-        ...scope,
-        lane: "approvals",
-        priority: "high",
-        query: "release",
-        status: "pending",
-        unread: true,
-        limit: 50,
-      });
-      useTaskInboxBadge({ ...scope, limit: 1 });
-    });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(adapterMocks.getTaskInbox).toHaveBeenCalledTimes(2);
-    unmount();
-    queryClient.clear();
-  });
-
-  it("Should preload and reuse every primary dashboard query", async () => {
-    const queryClient = createQueryClient();
-    const scope = { scope: "workspace" as const, workspace: workspace.id };
-
-    await expect(
-      invokeLoader(TasksRoute, { ...context(queryClient), deps: { mode: "dashboard" as const } })
-    ).resolves.toBeUndefined();
-
-    expect(adapterMocks.listTasks).not.toHaveBeenCalled();
-    for (const request of [
-      adapterMocks.getTaskDashboard,
-      adapterMocks.getTaskInbox,
-      adapterMocks.getScheduler,
-      adapterMocks.getSchedulerBacklog,
-    ]) {
-      expect(request).toHaveBeenCalledTimes(1);
-    }
-
-    const unmount = mountQueries(queryClient, () => {
-      useTaskDashboard(scope);
-      useTaskInboxBadge({ ...scope, limit: 1 });
-      useSchedulerStatus();
-      useSchedulerBacklog({ ...scope, include_paused: true, limit: 5 });
-    });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    for (const request of [
-      adapterMocks.getTaskDashboard,
-      adapterMocks.getTaskInbox,
-      adapterMocks.getScheduler,
-      adapterMocks.getSchedulerBacklog,
-    ]) {
-      expect(request).toHaveBeenCalledTimes(1);
-    }
-    unmount();
-    queryClient.clear();
-  });
-
   it.each(["marketing", "@all"])(
-    "Should reuse run preloads under the %s profile view",
+    "Should reuse automation job preloads under the %s profile view",
     async profile => {
       const queryClient = createQueryClient();
       adapterMocks.fetchProfileSelection.mockResolvedValue({ profile: "marketing" });
       setProfileView(profile === "@all" ? { kind: "aggregate" } : { kind: "profile", profile });
       const scope = profile === "@all" ? { all_profiles: true } : { profile };
-      adapterMocks.getTaskRun.mockResolvedValueOnce({ run: { id: "run-1", status: "completed" } });
-      adapterMocks.getTask.mockResolvedValueOnce({
-        task: { id: "task-1" },
-        summary: { active_run: null },
-      });
-      adapterMocks.listTaskRuns.mockResolvedValueOnce([]);
+      adapterMocks.getAutomationJob.mockResolvedValueOnce({ id: "job-1", scope: "global" });
+      adapterMocks.listAutomationJobRuns.mockResolvedValueOnce([]);
 
-      await createRunEntryRouter(queryClient).load();
+      await createAutomationJobEntryRouter(queryClient).load();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       expect(adapterMocks.fetchProfileSelection).toHaveBeenCalledTimes(profile === "@all" ? 1 : 0);
       expect(readActingProfile(queryClient)).toBe("marketing");
       const unmount = mountQueries(queryClient, () => {
-        useTaskRunDetail("run-1");
-        useTaskRuns("task-1");
+        useAutomationJob("job-1");
+        useAutomationJobRuns("job-1", { limit: 10 });
       });
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expect(adapterMocks.getTaskRun).toHaveBeenCalledExactlyOnceWith(
-        "run-1",
+      expect(adapterMocks.getAutomationJob).toHaveBeenCalledExactlyOnceWith(
+        "job-1",
         scope,
         expect.any(AbortSignal)
       );
-      expect(adapterMocks.listTaskRuns).toHaveBeenCalledExactlyOnceWith(
-        "task-1",
-        scope,
+      expect(adapterMocks.listAutomationJobRuns).toHaveBeenCalledExactlyOnceWith(
+        "job-1",
+        { limit: 10, ...scope },
         expect.any(AbortSignal)
       );
       unmount();
@@ -1740,33 +1695,24 @@ describe("route query preloading", () => {
   );
 
   it.each(["workspace", "global"])(
-    "Should restore the remembered profile in %s breadth before cold-entry task and shell reads",
+    "Should restore the remembered profile in %s breadth before cold-entry automation and shell reads",
     async scope => {
       const queryClient = createQueryClient();
       if (scope === "global") enableAllProjects();
       adapterMocks.fetchProfileSelection.mockResolvedValue({ profile: "marketing" });
-      adapterMocks.getTaskRun.mockResolvedValue({ run: { id: "run-1", status: "completed" } });
-      adapterMocks.getTask.mockResolvedValue({
-        task: { id: "task-1" },
-        summary: { active_run: null },
-      });
-      adapterMocks.listTaskRuns.mockResolvedValue([]);
+      adapterMocks.getAutomationJob.mockResolvedValue({ id: "job-1", scope: "global" });
+      adapterMocks.listAutomationJobRuns.mockResolvedValue([]);
 
-      await createRunEntryRouter(queryClient).load();
+      await createAutomationJobEntryRouter(queryClient).load();
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expect(adapterMocks.getTaskRun).toHaveBeenCalledExactlyOnceWith(
-        "run-1",
+      expect(adapterMocks.getAutomationJob).toHaveBeenCalledExactlyOnceWith(
+        "job-1",
         { profile: "marketing" },
         expect.any(AbortSignal)
       );
-      expect(adapterMocks.getTask).toHaveBeenCalledExactlyOnceWith(
-        "task-1",
-        { profile: "marketing" },
-        expect.any(AbortSignal)
-      );
-      expect(adapterMocks.listTaskRuns).toHaveBeenCalledExactlyOnceWith(
-        "task-1",
-        { profile: "marketing" },
+      expect(adapterMocks.listAutomationJobRuns).toHaveBeenCalledExactlyOnceWith(
+        "job-1",
+        { limit: 10, profile: "marketing" },
         expect.any(AbortSignal)
       );
       if (scope === "workspace") {
@@ -1783,12 +1729,12 @@ describe("route query preloading", () => {
       );
 
       const unmount = mountQueries(queryClient, () => {
-        useTaskRunDetail("run-1");
-        useTaskRuns("task-1");
+        useAutomationJob("job-1");
+        useAutomationJobRuns("job-1", { limit: 10 });
       });
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expect(adapterMocks.getTaskRun).toHaveBeenCalledTimes(1);
-      expect(adapterMocks.listTaskRuns).toHaveBeenCalledTimes(1);
+      expect(adapterMocks.getAutomationJob).toHaveBeenCalledTimes(1);
+      expect(adapterMocks.listAutomationJobRuns).toHaveBeenCalledTimes(1);
       unmount();
       queryClient.clear();
     }
@@ -1801,13 +1747,12 @@ describe("route query preloading", () => {
       if (aggregate) setProfileView({ kind: "aggregate" });
       const failure = new Error("profile selection unavailable");
       adapterMocks.fetchProfileSelection.mockRejectedValue(failure);
-      const router = createRunEntryRouter(queryClient);
+      const router = createAutomationJobEntryRouter(queryClient);
 
       await router.load();
 
-      expect(adapterMocks.getTaskRun).not.toHaveBeenCalled();
-      expect(adapterMocks.getTask).not.toHaveBeenCalled();
-      expect(adapterMocks.listTaskRuns).not.toHaveBeenCalled();
+      expect(adapterMocks.getAutomationJob).not.toHaveBeenCalled();
+      expect(adapterMocks.listAutomationJobRuns).not.toHaveBeenCalled();
       expect(adapterMocks.fetchAgents).not.toHaveBeenCalled();
       expect(
         router.state.matches.some(match => match.status === "error" && match.error === failure)
@@ -1820,12 +1765,8 @@ describe("route query preloading", () => {
     "Should await the current profile after reconnect cancellation (workspace changed: %s)",
     async changeWorkspace => {
       const queryClient = createQueryClient();
-      adapterMocks.getTaskRun.mockResolvedValue({ run: { id: "run-1", status: "completed" } });
-      adapterMocks.getTask.mockResolvedValue({
-        task: { id: "task-1" },
-        summary: { active_run: null },
-      });
-      adapterMocks.listTaskRuns.mockResolvedValue([]);
+      adapterMocks.getAutomationJob.mockResolvedValue({ id: "job-1", scope: "global" });
+      adapterMocks.listAutomationJobRuns.mockResolvedValue([]);
       const options = profileSelectionOptions();
       queryClient.setQueryData(options.queryKey, { profile: "default", scope: "global" });
       const firstRead = createDeferred<{ profile: string; scope: string }>();
@@ -1834,7 +1775,7 @@ describe("route query preloading", () => {
         .mockReturnValueOnce(firstRead.promise)
         .mockReturnValueOnce(replacementRead.promise);
       const backgroundRead = queryClient.fetchQuery(options);
-      const router = createRunEntryRouter(queryClient);
+      const router = createAutomationJobEntryRouter(queryClient);
       const entry = router.load();
       await Promise.resolve();
       if (changeWorkspace) {
@@ -1849,7 +1790,7 @@ describe("route query preloading", () => {
       );
       if (!changeWorkspace) {
         expect(adapterMocks.fetchProfileSelection).toHaveBeenCalledTimes(2);
-        expect(adapterMocks.getTaskRun).not.toHaveBeenCalled();
+        expect(adapterMocks.getAutomationJob).not.toHaveBeenCalled();
       }
 
       replacementRead.resolve({ profile: "marketing", scope: "global" });
@@ -1857,37 +1798,14 @@ describe("route query preloading", () => {
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
       expect(router.state.matches.some(match => match.status === "error")).toBe(false);
-      expect(adapterMocks.getTaskRun).toHaveBeenCalledExactlyOnceWith(
-        "run-1",
+      expect(adapterMocks.getAutomationJob).toHaveBeenCalledExactlyOnceWith(
+        "job-1",
         { profile: "marketing" },
         expect.any(AbortSignal)
       );
       queryClient.clear();
     }
   );
-
-  it("Should preload a task detail and its runs on intent and reuse them on mount", async () => {
-    const queryClient = createQueryClient();
-    adapterMocks.getTask.mockResolvedValueOnce({
-      task: { id: "task-1" },
-      summary: { active_run: null },
-    });
-    adapterMocks.listTaskRuns.mockResolvedValueOnce([]);
-
-    await invokeLoader(TaskDetailRoute, { ...context(queryClient), params: { id: "task-1" } });
-    await waitFor(() => expect(adapterMocks.listTaskRuns).toHaveBeenCalledTimes(1));
-    expect(adapterMocks.getTask).toHaveBeenCalledTimes(1);
-
-    const unmount = mountQueries(queryClient, () => {
-      useTask("task-1");
-      useTaskRuns("task-1");
-    });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(adapterMocks.getTask).toHaveBeenCalledTimes(1);
-    expect(adapterMocks.listTaskRuns).toHaveBeenCalledTimes(1);
-    unmount();
-    queryClient.clear();
-  });
 
   it("Should not preload automation runs for a detail owned by another workspace", async () => {
     const queryClient = createQueryClient();
@@ -2010,7 +1928,7 @@ describe("route query preloading", () => {
   it("Should warm the home dashboard under the project scope, never the global scope", async () => {
     // workspace.root_dir (/workspace) differs from the daemon home dir
     // (/home/operator), so the home surface renders a project workspace. Its
-    // overview, activity, and task-dashboard reads must warm under the workspace
+    // overview, activity, and loop-attention reads must warm under the workspace
     // key — the undefined-workspace (whole-system) key must never be created.
     homePrefsStore.trigger.usageWindowSelected({ usageWindow: 7 });
     homePrefsStore.trigger.systemPanelOpened();
@@ -2023,15 +1941,38 @@ describe("route query preloading", () => {
     // The profile axis rides the same keys as the workspace axis; the claim under
     // test is still which *workspace* the preload warmed.
     const scopedKeys = [
-      homeOverviewOptions({ workspace: workspace.id, usageWindow, profile: "default" }).queryKey,
+      homeOverviewOptions({
+        workspace: workspace.id,
+        usageWindow,
+        receiptProfile: "default",
+        profile: "default",
+      }).queryKey,
       homeActivityOptions({ workspace_id: workspace.id, profile: "default" }).queryKey,
-      taskDashboardOptions({ scope: "workspace", workspace: workspace.id, profile: "default" })
-        .queryKey,
+      homeLoopAttentionNodesOptions(
+        { kind: "workspace", workspaceId: workspace.id },
+        { profile: "default" }
+      ).queryKey,
+      loopRequestAttentionOptions(
+        { kind: "workspace", workspaceId: workspace.id },
+        { profile: "default" }
+      ).queryKey,
     ];
     const globalKeys = [
-      homeOverviewOptions({ workspace: undefined, usageWindow, profile: "default" }).queryKey,
+      homeOverviewOptions({
+        workspace: undefined,
+        usageWindow,
+        receiptProfile: "default",
+        profile: "default",
+      }).queryKey,
       homeActivityOptions({ workspace_id: undefined, profile: "default" }).queryKey,
-      taskDashboardOptions({ scope: "global", profile: "default" }).queryKey,
+      homeLoopAttentionNodesOptions(
+        { kind: "aggregate", params: { all_workspaces: true } },
+        { profile: "default" }
+      ).queryKey,
+      loopRequestAttentionOptions(
+        { kind: "aggregate", params: { all_workspaces: true } },
+        { profile: "default" }
+      ).queryKey,
     ];
 
     for (const key of scopedKeys) {

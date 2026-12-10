@@ -1,12 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
+import { submitSurfaceAction } from "@/systems/session/adapters/surface-action-api";
+import { SessionSurfaceScopeProvider } from "../surface-scope";
 import { SessionSurfacePart } from "../session-surface-part";
-import { SurfaceNode } from "../surface-node";
 import { SurfaceMarkdown } from "../markdown";
-import { readPointer, writePointer } from "../surface-data";
-import type { SurfaceComponent, SurfacePayload } from "@/systems/session/lib/surface-payload";
+import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
+
+vi.mock("@/systems/session/adapters/surface-action-api", () => ({
+  submitSurfaceAction: vi.fn(),
+}));
 
 // Suite: the A2UI surface renderer over the closed compozy/ui/v1 catalog.
 // Invariant: the renderer draws only catalog components, renders no HTML or
@@ -40,67 +44,128 @@ describe("SurfaceMarkdown", () => {
   });
 });
 
-describe("SurfaceNode", () => {
-  it("Should render a Text inside a Column", () => {
-    const components = new Map(ROOT_COLUMN.map(component => [component.id, component]));
-    render(
-      <UIProvider>
-        <SurfaceNode
-          ctx={{
-            components,
-            model: {},
-            disabled: true,
-            onModelChange: () => {},
-            onAction: () => {},
-          }}
-          id="root"
-        />
-      </UIProvider>
-    );
-    expect(screen.getByText("2 pessoas, 19:00")).toBeInTheDocument();
-  });
-
-  it("Should render an Unsupported surface without raw props", () => {
-    const components = new Map([
-      ["root", { id: "root", component: "Iframe", src: "https://evil" }],
-    ]);
-    render(
-      <SurfaceNode
-        ctx={{ components, model: {}, disabled: true, onModelChange: () => {}, onAction: () => {} }}
-        id="root"
-      />
-    );
-    expect(screen.getByText("Unsupported surface")).toBeInTheDocument();
-    expect(screen.queryByText(/https:\/\/evil/)).toBeNull();
-  });
-
-  it("Should resolve a data binding and keep edits local", () => {
-    const onModelChange = vi.fn();
-    const components = new Map<string, SurfaceComponent>([
-      ["root", { id: "root", component: "TextField", label: "Nome", value: { "@path": "/nome" } }],
-    ]);
-    render(
-      <UIProvider>
-        <SurfaceNode
-          ctx={{
-            components,
-            model: { nome: "Ana" },
-            disabled: false,
-            onModelChange,
-            onAction: () => {},
-          }}
-          id="root"
-        />
-      </UIProvider>
-    );
-    const input = screen.getByLabelText("Nome") as HTMLInputElement;
-    expect(input.value).toBe("Ana");
-    fireEvent.change(input, { target: { value: "Bia" } });
-    expect(onModelChange).toHaveBeenCalledWith({ nome: "Bia" });
-  });
-});
-
 describe("SessionSurfacePart", () => {
+  it("Should submit the edited model through the official action boundary", async () => {
+    vi.mocked(submitSurfaceAction).mockResolvedValueOnce({
+      status: "queued",
+      delivery: "queued",
+      idempotency_key: "key",
+      message_id: "message",
+      queue_entry_id: "entry-1",
+      queue_position: 2,
+      replayed: false,
+    });
+    const data = payload({
+      data_model: { name: "Ana" },
+      components: [
+        { id: "root", component: "Column", children: ["input", "button"] },
+        { id: "input", component: "TextField", label: "Name", value: { "@path": "/name" } },
+        {
+          id: "button",
+          component: "Button",
+          child: "label",
+          action: { event: { name: "confirm", context: { name: { "@path": "/name" } } } },
+        },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Bia" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(submitSurfaceAction).toHaveBeenCalledWith(
+        "workspace",
+        "session",
+        "booking",
+        expect.objectContaining({
+          expected_revision: 1,
+          action: expect.objectContaining({
+            action: expect.objectContaining({
+              name: "confirm",
+              sourceComponentId: "button",
+              context: { name: "Bia" },
+            }),
+          }),
+        })
+      )
+    );
+    expect(await screen.findByText(/queued at position 2/)).toBeInTheDocument();
+  });
+
+  it("Should admit only one action while a submission is pending", async () => {
+    vi.mocked(submitSurfaceAction).mockReset();
+    let complete: ((value: Awaited<ReturnType<typeof submitSurfaceAction>>) => void) | undefined;
+    vi.mocked(submitSurfaceAction).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          complete = resolve;
+        })
+    );
+    const data = payload({
+      components: [
+        { id: "root", component: "Button", child: "label", action: { event: { name: "confirm" } } },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const button = screen.getByRole("button", { name: "Confirm" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(submitSurfaceAction).toHaveBeenCalledTimes(1));
+    const finish = complete;
+    if (!finish) throw new Error("submission did not start");
+    await act(async () =>
+      finish({
+        status: "accepted",
+        delivery: "direct",
+        idempotency_key: "key",
+        message_id: "message",
+        queue_position: 0,
+        replayed: false,
+      })
+    );
+    expect(await screen.findByText("confirm sent to the session.")).toBeInTheDocument();
+  });
+
+  it("Should report accepted actions without calling them queued", async () => {
+    vi.mocked(submitSurfaceAction).mockResolvedValueOnce({
+      status: "accepted",
+      delivery: "direct",
+      idempotency_key: "key",
+      message_id: "message",
+      queue_position: 0,
+      replayed: false,
+    });
+    const data = payload({
+      components: [
+        { id: "root", component: "Button", child: "label", action: { event: { name: "confirm" } } },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("confirm sent to the session.")).toBeInTheDocument();
+    expect(screen.queryByText(/queued/)).toBeNull();
+  });
+
   it("Should render a deleted surface as nothing", () => {
     const { container } = render(<SessionSurfacePart data={payload({ deleted: true })} />);
     expect(container).toBeEmptyDOMElement();
@@ -115,16 +180,5 @@ describe("SessionSurfacePart", () => {
     render(<SessionSurfacePart data={payload()} />);
     const button = document.querySelector("button");
     expect(button).toBeNull();
-  });
-});
-
-describe("surface-data", () => {
-  it("Should read and write JSON Pointers without mutating the source", () => {
-    const model = { a: { b: 1 }, list: [10, 20] };
-    expect(readPointer(model, "/a/b")).toBe(1);
-    expect(readPointer(model, "/list/1")).toBe(20);
-    const next = writePointer(model, "/a/b", 2);
-    expect((next as { a: { b: number } }).a.b).toBe(2);
-    expect((model as { a: { b: number } }).a.b).toBe(1);
   });
 });

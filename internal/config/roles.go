@@ -4,11 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"time"
-
-	"github.com/compozy/compozy/internal/runtimeoption"
-
 	"github.com/compozy/compozy/internal/reasoning"
+	"github.com/compozy/compozy/internal/runtimeoption"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
 
@@ -22,12 +19,10 @@ var _ providerResolver = (*Config)(nil)
 type RoleName string
 
 const (
-	RoleCoordinator RoleName = "coordinator"
-	RoleAutoTitle   RoleName = "auto_title"
+	RoleAutoTitle RoleName = "auto_title"
 )
 
 var allRoleNames = []RoleName{
-	RoleCoordinator,
 	RoleAutoTitle,
 }
 
@@ -38,8 +33,7 @@ func RoleNames() []RoleName {
 
 // RolesConfig is the closed [roles] roster.
 type RolesConfig struct {
-	Coordinator CoordinatorRoleConfig `toml:"coordinator"`
-	AutoTitle   RoleConfig            `toml:"auto_title"`
+	AutoTitle RoleConfig `toml:"auto_title"`
 }
 
 // CloneRolesConfig returns an ownership-safe copy of the roles configuration.
@@ -48,9 +42,7 @@ func CloneRolesConfig(source *RolesConfig) RolesConfig {
 		return RolesConfig{}
 	}
 	cloned := *source
-	cloned.Coordinator.ACPOptions = CloneACPOptionSelections(source.Coordinator.ACPOptions)
 	cloned.AutoTitle.ACPOptions = CloneACPOptionSelections(source.AutoTitle.ACPOptions)
-	cloned.Coordinator.FallbackChain = cloneRoleFallbacks(source.Coordinator.FallbackChain)
 	cloned.AutoTitle.FallbackChain = cloneRoleFallbacks(source.AutoTitle.FallbackChain)
 	return cloned
 }
@@ -96,69 +88,9 @@ type RoleFallback struct {
 	Command string `toml:"command,omitempty" json:"command,omitempty" yaml:"command,omitempty"`
 }
 
-// CoordinatorRoleConfig combines routing with coordinator safety policy.
-type CoordinatorRoleConfig struct {
-	RoleConfig
-	TTL                           time.Duration `toml:"ttl"`
-	MaxChildren                   int           `toml:"max_children"`
-	MaxActiveSessionsPerWorkspace int           `toml:"max_active_sessions_per_workspace"`
-}
-
-const (
-	// DefaultCoordinatorTTL is the default TTL for [roles.coordinator].
-	DefaultCoordinatorTTL = 2 * time.Hour
-	// MinCoordinatorTTL is the shortest coordinator TTL accepted by config validation.
-	MinCoordinatorTTL = time.Minute
-	// MaxCoordinatorTTL is the longest coordinator TTL accepted by config validation.
-	MaxCoordinatorTTL = 24 * time.Hour
-	// DefaultCoordinatorMaxChildren is the safe per-coordinator child-session cap.
-	DefaultCoordinatorMaxChildren = 5
-	// MaxCoordinatorChildren is the hard MVP cap for coordinator child sessions.
-	MaxCoordinatorChildren = 5
-	// DefaultCoordinatorMaxActiveSessionsPerWorkspace caps managed coordinator and worker sessions.
-	DefaultCoordinatorMaxActiveSessionsPerWorkspace = 5
-)
-
-// ResolvedCoordinatorRole is the coordinator runtime policy assembled from a resolved role.
-type ResolvedCoordinatorRole struct {
-	Enabled                       bool
-	AgentName                     string
-	Provider                      string
-	Model                         string
-	ReasoningEffort               string
-	Speed                         speedpkg.Speed
-	ACPOptions                    []ACPOptionSelection
-	Fallbacks                     []RoleFallback
-	PrimaryDisabled               bool
-	TTL                           time.Duration
-	MaxChildren                   int
-	MaxActiveSessionsPerWorkspace int
-}
-
-// DefaultResolvedCoordinatorRole returns the coordinator's resolved default identity and policy.
-func DefaultResolvedCoordinatorRole() ResolvedCoordinatorRole {
-	defaults := DefaultRolesConfig().Coordinator
-	return ResolvedCoordinatorRole{
-		Enabled:                       defaults.Enabled,
-		AgentName:                     BuiltinCoordinatorAgentName,
-		Speed:                         normalizeAgentSpeed(defaults.Speed),
-		ACPOptions:                    CloneACPOptionSelections(defaults.ACPOptions),
-		Fallbacks:                     cloneRoleFallbacks(defaults.FallbackChain),
-		TTL:                           defaults.TTL,
-		MaxChildren:                   defaults.MaxChildren,
-		MaxActiveSessionsPerWorkspace: defaults.MaxActiveSessionsPerWorkspace,
-	}
-}
-
 // DefaultRolesConfig returns routing defaults for the closed role roster.
 func DefaultRolesConfig() RolesConfig {
 	return RolesConfig{
-		Coordinator: CoordinatorRoleConfig{
-			Enabled:                       false,
-			TTL:                           DefaultCoordinatorTTL,
-			MaxChildren:                   DefaultCoordinatorMaxChildren,
-			MaxActiveSessionsPerWorkspace: DefaultCoordinatorMaxActiveSessionsPerWorkspace,
-		},
 		AutoTitle: RoleConfig{Enabled: true},
 	}
 }
@@ -168,43 +100,7 @@ func (c *RolesConfig) Validate(path string, resolver providerResolver) error {
 	if c == nil {
 		return fmt.Errorf("%s is required", path)
 	}
-	if err := c.Coordinator.validate(path+".coordinator", resolver); err != nil {
-		return err
-	}
-	for _, role := range []struct {
-		name   RoleName
-		config RoleConfig
-	}{
-		{name: RoleAutoTitle, config: c.AutoTitle},
-	} {
-		if err := role.config.validate(path+"."+string(role.name), resolver); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (c CoordinatorRoleConfig) validate(path string, resolver providerResolver) error {
-	if err := c.RoleConfig.validate(path, resolver); err != nil {
-		return err
-	}
-	if c.TTL < MinCoordinatorTTL || c.TTL > MaxCoordinatorTTL {
-		return fmt.Errorf("%s.ttl must be between %s and %s: %s", path, MinCoordinatorTTL, MaxCoordinatorTTL, c.TTL)
-	}
-	if c.MaxChildren <= 0 {
-		return fmt.Errorf("%s.max_children must be positive: %d", path, c.MaxChildren)
-	}
-	if c.MaxChildren > MaxCoordinatorChildren {
-		return fmt.Errorf("%s.max_children must be <= %d: %d", path, MaxCoordinatorChildren, c.MaxChildren)
-	}
-	if c.MaxActiveSessionsPerWorkspace <= 0 {
-		return fmt.Errorf(
-			"%s.max_active_sessions_per_workspace must be positive: %d",
-			path,
-			c.MaxActiveSessionsPerWorkspace,
-		)
-	}
-	return nil
+	return c.AutoTitle.validate(path+"."+string(RoleAutoTitle), resolver)
 }
 
 func (c RoleConfig) validate(path string, resolver providerResolver) error {

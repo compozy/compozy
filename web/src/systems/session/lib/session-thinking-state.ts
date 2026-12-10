@@ -15,6 +15,7 @@ import {
   isFileMutationUnverifiedEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
 import { CLARIFY_EVENT_TYPE } from "./clarify-event";
+import { messageHasComponentPart } from "./component-part";
 import { PROMPT_STEERED_MARKER, PROMPT_SUPERSEDED_MARKER } from "./steer-marker";
 
 /** A first token that lands within this window never shows a thinking frame. */
@@ -104,6 +105,8 @@ export function assistantMessageHasContent(content: unknown): boolean {
 export function assistantMessageHasRenderableContent(content: unknown): boolean {
   if (assistantMessageHasContent(content)) return true;
   if (messageHasCompactionPart(content) || messageHasReportPart(content)) return true;
+  // A standalone component card or notice is a row the reader sees.
+  if (messageHasComponentPart(content)) return true;
   return (
     Array.isArray(content) &&
     content.some(part => {

@@ -306,7 +306,7 @@ func (m *Manager) hookConfigToDecl(ext *managedExtension, cfg *HookConfig) (hook
 		decl.Priority = priority
 	}
 
-	if err := hookspkg.ValidateHookDecl(decl); err != nil {
+	if err := hookspkg.ValidateLoadedHookDecl(decl); err != nil {
 		return hookspkg.HookDecl{}, err
 	}
 	return decl, nil

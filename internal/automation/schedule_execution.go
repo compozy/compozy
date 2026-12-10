@@ -151,7 +151,7 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 	}
 
 	job := registration.definition
-	claimed, err := s.claimScheduledJob(ctx, registration)
+	claimed, err := s.claimScheduledJob(ctx, &registration)
 	if err != nil {
 		if errors.Is(err, ErrScheduledFireAlreadyClaimed) {
 			s.updateRegistrationState(job.ID, registration.state)

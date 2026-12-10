@@ -3,6 +3,7 @@
 ## Contents
 
 - Extension kits
+- Transcript component management
 - Packaged inputs and server auth
 - Built-in open design
 - Portable Agent Plugins
@@ -15,6 +16,40 @@
 - Reload, last-good, and failure states
 - Logs and watch
 - Hooks
+
+## Transcript Component Management
+
+For experimental component discovery, call `compozy__extensions_info` or
+`compozy__extensions_list` and read `transcript_components`. The compact view gives the ID,
+OpenUI name, live flag, and status. Set `result_view: "full"` for the title, description,
+bound tool IDs, and positional arguments.
+
+Use `compozy extension components [extension] --json` or
+`GET /api/extensions/components?extension=<name>&workspace=<id>` over HTTP or UDS.
+Use `compozy extension component render <id> --props @props.json --json` or
+`POST /api/extensions/components/render` with `{component, props, workspace?}` to preview
+a validated block. Props can also be inline JSON. Preview creates no transcript entry.
+Use `--computer` to run on a linked computer. The target needs `settings:write`.
+Shell completion suggests extension names for `extension components` and component IDs for
+`extension component render` in the selected workspace.
+
+In a transcript, operator clients use `GET /api/sessions/{session_id}/components/{block_id}/actions`
+to read current action IDs and `POST …/actions/{action_id}` to execute a stored action. Local
+and linked-computer operations use the session's profile and `sessions:operate` scope. Tool actions
+can return a pending tool approval. A confirmed `prompt_session` action needs the rendering
+extension's current grant and enters the ordinary operator input queue. For the calling profile
+and workspace, `compozy__observe_metrics` includes `components_action_total`,
+`components_render_total` by snapshot render status, and the `components_render_duration_ms`
+histogram. Histogram bounds are in milliseconds and the final bucket counts observations above
+the highest bound.
+
+For a live component, open `POST …/components/{block_id}/live` and use its returned
+`view_session` for the stream, handler events, and close. Pass `stream_token` in the
+stream query as `token`, and pass `live_token` as `X-Compozy-Live-Token` on event and
+close requests. These operations use `sessions:operate` on linked computers. Read the frame's
+`available_action_ids` for the declarative actions available at that revision. To execute one,
+send `view_session` and `revision` together.
+A stale revision requires reading the current frame and confirming any changed prompt text.
 
 ## Extension Kits
 
@@ -46,15 +81,12 @@ default leaves its credential header out of the request.
 A subprocess extension that publishes layouts directly declares the generic Host API permissions and `window_layouts` family. `resources/snapshot` is complete desired state for that extension source, not an append call: advance `source_version`, include every record that remains owned, and let omission delete stale records. Codec, kind, scope, and workspace-binding failure reject the snapshot atomically.
 
 Workspace-bound subprocesses keep that binding when running under a named profile. Domain Host API
-calls such as `tasks/create` inherit the workspace and profile; an explicit global scope or foreign
-workspace is refused. Resource calls retain their complete `workspace_profile` scope for resource
-kernel authorization. A tool approval authorizes the pending command without widening these scopes.
-
-Task create and detail responses preserve `draft` and the saved `wake_creator` setting. Draft tasks
-require publication before execution; `wake_creator` describes whether completion should notify
-their creator. Omitting that creation option keeps its default of `true`. Fresh detail reads also
-carry the persisted event cursor, current run, direct/inherited pause, block reasons and attention
-state. Read the fresh detail when following events; the creation result can precede its audit append.
+calls such as `sessions/create` and `loops/executions/list` inherit the workspace and profile; an
+explicit global scope or foreign workspace is refused. Resource calls retain their complete
+`workspace_profile` scope for resource kernel authorization. A tool approval authorizes the pending
+command without widening these scopes. Retired `tasks/*` Host API calls return `host_api_retired`
+in CompozyOS v0.9.0; manifests listing `task.read` or `task.write` load with a diagnostic warning
+instead of failing installation.
 
 ## Packaged Inputs And Server Auth
 

@@ -5,6 +5,7 @@
 import type {
   ChangedFileEntry,
   SessionChangedFilesRow,
+  SessionComponentRow,
   SessionDataRow,
   SessionLiveToolRow,
   SessionReasoningRow,
@@ -14,7 +15,6 @@ import type {
   SessionTextRow,
   SessionTimelinePart,
   SessionTimelineDataPart,
-  SessionWorkApprovals,
   SessionWorkEntry,
   SessionTurnFoldRow,
   SessionWorkingRow,
@@ -68,7 +68,8 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
         (a.summary?.label ?? null) === (other.summary?.label ?? null) &&
         (a.summary?.failedCount ?? 0) === (other.summary?.failedCount ?? 0) &&
         workEntriesEqual(a.entries, other.entries) &&
-        approvalsEqual(a.approvals, other.approvals)
+        partMapsEqual(a.approvals, other.approvals) &&
+        partMapsEqual(a.components, other.components)
       );
     }
     case "live-tool": {
@@ -106,6 +107,10 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
         a.toolPart?.isError === other.toolPart?.isError &&
         a.toolPart?.result === other.toolPart?.result
       );
+    }
+    case "component": {
+      const other = b as SessionComponentRow;
+      return a.toolName === other.toolName && dataPartsEqual([a.part], [other.part]);
     }
     case "changed-files": {
       const other = b as SessionChangedFilesRow;
@@ -167,9 +172,10 @@ function dataPartsEqual(
   });
 }
 
-function approvalsEqual(
-  a: SessionWorkApprovals | undefined,
-  b: SessionWorkApprovals | undefined
+// Data parts a work row carries per tool call: approval receipts and component cards.
+function partMapsEqual(
+  a: ReadonlyMap<string, readonly SessionTimelineDataPart[]> | undefined,
+  b: ReadonlyMap<string, readonly SessionTimelineDataPart[]> | undefined
 ): boolean {
   if ((a?.size ?? 0) !== (b?.size ?? 0)) return false;
   for (const [toolCallId, parts] of a ?? []) {

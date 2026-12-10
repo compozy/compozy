@@ -747,6 +747,98 @@ func TestTriagePromptStatesProposalLimits(t *testing.T) {
 	})
 }
 
+func TestTriagePromptApprovedAction(t *testing.T) {
+	t.Parallel()
+	const itemKey = "task:example:blocked"
+	action := heartbeat.ActionDecl{
+		ID:           "review-blocker",
+		Title:        "Review blocker",
+		Instructions: "Review the blocked task.",
+	}
+	for _, tc := range []struct {
+		name       string
+		wantAction string
+	}{
+		{name: "approved", wantAction: action.ID},
+		{name: "unapproved"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			db, err := openSessionTestGlobalDB(t.Context(), filepath.Join(dir, store.GlobalDatabaseName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			target := heartbeat.CheckTarget{
+				DefinitionDir: dir,
+				Instance:      agentinstance.Instance{ProfileID: store.DefaultProfileID},
+				Policy: heartbeat.ResolvedPolicy{
+					Frontmatter: heartbeat.Frontmatter{Actions: []heartbeat.ActionDecl{action}},
+				},
+			}
+			var approved []heartbeat.ActionDecl
+			if tc.wantAction != "" {
+				approved = target.Policy.Frontmatter.Actions
+				hash, err := heartbeat.AuthorityDigest(
+					target.Policy.Frontmatter.CheckIns,
+					heartbeat.AuthorityActions(approved),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Instances().
+					ApproveAuthority(t.Context(), target.Instance.ProfileID, dir, hash, "cli", time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dispatcher := TriageDispatcher{Authority: db.Instances()}
+			guidance, err := dispatcher.checkInGuidance(t.Context(), &target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest := heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: itemKey}}}
+			prompt, err := triagePrompt(digest.Items, nil, guidance)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, example, hasExample := strings.Cut(prompt, "\nExample proposal with an action:\n")
+			if hasExample != (tc.wantAction != "") {
+				t.Fatalf("action example present = %v, want %v", hasExample, tc.wantAction != "")
+			}
+			reply := fmt.Sprintf(`{"proposals":[{"title":"Review","body":"Inspect work","item_keys":[%q]}]}`, itemKey)
+			if hasExample {
+				if !strings.Contains(guidance, `optional "action" field`) {
+					t.Fatal("approved action guidance does not name the optional action field")
+				}
+				reply, _, _ = strings.Cut(example, "\n")
+			} else if !strings.Contains(guidance, "Approved actions: []\n") || strings.Contains(guidance, action.ID) {
+				t.Fatalf("expected an empty approved action list: %s", guidance)
+			}
+			proposals, err := heartbeat.ParseTriageReply(reply, digest, 2, approved...)
+			if err != nil || len(proposals) != 1 {
+				t.Fatalf("ParseTriageReply(%s) = %v, %v; want one proposal", reply, proposals, err)
+			}
+			if got := proposals[0]; got.Action != tc.wantAction || !slices.Equal(got.ItemKeys, []string{itemKey}) {
+				t.Fatalf(
+					"parsed action and keys = %q, %v; want %q, [%q]",
+					got.Action,
+					got.ItemKeys,
+					tc.wantAction,
+					itemKey,
+				)
+			}
+		})
+	}
+}
+
 func TestTriageDispatcher(t *testing.T) {
 	for _, tc := range []struct{ primaryFailure, stopFailure bool }{
 		{}, {primaryFailure: true}, {stopFailure: true},

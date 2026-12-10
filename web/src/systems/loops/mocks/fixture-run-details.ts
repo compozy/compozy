@@ -26,7 +26,7 @@ function implementTasksGenerations(run: LoopRun): LoopRunGeneration[] {
           status: active ? "running" : failed ? "failed" : "succeeded",
           generation,
           item_index: 0,
-          task_run_id: "tr_1",
+          execution_id: "exec_1",
           resolved_runtime: {
             provider: "openai",
             model: "gpt-5.4",

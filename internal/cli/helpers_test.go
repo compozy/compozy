@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
@@ -69,8 +70,9 @@ type stubClient struct {
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
 	daemonStatusFn                func(context.Context) (DaemonStatus, error)
-	drainFn                       func(context.Context) (DrainStatusRecord, error)
-	undrainFn                     func(context.Context) (DrainStatusRecord, error)
+	getDrainStatusFn              func(context.Context) (DrainStatusRecord, error)
+	drainFn                       func(context.Context, string) (DrainStatusRecord, error)
+	undrainFn                     func(context.Context, string) (DrainStatusRecord, error)
 	triggerSettingsRestartFn      func(context.Context) (SettingsRestartActionRecord, error)
 	getSettingsRestartStatusFn    func(context.Context, string) (SettingsRestartStatusRecord, error)
 	createSupportBundleFn         func(context.Context, CreateSupportBundleRequest) (SupportBundleOperationRecord, error)
@@ -204,32 +206,33 @@ type stubClient struct {
 		string,
 		ClarificationAnswerRequest,
 	) (ClarificationAnswerRecord, error)
-	promptSessionFn       func(context.Context, string, string) ([]AgentEventRecord, error)
-	sendSessionPromptFn   func(context.Context, string, SessionPromptRequest) (SessionPromptRecord, error)
-	steerSessionPromptFn  func(context.Context, string, contract.SteerPromptRequest) (SessionPromptRecord, error)
-	listSessionInputsFn   func(context.Context, string) (SessionInputListRecord, error)
-	clearSessionInputsFn  func(context.Context, string) (contract.SessionInputClearResponse, error)
-	replaceSessionInputFn func(context.Context, string, string, ReplaceSessionInputRequest) (SessionInputRecord, error)
-	promoteSessionInputFn func(context.Context, string, string, PromoteSessionInputRequest) (SessionPromptRecord, error)
-	cancelSessionInputFn  func(context.Context, string, string) (SessionPromptRecord, error)
-	streamPromptSessionFn func(context.Context, string, SessionPromptRequest, SSEHandler) error
-	sessionEventsFn       func(context.Context, string, SessionEventQuery) ([]SessionEventRecord, error)
-	streamSessionFn       func(context.Context, string, SessionEventQuery, string, SSEHandler) error
-	sessionHistoryFn      func(context.Context, string, SessionEventQuery) ([]TurnHistoryRecord, error)
-	createWorkspaceFn     func(context.Context, WorkspaceCreateRequest) (WorkspaceRecord, error)
-	listWorkspacesFn      func(context.Context) ([]WorkspaceRecord, error)
-	getWorkspaceFn        func(context.Context, string) (WorkspaceDetailRecord, error)
-	resolveWorkspaceRefs  bool
-	updateWorkspaceFn     func(context.Context, string, WorkspaceUpdateRequest) (WorkspaceRecord, error)
-	deleteWorkspaceFn     func(context.Context, string) error
-	listWorktreesFn       func(context.Context, string, bool, bool) (WorktreeListRecord, error)
-	createWorktreeFn      func(context.Context, string, WorktreeCreateRequest) (WorktreeRecord, error)
-	cancelWorktreeFn      func(context.Context, string, string) error
-	adoptWorktreeFn       func(context.Context, string, string) (WorktreeRecord, error)
-	inspectWorktreeFn     func(context.Context, string, string) (WorktreeInspectRecord, error)
-	worktreeStatusFn      func(context.Context, string, string, bool, bool) (WorktreeStatusRecord, error)
-	worktreeExitPlanFn    func(context.Context, string, string) (WorktreeExitPlanRecord, error)
-	runWorktreeExitFn     func(
+	promptSessionFn            func(context.Context, string, string) ([]AgentEventRecord, error)
+	sendSessionPromptFn        func(context.Context, string, SessionPromptRequest) (SessionPromptRecord, error)
+	steerSessionPromptFn       func(context.Context, string, contract.SteerPromptRequest) (SessionPromptRecord, error)
+	listSessionInputsFn        func(context.Context, string) (SessionInputListRecord, error)
+	clearSessionInputsFn       func(context.Context, string) (contract.SessionInputClearResponse, error)
+	replaceSessionInputFn      func(context.Context, string, string, ReplaceSessionInputRequest) (SessionInputRecord, error)
+	promoteSessionInputFn      func(context.Context, string, string, PromoteSessionInputRequest) (SessionPromptRecord, error)
+	cancelSessionInputFn       func(context.Context, string, string) (SessionPromptRecord, error)
+	streamPromptSessionFn      func(context.Context, string, SessionPromptRequest, SSEHandler) error
+	sessionEventsFn            func(context.Context, string, SessionEventQuery) ([]SessionEventRecord, error)
+	streamSessionFn            func(context.Context, string, SessionEventQuery, string, SSEHandler) error
+	sessionHistoryFn           func(context.Context, string, SessionEventQuery) ([]TurnHistoryRecord, error)
+	createWorkspaceFn          func(context.Context, WorkspaceCreateRequest) (WorkspaceRecord, error)
+	listWorkspacesFn           func(context.Context) ([]WorkspaceRecord, error)
+	getWorkspaceRegistrationFn func(context.Context, string) (WorkspaceRecord, error)
+	getWorkspaceFn             func(context.Context, string) (WorkspaceDetailRecord, error)
+	resolveWorkspaceRefs       bool
+	updateWorkspaceFn          func(context.Context, string, WorkspaceUpdateRequest) (WorkspaceRecord, error)
+	deleteWorkspaceFn          func(context.Context, string) error
+	listWorktreesFn            func(context.Context, string, bool, bool) (WorktreeListRecord, error)
+	createWorktreeFn           func(context.Context, string, WorktreeCreateRequest) (WorktreeRecord, error)
+	cancelWorktreeFn           func(context.Context, string, string) error
+	adoptWorktreeFn            func(context.Context, string, string) (WorktreeRecord, error)
+	inspectWorktreeFn          func(context.Context, string, string) (WorktreeInspectRecord, error)
+	worktreeStatusFn           func(context.Context, string, string, bool, bool) (WorktreeStatusRecord, error)
+	worktreeExitPlanFn         func(context.Context, string, string) (WorktreeExitPlanRecord, error)
+	runWorktreeExitFn          func(
 		context.Context, string, string, WorktreeExitActionRequest,
 	) (WorktreeExitOperationRecord, error)
 	cancelWorktreeExitFn func(context.Context, string, string, string) error
@@ -292,9 +295,41 @@ type stubClient struct {
 		contract.LoopNodeMutationRequest,
 		agentidentity.Credentials,
 	) (contract.LoopMutationResponse, error)
-	pauseLoopRunFn   func(context.Context, string, string, agentidentity.Credentials) error
-	resumeLoopRunFn  func(context.Context, string, string, agentidentity.Credentials) error
-	approveLoopRunFn func(
+	amendLoopNodeFn func(
+		context.Context,
+		string,
+		string,
+		string,
+		contract.LoopNodeAmendRequest,
+		agentidentity.Credentials,
+	) (contract.LoopNodeAmendResponse, error)
+	bulkRequeueLoopNodesFn func(
+		context.Context,
+		string,
+		string,
+		contract.LoopBulkNodeReasonRequest,
+		agentidentity.Credentials,
+	) (contract.LoopBulkNodeResponse, error)
+	bulkCancelLoopNodesFn func(
+		context.Context,
+		string,
+		string,
+		contract.LoopBulkNodeReasonRequest,
+		agentidentity.Credentials,
+	) (contract.LoopBulkNodeResponse, error)
+	bulkAmendLoopNodesFn func(
+		context.Context,
+		string,
+		string,
+		contract.LoopBulkNodeAmendRequest,
+		agentidentity.Credentials,
+	) (contract.LoopBulkNodeResponse, error)
+	listLoopExecutionsFn      func(context.Context, string, LoopExecutionsQuery) (execution.List, error)
+	getLoopExecutionFn        func(context.Context, string, string, string) (execution.Detail, error)
+	readLoopExecutionResultFn func(context.Context, string, string, string, int64, int64) (execution.ResultPage, error)
+	pauseLoopRunFn            func(context.Context, string, string, agentidentity.Credentials) error
+	resumeLoopRunFn           func(context.Context, string, string, agentidentity.Credentials) error
+	approveLoopRunFn          func(
 		context.Context,
 		string,
 		string,
@@ -394,104 +429,28 @@ type stubClient struct {
 	listAutomationRunsFn      func(context.Context, AutomationRunQuery) (AutomationRunListRecord, error)
 	cancelAutomationRunFn     func(context.Context, string) (RunRecord, error)
 	getAutomationRunFn        func(context.Context, string) (RunRecord, error)
-	listTasksFn               func(context.Context, TaskListQuery) ([]TaskCatalogItemRecord, error)
-	createTaskFn              func(context.Context, CreateTaskRequest) (TaskRecord, error)
-	createTaskAsAgentFn       func(context.Context, CreateTaskRequest, agentidentity.Credentials) (TaskRecord, error)
-	getTaskFn                 func(context.Context, string) (TaskDetailRecord, error)
-	inspectTaskFn             func(context.Context, string) (TaskInspectRecord, error)
-	inspectRunFn              func(context.Context, string) (TaskInspectRecord, error)
-	updateTaskFn              func(context.Context, string, UpdateTaskRequest) (TaskRecord, error)
-	blockTaskFn               func(context.Context, string, CreateTaskBlockRequest) (TaskBlockRecord, error)
-	blockTaskAsAgentFn        func(
+	schedulerStatusFn         func(context.Context) (SchedulerStatusRecord, error)
+	pauseSchedulerFn          func(context.Context, SchedulerPauseRequest) (SchedulerStatusRecord, error)
+	resumeSchedulerFn         func(context.Context, SchedulerResumeRequest) (SchedulerStatusRecord, error)
+	drainSchedulerFn          func(context.Context, SchedulerDrainRequest) (SchedulerDrainRecord, error)
+	agentMeFn                 func(context.Context, agentidentity.Credentials) (AgentMeRecord, error)
+	agentContextFn            func(context.Context, agentidentity.Credentials) (AgentContextRecord, error)
+	agentNotifyFn             func(
 		context.Context,
-		string,
-		CreateTaskBlockRequest,
+		AgentNotifyRequest,
 		agentidentity.Credentials,
-	) (TaskBlockRecord, error)
-	listTaskBlocksFn        func(context.Context, string, bool) ([]TaskBlockRecord, error)
-	clearTaskBlockFn        func(context.Context, string, string, ClearTaskBlockRequest) (TaskBlockRecord, error)
-	clearTaskBlockAsAgentFn func(
+	) (AgentNotifyRecord, error)
+	agentSpawnFn func(
 		context.Context,
-		string,
-		string,
-		ClearTaskBlockRequest,
+		AgentSpawnRequest,
 		agentidentity.Credentials,
-	) (TaskBlockRecord, error)
-	recoverTaskFn             func(context.Context, string, RecoverTaskRequest) (TaskRecord, error)
-	deleteTaskFn              func(context.Context, string) error
-	getTaskExecutionProfileFn func(context.Context, string) (TaskExecutionProfileRecord, error)
-	setTaskExecutionProfileFn func(
-		context.Context,
-		string,
-		*TaskExecutionProfileRequest,
-	) (TaskExecutionProfileRecord, error)
-	setTaskWorktreePolicyFn func(
-		context.Context,
-		string,
-		*TaskWorktreePolicyRequest,
-	) (TaskExecutionProfileRecord, error)
-	deleteTaskExecutionProfileFn  func(context.Context, string) error
-	requestTaskRunReviewFn        func(context.Context, string, *TaskRunReviewRequest) (TaskRunReviewRequestRecord, error)
-	requestTaskRunReviewAsAgentFn func(
-		context.Context,
-		string,
-		*TaskRunReviewRequest,
-		agentidentity.Credentials,
-	) (TaskRunReviewRequestRecord, error)
-	listTaskRunReviewsFn         func(context.Context, TaskRunReviewListQuery) ([]TaskRunReviewRecord, error)
-	getTaskRunReviewFn           func(context.Context, string) (TaskRunReviewRecord, error)
-	submitTaskRunReviewVerdictFn func(
-		context.Context,
-		string,
-		*TaskRunReviewVerdictRequest,
-	) (TaskRunReviewVerdictRecord, error)
-	submitTaskRunReviewVerdictAsAgentFn func(
-		context.Context,
-		string,
-		*TaskRunReviewVerdictRequest,
-		agentidentity.Credentials,
-	) (TaskRunReviewVerdictRecord, error)
-	publishTaskFn          func(context.Context, string, TaskExecutionRequest) (TaskExecutionRecord, error)
-	startTaskFn            func(context.Context, string, TaskExecutionRequest) (TaskExecutionRecord, error)
-	approveTaskFn          func(context.Context, string, TaskExecutionRequest) (TaskExecutionRecord, error)
-	rejectTaskFn           func(context.Context, string) (TaskRecord, error)
-	cancelTaskFn           func(context.Context, string, CancelTaskRequest) (TaskRecord, error)
-	pauseTaskFn            func(context.Context, string, PauseTaskRequest) (TaskRecord, error)
-	resumeTaskFn           func(context.Context, string, ResumeTaskRequest) (TaskRecord, error)
-	createChildTaskFn      func(context.Context, string, CreateTaskChildRequest) (TaskRecord, error)
-	addTaskDependencyFn    func(context.Context, string, AddTaskDependencyRequest) (TaskDetailRecord, error)
-	removeTaskDependencyFn func(context.Context, string, string) (TaskDetailRecord, error)
-	enqueueTaskRunFn       func(context.Context, string, EnqueueTaskRunRequest) (TaskRunRecord, error)
-	fanOutTaskRunsFn       func(context.Context, string, FanOutTaskRunsRequest) (FanOutTaskRunsRecord, error)
-	listTaskRunsFn         func(context.Context, string, TaskRunListQuery) ([]TaskRunRecord, error)
-	getTaskRunFn           func(context.Context, string) (TaskRunDetailRecord, error)
-	readTaskRunResultFn    func(context.Context, string, int64, int64) (TaskRunResultPageRecord, error)
-	startTaskRunFn         func(context.Context, string, StartTaskRunRequest) (TaskRunRecord, error)
-	attachTaskRunSessionFn func(context.Context, string, AttachTaskRunSessionRequest) (TaskRunRecord, error)
-	completeTaskRunFn      func(context.Context, string, CompleteTaskRunRequest) (TaskRunRecord, error)
-	failTaskRunFn          func(context.Context, string, FailTaskRunRequest) (TaskRunRecord, error)
-	cancelTaskRunFn        func(context.Context, string, CancelTaskRunRequest) (TaskRunRecord, error)
-	forceReleaseTaskRunFn  func(context.Context, string, ForceReleaseTaskRunRequest) (TaskRunRecord, error)
-	forceFailTaskRunFn     func(context.Context, string, ForceFailTaskRunRequest) (TaskRunRecord, error)
-	retryTaskRunFn         func(context.Context, string, RetryTaskRunRequest) (RetryTaskRunRecord, error)
-	recoverTaskRunFn       func(context.Context, string, RecoverTaskRunRequest) (RetryTaskRunRecord, error)
-	bulkForceReleaseRunsFn func(context.Context, BulkForceTaskRunRequest) (BulkForceTaskRunRecord, error)
-	bulkForceFailRunsFn    func(context.Context, BulkForceTaskRunRequest) (BulkForceTaskRunRecord, error)
-	schedulerStatusFn      func(context.Context) (SchedulerStatusRecord, error)
-	pauseSchedulerFn       func(context.Context, SchedulerPauseRequest) (SchedulerStatusRecord, error)
-	resumeSchedulerFn      func(context.Context, SchedulerResumeRequest) (SchedulerStatusRecord, error)
-	drainSchedulerFn       func(context.Context, SchedulerDrainRequest) (SchedulerDrainRecord, error)
-	schedulerBacklogFn     func(context.Context, SchedulerBacklogQuery) (SchedulerBacklogRecord, error)
-	agentMeFn              func(context.Context, agentidentity.Credentials) (AgentMeRecord, error)
-	agentContextFn         func(context.Context, agentidentity.Credentials) (AgentContextRecord, error)
-	agentNotifyFn          func(context.Context, AgentNotifyRequest, agentidentity.Credentials) (AgentNotifyRecord, error)
-	agentSpawnFn           func(context.Context, AgentSpawnRequest, agentidentity.Credentials) (AgentSpawnRecord, error)
-	agentTaskClaimNextFn   func(context.Context, AgentTaskClaimNextRequest, agentidentity.Credentials) (AgentTaskNextRecord, error)
-	agentTaskHeartbeatFn   func(context.Context, string, AgentTaskHeartbeatRequest, agentidentity.Credentials) (AgentTaskLeaseRecord, error)
-	agentTaskCompleteFn    func(context.Context, string, AgentTaskCompleteRequest, agentidentity.Credentials) (AgentTaskLeaseRecord, error)
-	agentTaskFailFn        func(context.Context, string, AgentTaskFailRequest, agentidentity.Credentials) (AgentTaskLeaseRecord, error)
-	agentTaskReleaseFn     func(context.Context, string, AgentTaskReleaseRequest, agentidentity.Credentials) (AgentTaskLeaseRecord, error)
+	) (AgentSpawnRecord, error)
 }
+
+var (
+	_ loopExecutionClient = (*stubClient)(nil)
+	_ loopBulkNodeClient  = (*stubClient)(nil)
+)
 
 type profileAwareStubClient struct {
 	*stubClient
@@ -618,6 +577,18 @@ func (s *stubClient) SearchExtensions(
 	return ExtensionSearchRecord{}, errors.New("unexpected SearchExtensions call")
 }
 
+func (*stubClient) ListExtensionComponents(
+	context.Context, string, string,
+) (contract.ExtensionComponentsResponse, error) {
+	return contract.ExtensionComponentsResponse{}, errors.New("unexpected ListExtensionComponents call")
+}
+
+func (*stubClient) RenderExtensionComponent(
+	context.Context, contract.RenderExtensionComponentRequest,
+) (contract.RenderExtensionComponentResponse, error) {
+	return contract.RenderExtensionComponentResponse{}, errors.New("unexpected RenderExtensionComponent call")
+}
+
 func (s *stubClient) ListExtensionCommands(
 	ctx context.Context,
 	extension string,
@@ -662,16 +633,23 @@ func (s *stubClient) DaemonStatus(ctx context.Context) (DaemonStatus, error) {
 	return DaemonStatus{}, errors.New("unexpected DaemonStatus call")
 }
 
-func (s *stubClient) Drain(ctx context.Context) (DrainStatusRecord, error) {
+func (s *stubClient) GetDrainStatus(ctx context.Context) (DrainStatusRecord, error) {
+	if s.getDrainStatusFn != nil {
+		return s.getDrainStatusFn(ctx)
+	}
+	return DrainStatusRecord{}, errors.New("unexpected GetDrainStatus call")
+}
+
+func (s *stubClient) Drain(ctx context.Context, owner string) (DrainStatusRecord, error) {
 	if s.drainFn != nil {
-		return s.drainFn(ctx)
+		return s.drainFn(ctx, owner)
 	}
 	return DrainStatusRecord{}, errors.New("unexpected Drain call")
 }
 
-func (s *stubClient) Undrain(ctx context.Context) (DrainStatusRecord, error) {
+func (s *stubClient) Undrain(ctx context.Context, owner string) (DrainStatusRecord, error) {
 	if s.undrainFn != nil {
-		return s.undrainFn(ctx)
+		return s.undrainFn(ctx, owner)
 	}
 	return DrainStatusRecord{}, errors.New("unexpected Undrain call")
 }
@@ -1345,6 +1323,10 @@ func (s *stubClient) GetSession(ctx context.Context, id string) (SessionRecord, 
 	return SessionRecord{}, errors.New("unexpected GetSession call")
 }
 
+func (s *stubClient) GetSessionForRouting(ctx context.Context, id string) (SessionRecord, error) {
+	return s.GetSession(ctx, id)
+}
+
 func (s *stubClient) GetSessionHealth(ctx context.Context, id string) (SessionHealthRecord, error) {
 	if s.getSessionHealthFn != nil {
 		return s.getSessionHealthFn(ctx, id)
@@ -1835,6 +1817,14 @@ func (s *stubClient) ListWorkspaces(ctx context.Context) ([]WorkspaceRecord, err
 	return nil, errors.New("unexpected ListWorkspaces call")
 }
 
+func (s *stubClient) GetWorkspaceRegistration(ctx context.Context, ref string) (WorkspaceRecord, error) {
+	if s.getWorkspaceRegistrationFn != nil {
+		return s.getWorkspaceRegistrationFn(ctx, ref)
+	}
+	detail, err := s.GetWorkspace(ctx, ref)
+	return detail.Workspace, err
+}
+
 func (s *stubClient) GetWorkspace(ctx context.Context, ref string) (WorkspaceDetailRecord, error) {
 	if s.getWorkspaceFn != nil {
 		return s.getWorkspaceFn(ctx, ref)
@@ -2190,14 +2180,93 @@ func (s *stubClient) RespondLoopRequest(
 }
 
 func (s *stubClient) AmendLoopNode(
-	context.Context,
-	string,
-	string,
-	string,
-	contract.LoopNodeAmendRequest,
-	agentidentity.Credentials,
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	nodeID string,
+	request contract.LoopNodeAmendRequest,
+	credentials agentidentity.Credentials,
 ) (contract.LoopNodeAmendResponse, error) {
+	if s.amendLoopNodeFn != nil {
+		return s.amendLoopNodeFn(ctx, workspaceID, runID, nodeID, request, credentials)
+	}
 	return contract.LoopNodeAmendResponse{}, errors.New("unexpected AmendLoopNode call")
+}
+
+func (s *stubClient) BulkRequeueLoopNodes(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	request contract.LoopBulkNodeReasonRequest,
+	credentials agentidentity.Credentials,
+) (contract.LoopBulkNodeResponse, error) {
+	if s.bulkRequeueLoopNodesFn != nil {
+		return s.bulkRequeueLoopNodesFn(ctx, workspaceID, runID, request, credentials)
+	}
+	return contract.LoopBulkNodeResponse{}, errors.New("unexpected BulkRequeueLoopNodes call")
+}
+
+func (s *stubClient) BulkCancelLoopNodes(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	request contract.LoopBulkNodeReasonRequest,
+	credentials agentidentity.Credentials,
+) (contract.LoopBulkNodeResponse, error) {
+	if s.bulkCancelLoopNodesFn != nil {
+		return s.bulkCancelLoopNodesFn(ctx, workspaceID, runID, request, credentials)
+	}
+	return contract.LoopBulkNodeResponse{}, errors.New("unexpected BulkCancelLoopNodes call")
+}
+
+func (s *stubClient) BulkAmendLoopNodes(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	request contract.LoopBulkNodeAmendRequest,
+	credentials agentidentity.Credentials,
+) (contract.LoopBulkNodeResponse, error) {
+	if s.bulkAmendLoopNodesFn != nil {
+		return s.bulkAmendLoopNodesFn(ctx, workspaceID, runID, request, credentials)
+	}
+	return contract.LoopBulkNodeResponse{}, errors.New("unexpected BulkAmendLoopNodes call")
+}
+
+func (s *stubClient) ListLoopExecutions(
+	ctx context.Context,
+	workspaceID string,
+	query LoopExecutionsQuery,
+) (execution.List, error) {
+	if s.listLoopExecutionsFn != nil {
+		return s.listLoopExecutionsFn(ctx, workspaceID, query)
+	}
+	return execution.List{}, errors.New("unexpected ListLoopExecutions call")
+}
+
+func (s *stubClient) GetLoopExecution(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	executionID string,
+) (execution.Detail, error) {
+	if s.getLoopExecutionFn != nil {
+		return s.getLoopExecutionFn(ctx, workspaceID, runID, executionID)
+	}
+	return execution.Detail{}, errors.New("unexpected GetLoopExecution call")
+}
+
+func (s *stubClient) ReadLoopExecutionResult(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	executionID string,
+	offset int64,
+	limit int64,
+) (execution.ResultPage, error) {
+	if s.readLoopExecutionResultFn != nil {
+		return s.readLoopExecutionResultFn(ctx, workspaceID, runID, executionID, offset, limit)
+	}
+	return execution.ResultPage{}, errors.New("unexpected ReadLoopExecutionResult call")
 }
 
 func (s *stubClient) ListGoalTurns(
@@ -3076,529 +3145,6 @@ func (s *stubClient) GetAutomationRun(ctx context.Context, id string) (RunRecord
 	return RunRecord{}, errors.New("unexpected GetAutomationRun call")
 }
 
-func (s *stubClient) ListTasks(
-	ctx context.Context,
-	query TaskListQuery,
-) (TaskListRecord, error) {
-	if s.listTasksFn != nil {
-		tasks, err := s.listTasksFn(ctx, query)
-		return TaskListRecord{
-			Tasks: tasks,
-			Page:  contract.CountedCursorPagePayload{Total: len(tasks), Limit: query.Limit},
-		}, err
-	}
-	return TaskListRecord{}, errors.New("unexpected ListTasks call")
-}
-
-func (s *stubClient) CreateTask(
-	ctx context.Context,
-	request CreateTaskRequest,
-) (TaskRecord, error) {
-	if s.createTaskFn != nil {
-		return s.createTaskFn(ctx, request)
-	}
-	return TaskRecord{}, errors.New("unexpected CreateTask call")
-}
-
-func (s *stubClient) CreateTaskAsAgent(
-	ctx context.Context,
-	request CreateTaskRequest,
-	credentials agentidentity.Credentials,
-) (TaskRecord, error) {
-	if s.createTaskAsAgentFn != nil {
-		return s.createTaskAsAgentFn(ctx, request, credentials)
-	}
-	return TaskRecord{}, errors.New("unexpected CreateTaskAsAgent call")
-}
-
-func (s *stubClient) GetTask(ctx context.Context, id string) (TaskDetailRecord, error) {
-	if s.getTaskFn != nil {
-		return s.getTaskFn(ctx, id)
-	}
-	return TaskDetailRecord{}, errors.New("unexpected GetTask call")
-}
-
-func (s *stubClient) InspectTask(ctx context.Context, id string) (TaskInspectRecord, error) {
-	if s.inspectTaskFn != nil {
-		return s.inspectTaskFn(ctx, id)
-	}
-	return TaskInspectRecord{}, errors.New("unexpected InspectTask call")
-}
-
-func (s *stubClient) InspectRun(ctx context.Context, id string) (TaskInspectRecord, error) {
-	if s.inspectRunFn != nil {
-		return s.inspectRunFn(ctx, id)
-	}
-	return TaskInspectRecord{}, errors.New("unexpected InspectRun call")
-}
-
-func (s *stubClient) UpdateTask(
-	ctx context.Context,
-	id string,
-	request UpdateTaskRequest,
-) (TaskRecord, error) {
-	if s.updateTaskFn != nil {
-		return s.updateTaskFn(ctx, id, request)
-	}
-	return TaskRecord{}, errors.New("unexpected UpdateTask call")
-}
-
-func (s *stubClient) BlockTask(
-	ctx context.Context,
-	id string,
-	request CreateTaskBlockRequest,
-) (TaskBlockRecord, error) {
-	if s.blockTaskFn != nil {
-		return s.blockTaskFn(ctx, id, request)
-	}
-	return TaskBlockRecord{}, errors.New("unexpected BlockTask call")
-}
-
-func (s *stubClient) BlockTaskAsAgent(
-	ctx context.Context,
-	id string,
-	request CreateTaskBlockRequest,
-	credentials agentidentity.Credentials,
-) (TaskBlockRecord, error) {
-	if s.blockTaskAsAgentFn != nil {
-		return s.blockTaskAsAgentFn(ctx, id, request, credentials)
-	}
-	return TaskBlockRecord{}, errors.New("unexpected BlockTaskAsAgent call")
-}
-
-func (s *stubClient) ListTaskBlocks(
-	ctx context.Context,
-	id string,
-	includeCleared bool,
-) ([]TaskBlockRecord, error) {
-	if s.listTaskBlocksFn != nil {
-		return s.listTaskBlocksFn(ctx, id, includeCleared)
-	}
-	return nil, errors.New("unexpected ListTaskBlocks call")
-}
-
-func (s *stubClient) ClearTaskBlock(
-	ctx context.Context,
-	id string,
-	blockID string,
-	request ClearTaskBlockRequest,
-) (TaskBlockRecord, error) {
-	if s.clearTaskBlockFn != nil {
-		return s.clearTaskBlockFn(ctx, id, blockID, request)
-	}
-	return TaskBlockRecord{}, errors.New("unexpected ClearTaskBlock call")
-}
-
-func (s *stubClient) ClearTaskBlockAsAgent(
-	ctx context.Context,
-	id string,
-	blockID string,
-	request ClearTaskBlockRequest,
-	credentials agentidentity.Credentials,
-) (TaskBlockRecord, error) {
-	if s.clearTaskBlockAsAgentFn != nil {
-		return s.clearTaskBlockAsAgentFn(ctx, id, blockID, request, credentials)
-	}
-	return TaskBlockRecord{}, errors.New("unexpected ClearTaskBlockAsAgent call")
-}
-
-func (s *stubClient) RecoverTask(
-	ctx context.Context,
-	id string,
-	request RecoverTaskRequest,
-) (TaskRecord, error) {
-	if s.recoverTaskFn != nil {
-		return s.recoverTaskFn(ctx, id, request)
-	}
-	return TaskRecord{}, errors.New("unexpected RecoverTask call")
-}
-
-func (s *stubClient) DeleteTask(ctx context.Context, id string) error {
-	if s.deleteTaskFn != nil {
-		return s.deleteTaskFn(ctx, id)
-	}
-	return errors.New("unexpected DeleteTask call")
-}
-
-func (s *stubClient) GetTaskExecutionProfile(
-	ctx context.Context,
-	id string,
-) (TaskExecutionProfileRecord, error) {
-	if s.getTaskExecutionProfileFn != nil {
-		return s.getTaskExecutionProfileFn(ctx, id)
-	}
-	return TaskExecutionProfileRecord{}, errors.New("unexpected GetTaskExecutionProfile call")
-}
-
-func (s *stubClient) SetTaskExecutionProfile(
-	ctx context.Context,
-	id string,
-	request *TaskExecutionProfileRequest,
-) (TaskExecutionProfileRecord, error) {
-	if s.setTaskExecutionProfileFn != nil {
-		return s.setTaskExecutionProfileFn(ctx, id, request)
-	}
-	return TaskExecutionProfileRecord{}, errors.New("unexpected SetTaskExecutionProfile call")
-}
-
-func (s *stubClient) SetTaskWorktreePolicy(
-	ctx context.Context,
-	id string,
-	request *TaskWorktreePolicyRequest,
-) (TaskExecutionProfileRecord, error) {
-	if s.setTaskWorktreePolicyFn != nil {
-		return s.setTaskWorktreePolicyFn(ctx, id, request)
-	}
-	return TaskExecutionProfileRecord{}, errors.New("unexpected SetTaskWorktreePolicy call")
-}
-
-func (s *stubClient) DeleteTaskExecutionProfile(ctx context.Context, id string) error {
-	if s.deleteTaskExecutionProfileFn != nil {
-		return s.deleteTaskExecutionProfileFn(ctx, id)
-	}
-	return errors.New("unexpected DeleteTaskExecutionProfile call")
-}
-
-func (s *stubClient) RequestTaskRunReview(
-	ctx context.Context,
-	runID string,
-	request *TaskRunReviewRequest,
-) (TaskRunReviewRequestRecord, error) {
-	if s.requestTaskRunReviewFn != nil {
-		return s.requestTaskRunReviewFn(ctx, runID, request)
-	}
-	return TaskRunReviewRequestRecord{}, errors.New("unexpected RequestTaskRunReview call")
-}
-
-func (s *stubClient) RequestTaskRunReviewAsAgent(
-	ctx context.Context,
-	runID string,
-	request *TaskRunReviewRequest,
-	credentials agentidentity.Credentials,
-) (TaskRunReviewRequestRecord, error) {
-	if s.requestTaskRunReviewAsAgentFn != nil {
-		return s.requestTaskRunReviewAsAgentFn(ctx, runID, request, credentials)
-	}
-	return TaskRunReviewRequestRecord{}, errors.New("unexpected RequestTaskRunReviewAsAgent call")
-}
-
-func (s *stubClient) ListTaskRunReviews(
-	ctx context.Context,
-	query TaskRunReviewListQuery,
-) ([]TaskRunReviewRecord, error) {
-	if s.listTaskRunReviewsFn != nil {
-		return s.listTaskRunReviewsFn(ctx, query)
-	}
-	return nil, errors.New("unexpected ListTaskRunReviews call")
-}
-
-func (s *stubClient) GetTaskRunReview(ctx context.Context, reviewID string) (TaskRunReviewRecord, error) {
-	if s.getTaskRunReviewFn != nil {
-		return s.getTaskRunReviewFn(ctx, reviewID)
-	}
-	return TaskRunReviewRecord{}, errors.New("unexpected GetTaskRunReview call")
-}
-
-func (s *stubClient) SubmitTaskRunReviewVerdict(
-	ctx context.Context,
-	reviewID string,
-	request *TaskRunReviewVerdictRequest,
-) (TaskRunReviewVerdictRecord, error) {
-	if s.submitTaskRunReviewVerdictFn != nil {
-		return s.submitTaskRunReviewVerdictFn(ctx, reviewID, request)
-	}
-	return TaskRunReviewVerdictRecord{}, errors.New("unexpected SubmitTaskRunReviewVerdict call")
-}
-
-func (s *stubClient) SubmitTaskRunReviewVerdictAsAgent(
-	ctx context.Context,
-	reviewID string,
-	request *TaskRunReviewVerdictRequest,
-	credentials agentidentity.Credentials,
-) (TaskRunReviewVerdictRecord, error) {
-	if s.submitTaskRunReviewVerdictAsAgentFn != nil {
-		return s.submitTaskRunReviewVerdictAsAgentFn(ctx, reviewID, request, credentials)
-	}
-	return TaskRunReviewVerdictRecord{}, errors.New("unexpected SubmitTaskRunReviewVerdictAsAgent call")
-}
-
-func (s *stubClient) PublishTask(
-	ctx context.Context,
-	id string,
-	request TaskExecutionRequest,
-) (TaskExecutionRecord, error) {
-	if s.publishTaskFn != nil {
-		return s.publishTaskFn(ctx, id, request)
-	}
-	return TaskExecutionRecord{}, errors.New("unexpected PublishTask call")
-}
-
-func (s *stubClient) StartTask(
-	ctx context.Context,
-	id string,
-	request TaskExecutionRequest,
-) (TaskExecutionRecord, error) {
-	if s.startTaskFn != nil {
-		return s.startTaskFn(ctx, id, request)
-	}
-	return TaskExecutionRecord{}, errors.New("unexpected StartTask call")
-}
-
-func (s *stubClient) ApproveTask(
-	ctx context.Context,
-	id string,
-	request TaskExecutionRequest,
-) (TaskExecutionRecord, error) {
-	if s.approveTaskFn != nil {
-		return s.approveTaskFn(ctx, id, request)
-	}
-	return TaskExecutionRecord{}, errors.New("unexpected ApproveTask call")
-}
-
-func (s *stubClient) RejectTask(ctx context.Context, id string) (TaskRecord, error) {
-	if s.rejectTaskFn != nil {
-		return s.rejectTaskFn(ctx, id)
-	}
-	return TaskRecord{}, errors.New("unexpected RejectTask call")
-}
-
-func (s *stubClient) CancelTask(
-	ctx context.Context,
-	id string,
-	request CancelTaskRequest,
-) (TaskRecord, error) {
-	if s.cancelTaskFn != nil {
-		return s.cancelTaskFn(ctx, id, request)
-	}
-	return TaskRecord{}, errors.New("unexpected CancelTask call")
-}
-
-func (s *stubClient) PauseTask(
-	ctx context.Context,
-	id string,
-	request PauseTaskRequest,
-) (TaskRecord, error) {
-	if s.pauseTaskFn != nil {
-		return s.pauseTaskFn(ctx, id, request)
-	}
-	return TaskRecord{}, errors.New("unexpected PauseTask call")
-}
-
-func (s *stubClient) ResumeTask(
-	ctx context.Context,
-	id string,
-	request ResumeTaskRequest,
-) (TaskRecord, error) {
-	if s.resumeTaskFn != nil {
-		return s.resumeTaskFn(ctx, id, request)
-	}
-	return TaskRecord{}, errors.New("unexpected ResumeTask call")
-}
-
-func (s *stubClient) CreateChildTask(
-	ctx context.Context,
-	id string,
-	request CreateTaskChildRequest,
-) (TaskRecord, error) {
-	if s.createChildTaskFn != nil {
-		return s.createChildTaskFn(ctx, id, request)
-	}
-	return TaskRecord{}, errors.New("unexpected CreateChildTask call")
-}
-
-func (s *stubClient) AddTaskDependency(
-	ctx context.Context,
-	id string,
-	request AddTaskDependencyRequest,
-) (TaskDetailRecord, error) {
-	if s.addTaskDependencyFn != nil {
-		return s.addTaskDependencyFn(ctx, id, request)
-	}
-	return TaskDetailRecord{}, errors.New("unexpected AddTaskDependency call")
-}
-
-func (s *stubClient) RemoveTaskDependency(
-	ctx context.Context,
-	id string,
-	dependsOnID string,
-) (TaskDetailRecord, error) {
-	if s.removeTaskDependencyFn != nil {
-		return s.removeTaskDependencyFn(ctx, id, dependsOnID)
-	}
-	return TaskDetailRecord{}, errors.New("unexpected RemoveTaskDependency call")
-}
-
-func (s *stubClient) EnqueueTaskRun(
-	ctx context.Context,
-	id string,
-	request EnqueueTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.enqueueTaskRunFn != nil {
-		return s.enqueueTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected EnqueueTaskRun call")
-}
-
-func (s *stubClient) FanOutTaskRuns(
-	ctx context.Context,
-	id string,
-	request FanOutTaskRunsRequest,
-) (FanOutTaskRunsRecord, error) {
-	if s.fanOutTaskRunsFn != nil {
-		return s.fanOutTaskRunsFn(ctx, id, request)
-	}
-	return FanOutTaskRunsRecord{}, errors.New("unexpected FanOutTaskRuns call")
-}
-
-func (s *stubClient) ListTaskRuns(
-	ctx context.Context,
-	id string,
-	query TaskRunListQuery,
-) ([]TaskRunRecord, error) {
-	if s.listTaskRunsFn != nil {
-		return s.listTaskRunsFn(ctx, id, query)
-	}
-	return nil, errors.New("unexpected ListTaskRuns call")
-}
-
-func (s *stubClient) GetTaskRun(ctx context.Context, id string) (TaskRunDetailRecord, error) {
-	if s.getTaskRunFn != nil {
-		return s.getTaskRunFn(ctx, id)
-	}
-	return TaskRunDetailRecord{}, errors.New("unexpected GetTaskRun call")
-}
-
-func (s *stubClient) ReadTaskRunResult(
-	ctx context.Context,
-	id string,
-	offset int64,
-	limit int64,
-) (TaskRunResultPageRecord, error) {
-	if s.readTaskRunResultFn != nil {
-		return s.readTaskRunResultFn(ctx, id, offset, limit)
-	}
-	return TaskRunResultPageRecord{}, errors.New("unexpected ReadTaskRunResult call")
-}
-
-func (s *stubClient) StartTaskRun(
-	ctx context.Context,
-	id string,
-	request StartTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.startTaskRunFn != nil {
-		return s.startTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected StartTaskRun call")
-}
-
-func (s *stubClient) AttachTaskRunSession(
-	ctx context.Context,
-	id string,
-	request AttachTaskRunSessionRequest,
-) (TaskRunRecord, error) {
-	if s.attachTaskRunSessionFn != nil {
-		return s.attachTaskRunSessionFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected AttachTaskRunSession call")
-}
-
-func (s *stubClient) CompleteTaskRun(
-	ctx context.Context,
-	id string,
-	request CompleteTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.completeTaskRunFn != nil {
-		return s.completeTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected CompleteTaskRun call")
-}
-
-func (s *stubClient) FailTaskRun(
-	ctx context.Context,
-	id string,
-	request FailTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.failTaskRunFn != nil {
-		return s.failTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected FailTaskRun call")
-}
-
-func (s *stubClient) CancelTaskRun(
-	ctx context.Context,
-	id string,
-	request CancelTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.cancelTaskRunFn != nil {
-		return s.cancelTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected CancelTaskRun call")
-}
-
-func (s *stubClient) ForceReleaseTaskRun(
-	ctx context.Context,
-	id string,
-	request ForceReleaseTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.forceReleaseTaskRunFn != nil {
-		return s.forceReleaseTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected ForceReleaseTaskRun call")
-}
-
-func (s *stubClient) ForceFailTaskRun(
-	ctx context.Context,
-	id string,
-	request ForceFailTaskRunRequest,
-) (TaskRunRecord, error) {
-	if s.forceFailTaskRunFn != nil {
-		return s.forceFailTaskRunFn(ctx, id, request)
-	}
-	return TaskRunRecord{}, errors.New("unexpected ForceFailTaskRun call")
-}
-
-func (s *stubClient) RetryTaskRun(
-	ctx context.Context,
-	id string,
-	request RetryTaskRunRequest,
-) (RetryTaskRunRecord, error) {
-	if s.retryTaskRunFn != nil {
-		return s.retryTaskRunFn(ctx, id, request)
-	}
-	return RetryTaskRunRecord{}, errors.New("unexpected RetryTaskRun call")
-}
-
-func (s *stubClient) RecoverTaskRun(
-	ctx context.Context,
-	id string,
-	request RecoverTaskRunRequest,
-) (RetryTaskRunRecord, error) {
-	if s.recoverTaskRunFn != nil {
-		return s.recoverTaskRunFn(ctx, id, request)
-	}
-	return RetryTaskRunRecord{}, errors.New("unexpected RecoverTaskRun call")
-}
-
-func (s *stubClient) BulkForceReleaseTaskRuns(
-	ctx context.Context,
-	request BulkForceTaskRunRequest,
-) (BulkForceTaskRunRecord, error) {
-	if s.bulkForceReleaseRunsFn != nil {
-		return s.bulkForceReleaseRunsFn(ctx, request)
-	}
-	return BulkForceTaskRunRecord{}, errors.New("unexpected BulkForceReleaseTaskRuns call")
-}
-
-func (s *stubClient) BulkForceFailTaskRuns(
-	ctx context.Context,
-	request BulkForceTaskRunRequest,
-) (BulkForceTaskRunRecord, error) {
-	if s.bulkForceFailRunsFn != nil {
-		return s.bulkForceFailRunsFn(ctx, request)
-	}
-	return BulkForceTaskRunRecord{}, errors.New("unexpected BulkForceFailTaskRuns call")
-}
-
 func (s *stubClient) SchedulerStatus(ctx context.Context) (SchedulerStatusRecord, error) {
 	if s.schedulerStatusFn != nil {
 		return s.schedulerStatusFn(ctx)
@@ -3634,16 +3180,6 @@ func (s *stubClient) DrainScheduler(
 		return s.drainSchedulerFn(ctx, request)
 	}
 	return SchedulerDrainRecord{}, errors.New("unexpected DrainScheduler call")
-}
-
-func (s *stubClient) SchedulerBacklog(
-	ctx context.Context,
-	query SchedulerBacklogQuery,
-) (SchedulerBacklogRecord, error) {
-	if s.schedulerBacklogFn != nil {
-		return s.schedulerBacklogFn(ctx, query)
-	}
-	return SchedulerBacklogRecord{}, errors.New("unexpected SchedulerBacklog call")
 }
 
 func (s *stubClient) AgentMe(ctx context.Context, credentials agentidentity.Credentials) (AgentMeRecord, error) {
@@ -3683,65 +3219,6 @@ func (s *stubClient) AgentSpawn(
 		return s.agentSpawnFn(ctx, request, credentials)
 	}
 	return AgentSpawnRecord{}, errors.New("unexpected AgentSpawn call")
-}
-
-func (s *stubClient) AgentTaskClaimNext(
-	ctx context.Context,
-	request AgentTaskClaimNextRequest,
-	credentials agentidentity.Credentials,
-) (AgentTaskNextRecord, error) {
-	if s.agentTaskClaimNextFn != nil {
-		return s.agentTaskClaimNextFn(ctx, request, credentials)
-	}
-	return AgentTaskNextRecord{}, errors.New("unexpected AgentTaskClaimNext call")
-}
-
-func (s *stubClient) AgentTaskHeartbeat(
-	ctx context.Context,
-	runID string,
-	request AgentTaskHeartbeatRequest,
-	credentials agentidentity.Credentials,
-) (AgentTaskLeaseRecord, error) {
-	if s.agentTaskHeartbeatFn != nil {
-		return s.agentTaskHeartbeatFn(ctx, runID, request, credentials)
-	}
-	return AgentTaskLeaseRecord{}, errors.New("unexpected AgentTaskHeartbeat call")
-}
-
-func (s *stubClient) AgentTaskComplete(
-	ctx context.Context,
-	runID string,
-	request AgentTaskCompleteRequest,
-	credentials agentidentity.Credentials,
-) (AgentTaskLeaseRecord, error) {
-	if s.agentTaskCompleteFn != nil {
-		return s.agentTaskCompleteFn(ctx, runID, request, credentials)
-	}
-	return AgentTaskLeaseRecord{}, errors.New("unexpected AgentTaskComplete call")
-}
-
-func (s *stubClient) AgentTaskFail(
-	ctx context.Context,
-	runID string,
-	request AgentTaskFailRequest,
-	credentials agentidentity.Credentials,
-) (AgentTaskLeaseRecord, error) {
-	if s.agentTaskFailFn != nil {
-		return s.agentTaskFailFn(ctx, runID, request, credentials)
-	}
-	return AgentTaskLeaseRecord{}, errors.New("unexpected AgentTaskFail call")
-}
-
-func (s *stubClient) AgentTaskRelease(
-	ctx context.Context,
-	runID string,
-	request AgentTaskReleaseRequest,
-	credentials agentidentity.Credentials,
-) (AgentTaskLeaseRecord, error) {
-	if s.agentTaskReleaseFn != nil {
-		return s.agentTaskReleaseFn(ctx, runID, request, credentials)
-	}
-	return AgentTaskLeaseRecord{}, errors.New("unexpected AgentTaskRelease call")
 }
 
 func newTestDeps(t *testing.T, client DaemonClient) commandDeps {

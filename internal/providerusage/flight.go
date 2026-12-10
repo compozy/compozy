@@ -3,7 +3,57 @@ package providerusage
 import (
 	"context"
 	"time"
+
+	"github.com/jonboulle/clockwork"
 )
+
+type flightBudget struct {
+	clock    clockwork.Clock
+	deadline time.Time
+}
+
+type flightBudgetKey struct{}
+
+func withFlightBudget(ctx context.Context, clock clockwork.Clock, timeout time.Duration) context.Context {
+	if clock == nil || timeout <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, flightBudgetKey{}, flightBudget{
+		clock:    clock,
+		deadline: clock.Now().Add(timeout),
+	})
+}
+
+// withOptionalLookupBudget bounds an optional enrichment call to half of the
+// remaining owning flight (or context) budget so a stalled enrichment cannot
+// exhaust the flight before already-collected summary windows are published.
+func withOptionalLookupBudget(ctx context.Context) (context.Context, context.CancelFunc) {
+	if budget, ok := ctx.Value(flightBudgetKey{}).(flightBudget); ok && budget.clock != nil {
+		remaining := budget.deadline.Sub(budget.clock.Now())
+		if remaining < 2 {
+			child, cancel := context.WithCancel(ctx)
+			cancel()
+			return child, cancel
+		}
+		child, cancel := context.WithCancel(ctx)
+		timer := budget.clock.AfterFunc(remaining/2, cancel)
+		return child, func() {
+			timer.Stop()
+			cancel()
+		}
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return ctx, func() {}
+	}
+	remaining := time.Until(deadline)
+	if remaining < 2 {
+		child, cancel := context.WithCancel(ctx)
+		cancel()
+		return child, cancel
+	}
+	return context.WithTimeout(ctx, remaining/2)
+}
 
 func (s *Manager) runFlight(ctx context.Context, profile, id string, state *targetState, f *flight) {
 	defer s.wg.Done()
@@ -13,6 +63,7 @@ func (s *Manager) runFlight(ctx context.Context, profile, id string, state *targ
 		timeout = 60 * time.Second
 	}
 	defer f.cancel()
+	ctx = withFlightBudget(ctx, s.options.Clock, timeout)
 	deadline := s.options.Clock.AfterFunc(timeout, f.cancel)
 	defer deadline.Stop()
 	intent := f.intent

@@ -1,0 +1,66 @@
+import { defineFlow } from "@protohq/cli/flow";
+
+/**
+ * Pause and resume a swarm, manage member and spend limits, react to a spend limit,
+ * stopped lead, or stall notice, stop or finish the swarm, and inspect earlier swarms
+ * (US-011, US-013, US-014, US-016, US-025).
+ */
+export const flow = defineFlow({
+  title: "Steer, limit, and stop a swarm",
+  spec: "swarm",
+  description:
+    "An operator pauses and resumes a swarm, adjusts live-member and token limits, handles stalled or stopped-lead states, stops or finishes the run, and views earlier swarms.",
+  start: [
+    "overview-working",
+    "usage-near-limit",
+    "usage-partial",
+    "paused-limit",
+    "paused-lead-stopped",
+    "stalled",
+    "long-title",
+  ],
+  nodes: {
+    "overview-working": { proto: "swarm-05-overview", state: "working" },
+    "menu-open": { proto: "swarm-06-controls", state: "menu-open" },
+    "paused-operator": { proto: "swarm-06-controls", state: "paused-operator" },
+    "messages-paused": { proto: "swarm-07-messages", state: "paused" },
+    "usage-near-limit": { proto: "swarm-06-controls", state: "usage-near-limit" },
+    "usage-partial": { proto: "swarm-06-controls", state: "usage-partial" },
+    "paused-limit": { proto: "swarm-06-controls", state: "paused-limit" },
+    "paused-lead-stopped": { proto: "swarm-06-controls", state: "paused-lead-stopped" },
+    stalled: { proto: "swarm-06-controls", state: "stalled" },
+    "long-title": { proto: "swarm-06-controls", state: "long-title" },
+    "earlier-swarms": { proto: "swarm-06-controls", state: "earlier-swarms" },
+    "limits-form": { proto: "swarm-06-controls", state: "limits-form" },
+    "limits-error": { proto: "swarm-06-controls", state: "limits-error" },
+    "stop-dialog": { proto: "swarm-06-controls", state: "stop-dialog" },
+    "finish-dialog": { proto: "swarm-06-controls", state: "finish-dialog" },
+    "overview-finished": { proto: "swarm-05-overview", state: "finished" },
+    "messages-finished": { proto: "swarm-07-messages", state: "finished", end: true },
+    "messages-compose": { proto: "swarm-07-messages", state: "compose-mention", end: true },
+  },
+  edges: [
+    ["overview-working", "menu-open", { on: "More swarm controls", kind: "overlay" }],
+    ["overview-working", "paused-operator", { on: "Pause swarm" }],
+    ["overview-working", "earlier-swarms", { on: "Billing table migration", kind: "overlay" }],
+    ["menu-open", "limits-form", { on: "Limits", kind: "overlay" }],
+    ["menu-open", "stop-dialog", { on: "Stop swarm", kind: "overlay" }],
+    ["menu-open", "finish-dialog", { on: "Finish swarm", kind: "overlay" }],
+    ["paused-operator", "messages-paused", { on: "Messages" }],
+    ["paused-operator", "overview-working", { on: "Resume swarm" }],
+    ["messages-paused", "overview-working", { on: "Resume swarm" }],
+    ["usage-near-limit", "menu-open", { on: "More swarm controls", kind: "overlay" }],
+    ["usage-partial", "menu-open", { on: "More swarm controls", kind: "overlay" }],
+    ["long-title", "menu-open", { on: "More swarm controls", kind: "overlay" }],
+    ["paused-limit", "limits-form", { on: "Raise limit", kind: "overlay" }],
+    ["paused-lead-stopped", "overview-working", { on: "Resume swarm" }],
+    ["stalled", "messages-compose", { on: "Message lead" }],
+    ["limits-form", "limits-error", { on: "Save limits" }],
+    ["limits-form", "overview-working", { on: "Save limits" }],
+    ["limits-error", "limits-form", { on: "Cancel" }],
+    ["stop-dialog", "paused-operator", { on: "Stop swarm" }],
+    ["finish-dialog", "overview-finished", { on: "Finish swarm" }],
+    ["earlier-swarms", "overview-finished", { on: "Auth token rotation" }],
+    ["overview-finished", "messages-finished", { on: "Messages" }],
+  ],
+});

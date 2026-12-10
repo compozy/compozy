@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
 )
 
 // InlineGoalLoopName is the reserved non-catalog display identity for session Goals.
@@ -73,7 +73,7 @@ type InlineReplaceResult struct {
 type InlineReplaceStoreRequest struct {
 	ExpectedRunID RunID
 	Run           *Run
-	Actor         task.ActorContext
+	Actor         actor.Context
 	ReplacedAt    time.Time
 }
 
@@ -89,7 +89,7 @@ type InlineReplaceStoreResult struct {
 type InlineGoalClearStoreRequest struct {
 	WorkspaceID     WorkspaceID
 	OriginSessionID string
-	Actor           task.ActorContext
+	Actor           actor.Context
 	ClearedAt       time.Time
 }
 

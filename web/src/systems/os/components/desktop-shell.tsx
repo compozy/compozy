@@ -40,11 +40,13 @@ import {
 } from "./focused-session-controls";
 import { ProcessesLeftRunningHost, SessionParentPickerHost } from "@/systems/session";
 
-import { OsAboutDialog } from "./os-about-dialog";
+import {
+  DesktopAboutDialogHost,
+  DesktopCommandPaletteHost,
+  DesktopShortcutsDialogHost,
+  DesktopWorkspacesOverviewHost,
+} from "./desktop-shell-overlays";
 import { OsAppPreloader } from "./os-app-preloader";
-import { OsCommandPalette } from "./os-command-palette";
-import { OsShortcutsDialog } from "./os-shortcuts-dialog";
-import { OsWorkspacesOverview } from "./os-workspaces-overview";
 import { OsWallpaper } from "./os-wallpaper";
 import { TerminalCloseDialog } from "./terminal-close-dialog";
 import { LiveOsDeskLayer } from "./os-desk-layer";
@@ -390,7 +392,7 @@ function DesktopShellScopedBody({
       />
       {/* Route matches mount here as sync-controllers; they render null. */}
       <Outlet />
-      <OsCommandPalette
+      <DesktopCommandPaletteHost
         client={client}
         open={overlays.activeOverlay === "palette"}
         onOpenChange={open => overlays.setOverlayOpen("palette", open)}
@@ -409,7 +411,7 @@ function DesktopShellScopedBody({
           onNewSession={options => sessionCreate.openForAgent("", options)}
         />
       </FocusedWindowScope>
-      <OsShortcutsDialog
+      <DesktopShortcutsDialogHost
         open={overlays.activeOverlay === "shortcuts"}
         onOpenChange={open => overlays.setOverlayOpen("shortcuts", open)}
       />
@@ -418,11 +420,11 @@ function DesktopShellScopedBody({
         onOpenChange={open => overlays.setOverlayOpen("left-running", open)}
       />
       <SessionParentPickerHost />
-      <OsAboutDialog
+      <DesktopAboutDialogHost
         open={overlays.activeOverlay === "about"}
         onOpenChange={open => overlays.setOverlayOpen("about", open)}
       />
-      <OsWorkspacesOverview
+      <DesktopWorkspacesOverviewHost
         open={overlays.activeOverlay === "workspaces"}
         onOpenChange={open => overlays.setOverlayOpen("workspaces", open)}
         shortcutLabels={{

@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type activeGateCriterionPayload struct {
@@ -25,7 +25,7 @@ type activeGateCriterionPayload struct {
 
 func upsertLoopDefinitionSnapshot(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	now time.Time,
 ) error {
@@ -37,7 +37,7 @@ func upsertLoopDefinitionSnapshot(
 		usedAt = run.CreatedAt.UTC()
 	}
 	affected, err := sqlcgen.New(exec).UpsertLoopDefinitionSnapshot(ctx, sqlcgen.UpsertLoopDefinitionSnapshotParams{
-		ProfileID:   loopStateProfileID(run.WorkspaceID, run.ProfileID),
+		ProfileID:   loopSnapshotProfileID(run.WorkspaceID, run.ProfileID),
 		WorkspaceID: string(run.WorkspaceID), DefinitionDigest: run.DefinitionDigest,
 		DefinitionVersion: int64(run.DefinitionVersion), DefinitionJson: string(run.DefinitionSnapshot),
 		ByteSize: int64(len(run.DefinitionSnapshot)), CreatedAt: store.FormatTimestamp(usedAt),
@@ -72,7 +72,7 @@ func (g *LoopRepo) GetLoopDefinitionSnapshot(
 		return looppkg.DefinitionSnapshot{}, fmt.Errorf("%w: definition_digest is required", looppkg.ErrValidation)
 	}
 	row, err := g.readQueries.GetLoopDefinitionSnapshot(ctx, sqlcgen.GetLoopDefinitionSnapshotParams{
-		ProfileID:   loopStateProfileID(ws, profileID),
+		ProfileID:   loopSnapshotProfileID(ws, profileID),
 		WorkspaceID: string(ws), DefinitionDigest: trimmedDigest,
 	})
 	if err != nil {
@@ -106,7 +106,7 @@ func (g *LoopRepo) GetLoopDefinitionSnapshot(
 
 func activateLoopApprovalWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	gateID looppkg.NodeID,
 	criteria json.RawMessage,
@@ -139,7 +139,7 @@ func activateLoopApprovalWithExecutor(
 	return nil
 }
 
-func activeHumanCriteriaFromTerminal(terminal *taskpkg.CoordinatorTerminal) ([]activeGateCriterionPayload, error) {
+func activeHumanCriteriaFromTerminal(terminal *looppkg.CoordinatorTerminal) ([]activeGateCriterionPayload, error) {
 	if terminal == nil || len(terminal.Details) == 0 {
 		return []activeGateCriterionPayload{}, nil
 	}
@@ -178,7 +178,7 @@ func (g *LoopRepo) RecordLoopGateDecisions(
 	if err != nil {
 		return err
 	}
-	return g.withTaskImmediateTransaction(ctx, "record loop gate decisions", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "record loop gate decisions", func(exec globalSQLExecutor) error {
 		for _, record := range normalized {
 			if err := insertLoopGateDecision(ctx, exec, record); err != nil {
 				return err
@@ -201,7 +201,7 @@ func (g *LoopRepo) RecordLoopGateDecisions(
 
 func insertLoopGateDecision(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	record looppkg.GateDecisionRecord,
 ) error {
 	err := sqlcgen.New(exec).UpsertLoopGateDecision(ctx, sqlcgen.UpsertLoopGateDecisionParams{
@@ -247,16 +247,16 @@ func (g *LoopRepo) ListLoopGateDecisions(
 	for _, row := range rows {
 		decisions[row.CriterionID] = gate.HumanDecision{
 			Decision: gate.HumanDecisionKind(row.Decision),
-			Actor: taskpkg.ActorContext{
-				Actor: taskpkg.ActorIdentity{
-					Kind: taskpkg.ActorKind(row.ActorKind),
+			Actor: actor.Context{
+				Actor: actor.Identity{
+					Kind: actor.Kind(row.ActorKind),
 					Ref:  row.ActorRef,
 				},
-				Origin: taskpkg.Origin{
-					Kind: taskpkg.OriginKind(row.OriginKind),
+				Origin: actor.Origin{
+					Kind: actor.OriginKind(row.OriginKind),
 					Ref:  row.OriginRef,
 				},
-				Scope: taskpkg.CallerScope{
+				Scope: actor.CallerScope{
 					WorkspaceID: strings.TrimSpace(string(ws)),
 					Operator:    true,
 				},

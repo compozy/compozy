@@ -1,4 +1,5 @@
 import { requestSessionSideToggle } from "@/systems/session";
+import { requestSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import type { PaletteClientOpHandler } from "./cmd-palette-client-op-context";
 import { CMD_PALETTE_DAEMON_OPS } from "./cmd-palette-daemon-ops";
@@ -54,6 +55,14 @@ const SHELL_OPS: ReadonlyMap<string, PaletteClientOpHandler> = new Map<
     context => {
       const windowId = context.manager.directionalFocusId();
       if (windowId) requestSessionSideToggle(windowId);
+    },
+  ],
+  // The extension panel of the focused session window only (ADR-011 decision 7).
+  [
+    "session.panel.toggle",
+    context => {
+      const windowId = context.manager.directionalFocusId();
+      if (windowId) requestSessionPanelToggle(windowId);
     },
   ],
   ["workspace.picker", context => context.shell.openWorkspaces()],

@@ -296,6 +296,8 @@ type CallInputAuthorizer interface {
 
 // Scope identifies the caller context used for projections and dispatch.
 type Scope struct {
+	// Automation records trusted hosted launch provenance for extension caller attribution.
+	Automation  bool `json:"-"`
 	AllProfiles bool `json:"-"`
 	// ProfileSwitchAuthorized is set by the daemon after the workspace-access policy admitted a
 	// call's profile or all_profiles selection; it is never decoded from caller input.
@@ -325,6 +327,7 @@ type ToolView struct {
 
 // CallRequest is the canonical dispatch request.
 type CallRequest struct {
+	ExpectedExtension    string          `json:"-"`
 	ForwardComputer      string          `json:"-"`
 	View                 ResultView      `json:"-"`
 	PinnedView           ResultView      `json:"-"`

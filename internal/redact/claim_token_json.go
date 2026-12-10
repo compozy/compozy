@@ -3,73 +3,69 @@ package redact
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"io"
 	"strings"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
+)
+
+var (
+	emptyJSONObjectBytes = []byte("{}")
+	emptyJSONArrayBytes  = []byte("[]")
+	nullJSONBytes        = []byte("null")
 )
 
 // ClaimTokensJSON removes raw claim-token fields and values from a JSON payload.
 // Invalid input is materialized as a JSON string so wire callers never emit malformed JSON.
 func ClaimTokensJSON(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return nil
-	}
-
-	var decoded any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&decoded); err != nil {
-		return redactClaimTokensJSONFallback(raw)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return redactClaimTokensJSONFallback(raw)
-	}
-
-	redacted, changed := redactClaimTokensJSONValue(decoded)
-	if !changed {
-		return append(json.RawMessage(nil), raw...)
-	}
-	encoded, err := json.Marshal(redacted)
-	if err != nil {
-		return redactClaimTokensJSONFallback(raw)
-	}
-	return encoded
+	return actorpkg.RedactClaimTokenJSON(raw)
 }
 
-func redactClaimTokensJSONFallback(raw json.RawMessage) json.RawMessage {
-	encoded, err := json.Marshal(ClaimTokens(string(raw)))
-	if err != nil {
-		return json.RawMessage(`""`)
+// DisplayJSON removes claim tokens and applies display protection to the same decoded document.
+func DisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, emptyJSONObjectBytes) ||
+		bytes.Equal(trimmed, emptyJSONArrayBytes) ||
+		bytes.Equal(trimmed, nullJSONBytes) {
+		return bytes.Clone(raw), nil
 	}
-	return encoded
+	value, err := decodeJSONDocument(raw)
+	if err != nil {
+		return nil, err
+	}
+	value, claimsChanged := redactClaimTokensJSONValue(value)
+	value, displayChanged := processRedactor().walkJSON(value, nil, true, false, jsonRedaction{
+		secrets: dynamicSecrets.valuesSnapshot(),
+	})
+	return marshalRedactedDocument(raw, value, claimsChanged || displayChanged)
 }
 
 func redactClaimTokensJSONValue(value any) (any, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
 		changed := false
-		redacted := make(map[string]any, len(typed))
 		for key, nested := range typed {
-			if strings.EqualFold(strings.TrimSpace(key), "claim_token") || ClaimTokens(key) != key {
+			if strings.EqualFold(strings.TrimSpace(key), "claim_token") || actorpkg.RedactClaimTokens(key) != key {
+				delete(typed, key)
 				changed = true
 				continue
 			}
 			next, nestedChanged := redactClaimTokensJSONValue(nested)
-			redacted[key] = next
-			changed = changed || nestedChanged
+			if nestedChanged {
+				typed[key], changed = next, true
+			}
 		}
-		return redacted, changed
+		return typed, changed
 	case []any:
 		changed := false
-		redacted := make([]any, len(typed))
 		for index, nested := range typed {
 			next, nestedChanged := redactClaimTokensJSONValue(nested)
-			redacted[index] = next
-			changed = changed || nestedChanged
+			if nestedChanged {
+				typed[index], changed = next, true
+			}
 		}
-		return redacted, changed
+		return typed, changed
 	case string:
-		redacted := ClaimTokens(typed)
+		redacted := actorpkg.RedactClaimTokens(typed)
 		return redacted, redacted != typed
 	default:
 		return value, false

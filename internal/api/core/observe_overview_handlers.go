@@ -8,7 +8,6 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/observe"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,7 +18,7 @@ func (h *BaseHandlers) ObserveOverview(c *gin.Context) {
 	if !h.requireOperatorOrGrantedAgent(c, "overview") {
 		return
 	}
-	observer, ok := h.requireTaskObserver(c)
+	observer, ok := h.requireObserver(c)
 	if !ok {
 		return
 	}
@@ -43,7 +42,7 @@ func (h *BaseHandlers) ObserveOverview(c *gin.Context) {
 		return
 	}
 
-	if query.TaskScope == taskpkg.CatalogScopeAll && h.Logger != nil {
+	if query.AllWorkspaces && h.Logger != nil {
 		h.Logger.DebugContext(
 			c.Request.Context(),
 			"overview aggregate read",
@@ -63,16 +62,15 @@ func parseOverviewUsageWindow(raw string) (int, error) {
 	}
 	window, err := strconv.Atoi(trimmed)
 	if err != nil {
-		return 0, NewTaskValidationError(err)
+		return 0, NewActorValidationError(err)
 	}
 	if err := observe.ValidateUsageWindowDays(window); err != nil {
-		return 0, NewTaskValidationError(errOverviewUsageWindow)
+		return 0, NewActorValidationError(errOverviewUsageWindow)
 	}
 	return window, nil
 }
 
 func (h *BaseHandlers) resolveOverviewWorkspace(c *gin.Context, query *observe.OverviewQuery) bool {
-	query.TaskScope = taskpkg.CatalogScopeGlobal
 	breadth, err := parseWorkspaceBreadth(
 		c,
 		c.Param("workspace_id"),
@@ -96,22 +94,17 @@ func (h *BaseHandlers) resolveOverviewWorkspace(c *gin.Context, query *observe.O
 		if !h.requireOperatorOrGrantedAgent(c, "all-workspaces overview") {
 			return false
 		}
-		query.TaskScope = taskpkg.CatalogScopeAll
+		query.AllWorkspaces = true
 		query.WorkspaceIDs = breadth.WorkspaceIDs
 		return true
 	}
 	if breadth.WorkspaceID != "" {
-		scope := taskpkg.CatalogScopeWorkspace
-		if err := h.resolveTaskCatalogWorkspace(
-			c.Request.Context(),
-			breadth.WorkspaceID,
-			&scope,
-			&query.WorkspaceID,
-		); err != nil {
-			h.respondError(c, StatusForTaskError(err), err)
+		resolved, err := h.lookupWorkspaceID(c.Request.Context(), breadth.WorkspaceID)
+		if err != nil {
+			h.respondError(c, StatusForActorError(err), err)
 			return false
 		}
-		query.TaskScope = scope
+		query.WorkspaceID = resolved
 	}
 	return true
 }

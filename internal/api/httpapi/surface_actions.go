@@ -13,11 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// surfaceReader is the narrow surface contract the action route needs.
-type surfaceReader interface {
-	Surface(context.Context, string, string) (*a2ui.Surface, error)
-}
-
 // postSurfaceAction accepts one authenticated A2UI action and queues it as the
 // next prompt through the existing busy-input path.
 func (h *Handlers) postSurfaceAction(c *gin.Context) {
@@ -40,31 +35,12 @@ func (h *Handlers) postSurfaceAction(c *gin.Context) {
 		core.RespondError(c, http.StatusBadRequest, err, h.MaskInternalErrors)
 		return
 	}
-	reader, ok := h.Sessions.(surfaceReader)
-	if !ok {
-		core.RespondError(c, http.StatusNotImplemented, errors.New("session surfaces are unavailable"), h.MaskInternalErrors)
-		return
-	}
-	surface, err := reader.Surface(c.Request.Context(), sessionID, surfaceID)
-	if err != nil {
-		core.RespondError(c, statusForSurfaceError(err), err, h.MaskInternalErrors)
-		return
-	}
-	validator, err := a2ui.NewValidator()
-	if err != nil {
-		core.RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
-		return
-	}
-	if err := validator.ValidateAction(surface, request.Action, request.ExpectedRevision); err != nil {
-		core.RespondError(c, statusForSurfaceError(err), err, h.MaskInternalErrors)
-		return
-	}
 	caller, err := h.PromptCallerForWorkspace(c, c.Param("workspace_id"))
 	if err != nil {
 		core.RespondError(c, http.StatusForbidden, err, h.MaskInternalErrors)
 		return
 	}
-	if caller.AppIngress || strings.EqualFold(caller.Kind, "agent") {
+	if caller.AppIngress || !strings.EqualFold(strings.TrimSpace(caller.Kind), "human") {
 		core.RespondError(
 			c,
 			http.StatusForbidden,
@@ -84,6 +60,9 @@ func (h *Handlers) postSurfaceAction(c *gin.Context) {
 		context.WithoutCancel(c.Request.Context()),
 		sessionID,
 		session.SendPromptOpts{
+			SurfaceAction: &session.SurfaceActionAdmission{
+				SurfaceID: surfaceID, ExpectedRevision: request.ExpectedRevision, Action: request.Action,
+			},
 			Message:         message,
 			MessageID:       "surface-action:" + request.IdempotencyKey,
 			IdempotencyKey:  request.IdempotencyKey,
@@ -93,7 +72,7 @@ func (h *Handlers) postSurfaceAction(c *gin.Context) {
 		},
 	)
 	if err != nil {
-		core.RespondError(c, core.StatusForSessionError(err), err, h.MaskInternalErrors)
+		core.RespondError(c, statusForSurfaceError(err), err, h.MaskInternalErrors)
 		return
 	}
 	core.RespondPromptResult(c, result, h.MaskInternalErrors)

@@ -8,10 +8,11 @@ import (
 
 var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 	{
-		Method:         HostAPIMethod("sessions/list"),
-		Params:         NamedType{Name: "SessionsListParams", Value: SessionsListParams{}},
-		Result:         NamedType{Name: "SessionSummary", Value: []SessionSummary{}},
-		OptionalParams: true,
+		Method:          HostAPIMethod("sessions/list"),
+		Params:          NamedType{Name: "SessionsListParams", Value: SessionsListParams{}},
+		Result:          NamedType{Name: "SessionSummary", Value: []SessionSummary{}},
+		AlternateResult: NamedType{Name: "SessionsAnnotatedListResult", Value: SessionsAnnotatedListResult{}},
+		OptionalParams:  true,
 	},
 	{
 		Method: HostAPIMethod("sessions/create"),
@@ -19,9 +20,34 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionCreateResult", Value: SessionCreateResult{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/children/create"),
+		Params: NamedType{Name: "SessionsChildCreateParams", Value: SessionsChildCreateParams{}},
+		Result: NamedType{Name: "SessionsChildCreateResult", Value: SessionsChildCreateResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/annotate"),
+		Params: NamedType{Name: "SessionsAnnotateParams", Value: SessionsAnnotateParams{}},
+		Result: NamedType{Name: "SessionsAnnotateResult", Value: SessionsAnnotateResult{}},
+	},
+	{
 		Method: HostAPIMethod("sessions/prompt"),
 		Params: NamedType{Name: "SessionsPromptParams", Value: SessionsPromptParams{}},
 		Result: NamedType{Name: "SessionPromptResult", Value: SessionPromptResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/prompt/status"),
+		Params: NamedType{Name: "SessionPromptStatusParams", Value: SessionPromptStatusParams{}},
+		Result: NamedType{Name: "SessionPromptStatusResult", Value: SessionPromptStatusResult{}},
+	},
+	{
+		Method: HostAPIMethod("worktrees/get"),
+		Params: NamedType{Name: "WorktreesGetParams", Value: WorktreesGetParams{}},
+		Result: NamedType{Name: "WorktreesGetResult", Value: WorktreesGetResult{}},
+	},
+	{
+		Method: HostAPIMethod("worktrees/remove"),
+		Params: NamedType{Name: "WorktreesRemoveParams", Value: WorktreesRemoveParams{}},
+		Result: NamedType{Name: "WorktreesRemoveResult", Value: WorktreesRemoveResult{}},
 	},
 	{
 		Method: HostAPIMethod("sessions/runtime/set"),
@@ -79,6 +105,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionEvent", Value: []SessionEvent{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/read"),
+		Params: NamedType{Name: "SessionReadParams", Value: SessionReadParams{}},
+		Result: NamedType{Name: "SessionReadResult", Value: SessionReadResult{}},
+	},
+	{
 		Method: HostAPIMethod("sessions/soul/refresh"),
 		Params: NamedType{Name: "SessionSoulRefreshParams", Value: SessionSoulRefreshParams{}},
 		Result: NamedType{Name: "AgentSoulPayload", Value: apicontract.AgentSoulPayload{}},
@@ -94,6 +125,21 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionStatusResponse", Value: apicontract.SessionStatusResponse{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/verdict"),
+		Params: NamedType{Name: "SessionsVerdictParams", Value: SessionsVerdictParams{}},
+		Result: NamedType{Name: "SessionsVerdictResult", Value: SessionsVerdictResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/usage"),
+		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
+		Result: NamedType{Name: "SessionUsage", Value: SessionUsage{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/usage/summary"),
+		Params: NamedType{Name: "SessionsUsageSummaryParams", Value: SessionsUsageSummaryParams{}},
+		Result: NamedType{Name: "SessionsUsageSummaryResult", Value: SessionsUsageSummaryResult{}},
+	},
+	{
 		Method:         HostAPIMethod("observe/health"),
 		Params:         NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 		Result:         NamedType{Name: "ObserveHealth", Value: ObserveHealth{}},
@@ -104,6 +150,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Params:         NamedType{Name: "ListLogsParams", Value: ListLogsParams{}},
 		Result:         NamedType{Name: "SessionEvent", Value: []SessionEvent{}},
 		OptionalParams: true,
+	},
+	{
+		Method: HostAPIMethod("loops/usage"),
+		Params: NamedType{Name: "LoopsUsageParams", Value: LoopsUsageParams{}},
+		Result: NamedType{Name: "LoopsUsageResult", Value: LoopsUsageResult{}},
 	},
 	{
 		Method:         HostAPIMethod("skills/list"),
@@ -198,6 +249,16 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Method: HostAPIMethod("agents/heartbeat/wake"),
 		Params: NamedType{Name: "AgentHeartbeatWakeParams", Value: AgentHeartbeatWakeParams{}},
 		Result: NamedType{Name: "HeartbeatWakeResponse", Value: apicontract.HeartbeatWakeResponse{}},
+	},
+	{
+		Method: HostAPIMethod("assets/register"),
+		Params: NamedType{Name: "AssetsRegisterParams", Value: AssetsRegisterParams{}},
+		Result: NamedType{Name: "AssetsRegisterResult", Value: AssetsRegisterResult{}},
+	},
+	{
+		Method: HostAPIMethod("panels/badge"),
+		Params: NamedType{Name: "PanelsBadgeParams", Value: PanelsBadgeParams{}},
+		Result: NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 	},
 	{
 		Method: HostAPIMethod("view/patch"),

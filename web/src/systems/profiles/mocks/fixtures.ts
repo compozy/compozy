@@ -129,6 +129,7 @@ export const deletePlanFixture: DeleteProfilePlan = {
   revision: "pl_delete_001",
   removed: {
     agents: 1,
+    archived_task_records: 0,
     skills: 2,
     loops: 0,
     mcp_servers: 1,

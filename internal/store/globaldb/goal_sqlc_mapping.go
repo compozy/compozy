@@ -15,7 +15,7 @@ func goalPromptRowFromGenerated(row *sqlcgen.GetGoalPromptRowRow) goalPromptRow 
 		terminalAt = row.TerminalAt.Time.UTC()
 	}
 	return goalPromptRow{
-		id: row.ID, sessionID: row.SessionID, status: row.Status, text: row.Text, taskRunID: row.TaskRunID,
+		id: row.ID, sessionID: row.SessionID, status: row.Status, text: row.Text, executionID: row.ExecutionID,
 		runGeneration: row.RunGeneration, loopRunID: row.LoopRunID, ownerKind: row.OwnerKind,
 		ownerEpoch: row.OwnerEpoch, bindingEpoch: row.BindingEpoch, promptID: row.PromptID,
 		promptKind: row.PromptKind, promptAttempt: int(row.PromptAttempt), dispatchable: int(row.Dispatchable),

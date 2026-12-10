@@ -40,6 +40,8 @@ func registerHostAPIViewMethodHandler(
 	handler *HostAPIHandler,
 	handlers map[string]hostAPIMethodFunc,
 ) {
+	handlers[string(extensioncontract.HostAPIMethodAssetsRegister)] = handler.handleAssetsRegister
+	handlers[string(extensioncontract.HostAPIMethodPanelsBadge)] = handler.handlePanelsBadge
 	handlers[string(extensioncontract.HostAPIMethodViewPatch)] = handler.handleViewPatch
 }
 
@@ -58,6 +60,9 @@ func (h *HostAPIHandler) handleViewPatch(
 	if strings.TrimSpace(frame.ViewSession) != "" {
 		return h.publishProgramViewFrame(ctx, extensionName, frame)
 	}
+	if frame.Collection != nil {
+		return nil, errors.New("extension: collection frames require a view session")
+	}
 	return h.publishDeclarativeViewPatch(ctx, extensionName, frame)
 }
 
@@ -69,9 +74,12 @@ func (h *HostAPIHandler) publishProgramViewFrame(
 	if h.views == nil {
 		return nil, errors.New("extension: command palette view service is unavailable")
 	}
+	key, _ := hostAPIInstanceKeyFromContext(ctx)
 	if err := h.views.PublishFrame(ctx, cmdpalette.SessionToken{
-		ViewSession: frame.ViewSession,
-		Extension:   extensionName,
+		ViewSession:        frame.ViewSession,
+		Extension:          extensionName,
+		ExtensionProfile:   cmdpalette.ProfileLensID(hostAPIProfileID(ctx)),
+		ExtensionWorkspace: cmdpalette.WorkspaceID(key.WorkspaceID),
 	}, frame); err != nil {
 		return nil, fmt.Errorf("extension: publish command palette view frame: %w", err)
 	}

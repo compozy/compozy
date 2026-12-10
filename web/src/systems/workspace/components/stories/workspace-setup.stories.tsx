@@ -90,8 +90,8 @@ export const SetupDialogOpen: Story = {
 /** Below 980px the split body collapses and session defaults stack underneath. */
 export const SetupDialogStacked: Story = {
   args: {},
+  globals: { viewport: { value: "ipad" } },
   parameters: {
-    viewport: { defaultViewport: "ipad" },
     docs: {
       description: {
         story:

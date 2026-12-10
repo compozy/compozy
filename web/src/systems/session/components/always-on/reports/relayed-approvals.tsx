@@ -17,22 +17,10 @@ import { usePermissionDock } from "../../../hooks/use-permission-dock";
 import { useRelayedAsks } from "../../../hooks/use-relayed-asks";
 import { useSession } from "../../../hooks/use-sessions";
 import { countWord } from "../../../lib/session-away";
-import type { PermissionRequest, SessionPendingInteraction } from "../../../types";
+import { pendingInteractionPermission } from "../../../lib/session-pending-interactions";
+import type { SessionPendingInteraction } from "../../../types";
 import { PermissionDockView } from "../../permission-dock-view";
 import { reportAgent } from "../../../lib/session-report-identity";
-
-function relayedRequest(ask: SessionPendingInteraction): PermissionRequest {
-  return {
-    requestId: ask.provider_request_id,
-    ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
-    toolName: ask.tool_id || ask.title || "unknown",
-    toolInput: {},
-    action: "",
-    resource: "",
-    supportedDecisions: ask.decisions,
-    turnId: ask.turn_id,
-  };
-}
 
 function waitsMore(expiresAt: string | undefined, now: number) {
   const left = expiresAt ? Date.parse(expiresAt) - now : Number.NaN;
@@ -56,7 +44,7 @@ function RelayedAsk({
   workspaceId: string;
 }) {
   const computerId = useCurrentComputerId();
-  const permission = relayedRequest(ask);
+  const permission = pendingInteractionPermission(ask);
   const { data: session } = useSession(ask.session_id);
   const name = session?.agent_name ?? "";
   const agent = reportAgent(

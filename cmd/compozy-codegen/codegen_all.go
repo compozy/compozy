@@ -84,6 +84,11 @@ func prepareAllGeneratedArtifacts(
 	if err != nil {
 		return allGeneratedArtifacts{}, err
 	}
+	a2uiPath := a2uiCatalogPathFor(openapiPath)
+	a2uiCatalog, err := generateA2UICatalog(ctx, a2uiPath)
+	if err != nil {
+		return allGeneratedArtifacts{}, err
+	}
 	nativeCatalog, err := generateNativeToolCatalog()
 	if err != nil {
 		return allGeneratedArtifacts{}, err
@@ -99,6 +104,7 @@ func prepareAllGeneratedArtifacts(
 			{path: wirePaths.tsOutput, content: wireTS},
 			{path: wirePaths.docsOutput, content: wireDocs},
 			{path: nativeToolCatalogPath, content: nativeCatalog},
+			{path: a2uiPath, content: a2uiCatalog},
 		},
 		goFiles:         goContracts.Files,
 		clientFiles:     client.Files,

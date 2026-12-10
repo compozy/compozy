@@ -1,8 +1,10 @@
 package udsapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,9 +65,9 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 	}
 	var response mcppkg.HostedProjectionResponse
 	if c.Query("stream_snapshot") == "true" {
-		response, err = h.HostedMCP.StreamSnapshot(c.Request.Context(), c.Query("bind_id"), peer)
+		response, err = h.HostedMCP.StreamSnapshotReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	} else {
-		response, err = h.HostedMCP.Projection(c.Request.Context(), c.Query("bind_id"), peer)
+		response, err = h.HostedMCP.ProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	}
 	if err != nil {
 		h.logHostedMCPProjectionFailure(err)
@@ -232,7 +234,19 @@ func (h *Handlers) callHostedMCP(c *gin.Context) {
 		respondHostedMCPError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, response)
+	if !response.HasComponent() {
+		c.JSON(http.StatusOK, response)
+		return
+	}
+	body, err := json.Marshal(response)
+	if err != nil {
+		respondHostedMCPError(c, err)
+		return
+	}
+	// A complete body can be read after the flush, without waiting on the handler.
+	c.Header("Content-Length", strconv.Itoa(len(body)))
+	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+	response.AfterResponse(c.Writer.Flush)
 }
 
 func (h *Handlers) releaseHostedMCP(c *gin.Context) {

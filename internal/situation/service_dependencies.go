@@ -1,11 +1,34 @@
 package situation
 
-import "github.com/compozy/compozy/internal/api/contract"
+import (
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
 
 func (s *Service) provenance() contract.AgentContextProvenancePayload {
 	return contract.AgentContextProvenancePayload{
 		GeneratedAt: s.now().UTC(),
 		Source:      ProvenanceSource,
+	}
+}
+
+// clock reports the user's zone and local time; an unloadable zone falls back to UTC.
+func (s *Service) clock() *contract.AgentClockPayload {
+	if s == nil || s.timezone == nil {
+		return nil
+	}
+	name := strings.TrimSpace(s.timezone())
+	location, err := time.LoadLocation(name)
+	if name == "" || err != nil {
+		name, location = "UTC", time.UTC
+	}
+	now := s.now().In(location)
+	return &contract.AgentClockPayload{
+		Timezone:  name,
+		UTCOffset: now.Format("-07:00"),
+		Now:       now.Format(time.RFC3339),
 	}
 }
 
@@ -46,14 +69,14 @@ func (s *Service) skillRegistryValue() SkillRegistry {
 	return s.skillRegistry
 }
 
-func (s *Service) taskStoreValue() TaskStore {
+func (s *Service) executionStoreValue() ExecutionStore {
 	if s == nil {
 		return nil
 	}
-	if s.taskStoreFunc != nil {
-		return s.taskStoreFunc()
+	if s.executionStoreFunc != nil {
+		return s.executionStoreFunc()
 	}
-	return s.taskStore
+	return s.executionStore
 }
 
 func (s *Service) soulSnapshotsValue() SoulSnapshotStore {

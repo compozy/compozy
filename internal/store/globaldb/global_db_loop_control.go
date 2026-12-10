@@ -24,7 +24,7 @@ func (g *LoopRepo) ReactivateLoopCoordinator(
 	}
 
 	var result looppkg.CoordinatorReactivationResult
-	err := g.withTaskImmediateTransaction(ctx, "reactivate Loop coordinator", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "reactivate Loop coordinator", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		if err := releaseInstanceRunPause(ctx, q, string(req.Run.ID)); err != nil {
 			return err
@@ -55,7 +55,7 @@ func (g *LoopRepo) ReactivateLoopCoordinator(
 		current.PauseRequested = false
 		if current.Origin != nil && current.Origin.Kind == looppkg.RunOriginSession &&
 			req.Cause == looppkg.TransitionCauseOperatorResume {
-			coordinator, err := g.reserveOrReuseOpenLoopCoordinatorRunWithExecutor(ctx, exec, current,
+			coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(ctx, exec, current,
 				req.Actor.Origin, req.ReactivatedAt, "")
 			if err != nil {
 				return err
@@ -65,7 +65,7 @@ func (g *LoopRepo) ReactivateLoopCoordinator(
 		}
 		const reactivationRunID = ""
 		const reactivationIdempotencyKey = ""
-		coordinator, added, err := g.reserveLoopCoordinatorRunWithExecutor(
+		coordinator, added, err := g.reserveLoopCoordinatorExecutionWithExecutor(
 			ctx,
 			exec,
 			current,
@@ -124,7 +124,7 @@ func validateLoopCoordinatorReactivation(req *looppkg.CoordinatorReactivationReq
 
 func claimLoopReactivationDecisions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req *looppkg.CoordinatorReactivationRequest,
 	current looppkg.Run,
 ) error {

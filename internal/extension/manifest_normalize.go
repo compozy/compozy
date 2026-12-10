@@ -135,6 +135,8 @@ func normalizeResourcesConfig(cfg ResourcesConfig) ResourcesConfig {
 		Hooks:         normalizeHooks(cfg.Hooks),
 		Tools:         normalizeTools(cfg.Tools),
 		CommandGroups: normalizeCommandGroups(cfg.CommandGroups),
+		SessionPanels: cloneSessionPanels(cfg.SessionPanels),
+		Transcript:    cloneTranscriptConfig(cfg.Transcript),
 		CmdPalette:    normalizeCmdPaletteConfig(cfg.CmdPalette),
 		MCPServers:    normalizeMCPServers(cfg.MCPServers),
 		Publish:       normalizeResourceGrantRequest(cfg.Publish),

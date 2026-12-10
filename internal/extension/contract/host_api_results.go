@@ -12,7 +12,11 @@ import (
 )
 
 // SessionSummary is the lightweight host-visible session listing shape.
+
 type SessionSummary struct {
+	Turn       *session.ExtensionSessionTurn     `json:"turn,omitempty"`
+	StoppedBy  string                            `json:"stopped_by,omitempty"`
+	StopSeq    int64                             `json:"stop_seq"`
 	ID         string                            `json:"id"`
 	Name       string                            `json:"name,omitempty"`
 	Agent      string                            `json:"agent"`
@@ -39,8 +43,52 @@ type SessionStatus struct {
 	UpdatedAt   time.Time                         `json:"updated_at"`
 }
 
+// SessionUsage is the host-visible token aggregate for one session.
+type SessionUsage struct {
+	InputTokens      *int64   `json:"input_tokens,omitempty"`
+	OutputTokens     *int64   `json:"output_tokens,omitempty"`
+	CacheReadTokens  *int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64   `json:"cache_write_tokens,omitempty"`
+	TotalTokens      *int64   `json:"total_tokens,omitempty"`
+	TotalCost        *float64 `json:"total_cost,omitempty"`
+	CostCurrency     string   `json:"cost_currency,omitempty"`
+	CostStatus       string   `json:"cost_status,omitempty"`
+	CostSource       string   `json:"cost_source,omitempty"`
+	TurnCount        int64    `json:"turn_count"`
+}
+
+type SessionsUsageSummaryParams struct {
+	WorkspaceID string                  `json:"workspace_id"`
+	Annotation  SessionAnnotationFilter `json:"annotation"`
+}
+
+type SessionUsageRow struct {
+	SessionID string       `json:"session_id"`
+	Usage     SessionUsage `json:"usage"`
+}
+
+type SessionsUsageSummaryResult struct {
+	Sessions []SessionUsageRow `json:"sessions"`
+	Complete bool              `json:"complete"`
+}
+
+// SessionsVerdictResult is the completed verdict turn.
+type SessionsVerdictResult struct {
+	SessionID      string `json:"session_id"`
+	Text           string `json:"text"`
+	Tokens         *int64 `json:"tokens,omitempty"`
+	TokensReported bool   `json:"tokens_reported"`
+	Status         string `json:"status"`
+	StopReason     string `json:"stop_reason"`
+	StopError      string `json:"stop_error,omitempty"`
+	ArchiveError   string `json:"archive_error,omitempty"`
+	DurationMS     int64  `json:"duration_ms"`
+}
+
 // SessionEvent is the host-visible session or observe event record.
 type SessionEvent struct {
+	Sequence  int64     `json:"sequence,omitempty"`
+	TurnID    string    `json:"turn_id,omitempty"`
 	Type      string    `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
 	Data      any       `json:"data,omitempty"`

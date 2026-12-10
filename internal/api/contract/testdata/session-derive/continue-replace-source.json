@@ -1,0 +1,6 @@
+{
+    "agent_name": "claude-code",
+    "message": "Continue the migration.",
+    "idempotency_key": "idem_01J9R2PZ4C0P",
+    "replace_source": true
+}

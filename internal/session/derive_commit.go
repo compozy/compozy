@@ -72,6 +72,15 @@ func (m *Manager) registerDerivedSession(
 	// may fail the registration or sweep the child. The attention projection of a child
 	// that was never visible is empty, and the next lifecycle write hydrates it again.
 	session.markDeriveCommitted()
+	if receipt.Outcome.ReplaceSource {
+		if source, ok := m.Get(receipt.SourceSessionID); ok {
+			source.mu.Lock()
+			source.replacedBySessionID = meta.ID
+			source.mu.Unlock()
+		}
+		m.publishWorkspaceLayoutChanged(meta.ProfileID)
+		m.publishReplacementSources(ctx, session.Info(), receipt.SourceSessionID)
+	}
 	if err := m.hydrateSessionAttention(ctx, session); err != nil {
 		m.sessionLogger(session).Warn("session.derived.attention_hydrate_failed", "error", err)
 	}
@@ -185,6 +194,7 @@ func (m *Manager) replayDeriveReceipt(
 		result.ChildDeleted = true
 		return result, true, nil
 	}
+	defer m.settleDerivedReplacement(ctx, spec, receipt.ChildSessionID)
 	child, err := m.Status(ctx, receipt.ChildSessionID)
 	if errors.Is(err, ErrSessionNotFound) {
 		result.ChildDeleted = true
@@ -221,6 +231,8 @@ func deriveResultFromReceipt(receipt store.SessionDerivationReceipt) DeriveResul
 		ReplayBytes: outcome.ReplayBytes, Truncated: outcome.Truncated, OmittedCount: outcome.OmittedCount,
 		SourceTurnInProgress: outcome.SourceTurnInProgress, ThroughTurnID: outcome.ThroughTurnID,
 		FirstPrompt: outcome.FirstPrompt,
+		Branch:      outcome.Branch, CodeSource: outcome.CodeSource, ForkedFromMoved: outcome.ForkedFromMoved,
+		UncommittedUnavailable: outcome.UncommittedUnavailable,
 	}
 }
 

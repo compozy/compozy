@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -88,6 +89,30 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 			)
 		}
 	})
+
+	for _, choicesOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should serialize choices-only %t", choicesOnly), func(t *testing.T) {
+			t.Parallel()
+			response := performClarifyCoreRequest(t, newClarifyCoreRouter(&clarifyBrokerStub{choicesOnly: choicesOnly}),
+				http.MethodGet, "/api/workspaces/ws-one/sessions/session-one/clarifications", nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("list status = %d, want 200", response.Code)
+			}
+			var payload struct {
+				Clarifications []map[string]any `json:"clarifications"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if len(payload.Clarifications) != 1 {
+				t.Fatalf("clarifications = %#v, want one", payload.Clarifications)
+			}
+			got, ok := payload.Clarifications[0]["choices_only"].(bool)
+			if !ok || got != choicesOnly {
+				t.Fatalf("choices_only = %#v, want boolean %t", payload.Clarifications[0]["choices_only"], choicesOnly)
+			}
+		})
+	}
 
 	t.Run("Should reject a foreign workspace before consulting the broker", func(t *testing.T) {
 		t.Parallel()
@@ -264,6 +289,7 @@ func performClarifyCoreRequest(
 }
 
 type clarifyBrokerStub struct {
+	choicesOnly   bool
 	pendingCalls  int
 	pendingScope  toolspkg.Scope
 	answerScope   toolspkg.Scope
@@ -297,6 +323,7 @@ func (s *clarifyBrokerStub) Pending(
 		SessionID:   "session-one",
 		AgentName:   "coder",
 		Question:    "Continue?",
+		ChoicesOnly: s.choicesOnly,
 		AskedAt:     now,
 		Deadline:    now.Add(time.Minute),
 	}}, nil

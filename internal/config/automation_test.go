@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -27,7 +28,6 @@ workspace = "/repo"
 schedule = { mode = "every", interval = "30m" }
 agent = "monitor"
 prompt = "Check system health"
-task = { title = "Check health" }
 
 [[automation.triggers]]
 scope = "workspace"
@@ -291,6 +291,16 @@ fire_limit = { max = 2, window = "later" }
 			wantErr: "fire_limit.window",
 		},
 		{
+			name:     "Should reject an invalid automation time zone",
+			contents: "[automation]\ntimezone = \"Mars/Olympus\"\n",
+			wantErr:  "automation.timezone is invalid",
+		},
+		{
+			name:     "Should reject an invalid global time zone",
+			contents: "[defaults]\ntimezone = \"Mars/Olympus\"\n",
+			wantErr:  "defaults.timezone is invalid",
+		},
+		{
 			name: "Should reject a trigger event without an activation producer",
 			contents: `
 [[automation.triggers]]
@@ -318,6 +328,125 @@ prompt = "Review {{ .Kind }}"
 			}
 		})
 	}
+}
+
+// Invariant: agents get defaults.timezone, else an explicit automation.timezone, else the host
+// zone, else UTC; schedules get an explicit automation.timezone, else defaults.timezone, else UTC,
+// so a config without either key keeps evaluating schedules in UTC after upgrade. Reads through the
+// admin projection (CLI `config get`, native `compozy__config_get`) report the effective schedule
+// zone at automation.timezone, and a profile or workspace defaults.timezone is ignored.
+// Owning layer: config loader boundary; canonical automation load/validation suite.
+func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
+	// not parallel: each case controls TZ and COMPOZY_HOME.
+	for _, tc := range []struct {
+		name         string
+		hostTZ       string
+		contents     string
+		workspace    string
+		wantUser     string
+		wantSchedule string
+	}{
+		{
+			name:         "Should keep UTC schedules and give agents the host zone without either key",
+			hostTZ:       "Asia/Tokyo",
+			wantUser:     "Asia/Tokyo",
+			wantSchedule: "UTC",
+		},
+		{
+			name:         "Should give agents UTC when neither key is set and host detection fails",
+			hostTZ:       "Invalid/Zone",
+			wantUser:     "UTC",
+			wantSchedule: "UTC",
+		},
+		{
+			name:         "Should give agents an explicit automation zone when the global zone is unset",
+			hostTZ:       "Asia/Tokyo",
+			contents:     "[automation]\ntimezone = \"America/Sao_Paulo\"\n",
+			wantUser:     "America/Sao_Paulo",
+			wantSchedule: "America/Sao_Paulo",
+		},
+		{
+			name:         "Should let schedules inherit the global zone",
+			hostTZ:       "Asia/Tokyo",
+			contents:     "[defaults]\ntimezone = \"Europe/Paris\"\n",
+			wantUser:     "Europe/Paris",
+			wantSchedule: "Europe/Paris",
+		},
+		{
+			name:         "Should ignore a workspace global zone the daemon never reads",
+			hostTZ:       "Asia/Tokyo",
+			contents:     "[defaults]\ntimezone = \"Europe/Paris\"\n",
+			workspace:    "[defaults]\ntimezone = \"America/Sao_Paulo\"\n",
+			wantUser:     "Europe/Paris",
+			wantSchedule: "Europe/Paris",
+		},
+		{
+			name:         "Should keep loading a process-local automation zone stored by earlier releases",
+			hostTZ:       "Asia/Tokyo",
+			contents:     "[automation]\ntimezone = \"Local\"\n",
+			wantUser:     "Local",
+			wantSchedule: "Local",
+		},
+		{
+			name:         "Should keep an automation override beside the global zone",
+			hostTZ:       "Asia/Tokyo",
+			contents:     "[defaults]\ntimezone = \"Europe/Paris\"\n\n[automation]\ntimezone = \"America/Sao_Paulo\"\n",
+			wantUser:     "Europe/Paris",
+			wantSchedule: "America/Sao_Paulo",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TZ", tc.hostTZ)
+			workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
+			writeFile(t, homePaths.ConfigFile, tc.contents)
+			if tc.workspace != "" {
+				writeFile(t, filepath.Join(workspaceRoot, DirName, ConfigName), tc.workspace)
+			}
+
+			cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if got := cfg.UserTimezone(); got != tc.wantUser {
+				t.Fatalf("UserTimezone() = %q, want %q", got, tc.wantUser)
+			}
+			if got := cfg.AutomationTimezone(); got != tc.wantSchedule {
+				t.Fatalf("AutomationTimezone() = %q, want %q", got, tc.wantSchedule)
+			}
+			automation, _ := RedactedConfigMap(&cfg)["automation"].(map[string]any)
+			if got := automation["timezone"]; got != tc.wantSchedule {
+				t.Fatalf("projected automation.timezone = %#v, want %q", got, tc.wantSchedule)
+			}
+		})
+	}
+}
+
+// Invariant: zone keys accept unset, UTC, loadable IANA names, and the "Local" earlier releases
+// stored; unloadable names are rejected with the time.LoadLocation failure as an unwrappable cause.
+// Owning layer: config validation boundary; canonical automation load/validation suite.
+func TestValidateTimezone(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", "  ", "UTC", "America/Sao_Paulo", "Etc/GMT+3", "Local"} {
+		t.Run("Should accept "+strconv.Quote(value), func(t *testing.T) {
+			t.Parallel()
+			if err := ValidateTimezone("defaults.timezone", value); err != nil {
+				t.Fatalf("ValidateTimezone(%q) error = %v, want nil", value, err)
+			}
+		})
+	}
+
+	t.Run("Should keep the load failure as the cause", func(t *testing.T) {
+		t.Parallel()
+		err := ValidateTimezone("defaults.timezone", "Mars/Olympus")
+		validation, ok := errors.AsType[ValidationError](err)
+		if !ok || validation.Path != "defaults.timezone" {
+			t.Fatalf("ValidateTimezone(Mars/Olympus) error = %#v, want a ValidationError", err)
+		}
+		if errors.Unwrap(err) == nil {
+			t.Fatalf("errors.Unwrap(%v) = nil, want the time.LoadLocation cause", err)
+		}
+	})
 }
 
 func TestConfigAutomationAgentReferencesValidateAtTheirOwningBoundary(t *testing.T) {

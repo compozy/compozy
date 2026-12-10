@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/session/verdict"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
 	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -36,6 +37,18 @@ type loopJudgeSessionManager interface {
 	loopPromptSessionManager
 	PromptWithOpts(ctx context.Context, id string, opts session.PromptOpts) (<-chan acp.AgentEvent, error)
 	StopWithCause(ctx context.Context, id string, cause session.StopCause, detail string) error
+}
+
+type loopVerdictSessions struct{ loopJudgeSessionManager }
+
+func (s loopVerdictSessions) Archive(ctx context.Context, workspaceID, id string) (*session.Info, error) {
+	archiver, ok := s.loopJudgeSessionManager.(interface {
+		Archive(context.Context, string, string) (*session.Info, error)
+	})
+	if !ok {
+		return nil, errors.New("daemon: session archive is unavailable")
+	}
+	return archiver.Archive(ctx, workspaceID, id)
 }
 
 type loopCancellationSessionManager interface {
@@ -59,7 +72,7 @@ func (c loopCancellationSessionController) StopLoopSession(ctx context.Context, 
 			return err
 		}
 	}
-	err := c.sessions.StopWithCause(ctx, id, session.CauseUserRequested, reason)
+	err := c.sessions.StopWithCause(session.WithDaemonStopActor(ctx), id, session.CauseUserRequested, reason)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotActive) {
 		return nil
 	}
@@ -103,38 +116,40 @@ func (r *loopGateJudgeRunner) Judge(
 	}
 	opts.RuntimeMode = session.RuntimeModeVerdictOnly
 	opts.Permissions = compozyconfig.PermissionModeDenyAll
-	created, createErr := r.sessions.Create(ctx, &(opts))
-	if created == nil {
-		if createErr != nil {
-			return gate.JudgeResponse{}, createErr
-		}
-		return gate.JudgeResponse{}, errors.New("daemon: loop judge session create returned nil")
+	judgeMeta := acp.PromptJudgeMeta{
+		Role:          acp.PromptJudgeRoleAgent,
+		Attempt:       req.Attempt,
+		CorrelationID: req.CorrelationID,
+		GateID:        req.GateID,
+		CriterionID:   req.CriterionID,
 	}
-	sessionID := strings.TrimSpace(created.ID)
-	if sessionID == "" {
-		return gate.JudgeResponse{}, errors.New("daemon: loop judge session create returned an empty id")
+	result, runErr := (verdict.Runner{Sessions: loopVerdictSessions{r.sessions}}).Run(ctx, &verdict.Request{
+		Create:    opts,
+		Prompt:    session.PromptOpts{Message: req.Rubric, PromptMeta: acp.PromptMeta{Judge: &judgeMeta}},
+		OnCreated: func(id string) error { return r.bindExecution(req.CorrelationID, id, looppkg.RunID(req.LoopRunID)) },
+	})
+	executionCleanupErr = result.CleanupErr
+	// A revoked judge is a clean join for the Loop contract: the gate has always
+	// treated caller cancellation as an ordinary teardown, not as a judge failure,
+	// and it stops with CauseUserRequested either way. Exact comparison keeps a
+	// joined cleanup failure visible instead of swallowing it.
+	// A revoked judge is a clean join for the Loop contract only when the
+	// cancellation is bare (the runner's own ctx.Err). A wrapped cancellation
+	// from Create/PromptWithOpts is a failure the revoker must see: the exact
+	// comparison is deliberate, and errors.Is would swallow it.
+	if runErr == context.Canceled || runErr == context.DeadlineExceeded {
+		runErr = nil
 	}
-	defer func() {
-		executionCleanupErr = r.stopJudgeSession(ctx, sessionID, err)
-		err = errors.Join(err, executionCleanupErr)
-	}()
-	if err := r.bindExecution(req.CorrelationID, sessionID, looppkg.RunID(req.LoopRunID)); err != nil {
-		return gate.JudgeResponse{}, err
-	}
-	if createErr != nil {
-		return gate.JudgeResponse{}, createErr
-	}
-	info := created.Info()
-	if info == nil {
-		return gate.JudgeResponse{}, errors.New("daemon: loop judge session create returned nil info")
-	}
-	result, err := collectLoopJudgeResult(ctx, r.sessions, sessionID, req)
-	if err != nil {
-		return gate.JudgeResponse{}, err
+	// The Loop owns its judge record: a teardown failure must reach the revoker
+	// instead of being reported as a clean verdict.
+	if runErr == nil && result.CleanupErr != nil {
+		runErr = result.CleanupErr
 	}
 	return gate.JudgeResponse{
-		Raw: result.Text, TokensUsed: result.TokensUsed, TokensReported: result.TokensReported,
-	}, nil
+		Raw:            result.Text,
+		TokensUsed:     result.TokensUsed,
+		TokensReported: result.TokensReported,
+	}, runErr
 }
 
 func (r *loopGateJudgeRunner) judgeCreateOptions(
@@ -168,32 +183,6 @@ func (r *loopGateJudgeRunner) judgeCreateOptions(
 	}
 	opts.Scope = workspacepkg.ScopeUser
 	return opts
-}
-
-func (r *loopGateJudgeRunner) stopJudgeSession(ctx context.Context, sessionID string, terminalErr error) error {
-	if terminalErr == nil {
-		terminalErr = ctx.Err()
-	}
-	stopCause, detail := loopJudgeStopCause(terminalErr)
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTimeout)
-	defer cancel()
-	if err := r.sessions.StopWithCause(stopCtx, sessionID, stopCause, detail); err != nil {
-		return fmt.Errorf("daemon: stop loop judge session %q: %w", sessionID, err)
-	}
-	return nil
-}
-
-func loopJudgeStopCause(err error) (session.StopCause, string) {
-	if err == nil {
-		return session.CauseCompleted, "loop judge completed"
-	}
-	if errors.Is(err, context.Canceled) {
-		return session.CauseUserRequested, "loop judge canceled"
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return session.CauseTimeout, "loop judge timed out"
-	}
-	return session.CauseFailed, "loop judge failed"
 }
 
 type loopGateCommandRunner struct {
@@ -360,7 +349,7 @@ func (s lazyLoopStarter) Start(
 	ws looppkg.WorkspaceID,
 	name string,
 	inputs looppkg.Inputs,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (*looppkg.Run, error) {
 	if s.current == nil {
 		return nil, errors.New("daemon: loop starter resolver is unavailable")

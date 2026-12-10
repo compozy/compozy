@@ -20,6 +20,8 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newSessionWorkLinkCommand(deps, true))
 	cmd.AddCommand(newSessionReparentCommand(deps))
 	cmd.AddCommand(newSessionMoveToProfileCommand(deps))
+	cmd.AddCommand(newSessionReleaseCheckoutCommand(deps))
+
 	cmd.AddCommand(newSessionFolderCommand(deps))
 	cmd.AddCommand(newSessionMoveCommand(deps))
 	cmd.AddCommand(newSessionReorderCommand(deps))
@@ -36,6 +38,8 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newSessionStatusCommand(deps))
 	cmd.AddCommand(newSessionMCPCommand(deps))
 	cmd.AddCommand(newSessionCommandsCommand(deps))
+	cmd.AddCommand(newSessionPanelCommand(deps))
+	cmd.AddCommand(newSessionToolGrantCommand(deps))
 	cmd.AddCommand(newSessionChangesCommand(deps))
 	cmd.AddCommand(newSessionCompactCommand(deps))
 	cmd.AddCommand(newSessionUsageCommand(deps))
@@ -68,6 +72,8 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newSessionContinueCommand(deps))
 	cmd.AddCommand(newSessionForkCommand(deps))
 	cmd.AddCommand(newSessionSideCommand(deps))
+	// The controller resolves the profile of the source session and the selected destination.
+	cmd.AddCommand(newSessionMoveToComputerCommand(deps))
 
 	return cmd
 }

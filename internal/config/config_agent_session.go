@@ -28,6 +28,7 @@ const minSoulContextProjectionBytes int64 = 256
 // HeartbeatConfig controls optional HEARTBEAT.md wake-policy parsing and runtime bounds.
 type HeartbeatConfig struct {
 	Sources                      HeartbeatSourcesConfig `toml:"sources"`
+	TriageProvider               string                 `toml:"triage_provider"`
 	TriageModels                 map[string]string      `toml:"triage_models"`
 	MaxInterval                  time.Duration          `toml:"max_interval"`
 	MaxConcurrentTriage          int                    `toml:"max_concurrent_triage"`
@@ -54,15 +55,17 @@ type LimitsConfig struct {
 
 // SessionConfig defines session-scoped runtime controls.
 type SessionConfig struct {
-	Restart      SessionRestartConfig      `toml:"restart"`
-	AuthRecovery SessionAuthRecoveryConfig `toml:"auth_recovery"`
-	Stop         SessionStopConfig         `toml:"stop"`
-	Limits       SessionLimitsConfig       `toml:"limits"`
-	Supervision  SessionSupervisionConfig  `toml:"supervision"`
-	BusyInput    SessionBusyInputConfig    `toml:"busy_input"`
-	Messaging    SessionMessagingConfig    `toml:"messaging"`
-	Attachments  SessionAttachmentsConfig  `toml:"attachments"`
-	Derive       SessionDeriveConfig       `toml:"derive"`
+	Restart          SessionRestartConfig      `toml:"restart"`
+	AuthRecovery     SessionAuthRecoveryConfig `toml:"auth_recovery"`
+	Stop             SessionStopConfig         `toml:"stop"`
+	Limits           SessionLimitsConfig       `toml:"limits"`
+	Supervision      SessionSupervisionConfig  `toml:"supervision"`
+	BusyInput        SessionBusyInputConfig    `toml:"busy_input"`
+	Messaging        SessionMessagingConfig    `toml:"messaging"`
+	Attachments      SessionAttachmentsConfig  `toml:"attachments"`
+	Move             SessionMoveConfig         `toml:"move"`
+	Derive           SessionDeriveConfig       `toml:"derive"`
+	ComponentCatalog bool                      `toml:"component_catalog"`
 }
 
 // SessionStopConfig bounds the cooperative phase before process termination.
@@ -251,7 +254,7 @@ type ObservabilityTranscriptConfig struct {
 }
 
 func (c HeartbeatConfig) IsZero() bool {
-	return c.Sources.IsZero() && len(c.TriageModels) == 0 &&
+	return c.Sources.IsZero() && strings.TrimSpace(c.TriageProvider) == "" && len(c.TriageModels) == 0 &&
 		c.MaxInterval == 0 &&
 		c.MaxConcurrentTriage == 0 &&
 		c.QuietBackoffCap == 0 &&

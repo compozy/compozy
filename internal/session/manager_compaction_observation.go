@@ -13,6 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+const compactionStatusCompleted = "completed"
+
 type compactionLifecycle struct {
 	first    bool
 	terminal bool
@@ -48,7 +50,7 @@ func (m *Manager) prepareCompactionSnapshot(
 		lifecycle.post = state.terminal
 	}
 	if lifecycle.first {
-		lifecycle.payload = CompactionFiredPayload{CompactionID: current.CompactionID, Trigger: "agent"}
+		lifecycle.payload = CompactionFiredPayload{CompactionID: current.CompactionID, Trigger: LinkProvenanceAgent}
 		if state.requested ||
 			(state.firstSequence == 0 && session.CurrentPromptDelivery() == PromptDeliveryMaintenance) {
 			lifecycle.payload.Trigger = "requested"
@@ -169,7 +171,7 @@ func (m *Manager) fillCompactionContext(
 }
 
 func compactionTerminalStatus(status string) bool {
-	return status == "completed" || status == string(BadgeFailed) ||
+	return status == compactionStatusCompleted || status == string(BadgeFailed) ||
 		status == "cancelled" //nolint:misspell // ACP status spelling.
 }
 

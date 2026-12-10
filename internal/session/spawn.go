@@ -97,8 +97,20 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		return nil, errors.New("session: spawn context is required")
 	}
 
-	m.spawnMu.Lock()
-	defer m.spawnMu.Unlock()
+	if opts != nil {
+		moveCtx, releaseMove, err := m.guardMove(ctx, opts.ParentSessionID, moveWrite)
+		if err != nil {
+			return nil, err
+		}
+		defer releaseMove()
+		ctx = moveCtx
+	}
+
+	unlock, err := m.lockSpawnAdmission(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	normalized, parent, lineage, err := m.prepareSpawn(ctx, opts)
 	if err != nil {
@@ -223,6 +235,9 @@ func (m *Manager) spawnParent(ctx context.Context, parentID string) (*Info, erro
 	}
 	if parent == nil {
 		return nil, fmt.Errorf("%w: parent session %q returned nil status", ErrSpawnValidation, parentID)
+	}
+	if parent.ReplacedBySessionID != "" {
+		return nil, &store.SessionReplacedError{SuccessorID: parent.ReplacedBySessionID}
 	}
 	if parent.State != StateActive {
 		return nil, fmt.Errorf("%w: parent session %q is %q", ErrSpawnValidation, parent.ID, parent.State)

@@ -28,11 +28,6 @@ export type Action = {
   view?: string;
 };
 
-export type ActorIdentity = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
-  ref: string;
-};
-
 export type AgentInstanceDailyBudgetLimits = {
   tokens?: number | null;
   usd?: number | null;
@@ -93,6 +88,12 @@ export type AgentInstancePayload = {
 export type ApprovalResult = {
   id: string;
   result: string;
+};
+
+export type Block = {
+  block: string;
+  footer?: string;
+  root: TranscriptblockNode;
 };
 
 export type Change = {
@@ -270,6 +271,7 @@ export type ErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -515,11 +517,37 @@ export type LoopRunEventPayload = {
     | "request_canceled"
     | "node_amended"
     | "branch_pruned"
-    | "run_forked";
+    | "run_forked"
+    | "execution.completed"
+    | "execution.failed";
   loop_run_id: string;
   payload: unknown;
   seq: number;
   workspace_id: string;
+};
+
+export type MCPAuthGrantRejectedEventPayload = {
+  at: string;
+  body: string;
+  mcp_auth: MCPAuthNoticePayload;
+  occurrence_id: string;
+  profile_id: string;
+  profile_name: string;
+  title: string;
+  workspace_id: string;
+};
+
+export type MCPAuthNoticePayload = {
+  http_status: number;
+  oauth_error: string;
+  target: MCPAuthNoticeTarget;
+};
+
+export type MCPAuthNoticeTarget = {
+  owner: string;
+  scope: string;
+  scope_id?: string;
+  server_name: string;
 };
 
 export type MetaField = {
@@ -553,19 +581,253 @@ export type OperatorNotificationEventPayload = {
   workspace_id: string;
 };
 
-export type Origin = {
-  kind: "cli" | "web" | "uds" | "http" | "automation" | "extension" | "agent_session" | "daemon";
-  ref: string;
-};
-
-export type Ownership = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "pool";
-  ref: string;
-};
-
 export type Pagination = {
   has_more: boolean;
   page_size?: number;
+};
+
+export type Panel = {
+  blocks?: Array<PanelBlock>;
+  focus?: PanelFocus | null;
+  header?: PanelBlock;
+  protocol_version?: number;
+  requires?: Array<string>;
+  tabs?: Array<PanelTab>;
+};
+
+export type PanelAction = {
+  confirm?: PanelConfirmation | null;
+  fields?: Array<string>;
+  id: string;
+  input: {
+    [key: string]: unknown;
+  };
+  label: string;
+  tone?: string;
+  tool: string;
+};
+
+export type PanelAttention = {
+  pending?: Array<PanelAttentionItem>;
+  unavailable_sessions?: number;
+};
+
+export type PanelAttentionItem = {
+  choices?: Array<string>;
+  interaction_id: string;
+  kind: string;
+  session_id: string;
+  text?: string;
+};
+
+export type PanelBlock = {
+  action?: PanelAction | null;
+  actions?: Array<PanelAction>;
+  after?: PanelMedia | null;
+  attention?: PanelAttention | null;
+  before?: PanelMedia | null;
+  blocks?: Array<PanelBlock>;
+  collapsed?: boolean;
+  confirm?: PanelConfirmation | null;
+  edges?: Array<PanelEdge>;
+  fallback?: PanelBlock;
+  fields?: Array<PanelField>;
+  filters?: Array<PanelFilter>;
+  groups?: Array<PanelRowGroup>;
+  hint?: string;
+  id?: string;
+  input?: {
+    [key: string]: unknown;
+  };
+  items?: Array<PanelItem>;
+  label?: string;
+  lanes?: Array<PanelNode>;
+  marks?: Array<PanelMark>;
+  mentions?: Array<string>;
+  menu?: Array<PanelAction>;
+  metrics?: Array<PanelMetric>;
+  nodes?: Array<PanelNode>;
+  placeholder?: string;
+  playhead?: number | null;
+  primary?: Array<PanelBlock>;
+  rail?: boolean;
+  range?: PanelRange | null;
+  replay?: boolean;
+  roster?: boolean;
+  search?: boolean;
+  secondary?: Array<PanelBlock>;
+  segments?: Array<PanelSegment>;
+  series?: Array<PanelMediaSeries>;
+  sessions?: Array<string>;
+  spans?: Array<PanelSpan>;
+  state?: PanelState | null;
+  submit?: PanelSubmit | null;
+  subtitle?: string;
+  table_label?: string;
+  tabs?: Array<PanelTab>;
+  text?: string;
+  title?: string;
+  tone?: string;
+  tool?: string;
+  total?: number;
+  type?: string;
+  unread_from?: number | null;
+  window?: PanelWindow | null;
+};
+
+export type PanelConfirmation = {
+  action_label: string;
+  body: string;
+  title: string;
+};
+
+export type PanelEdge = {
+  from: string;
+  to: string;
+  weight: number;
+};
+
+export type PanelField = {
+  default?: unknown;
+  id: string;
+  label: string;
+  options?: Array<string>;
+  required?: boolean;
+  type: string;
+};
+
+export type PanelFilter = {
+  id: string;
+  label: string;
+};
+
+export type PanelFocus = {
+  ref: number;
+  tab: string;
+};
+
+export type PanelItem = {
+  actions?: Array<PanelAction>;
+  author?: string;
+  id?: string;
+  key?: string;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  number?: number | null;
+  since?: string;
+  spans?: Array<PanelSpan>;
+  text?: string;
+  time?: string;
+};
+
+export type PanelMark = {
+  at: number;
+  lane: string;
+  ref: string;
+};
+
+export type PanelMedia = {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+  time?: string;
+};
+
+export type PanelMediaSeries = {
+  id: string;
+  items: Array<PanelMedia>;
+  originals?: Array<string>;
+  title: string;
+};
+
+export type PanelMetric = {
+  hint?: string;
+  label: string;
+  value: unknown;
+};
+
+export type PanelNode = {
+  id: string;
+  session_id?: string;
+  title: string;
+};
+
+export type PanelRange = {
+  from: number;
+  to: number;
+};
+
+export type PanelRow = {
+  actions?: Array<PanelAction>;
+  children?: Array<PanelRow>;
+  detail?: Array<PanelBlock>;
+  id: string;
+  secondary_state?: string;
+  session?: PanelRowSession | null;
+  session_id?: string;
+  subtitle?: string;
+  tags?: Array<string>;
+  title: string;
+};
+
+export type PanelRowGroup = {
+  collapsed?: boolean;
+  count: number;
+  rows: Array<PanelRow>;
+  title: string;
+};
+
+export type PanelRowSession = {
+  available: boolean;
+  last_activity?: string;
+  model?: string;
+  provider?: string;
+  state?: string;
+  worktree_id?: string;
+};
+
+export type PanelSegment = {
+  label: string;
+  tone: string;
+  value: number;
+};
+
+export type PanelSpan = {
+  from?: number;
+  id?: string;
+  lane?: string;
+  name?: string;
+  ref?: string;
+  text?: string;
+  to?: number;
+  tone?: string;
+  type?: string;
+  url?: string;
+};
+
+export type PanelState = {
+  tone: string;
+  word: string;
+};
+
+export type PanelSubmit = {
+  action: PanelAction;
+  field?: string;
+};
+
+export type PanelTab = {
+  badge?: number | null;
+  blocks: Array<PanelBlock>;
+  id: string;
+  title: string;
+};
+
+export type PanelWindow = {
+  first: number;
+  has_earlier: boolean;
+  last: number;
+  total: number;
 };
 
 export type PatchOp = {
@@ -593,17 +855,23 @@ export type ProfileLens = {
   profile_name: string;
 };
 
-export type PromptOriginMeta = {
-  agent_name?: string;
-  hop: number;
-  in_reply_to?: string;
-  kind: string;
-  notify_on_complete?: boolean;
-  reply_watch_id?: string;
-  session_id: string;
-  title_at_send?: string;
-  workspace_id: string;
-};
+export type PromptOriginMeta =
+  | {
+      agent_name?: string;
+      hop: number;
+      in_reply_to?: string;
+      kind: string;
+      notify_on_complete?: boolean;
+      reply_watch_id?: string;
+      session_id: string;
+      title_at_send?: string;
+      workspace_id: string;
+    }
+  | {
+      kind: "component";
+      provenance: string;
+      title_at_send?: string;
+    };
 
 export type ProtocolRange = {
   max: number;
@@ -658,11 +926,6 @@ export type RowAction = {
   title: string;
 };
 
-export type RunDesignationSummary = {
-  brief?: string;
-  index: number;
-};
-
 export type Section = {
   rows: Array<Row>;
   title?: string;
@@ -707,6 +970,7 @@ export type SessionCatalogEventPayload = {
   execution_location_changed?: boolean;
   kind: string;
   name?: string;
+  name_changed?: boolean;
   profile_id: string;
   profile_name: string;
   session_id: string;
@@ -717,6 +981,22 @@ export type SessionCatalogEventPayload = {
 export type SessionCommandsChangedPayload = {
   revision: string;
   session_id: string;
+};
+
+export type SessionComponentLiveClosedEvent = {
+  reason: string;
+};
+
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
 };
 
 export type SessionConsumerDegradedPayload = {
@@ -762,7 +1042,8 @@ export type SessionEventPayload = {
     | "error"
     | "agent_crashed"
     | "hook_stopped"
-    | "shutdown";
+    | "shutdown"
+    | "session_move";
   task_id?: string;
   timestamp: string;
   turn_id: string;
@@ -791,6 +1072,8 @@ export type SettingsLogTailEventPayload = {
 };
 
 export type SubagentPayload = {
+  archived_at: string | null;
+  attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
   created_at: string;
@@ -869,83 +1152,6 @@ export type SubagentWorktreePayload = {
 export type SubagentsSnapshotEvent = {
   session_id: string;
   subagents: Array<SubagentPayload>;
-};
-
-export type TaskReferencePayload = {
-  effective_paused?: boolean;
-  id: string;
-  identifier?: string;
-  latest_event_seq: number;
-  owner?: Ownership | null;
-  paused?: boolean;
-  paused_by_task_id?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  workspace_id?: string;
-};
-
-export type TaskRunSummaryPayload = {
-  attempt: number;
-  claim_token_hash?: string;
-  claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
-  designation?: RunDesignationSummary | null;
-  designation_group_id?: string;
-  ended_at?: string | null;
-  error?: string;
-  failure_kind?: string;
-  heartbeat_at?: string | null;
-  id: string;
-  lease_until?: string | null;
-  max_attempts: number;
-  previous_run_id?: string;
-  queued_at: string;
-  recovery_count: number;
-  resolved_worktree_mode: "none" | "ref" | "per_run";
-  resolved_worktree_ref?: string;
-  session_id?: string;
-  started_at?: string | null;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-  worktree_id?: string;
-};
-
-export type TaskStreamEventPayload = {
-  sequence: number;
-  timeline: TaskTimelineItemPayload;
-  type: string;
-};
-
-export type TaskTimelineItemPayload = {
-  actor: ActorIdentity;
-  event_id: string;
-  event_type: string;
-  origin: Origin;
-  payload?: unknown;
-  reason?: string;
-  run?: TaskRunSummaryPayload | null;
-  sequence: number;
-  task: TaskReferencePayload;
-  timestamp: string;
 };
 
 export type TerminalCapabilitiesPayload = {
@@ -1036,6 +1242,13 @@ export type TranscriptSnapshotPayload = {
   workspace_path?: string;
 };
 
+export type TranscriptblockNode = {
+  children?: Array<TranscriptblockNode>;
+  id?: string;
+  props: unknown;
+  type: string;
+};
+
 export type UIMessage = {
   id: string;
   metadata?: unknown;
@@ -1085,13 +1298,25 @@ export type ViewChrome = {
   throttle_ms?: number;
 };
 
+export type ViewCollection = {
+  block: string;
+  first_seq?: number | null;
+  from: string;
+  items: Array<unknown>;
+  last_seq?: number | null;
+  op: string;
+};
+
 export type ViewFrame = {
+  block?: Block | null;
+  collection?: ViewCollection | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
   in_reply_to?: number;
   patch?: ViewPatch | null;
   payload?: ViewPayload | null;
+  resync?: boolean;
   revision: string;
   view_session: string;
 };
@@ -1110,6 +1335,7 @@ export type ViewPayload = {
   empty?: EmptyState | null;
   form?: FormBody | null;
   grid?: GridBody | null;
+  panel?: Panel;
   sections?: Array<Section>;
   view: string;
 };
@@ -1662,11 +1888,69 @@ export type StreamSessionCatalogResponses = {
     | SessionCatalogEventPayload
     | SessionAttentionEventPayload
     | OperatorNotificationEventPayload
-    | AgentInstancePayload;
+    | AgentInstancePayload
+    | MCPAuthGrantRejectedEventPayload;
 };
 
 export type StreamSessionCatalogResponse =
   StreamSessionCatalogResponses[keyof StreamSessionCatalogResponses];
+
+export type StreamSessionComponentLiveData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+    /**
+     * Opaque stream token
+     */
+    token: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream";
+};
+
+export type StreamSessionComponentLiveErrors = {
+  /**
+   * Invalid stream token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Live session has closed
+   */
+  410: ErrorPayload;
+};
+
+export type StreamSessionComponentLiveError =
+  StreamSessionComponentLiveErrors[keyof StreamSessionComponentLiveErrors];
+
+export type StreamSessionComponentLiveResponses = {
+  /**
+   * component.live.frame and component.live.closed events
+   */
+  200: SessionComponentLiveFrame | SessionComponentLiveClosedEvent;
+};
+
+export type StreamSessionComponentLiveResponse =
+  StreamSessionComponentLiveResponses[keyof StreamSessionComponentLiveResponses];
 
 export type StreamGlobalSessionData = {
   body?: never;
@@ -1783,61 +2067,6 @@ export type StreamSettingsObservabilityLogTailResponses = {
 
 export type StreamSettingsObservabilityLogTailResponse =
   StreamSettingsObservabilityLogTailResponses[keyof StreamSettingsObservabilityLogTailResponses];
-
-export type StreamTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Replay events after the supplied task stream sequence
-     */
-    after_sequence?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/stream";
-};
-
-export type StreamTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task stream query
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type StreamTaskError = StreamTaskErrors[keyof StreamTaskErrors];
-
-export type StreamTaskResponses = {
-  /**
-   * Standard SSE message stream; the payload type identifies each task event
-   */
-  200: TaskStreamEventPayload;
-};
-
-export type StreamTaskResponse = StreamTaskResponses[keyof StreamTaskResponses];
 
 export type StreamTerminalsAggregateData = {
   body?: never;

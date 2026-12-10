@@ -39,7 +39,7 @@ type controlLink struct {
 	outgoing  chan remoteproto.ControlMessage
 	minted    chan struct{}
 	connected atomic.Bool
-	unlink    func(context.Context)
+	unlink    func(context.Context) error
 	onLease   func(context.Context)
 	peers     atomic.Pointer[[]remoteproto.HostedPeer]
 }
@@ -326,7 +326,9 @@ func (c *controlLink) finishSecurity(
 ) error {
 	ack := remoteproto.SecurityAck{SecurityEpoch: snapshot.SecurityEpoch}
 	if !snapshot.Linked {
-		c.unlink(ctx)
+		if err := c.unlink(ctx); err != nil {
+			return err
+		}
 		if err := sendControl(ctx, socket, remoteproto.ControlAck, snapshot.SecurityEpoch, ack); err != nil {
 			c.logger.DebugContext(ctx, "Could not acknowledge remote unlink", "computer_id", c.id)
 		}

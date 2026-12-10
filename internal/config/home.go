@@ -32,6 +32,12 @@ const (
 	SessionAttachmentsDirName = "session-attachments"
 	// RestartsDirName is the directory used for persisted daemon restart operations.
 	RestartsDirName = "restarts"
+	// UpgradeDirName is the directory used for staging in-place SQLite upgrades.
+	UpgradeDirName = "upgrade"
+	// BackupsDirName is the directory used for pre-upgrade database backups.
+	BackupsDirName = "backups"
+	// UpgradeStatusFileName records structured progress and failures for an in-place SQLite upgrade.
+	UpgradeStatusFileName = "status.json"
 	// LogsDirName is the directory used for structured logs.
 	LogsDirName = "logs"
 	// BinDirName is the directory for runtime binaries managed by CompozyOS.
@@ -77,6 +83,9 @@ type HomePaths struct {
 	ToolArtifactsDir      string
 	SessionAttachmentsDir string
 	RestartsDir           string
+	UpgradeDir            string
+	BackupsDir            string
+	UpgradeStatusFile     string
 	LogsDir               string
 	ExtensionDataRoot     string
 	BinDir                string
@@ -245,6 +254,9 @@ func ResolveHomePathsFrom(homeDir string) (HomePaths, error) {
 		ToolArtifactsDir:      filepath.Join(root, ToolArtifactsDirName),
 		SessionAttachmentsDir: filepath.Join(root, SessionAttachmentsDirName),
 		RestartsDir:           filepath.Join(root, RestartsDirName),
+		UpgradeDir:            filepath.Join(root, UpgradeDirName),
+		BackupsDir:            filepath.Join(root, BackupsDirName),
+		UpgradeStatusFile:     filepath.Join(root, UpgradeDirName, UpgradeStatusFileName),
 		LogsDir:               filepath.Join(root, LogsDirName),
 		ExtensionDataRoot:     filepath.Join(root, ExtensionDataDirName),
 		BinDir:                filepath.Join(root, BinDirName),

@@ -99,10 +99,20 @@ func (c *lintContext) actionOutputSchema(node dsl.Node) (refs.Schema, bool) {
 	case dsl.ActionRunAgent:
 		params, err := decodeRunAgentNodeParams(node.Params)
 		// Invalid params expose no trustworthy output schema, so downstream reference checks stop here.
-		if err != nil || len(params.OutputSchema) == 0 {
+		if err != nil {
 			return nil, false
 		}
-		return convertSchema(params.OutputSchema), true
+		if len(params.OutputSchema) == 0 {
+			if params.AwaitSubagents {
+				return awaitSubagentReferenceSchema(), true
+			}
+			return nil, false
+		}
+		schema := convertSchema(params.OutputSchema)
+		if params.AwaitSubagents {
+			addAwaitSubagentReferenceFields(schema)
+		}
+		return schema, true
 	case dsl.ActionRunLoop:
 		if c.legacyRunLoopOutputSchema {
 			return refs.Schema{
@@ -150,6 +160,46 @@ func (c *lintContext) toolOutputSchema(node dsl.Node) (refs.Schema, bool) {
 		return nil, false
 	}
 	return schema, true
+}
+
+func addAwaitSubagentReferenceFields(schema refs.Schema) {
+	if len(schema) == 0 {
+		return
+	}
+	target := map[string]any(schema)
+	if isFullJSONSchema(target) {
+		props, ok := target[jsonSchemaPropertiesKey].(map[string]any)
+		if !ok {
+			props = map[string]any{}
+			target[jsonSchemaPropertiesKey] = props
+		}
+		target = props
+	}
+	aggregate := awaitSubagentReferenceSchema()
+	for _, key := range awaitSubagentAggregateFields {
+		target[key] = aggregate[key]
+	}
+}
+
+func awaitSubagentReferenceSchema() refs.Schema {
+	return refs.Schema{
+		resultTextKey:             map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+		watchEventsFieldSessionID: map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+		"tokens_used":             map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
+		subagentSummaryKey: map[string]any{
+			jsonSchemaTypeKey: jsonSchemaArrayType,
+			jsonSchemaItemsKey: map[string]any{
+				jsonSchemaTypeKey: jsonSchemaObjectType,
+				jsonSchemaPropertiesKey: map[string]any{
+					"id":                  map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+					namespaceStatusKey:    map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+					subagentTokensUsedKey: map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
+				},
+			},
+		},
+		awaitSubagentsCompleteKey: map[string]any{jsonSchemaTypeKey: jsonSchemaBooleanType},
+		awaitTimedOutKey:          map[string]any{jsonSchemaTypeKey: jsonSchemaBooleanType},
+	}
 }
 
 func convertSchema(schema dsl.Schema) refs.Schema {
@@ -213,7 +263,11 @@ func referenceFieldSchema(fields refs.Schema) refs.Schema {
 			properties[key] = shorthandPropertySchema(value)
 		}
 	}
-	return refs.Schema{"type": "object", "properties": properties, "additionalProperties": false}
+	return refs.Schema{
+		jsonSchemaTypeKey:                 jsonSchemaObjectType,
+		jsonSchemaPropertiesKey:           properties,
+		jsonSchemaAdditionalPropertiesKey: false,
+	}
 }
 
 func outputIsJSONSchema(node dsl.Node) bool {

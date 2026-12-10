@@ -8,7 +8,11 @@ export interface CreatedSessionTarget {
   route: OsWindowRoute;
   /** The desktop the session lands on; omitted uses the client's active desktop. */
   desktopId?: string;
+  /** A replacement can reuse only the window that owns the source. */
+  replaceSessionInstanceKey?: string;
 }
+
+export type CreatedSessionOpen = OsOpenTarget & CreatedSessionTarget;
 
 type HostState = Pick<ReturnType<RoutingManager["getState"]>, "client" | "windows" | "focusedId">;
 
@@ -44,6 +48,12 @@ export function createdSessionHostWindow(
     instanceKey: target.instanceKey,
   });
   if (owner) return null;
+  if (target.replaceSessionInstanceKey) {
+    return mruWindowInstance(state.windows, client.focusOrder, {
+      app: "session",
+      instanceKey: target.replaceSessionInstanceKey,
+    });
+  }
   const desktopId = target.desktopId ?? client.activeDesktopId;
   const candidates: Record<string, OsWindow> = {};
   const empty: Record<string, OsWindow> = {};

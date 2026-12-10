@@ -9,7 +9,7 @@ Continue a session with another agent, runtime, or declared route
 
 ### Synopsis
 
-Start a new session for another agent with the source conversation carried over as historical context. The source session is never changed. Re-running with the same --idempotency-key and arguments prints the recorded result instead of creating a second session.
+Start a new session for another agent with the source conversation carried over as historical context. Use --replace-source to stop and hide the source. Re-running with the same --idempotency-key and arguments prints the recorded result instead of creating a second session.
 
 ```
 compozy session continue <session-id> [flags]
@@ -30,6 +30,7 @@ compozy session continue <session-id> [flags]
       --name string                 Name of the new session (defaults to the source title)
       --provider string             Provider for the new session's runtime
       --reasoning-effort string     Reasoning effort for the new session
+      --replace-source              Stop and hide the source after the new session takes its place
       --route int                   1-based declared route of the agent's fallback_chain (excludes every runtime flag)
       --speed string                Speed for the new session (normal|fast)
 ```

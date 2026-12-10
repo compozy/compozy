@@ -30,7 +30,8 @@ export function useFontAppearance(): FontAppearanceHandle {
     setFont: (role, family) => {
       // mutateAsync, not mutate callbacks: TanStack only runs per-call callbacks
       // for the latest call, so an earlier overlapping save would fail silently.
-      // The optimistic choice is rolled back; say why instead of just reverting.
+      // The serialized `settings-shell` mutation queue attaches and advances
+      // `expected_revision` per write so rapid changes do not conflict with each other.
       mutation
         .mutateAsync({
           config: {
@@ -39,6 +40,13 @@ export function useFontAppearance(): FontAppearanceHandle {
           },
         })
         .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            Reflect.get(error, "status") === 409 &&
+            Reflect.get(error, "code") === "settings_stale"
+          ) {
+            void query.refetch();
+          }
           const subject = role === "sans" ? "Interface font" : "Code font";
           toast.error(
             error instanceof Error && error.message

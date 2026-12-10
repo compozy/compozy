@@ -16,7 +16,7 @@ type AgentIdentityCatalogHook = (
   scope: AgentIdentityScope
 ) => readonly AgentIdentitySource[] | undefined;
 
-const noAgentCatalog: AgentIdentityCatalogHook = () => undefined;
+export const noAgentCatalog: AgentIdentityCatalogHook = () => undefined;
 
 /**
  * The hook that reads the agent catalog. Views stay network-free: alone they read humanized slugs

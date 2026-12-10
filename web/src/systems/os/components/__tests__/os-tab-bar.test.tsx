@@ -137,7 +137,7 @@ function solo(id: string, windowId: string, pinned = false): LayoutTab {
 
 const TABS: LayoutTab[] = [
   solo("tab:dash", "w-dash", true),
-  solo("tab:tasks", "w-tasks"),
+  solo("tab:automations", "w-automations"),
   {
     id: "tab:split",
     pinned: false,
@@ -158,12 +158,12 @@ const TABS: LayoutTab[] = [
 function snapshot(
   tabs: LayoutTab[] = TABS,
   closedEntryCount = 1,
-  activeTabId = "tab:tasks",
+  activeTabId = "tab:automations",
   secondDesktop = false,
   extraWindows: WindowManagerWindow[] = []
 ): WindowManagerSnapshot {
   // A second desktop, "Review", holding one tab of its own: a Move ▸ To desktop destination.
-  const review = { ...win("w-review", "tasks", "tab:review"), desktopId: "desktop:review" };
+  const review = { ...win("w-review", "automations", "tab:review"), desktopId: "desktop:review" };
   return {
     version: 6,
     workspaceId: "workspace:test",
@@ -184,7 +184,7 @@ function snapshot(
     ],
     windows: {
       "w-dash": win("w-dash", "dashboard", "tab:dash"),
-      "w-tasks": win("w-tasks", "tasks", "tab:tasks"),
+      "w-automations": win("w-automations", "automations", "tab:automations"),
       "w-agents": win("w-agents", "agents", "tab:split"),
       "w-loops": win("w-loops", "loops", "tab:split"),
       "w-vault": win("w-vault", "vault", "tab:vault"),
@@ -244,8 +244,8 @@ function barState(options: BarOptions) {
       clientId: "client:web",
       presentationRevision: 1,
       activeDesktopId: "desktop:main",
-      focusedWindowId: "w-tasks",
-      focusOrder: options.focusOrder ?? ["w-tasks"],
+      focusedWindowId: "w-automations",
+      focusOrder: options.focusOrder ?? ["w-automations"],
       activeTab: {},
       connectedAt: "2026-11-12T00:00:00Z",
     },
@@ -348,17 +348,17 @@ describe("OsTabBar", () => {
 
     expect(tabs.map(tab => tab.getAttribute("data-testid"))).toEqual([
       "os-tab-tab:dash",
-      "os-tab-tab:tasks",
+      "os-tab-tab:automations",
       "os-tab-tab:split",
       "os-tab-tab:vault",
     ]);
-    expect(screen.getByTestId("os-tab-tab:tasks")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("os-tab-tab:automations")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("os-tab-tab:dash")).toHaveAttribute("data-pinned");
     expect(screen.getByTestId("os-tab-tab:split")).toHaveAccessibleName("Agents and 1 more");
   });
 
   it("Should name a split by the member this client focused last", () => {
-    renderBar({ focusOrder: ["w-loops", "w-tasks"] });
+    renderBar({ focusOrder: ["w-loops", "w-automations"] });
 
     expect(screen.getByTestId("os-tab-tab:split")).toHaveAttribute(
       "data-lead-window-id",
@@ -382,10 +382,10 @@ describe("OsTabBar", () => {
         .getByTestId(`os-tab-${tabId}`)
         .closest('[data-slot="os-tab"]')!
         .querySelector<HTMLButtonElement>('[data-slot="os-tab-close"]')!;
-    fireEvent.click(closeOf("tab:tasks"));
+    fireEvent.click(closeOf("tab:automations"));
     fireEvent.click(closeOf("tab:split"));
 
-    expect(coordinator.userClose).toHaveBeenCalledWith("w-tasks");
+    expect(coordinator.userClose).toHaveBeenCalledWith("w-automations");
     expect(manager.closeWindowScoped).toHaveBeenCalledWith("w-agents", "group");
   });
 
@@ -431,14 +431,16 @@ describe("OsTabBar", () => {
     ).toEqual([-1, 0, -1, -1]);
     // The close buttons are not tab stops of their own.
     expect(
-      tab("tab:tasks").closest('[data-slot="os-tab"]')!.querySelector('[data-slot="os-tab-close"]')
+      tab("tab:automations")
+        .closest('[data-slot="os-tab"]')!
+        .querySelector('[data-slot="os-tab-close"]')
     ).toHaveAttribute("tabindex", "-1");
 
-    act(() => tab("tab:tasks").focus());
+    act(() => tab("tab:automations").focus());
     await user.keyboard("{ArrowRight}");
     expect(tab("tab:split")).toHaveFocus();
     expect(tab("tab:split").tabIndex).toBe(0);
-    expect(tab("tab:tasks").tabIndex).toBe(-1);
+    expect(tab("tab:automations").tabIndex).toBe(-1);
     await user.keyboard("{End}");
     expect(tab("tab:vault")).toHaveFocus();
     await user.keyboard("{ArrowRight}");
@@ -450,7 +452,7 @@ describe("OsTabBar", () => {
     // Moving focus never activates; Enter on the focused tab does.
     expect(coordinator.userFocus).not.toHaveBeenCalled();
     await user.keyboard("{ArrowRight}{Enter}");
-    expect(coordinator.userFocus).toHaveBeenCalledExactlyOnceWith("w-tasks");
+    expect(coordinator.userFocus).toHaveBeenCalledExactlyOnceWith("w-automations");
   });
 
   it("Should enter the bar on the active tab once focus has left it [R2-11]", async () => {
@@ -480,13 +482,13 @@ describe("OsTabBar", () => {
     const user = userEvent.setup();
     const { coordinator, update } = renderBar();
 
-    act(() => screen.getByTestId("os-tab-tab:tasks").focus());
+    act(() => screen.getByTestId("os-tab-tab:automations").focus());
     await user.keyboard("{Shift>}{F10}{/Shift}");
     await user.click(await screen.findByRole("menuitem", { name: /^Close tab(?!s)/ }));
-    expect(coordinator.userClose).toHaveBeenCalledExactlyOnceWith("w-tasks");
+    expect(coordinator.userClose).toHaveBeenCalledExactlyOnceWith("w-automations");
 
-    update({ tabs: TABS.filter(tab => tab.id !== "tab:tasks"), activeTabId: "tab:split" });
-    expect(screen.queryByTestId("os-tab-tab:tasks")).toBeNull();
+    update({ tabs: TABS.filter(tab => tab.id !== "tab:automations"), activeTabId: "tab:split" });
+    expect(screen.queryByTestId("os-tab-tab:automations")).toBeNull();
     expect(screen.getByTestId("os-tab-tab:split")).toHaveFocus();
   });
 
@@ -509,7 +511,7 @@ describe("OsTabBar", () => {
 
     update({ tabs: TABS.filter(tab => tab.id !== "tab:vault") });
     // The active tab, not the tab focused before the X, takes focus and the one stop.
-    expect(screen.getByTestId("os-tab-tab:tasks")).toHaveFocus();
+    expect(screen.getByTestId("os-tab-tab:automations")).toHaveFocus();
     expect(stops()).toEqual([-1, 0, -1]);
   });
 
@@ -523,9 +525,9 @@ describe("OsTabBar", () => {
     menu.append(item);
     document.body.append(menu);
 
-    act(() => screen.getByTestId("os-tab-tab:tasks").focus());
+    act(() => screen.getByTestId("os-tab-tab:automations").focus());
     act(() => item.focus());
-    update({ tabs: TABS.filter(tab => tab.id !== "tab:tasks"), activeTabId: "tab:split" });
+    update({ tabs: TABS.filter(tab => tab.id !== "tab:automations"), activeTabId: "tab:split" });
     expect(item).toHaveFocus();
 
     act(() => menu.remove());
@@ -547,7 +549,7 @@ describe("OsTabBar", () => {
 
     await waitFor(() => expect(dash).toHaveFocus());
     await user.keyboard("{ArrowRight}");
-    expect(screen.getByTestId("os-tab-tab:tasks")).toHaveFocus();
+    expect(screen.getByTestId("os-tab-tab:automations")).toHaveFocus();
   });
 
   it("Should return focus to the tab a right-click menu came from when Escape closes it [F9]", async () => {
@@ -596,7 +598,7 @@ describe("OsTabBar", () => {
     // The active tab's window is not projected, so the bar shows no active tab.
     const ghost = solo("tab:ghost", "w-ghost");
     const { update } = renderBar({
-      tabs: [solo("tab:tasks", "w-tasks"), solo("tab:vault", "w-vault"), ghost],
+      tabs: [solo("tab:automations", "w-automations"), solo("tab:vault", "w-vault"), ghost],
       activeTabId: "tab:ghost",
     });
     expect(
@@ -606,14 +608,14 @@ describe("OsTabBar", () => {
     ).toEqual(["false", "false"]);
 
     act(() => screen.getByTestId("os-tab-tab:vault").focus());
-    update({ tabs: [solo("tab:tasks", "w-tasks"), ghost], activeTabId: "tab:ghost" });
-    expect(screen.getByTestId("os-tab-tab:tasks")).toHaveFocus();
+    update({ tabs: [solo("tab:automations", "w-automations"), ghost], activeTabId: "tab:ghost" });
+    expect(screen.getByTestId("os-tab-tab:automations")).toHaveFocus();
   });
 
   it("Should hand focus to New tab when the focused tab was the last one [R2-11]", () => {
-    const { update } = renderBar({ tabs: [solo("tab:tasks", "w-tasks")] });
+    const { update } = renderBar({ tabs: [solo("tab:automations", "w-automations")] });
 
-    act(() => screen.getByTestId("os-tab-tab:tasks").focus());
+    act(() => screen.getByTestId("os-tab-tab:automations").focus());
     update({ tabs: [] });
     expect(screen.getByRole("button", { name: /^New tab/ })).toHaveFocus();
   });
@@ -642,17 +644,17 @@ describe("OsTabBar", () => {
 
   it("Should leave out bulk closes that reach no tab on a bar of one unpinned tab [US-006.EC-4]", async () => {
     const user = userEvent.setup();
-    renderBar({ tabs: [solo("tab:tasks", "w-tasks")] });
+    renderBar({ tabs: [solo("tab:automations", "w-automations")] });
 
-    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:tasks"));
+    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:automations"));
     const menu = await screen.findByRole("menu");
     // Nothing to move, split with or arrange: those submenus are gone, not left empty.
     expect(itemNames(menu)).toEqual(["Pin tab", "Close tab", "Close", "Reopen closed tab"]);
-    expect(screen.queryByTestId("os-tab-move-menu-tab:tasks")).toBeNull();
-    expect(screen.queryByTestId("os-tab-split-with-menu-tab:tasks")).toBeNull();
-    expect(screen.queryByTestId("os-tab-arrange-menu-tab:tasks")).toBeNull();
+    expect(screen.queryByTestId("os-tab-move-menu-tab:automations")).toBeNull();
+    expect(screen.queryByTestId("os-tab-split-with-menu-tab:automations")).toBeNull();
+    expect(screen.queryByTestId("os-tab-arrange-menu-tab:automations")).toBeNull();
     // The tab itself is unpinned, so "All tabs" still closes something; nothing else does.
-    const close = await openSubmenu(user, "os-tab-close-menu-tab:tasks");
+    const close = await openSubmenu(user, "os-tab-close-menu-tab:automations");
     expect(itemNames(close)).toEqual(["All tabs"]);
   });
 
@@ -660,7 +662,7 @@ describe("OsTabBar", () => {
     const user = userEvent.setup();
     const { manager } = renderBar({ closedEntryCount: 1 });
 
-    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:tasks"));
+    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:automations"));
     await user.click(await screen.findByRole("menuitem", { name: /^Reopen closed tab/ }));
     expect(manager.reopenWindow).toHaveBeenCalledOnce();
   });
@@ -668,7 +670,7 @@ describe("OsTabBar", () => {
   it("Should leave Reopen closed tab out of the menu when nothing was closed [US-006.EC-4]", async () => {
     renderBar({ closedEntryCount: 0 });
 
-    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:tasks"));
+    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:automations"));
     expect(await screen.findByRole("menuitem", { name: "Pin tab" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /^Reopen closed tab/ })).toBeNull();
   });
@@ -677,12 +679,12 @@ describe("OsTabBar", () => {
     const user = userEvent.setup();
     const { manager } = renderBar();
 
-    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:tasks"));
+    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:automations"));
     // The first regular tab cannot move among the pins; with one desktop there is no To desktop.
-    let move = await openSubmenu(user, "os-tab-move-menu-tab:tasks");
+    let move = await openSubmenu(user, "os-tab-move-menu-tab:automations");
     expect(itemNames(move)).toEqual(["Right"]);
     await user.click(within(move).getByRole("menuitem", { name: "Right" }));
-    expect(manager.moveTab).toHaveBeenCalledExactlyOnceWith("w-tasks", "right");
+    expect(manager.moveTab).toHaveBeenCalledExactlyOnceWith("w-automations", "right");
     await waitFor(() =>
       expect(document.querySelector('[data-slot="context-menu-content"]')).toBeNull()
     );
@@ -741,14 +743,14 @@ describe("OsTabBar", () => {
     const user = userEvent.setup();
     const { manager } = renderBar();
 
-    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:tasks"));
-    act(() => screen.getByTestId("os-tab-split-with-menu-tab:tasks").focus());
+    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:automations"));
+    act(() => screen.getByTestId("os-tab-split-with-menu-tab:automations").focus());
     await user.keyboard("{ArrowRight}");
     // Every other tab is offered, never the tab itself.
     expect(await screen.findByTestId("os-tab-split-with-tab:vault")).toBeInTheDocument();
-    expect(screen.queryByTestId("os-tab-split-with-tab:tasks")).toBeNull();
+    expect(screen.queryByTestId("os-tab-split-with-tab:automations")).toBeNull();
     await user.click(screen.getByTestId("os-tab-split-with-tab:vault"));
-    expect(manager.splitWithTab).toHaveBeenCalledExactlyOnceWith("tab:tasks", "tab:vault");
+    expect(manager.splitWithTab).toHaveBeenCalledExactlyOnceWith("tab:automations", "tab:vault");
 
     // The split tab's menu opens while the first one may still be leaving: once only one menu is
     // left, the closed menu's return focus must not have pulled focus out of the open one.
@@ -791,7 +793,10 @@ describe("OsTabBar", () => {
       fireEvent.click(screen.getByRole("button", { name: /^New tab/ }));
     });
 
-    expect(coordinator.userOpen).toHaveBeenCalledWith({ app: "new-tab", afterWindowId: "w-tasks" });
+    expect(coordinator.userOpen).toHaveBeenCalledWith({
+      app: "new-tab",
+      afterWindowId: "w-automations",
+    });
     expect(windowManagerStore.getSnapshot().context.paletteIntent).toEqual({
       kind: "destination",
       windowId: "w-new",
@@ -910,7 +915,7 @@ describe("OsTabBar", () => {
     expect(fetched).not.toContain("sess-plain");
     // A session with no agent and every non-session tab keep their generic mark.
     expect(markOf("tab:w-plain")).toBeNull();
-    expect(markOf("tab:tasks")).toBeNull();
+    expect(markOf("tab:automations")).toBeNull();
     expect(markOf("tab:split")).toBeNull();
   });
   it("Should title an untitled agent-started session tab by its agent's display label [#2066]", () => {

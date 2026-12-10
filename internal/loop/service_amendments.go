@@ -16,11 +16,20 @@ func (s *service) AmendNodeOutput(ctx context.Context, input AmendInput) (NodeAm
 	if err := input.Actor.Validate(); err != nil {
 		return NodeAmendment{}, fmt.Errorf("%w: amendment actor: %w", ErrValidation, err)
 	}
-	if err := s.rejectSelfOperation(ctx, input.WorkspaceID, input.RunID, input.Actor); err != nil {
+	if err := authorizeActorMutationScope(input.Actor); err != nil {
 		return NodeAmendment{}, err
 	}
 	run, err := s.store.GetLoopRun(ctx, input.WorkspaceID, input.RunID)
 	if err != nil {
+		return NodeAmendment{}, err
+	}
+	if err := authorizeRunMutationProfile(run, input.Actor); err != nil {
+		return NodeAmendment{}, err
+	}
+	if err := rejectHistoricalRunMutation(run); err != nil {
+		return NodeAmendment{}, err
+	}
+	if err := s.rejectSelfOperation(ctx, input.WorkspaceID, input.RunID, input.Actor); err != nil {
 		return NodeAmendment{}, err
 	}
 	if input.Generation == 0 {

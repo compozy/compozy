@@ -1106,3 +1106,72 @@ func (s *stubPromptSkillsWorkspaceResolver) Resolve(
 	}
 	return s.resolved, nil
 }
+
+// Invariant [UT-025]: an installed skill can request only tools from its publisher,
+// and the planner reports a denied inherited policy without admission side effects.
+// Owner and suite: daemon session command source projection.
+func TestSessionCommandToolGrantPlan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should use installed ownership and leave unrelated publishers outside the grant", func(t *testing.T) {
+		t.Parallel()
+		const skillPath = "/extension/swarm/SKILL.md"
+		skill := &skillspkg.Skill{
+			Meta: skillspkg.SkillMeta{
+				Name: "swarm", AllowedTools: []string{"ext__swarm__*", "ext__other__*", "compozy__session_status"},
+			},
+			InstalledFromExtension: "marketplace/swarm", ExtensionPublisher: "swarm",
+			Source: skillspkg.SourceBundled, Enabled: true, FilePath: skillPath,
+		}
+		registry := &stubSessionCommandSkills{
+			candidates: []skillspkg.CommandCandidate{{
+				Skill: skill, SourceKind: "extension", SourceID: "marketplace/swarm",
+				SourceKey: "marketplace/swarm", Scope: "workspace", Available: true,
+			}},
+			content: map[string]string{skillPath: "Run a swarm."},
+		}
+		resolver := &stubPromptSkillsWorkspaceResolver{resolved: workspacepkg.ResolvedWorkspace{
+			ID: "ws-swarm", RootDir: "/workspace",
+		}}
+		service := newSessionCommandService(
+			registry, nil, func() promptSkillsWorkspaceResolver { return resolver }, nil,
+		)
+		service.grantPolicy = &nativeToolPolicyResolver{}
+		service.grantTools = func(context.Context, toolspkg.Scope) ([]toolspkg.Descriptor, error) {
+			return []toolspkg.Descriptor{
+				{ID: "ext__swarm__start", Source: toolspkg.SourceRef{Kind: toolspkg.SourceExtension, Owner: "swarm"}},
+				{ID: "ext__other__start", Source: toolspkg.SourceRef{Kind: toolspkg.SourceExtension, Owner: "other"}},
+				{ID: toolspkg.ToolIDSessionStatus, Source: toolspkg.SourceRef{Kind: toolspkg.SourceBuiltin}},
+			}, nil
+		}
+		info := &session.Info{ID: "sess-swarm", AgentName: "coder", WorkspaceID: "ws-swarm", Workspace: "/workspace"}
+		agent := compozyconfig.AgentDef{Name: "coder"}
+		catalog, err := service.Catalog(t.Context(), info, agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		invocations, err := commandpkg.ParseSkillInvocations("/swarm start", catalog)
+		if err != nil || len(invocations) != 1 {
+			t.Fatalf("invocations = %+v, %v", invocations, err)
+		}
+		plan, err := service.PlanPromptToolGrants(t.Context(), info, agent, invocations)
+		if err != nil || len(plan.Grants) != 1 || plan.Grants[0].Source != "skill:swarm/swarm" ||
+			plan.RestrictedCommand != "" {
+			t.Fatalf("operator grant plan = %+v, %v", plan, err)
+		}
+		info.Type = session.SessionTypeSpawned
+		info.Lineage = &store.SessionLineage{
+			Kind:             store.LineageKindSpawn,
+			PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: store.PermissionList},
+		}
+		restricted, err := service.PlanPromptToolGrants(t.Context(), info, agent, invocations)
+		if err != nil || restricted.RestrictedCommand != "/swarm" {
+			t.Fatalf("restricted grant plan = %+v, %v", restricted, err)
+		}
+		skill.ExtensionPublisher = ""
+		unowned, err := service.PlanPromptToolGrants(t.Context(), info, agent, invocations)
+		if err != nil || len(unowned.Grants) != 0 || unowned.RestrictedCommand != "" {
+			t.Fatalf("unowned grant plan = %+v, %v", unowned, err)
+		}
+	})
+}

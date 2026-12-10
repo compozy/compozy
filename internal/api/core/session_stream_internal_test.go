@@ -1532,8 +1532,13 @@ func TestSubagentSnapshotCarriesEveryPage(t *testing.T) {
 	t.Run("Should follow the cursor past the first page", func(t *testing.T) {
 		t.Parallel()
 		service := &subagentStreamStub{t: t, subscribed: true, pages: map[string]store.SubagentPage{
-			"":       {Items: []store.SessionSubagent{{ID: "sub-new", Status: "running"}}, NextCursor: "page-2"},
-			"page-2": {Items: []store.SessionSubagent{{ID: "sub-old", Status: "completed"}}},
+			"": {Items: []store.SessionSubagent{{ID: "sub-new", Status: "running"}}, NextCursor: "page-2"},
+			"page-2": {
+				Items: []store.SessionSubagent{{ID: "sub-old", Status: "completed"}},
+				ChildFields: map[string]store.SubagentChildFields{
+					"sub-old": {ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))},
+				},
+			},
 		}}
 		handlers := &BaseHandlers{Subagents: service}
 		writer := &streamTestFlushWriter{}
@@ -1545,9 +1550,25 @@ func TestSubagentSnapshotCarriesEveryPage(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		body := writer.String()
-		if !strings.Contains(body, `"sub-new"`) || !strings.Contains(body, `"sub-old"`) {
-			t.Fatalf("snapshot dropped a page: %s", body)
+		_, data, ok := strings.Cut(writer.String(), "\ndata: ")
+		if !ok {
+			t.Fatalf("snapshot has no data: %s", writer.String())
+		}
+		var snapshot contract.SubagentsSnapshotEvent
+		if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		archivedByID := make(map[string]*time.Time, len(snapshot.Subagents))
+		for i := range snapshot.Subagents {
+			row := &snapshot.Subagents[i]
+			archivedByID[row.SubagentID] = row.ArchivedAt
+		}
+		if stamp, ok := archivedByID["sub-new"]; !ok || stamp != nil {
+			t.Fatalf("sub-new archive timestamp = %v, present = %t", stamp, ok)
+		}
+		if stamp := archivedByID["sub-old"]; stamp == nil ||
+			!stamp.Equal(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("sub-old archive timestamp = %v", stamp)
 		}
 	})
 }

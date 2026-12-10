@@ -20,7 +20,6 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,6 +30,20 @@ func testEventSummaryWithContent(summary store.EventSummary, content json.RawMes
 
 func TestSessionPayloadFromInfo(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should expose the last stop actor after resume and the initial zero sequence", func(t *testing.T) {
+		t.Parallel()
+		resumed := core.SessionPayloadFromInfo(
+			&session.Info{State: session.StateActive, StopActor: "human", StopSeq: 2},
+		)
+		if resumed.StoppedBy != "human" || resumed.StopSeq == nil || *resumed.StopSeq != 2 {
+			t.Fatalf("resumed session stop facts = %+v", resumed)
+		}
+		fresh := core.SessionPayloadFromStoreInfo(&store.SessionInfo{})
+		if fresh.StoppedBy != "" || fresh.StopSeq == nil || *fresh.StopSeq != 0 {
+			t.Fatalf("fresh session stop facts = %+v", fresh)
+		}
+	})
 
 	t.Run("Should expose effective permission degradation", func(t *testing.T) {
 		t.Parallel()
@@ -895,7 +908,7 @@ func TestJobPayloadFromJobCopiesNestedOptionalFields(t *testing.T) {
 		now := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
 		nextRun := now.Add(time.Hour)
 		schedule := automationpkg.ScheduleSpec{Mode: automationpkg.ScheduleModeEvery, Interval: "10m"}
-		owner := taskpkg.Ownership{Kind: taskpkg.OwnerKindPool, Ref: "triage"}
+		owner := automationpkg.JobTaskOwnership{Kind: "pool", Ref: "triage"}
 		jobTask := automationpkg.JobTaskConfig{
 			Title: "Review queue",
 			Owner: &owner,

@@ -1,7 +1,6 @@
 package redact
 
 import (
-	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -19,8 +18,9 @@ type Engine struct {
 }
 
 var (
-	processEngine   atomic.Pointer[Engine]
-	processSnapshot sync.Once
+	processEngine        atomic.Pointer[Engine]
+	processSnapshot      sync.Once
+	defaultProcessEngine = &Engine{heuristicsEnabled: true}
 )
 
 // New constructs an independent redaction engine.
@@ -28,15 +28,35 @@ func New(opts Options) *Engine {
 	return &Engine{heuristicsEnabled: !opts.Disabled}
 }
 
+// ProcessEngine returns the process-wide redaction engine without allocating.
+func ProcessEngine() *Engine {
+	return processRedactor()
+}
+
 // RedactString removes secret material from free text.
 func (e *Engine) RedactString(value string) string {
-	redacted := exactRedactString(value)
+	return e.redactStringWithSecrets(value, dynamicSecrets.valuesSnapshot())
+}
+
+func (e *Engine) redactStringWithSecrets(value string, secrets []string) string {
+	if value == "" {
+		return ""
+	}
+	redacted := exactRedactStringWithSecrets(value, secrets)
 	if e == nil || !e.heuristicsEnabled {
 		return redacted
 	}
-	for _, pattern := range heuristicProviderTokenPatterns {
-		if strings.Contains(redacted, pattern.prefix) {
-			redacted = pattern.expression.ReplaceAllString(redacted, Marker)
+	if len(redacted) >= minProviderTokenLength {
+		if mask := providerTokenCandidateMask(redacted); mask != 0 {
+			for i := range heuristicProviderTokenPatterns {
+				pattern := &heuristicProviderTokenPatterns[i]
+				if (mask&pattern.kind) == 0 || len(redacted) < pattern.minLen {
+					continue
+				}
+				if pattern.hasPrefix(redacted) {
+					redacted = pattern.expression.ReplaceAllString(redacted, Marker)
+				}
+			}
 		}
 	}
 	return redactEntropyCandidates(redacted)
@@ -56,9 +76,8 @@ func Enabled() bool {
 }
 
 func processRedactor() *Engine {
-	engine := processEngine.Load()
-	if engine != nil {
+	if engine := processEngine.Load(); engine != nil {
 		return engine
 	}
-	return New(Options{})
+	return defaultProcessEngine
 }

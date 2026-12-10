@@ -8,14 +8,22 @@ import {
 } from "../vault-list-filters";
 
 describe("vault-list-filters", () => {
-  it("Should expose one namespace select field with all vault namespaces", () => {
+  it("Should expose one namespace select field with every daemon vault namespace", () => {
     const fields = buildVaultFilterFields();
     expect(fields).toHaveLength(1);
     const [field] = fields;
     expect(field).toMatchObject({ key: "namespace", type: "select" });
     const values = "options" in field ? (field.options ?? []).map(option => option.value) : [];
-    expect(values).toContain("sessions");
-    expect(values).toContain("providers");
+    expect(values).toEqual([
+      "automation",
+      "extensions",
+      "hooks",
+      "mcp",
+      "observability",
+      "profiles",
+      "providers",
+      "sessions",
+    ]);
   });
 
   it("Should emit no chips when the namespace filter is 'all'", () => {
@@ -36,6 +44,15 @@ describe("vault-list-filters", () => {
     ];
     applyVaultFilterChips(chips, { onNamespaceChange });
     expect(onNamespaceChange).toHaveBeenCalledWith("providers");
+  });
+
+  it.each(["profiles", "observability"])("Should map the %s chip back to its namespace", value => {
+    const onNamespaceChange = vi.fn();
+    applyVaultFilterChips(
+      [{ id: "vault-filter-namespace", field: "namespace", operator: "is", values: [value] }],
+      { onNamespaceChange }
+    );
+    expect(onNamespaceChange).toHaveBeenCalledWith(value);
   });
 
   it("Should reset to 'all' when the namespace chip is cleared or invalid", () => {

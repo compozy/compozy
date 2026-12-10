@@ -20,9 +20,5 @@ function indexFor(messages: readonly object[]): SteerProvenanceIndex {
 /** Binds steer markers to message identities over the thread's loaded messages (per thread, per session). */
 export function SteerProvenanceProvider({ children }: { children: ReactNode }) {
   const { messages } = useSessionTranscriptThreadState();
-  return (
-    <SteerProvenanceContext.Provider value={indexFor(messages)}>
-      {children}
-    </SteerProvenanceContext.Provider>
-  );
+  return <SteerProvenanceContext value={indexFor(messages)}>{children}</SteerProvenanceContext>;
 }

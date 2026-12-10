@@ -27,6 +27,7 @@ import { SessionChildrenCheckbox } from "./session-children-checkbox";
 import { SessionDeleteActions } from "./session-delete-actions";
 import { sessionWaitingOn } from "../lib/session-pull-request";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
+import type { SessionDeleteSubagentRows } from "../hooks/session-lifecycle-types";
 
 export interface SessionDeleteDialogSetProps {
   open: boolean;
@@ -39,6 +40,8 @@ export interface SessionDeleteDialogSetProps {
   /** `processes` answers what happens to running processes; absent when none run. */
   onConfirm: (processes?: SessionProcessPolicy) => void;
   onRetry?: () => void;
+  /** A mixed selection's subagents: counted, listed, and given their own receipts. */
+  subagents?: SessionDeleteSubagentRows;
 }
 
 /** Plural confirmation preserves the original set while individual mutations settle. */
@@ -52,14 +55,18 @@ export function SessionDeleteDialogSet({
   processCount,
   onConfirm,
   onRetry,
+  subagents,
 }: SessionDeleteDialogSetProps) {
   const treeReadPending = childSessions?.pending === true;
-  const count = sessions.length;
-  const failed = results.filter(result => result.status === "failed").length;
-  const deleted = results.filter(result => result.status === "done").length;
+  const subagentCount = subagents?.entries.length ?? 0;
+  const count = sessions.length + subagentCount;
+  const settled = [...results, ...(subagents?.results ?? [])];
+  const failed = settled.filter(result => result.status === "failed").length;
+  const deleted = settled.filter(result => result.status === "done").length;
   const partial = !isDeleting && failed > 0;
   const active = sessionSelectionCounts(sessions, []).stoppable;
-  const progressIndex = results.findIndex(result => result.status === "running");
+  // Subagents delete before their parents, so the ordinal counts both kinds of receipt.
+  const progressIndex = settled.some(result => result.status === "running") ? failed + deleted : -1;
   const note = sessionDeleteNote(isDeleting, partial, active);
   const resultsById = new Map(results.map(result => [result.id, result]));
   const targetProcessCount = processCount ?? sessionsRunningProcesses(sessions);
@@ -95,10 +102,16 @@ export function SessionDeleteDialogSet({
               failed={failed}
               count={count}
               processDescription={processChoice?.description}
+              subagentCount={subagentCount}
             />
           </DialogDescription>
         </DialogHeader>
-        <SessionDeleteSetResults sessions={sessions} count={count} resultsById={resultsById} />
+        <SessionDeleteSetResults
+          sessions={sessions}
+          count={count}
+          resultsById={resultsById}
+          subagents={subagents}
+        />
         <SessionDeleteSetChildChoice
           childSessions={childSessions}
           childrenPending={treeReadPending}
@@ -129,12 +142,14 @@ function SessionDeleteSetDescription({
   failed,
   count,
   processDescription,
+  subagentCount,
 }: {
   partial: boolean;
   deleted: number;
   failed: number;
   count: number;
   processDescription?: string;
+  subagentCount: number;
 }) {
   return partial ? (
     <>
@@ -147,8 +162,11 @@ function SessionDeleteSetDescription({
     </>
   ) : (
     <>
-      This permanently removes <strong>{count} sessions</strong>, including their transcripts and
-      history, and removes them from the session list.
+      This permanently removes <strong>{count} sessions</strong>
+      {subagentCount > 0
+        ? ` (${subagentCount} of them ${subagentCount === 1 ? "a subagent" : "subagents"})`
+        : null}
+      , including their transcripts and history, and removes them from the session list.
       {processDescription ? ` ${processDescription}` : null}
     </>
   );
@@ -158,11 +176,15 @@ function SessionDeleteSetResults({
   sessions,
   count,
   resultsById,
+  subagents,
 }: {
   sessions: readonly SessionPayload[];
   count: number;
   resultsById: ReadonlyMap<string, SessionBatchResult>;
+  subagents?: SessionDeleteSubagentRows;
 }) {
+  const subagentResults = new Map((subagents?.results ?? []).map(result => [result.id, result]));
+  const subagentRows = (subagents?.entries ?? []).slice(0, Math.max(0, 5 - sessions.length));
   return (
     <div
       role="region"
@@ -177,11 +199,31 @@ function SessionDeleteSetResults({
             <SessionDeleteResultRow key={key} session={session} result={resultsById.get(key)} />
           );
         })}
+        {subagentRows.map(entry => (
+          <SubagentDeleteResultRow
+            key={entry.key}
+            title={entry.subagent.title}
+            subagentId={entry.subagent.id}
+            result={subagentResults.get(entry.key)}
+          />
+        ))}
         {count > 5 ? (
           <li className="px-3 py-1.5 text-micro text-subtle">and {count - 5} more</li>
         ) : null}
       </ul>
       <SessionDeleteOverflowErrors sessions={sessions.slice(5)} resultsById={resultsById} />
+      {(subagents?.entries ?? []).map(entry => {
+        const result = subagentResults.get(entry.key);
+        return result?.status === "failed" ? (
+          <p
+            key={entry.key}
+            role="alert"
+            className="text-small-body wrap-anywhere text-destructive"
+          >
+            {entry.subagent.title}: Couldn't delete: {result.error}
+          </p>
+        ) : null;
+      })}
     </div>
   );
 }
@@ -301,6 +343,37 @@ function SessionDeleteResultRow({
           Couldn't delete: {result.error}
         </span>
       ) : null}
+    </li>
+  );
+}
+
+/** A subagent in the set: its title and receipt; the subagent's state lives on its own row. */
+function SubagentDeleteResultRow({
+  title,
+  subagentId,
+  result,
+}: {
+  title: string;
+  subagentId: string;
+  result?: SessionBatchResult;
+}) {
+  return (
+    <li
+      data-testid={`delete-dialog-subagent-${subagentId}`}
+      className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
+    >
+      <span aria-hidden="true" />
+      <span className="truncate">{title}</span>
+      <span className="text-micro text-subtle">Subagent</span>
+      <span className="grid size-3.5 place-items-center">
+        {result?.status === "done" ? (
+          <StateGlyph label="Deleted" size="sm" state="done" />
+        ) : result?.status === "running" ? (
+          <StateGlyph label="Deleting" size="sm" state="running" />
+        ) : result?.status === "failed" ? (
+          <StateGlyph label="Failed" size="sm" state="failed" />
+        ) : null}
+      </span>
     </li>
   );
 }

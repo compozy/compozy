@@ -41,7 +41,7 @@ func (e *Executor) bindCheckpoint(ctx context.Context, segment *segmentState) er
 	updated, err := e.store.BindCheckpoint(ctx, BindCheckpointRequest{
 		Key: segment.key, ExpectedControlEpoch: segment.checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: segment.checkpoint.BindingEpoch, ExpectedPhase: segment.checkpoint.Phase,
-		TaskRunID: segment.input.CorrelationID, SessionID: segment.binding.SessionID,
+		ExecutionID: segment.input.CorrelationID, SessionID: segment.binding.SessionID,
 		BindingHandle: segment.binding.Handle, BindingEpoch: segment.binding.BindingEpoch,
 	})
 	if err != nil {

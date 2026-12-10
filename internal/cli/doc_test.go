@@ -102,11 +102,9 @@ func TestDocOutputProfilesReflectCommandBehavior(t *testing.T) {
 		"compozy cmd-palette":                 {want: docpost.OutputProfileHelp},
 		"compozy cmd-palette alias":           {want: docpost.OutputProfileHelp},
 		"compozy cmd-palette personalization": {want: docpost.OutputProfileHelp},
-		"compozy task":                        {want: docpost.OutputProfileHelp},
-		"compozy task review": {
-			want: docpost.OutputProfileHelp,
-		},
-		"compozy layout watch": {want: docpost.OutputProfileHumanJSONL},
+		"compozy tasks-archive":               {want: docpost.OutputProfileHelp},
+		"compozy loop execution":              {want: docpost.OutputProfileHelp},
+		"compozy layout watch":                {want: docpost.OutputProfileHumanJSONL},
 		"compozy terminal quote": {
 			want: docpost.OutputProfileTerminalQuote,
 		},
@@ -277,15 +275,23 @@ func TestNewDocCommand_GeneratesDocs(t *testing.T) {
 		t.Error("help-only agent group should not advertise a JSON example")
 	}
 
-	taskIndex, err := os.ReadFile(filepath.Join(outputDir, "task", "index.mdx"))
-	if err != nil {
-		t.Fatalf("task/index.mdx should exist: %v", err)
+	for _, want := range []string{
+		"tasks-archive/export.mdx",
+		"loop/executions.mdx",
+		"loop/execution/show.mdx",
+		"loop/execution/result.mdx",
+	} {
+		if !mdxFiles[want] {
+			t.Errorf("expected generated CLI doc %q", want)
+		}
 	}
-	if !strings.Contains(string(taskIndex), "Not emitted for help") {
-		t.Error("RunE-free task group should be documented as help-only")
-	}
-	if strings.Contains(string(taskIndex), "compozy task -o json") {
-		t.Error("help-only task group should not advertise a JSON example")
+	for _, removed := range []string{
+		"task.mdx",
+		"task/index.mdx",
+	} {
+		if mdxFiles[removed] {
+			t.Errorf("retired CLI command doc %q must not be generated", removed)
+		}
 	}
 
 	layoutWatch, err := os.ReadFile(filepath.Join(outputDir, "layout", "watch.mdx"))

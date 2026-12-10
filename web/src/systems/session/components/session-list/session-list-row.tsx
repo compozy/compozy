@@ -23,6 +23,7 @@ export function SessionListRow(props: SessionListRowProps) {
     sessionActions,
     layoutMenu,
     onSelect,
+    parentArchived,
   } = props;
   const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
   const runtime = useSessionRowRuntimeLabel(session);
@@ -49,6 +50,7 @@ export function SessionListRow(props: SessionListRowProps) {
             actions={sessionActions}
             layout={layoutMenu}
             onOpen={onSelect}
+            parentArchived={parentArchived}
             session={session}
           />
         </span>
@@ -59,6 +61,7 @@ export function SessionListRow(props: SessionListRowProps) {
           actions={sessionActions}
           layout={layoutMenu}
           onOpen={onSelect}
+          parentArchived={parentArchived}
           render={row}
           selectionMenu={
             verbs ? (

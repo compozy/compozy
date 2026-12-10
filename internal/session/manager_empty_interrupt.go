@@ -32,6 +32,9 @@ func (m *Manager) sendEmptyInterrupt(ctx context.Context, req promptRequest) (Se
 		}
 		return *replayed, nil
 	}
+	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
+		return SendPromptResult{}, err
+	}
 	if active, ok := m.Get(req.target); ok && req.expectedTurnID != "" {
 		if _, err := requireExpectedActiveTurn(active, req.expectedTurnID); err != nil {
 			return SendPromptResult{}, err

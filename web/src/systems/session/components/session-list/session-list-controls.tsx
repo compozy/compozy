@@ -18,6 +18,7 @@ export function SessionListControls({
   newFolderUnavailable,
   computerLayout,
   laterCount,
+  pinnedCount,
   archiveStoppedDisabled = false,
   archiveStoppedSource,
   disableAlwaysOnCreate = false,
@@ -30,6 +31,7 @@ export function SessionListControls({
   newFolderUnavailable: string | null;
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   laterCount?: number;
+  pinnedCount?: number;
   archiveStoppedDisabled?: boolean;
   archiveStoppedSource?: ComputerSessionsSource | null;
   disableAlwaysOnCreate?: boolean;
@@ -46,6 +48,7 @@ export function SessionListControls({
       <SessionListToolbar
         shelf={view.shelf}
         laterCount={laterCount ?? view.laterCount}
+        pinnedCount={pinnedCount}
         sort={view.sort}
         groupBy={view.groupBy}
         groupByOptions={view.groupByOptions}
@@ -88,33 +91,43 @@ export function SessionListControls({
   );
 }
 
-/** The flat catalog's paging row: Previous, Next and a retry for a failed page. */
+/** The flat catalog's footer: Load more and a retry for a failed read. */
 export function SessionListCatalogNavigation({
   catalog,
 }: {
   catalog: Pick<
     NonNullable<SessionListViewModel["catalog"]>,
-    "paging" | "previous" | "next" | "previousPage" | "nextPage" | "failed" | "sessions" | "retry"
+    "paging" | "hasMore" | "loadMore" | "failed" | "sessions" | "retry"
   >;
 }) {
+  const showRetry = catalog.failed && catalog.sessions.length > 0;
+  if (!catalog.paging && !catalog.hasMore && !showRetry) return null;
   return (
-    <div className="flex items-center justify-between px-2 py-2">
-      {catalog.paging ? <span role="status">Loading sessions…</span> : null}
-      {catalog.previous ? (
-        <Button variant="ghost" size="sm" disabled={catalog.paging} onClick={catalog.previousPage}>
-          Previous sessions
-        </Button>
-      ) : (
-        <span />
-      )}
-      {catalog.next ? (
-        <Button variant="ghost" size="sm" disabled={catalog.paging} onClick={catalog.nextPage}>
-          Next sessions
-        </Button>
-      ) : null}
+    <div className="flex items-center justify-between gap-2 px-2 py-2">
+      <div className="flex items-center gap-2">
+        {catalog.hasMore && !showRetry ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={catalog.paging || undefined}
+            onClick={() => {
+              if (!catalog.paging) catalog.loadMore();
+            }}
+          >
+            Load more
+          </Button>
+        ) : null}
+        {catalog.paging ? (
+          <span role="status" className="text-micro text-subtle">
+            Loading sessions…
+          </span>
+        ) : null}
+      </div>
       {/* An empty failed list already states the failure with its one Retry above. */}
-      {catalog.failed && catalog.sessions.length > 0 ? (
-        <Button variant="ghost" size="sm" onClick={catalog.retry}>
+      {showRetry ? (
+        <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
           Retry loading sessions
         </Button>
       ) : null}

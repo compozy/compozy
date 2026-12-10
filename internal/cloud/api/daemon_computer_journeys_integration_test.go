@@ -37,6 +37,7 @@ const (
 
 func TestDaemonComputerJourneys(t *testing.T) {
 	root := t.TempDir()
+	t.Run("Should operate a live remote component with only sessions:operate [IT-032]", remoteLiveComponentJourney)
 	t.Run("Should switch the CLI and resume a session stream when direct connectivity drops", func(t *testing.T) {
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		host, _ := startSessionComputer(t, f, filepath.Join(root, "route-host"), true)

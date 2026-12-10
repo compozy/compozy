@@ -29,7 +29,13 @@ func (s *Service) ContextForStartup(
 		return contract.AgentContextPayload{}, err
 	}
 
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, startup.WorkspaceID, startup.Workspace, resolvedWorkspace)
+	workspaceSnapshot, err := s.resolveWorkspace(
+		ctx,
+		startup.ProfileID,
+		startup.WorkspaceID,
+		startup.Workspace,
+		resolvedWorkspace,
+	)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -47,7 +53,7 @@ func (s *Service) ContextForStartup(
 	}
 	limits, err := s.limits(ctx, &session.Info{
 		ID: strings.TrimSpace(startup.SessionID), Type: startup.SessionType, Lineage: startup.Lineage,
-	})
+	}, workspaceSnapshot)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -64,6 +70,7 @@ func (s *Service) ContextForStartup(
 		Capabilities: capabilities,
 		Limits:       limits,
 		Provenance:   s.provenance(),
+		Clock:        s.clock(),
 	}
 
 	normalized := contract.NormalizeAgentContextPayload(&payload)
@@ -85,7 +92,7 @@ func (s *Service) ContextForSession(
 		return contract.AgentContextPayload{}, err
 	}
 
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.WorkspaceID, info.Workspace, nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID, info.Workspace, nil)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -108,7 +115,7 @@ func (s *Service) ContextForSession(
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
-	limits, err := s.limits(ctx, info)
+	limits, err := s.limits(ctx, info, workspaceSnapshot)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -126,9 +133,12 @@ func (s *Service) ContextForSession(
 		Capabilities: capabilities,
 		Limits:       limits,
 		Provenance:   s.provenance(),
+		Clock:        s.clock(),
 	}
 
-	payload.Task, err = s.taskContext(ctx, info.ProfileID, info.ID, workspaceSnapshot)
+	payload.LoopExecution, payload.ActiveExecutionLeases, err = s.loopExecutionContext(
+		ctx, info.ProfileID, info.ID,
+	)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -137,7 +147,7 @@ func (s *Service) ContextForSession(
 	return normalized, nil
 }
 
-// CapabilitiesForSession resolves live capabilities without unrelated task, soul, or spawn-budget reads.
+// CapabilitiesForSession resolves live capabilities without unrelated execution, soul, or spawn-budget reads.
 func (s *Service) CapabilitiesForSession(
 	ctx context.Context,
 	info *session.Info,
@@ -151,7 +161,7 @@ func (s *Service) CapabilitiesForSession(
 	if err := checkContext(ctx); err != nil {
 		return contract.AgentCapabilitySectionPayload{}, err
 	}
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.WorkspaceID, info.Workspace, nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID, info.Workspace, nil)
 	if err != nil {
 		return contract.AgentCapabilitySectionPayload{}, err
 	}

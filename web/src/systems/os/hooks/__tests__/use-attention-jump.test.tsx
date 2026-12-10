@@ -5,6 +5,7 @@
 // opens only after that partition's window manager is live. A User session resolves via `@user`.
 // A jump that asks to reuse a Session window (a created session #825, a notification #1927)
 // goes through the coordinator's Session-window reuse rule under every scope rule above.
+// A remote session opens on the active desktop with its own computer and workspace in the route.
 // Owning layer: OS navigation hook. No prior suite owned this coordination.
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +16,7 @@ const { ensureQueryData, focusDestination, notifyUser } = vi.hoisted(() => ({
   notifyUser: vi.fn(),
 }));
 type TestDataScope = { kind: "project"; workspaceId: string } | { kind: "user" } | { kind: "all" };
-let dataScope: TestDataScope = { kind: "project", workspaceId: "ws-alpha" };
+let dataScope: TestDataScope | null = { kind: "project", workspaceId: "ws-alpha" };
 let commandWorkspaceId: string | null = "ws-alpha";
 const userOpen = vi.fn(() => Promise.resolve("window-session"));
 const userOpenCreatedSession = vi.fn(() => Promise.resolve("window-session"));
@@ -46,11 +47,11 @@ vi.mock("@/systems/workspace", async () => {
     useActiveWorkspace: () => ({
       dataScope,
       desktopWorkspaceId:
-        dataScope.kind === "all"
+        dataScope?.kind === "all"
           ? "global"
-          : dataScope.kind === "user"
+          : dataScope?.kind === "user"
             ? "user"
-            : dataScope.workspaceId,
+            : (dataScope?.workspaceId ?? null),
     }),
   };
 });
@@ -139,6 +140,80 @@ describe("useAttentionJump", () => {
       });
     });
   });
+
+  it("Should split a remote session on the active desktop without switching local projects", async () => {
+    const { result } = renderHook(() => useAttentionJump());
+
+    act(() => {
+      result.current({
+        sessionId: "sess-child",
+        agentName: "codex",
+        workspaceId: "ws-remote",
+        computerId: "cmp_remote",
+        placement: "split",
+      });
+    });
+
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledExactlyOnceWith({
+        app: "session",
+        instanceKey: "cmp_remote:sess-child",
+        route: {
+          pathname: "/agents/codex/sessions/sess-child",
+          search: { computer: "cmp_remote", workspace: "ws-remote" },
+        },
+        placement: "split",
+      })
+    );
+    expect(focusDestination).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: "a project",
+      scope: { kind: "project", workspaceId: "ws-alpha" } as const,
+      partition: "ws-alpha",
+    },
+    { label: "All projects", scope: { kind: "all" } as const, partition: "global" },
+    { label: "an unresolved destination", scope: null, partition: "ws-alpha" },
+  ])(
+    "Should hold a remote User session until the desktop is ready from $label",
+    async ({ scope, partition }) => {
+      dataScope = scope;
+      commandWorkspaceId = null;
+      const { result, rerender } = renderHook(() => useAttentionJump());
+      act(() =>
+        result.current({
+          sessionId: "sess-user",
+          agentName: "codex",
+          workspaceId: "",
+          computerId: "cmp_remote",
+          placement: "split",
+        })
+      );
+      expect(userOpen).not.toHaveBeenCalled();
+
+      commandWorkspaceId = "ws-stale";
+      rerender();
+      expect(userOpen).not.toHaveBeenCalled();
+
+      dataScope ??= { kind: "project", workspaceId: partition };
+      commandWorkspaceId = partition;
+      rerender();
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith({
+          app: "session",
+          instanceKey: "cmp_remote:sess-user",
+          route: {
+            pathname: "/agents/codex/sessions/sess-user",
+            search: { computer: "cmp_remote", workspace: "@user" },
+          },
+          placement: "split",
+        })
+      );
+      expect(focusDestination).not.toHaveBeenCalled();
+    }
+  );
 
   it("Should resolve a User session's agent through @user and open it on the User desktop", async () => {
     dataScope = { kind: "user" };

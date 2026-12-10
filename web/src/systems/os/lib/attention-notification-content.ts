@@ -1,11 +1,30 @@
 import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { mcpAuthNoticeFailure, mcpOwnerExtensionName } from "@/systems/settings";
 
-import type { AttentionDelivery } from "./attention-delivery";
+import type { AttentionDelivery, MCPAuthDelivery } from "./attention-delivery";
 
 export interface SystemNotificationContent {
   title: string;
   body?: string;
   tag: string;
+}
+
+/**
+ * What an ended MCP sign-in says on every channel: the server, the provider's status and code
+ * (never its description), and the extension that owns the server when one does.
+ */
+export function mcpAuthNoticeContent(delivery: MCPAuthDelivery): {
+  title: string;
+  body: string;
+  meta: string;
+} {
+  const { mcp_auth: auth } = delivery.notice;
+  const extension = mcpOwnerExtensionName(auth.target.owner);
+  return {
+    title: `${auth.target.server_name} sign-in ended`,
+    body: `The provider ended this sign-in (${mcpAuthNoticeFailure(auth)}). Sign in again.`,
+    meta: extension ? `From ${extension}` : "",
+  };
 }
 
 /**
@@ -39,6 +58,10 @@ export function systemNotificationContent(
       body: [...new Set(delivery.targets.map(target => target.workspaceLabel))].join(" · "),
       tag: delivery.key,
     };
+  }
+  if (delivery.kind === "mcp-auth") {
+    const { title, body } = mcpAuthNoticeContent(delivery);
+    return { title, body, tag: delivery.key };
   }
   return {
     title: delivery.notification.title,

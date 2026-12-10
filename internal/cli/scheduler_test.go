@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestParseSchedulerDrainTimeout(t *testing.T) {
@@ -70,13 +70,13 @@ func TestSchedulerCommandsMapRequests(t *testing.T) {
 		stdout, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, &stubClient{
 			schedulerStatusFn: func(context.Context) (SchedulerStatusRecord, error) {
 				return SchedulerStatusRecord{
-					Paused:           true,
-					PausedBy:         "human:operator",
-					PausedReason:     "deploy freeze",
-					ActiveClaimCount: 2,
-					QueuedRunCount:   3,
-					PausedTaskCount:  1,
-					AsOf:             fixedTestNow,
+					Paused:                 true,
+					PausedBy:               "human:operator",
+					PausedReason:           "deploy freeze",
+					ActiveClaimCount:       2,
+					QueuedRunCount:         3,
+					NeedsAttentionRunCount: 1,
+					AsOf:                   fixedTestNow,
 				}, nil
 			},
 		}), "scheduler", "status", "-o", "json")
@@ -87,7 +87,7 @@ func TestSchedulerCommandsMapRequests(t *testing.T) {
 		if err := json.Unmarshal([]byte(stdout), &output); err != nil {
 			t.Fatalf("json.Unmarshal(scheduler status) error = %v", err)
 		}
-		if !output.Paused || output.QueuedRunCount != 3 || output.PausedTaskCount != 1 {
+		if !output.Paused || output.QueuedRunCount != 3 || output.NeedsAttentionRunCount != 1 {
 			t.Fatalf("scheduler status output = %#v, want pause and queue pressure", output)
 		}
 	})
@@ -169,50 +169,46 @@ func TestSchedulerCommandsMapRequests(t *testing.T) {
 		}
 	})
 
-	t.Run("Should map scheduler backlog filters", func(t *testing.T) {
+	t.Run("Should map scheduler resume request and reject removed backlog subcommand", func(t *testing.T) {
 		t.Parallel()
 
-		var query SchedulerBacklogQuery
+		var request SchedulerResumeRequest
 		deps := newWorkspaceTestDeps(t, &stubClient{
-			schedulerBacklogFn: func(_ context.Context, got SchedulerBacklogQuery) (SchedulerBacklogRecord, error) {
-				query = got
-				taskRecord := sampleTaskSummaryRecord()
-				taskRecord.EffectivePaused = true
-				taskRecord.PausedByTaskID = "task-root"
-				return SchedulerBacklogRecord{
-					Total: 1,
-					Runs: []contract.SchedulerBacklogRunPayload{{
-						Task: taskRecord,
-						Run:  sampleTaskRunRecord(taskpkg.TaskRunStatusQueued),
-					}},
-				}, nil
+			resumeSchedulerFn: func(
+				_ context.Context,
+				got SchedulerResumeRequest,
+			) (SchedulerStatusRecord, error) {
+				request = got
+				return SchedulerStatusRecord{Paused: false, AsOf: fixedTestNow}, nil
 			},
 		})
 		stdout, _, err := executeRootCommand(
 			t,
 			deps,
 			"scheduler",
-			"backlog",
-			"--last",
-			"7",
-			"--workspace",
-			"ws-alpha",
-			"--include-paused",
+			"resume",
+			"--reason",
+			"freeze lifted",
 			"-o",
 			"json",
 		)
 		if err != nil {
-			t.Fatalf("scheduler backlog error = %v", err)
+			t.Fatalf("scheduler resume error = %v", err)
 		}
-		if query.Limit != 7 || query.WorkspaceID != "ws-alpha" || !query.IncludePaused {
-			t.Fatalf("backlog query = %#v, want parsed filters", query)
+		if request.Reason != "freeze lifted" {
+			t.Fatalf("resume request = %#v, want reason", request)
 		}
-		var output SchedulerBacklogRecord
+		var output SchedulerStatusRecord
 		if err := json.Unmarshal([]byte(stdout), &output); err != nil {
-			t.Fatalf("json.Unmarshal(scheduler backlog) error = %v", err)
+			t.Fatalf("json.Unmarshal(scheduler resume) error = %v", err)
 		}
-		if output.Total != 1 || len(output.Runs) != 1 || !output.Runs[0].Task.EffectivePaused {
-			t.Fatalf("scheduler backlog output = %#v, want paused run", output)
+		if output.Paused {
+			t.Fatalf("scheduler resume output = %#v, want paused=false", output)
+		}
+		if _, _, backlogErr := executeRootCommand(t, deps, "scheduler", "backlog"); backlogErr == nil {
+			t.Fatal("scheduler backlog error = nil, want retirement error")
+		} else if !strings.Contains(backlogErr.Error(), "compozy loop executions --status queued") {
+			t.Fatalf("scheduler backlog error = %v, want replacement command", backlogErr)
 		}
 	})
 }

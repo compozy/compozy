@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createMDX } from "fumadocs-mdx/next";
 import extensionsFeed from "../../catalog/v3/extensions.json" with { type: "json" };
 
-const withMDX = createMDX();
+const withMDX = createMDX({ macro: { include: ["**/docs-collection.ts"] } });
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** @type {import('next').NextConfig} */
@@ -78,6 +78,36 @@ const config = {
       {
         source: "/docs/automation/triggers/",
         destination: "/docs/automation/events/",
+        permanent: true,
+      },
+      {
+        source: "/docs/autonomy/safe-spawn/",
+        destination: "/docs/sessions/safe-spawn/",
+        permanent: true,
+      },
+      {
+        source: "/docs/autonomy/:path*/",
+        destination: "/docs/loops/executions/",
+        permanent: true,
+      },
+      {
+        source: "/docs/worktrees/task-isolation/",
+        destination: "/docs/worktrees/loop-environments/",
+        permanent: true,
+      },
+      {
+        source: "/docs/cli/task/:path*/",
+        destination: "/docs/cli/loop/executions/",
+        permanent: true,
+      },
+      {
+        source: "/docs/cli/scheduler/backlog/",
+        destination: "/docs/cli/loop/executions/",
+        permanent: true,
+      },
+      {
+        source: "/docs/api/tasks/:path*/",
+        destination: "/docs/migration/#loop-substrate-0-9-0",
         permanent: true,
       },
     ];

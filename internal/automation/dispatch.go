@@ -17,7 +17,6 @@ import (
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 var (
@@ -114,6 +113,7 @@ type DispatchRequest struct {
 	CatchUp       bool                   `json:"catch_up,omitzero"`
 	CatchUpPolicy SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
 	onAdmitted    func(Run)
+	onRunRecorded func()
 	retainRunID   bool
 }
 
@@ -133,6 +133,9 @@ func (r DispatchRequest) Validate(path string) error {
 	}
 
 	if hasJob {
+		if r.Job.IsRetiredTaskTarget() {
+			return r.Job.ValidateForWrite(nestedPath(path, "job"))
+		}
 		if err := r.Job.Validate(nestedPath(path, "job")); err != nil {
 			return err
 		}
@@ -195,20 +198,6 @@ type RunStore interface {
 	ListRuns(ctx context.Context, query RunQuery) ([]Run, error)
 }
 
-// TaskService exposes the minimal task-domain surface used by task-backed
-// automation jobs.
-type TaskService interface {
-	CreateTask(ctx context.Context, spec taskpkg.CreateTask, actor taskpkg.ActorContext) (*taskpkg.Task, error)
-	EnqueueRun(ctx context.Context, spec taskpkg.EnqueueRun, actor taskpkg.ActorContext) (*taskpkg.Run, error)
-}
-
-// AutomationSessionTaskActorRecorder stores trusted task-domain provenance for
-// automation-launched sessions that may later create tasks explicitly.
-type SessionTaskActorRecorder interface {
-	RecordAutomationSessionTaskActor(sessionID string, actor taskpkg.ActorContext) error
-	DeleteAutomationSessionTaskActor(sessionID string)
-}
-
 // HookDispatcher emits automation lifecycle hooks around shared dispatch.
 type HookDispatcher interface {
 	DispatchAutomationJobPreFire(
@@ -247,11 +236,11 @@ type DispatcherOption func(*Dispatcher)
 type Dispatcher struct {
 	sessions       SessionCreator
 	runs           RunStore
-	tasks          TaskService
 	loopStarter    LoopStarter
 	instanceEvents InstanceEventSink
 	localExecution func() error
 	waitForSignIn  func(context.Context) error
+	workAdmission  admission.Checker
 
 	logger *slog.Logger
 	now    func() time.Time
@@ -260,7 +249,6 @@ type Dispatcher struct {
 	maxConcurrent      int
 	sessionStopTimeout time.Duration
 	hooks              HookDispatcher
-	taskActors         SessionTaskActorRecorder
 
 	gate            chan struct{}
 	capacityMu      sync.Mutex
@@ -354,26 +342,23 @@ func WithDispatcherHooks(hooks HookDispatcher) DispatcherOption {
 	}
 }
 
-// WithDispatcherTasks injects the task-domain service used for direct
-// task-backed automation jobs.
-func WithDispatcherTasks(tasks TaskService) DispatcherOption {
-	return func(dispatcher *Dispatcher) {
-		dispatcher.tasks = tasks
-	}
-}
-
-// WithDispatcherTaskActorRecorder injects the session provenance recorder used
-// to support automation-linked agent task creation.
-func WithDispatcherTaskActorRecorder(recorder SessionTaskActorRecorder) DispatcherOption {
-	return func(dispatcher *Dispatcher) {
-		dispatcher.taskActors = recorder
-	}
-}
-
 // Dispatch executes one automation request through the shared governance path.
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run, err error) {
 	if ctx == nil {
 		return nil, errors.New("automation: dispatch context is required")
+	}
+	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
+		retiredErr := req.Job.ValidateForWrite("dispatch.job")
+		d.logger.Warn(
+			"automation.dispatch.retired_target_skipped",
+			"job_id", strings.TrimSpace(req.Job.ID),
+			"job_name", strings.TrimSpace(req.Job.Name),
+			"target", "task",
+		)
+		if req.ReservedRun != nil {
+			return d.finishRun(ctx, req.ReservedRun, RunCancelled, retiredErr)
+		}
+		return nil, retiredErr
 	}
 	if err := req.Validate("dispatch"); err != nil {
 		return nil, err
@@ -397,19 +382,19 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 	reservedDispatch := req.ReservedRun != nil || req.retainRunID
 	var lastRun *Run
 	for {
-		run, err := d.dispatchAttempt(ctx, req, attempt)
+		run, err := d.dispatchAttemptWithLifecycle(ctx, req, attempt)
 		if run != nil {
 			lastRun = cloneRun(run)
 			if reservedDispatch {
 				req.ReservedRun = cloneRun(run)
 			}
+			if req.onRunRecorded != nil {
+				req.onRunRecorded()
+				req.onRunRecorded = nil
+			}
 		}
 		if errors.Is(err, errScheduledAdmissionDeferred) {
 			return lastRun, err
-		}
-		if run != nil && d.hooks != nil {
-			willRetry := err != nil && shouldRetry(req.retryConfig(), run, attempt, err)
-			d.emitRunLifecycleHooks(ctx, req, *run, err, willRetry)
 		}
 		if err == nil {
 			return lastRun, nil
@@ -436,4 +421,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 		}
 		attempt = nextAttempt
 	}
+}
+
+func (d *Dispatcher) dispatchAttemptWithLifecycle(ctx context.Context, req DispatchRequest, attempt int) (*Run, error) {
+	defer admission.Track(d.workAdmission)()
+	run, err := d.dispatchAttempt(ctx, req, attempt)
+	if run != nil && d.hooks != nil && !errors.Is(err, errScheduledAdmissionDeferred) {
+		willRetry := err != nil && shouldRetry(req.retryConfig(), run, attempt, err)
+		d.emitRunLifecycleHooks(ctx, req, *run, err, willRetry)
+	}
+	return run, err
 }

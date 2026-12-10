@@ -90,7 +90,7 @@ func (e *Executor) checkpointBoundary(
 			ExpectedControlEpoch: checkpoint.ControlEpoch,
 			ExpectedBindingEpoch: checkpoint.BindingEpoch,
 			ExpectedPhase:        checkpoint.Phase,
-			TaskRunID:            checkpoint.TaskRunID,
+			ExecutionID:          checkpoint.ExecutionID,
 			QueueEntryID:         checkpoint.QueueEntryID,
 			PromptID:             checkpoint.PromptID,
 			Disposition:          disposition,

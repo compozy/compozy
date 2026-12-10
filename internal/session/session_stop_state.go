@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,7 +25,10 @@ func (s *Session) beginPromptSetup() error {
 	if s.State != StateActive {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.conversationRewindReserved {
+	if s.replacedBySessionID != "" {
+		return &store.SessionReplacedError{SuccessorID: s.replacedBySessionID}
+	}
+	if s.conversationRewindReserved || s.replacementReserved {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
 	if s.worktreeForkReserved || s.worktreeBindingReserved || s.turnStopPending {
@@ -63,7 +67,10 @@ func (s *Session) beginExclusivePromptSetupLocked() (*AgentProcess, error) {
 	if s.State != StateActive {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.conversationRewindReserved {
+	if s.replacedBySessionID != "" {
+		return nil, &store.SessionReplacedError{SuccessorID: s.replacedBySessionID}
+	}
+	if s.conversationRewindReserved || s.replacementReserved {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
 	if s.worktreeForkReserved || s.worktreeBindingReserved || s.turnStopPending {
@@ -131,6 +138,12 @@ func (s *Session) finishPromptSetup() {
 }
 
 func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bool, <-chan struct{}, error) {
+	return s.prepareStopWithIdleGuard(now, cause, detail, false, stopActorForRequest(context.Background(), cause))
+}
+
+func (s *Session) prepareStopWithIdleGuard(
+	now time.Time, cause StopCause, detail string, idleOnly bool, actor string,
+) (bool, <-chan struct{}, error) {
 	if s == nil {
 		return false, nil, errors.New("session: session is required")
 	}
@@ -138,11 +151,16 @@ func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if idleOnly && s.isPromptingLocked() {
+		return false, nil, store.ErrSubagentArchiveRequiresSettled
+	}
+
 	if s.promptSetupDone == nil {
 		s.promptSetupDone = closedSignalChan()
 	}
-	if cause == CauseInactivity && s.State == StateActive {
-		if s.supervisionStopAt.IsZero() || now.Before(s.supervisionStopAt) {
+	if cause == CauseInactivity {
+		if s.replacedBySessionID != "" ||
+			(s.State == StateActive && (s.supervisionStopAt.IsZero() || now.Before(s.supervisionStopAt))) {
 			return false, nil, errSupervisionActivityResumed
 		}
 	}
@@ -163,6 +181,7 @@ func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bo
 			return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 		}
 		s.applyStopCauseLocked(cause, detail)
+		s.pendingStopActor = actor
 		s.State = StateStopping
 		s.stopStartedAt = now
 		if !now.IsZero() {

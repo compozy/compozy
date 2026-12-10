@@ -1,6 +1,7 @@
 package a2ui
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -225,4 +226,9 @@ func describeRef(ref string) string {
 		}
 		return name
 	}
+}
+
+// CatalogJSON returns a copy of the embedded catalog source.
+func CatalogJSON() []byte {
+	return bytes.Clone(catalogJSON)
 }

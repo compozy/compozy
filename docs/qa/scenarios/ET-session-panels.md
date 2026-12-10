@@ -1,0 +1,125 @@
+---
+id: ET-session-panels
+area: ET
+title: Read and open an extension session panel
+persona: Bruno
+expected: An enabled panel follows its session annotation and resolves through the CLI, native tools, HTTP and UDS. Only the owning workspace and profile can reach the panel and its bound rows.
+entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, web session head panel toggles
+qa_status: untested
+---
+
+## Fixture
+
+Install a programmable test extension with a `resources.session_panels` entry
+and a read-only source tool. Use the Go activity panel from the extension guide
+for SDK build and reload coverage. Configure an annotated lead and member in the test
+workspace. Add another workspace and profile with sessions whose IDs the fixture
+can use to exercise unavailable bound rows.
+
+## Walk
+
+1. Confirm that the extension's `panels/badge` permission appears under Panels in consent.
+   Set an attention badge through `panels/badge`. List panels from HTTP, UDS, the CLI
+   and the native tool. Verify the badge, health and owning extension.
+   Check that unannotated sessions and inactive contributions yield empty lists.
+2. Read the panel with `tab`, `after` and `limit`. Compare the first and next
+   collection windows and their text rendering. Check that the daemon fills
+   the local member's live facts. A foreign bound row appears unavailable.
+   Read an Overview with a local question, a local approval and an unavailable binding.
+   Verify the local text and choices in both the structured read and the text output.
+3. Open with a valid client attachment token. Verify the daemon-stamped session,
+   the first frame and revision, and the stream token. Try an incorrect token,
+   an incompatible protocol version, and a target in a different workspace.
+4. Publish patches and collection frames. Check that an invalid update leaves
+   the last valid tree available. Overflow a slow subscriber with `resync`
+   enabled and recover its snapshot through the shared view protocol.
+5. Read a revision containing a destructive action and change the provider's
+   latest binding. Confirm and invoke the older action. Check the original
+   input, human caller and session subject in the provider. Retry with the same
+   idempotency key and verify the first result is reused. Try an undeclared
+   field, a stale revision and a request without confirmation.
+   Disconnect during an admitted action, then retry with the same key. Verify
+   that one tool call completes and the retry returns its result.
+6. Stop the extension provider. Verify that the panel lists as unhealthy and a
+   read or open returns `extension_unavailable`. Run the missing-panel CLI read
+   and verify `panel_not_found` with exit code 1.
+
+7. Attach a screenshot from a Swarm member's working copy with `post` or
+   `done`. Read its message and verify the series, caption and dimensions.
+   Remove the original after posting and retrieve the registered image and
+   thumbnail over HTTP and UDS. Repeat the read with a different workspace,
+   profile and extension, and verify `asset_not_found`. Send
+   `Sec-Fetch-Site: cross-site` and verify the fetch is refused.
+   Confirm that posting a missing or disallowed file leaves the feed unchanged.
+
+## SDK development loop
+
+1. Run `compozy extension dev activity --watch` and confirm the generated manifest
+   declares the live panel and its read-only source. Open Activity in an annotated
+   session and read it from the CLI. Verify the first tree matches on both surfaces.
+2. Change the example text while its panel is open. Verify that reload opens a
+   view against the new generation and that both the open panel and the CLI read
+   show the new text.
+
+## Web host
+
+Use the same test extension with two root tabs, an action with `confirm`, a
+form and a block type that the host does not draw.
+
+1. Open the annotated lead in the web app. Verify the head toggle after
+   **Side chats**, its badge count and the attention mark. Press ⌘⌥P
+   (Ctrl+Alt+P) and verify the panel opens at the manifest `default_size`.
+2. Open Review. Verify the panel closes and Review keeps its diff mode. Reopen
+   the panel, resize it and change the tab. Open the session in a second window
+   and reload. Verify the same panel, width and tab in both windows.
+3. Make the window narrower than 900 px. Verify the panel opens as a drawer and
+   Escape closes it. Press Escape in the composer with the panel docked and
+   verify the panel stays open.
+4. Verify the unknown block shows its fallback or the placeholder, and that a
+   block with bad data shows its own error while the other blocks stay live.
+5. Run the confirmed action. Verify the host dialog and one request per press.
+   Revoke the tool for the profile and verify the action reads unavailable with
+   the reason. Change the binding and verify "This changed. Try again."
+6. Set a badge with `open_once` on a session with an empty right region. Verify
+   the panel opens one time and stays closed after you close it.
+7. Stop the extension process. Verify the error band with Retry above the
+   dimmed last tree, and that the transcript still accepts a prompt. Disable the
+   extension and verify its toggle and panel go away.
+8. Send a `list` block with a folded group, a nested child and a row detail.
+   Bind rows to the member, a deleted session and a session of the other
+   workspace. Verify the member row shows the live state word and model. Verify
+   the program state word shows only as secondary text. Verify the deleted row
+   reads "No longer exists" with no Open control. Verify the foreign row reads
+   "Session unavailable" and shows no session data.
+9. Send an `attention` block that binds the member and has one program item.
+   Make the member ask a question and request an approval. Verify both show
+   oldest first with the session controls, then the program item. Answer the
+   question in the session transcript and verify it leaves the panel. Answer
+   the approval in the panel and verify it leaves. When an answer fails, verify
+   the item stays with the cause and its controls stay live for a retry.
+10. Open a tab with a `feed` of more than 300 items and `unread_from`. Verify
+    the list opens at the unread divider and only a window of rows mounts.
+    Select **Load earlier** and verify the `range` event and that the rows in
+    view stay in place. Select a citation to an item before the window and
+    verify the list jumps to it, flashes it once and marks it. With reduced
+    motion on, verify the mark shows with no flash. Scroll up, publish new items
+    and verify the list stays in place and **Go to newest** shows the count.
+    Verify a feed that does not overflow never shows **Go to newest**. Select a
+    member chip and a kind, then open search and type a query. Verify the
+    `filter` and `search` events, the marked query in the item bodies, the match
+    count and "Nothing matches" with no result. Verify the feed spans the panel
+    edge to edge, and that a 32 KiB item clamps and expands.
+11. Add a `timeline` with `replay`, a `graph` with more than 16 nodes, a
+    `media_strip` with two series and a `compare` block. Verify the timeline
+    stays live until you press Play, and that Pause, a scrub or a preset stops
+    it. Verify the graph uses the compact layout and shows avatars only in a
+    narrow panel, with the name on hover. Open the Table view and verify it
+    lists every edge with the canvas counts. Select an edge and verify the
+    program receives a `focus` event with that pair.
+12. In the media strip, turn on Compare and move the divider with the arrows,
+    Home and End. Open an image at full size and step with Previous, Next and
+    the arrow keys. Point one item at a remote URL and one at a missing asset.
+    Verify the remote item shows a placeholder and makes no network request,
+    and the missing asset shows the failure plate with Retry.
+
+The integrated Swarm journey runs with S26.

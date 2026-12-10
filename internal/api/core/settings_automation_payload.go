@@ -27,6 +27,7 @@ func automationSettingsFromPayload(
 	return settingspkg.AutomationSettings{
 		Enabled:           config.Enabled,
 		Timezone:          config.Timezone,
+		TimezoneInherited: payload.TimezoneInherited,
 		MaxConcurrentJobs: config.MaxConcurrentJobs,
 		DefaultFireLimit:  config.DefaultFireLimit,
 	}, nil

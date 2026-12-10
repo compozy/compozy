@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const extensionRestoreStatusRestored = "restored"
@@ -24,7 +24,7 @@ const builtinRestoreRollbackTimeout = 15 * time.Second
 func (s *daemonExtensionService) RestoreBuiltin(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionRestorePayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionRestorePayload{}, err
@@ -74,7 +74,7 @@ func (s *daemonExtensionService) ListRemovedBuiltins(
 func (s *daemonExtensionService) restoreBuiltinLocked(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionRestorePayload, error) {
 	builtin, known := s.builtinEnrollmentFor(name)
 	tombstone, tombstoned, err := s.registry.BuiltinTombstoneFor(ctx, name)

@@ -18,7 +18,11 @@ import { tidyMenuTree, type MenuTreeHost, type MenuTreeNode } from "@compozy/ui"
 
 import { sessionCountLabel } from "./session-folders";
 import { sessionBatchAction, type SessionBatchMenuActionId } from "./session-menu-actions";
-import type { SessionBulkFolderMenu, SessionSelectionVerbs } from "./session-selection-verbs";
+import {
+  selectionMembersLabel,
+  type SessionBulkFolderMenu,
+  type SessionSelectionVerbs,
+} from "./session-selection-verbs";
 
 type ItemNode = Extract<MenuTreeNode, { kind: "item" }>;
 
@@ -100,6 +104,8 @@ export function selectionMenuTree(
   host: MenuTreeHost
 ): MenuTreeNode[] {
   const { disabled } = verbs;
+  // Verbs that reach subagent rows name both kinds; session-only verbs keep "{N} sessions".
+  const sub = verbs.subagents;
   const verb = (
     id: SessionBatchMenuActionId,
     count: number,
@@ -152,7 +158,7 @@ export function selectionMenuTree(
                 id: "copy-branch",
                 label: "Copy branch names",
                 icon: GitBranch,
-                hint: sessionCountLabel(verbs.branches),
+                hint: selectionMembersLabel(verbs.branches, sub?.branches),
                 testId: `${testId}-copy-branches`,
                 onSelect: verbs.onCopyBranches,
               } as const,
@@ -194,7 +200,12 @@ export function selectionMenuTree(
         ...verb("make-top-level", verbs.topLevelable, verbs.onMakeTopLevel),
       ],
     },
-    ...verb("mark-seen", verbs.markSeenable, verbs.onMarkSeen),
+    ...verb(
+      "mark-seen",
+      verbs.markSeenable,
+      verbs.onMarkSeen,
+      selectionMembersLabel(verbs.markSeenable, sub?.markSeenable)
+    ),
     separator("lifecycle"),
     ...verb("stop", verbs.stoppable, verbs.onStop, `${verbs.stoppable} active`),
     ...verb("later", verbs.laterable, verbs.onMoveToLater),
@@ -210,7 +221,7 @@ export function selectionMenuTree(
       verbs.onArchive,
       verbs.archivableLive === 0
         ? `${verbs.archivable} stopped`
-        : sessionCountLabel(verbs.archivable)
+        : selectionMembersLabel(verbs.archivable, sub?.archivable)
     ),
     ...verb("unarchive", verbs.unarchivable, verbs.onUnarchive, `${verbs.unarchivable} archived`),
     separator("danger"),
@@ -219,7 +230,7 @@ export function selectionMenuTree(
           {
             kind: "item",
             id: "delete",
-            label: `Delete ${sessionCountLabel(verbs.count)}`,
+            label: `Delete ${selectionMembersLabel(verbs.count, sub?.count)}`,
             icon: sessionBatchAction("delete").icon,
             // The list's ⌘⌫ cannot reach a portaled context menu: only the bar names it.
             ...(host === "dropdown" ? { hint: "⌘⌫" } : {}),

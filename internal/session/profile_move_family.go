@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -31,18 +30,8 @@ func (m *Manager) lockProfileMoveArchiveFamily(
 			ids = append(ids, children[i].ID)
 		}
 	}
-	slices.Sort(ids)
-	unlocks := make([]func(), 0, len(ids))
-	for _, id := range ids {
-		lockedCtx, unlock, err := m.lockConversationOperation(ctx, id)
-		if err != nil {
-			releaseConversationOperations(unlocks)
-			return nil, nil, nil, err
-		}
-		ctx = lockedCtx
-		unlocks = append(unlocks, unlock)
-	}
-	return ctx, func() { releaseConversationOperations(unlocks) }, members, nil
+	lockedCtx, unlock, err := m.lockConversationOperations(ctx, ids)
+	return lockedCtx, unlock, members, err
 }
 
 // rebindProfileMoveSubagents preserves isolated checkouts and relocates only inherited bindings.

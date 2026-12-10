@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 
 import { SettingsApiError, type SettingsErrorDetail } from "../adapters/settings-api-error";
 import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
+import {
   addSkillSourceEntry,
   removeSkillSourceEntry,
   toggleSkillSourcePreset,
@@ -48,6 +54,7 @@ export interface SettingsSkillSourcesModel {
   postures: SkillSourceKeyPosture[] | null;
   isDirty: boolean;
   isSaving: boolean;
+  isConflict?: boolean;
   saveError: string | null;
   saveErrorCode: string | null;
   lastLabel: string | null;
@@ -61,21 +68,30 @@ export interface SettingsSkillSourcesModel {
   inheritError: string | null;
   save: () => void;
   reset: () => void;
+  reloadLatest?: () => void;
+  reapply?: () => void;
 }
 
 interface SettingsSkillSourcesInput {
   envelope: SettingsSkillsSection | null;
   draft: SkillsConfig | null;
+  readDraft?: () => SkillsConfig | null;
+  readSourcesVersion?: () => number;
+  onSourcesTouched?: () => void;
+  isScopeActive?: () => boolean;
+  expectedRevision?: string;
   filter: SettingsUpdateSkillsFilter;
   /** Identity of the scope being edited; arming resets when it changes. */
   scopeKey: string;
   isSaving: boolean;
   lastLabel: string | null;
   onDraftChange: (update: SkillsDraftUpdate) => void;
+  onRefetch?: () => Promise<{ data?: SettingsSkillsSection; isError?: boolean }>;
   onSaveRequested: (input: {
     baseline: SkillsConfig;
     execute: () => Promise<unknown>;
     label: string;
+    submittedRevision?: string;
   }) => void;
 }
 
@@ -163,34 +179,66 @@ export function useSettingsSkillSources(
     input.onDraftChange({ ...draft, [key]: next });
   };
 
-  const saveFullConfig = () => {
-    if (baseline === null || draft === null) return;
-    const config = skillsSourcesConfig(baseline, draft);
+  const submitFullConfig = (expectedRevision: string | undefined, latestConfig?: SkillsConfig) => {
+    const activeDraft = input.readDraft ? input.readDraft() : draft;
+    const serverConfig = latestConfig ?? baseline;
+    if (serverConfig === null || activeDraft === null) return;
+    const config = skillsSourcesConfig(serverConfig, activeDraft);
     input.onSaveRequested({
       baseline: config,
-      execute: () => sourcesMutation.mutateAsync({ body: { config }, filter }),
+      execute: () =>
+        sourcesMutation.mutateAsync({
+          body: withExpectedRevision({ config }, expectedRevision),
+          filter,
+        }),
       label: APPLIED_LABEL,
+      submittedRevision: expectedRevision,
     });
   };
 
-  const saveWorkspaceOverride = () => {
-    if (baseline === null || draft === null) return;
+  const submitWorkspaceOverride = (
+    expectedRevision: string | undefined,
+    latestConfig?: SkillsConfig
+  ) => {
+    const activeDraft = input.readDraft ? input.readDraft() : draft;
+    const serverConfig = latestConfig ?? baseline;
+    if (serverConfig === null || activeDraft === null) return;
     const override: NonNullable<SettingsUpdateSkillsRequest["override"]> = {};
     for (const posture of postures ?? []) {
-      if (posture.armed) override[posture.key] = [...draft[posture.key]];
+      if (posture.armed) override[posture.key] = [...activeDraft[posture.key]];
     }
     if (Object.keys(override).length === 0) return;
+    const savedBaseline: SkillsConfig = {
+      ...serverConfig,
+      sources: override.sources ? [...override.sources] : [...serverConfig.sources],
+      custom_sources: override.custom_sources
+        ? [...override.custom_sources]
+        : [...serverConfig.custom_sources],
+    };
     input.onSaveRequested({
-      baseline: skillsSourcesConfig(baseline, draft),
-      execute: () => sourcesMutation.mutateAsync({ body: { override }, filter }),
+      baseline: savedBaseline,
+      execute: () =>
+        sourcesMutation.mutateAsync({
+          body: withExpectedRevision({ override }, expectedRevision),
+          filter,
+        }),
       label: APPLIED_LABEL,
+      submittedRevision: expectedRevision,
     });
+  };
+
+  const submitSave = (expectedRevision: string | undefined, latestConfig?: SkillsConfig) => {
+    if (workspaceScope) submitWorkspaceOverride(expectedRevision, latestConfig);
+    else submitFullConfig(expectedRevision, latestConfig);
   };
 
   const restoreInherited = (key: SkillSourceKey) => {
     if (envelope === null || readOnly || !workspaceScope || inheritMutation.isPending) return;
     void inheritMutation
-      .mutateAsync({ body: { override: { [key]: null } }, filter })
+      .mutateAsync({
+        body: withExpectedRevision({ override: { [key]: null } }, envelope.revision),
+        filter,
+      })
       .then(() => setArmed(key, false))
       .catch(() => {
         // The mutation's error state carries the failure; nothing was applied.
@@ -221,6 +269,7 @@ export function useSettingsSkillSources(
     postures,
     isDirty,
     isSaving: input.isSaving,
+    isConflict: isSettingsStaleError(sourcesMutation.error),
     saveError: saveDetail?.message ?? errorMessage(sourcesMutation.error),
     saveErrorCode: saveDetail?.code ?? null,
     lastLabel: input.lastLabel,
@@ -238,6 +287,7 @@ export function useSettingsSkillSources(
       }),
     customize: key => {
       if (envelope === null || readOnly) return;
+      input.onSourcesTouched?.();
       setArmed(key, true);
     },
     restoreInherited,
@@ -247,17 +297,67 @@ export function useSettingsSkillSources(
     inheritError: errorMessage(inheritMutation.error),
     save: () => {
       if (envelope === null || draft === null || readOnly || !isDirty) return;
-      if (workspaceScope) saveWorkspaceOverride();
-      else saveFullConfig();
+      submitSave(input.expectedRevision ?? envelope.revision);
     },
     reset: () => {
       if (baseline === null || draft === null || readOnly) return;
+      input.onSourcesTouched?.();
       input.onDraftChange({
         ...draft,
         sources: [...baseline.sources],
         custom_sources: [...baseline.custom_sources],
       });
       setArmState({ scopeKey, keys: NOTHING_ARMED });
+      sourcesMutation.reset();
+    },
+    reloadLatest: () => {
+      sourcesMutation.reset();
+      input.onSourcesTouched?.();
+      setArmState({ scopeKey, keys: NOTHING_ARMED });
+      if (!input.onRefetch) return;
+      void input.onRefetch().then(result => {
+        if (input.isScopeActive && !input.isScopeActive()) return;
+        const latest = result.isError ? baseline : (result.data?.config ?? baseline);
+        if (latest !== null) {
+          input.onDraftChange(current =>
+            current
+              ? {
+                  ...current,
+                  sources: [...latest.sources],
+                  custom_sources: [...latest.custom_sources],
+                }
+              : current
+          );
+        }
+      });
+    },
+    reapply: () => {
+      if (envelope === null || draft === null || readOnly || !isDirty) return;
+      const clickedDraft = input.readDraft ? input.readDraft() : draft;
+      if (clickedDraft === null) return;
+      const clickedVersion = input.readSourcesVersion?.();
+      const fallbackRevision = staleErrorCurrentRevision(sourcesMutation.error);
+      if (!input.onRefetch) {
+        submitSave(fallbackRevision ?? envelope.revision);
+        return;
+      }
+      void input.onRefetch().then(result => {
+        if (input.isScopeActive && !input.isScopeActive()) return;
+        if (input.readSourcesVersion) {
+          if (input.readSourcesVersion() !== clickedVersion) return;
+        } else {
+          const latestDraft = input.readDraft ? input.readDraft() : draft;
+          if (latestDraft !== clickedDraft) return;
+        }
+        if (!workspaceScope) {
+          if (result.isError || !result.data) return;
+          submitFullConfig(result.data.revision?.trim() || undefined, result.data.config);
+          return;
+        }
+        const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
+        const latestConfig = result.isError ? undefined : result.data?.config;
+        submitWorkspaceOverride(nextRevision, latestConfig);
+      });
     },
   };
 }

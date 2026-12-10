@@ -28,6 +28,10 @@ func (m *Manager) effectiveJob(ctx context.Context, id string) (Job, error) {
 
 func (m *Manager) effectiveJobFromStored(ctx context.Context, job Job) (Job, error) {
 	effective := cloneJob(job)
+	if effective.IsRetiredTaskTarget() {
+		effective.MarkRetiredTaskTarget("job:" + effective.ID)
+		return effective, nil
+	}
 	if !isOverlayManagedSource(effective.Source) {
 		return effective, nil
 	}
@@ -132,6 +136,7 @@ func (m *Manager) buildTriggerRuntime(_ context.Context) (*TriggerEngine, error)
 		return nil, fmt.Errorf("automation: construct trigger engine: %w", err)
 	}
 	triggerEngine.localExecution = m.dispatcher.checkLocalExecution
+	triggerEngine.workAdmission = m.dispatcher.workAdmission
 	return triggerEngine, nil
 }
 

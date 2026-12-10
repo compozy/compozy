@@ -10,13 +10,19 @@ import { SessionListCreateMenu } from "./session-list-create-menu";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import type { SessionFoldAll } from "../../lib/session-sidebar-scope";
 import { SessionFoldMenu } from "./session-fold-menu";
-import { SessionArchivedToggle, SessionLaterToggle } from "./session-toolbar-toggles";
+import {
+  SessionArchivedToggle,
+  SessionLaterToggle,
+  SessionPinnedToggle,
+} from "./session-toolbar-toggles";
 
 export interface SessionListToolbarProps {
-  /** Active, the archive, or Later: the two toggles switch between them. */
+  /** Active, the archive, Later, or Pinned: the three toggles switch between them. */
   shelf: SessionListShelf;
   /** Sessions parked in Later across the list's scope; `undefined` until counted. */
   laterCount?: number;
+  /** Pins in the list's Pinned read; `undefined` while it is not read. */
+  pinnedCount?: number;
   sort: SessionListSort;
   /** The grouping that renders (an inapplicable stored value renders as `none`). */
   groupBy: SessionListGroupBy;
@@ -53,9 +59,9 @@ export interface SessionListToolbarProps {
  * is the topbar globe's (ADR-004); this toolbar has no breadth control.
  *
  * Order, grouping and filters live in one View options menu; the fold menu sits beside it. They persist per window and are
- * shared with that window's Kanban; the archive and Later are ways of looking
- * right now, so they reset when the list is reopened. Turning one on turns the
- * other off; turning it off returns to the active list.
+ * shared with that window's Kanban; the archive, Later and Pinned are ways of
+ * looking right now, so they reset when the list is reopened. Turning one on
+ * turns the others off; turning it off returns to the active list.
  *
  * Creation order keeps rows still while agents work; activity and attention
  * remain explicit choices.
@@ -63,6 +69,7 @@ export interface SessionListToolbarProps {
 export function SessionListToolbar({
   shelf,
   laterCount,
+  pinnedCount,
   sort,
   groupBy,
   groupByOptions,
@@ -83,18 +90,29 @@ export function SessionListToolbar({
   archiveStopped,
   testIdPrefix,
 }: SessionListToolbarProps) {
+  // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
+  const announceOff = shelf === "active";
   return (
     <div className={SESSION_LIST_BAR_CLASS}>
       <SessionArchivedToggle
+        announceOff={announceOff}
         archived={shelf === "archive"}
         onArchivedChange={on => onShelfChange(on ? "archive" : "active")}
         testId={`${testIdPrefix}-archived`}
       />
       <SessionLaterToggle
+        announceOff={announceOff}
         count={laterCount}
         later={shelf === "later"}
         onLaterChange={on => onShelfChange(on ? "later" : "active")}
         testId={`${testIdPrefix}-later`}
+      />
+      <SessionPinnedToggle
+        announceOff={announceOff}
+        count={pinnedCount}
+        pinned={shelf === "pinned"}
+        onPinnedChange={on => onShelfChange(on ? "pinned" : "active")}
+        testId={`${testIdPrefix}-pinned-shelf`}
       />
       <SessionFoldMenu
         className="ml-auto"

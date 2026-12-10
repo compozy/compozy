@@ -25,6 +25,12 @@ func marshalStructuredPayload(args []string, payload any) ([]byte, bool) {
 }
 
 func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
+	if stale, ok := errors.AsType[*releaseCheckoutStale](err); ok {
+		return marshalStructuredPayload(args, stale)
+	}
+	if panel, ok := errors.AsType[*sessionPanelAPIError](err); ok {
+		return marshalStructuredPayload(args, panel.payload)
+	}
 	if refreshErr, ok := errors.AsType[*providerModelRefreshAPIError](err); ok {
 		return marshalStructuredPayload(args, refreshErr.payload)
 	}

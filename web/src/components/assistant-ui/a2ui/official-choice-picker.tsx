@@ -1,0 +1,53 @@
+import { createComponentImplementation } from "@a2ui/react";
+import { Checkbox, Label } from "@compozy/ui";
+import { useId } from "react";
+import { z } from "zod3";
+
+import { dynamicString, dynamicStringList } from "./official-schemas";
+
+export const officialChoicePicker = createComponentImplementation(
+  {
+    name: "ChoicePicker",
+    schema: z.object({
+      label: dynamicString.optional(),
+      variant: z.enum(["mutuallyExclusive", "multipleSelection"]).optional(),
+      options: z.array(z.object({ label: dynamicString, value: z.string() })),
+      value: dynamicStringList,
+      displayStyle: z.enum(["checkbox", "chips"]).optional(),
+      filterable: z.boolean().optional(),
+    }),
+  },
+  ({ props, accessibilityRef }) => {
+    const id = useId();
+    const selected = props.value ?? [];
+    const selectedValues = new Set(selected);
+    return (
+      <fieldset className="flex flex-col gap-1.5 border-0 p-0" ref={accessibilityRef}>
+        {props.label ? (
+          <legend className="text-caption text-muted-foreground">{props.label}</legend>
+        ) : null}
+        {props.options.map((option, index) => (
+          <div className="flex items-center gap-2" key={option.value}>
+            <Checkbox
+              id={`${id}-${index}`}
+              aria-label={option.label}
+              checked={selectedValues.has(option.value)}
+              onCheckedChange={checked => {
+                const next =
+                  props.variant === "multipleSelection"
+                    ? checked === true
+                      ? [...selected, option.value]
+                      : selected.filter(value => value !== option.value)
+                    : checked === true
+                      ? [option.value]
+                      : [];
+                props.setValue(next);
+              }}
+            />
+            <Label htmlFor={`${id}-${index}`}>{option.label}</Label>
+          </div>
+        ))}
+      </fieldset>
+    );
+  }
+);

@@ -5,6 +5,7 @@ import { Button, Spinner, TranscriptDisclosure } from "@compozy/ui";
 import {
   type SessionInheritedTranscriptState,
   type SessionInheritedView,
+  useSessionInheritedPredecessor,
   useSessionInheritedTranscript,
 } from "@/systems/session";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
@@ -39,7 +40,6 @@ export function SessionInheritedConversation({
   messageComponents,
 }: SessionInheritedConversationProps) {
   const panelId = useId();
-  const transcript = useSessionInheritedTranscript(inherited, expanded);
   return (
     <section
       aria-label="Earlier conversation"
@@ -68,44 +68,148 @@ export function SessionInheritedConversation({
               {inherited.agentLine}
             </p>
           ) : null}
-          <InheritedBody
-            messageComponents={messageComponents}
-            sourceSessionId={sourceSessionId}
-            transcript={transcript}
-            workspaceId={inherited.workspaceId}
-          />
+          {inherited.notCopiedLine ? (
+            <p className={META_CLASS} data-testid="session-inherited-not-copied">
+              {inherited.notCopiedLine}
+            </p>
+          ) : null}
+          {inherited.nothingCopied ? null : (
+            <InheritedRange
+              followPredecessors={inherited.replacement === true}
+              inherited={inherited}
+              messageComponents={messageComponents}
+              seen={[inherited.sessionId]}
+              sourceSessionId={sourceSessionId}
+            />
+          )}
         </div>
       ) : null}
     </section>
   );
 }
 
+type InheritedRangeProps = Pick<
+  SessionInheritedConversationProps,
+  "inherited" | "messageComponents" | "sourceSessionId"
+> & {
+  followPredecessors: boolean;
+  seen: readonly string[];
+};
+
+// Each link reads its original range through its own epoch, generation and cut.
+function InheritedRange({
+  followPredecessors,
+  inherited,
+  messageComponents,
+  seen,
+  sourceSessionId,
+}: InheritedRangeProps) {
+  const { workspaceId } = inherited;
+  const transcript = useSessionInheritedTranscript(inherited, true);
+  const testSuffix = seen.length > 1 ? `-${sourceSessionId}` : "";
+  const inspectSource =
+    followPredecessors &&
+    transcript.status === "ready" &&
+    !transcript.hasOlder &&
+    !seen.includes(sourceSessionId);
+  return (
+    <>
+      <InheritedPredecessor
+        enabled={inspectSource}
+        messageComponents={messageComponents}
+        seen={seen}
+        sourceSessionId={sourceSessionId}
+        testSuffix={testSuffix}
+        workspaceId={workspaceId}
+      />
+      <InheritedBody
+        allowEmpty={inherited.replacement === true}
+        messageComponents={messageComponents}
+        sourceSessionId={sourceSessionId}
+        transcript={transcript}
+        testSuffix={testSuffix}
+        workspaceId={workspaceId}
+      />
+    </>
+  );
+}
+
+function InheritedPredecessor({
+  enabled,
+  messageComponents,
+  seen,
+  sourceSessionId,
+  testSuffix,
+  workspaceId,
+}: Omit<InheritedRangeProps, "followPredecessors" | "inherited"> & {
+  enabled: boolean;
+  testSuffix: string;
+  workspaceId: string;
+}) {
+  const predecessor = useSessionInheritedPredecessor(workspaceId, sourceSessionId, enabled);
+  switch (predecessor.status) {
+    case "idle":
+      return null;
+    case "pending":
+      return (
+        <p className={META_CLASS} role="status">
+          Loading the earlier conversation…
+        </p>
+      );
+    case "unavailable":
+      return <InheritedUnavailable testSuffix={testSuffix} />;
+    case "error":
+      return <InheritedRetry retry={predecessor.retry} />;
+    case "skip":
+      return (
+        <InheritedPredecessor
+          enabled={
+            !seen.includes(predecessor.predecessorId) &&
+            predecessor.predecessorId !== sourceSessionId
+          }
+          messageComponents={messageComponents}
+          seen={[...seen, sourceSessionId]}
+          sourceSessionId={predecessor.predecessorId}
+          testSuffix={testSuffix}
+          workspaceId={workspaceId}
+        />
+      );
+    case "ready":
+      return (
+        <InheritedRange
+          followPredecessors
+          inherited={predecessor.inherited}
+          messageComponents={messageComponents}
+          seen={[...seen, predecessor.inherited.sessionId]}
+          sourceSessionId={predecessor.predecessorId}
+        />
+      );
+  }
+}
+
 function InheritedBody({
+  allowEmpty,
   transcript,
+  testSuffix,
   sourceSessionId,
   workspaceId,
   messageComponents,
 }: {
+  allowEmpty: boolean;
+  testSuffix: string;
   transcript: SessionInheritedTranscriptState;
   sourceSessionId: string;
   workspaceId: string;
   messageComponents: MessageComponents;
 }) {
   if (transcript.status === "error") {
-    return (
-      <div className="flex items-center gap-2" role="alert">
-        <span className={META_CLASS}>Couldn't load the earlier conversation.</span>
-        <Button onClick={transcript.retry} size="xs" type="button" variant="ghost">
-          Try again
-        </Button>
-      </div>
-    );
+    return <InheritedRetry retry={transcript.retry} />;
   }
   if (
     transcript.status === "unavailable" ||
-    (transcript.status === "ready" && transcript.messages.length === 0)
+    (transcript.status === "ready" && !allowEmpty && transcript.messages.length === 0)
   ) {
-    return <InheritedUnavailable />;
+    return <InheritedUnavailable testSuffix={testSuffix} />;
   }
   if (transcript.status !== "ready") {
     return (
@@ -117,7 +221,7 @@ function InheritedBody({
   }
   return (
     <>
-      <InheritedOlderControl transcript={transcript} />
+      <InheritedOlderControl testSuffix={testSuffix} transcript={transcript} />
       <SessionRuntimeRenderProvider
         rewindBlocked
         sessionId={sourceSessionId}
@@ -125,7 +229,7 @@ function InheritedBody({
       >
         <SessionThreadReadOnlyProvider readOnly>
           <ReadonlyThreadProvider messages={transcript.messages}>
-            <div data-testid="session-inherited-messages">
+            <div data-testid={`session-inherited-messages${testSuffix}`}>
               {transcript.messages.map(message => (
                 <ThreadPrimitive.Unstable_MessageById
                   components={messageComponents}
@@ -141,17 +245,38 @@ function InheritedBody({
   );
 }
 
-function InheritedUnavailable() {
+function InheritedRetry({ retry }: { retry: () => void }) {
   return (
-    <p className={META_CLASS} data-testid="session-inherited-unavailable" role="status">
+    <div className="flex items-center gap-2" role="alert">
+      <span className={META_CLASS}>Couldn't load the earlier conversation.</span>
+      <Button onClick={retry} size="xs" type="button" variant="ghost">
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+function InheritedUnavailable({ testSuffix }: { testSuffix: string }) {
+  return (
+    <p
+      className={META_CLASS}
+      data-testid={`session-inherited-unavailable${testSuffix}`}
+      role="status"
+    >
       The source conversation is no longer available. The agent's carried context is unaffected.
     </p>
   );
 }
 
-function InheritedOlderControl({ transcript }: { transcript: SessionInheritedTranscriptState }) {
+function InheritedOlderControl({
+  transcript,
+  testSuffix,
+}: {
+  transcript: SessionInheritedTranscriptState;
+  testSuffix: string;
+}) {
   // The source went away after the tail loaded: the rows already read stay, paging stops.
-  if (transcript.olderUnavailable) return <InheritedUnavailable />;
+  if (transcript.olderUnavailable) return <InheritedUnavailable testSuffix={testSuffix} />;
   if (!transcript.hasOlder) return null;
   return (
     <div className="flex items-center gap-2">
@@ -162,7 +287,7 @@ function InheritedOlderControl({ transcript }: { transcript: SessionInheritedTra
       ) : null}
       <Button
         aria-busy={transcript.isFetchingOlder}
-        data-testid="session-inherited-load-older"
+        data-testid={`session-inherited-load-older${testSuffix}`}
         disabled={transcript.isFetchingOlder}
         onClick={transcript.loadOlder}
         size="xs"

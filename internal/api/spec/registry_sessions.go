@@ -50,6 +50,8 @@ func registrySessionOperations() []OperationSpec {
 		replaceSessionInputOperationSpec(),
 		promoteSessionInputOperationSpec(),
 		cancelQueuedSessionPromptOperationSpec(),
+		surfaceInventoryOperationSpec(),
+		clearSurfaceOperationSpec(),
 		surfaceActionOperationSpec(),
 		getSessionRecapOperationSpec(),
 		getSessionUsageOperationSpec(),
@@ -169,6 +171,7 @@ func getSessionByIDOperationSpec() OperationSpec {
 		Parameters: withProfileScope(
 			pathParam("session_id", "Session id"),
 			boolQueryParam("include_health", "Include metadata-only session health when available"),
+			boolQueryParam("skip_mcp_summary", "Omit the MCP summary when the caller only needs session metadata"),
 		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SessionResponse{}},
@@ -306,6 +309,37 @@ func cancelQueuedSessionPromptOperationSpec() OperationSpec {
 			{Status: 200, Description: "Queued prompt canceled", Body: contract.SendPromptResultResponse{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+		},
+	}
+}
+
+func surfaceInventoryOperationSpec() OperationSpec {
+	return OperationSpec{
+		Method: httpMethodGet, Path: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces",
+		AppAccess: AppAccessDenied, OperationID: "listSessionSurfaces", Summary: "List live session surfaces",
+		Tags: []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
+		Parameters: []ParameterSpec{pathParam("workspace_id", "Workspace id"), pathParam("session_id", "Session id")},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Live session surfaces", Body: contract.SurfaceInventoryResponse{}},
+			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+		},
+	}
+}
+
+func clearSurfaceOperationSpec() OperationSpec {
+	return OperationSpec{
+		Method: httpMethodPost, Path: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear",
+		AppAccess: AppAccessDenied, OperationID: "clearSessionSurface", Summary: "Clear a live session surface",
+		Tags: []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
+		Parameters:  []ParameterSpec{pathParam("workspace_id", "Workspace id"), pathParam("session_id", "Session id"), pathParam("surface_id", "Surface id")},
+		RequestBody: contract.ClearSurfaceRequest{},
+		Responses: []ResponseSpec{
+			{Status: 204, Description: specNoContentDescription},
+			{Status: 400, Description: "Invalid revision", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: "Operator access required", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "Surface revision changed", Body: contract.ErrorPayload{}},
 		},
 	}
 }

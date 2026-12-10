@@ -10,6 +10,7 @@ import {
 } from "../../lib/session-list-computer";
 import type { SessionListTarget } from "../../types";
 import { AlwaysOnListTop } from "../always-on/always-on-list-top";
+import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionBoardCard } from "./session-board-card";
 import { SessionBoardCardSlot } from "./session-board-card-slot";
 import { SessionsBoardComputerBandView } from "./sessions-board-computer-band";
@@ -36,45 +37,54 @@ export function SessionsBoard(props: SessionsBoardProps) {
   // A card's menu opens a rolled-up item's child session in the drawer, like a card click.
   const openTarget = (session: SessionListTarget) => props.onOpen(session as SessionBoardPayload);
   const banded = (props.board.computerBands ?? null) !== null;
+  const boardSessions = [
+    ...props.board.columns.flatMap(column => column.sessions),
+    ...props.board.later.sessions,
+    ...props.board.archive.sessions,
+  ];
   return (
     <SessionWritableComputersContext value={props.board.writableComputers}>
       <SessionListComputerContext value={props.board.computerBySessionId}>
         <SessionMenuOpenContext value={openTarget}>
           <SessionBoardCardSlot value={SessionBoardCard}>
-            <SessionsBoardView
-              {...props}
-              collapsedColumns={folds.collapsed}
-              onColumnCollapsedChange={folds.setCollapsed}
-              header={
-                banded ? null : (
-                  <>
-                    {props.board.hideAlwaysOnTop ? null : (
-                      <AlwaysOnListTop
-                        computerId={props.board.scopedComputerId}
-                        currentSessionId={props.currentSessionId}
-                        groupBy={props.board.groupBy}
-                        onOpenSession={openTarget}
-                        surface="ring-canvas"
-                        workspaceId={props.board.focusedWorkspaceId}
+            <SessionCatalogMetadataProvider sessions={boardSessions}>
+              <SessionsBoardView
+                {...props}
+                collapsedColumns={folds.collapsed}
+                onColumnCollapsedChange={folds.setCollapsed}
+                header={
+                  banded ? null : (
+                    <>
+                      {props.board.hideAlwaysOnTop ? null : (
+                        <AlwaysOnListTop
+                          computerId={props.board.scopedComputerId}
+                          currentSessionId={props.currentSessionId}
+                          groupBy={props.board.groupBy}
+                          onOpenSession={openTarget}
+                          surface="ring-canvas"
+                          workspaceId={props.board.focusedWorkspaceId}
+                        />
+                      )}
+                      <ScopedComputerBoardFailureStrip
+                        failures={props.board.failedComputers ?? []}
                       />
-                    )}
-                    <ScopedComputerBoardFailureStrip failures={props.board.failedComputers ?? []} />
-                  </>
-                )
-              }
-              renderBand={(band, row, rank) => (
-                <SessionsBoardComputerBandView
-                  band={band}
-                  focusedWorkspaceId={props.board.focusedWorkspaceId}
-                  key={band.source.key}
-                  rank={rank}
-                  row={row}
-                />
-              )}
-              renderLane={(lane, row) => (
-                <SessionsBoardSwimlane {...row} key={lane.group.key} lane={lane} />
-              )}
-            />
+                    </>
+                  )
+                }
+                renderBand={(band, row, rank) => (
+                  <SessionsBoardComputerBandView
+                    band={band}
+                    focusedWorkspaceId={props.board.focusedWorkspaceId}
+                    key={band.source.key}
+                    rank={rank}
+                    row={row}
+                  />
+                )}
+                renderLane={(lane, row) => (
+                  <SessionsBoardSwimlane {...row} key={lane.group.key} lane={lane} />
+                )}
+              />
+            </SessionCatalogMetadataProvider>
           </SessionBoardCardSlot>
         </SessionMenuOpenContext>
       </SessionListComputerContext>

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"time"
 
@@ -48,7 +47,10 @@ func (m *Manager) Supervise(ctx context.Context, now time.Time) error {
 			return errors.Join(errors.Join(errs...), err)
 		}
 		target := entry.session
-		if target.Info().State != StateActive {
+		target.mu.RLock()
+		active := target.State == StateActive && target.replacedBySessionID == ""
+		target.mu.RUnlock()
+		if !active {
 			continue
 		}
 		if err := m.superviseSession(ctx, target, now.UTC()); err != nil {
@@ -67,7 +69,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	policy := m.supervision.QuietPolicy()
 	state := m.workSignals.Inspect(ctx, target.ID, now)
 	target.mu.Lock()
-	if target.State != StateActive || target.supervisionProgressAt != progress {
+	if target.State != StateActive || target.replacedBySessionID != "" || target.supervisionProgressAt != progress {
 		target.mu.Unlock()
 		target.supervisionInspectMu.Unlock()
 		return nil
@@ -82,9 +84,9 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 		target.supervisionReportedSources = nil
 	}
 	target.supervisionState = state
-	changed := !reflect.DeepEqual(previous, state)
+	changed := !supervisionStateEqual(previous, state)
 	attentionChanged := supervisionNeedsAttention(state) &&
-		!reflect.DeepEqual(target.supervisionReportedSources, state.Sources)
+		!slices.Equal(target.supervisionReportedSources, state.Sources)
 	warning := state.QuietWarning != nil && !target.supervisionWarningRecordedAt.Equal(state.QuietWarning.WarnedAt)
 	stop := !target.supervisionStopAt.IsZero() && !now.Before(target.supervisionStopAt)
 	target.mu.Unlock()
@@ -176,4 +178,44 @@ func supervisionSourceUnknown(state *SupervisionState) bool {
 		state.Sources,
 		func(source SignalSourceState) bool { return source.State == signalSourceUnknown },
 	)
+}
+
+func supervisionStateEqual(a, b *SupervisionState) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if !slices.EqualFunc(a.WorkSignals, b.WorkSignals, workSignalEqual) || !slices.Equal(a.Sources, b.Sources) {
+		return false
+	}
+	return quietWarningEqual(a.QuietWarning, b.QuietWarning)
+}
+
+func workSignalEqual(a, b WorkSignal) bool {
+	return a.HeldReason == b.HeldReason &&
+		a.HeldInstanceID == b.HeldInstanceID &&
+		a.Kind == b.Kind &&
+		a.Since.Equal(b.Since) &&
+		a.Ref == b.Ref &&
+		a.ValidUntil.Equal(b.ValidUntil) &&
+		a.StaleAttention == b.StaleAttention &&
+		a.AttentionReason == b.AttentionReason
+}
+
+func quietWarningEqual(a, b *QuietWarning) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if !a.QuietSince.Equal(b.QuietSince) || !a.WarnedAt.Equal(b.WarnedAt) {
+		return false
+	}
+	if (a.StopAt == nil) != (b.StopAt == nil) {
+		return false
+	}
+	return a.StopAt == nil || a.StopAt.Equal(*b.StopAt)
 }

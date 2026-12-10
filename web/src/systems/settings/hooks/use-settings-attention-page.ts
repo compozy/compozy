@@ -8,6 +8,7 @@ import {
 import { useProfileReadScope } from "@/systems/profiles";
 
 import { SettingsApiError } from "../adapters/settings-api";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { settingsAttentionFilterForProfile } from "../lib/query-options";
 import type { SettingsAttentionSection, SettingsUpdateAttentionRequest } from "../types";
 import { useSettingsPage } from "./use-settings-page";
@@ -78,8 +79,18 @@ export function useSettingsAttentionPage(): SettingsAttentionPageModel {
 
   const apply = (next: SettingsUpdateAttentionRequest["config"]) => {
     if (isSaving) return;
-    const body: SettingsUpdateAttentionRequest = { config: next };
-    mutation.mutate({ body, filter });
+    const body: SettingsUpdateAttentionRequest = withExpectedRevision(
+      { config: next },
+      query.data?.revision
+    );
+    mutation.mutate(
+      { body, filter },
+      {
+        onError: error => {
+          if (isSettingsStaleError(error)) void query.refetch();
+        },
+      }
+    );
   };
 
   const setSystem = (enabled: boolean) => {
@@ -91,13 +102,24 @@ export function useSettingsAttentionPage(): SettingsAttentionPageModel {
     }
     if (permissionRequestRef.current) return;
     permissionRequestRef.current = true;
+    const baseRevision = query.data?.revision;
     setRequestingSystemPermission(true);
     void requestSystemNotifications()
       .then(state => {
         setSystemState(state);
         // A refused permission leaves the setting off; the chip explains why.
         if (state === "granted") {
-          mutation.mutate({ body: { config: { ...channels, system: true } }, filter });
+          mutation.mutate(
+            {
+              body: withExpectedRevision({ config: { ...channels, system: true } }, baseRevision),
+              filter,
+            },
+            {
+              onError: error => {
+                if (isSettingsStaleError(error)) void query.refetch();
+              },
+            }
+          );
         }
       })
       .finally(() => {

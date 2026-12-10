@@ -12,6 +12,8 @@ import (
 )
 
 type sessionInfoRow struct {
+	annotation             sessionAnnotationColumns
+	annotationIntent       sql.NullString
 	session                store.SessionInfo
 	name                   sql.NullString
 	worktreeID             sql.NullString
@@ -38,6 +40,7 @@ type sessionInfoRow struct {
 	originAgentName        string
 	archivedAt             sql.NullString
 	acpSessionID           sql.NullString
+	stopActor              sql.NullString
 	stopReason             sql.NullString
 	stopDetail             sql.NullString
 	failureKind            sql.NullString
@@ -81,6 +84,9 @@ func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
 	}
 
 	session := row.session
+	session.StopActor = row.stopActor.String
+	session.Annotation = row.annotation.value()
+	session.AnnotationIntent = row.annotationIntent.String
 	if row.name.Valid {
 		session.Name = row.name.String
 	}
@@ -122,7 +128,7 @@ func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
 	if err := populateSessionScanParts(&session, &row); err != nil {
 		return store.SessionInfo{}, err
 	}
-	if err := session.Validate(); err != nil {
+	if err := session.ValidateScanned(); err != nil {
 		return store.SessionInfo{}, err
 	}
 	return session, nil
@@ -290,6 +296,8 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.session.State,
 		&row.archivedAt,
 		&row.acpSessionID,
+		&row.stopActor,
+		&row.session.StopSeq,
 		&row.stopReason,
 		&row.session.StopEscalated, &row.session.StopVerificationFailed,
 		&row.stopDetail,
@@ -317,6 +325,8 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.parentSoulDigest,
 		&row.parkedAt, &row.parkReason, &row.parkUntil, &row.laterReturnedAt, &row.laterPendingMessages,
 		&row.failureSeenAt, &row.pinnedAt,
+		&row.annotation.namespace, &row.annotation.key, &row.annotation.kind,
+		&row.annotation.name, &row.annotation.fold, &row.annotationIntent,
 		&row.createdAtRaw, &row.updatedAtRaw, &row.session.VerdictOnly,
 	); err != nil {
 		return sessionInfoRow{}, fmt.Errorf("store: scan session info: %w", err)
@@ -329,11 +339,7 @@ func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLi
 	if err != nil {
 		return nil, err
 	}
-	policy, err := store.DecodeSessionPermissionPolicy(row.permissionPolicyJSON)
-	if err != nil {
-		return nil, err
-	}
-	lineage := &store.SessionLineage{
+	lineage := store.SessionLineage{
 		ParentSessionID:  sessionNullString(row.parentSessionID),
 		RootSessionID:    sessionNullString(row.rootSessionID),
 		SpawnDepth:       row.spawnDepth,
@@ -344,7 +350,6 @@ func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLi
 		AutoStopOnParent: row.autoStopOnParent,
 		NotifyCreator:    row.notifyCreator,
 		SpawnBudget:      budget,
-		PermissionPolicy: store.DecodeIntent(policy, store.LineageKind(row.lineageKind), row.session.SessionType),
 	}
 	if row.ttlExpiresAt.Valid && strings.TrimSpace(row.ttlExpiresAt.String) != "" {
 		parsed, parseErr := store.ParseTimestamp(row.ttlExpiresAt.String)
@@ -353,9 +358,5 @@ func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLi
 		}
 		lineage.TTLExpiresAt = &parsed
 	}
-	normalized := store.NormalizeSessionLineage(sessionID, lineage)
-	if err := store.ValidateSessionLineage(sessionID, normalized); err != nil {
-		return nil, err
-	}
-	return normalized, nil
+	return store.DecodeCatalogSessionLineage(sessionID, row.sessionType, lineage, row.permissionPolicyJSON)
 }

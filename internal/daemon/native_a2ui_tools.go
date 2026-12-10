@@ -3,9 +3,11 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/ui/a2ui"
@@ -85,6 +87,7 @@ func (n *daemonNativeTools) publishUISurface(
 	}
 	published, err := publisher.PublishSurface(ctx, session.SurfaceBatch{
 		SessionID: sessionID,
+		TurnID:    req.TurnID,
 		AgentName: scope.AgentName,
 		Messages:  input.Messages,
 	})
@@ -149,14 +152,11 @@ func uiSurfaceToolError(toolID toolspkg.ToolID, err error) error {
 	if !ok {
 		return fmt.Errorf("daemon: publish surface: %w", err)
 	}
-	code := toolspkg.ErrorCodeInvalidInput
-	switch reason {
-	case a2ui.ReasonIntegrityError, a2ui.ReasonStaleRevision:
-		code = toolspkg.ErrorCodeConflict
-	default:
-		code = toolspkg.ErrorCodeInvalidInput
+	message := "surface message rejected"
+	if detail, ok := errors.AsType[*a2ui.Error](err); ok && detail.Path != "" {
+		message += " at " + diagnostics.RedactAndBound(detail.Path, 1024)
 	}
-	return toolspkg.NewToolError(code, toolID, "surface message rejected", err, uiReasonCode(reason))
+	return toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, toolID, message, err, uiReasonCode(reason))
 }
 
 func uiReasonCode(reason a2ui.Reason) toolspkg.ReasonCode {

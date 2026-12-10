@@ -30,7 +30,7 @@ const mockedDocs = vi.hoisted(() => {
                 ...page,
                 body: () => null,
                 toc: [],
-                // What `source.config.ts` compiles into each page module.
+                // What `lib/docs-collection.ts` compiles into each page module.
                 _exports: { rawSource: page.source ?? "Body text" },
                 getText: async () => page.source ?? "Body text",
               },

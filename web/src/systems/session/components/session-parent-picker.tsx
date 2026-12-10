@@ -26,14 +26,14 @@ export interface SessionParentPickerProps {
   search: string;
   onSearchChange: (search: string) => void;
   loading: boolean;
-  /** The rows belong to a previous search or page while the next one loads. */
+  /** The rows belong to a previous search while the next one loads. */
   stale: boolean;
+  /** Appending another page beneath already-visible candidates. */
+  loadingMore?: boolean;
   failed: boolean;
   onRetry: () => void;
-  hasNext: boolean;
-  hasPrevious: boolean;
-  onNextPage: () => void;
-  onPreviousPage: () => void;
+  hasMore: boolean;
+  onLoadMore: () => void;
   /** A move is in flight; every choice waits for it. */
   pending: boolean;
   onChoose: (parent: SessionPayload) => void;
@@ -134,12 +134,11 @@ function SessionParentSearch({
   onSearchChange,
   loading,
   stale,
+  loadingMore = false,
   failed,
   onRetry,
-  hasNext,
-  hasPrevious,
-  onNextPage,
-  onPreviousPage,
+  hasMore,
+  onLoadMore,
   pending,
   onChoose,
 }: SessionParentPickerProps & { title: string }) {
@@ -198,27 +197,24 @@ function SessionParentSearch({
           </>
         )}
       </CommandList>
-      {hasNext || hasPrevious ? (
-        <div className="flex justify-between gap-2 border-t border-line p-2">
+      {hasMore ? (
+        <div className="flex justify-end border-t border-line p-2">
+          <span className="sr-only" role="status">
+            {loadingMore ? "Loading more sessions…" : ""}
+          </span>
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            disabled={!hasPrevious || stale}
-            onClick={onPreviousPage}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={stale || loadingMore || undefined}
+            onClick={() => {
+              if (stale || loadingMore) return;
+              onLoadMore();
+            }}
             onKeyDown={stopCommandEnter}
           >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!hasNext || stale}
-            onClick={onNextPage}
-            onKeyDown={stopCommandEnter}
-          >
-            Next
+            {stale || loadingMore ? "Loading…" : "Load more"}
           </Button>
         </div>
       ) : null}

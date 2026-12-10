@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2239,8 +2242,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 		batch := &sessionMCPSummaryBatch{id: 1, fence: model.state.sessionMCPReadFence()}
 		ctx := model.registry.FreshReadContext(context.WithValue(t.Context(), sessionMCPSummaryBatchKey{}, batch))
 		first, err := model.SessionMCPSummary(ctx, "sess-1")
-		if err != nil || first == nil || first.Usable != 2 || len(batch.views) != 1 {
-			t.Fatalf("initial batch = %v, %v, %d view classes", first, err, len(batch.views))
+		if err != nil || first == nil || first.Usable != 2 || len(batch.catalogs) != 1 {
+			t.Fatalf("initial batch = %v, %v, %d catalog classes", first, err, len(batch.catalogs))
 		}
 		executor.descriptors = []toolspkg.MCPToolDescriptor{}
 		provider := model.state.mcpToolProvider.(*toolspkg.MCPProvider)
@@ -2419,6 +2422,257 @@ func TestSessionMCPReadModel(t *testing.T) {
 			}
 		})
 	}
+	// Invariant: OAuth-capable HTTP servers whose discovery failed for auth project as needs_sign_in;
+	// non-OAuth static-header 401s, non-OAuth rejections, and real failures stay failed.
+	// Owner: daemon session MCP read model. Canonical suite: session MCP reads.
+	for _, tc := range []struct {
+		name              string
+		authStatus        *mcpauth.Status
+		headersConfigured bool
+		listErr           error
+		wantState         string
+		wantReason        string
+	}{
+		{
+			name:       "Should project bare HTTP 401 without stored token as needs_sign_in",
+			authStatus: &mcpauth.Status{Status: mcpauth.StatusUnconfigured, TokenPresent: false},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", mcppkg.ErrAuthorizationRequired.Error(),
+				mcppkg.ErrAuthorizationRequired, toolspkg.ReasonMCPAuthRequired,
+			),
+			wantState:  "needs_sign_in",
+			wantReason: "Sign in to linear in CompozyOS",
+		},
+		{
+			name: "Should project refresh-failed OAuth discovery failure as needs_sign_in",
+			authStatus: &mcpauth.Status{
+				Status: mcpauth.StatusExpired, TokenPresent: true, Refreshable: true,
+			},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", "mcp auth refresh failed",
+				toolspkg.ErrToolUnavailable, toolspkg.ReasonMCPAuthRefreshFailed,
+			),
+			wantState:  "needs_sign_in",
+			wantReason: "Sign in to linear in CompozyOS",
+		},
+		{
+			name: "Should project remote 401 or insufficient scope for authenticated OAuth server as needs_sign_in",
+			authStatus: &mcpauth.Status{
+				Status: mcpauth.StatusAuthenticated, TokenPresent: true,
+			},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", "mcp: remote server requires additional authorization scopes",
+				toolspkg.ErrToolUnavailable, toolspkg.ReasonMCPAuthRequired,
+			),
+			wantState:  "needs_sign_in",
+			wantReason: "Sign in to linear in CompozyOS",
+		},
+		{
+			name:              "Should keep static-header HTTP 401 on the failed path",
+			authStatus:        nil,
+			headersConfigured: true,
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", mcppkg.ErrAuthorizationRequired.Error(),
+				mcppkg.ErrAuthorizationRequired, toolspkg.ReasonMCPAuthRequired,
+			),
+			wantState:  "failed",
+			wantReason: "Authentication required during tool discovery",
+		},
+		{
+			name:              "Should keep non-OAuth auth rejection on the failed path",
+			authStatus:        &mcpauth.Status{Status: mcpauth.StatusUnconfigured, TokenPresent: false},
+			headersConfigured: true,
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", "remote rejected authentication",
+				toolspkg.ErrToolUnavailable, toolspkg.ReasonMCPAuthUnconfigured,
+			),
+			wantState:  "failed",
+			wantReason: "Server rejected authentication",
+		},
+		{
+			name:       "Should keep unreachable bare HTTP server on the failed path",
+			authStatus: &mcpauth.Status{Status: mcpauth.StatusUnconfigured, TokenPresent: false},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", "connection refused",
+				toolspkg.ErrToolUnavailable, toolspkg.ReasonMCPUnreachable,
+			),
+			wantState:  "failed",
+			wantReason: "Server unavailable during tool discovery",
+		},
+		{
+			name:       "Should keep protocol or discovery error on the failed path",
+			authStatus: &mcpauth.Status{Status: mcpauth.StatusUnconfigured, TokenPresent: false},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeBackendFailed, "", "invalid JSON-RPC response",
+				toolspkg.ErrToolBackendFailed, toolspkg.ReasonBackendUnhealthy,
+			),
+			wantState:  "failed",
+			wantReason: "Tool discovery failed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			model, _, executor, settings := newSessionMCPReadFixture(t)
+			settings.servers = []settingspkg.MCPServerItem{
+				{
+					Name:              "linear",
+					RuntimeName:       "linear",
+					Owner:             "manual",
+					Transport:         compozyconfig.MCPServerTransportHTTP,
+					HeadersConfigured: tc.headersConfigured,
+					AuthStatus:        tc.authStatus,
+				},
+			}
+			executor.listErr = tc.listErr
+			if err := model.state.mcpToolProvider.(*toolspkg.MCPProvider).CheckMCPServer(
+				t.Context(),
+				toolspkg.Scope{
+					SessionID:   "sess-1",
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "ws-auth",
+					AgentName:   "coder",
+				},
+				"linear",
+			); err != nil {
+				t.Fatal(err)
+			}
+			result, err := model.ListSessionMCP(t.Context(), "sess-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.CompozyServers) != 1 {
+				t.Fatalf("CompozyServers = %+v, want 1 row", result.CompozyServers)
+			}
+			row := result.CompozyServers[0]
+			if row.State != tc.wantState || row.Reason != tc.wantReason || row.CallableCount != 0 {
+				t.Fatalf(
+					"row = %+v, want state=%q reason=%q callable=0",
+					row, tc.wantState, tc.wantReason,
+				)
+			}
+			if result.Usable != 0 || result.Attention != 1 {
+				t.Fatalf("summary = %+v, want usable=0 attention=1", result.MCPSummary)
+			}
+		})
+	}
+	t.Run("Should project a real bare HTTP 401 MCP server as needs_sign_in without probing again", func(t *testing.T) {
+		t.Parallel()
+		var hits atomic.Int32
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.Header().Set(
+				"WWW-Authenticate",
+				`Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource"`,
+			)
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		t.Cleanup(remote.Close)
+
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Scope: "user", Owner: "notion", RawServerName: "notion"}
+		server := compozyconfig.MCPServer{
+			Name:      "notion",
+			Transport: compozyconfig.MCPServerTransportHTTP,
+			URL:       remote.URL,
+		}
+		resolver := mcppkg.ServerResolverFunc(
+			func(context.Context, toolspkg.SourceRef, string) (mcppkg.ResolvedServer, error) {
+				return mcppkg.ResolvedServer{
+					Server: server,
+					Target: mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "notion", Owner: "manual"},
+				}, nil
+			},
+		)
+		executor, err := mcppkg.NewMCPCallExecutor(
+			resolver,
+			mcppkg.WithDefinitionDigestKey([]byte("test installation key")),
+			mcppkg.WithHTTPClient(remote.Client()),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider, err := toolspkg.NewMCPProvider(
+			toolspkg.MCPSourceListerFunc(func(context.Context) ([]toolspkg.SourceRef, error) {
+				return []toolspkg.SourceRef{source}, nil
+			}),
+			executor,
+			executor,
+			toolspkg.WithMCPBackgroundDiscovery(nil, nil),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs := nativeApproveAllPolicyInputs()
+		inputs.ExternalDefault = toolspkg.ExternalDefaultEnabled
+		registry, err := toolspkg.NewRegistry(
+			toolspkg.WithProviders(provider),
+			toolspkg.WithPolicyInputs(inputs, toolspkg.ToolsetCatalog{}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings := &nativeMCPSettingsService{servers: []settingspkg.MCPServerItem{
+			{
+				Name:        "notion",
+				RuntimeName: "notion",
+				Owner:       "manual",
+				Transport:   compozyconfig.MCPServerTransportHTTP,
+				URL:         remote.URL,
+				AuthStatus:  &mcpauth.Status{Status: mcpauth.StatusUnconfigured, TokenPresent: false},
+			},
+		}}
+		manager := &sessionMCPManagerStub{
+			SessionManager: nativeTestSessionManager("ws-auth"),
+			runtime: session.MCPRuntimeSnapshot{
+				Mode:      "load",
+				Bound:     true,
+				Inventory: runtimemcp.Snapshot{Runtime: "claude"},
+			},
+		}
+		state := &bootState{sessions: manager, mcpToolProvider: provider}
+		state.deps.Settings = settings
+		model := &sessionMCPReadModel{
+			state:     state,
+			authority: sessionMCPAuthorityStub{servers: []string{"notion"}},
+			registry:  registry,
+			summaries: map[string]session.MCPSummary{},
+		}
+		manager.reader = model
+
+		scope := toolspkg.Scope{
+			SessionID:   "sess-1",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: "ws-auth",
+			AgentName:   "coder",
+		}
+		if err := provider.CheckMCPServer(t.Context(), scope, "notion"); err != nil {
+			t.Fatal(err)
+		}
+		hitsAfterDiscovery := hits.Load()
+		if hitsAfterDiscovery == 0 {
+			t.Fatal("expected real HTTP 401 probe to contact the remote fixture")
+		}
+		result, err := model.ListSessionMCP(t.Context(), "sess-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.CompozyServers) != 1 || result.CompozyServers[0].State != "needs_sign_in" ||
+			result.CompozyServers[0].Reason != "Sign in to notion in CompozyOS" {
+			t.Fatalf("ListSessionMCP(bare 401) = %+v, want needs_sign_in", result.CompozyServers)
+		}
+		// Once projected as needs_sign_in, CheckSessionMCP must not re-probe the remote.
+		checked, err := model.CheckSessionMCP(t.Context(), "sess-1", "notion", "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if checked.CompozyServers[0].State != "needs_sign_in" || hits.Load() != hitsAfterDiscovery {
+			t.Fatalf(
+				"CheckSessionMCP(needs_sign_in) = %+v, hits=%d (want %d)",
+				checked.CompozyServers[0],
+				hits.Load(),
+				hitsAfterDiscovery,
+			)
+		}
+	})
 	t.Run("Should check only the requested owner and preserve next-message activation", func(t *testing.T) {
 		t.Parallel()
 		model, manager, executor, settings := newSessionMCPReadFixture(t)
@@ -3029,6 +3283,7 @@ func (s *sessionMCPManagerStub) ListSessionMCP(ctx context.Context, id string) (
 type sessionMCPExecutorStub struct {
 	discoveries int
 	fail        bool
+	listErr     error
 	descriptors []toolspkg.MCPToolDescriptor
 }
 
@@ -3036,6 +3291,9 @@ var _ toolspkg.MCPCallExecutor = (*sessionMCPExecutorStub)(nil)
 
 func (s *sessionMCPExecutorStub) ListTools(context.Context, toolspkg.SourceRef) ([]toolspkg.MCPToolDescriptor, error) {
 	s.discoveries++
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	if s.fail {
 		return nil, errors.New("MCP server unavailable")
 	}
@@ -3267,7 +3525,7 @@ func TestNativeToolSignInAdmission(t *testing.T) {
 			scope toolspkg.Scope
 			id    toolspkg.ToolID
 		}{
-			{operator, read}, {agent, toolspkg.ToolIDTaskRunClaimNext}, {agent, toolspkg.ToolIDSessionSpawn},
+			{operator, read}, {agent, toolspkg.ToolIDSessionSpawn},
 			{agent, toolspkg.ToolIDSessionCreate},
 		} {
 			failure, ok := errors.AsType[*toolspkg.ToolError](d.signInToolAdmission(check.scope, check.id))

@@ -101,6 +101,10 @@ export interface ProfilePerProfileScope {
   names: readonly string[];
   /** The profile anything created right now belongs to. */
   destination: string;
+  /** The aggregate's profile list has not answered yet; `names` is empty for that reason. */
+  listPending: boolean;
+  /** The aggregate's profile list failed; `names` is empty for that reason. */
+  listFailed: boolean;
 }
 
 /**
@@ -124,6 +128,8 @@ export function useProfilePerProfileScope(): ProfilePerProfileScope {
         ? (profiles.data ?? []).flatMap(row => (isArchived(row) ? [] : [row.name]))
         : [view.profile],
     destination: actingProfile(view, remembered),
+    listPending: aggregate && profiles.isPending,
+    listFailed: aggregate && profiles.isError && profiles.data === undefined,
   };
 }
 

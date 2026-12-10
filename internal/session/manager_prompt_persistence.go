@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -37,7 +38,7 @@ func (m *Manager) recordPromptTokenUsageProjection(
 	recorder EventRecorder,
 	event acp.AgentEvent,
 ) {
-	if event.Usage == nil {
+	if event.Usage == nil || strings.TrimSpace(event.Usage.TurnID) == "" {
 		return
 	}
 	// The canonical AgentEvent, including usage, is already committed. This
