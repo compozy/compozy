@@ -165,9 +165,16 @@ func (m *Manager) dispatchSessionPostResume(ctx context.Context, session *Sessio
 	m.dispatchSessionLifecycleObservation(ctx, session, hookspkg.HookSessionPostResume)
 }
 
-func (m *Manager) dispatchSessionPreStop(ctx context.Context, session *Session) error {
+func (m *Manager) dispatchSessionPreStop(ctx context.Context, session *Session, run *sessionStopRun) error {
 	if m == nil || session == nil {
 		return nil
+	}
+	var checkPatch func(context.Context, *Info) error
+	if run != nil && run.guard != nil && run.guard.guardHookPatch {
+		checkPatch = run.guard.check
+		if err := checkPatch(ctx, session.Info()); err != nil {
+			return err
+		}
 	}
 	ctx = hookDispatchContext(ctx, m, session)
 
@@ -183,8 +190,7 @@ func (m *Manager) dispatchSessionPreStop(ctx context.Context, session *Session) 
 		return fmt.Errorf("session: validate session.pre_stop patch: %w", err)
 	}
 
-	session.applyHookSessionContext(payload.SessionContext, m.now())
-	return nil
+	return session.applyHookSessionContext(ctx, payload.SessionContext, m.now(), checkPatch)
 }
 
 func (m *Manager) dispatchSessionPostStop(ctx context.Context, session *Session) {

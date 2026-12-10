@@ -19,11 +19,66 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func TestTerminalRequestAdmission(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, transport, host, origin, fetch, bound string
+		allowed                                     bool
+	}{
+		{"native loopback", "httpapi", "localhost:8080", "", "", "", true},
+		{"native emulator", "httpapi", "10.0.2.2:8080", "", "", "", true},
+		{"same origin", "httpapi", "localhost:8080", "http://localhost:8080", "", "", true},
+		{"cross origin", "httpapi", "localhost:8080", "http://localhost:8081", "", "", false},
+		{"null origin", "httpapi", "localhost:8080", "null", "", "", false},
+		{"spoofed host", "httpapi", "attacker:8080", "http://attacker:8080", "", "", false},
+		{"fetch metadata allowed", "httpapi", "localhost:8080", "", "same-origin", "", true},
+		{"fetch metadata rejected", "httpapi", "attacker:8080", "", "same-origin", "", false},
+		{"wrong port", "httpapi", "localhost:8081", "", "same-origin", "", false},
+		{"uds native", "udsapi", "localhost", "", "", "", true},
+		{"uds same origin", "udsapi", "localhost", "http://localhost", "", "", true},
+		{"uds cross origin", "udsapi", "localhost", "http://other", "", "", false},
+		{"empty browser host", "httpapi", "", "http://localhost", "", "", false},
+		{"invalid browser port", "httpapi", "localhost:bad", "http://localhost:bad", "", "", false},
+		// Production hands the core a bound host without a port, so the matrix must match it.
+		{"native loopback against a portless bound host", "httpapi", "localhost:8080", "", "", "localhost", true},
+		{
+			"same origin against a portless bound host",
+			"httpapi", "localhost:8080", "http://localhost:8080", "", "localhost", true,
+		},
+		{
+			"cross origin against a portless bound host",
+			"httpapi", "localhost:8080", "http://localhost:8081", "", "localhost", false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bound := tc.bound
+			if bound == "" {
+				bound = "localhost:8080"
+			}
+			h := NewBaseHandlers(
+				&BaseHandlerConfig{
+					TransportName: tc.transport,
+					Config:        compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: bound}},
+				},
+			)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/stream", http.NoBody)
+			req.Host = tc.host
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set("Sec-Fetch-Site", tc.fetch)
+			if got := h.terminalRequestAllowed(req); got != tc.allowed {
+				t.Fatalf("admission = %v, want %v", got, tc.allowed)
+			}
+		})
+	}
+}
+
 func TestTerminalStreamShouldHardenOriginHostAndUpgradeCap(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
 
-	t.Run("Should reject missing TCP origin and spoofed host but allow UDS", func(t *testing.T) {
+	t.Run("Should allow native TCP and reject spoofed browser host", func(t *testing.T) {
 		t.Parallel()
 		httpHandlers := NewBaseHandlers(&BaseHandlerConfig{
 			TransportName: "httpapi", Config: compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost"}},
@@ -34,11 +89,11 @@ func TestTerminalStreamShouldHardenOriginHostAndUpgradeCap(t *testing.T) {
 			"http://localhost/stream",
 			http.NoBody,
 		)
-		if httpHandlers.terminalOriginAllowed(request) {
-			t.Fatal("TCP request without Origin was accepted")
+		if !httpHandlers.terminalRequestAllowed(request) {
+			t.Fatal("TCP request without Origin was rejected")
 		}
 		request.Header.Set("Origin", "http://localhost")
-		if !httpHandlers.terminalOriginAllowed(request) || !httpHandlers.terminalHostAllowed(request) {
+		if !httpHandlers.terminalRequestAllowed(request) {
 			t.Fatal("same-host TCP request was rejected")
 		}
 		request.Header.Set("Origin", "http://localhost:9999")
@@ -58,7 +113,7 @@ func TestTerminalStreamShouldHardenOriginHostAndUpgradeCap(t *testing.T) {
 			t.Fatal("request with the frozen terminal subprotocol was rejected")
 		}
 		request.Host = "attacker.example"
-		if httpHandlers.terminalHostAllowed(request) {
+		if httpHandlers.terminalRequestAllowed(request) {
 			t.Fatal("spoofed Host was accepted")
 		}
 		udsHandlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi"})

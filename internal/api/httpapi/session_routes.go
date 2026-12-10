@@ -13,6 +13,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessions.GET("/facets", handlers.ListSessionFacets)
 	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
+	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
 	registerSessionHistoryCleanupRoutes(sessions, handlers)
 	sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
 	sessions.GET("/:session_id", handlers.GetSessionByID)
@@ -21,9 +22,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerSessionReadRoutes(sessions, handlers)
 	sessions.POST("", handlers.CreateSession)
 
-	sessionOperations.GET("/workspaces/:workspace_id/subagents/:subagent_id", handlers.GetSubagent)
-	sessionOperations.POST("/workspaces/:workspace_id/subagents/:subagent_id/cancel", handlers.CancelSubagent)
-	sessionOperations.DELETE("/workspaces/:workspace_id/subagents/:subagent_id", handlers.DeleteSubagent)
+	registerSubagentRoutes(sessionOperations, handlers)
 	registerSessionLayoutRoutes(sessionOperations, handlers)
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)
@@ -66,6 +65,16 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	workspaceSessions.POST("/:session_id/approve", handlers.approveSession)
 	workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
 	workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+}
+
+func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {
+	const path = "/workspaces/:workspace_id/subagents/:subagent_id"
+	api.GET(path, handlers.GetSubagent)
+	api.POST(path+"/cancel", handlers.CancelSubagent)
+	api.DELETE(path, handlers.DeleteSubagent)
+	api.POST(path+"/archive", handlers.ArchiveSubagent)
+	api.POST(path+"/unarchive", handlers.UnarchiveSubagent)
+	api.PATCH(path, handlers.RenameSubagent)
 }
 
 func registerSessionSummaryRoutes(sessions gin.IRouter, handlers *Handlers) {

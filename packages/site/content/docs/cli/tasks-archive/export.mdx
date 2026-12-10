@@ -1,0 +1,58 @@
+---
+title: "compozy tasks-archive export"
+description: "Export archived Task records as redacted JSONL"
+---
+
+## compozy tasks-archive export
+
+Export archived Task records as redacted JSONL
+
+```
+compozy tasks-archive export [flags]
+```
+
+### Examples
+
+```
+  # Export archived Task records for the active profile
+  compozy tasks-archive export --out tasks.jsonl
+
+  # Stream archived Task records across all profiles to stdout
+  compozy tasks-archive export --all-profiles --out -
+```
+
+### Options
+
+```
+      --all-profiles       Export archived records across every profile
+      --force              Overwrite an existing destination file
+  -h, --help               help for export
+      --out string         Destination JSONL file path or - for stdout
+      --workspace string   Filter by workspace (ID, name, path, or @user)
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy tasks-archive export -o json
+```

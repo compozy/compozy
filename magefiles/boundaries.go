@@ -3,7 +3,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +25,8 @@ type directImportBoundary struct {
 
 func directImportBoundaries() []directImportBoundary {
 	forbidden := []directImportBoundary{
+		{"internal/api/requestorigin", "internal/api/core"},
+		{"internal/api/requestorigin", "internal/api/httpapi"},
 		{"internal/config", "internal/daemon"},
 		{"internal/acp", "internal/daemon"},
 		{"internal/session", "internal/daemon"},
@@ -129,7 +130,6 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/profile", "internal/daemon"},
 		{"internal/profile", "internal/cli"},
 		{"internal/profile", "internal/session"},
-		{"internal/profile", "internal/task"},
 		{"internal/profile", "internal/workspace"},
 		{"internal/profile", "internal/extension"},
 		{"internal/extension", "internal/daemon"},
@@ -173,7 +173,6 @@ func Boundaries(ctx context.Context) error {
 		imported string
 	}{
 		{"internal/worktree", "internal/session"},
-		{"internal/worktree", "internal/task"},
 		{"internal/worktree", "internal/loop"},
 		{"internal/worktree", "internal/workspace"},
 		{"internal/worktree", "internal/daemon"},
@@ -241,7 +240,16 @@ func Boundaries(ctx context.Context) error {
 			"github.com/kballard/go-shellquote":                    {},
 			"github.com/pelletier/go-toml/v2":                      {},
 		}},
-		{importer: "internal/redact", allowed: map[string]struct{}{}},
+		{importer: "internal/actor", allowed: map[string]struct{}{}},
+		{importer: "internal/loop/execution", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/actor":     {},
+			"github.com/compozy/compozy/internal/admission": {},
+			"github.com/compozy/compozy/internal/hooks":     {},
+		}},
+		{importer: "internal/retired", allowed: map[string]struct{}{}},
+		{importer: "internal/redact", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/actor": {},
+		}},
 		{importer: "internal/extensionprotocol", allowed: map[string]struct{}{}},
 		{importer: "internal/mcppolicy", allowed: map[string]struct{}{}},
 		{
@@ -341,6 +349,15 @@ func Boundaries(ctx context.Context) error {
 		violations++
 	}
 
+	retirementViolations, err := taskRetirementBoundaryViolations(".")
+	if err != nil {
+		return fmt.Errorf("inspect task retirement boundaries: %w", err)
+	}
+	for _, violation := range retirementViolations {
+		fmt.Printf("VIOLATION: %s\n", violation)
+		violations++
+	}
+
 	if violations > 0 {
 		return fmt.Errorf("found %d boundary violations", violations)
 	}
@@ -398,53 +415,6 @@ func productionFilesImportingOutsideLeaf(
 func isStandardLibraryImport(importPath string) bool {
 	first, _, _ := strings.Cut(importPath, "/")
 	return !strings.Contains(first, ".")
-}
-
-func inspectDependencyClosures(
-	ctx context.Context,
-	rules []dependencyClosureRule,
-	listDependencies func(context.Context, string) ([]string, error),
-) ([]dependencyClosureViolation, error) {
-	violations := make([]dependencyClosureViolation, 0)
-	for _, rule := range rules {
-		dependencies, err := listDependencies(ctx, rule.root)
-		if err != nil {
-			return nil, fmt.Errorf("list dependencies for %q: %w", rule.root, err)
-		}
-		selfPath := compozyModulePath + strings.TrimPrefix(rule.root, "./")
-		for _, dependency := range dependencies {
-			if dependency == selfPath {
-				continue
-			}
-			if !dependencyForbiddenByClosureRule(dependency, rule) {
-				continue
-			}
-			violations = append(violations, dependencyClosureViolation{
-				root: rule.root, dependency: dependency,
-			})
-		}
-	}
-	slices.SortFunc(violations, func(a, b dependencyClosureViolation) int {
-		return cmp.Or(cmp.Compare(a.root, b.root), cmp.Compare(a.dependency, b.dependency))
-	})
-	return violations, nil
-}
-
-func dependencyForbiddenByClosureRule(dependency string, rule dependencyClosureRule) bool {
-	for _, prefix := range rule.allowedPrefixes {
-		if dependency == prefix || strings.HasPrefix(dependency, prefix+"/") {
-			return false
-		}
-	}
-	if slices.Contains(rule.forbiddenExact, dependency) {
-		return true
-	}
-	for _, prefix := range rule.forbiddenPrefixes {
-		if dependency == prefix || strings.HasPrefix(dependency, prefix+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 func filesImporting(root string, target string) ([]string, error) {

@@ -25,15 +25,19 @@ var (
 
 // PageQuery selects one bounded chronological window ending before a stable start cursor.
 type PageQuery struct {
-	BeforeSequence int64
-	Limit          int
-	MetadataOnly   bool
+	BeforeSequence   int64
+	Limit            int
+	MetadataOnly     bool
+	ConversationTail bool
 	// ThroughSequence reads the entries as they were at the inclusive cut.
 	ThroughSequence *int64
 }
 
 // Normalize validates and applies bounded defaults to a page query.
 func (q PageQuery) Normalize() (PageQuery, error) {
+	if q.ConversationTail && (q.BeforeSequence != 0 || q.ThroughSequence != nil || q.MetadataOnly) {
+		return PageQuery{}, errors.New("transcript: conversation tail cannot combine cursors or metadata-only reads")
+	}
 	if q.BeforeSequence < 0 {
 		return PageQuery{}, errors.New("transcript: before sequence cannot be negative")
 	}
@@ -56,6 +60,7 @@ type Page struct {
 	MaxSequence        int64   `json:"max_sequence"`
 	HasOlder           bool    `json:"has_older"`
 	NextBeforeSequence int64   `json:"next_before_sequence,omitzero"`
+	MessageCount       int     `json:"-"`
 }
 
 // ChangeQuery selects materialized entries updated after an event cursor.
@@ -138,11 +143,18 @@ type ProjectionResolver interface {
 	LatestAssistantIdentity(context.Context, string) (EntryIdentity, bool, error)
 }
 
+// DecodedEvent caches the decoded representation of one SessionEvent between
+// Projector.Assign and incremental EntryFold reduction.
+type DecodedEvent struct {
+	decoded *decodedStoredEvent
+}
+
 // Assignment binds one canonical event to its stable logical entry.
 type Assignment struct {
 	Entry         EntryIdentity
 	CompletedKeys []string
 	ToolKey       string
+	Decoded       *DecodedEvent
 }
 
 // ProjectionSegment is one complete rebuildable materialized entry.

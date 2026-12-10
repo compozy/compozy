@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -6,6 +6,7 @@ import {
   updateWindowManagerBindings,
   windowManagerKeys,
   WindowManagerBindingsApplyError,
+  WindowManagerSettingsError,
   type WindowManagerBindingUpdate,
   type WindowManagerBindingsResult,
   type WindowManagerSettingsApply,
@@ -19,6 +20,7 @@ export interface WindowManagerBindingCommit {
   globalShortcuts?: WindowManagerSettingsSection["config"]["globalShortcuts"];
   aliases?: Readonly<Record<string, string>>;
   overwrite?: boolean;
+  expectedRevision?: string;
 }
 
 export interface WindowManagerBindingMutations {
@@ -38,11 +40,16 @@ export interface WindowManagerBindingMutations {
  */
 export function useWindowManagerBindingMutations(
   workspaceId: string | null,
-  clientId?: string
+  clientId?: string,
+  sectionRevision?: string
 ): WindowManagerBindingMutations {
   const queryClient = useQueryClient();
   const clientProfile = useProfileReadScope().destination;
   const queue = useRef<Promise<void> | null>(null);
+  const revisionRef = useRef<string | undefined>(sectionRevision);
+  useEffect(() => {
+    revisionRef.current = sectionRevision;
+  }, [sectionRevision]);
   const [pendingCount, setPendingCount] = useState(0);
   const [receipt, setReceipt] = useState<{
     workspaceId: string | null;
@@ -54,6 +61,9 @@ export function useWindowManagerBindingMutations(
     result: WindowManagerBindingsResult,
     scope: WindowManagerBindingUpdate
   ) => {
+    if (result.section.revision !== undefined) {
+      revisionRef.current = result.section.revision;
+    }
     queryClient.setQueryData(
       windowManagerKeys.config(scope.workspaceId, scope.clientId, scope.clientProfile),
       result.section
@@ -73,7 +83,19 @@ export function useWindowManagerBindingMutations(
     onMutate: () => setReceipt(null),
     onSuccess: reconcile,
     onError: async (error, scope) => {
-      if (error instanceof WindowManagerBindingsApplyError) await reconcile(error.result, scope);
+      if (error instanceof WindowManagerBindingsApplyError) {
+        await reconcile(error.result, scope);
+        return;
+      }
+      if (error instanceof WindowManagerSettingsError && error.code === "settings_stale") {
+        await queryClient.invalidateQueries({
+          queryKey: windowManagerKeys.config(
+            scope.workspaceId,
+            scope.clientId,
+            scope.clientProfile
+          ),
+        });
+      }
     },
   });
 
@@ -81,7 +103,15 @@ export function useWindowManagerBindingMutations(
     commit: update => {
       setPendingCount(count => count + 1);
       const scope = clientId === undefined ? { workspaceId } : { workspaceId, clientId };
-      const run = () => mutation.mutateAsync({ ...update, ...scope, clientProfile });
+      const run = () => {
+        const expectedRevision = update.expectedRevision ?? revisionRef.current;
+        return mutation.mutateAsync({
+          ...update,
+          ...scope,
+          clientProfile,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+      };
       const next = (queue.current ?? Promise.resolve()).then(run, run);
       queue.current = next.then(
         () => undefined,

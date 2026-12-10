@@ -14,7 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func validateGoalRunWorkspace(ctx context.Context, exec taskSQLExecutor, key goal.TurnKey) error {
+func validateGoalRunWorkspace(ctx context.Context, exec globalSQLExecutor, key goal.TurnKey) error {
 	if err := key.Validate(); err != nil {
 		return err
 	}
@@ -30,7 +30,7 @@ func validateGoalRunWorkspace(ctx context.Context, exec taskSQLExecutor, key goa
 	return nil
 }
 
-func validateBindingRunWorkspace(ctx context.Context, exec taskSQLExecutor, key goal.BindingKey) error {
+func validateBindingRunWorkspace(ctx context.Context, exec globalSQLExecutor, key goal.BindingKey) error {
 	if err := key.Validate(); err != nil {
 		return err
 	}

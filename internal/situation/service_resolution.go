@@ -19,12 +19,43 @@ import (
 
 func (s *Service) resolveWorkspace(
 	ctx context.Context,
+	profileID string,
 	workspaceID string,
 	rootDir string,
 	provided *workspacepkg.ResolvedWorkspace,
 ) (*workspacepkg.ResolvedWorkspace, error) {
 	if provided != nil {
 		return new(*provided), nil
+	}
+
+	workspaceID = strings.TrimSpace(workspaceID)
+	rootDir = strings.TrimSpace(rootDir)
+	profileID = strings.TrimSpace(profileID)
+
+	// User-scoped sessions (such as global always-on instances) have no workspace ID
+	// and carry the user's home directory as rootDir. Never resolve that path as a
+	// workspace, which logs workspace.resolve.error on every scheduler tick.
+	if workspaceID == "" && profileID != "" {
+		if resolver := s.workspaceResolverValue(); resolver != nil && profileID != "" {
+			if userResolver, ok := resolver.(workspacepkg.UserRuntimeResolver); ok {
+				resolved, err := userResolver.ResolveUser(ctx, profileID)
+				if err == nil {
+					if rootDir != "" {
+						resolved.RootDir = rootDir
+					}
+					return &resolved, nil
+				}
+				if isContextError(err) {
+					return nil, err
+				}
+			}
+		}
+		if rootDir == "" {
+			return nil, nil
+		}
+		return &workspacepkg.ResolvedWorkspace{
+			RootDir: rootDir,
+		}, nil
 	}
 
 	target := firstTrimmed(workspaceID, rootDir)
@@ -38,12 +69,12 @@ func (s *Service) resolveWorkspace(
 		}
 	}
 
-	if strings.TrimSpace(workspaceID) == "" && strings.TrimSpace(rootDir) == "" {
+	if workspaceID == "" && rootDir == "" {
 		return nil, nil
 	}
 	return &workspacepkg.ResolvedWorkspace{
-		ID:      strings.TrimSpace(workspaceID),
-		RootDir: strings.TrimSpace(rootDir),
+		ID:      workspaceID,
+		RootDir: rootDir,
 	}, nil
 }
 
@@ -171,7 +202,11 @@ func (s *Service) capabilitiesSection(
 // limits reports the calling session's own effective spawn budget, the same values the
 // spawn engine enforces for its governed children. Without the engine's ancestor walk,
 // it falls back to the session-type allowance.
-func (s *Service) limits(ctx context.Context, info *session.Info) (contract.AgentLimitsPayload, error) {
+func (s *Service) limits(
+	ctx context.Context,
+	info *session.Info,
+	workspaceSnapshot *workspacepkg.ResolvedWorkspace,
+) (contract.AgentLimitsPayload, error) {
 	allowance := session.ChildSpawnAllowanceFor(info.Type, session.LineageSpawnBudget(info.Lineage))
 	if resolver := s.spawnAllowanceValue(); resolver != nil {
 		resolved, err := resolver.ChildSpawnAllowance(ctx, info)
@@ -182,14 +217,18 @@ func (s *Service) limits(ctx context.Context, info *session.Info) (contract.Agen
 			return contract.AgentLimitsPayload{}, err
 		}
 	}
+	maxActiveExecutionLeases := compozyconfig.DefaultLoopMaxActiveExecutionsPerWorkspace
+	if workspaceSnapshot != nil {
+		maxActiveExecutionLeases = workspaceSnapshot.Config.Loops.ActiveExecutionLimit()
+	}
 	return contract.AgentLimitsPayload{
-		MaxChildren:           allowance.Budget.MaxChildren,
-		MaxSpawnDepth:         allowance.Budget.MaxDepth,
-		MaxActivePerWorkspace: allowance.Budget.MaxActivePerWorkspace,
-		GovernedSpawnDepth:    allowance.GovernedDepth,
-		CanSpawnChildren:      allowance.Allowed,
-		SpawnBlockedReason:    allowance.BlockedReason,
-		MaxActiveTaskLeases:   defaultMaxActiveTaskLeases,
-		ContextSectionLimit:   s.limit(),
+		MaxChildren:              allowance.Budget.MaxChildren,
+		MaxSpawnDepth:            allowance.Budget.MaxDepth,
+		MaxActivePerWorkspace:    allowance.Budget.MaxActivePerWorkspace,
+		GovernedSpawnDepth:       allowance.GovernedDepth,
+		CanSpawnChildren:         allowance.Allowed,
+		SpawnBlockedReason:       allowance.BlockedReason,
+		MaxActiveExecutionLeases: maxActiveExecutionLeases,
+		ContextSectionLimit:      s.limit(),
 	}, nil
 }

@@ -7,10 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/compozy/compozy/internal/acp"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/session"
 )
 
 type loopJudgeExecution struct {
@@ -197,55 +194,4 @@ func (r *loopGateJudgeRunner) revokeExecution(ctx context.Context, correlationID
 		execution.cancel()
 		return errors.Join(cancelErr, ctx.Err())
 	}
-}
-
-func collectLoopJudgeResult(
-	ctx context.Context,
-	sessions loopJudgeSessionManager,
-	sessionID string,
-	req gate.JudgeRequest,
-) (looppkg.ActionPromptResult, error) {
-	if strings.TrimSpace(sessionID) == "" {
-		return looppkg.ActionPromptResult{}, errors.New("daemon: loop judge session id is required")
-	}
-	judgeMeta := acp.PromptJudgeMeta{
-		Role:          acp.PromptJudgeRoleAgent,
-		Attempt:       req.Attempt,
-		CorrelationID: req.CorrelationID,
-		GateID:        req.GateID,
-		CriterionID:   req.CriterionID,
-	}
-	events, err := sessions.PromptWithOpts(ctx, sessionID, session.PromptOpts{
-		Message:    req.Rubric,
-		TurnSource: session.TurnSourceUser,
-		PromptMeta: acp.PromptMeta{Judge: &judgeMeta},
-	})
-	if err != nil {
-		return looppkg.ActionPromptResult{}, err
-	}
-	var text strings.Builder
-	var tokensUsed int64
-	tokensReported := false
-	for event := range events {
-		if event.Type == acp.EventTypeToolCall || event.Type == acp.EventTypeToolResult {
-			activityErr := fmt.Errorf(
-				"daemon: verdict-only judge attempted tool activity %q",
-				strings.TrimSpace(event.ToolCallID),
-			)
-			if _, cancelErr := sessions.CancelPrompt(ctx, sessionID); cancelErr != nil {
-				return looppkg.ActionPromptResult{}, errors.Join(activityErr, cancelErr)
-			}
-			return looppkg.ActionPromptResult{}, activityErr
-		}
-		if event.Type == acp.EventTypeAgentMessage {
-			text.WriteString(event.Text)
-		}
-		if tokens, ok := loopPromptTokensUsed(event.Usage); ok {
-			tokensUsed = tokens
-			tokensReported = true
-		}
-	}
-	return looppkg.ActionPromptResult{
-		Text: text.String(), TokensUsed: tokensUsed, TokensReported: tokensReported,
-	}, nil
 }

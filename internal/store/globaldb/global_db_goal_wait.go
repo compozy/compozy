@@ -21,7 +21,7 @@ func (g *GoalRepo) SetWaitState(ctx context.Context, req goal.WaitCheckpointRequ
 		return goal.Checkpoint{}, err
 	}
 	var updated goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "set Goal wait state", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "set Goal wait state", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, req.Checkpoint.Key); err != nil {
 			return err
 		}
@@ -63,14 +63,14 @@ func (g *GoalRepo) SetWaitState(ctx context.Context, req goal.WaitCheckpointRequ
 // goalWaitOwnerMatches fences wait transitions to an unsubmitted checkpoint under its exact owner.
 func goalWaitOwnerMatches(current, owner goal.Checkpoint) bool {
 	return current.ControlEpoch == owner.ControlEpoch && current.BindingEpoch == owner.BindingEpoch &&
-		current.SessionID == owner.SessionID && current.TaskRunID == owner.TaskRunID &&
+		current.SessionID == owner.SessionID && current.ExecutionID == owner.ExecutionID &&
 		current.Phase == owner.Phase && current.PromptID == "" && current.QueueEntryID == "" &&
 		(current.Phase == goalCheckpointPhaseIdle || current.Phase == goalCheckpointPhaseWaiting ||
 			current.Phase == goalCheckpointPhasePreparing)
 }
 
 // persistGoalWaitTransition updates wait metadata, the public projection, and its durable status event together.
-func persistGoalWaitTransition(ctx context.Context, exec taskSQLExecutor, current goal.Checkpoint,
+func persistGoalWaitTransition(ctx context.Context, exec globalSQLExecutor, current goal.Checkpoint,
 	phase, status string, startedAt *time.Time, now time.Time) error {
 	affected, err := sqlcgen.New(exec).SetGoalCheckpointWait(ctx, sqlcgen.SetGoalCheckpointWaitParams{
 		Phase:         phase,
@@ -86,7 +86,7 @@ func persistGoalWaitTransition(ctx context.Context, exec taskSQLExecutor, curren
 		ControlEpoch:  current.ControlEpoch,
 		BindingEpoch:  goalNullableInt64(&current.BindingEpoch),
 		SessionID:     goalNullableString(current.SessionID),
-		TaskRunID:     goalNullableString(current.TaskRunID),
+		ExecutionID:   goalNullableString(current.ExecutionID),
 		ExpectedPhase: current.Phase,
 	})
 	if err != nil {

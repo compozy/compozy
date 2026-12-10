@@ -1,0 +1,1720 @@
+{
+    "version": 1,
+    "board": "compozy-graphic-proposals",
+    "title": "Propostas de sistema gráfico",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-da20ddda7563",
+            "sha256": "da20ddda7563b50d800478fe5461a7085eded8d32fc27192715c36998842317c",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 398174,
+            "origin": "found",
+            "title": "Partículas formando um volume",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Enxame",
+            "tags": ["Enxame", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7669dd4609e4",
+            "sha256": "7669dd4609e4ac79be5b0b44ca52ab11b37546c5532ccef5bfa6ea715b7de657",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 226712,
+            "origin": "found",
+            "title": "Do caos ao fluxo",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Enxame",
+            "tags": ["Enxame", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c0d07356f95c",
+            "sha256": "c0d07356f95c76cb4f360316c600a3a5fec6fb163333a232282037d6dacdbe2f",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 387230,
+            "origin": "found",
+            "title": "Fluxos paralelos",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Enxame",
+            "tags": ["Enxame", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-95ab57cb99d6",
+            "sha256": "95ab57cb99d6ad44a69095df51cd00938a087ef8989c8bff9b2d7e4be33f8603",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 263253,
+            "origin": "found",
+            "title": "Bloco de partículas",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Enxame",
+            "tags": ["Enxame", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-89f293b62300",
+            "sha256": "89f293b62300421bd5cd64e28cba0234c41a8bc0faacc94c909523342afb1b3f",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 266887,
+            "origin": "found",
+            "title": "Cone de luz com grão",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Luz",
+            "tags": ["Luz", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-84a345a9ffa1",
+            "sha256": "84a345a9ffa10cafd458046c672f14f0e34d36ddaaa4aa970e3cec5ef2076cba",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 105288,
+            "origin": "found",
+            "title": "Lâmina metálica iluminada",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Luz",
+            "tags": ["Luz", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-619733616432",
+            "sha256": "6197336164325718da38930194093e63a0df75dee73a4eb5e440b83627b29949",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 119968,
+            "origin": "found",
+            "title": "Horizonte com faixa de luz",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Luz",
+            "tags": ["Luz", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6ae39e280b94",
+            "sha256": "6ae39e280b94ff7bd8f944f8b2ea034f72b528355a1018b5e815384d026ef2f0",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 170786,
+            "origin": "found",
+            "title": "Fenda de luz",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Luz",
+            "tags": ["Luz", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-aa72815b18f7",
+            "sha256": "aa72815b18f77dab49b236594c07b7b1f2fd105c126ebbc25bb5f42b46f8e928",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 443736,
+            "origin": "found",
+            "title": "Campo de linhas com sinal",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Linhas",
+            "tags": ["Linhas", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-afe053c2c838",
+            "sha256": "afe053c2c838156a5046d0b329f72fb2b897d0af5f6a9380d964ec409f88e5f3",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 253634,
+            "origin": "found",
+            "title": "Linhas convergindo (desenho técnico)",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Linhas",
+            "tags": ["Linhas", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9cb9a8db2acb",
+            "sha256": "9cb9a8db2acbff6682f9dbda8b0418c14ecd2bfe9a61fb356a84b9ee7651a49b",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 228467,
+            "origin": "found",
+            "title": "Canais com pulsos",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Linhas",
+            "tags": ["Linhas", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6a3b38524d37",
+            "sha256": "6a3b38524d377fdf58ee73ca7401939b6856dbe0b68b184f140a5560ea1d0e97",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 215079,
+            "origin": "found",
+            "title": "Terreno de contornos",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Linhas",
+            "tags": ["Linhas", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-67b0e0c84ce8",
+            "sha256": "67b0e0c84ce8b1d68b5ac80955c61523dfec798187ec0bc0220102c6ba27dce8",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 272146,
+            "origin": "found",
+            "title": "Leque convergente (código)",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Linhas",
+            "tags": ["Linhas", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-484943449805",
+            "sha256": "484943449805a119bf8c409bbdf2c21e8bb8f289c6ad2040b58699cba7de16ee",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 132843,
+            "origin": "found",
+            "title": "Controlador preto com um LED",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Instrumento",
+            "tags": ["Instrumento", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7f9cda580dbd",
+            "sha256": "7f9cda580dbd40f74a1d589bb1d9cd6c78247fee222b0be3f4ccff6fa29d24f7",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 109304,
+            "origin": "found",
+            "title": "Escala de instrumento",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Instrumento",
+            "tags": ["Instrumento", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-29c0f50453c7",
+            "sha256": "29c0f50453c754d0acbd63ac6a8bd746e545964a466a5ec278a049dc9c7f8482",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 136780,
+            "origin": "found",
+            "title": "Camadas em vista explodida",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Instrumento",
+            "tags": ["Instrumento", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-667d115e89be",
+            "sha256": "667d115e89bea87eb795a4e6acdf9f28907af5993dc8539565cd4460ef59f888",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 514785,
+            "origin": "found",
+            "title": "Gradiente de pontos",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Pontos",
+            "tags": ["Pontos", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fcd19d269f7b",
+            "sha256": "fcd19d269f7b02ed6e962ad6a9a726f59430053339a050c2c69f5afd4b8694ff",
+            "type": "image/jpeg",
+            "width": 1672,
+            "height": 941,
+            "bytes": 228026,
+            "origin": "found",
+            "title": "Frota de pontos",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Pontos",
+            "tags": ["Pontos", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fd4ac801b201",
+            "sha256": "fd4ac801b20114efad5b0bf20adea04ebb79a5de39ab75edaf9880f9ef7ba492",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 194449,
+            "origin": "found",
+            "title": "Sessões em perspectiva",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Produto",
+            "tags": ["Produto", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-90c4c347cca8",
+            "sha256": "90c4c347cca82270796ad7be6c9441d1e878b829a2b7d065ef44c656516d226b",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 190599,
+            "origin": "found",
+            "title": "Tarefa, diff e checks em degraus",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Produto",
+            "tags": ["Produto", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-37b3820058bb",
+            "sha256": "37b3820058bba65f18ad6908f29a32a41182fd237998b2cb1e0b3b8339dec065",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 179553,
+            "origin": "found",
+            "title": "Fluxo tarefa → agentes → PR",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Produto",
+            "tags": ["Produto", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-52dcec24394e",
+            "sha256": "52dcec24394e46e79213ac17ddd8a8b97c54faf8cc0f4a94a8d5c035eee70da8",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 202340,
+            "origin": "found",
+            "title": "Raias de execução",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Dados",
+            "tags": ["Dados", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-33b067545be1",
+            "sha256": "33b067545be1c6516293b398e09cc4580a6190a4a0c216d37b9f5a4d238dd02b",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 241976,
+            "origin": "found",
+            "title": "Atividade em 24h",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Dados",
+            "tags": ["Dados", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bef7e89c1a6f",
+            "sha256": "bef7e89c1a6f531daf21ccb5d434649eb5ab14e71e8ae1babb67a74fd7903801",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 204747,
+            "origin": "found",
+            "title": "Partículas formando um volume · aplicado em OG image",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Enxame",
+            "tags": ["Enxame", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-58e159d45781",
+            "sha256": "58e159d45781c6ef4793048763db415fdd4f723dd9a8a1799e77f269fe048a59",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 111099,
+            "origin": "found",
+            "title": "Do caos ao fluxo · aplicado em OG image",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Enxame",
+            "tags": ["Enxame", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a315b55b43cd",
+            "sha256": "a315b55b43cdb8020eed8261bae99150ab64ea77f4ea922b05d712d094ce55d6",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 74634,
+            "origin": "found",
+            "title": "Fenda de luz · aplicado em OG image",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Luz",
+            "tags": ["Luz", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-1c1c6dcb5081",
+            "sha256": "1c1c6dcb508166ff967b93a3ffca642ed916ae35503adbcba364b10cfdb1f198",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 71847,
+            "origin": "found",
+            "title": "Sessões em perspectiva · aplicado em OG image",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Produto",
+            "tags": ["Produto", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2b3423387d8c",
+            "sha256": "2b3423387d8cba5dd0eb0d5dcbef0c44e88b55992defc7c61c43aeb8ff98668a",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 199094,
+            "origin": "found",
+            "title": "Campo de linhas com sinal · aplicado em OG image",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Linhas",
+            "tags": ["Linhas", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-dbafc1b13d7a",
+            "sha256": "dbafc1b13d7a13b6da11fcfaca6184f42a41ba51e25edfb0c806445335891c94",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 77485,
+            "origin": "found",
+            "title": "Raias de execução · aplicado em OG image",
+            "credit": "Proposta Compozy · feita em código",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Dados",
+            "tags": ["Dados", "Código"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-11ff425d7386",
+            "sha256": "11ff425d738600a6b6ba258efce10b3aceb42498c9997f0499b77f4776302533",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 87778,
+            "origin": "found",
+            "title": "Camadas em vista explodida · aplicado em OG image",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Instrumento",
+            "tags": ["Instrumento", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-64737f3ad30f",
+            "sha256": "64737f3ad30f84169ed4dd392da32e3f362b04ba9f31525a9c3074673d5fee99",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 285461,
+            "origin": "found",
+            "title": "Gradiente de pontos · aplicado em OG image",
+            "credit": "Proposta Compozy · gerada no imagegen",
+            "via": "Gerado",
+            "source": "https://github.com/compozy/new-branding",
+            "family": "Aplicado · Pontos",
+            "tags": ["Pontos", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Esta linha serve para o Compozy? O que manter ou mudar?",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-da20ddda7563",
+                    "rationale": "Centenas de milhares de pontos que, juntos, viram uma massa só e controlada: muitos agentes, um sistema.",
+                    "extra": {
+                        "legacy": {
+                            "id": "a1-swarm-volume",
+                            "image": "/references/compozy-graphic-proposals/a1-swarm-volume.jpg",
+                            "label": "Partículas formando um volume",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Enxame",
+                            "tags": ["Enxame", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-7669dd4609e4",
+                    "rationale": "Pontos espalhados à esquerda se organizam num fluxo preciso à direita: é o trabalho solto dos agentes passando pelo control plane.",
+                    "extra": {
+                        "legacy": {
+                            "id": "a2-swarm-converge",
+                            "image": "/references/compozy-graphic-proposals/a2-swarm-converge.jpg",
+                            "label": "Do caos ao fluxo",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Enxame",
+                            "tags": ["Enxame", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/a2-swarm-converge.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-c0d07356f95c",
+                    "rationale": "Sete correntes de partículas em paralelo, uma acesa em cyan: várias sessões rodando ao mesmo tempo, uma em destaque.",
+                    "extra": {
+                        "legacy": {
+                            "id": "a3-swarm-lanes",
+                            "image": "/references/compozy-graphic-proposals/a3-swarm-lanes.jpg",
+                            "label": "Fluxos paralelos",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Enxame",
+                            "tags": ["Enxame", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/a3-swarm-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-95ab57cb99d6",
+                    "rationale": "Um volume sólido feito de pontos, que se desfaz na borda: o sistema inteiro visto como um objeto.",
+                    "extra": {
+                        "legacy": {
+                            "id": "a4-swarm-sphere",
+                            "image": "/references/compozy-graphic-proposals/a4-swarm-sphere.jpg",
+                            "label": "Bloco de partículas",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Enxame",
+                            "tags": ["Enxame", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/a4-swarm-sphere.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-89f293b62300",
+                    "rationale": "Só luz azul difusa atravessando o preto com grão de filme. Atmosfera pura, serve de fundo para qualquer peça.",
+                    "extra": {
+                        "legacy": {
+                            "id": "b1-light-cone",
+                            "image": "/references/compozy-graphic-proposals/b1-light-cone.jpg",
+                            "label": "Cone de luz com grão",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Luz",
+                            "tags": ["Luz", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/b1-light-cone.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-84a345a9ffa1",
+                    "rationale": "Um objeto escultórico de metal com luz azul→cyan por trás, como o cone da Secondmind. Peça de impacto para capas.",
+                    "extra": {
+                        "legacy": {
+                            "id": "b2-light-metal",
+                            "image": "/references/compozy-graphic-proposals/b2-light-metal.jpg",
+                            "label": "Lâmina metálica iluminada",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Luz",
+                            "tags": ["Luz", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/b2-light-metal.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-619733616432",
+                    "rationale": "Linhas finas curvas com uma faixa de luz passando, como uma varredura. Calmo e preciso.",
+                    "extra": {
+                        "legacy": {
+                            "id": "b3-light-horizon",
+                            "image": "/references/compozy-graphic-proposals/b3-light-horizon.jpg",
+                            "label": "Horizonte com faixa de luz",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Luz",
+                            "tags": ["Luz", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-6ae39e280b94",
+                    "rationale": "Uma fenda vertical de luz cyan no preto, como uma máquina ligando. Mínimo, cinematográfico, bom para lançamento.",
+                    "extra": {
+                        "legacy": {
+                            "id": "b4-light-slit",
+                            "image": "/references/compozy-graphic-proposals/b4-light-slit.jpg",
+                            "label": "Fenda de luz",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Luz",
+                            "tags": ["Luz", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/b4-light-slit.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-aa72815b18f7",
+                    "rationale": "Centenas de linhas finas em onda, com uma faixa azul→cyan atravessando: um sinal passando por todos os canais.",
+                    "extra": {
+                        "legacy": {
+                            "id": "d1-lines-wave",
+                            "image": "/references/compozy-graphic-proposals/d1-lines-wave.jpg",
+                            "label": "Campo de linhas com sinal",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Linhas",
+                            "tags": ["Linhas", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/d1-lines-wave.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-afe053c2c838",
+                    "rationale": "Muitas linhas convergindo num ponto de luz, com régua embaixo: muitos agentes reportando a um controle.",
+                    "extra": {
+                        "legacy": {
+                            "id": "d2-lines-fanin",
+                            "image": "/references/compozy-graphic-proposals/d2-lines-fanin.jpg",
+                            "label": "Linhas convergindo (desenho técnico)",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Linhas",
+                            "tags": ["Linhas", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/d2-lines-fanin.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-9cb9a8db2acb",
+                    "rationale": "Linhas horizontais com pulsos curtos de luz em posições diferentes: sinais rodando em muitos canais ao mesmo tempo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "d3-lines-pulses",
+                            "image": "/references/compozy-graphic-proposals/d3-lines-pulses.jpg",
+                            "label": "Canais com pulsos",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Linhas",
+                            "tags": ["Linhas", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/d3-lines-pulses.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-6a3b38524d37",
+                    "rationale": "Paisagem em linhas de contorno com uma crista acesa em azul→cyan.",
+                    "extra": {
+                        "legacy": {
+                            "id": "d4-lines-terrain",
+                            "image": "/references/compozy-graphic-proposals/d4-lines-terrain.jpg",
+                            "label": "Terreno de contornos",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Linhas",
+                            "tags": ["Linhas", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/d4-lines-terrain.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-67b0e0c84ce8",
+                    "rationale": "Mesma ideia do leque, gerado em código: 64 origens, algumas em azul, convergindo num ponto. Reproduzível com dados reais (uma linha por agente).",
+                    "extra": {
+                        "legacy": {
+                            "id": "d5-fanin-code",
+                            "image": "/references/compozy-graphic-proposals/d5-fanin-code.jpg",
+                            "label": "Leque convergente (código)",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Linhas",
+                            "tags": ["Linhas", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/d5-fanin-code.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-484943449805",
+                    "rationale": "Objeto industrial preto com dial graduado e um único LED cyan aceso, como o TP-7. Bom para produto e merch.",
+                    "extra": {
+                        "legacy": {
+                            "id": "f1-object-device",
+                            "image": "/references/compozy-graphic-proposals/f1-object-device.jpg",
+                            "label": "Controlador preto com um LED",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Instrumento",
+                            "tags": ["Instrumento", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/f1-object-device.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-7f9cda580dbd",
+                    "rationale": "Escala graduada em linha fina com marcadores azul e cyan: processos e suas posições, no estilo do dial da Linear.",
+                    "extra": {
+                        "legacy": {
+                            "id": "f2-object-dial",
+                            "image": "/references/compozy-graphic-proposals/f2-object-dial.jpg",
+                            "label": "Escala de instrumento",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Instrumento",
+                            "tags": ["Instrumento", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/f2-object-dial.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-29c0f50453c7",
+                    "rationale": "Placas de vidro escuro empilhadas, a de cima com borda azul: o control plane sobre as camadas de trabalho.",
+                    "extra": {
+                        "legacy": {
+                            "id": "f3-object-layers",
+                            "image": "/references/compozy-graphic-proposals/f3-object-layers.jpg",
+                            "label": "Camadas em vista explodida",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Instrumento",
+                            "tags": ["Instrumento", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/f3-object-layers.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-667d115e89be",
+                    "rationale": "Grade de pontos que cresce num gradiente azul→cyan, como o QDT. Simples de reproduzir em código e em impressão.",
+                    "extra": {
+                        "legacy": {
+                            "id": "g1-dots-gradient",
+                            "image": "/references/compozy-graphic-proposals/g1-dots-gradient.jpg",
+                            "label": "Gradiente de pontos",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Pontos",
+                            "tags": ["Pontos", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/g1-dots-gradient.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-fcd19d269f7b",
+                    "rationale": "Grade regular de pontos em perspectiva, alguns acesos: unidades ativas numa frota grande.",
+                    "extra": {
+                        "legacy": {
+                            "id": "g2-dots-field",
+                            "image": "/references/compozy-graphic-proposals/g2-dots-field.jpg",
+                            "label": "Frota de pontos",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Pontos",
+                            "tags": ["Pontos", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/g2-dots-field.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-fd4ac801b201",
+                    "rationale": "Cards reais de sessões (Claude Code, Codex, Gemini) com estado, worktree e log, em perspectiva sumindo no preto, como os cards da Linear.",
+                    "extra": {
+                        "legacy": {
+                            "id": "c1-agent-cards",
+                            "image": "/references/compozy-graphic-proposals/c1-agent-cards.jpg",
+                            "label": "Sessões em perspectiva",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Produto",
+                            "tags": ["Produto", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/c1-agent-cards.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-90c4c347cca8",
+                    "rationale": "O ciclo de uma tarefa em três painéis empilhados: a tarefa, o diff e os checks rodando.",
+                    "extra": {
+                        "legacy": {
+                            "id": "c2-stacked-panels",
+                            "image": "/references/compozy-graphic-proposals/c2-stacked-panels.jpg",
+                            "label": "Tarefa, diff e checks em degraus",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Produto",
+                            "tags": ["Produto", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/c2-stacked-panels.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-37b3820058bb",
+                    "rationale": "Diagrama mínimo com conectores finos: a tarefa entra no Compozy, vai para os agentes e sai como PR. O caminho ativo em azul→cyan.",
+                    "extra": {
+                        "legacy": {
+                            "id": "c3-flow",
+                            "image": "/references/compozy-graphic-proposals/c3-flow.jpg",
+                            "label": "Fluxo tarefa → agentes → PR",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Produto",
+                            "tags": ["Produto", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/c3-flow.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-52dcec24394e",
+                    "rationale": "Cada linha um agente, cada barra uma execução, a linha cyan marca agora. As execuções vivas ganham o gradiente. Reproduzível com dados reais.",
+                    "extra": {
+                        "legacy": {
+                            "id": "e1-run-lanes",
+                            "image": "/references/compozy-graphic-proposals/e1-run-lanes.jpg",
+                            "label": "Raias de execução",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Dados",
+                            "tags": ["Dados", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-33b067545be1",
+                    "rationale": "Barras finas de atividade ao longo do dia, o trecho ativo em gradiente, como a Bridgetown. Vira gráfico de marca com dados reais.",
+                    "extra": {
+                        "legacy": {
+                            "id": "e2-run-bars",
+                            "image": "/references/compozy-graphic-proposals/e2-run-bars.jpg",
+                            "label": "Atividade em 24h",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Dados",
+                            "tags": ["Dados", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/e2-run-bars.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-bef7e89c1a6f",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-a1-swarm-volume",
+                            "image": "/references/compozy-graphic-proposals/og-a1-swarm-volume.jpg",
+                            "label": "Partículas formando um volume · aplicado em OG image",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Enxame",
+                            "tags": ["Enxame", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-58e159d45781",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-a2-swarm-converge",
+                            "image": "/references/compozy-graphic-proposals/og-a2-swarm-converge.jpg",
+                            "label": "Do caos ao fluxo · aplicado em OG image",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Enxame",
+                            "tags": ["Enxame", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-a2-swarm-converge.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-a315b55b43cd",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-b4-light-slit",
+                            "image": "/references/compozy-graphic-proposals/og-b4-light-slit.jpg",
+                            "label": "Fenda de luz · aplicado em OG image",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Luz",
+                            "tags": ["Luz", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-b4-light-slit.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-1c1c6dcb5081",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-c1-agent-cards",
+                            "image": "/references/compozy-graphic-proposals/og-c1-agent-cards.jpg",
+                            "label": "Sessões em perspectiva · aplicado em OG image",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Produto",
+                            "tags": ["Produto", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-c1-agent-cards.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-2b3423387d8c",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-d1-lines-wave",
+                            "image": "/references/compozy-graphic-proposals/og-d1-lines-wave.jpg",
+                            "label": "Campo de linhas com sinal · aplicado em OG image",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Linhas",
+                            "tags": ["Linhas", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-d1-lines-wave.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-dbafc1b13d7a",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-e1-run-lanes",
+                            "image": "/references/compozy-graphic-proposals/og-e1-run-lanes.jpg",
+                            "label": "Raias de execução · aplicado em OG image",
+                            "app": "Proposta Compozy · feita em código",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Dados",
+                            "tags": ["Dados", "Código"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-11ff425d7386",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-f3-object-layers",
+                            "image": "/references/compozy-graphic-proposals/og-f3-object-layers.jpg",
+                            "label": "Camadas em vista explodida · aplicado em OG image",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Instrumento",
+                            "tags": ["Instrumento", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-f3-object-layers.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-64737f3ad30f",
+                    "rationale": "A mesma linha com logo e título, em 1200×630, para ver como convive com a marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "og-g1-dots-gradient",
+                            "image": "/references/compozy-graphic-proposals/og-g1-dots-gradient.jpg",
+                            "label": "Gradiente de pontos · aplicado em OG image",
+                            "app": "Proposta Compozy · gerada no imagegen",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://github.com/compozy/new-branding",
+                            "direction": "Aplicado · Pontos",
+                            "tags": ["Pontos", "IA"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/graphics/og-g1-dots-gradient.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "b037d65f1f980c8099aae93caefd90e1f15051435ad8c3f1b77c018f613262de",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "a1118197-3639-4ea3-9797-f74b79522e2c",
+            "round": 1,
+            "ref": "r-da20ddda7563",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:22:48.291Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e4a6f32d-b2b1-4cd8-91f3-5d1d1fd1a85d",
+            "round": 1,
+            "ref": "r-7669dd4609e4",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:22:52.833Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f1bb1664-601e-4bbe-836c-f69032e20549",
+            "round": 1,
+            "ref": "r-c0d07356f95c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:22:54.341Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bc3a342a-203d-4ef9-9d2b-51e3af642bbf",
+            "round": 1,
+            "ref": "r-95ab57cb99d6",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:22:55.883Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "858b384b-299e-4dcc-9661-b84dab8a7b5b",
+            "round": 1,
+            "ref": "r-89f293b62300",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:22:58.099Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "86ec2d07-4f59-474e-b41a-1646919bed99",
+            "round": 1,
+            "ref": "r-84a345a9ffa1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:22:59.483Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c82f7485-3624-43e5-a300-a3c349a1c9f5",
+            "round": 1,
+            "ref": "r-619733616432",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:01.108Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "96e0bca0-109f-4502-a180-e913b1fc3106",
+            "round": 1,
+            "ref": "r-6ae39e280b94",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:03.207Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "62b4b0f0-3619-416b-a17b-bb1d0e53c021",
+            "round": 1,
+            "ref": "r-aa72815b18f7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:06.274Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "4be04f08-e007-4ba9-bbaa-f4a4cea35466",
+            "round": 1,
+            "ref": "r-afe053c2c838",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:07.408Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b165d8d5-300a-4320-b55f-d8fd6d6b6fe9",
+            "round": 1,
+            "ref": "r-9cb9a8db2acb",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:09.074Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fa254c0a-d702-4a30-944d-b6120c4b9d65",
+            "round": 1,
+            "ref": "r-6a3b38524d37",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:10.241Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "926853dc-3208-4764-8636-bd6ccc26386f",
+            "round": 1,
+            "ref": "r-67b0e0c84ce8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:11.324Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3c520334-b15c-4141-8499-6b402e6253d0",
+            "round": 1,
+            "ref": "r-484943449805",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:12.982Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b4bd6590-dbd0-4367-b952-43907682ff8d",
+            "round": 1,
+            "ref": "r-7f9cda580dbd",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:13.857Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e0a8fc28-096f-4626-812c-11bd55d2d9e4",
+            "round": 1,
+            "ref": "r-29c0f50453c7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:14.991Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "43355b00-70f4-4859-b8de-20a31ade8717",
+            "round": 1,
+            "ref": "r-667d115e89be",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:16.866Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "33243be6-71ba-4511-8c0d-241aed4fe90d",
+            "round": 1,
+            "ref": "r-fcd19d269f7b",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:18.983Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "05aea3c6-01e3-4fe5-866d-d0a112ac73ff",
+            "round": 1,
+            "ref": "r-fd4ac801b201",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:21.783Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a0f30d0d-6636-4cbb-9c6d-b8b85cc1b603",
+            "round": 1,
+            "ref": "r-90c4c347cca8",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:25.632Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8e1c7348-4b6e-4320-9ea2-5f46603ea797",
+            "round": 1,
+            "ref": "r-37b3820058bb",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:27.949Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8b3cd8f5-7089-44a7-b969-7a5b30f7deea",
+            "round": 1,
+            "ref": "r-52dcec24394e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:29.641Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f8571697-fe66-4980-87b0-edc77e7aacf9",
+            "round": 1,
+            "ref": "r-33b067545be1",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:33.770Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a8198d42-5b62-4c20-bedf-1e44d3904fc2",
+            "round": 1,
+            "ref": "r-bef7e89c1a6f",
+            "answer": "no",
+            "note": "essa fonte não casa com o estilo, está bold demais",
+            "implicit": false,
+            "at": "2026-11-08T02:23:57.753Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "18cd5199-5918-47f1-b1a5-852a35681d51",
+            "round": 1,
+            "ref": "r-58e159d45781",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:23:59.653Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "30563709-41b3-42da-84bb-d422ab80d8e6",
+            "round": 1,
+            "ref": "r-a315b55b43cd",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:24:01.194Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b2a80db0-90d4-40bf-ab23-65a24fd5e36d",
+            "round": 1,
+            "ref": "r-1c1c6dcb5081",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:24:02.386Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b76163ef-c804-4eb8-8238-3edb1572fe0b",
+            "round": 1,
+            "ref": "r-2b3423387d8c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:24:03.770Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0d8ff9e0-d7e2-4d68-8be0-8500e38ac50b",
+            "round": 1,
+            "ref": "r-dbafc1b13d7a",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:24:04.886Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "72a6de2b-17be-479b-a666-02836608c28c",
+            "round": 1,
+            "ref": "r-11ff425d7386",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:24:06.011Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b84a57e6-922a-4f3f-9b4c-34573c931096",
+            "round": 1,
+            "ref": "r-64737f3ad30f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:24:07.453Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Sistema gráfico",
+            "order": 203,
+            "description": "Propostas geradas a partir das referências aprovadas: enxame, luz, linhas, instrumento, pontos, produto e dados. Escolha as linhas antes de definir a oficial.",
+            "collection": "compozy-graphic-proposals",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}

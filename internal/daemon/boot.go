@@ -104,12 +104,9 @@ type bootState struct {
 	providerUsage         *providerUsageRuntime
 	marketplace           *marketplaceRuntime
 	marketplaceNotifier   marketplacepkg.Notifier
-	tasks                 *taskRuntime
+	loops                 *loopRuntime
 	subprocessHealth      *subprocessHealthEscalator
-	reviewRequests        *runReviewRequestedForwarder
 	spawnReaper           *spawnReaper
-	scheduler             *schedulerRuntime
-	coordinator           *coordinatorRuntime
 	accessPolicy          workspaceaccess.Policy
 	accessConsent         *workspaceAccessConsentCache
 	toolRegistry          toolspkg.Registry
@@ -204,6 +201,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
 		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
 	}
+	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
 	cleanup := &bootCleanup{}
 	defer cleanup.run(ctx, &err)
 	defer func() {
@@ -241,6 +239,9 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 
 	d.finishServiceRestartBoot(ctx, nil)
 	d.publishBootState(state)
+	if !d.IsDraining() {
+		resumeQueuedInputDispatch(state.sessions)
+	}
 	// The discovery record names ready only once boot has committed; until then it carries the phase
 	// that was current when it was written. A failed rewrite leaves the conservative earlier phase.
 	readyInfo := state.info
@@ -430,7 +431,8 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			}
 			return provider
 		},
-		Now: d.now,
+		Now:      d.now,
+		Timezone: d.userTimezone(state),
 		WorkspaceResolverFunc: func() situation.WorkspaceResolver {
 			return state.workspaceResolver
 		},
@@ -446,11 +448,11 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			}
 			return state.skillsRegistry
 		},
-		TaskStoreFunc: func() situation.TaskStore {
-			if state.tasks == nil {
-				return nil
+		ExecutionStoreFunc: func() situation.ExecutionStore {
+			if store, ok := state.registry.(situation.ExecutionStore); ok {
+				return store
 			}
-			return state.tasks.store
+			return nil
 		},
 		SoulSnapshotsFunc: func() situation.SoulSnapshotStore {
 			return soulSnapshotStoreDependency(state.registry)

@@ -12,6 +12,7 @@ export interface TerminalQuoteSelection {
 }
 
 export interface TerminalQuoteHost {
+  /** The active conversation's session row key. */
   getActiveSessionId: () => string | null;
   /**
    * Opens the session picker with the quote the chosen session must receive.

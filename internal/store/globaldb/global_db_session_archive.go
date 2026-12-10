@@ -80,27 +80,14 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 
-		if current.Lineage != nil && current.Lineage.SpawnRole == store.SubagentSpawnRole {
-			return store.ErrSubagentArchiveFollowsParent
+		if e := guardIndependentSubagentArchive(ctx, exec, &current, archived); e != nil {
+			return e
 		}
 		q := sqlcgen.New(exec)
-		if archived {
-			if err := guardInstanceMainArchive(ctx, q, sessionID); err != nil {
-				return err
-			}
-		}
-		family, e := q.ListSubagentArchiveFamily(
-			ctx,
-			sqlcgen.ListSubagentArchiveFamilyParams{WorkspaceID: workspaceID, SessionID: sessionID},
-		)
+		ids, e := archiveSubagentFamilyIDs(ctx, exec, q, &current, archived)
 		if e != nil {
 			return e
 		}
-		ids, e := sessionArchiveFamilyIDs(ctx, exec, &current, family, archived)
-		if e != nil {
-			return e
-		}
-
 		encoded, e := subagentIDsJSON(ids)
 		if e != nil {
 			return e
@@ -124,6 +111,83 @@ func (g *SessionRepo) SetSessionArchived(
 		return e
 	})
 	return result, err
+}
+
+func archiveSubagentFamilyIDs(
+	ctx context.Context, exec globalSQLExecutor, q *sqlcgen.Queries, current *store.SessionInfo, archived bool,
+) ([]string, error) {
+	if archived {
+		if err := guardInstanceMainArchive(ctx, q, current.ID); err != nil {
+			return nil, err
+		}
+	}
+	family, e := q.ListSubagentArchiveFamily(
+		ctx,
+		sqlcgen.ListSubagentArchiveFamilyParams{WorkspaceID: current.WorkspaceID, SessionID: current.ID},
+	)
+	if e != nil {
+		return nil, e
+	}
+	ids, e := sessionArchiveFamilyIDs(ctx, exec, current, family, archived)
+	if e != nil {
+		return nil, e
+	}
+
+	if archived {
+		for _, id := range ids {
+			if err := guardSessionReplacement(ctx, q, id, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return ids, nil
+}
+
+func guardIndependentSubagentArchive(
+	ctx context.Context, exec globalSQLExecutor, current *store.SessionInfo, archived bool,
+) error {
+	if current.Lineage == nil || current.Lineage.SpawnRole != store.SubagentSpawnRole {
+		return nil
+	}
+	q := sqlcgen.New(exec)
+	row, err := q.GetSubagentByChild(ctx, sql.NullString{String: current.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		// Deleting a parent without its children also removes their roster rows.
+		if !archived && current.Lineage.ParentSessionID != "" {
+			_, parentErr := q.GetSessionWorkspaceID(ctx, current.Lineage.ParentSessionID)
+			if errors.Is(parentErr, sql.ErrNoRows) {
+				return nil
+			}
+			if parentErr != nil {
+				return parentErr
+			}
+		}
+		return store.ErrSubagentNotArchivable
+	}
+	if err != nil {
+		return err
+	}
+	if row.Origin != store.SubagentOriginDelegated || row.WorkspaceID != current.WorkspaceID ||
+		row.ParentSessionID != current.Lineage.ParentSessionID {
+		return store.ErrSubagentNotArchivable
+	}
+	if archived {
+		if !store.IsSubagentStatusTerminal(row.Status) {
+			return store.ErrSubagentArchiveRequiresSettled
+		}
+		if current.State != globalDBSessionStateStopped {
+			return store.ErrSubagentArchiveNeedsIdleStop
+		}
+		return nil
+	}
+	parent, err := sessionInWorkspace(ctx, exec, row.WorkspaceID, row.ParentSessionID)
+	if err != nil {
+		return err
+	}
+	if parent.ArchivedAt != nil {
+		return store.ErrSubagentUnarchiveParentArchived
+	}
+	return nil
 }
 
 // sessionArchivedAt is the archived_at value an archive (now) or restore (NULL) writes.
@@ -175,7 +239,7 @@ func guardSideUnarchive(ctx context.Context, exec globalSQLExecutor, current *st
 	return nil
 }
 
-// Restore only side-owned members stamped by this source archive; independently closed sides stay closed.
+// Restore only family members that share the root archive stamp.
 func sessionArchiveFamilyIDs(ctx context.Context, exec globalSQLExecutor, current *store.SessionInfo,
 	family []sqlcgen.ListSubagentArchiveFamilyRow, archived bool) ([]string, error) {
 	ids := make([]string, 0, len(family))
@@ -189,7 +253,8 @@ func sessionArchiveFamilyIDs(ctx context.Context, exec globalSQLExecutor, curren
 				return nil, err
 			}
 			if child.Lineage != nil &&
-				(child.Lineage.Kind == store.LineageKindSide || child.Lineage.SpawnRole == "auto-title") &&
+				(child.Lineage.Kind == store.LineageKindSide || child.Lineage.SpawnRole == "auto-title" ||
+					child.Lineage.SpawnRole == store.SubagentSpawnRole) &&
 				(child.ArchivedAt == nil || current.ArchivedAt == nil || !child.ArchivedAt.Equal(*current.ArchivedAt)) {
 				continue
 			}

@@ -10,75 +10,6 @@ import (
 	"database/sql"
 )
 
-const listParkedWatchEventSubscriptions = `-- name: ListParkedWatchEventSubscriptions :many
-SELECT lr.workspace_id, lr.profile_id, lr.id, lr.loop_name, lr.generation, lr.inputs_json,
-       lr.definition_digest, lds.definition_json, lgo.node_id,
-       COALESCE(lgo.output_ref, '') AS output_ref
-FROM loop_runs lr
-JOIN loop_definition_snapshots lds
-  ON lds.workspace_id = lr.workspace_id
- AND lds.profile_id = CASE WHEN lr.workspace_id = '' THEN lr.profile_id ELSE '' END
- AND lds.definition_digest = lr.definition_digest
-JOIN loop_generation_outputs lgo
-  ON lgo.loop_run_id = lr.id
- AND lgo.generation = lr.generation
-WHERE lr.status = ?1
-  AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = ?2
-ORDER BY lr.workspace_id ASC, lr.id ASC, lgo.node_id ASC
-`
-
-type ListParkedWatchEventSubscriptionsParams struct {
-	Status     string         `json:"status"`
-	OutputKind sql.NullString `json:"output_kind"`
-}
-
-type ListParkedWatchEventSubscriptionsRow struct {
-	WorkspaceID      string `json:"workspace_id"`
-	ProfileID        string `json:"profile_id"`
-	ID               string `json:"id"`
-	LoopName         string `json:"loop_name"`
-	Generation       int64  `json:"generation"`
-	InputsJson       string `json:"inputs_json"`
-	DefinitionDigest string `json:"definition_digest"`
-	DefinitionJson   string `json:"definition_json"`
-	NodeID           string `json:"node_id"`
-	OutputRef        string `json:"output_ref"`
-}
-
-func (q *Queries) ListParkedWatchEventSubscriptions(ctx context.Context, arg ListParkedWatchEventSubscriptionsParams) ([]ListParkedWatchEventSubscriptionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listParkedWatchEventSubscriptions, arg.Status, arg.OutputKind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListParkedWatchEventSubscriptionsRow{}
-	for rows.Next() {
-		var i ListParkedWatchEventSubscriptionsRow
-		if err := rows.Scan(
-			&i.WorkspaceID,
-			&i.ProfileID,
-			&i.ID,
-			&i.LoopName,
-			&i.Generation,
-			&i.InputsJson,
-			&i.DefinitionDigest,
-			&i.DefinitionJson,
-			&i.NodeID,
-			&i.OutputRef,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listParkedWatchEventSubscriptionsForLoopRun = `-- name: ListParkedWatchEventSubscriptionsForLoopRun :many
 SELECT lr.workspace_id, lr.profile_id, lr.id, lr.loop_name, lr.generation, lr.inputs_json,
        lr.definition_digest, lds.definition_json, lgo.node_id,
@@ -91,7 +22,12 @@ JOIN loop_definition_snapshots lds
 JOIN loop_generation_outputs lgo
   ON lgo.loop_run_id = lr.id
  AND lgo.generation = lr.generation
+LEFT JOIN loop_node_controls lnc
+  ON lnc.loop_run_id = lr.id
+ AND lnc.node_id = lgo.node_id
 WHERE lr.status = ?1
+  AND lgo.status <> 'quarantined'
+  AND COALESCE(lnc.quarantined, 0) = 0
   AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = ?2
   AND lr.id = ?3
 ORDER BY lr.workspace_id ASC, lr.id ASC, lgo.node_id ASC
@@ -162,7 +98,12 @@ JOIN loop_definition_snapshots lds
 JOIN loop_generation_outputs lgo
   ON lgo.loop_run_id = lr.id
  AND lgo.generation = lr.generation
+LEFT JOIN loop_node_controls lnc
+  ON lnc.loop_run_id = lr.id
+ AND lnc.node_id = lgo.node_id
 WHERE lr.status = ?1
+  AND lgo.status <> 'quarantined'
+  AND COALESCE(lnc.quarantined, 0) = 0
   AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = ?2
   AND (
     lr.workspace_id > ?3

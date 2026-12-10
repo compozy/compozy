@@ -9,29 +9,30 @@ import (
 )
 
 type coordinatorActionRunMetadata struct {
-	Generation          int                    `json:"generation"`
-	NodeID              string                 `json:"node_id"`
-	ItemIndex           int                    `json:"item_index"`
-	Attempt             int                    `json:"attempt"`
-	Epoch               int64                  `json:"epoch"`
-	SessionHandle       string                 `json:"session_handle,omitempty"`
-	GoalSegmentEpoch    int64                  `json:"goal_segment_epoch,omitzero"`
-	ContinuationKind    string                 `json:"continuation_kind,omitempty"`
-	ResumeFromTaskRunID string                 `json:"resume_from_task_run_id,omitempty"`
-	ResumeFromSessionID string                 `json:"resume_from_session_id,omitempty"`
-	DeathCheckpoint     *DeathResumeCheckpoint `json:"death_resume_checkpoint,omitzero"`
-	ReviewedParamsRef   string                 `json:"reviewed_params_ref,omitempty"`
-	OutputSchema        dsl.Schema             `json:"output_schema,omitempty"`
+	Generation            int                    `json:"generation"`
+	NodeID                string                 `json:"node_id"`
+	ItemIndex             int                    `json:"item_index"`
+	Attempt               int                    `json:"attempt"`
+	Epoch                 int64                  `json:"epoch"`
+	SessionHandle         string                 `json:"session_handle,omitempty"`
+	GoalSegmentEpoch      int64                  `json:"goal_segment_epoch,omitzero"`
+	ContinuationKind      string                 `json:"continuation_kind,omitempty"`
+	ResumeFromExecutionID string                 `json:"resume_from_execution_id,omitempty"`
+	ResumeFromSessionID   string                 `json:"resume_from_session_id,omitempty"`
+	DeathCheckpoint       *DeathResumeCheckpoint `json:"death_resume_checkpoint,omitzero"`
+	ReviewedParamsRef     string                 `json:"reviewed_params_ref,omitempty"`
+	OutputSchema          dsl.Schema             `json:"output_schema,omitempty"`
+	AwaitSubagents        bool                   `json:"await_subagents,omitempty"`
 }
 
 func parseCoordinatorActionRunMetadata(raw json.RawMessage) (coordinatorActionRunMetadata, error) {
 	var meta coordinatorActionRunMetadata
 	if err := json.Unmarshal(raw, &meta); err != nil {
-		return coordinatorActionRunMetadata{}, fmt.Errorf("loop: decode action task metadata: %w", err)
+		return coordinatorActionRunMetadata{}, fmt.Errorf("loop: decode action execution metadata: %w", err)
 	}
 	meta.NodeID = strings.TrimSpace(meta.NodeID)
 	meta.ContinuationKind = strings.TrimSpace(meta.ContinuationKind)
-	meta.ResumeFromTaskRunID = strings.TrimSpace(meta.ResumeFromTaskRunID)
+	meta.ResumeFromExecutionID = strings.TrimSpace(meta.ResumeFromExecutionID)
 	meta.ResumeFromSessionID = strings.TrimSpace(meta.ResumeFromSessionID)
 	meta.SessionHandle = strings.TrimSpace(meta.SessionHandle)
 	meta.ReviewedParamsRef = strings.TrimSpace(meta.ReviewedParamsRef)
@@ -70,7 +71,7 @@ func parseCoordinatorActionRunMetadata(raw json.RawMessage) (coordinatorActionRu
 
 func validateCoordinatorContinuationMetadata(meta coordinatorActionRunMetadata) error {
 	if meta.ContinuationKind == "" {
-		if meta.ResumeFromTaskRunID != "" || meta.ResumeFromSessionID != "" || meta.DeathCheckpoint != nil {
+		if meta.ResumeFromExecutionID != "" || meta.ResumeFromSessionID != "" || meta.DeathCheckpoint != nil {
 			return fmt.Errorf("%w: action continuation provenance requires a kind", ErrValidation)
 		}
 		return nil
@@ -82,7 +83,7 @@ func validateCoordinatorContinuationMetadata(meta coordinatorActionRunMetadata) 
 			meta.ContinuationKind,
 		)
 	}
-	if meta.ResumeFromTaskRunID == "" || meta.ResumeFromSessionID == "" {
+	if meta.ResumeFromExecutionID == "" || meta.ResumeFromSessionID == "" {
 		return fmt.Errorf("%w: death-resume continuation provenance is incomplete", ErrValidation)
 	}
 	if meta.DeathCheckpoint != nil {

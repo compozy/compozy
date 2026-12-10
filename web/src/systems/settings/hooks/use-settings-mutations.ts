@@ -222,7 +222,13 @@ export function useUpdateSettingsShell() {
     // One queue: the daemon serializes writes but not their order, so two quick
     // choices must reach it in selection order or the older one could persist.
     scope: { id: "settings-shell" },
-    mutationFn: (body: SettingsUpdateShellRequest) => updateSettingsShell(body),
+    mutationFn: (body: SettingsUpdateShellRequest) => {
+      const currentRevision = queryClient.getQueryData<SettingsShellSection>(key)?.revision?.trim();
+      const expectedRevision = body.expected_revision?.trim() || currentRevision;
+      return updateSettingsShell(
+        expectedRevision ? { ...body, expected_revision: expectedRevision } : body
+      );
+    },
     onMutate: async variables => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<SettingsShellSection>(key);
@@ -245,7 +251,14 @@ export function useUpdateSettingsShell() {
           : current
       );
     },
-    onSuccess: result => recordSettingsMutation(result),
+    onSuccess: result => {
+      if (result.revision) {
+        queryClient.setQueryData<SettingsShellSection>(key, current =>
+          current ? { ...current, revision: result.revision } : current
+        );
+      }
+      recordSettingsMutation(result);
+    },
     // Not awaited: a caller's error feedback must not wait on the reread, which
     // retries with backoff while the daemon is unreachable.
     onSettled: () => {

@@ -520,12 +520,8 @@ test("operator routes a background role, persists it across reload, and keeps bu
   await appPage.goto(runtime.url("/settings/roles"), { waitUntil: "domcontentloaded" });
 
   await expect(settingsUI.roles.page).toBeVisible({ timeout: 20_000 });
-  // Coordinator ships disabled — the header switch projects that truthfully
-  // without expanding the row.
-  await expect(settingsUI.roles.enabledSwitch("coordinator")).toHaveAttribute(
-    "aria-checked",
-    "false"
-  );
+  // Coordinator role was retired in v0.9.0; surviving roles (auto_title) remain configurable.
+  await expect(settingsUI.roles.group("coordinator")).toHaveCount(0);
   // Nothing is pinned yet, so no route chip is invented for auto_title.
   await expect(settingsUI.roles.routeSummary("auto_title")).toHaveCount(0);
 
@@ -792,3 +788,73 @@ async function createMCPServerViaUI(
   expect(mutation.restart_required ?? false).toBe(false);
   await expect(settingsUI.mcpServers.editor).toBeHidden();
 }
+
+test("S10: Settings Hooks displays retired task and safety veto hooks disabled and preserved with replacement guidance", async ({
+  appPage,
+  runtime,
+}) => {
+  const sessionUI = sessionLifecycleSelectors(appPage);
+  await ensureProjectWorkspace(appPage, runtime);
+  await completeOnboardingIfPrompted(sessionUI);
+
+  await appPage.route("**/api/hooks/catalog**", async route => {
+    await route.fulfill({
+      json: {
+        hooks: [
+          {
+            name: "notify-on-finish",
+            event: "task.run.completed",
+            mode: "async",
+            source: "config",
+            order: 0,
+            priority: 100,
+            required: false,
+            matcher: {},
+            retired: true,
+            retirement_replacement: "loop.execution.completed",
+          },
+          {
+            name: "block-weekend-deploys",
+            event: "task.run.pre_claim",
+            mode: "sync",
+            source: "config",
+            order: 0,
+            priority: 100,
+            required: true,
+            matcher: {},
+            retired: true,
+            retirement_replacement: "loop.execution.pre_claim",
+          },
+        ],
+      },
+    });
+  });
+
+  await appPage.goto(runtime.url("/settings/hooks"), { waitUntil: "domcontentloaded" });
+  const settingsUI = settingsOperatorSelectors(appPage);
+  await expect(settingsUI.hooks.page).toBeVisible({ timeout: 20_000 });
+
+  await expect(appPage.getByTestId("settings-page-hooks-row-notify-on-finish")).toBeVisible();
+  await expect(appPage.getByTestId("settings-page-hooks-row-notify-on-finish-toggle")).toHaveCount(
+    0
+  );
+  await expect(
+    appPage.getByTestId("settings-page-hooks-row-notify-on-finish-retired-badge")
+  ).toHaveText("Retired");
+  await expect(
+    appPage.getByTestId("settings-page-hooks-row-notify-on-finish-retired")
+  ).toContainText("Use loop.execution.completed.");
+
+  await expect(appPage.getByTestId("settings-page-hooks-row-block-weekend-deploys")).toBeVisible();
+  await expect(
+    appPage.getByTestId("settings-page-hooks-row-block-weekend-deploys-toggle")
+  ).toHaveCount(0);
+  await expect(
+    appPage.getByTestId("settings-page-hooks-row-block-weekend-deploys-retired-badge")
+  ).toHaveText("Safety hook retired");
+  await expect(
+    appPage.getByTestId("settings-page-hooks-row-block-weekend-deploys-retired")
+  ).toContainText("Safety hook no longer vetoes claims. Use loop.execution.pre_claim.");
+
+  await expect(appPage.getByTestId("settings-page-hooks-error-message")).toHaveCount(0);
+});

@@ -37,6 +37,8 @@ happen and what to do, without a Go error string as the primary text.
 
 2026-09-27 scope update: retired product surfaces were removed from this active scenario. Historical evidence remains in the dated reports; this revised contract requires a fresh walk.
 
+QA impact (#2135): section GET responses include a `revision` token (`sha256:...`), and section update requests (`PATCH`/`PUT`) send `expected_revision`. Concurrent edits from another tab, CLI, or config write return `409 Conflict` (`code: "settings_stale"`, `current_revision`) without overwriting the newer state; the floating save bar surfaces the conflict with **Reload latest** and **Reapply changes** actions.
+
 2026-10-04 Dora navigation walk: `/` does not focus the visible search after fresh entry or a
 neutral content click. The three retired-word aliases, browser Back and the compact chip strip
 work. BUG-20261004-settings-search-shortcut-inactive owns the failure; complete save-model and

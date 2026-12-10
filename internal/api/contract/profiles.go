@@ -159,6 +159,7 @@ type ProfileRemovalSummary struct {
 	PalettePins         int `json:"palette_pins"`
 	TerminalApprovals   int `json:"terminal_approvals"`
 	EventSummaries      int `json:"event_summaries"`
+	ArchivedTaskRecords int `json:"archived_task_records"`
 }
 
 // ProfileOperation describes one asynchronous profile lifecycle operation.

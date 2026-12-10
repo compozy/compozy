@@ -15,7 +15,7 @@ func TestToolRequestAskClarificationCarriesOnlyBoundInvocationAndQuestion(t *tes
 	}
 	request := ToolRequest[struct{}]{
 		Host:         NewHostAPI(transport, func() bool { return true }),
-		invocationID: " inv-1 ",
+		InvocationID: " inv-1 ",
 	}
 	answer, err := request.AskClarification(t.Context(), ClarifyQuestion{
 		Question: "Which workspace should I use?",

@@ -602,7 +602,7 @@ func TestGlobalDBAutomationAttributionMigration(t *testing.T) {
 		if err := previous.Close(); err != nil {
 			t.Fatal(err)
 		}
-		db, err := OpenGlobalDB(ctx, path)
+		db, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}

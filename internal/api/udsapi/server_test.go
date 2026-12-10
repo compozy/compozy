@@ -46,7 +46,6 @@ func TestNewHonorsOptionsAndDefaults(t *testing.T) {
 			WithNow(now),
 			WithPollInterval(25*time.Millisecond),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 			WithSkillsRegistry(stubSkillsRegistry{}),
@@ -113,7 +112,6 @@ func TestNewRejectsOverlongSocketPath(t *testing.T) {
 			WithConfig(&cfg),
 			WithSocketPath(socketPath),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 		)
@@ -123,7 +121,7 @@ func TestNewRejectsOverlongSocketPath(t *testing.T) {
 	})
 }
 
-func TestNewRequiresSessionManagerTaskServiceObserverAndWorkspaceResolver(t *testing.T) {
+func TestNewRequiresSessionManagerObserverAndWorkspaceResolver(t *testing.T) {
 	t.Parallel()
 
 	homePaths := newTestHomePaths(t)
@@ -136,28 +134,16 @@ func TestNewRequiresSessionManagerTaskServiceObserverAndWorkspaceResolver(t *tes
 			name: "Should require a session manager",
 			opts: []Option{
 				WithHomePaths(homePaths),
-				WithTaskService(&stubTaskManager{}),
 				WithObserver(stubObserver{}),
 				WithWorkspaceResolver(stubWorkspaceService{}),
 			},
 			wantErr: ErrSessionManagerRequired,
 		},
 		{
-			name: "Should require a task service",
-			opts: []Option{
-				WithHomePaths(homePaths),
-				WithSessionManager(&stubSessionManager{}),
-				WithObserver(stubObserver{}),
-				WithWorkspaceResolver(stubWorkspaceService{}),
-			},
-			wantErr: ErrTaskServiceRequired,
-		},
-		{
 			name: "Should require an observer",
 			opts: []Option{
 				WithHomePaths(homePaths),
 				WithSessionManager(&stubSessionManager{}),
-				WithTaskService(&stubTaskManager{}),
 				WithWorkspaceResolver(stubWorkspaceService{}),
 			},
 			wantErr: ErrObserverRequired,
@@ -167,7 +153,6 @@ func TestNewRequiresSessionManagerTaskServiceObserverAndWorkspaceResolver(t *tes
 			opts: []Option{
 				WithHomePaths(homePaths),
 				WithSessionManager(&stubSessionManager{}),
-				WithTaskService(&stubTaskManager{}),
 				WithObserver(stubObserver{}),
 			},
 			wantErr: ErrWorkspaceResolverRequired,
@@ -191,7 +176,6 @@ func TestNewRequiresSessionManagerTaskServiceObserverAndWorkspaceResolver(t *tes
 			WithHomePaths(homePaths),
 			WithSocketPath(shortSocketPath(t)),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 		); err != nil {
@@ -219,7 +203,6 @@ func TestServerStartAndShutdownCreatesAndRemovesSocket(t *testing.T) {
 			WithSessionManager(&stubSessionManager{
 				ListAllFn: func(context.Context) ([]*session.Info, error) { return nil, nil },
 			}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{
 				HealthFn: func(context.Context) (observe.Health, error) { return observe.Health{Status: "ok"}, nil },
 			}),
@@ -311,7 +294,6 @@ func TestServerStartRejectsNilContext(t *testing.T) {
 			WithSocketPath(socketPath),
 			WithLogger(discardLogger()),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 			WithSkillsRegistry(stubSkillsRegistry{}),
@@ -354,7 +336,6 @@ func TestServerStartRejectsRestartDuringShutdown(t *testing.T) {
 					return []*session.Info{newSessionInfo("sess-1")}, nil
 				},
 			}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 			WithSkillsRegistry(stubSkillsRegistry{}),
@@ -486,7 +467,6 @@ func TestServerStartDuplicateKeepsActiveSocket(t *testing.T) {
 			WithSocketPath(socketPath),
 			WithLogger(discardLogger()),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{
 				HealthFn: func(context.Context) (observe.Health, error) {
 					return observe.Health{Status: "ok"}, nil
@@ -563,7 +543,6 @@ func TestServerStartRejectsRegularFileAtSocketPath(t *testing.T) {
 			WithSocketPath(socketPath),
 			WithLogger(discardLogger()),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 			WithSkillsRegistry(stubSkillsRegistry{}),

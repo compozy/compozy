@@ -36,8 +36,9 @@ ERROR permissions.requires[0]  unknown Host API permission
 
 Both SDKs export the method names as typed constants, so a typo fails before the daemon sees it.
 
-The retired `memory/*` methods, together with the `memory.read` and `memory.write` entries, are the one
-exception: a manifest that still requires them keeps loading with those entries dropped. See
+The retired `tasks/*` methods (and `task.read` / `task.write` permissions) are accepted on load
+and dropped with a warning so existing manifests keep loading; calling a retired `tasks/*` method
+returns `host_api_retired`. See [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0) and
 [Retired manifest entries](/docs/extensions/manifest#retired-manifest-entries).
 
 ## Derived consent areas
@@ -82,14 +83,14 @@ Consent areas are a display and policy projection. Enforcement always runs again
 method list, per call.
 
 A subprocess bound to a workspace and named profile retains both owners for domain Host API calls.
-For example, `tasks/create` can omit the workspace and scope: the daemon binds them to the process's
-workspace and stamps the task with its profile. Explicit global or foreign workspace requests are
-refused. Resource methods retain the complete `workspace_profile` scope for kernel authorization;
-approving a palette command does not expand the extension's scope.
+For example, `loops/executions/list` binds to the process's owning workspace and profile — explicit
+foreign workspace or profile scope overrides are refused. Resource methods retain the complete
+`workspace_profile` scope for kernel authorization; approving a palette command does not expand
+the extension's scope.
 
 ## Permission catalog
 
-Twenty-four consent areas cover the cataloged methods.
+Consent areas cover the cataloged Host API methods:
 
 | Consent area       | Host API methods                                                                                                                                                                                                              |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -99,21 +100,23 @@ Twenty-four consent areas cover the cataloged methods.
 | `heartbeat:read`   | `agents/heartbeat/get`, `agents/heartbeat/history`, `agents/heartbeat/status`, `agents/heartbeat/validate`                                                                                                                    |
 | `heartbeat:write`  | `agents/heartbeat/delete`, `agents/heartbeat/put`, `agents/heartbeat/rollback`, `agents/heartbeat/wake`                                                                                                                       |
 | `logs:read`        | `logs/list`                                                                                                                                                                                                                   |
+| `loop:read`        | `loops/usage`, `loops/executions/list`, `loops/executions/get`, `loops/executions/result`                                                                                                                                     |
 | `model:read`       | `models/list`, `models/status`                                                                                                                                                                                                |
 | `model:write`      | `models/refresh`                                                                                                                                                                                                              |
 | `observe:read`     | `observe/health`                                                                                                                                                                                                              |
 | `resources:read`   | `resources/get`, `resources/list`                                                                                                                                                                                             |
 | `resources:write`  | `resources/snapshot`                                                                                                                                                                                                          |
-| `sessions:read`    | `sessions/events`, `sessions/health/get`, `sessions/list`, `sessions/status`, `sessions/status/get`                                                                                                                           |
+| `sessions:read`    | `sessions/events`, `sessions/health/get`, `sessions/list`, `sessions/read`, `sessions/status`, `sessions/status/get`, `sessions/usage`                                                                                        |
+| `sessions:verdict` | `sessions/verdict`                                                                                                                                                                                                            |
 | `sessions:write`   | `sessions/archive`, `sessions/create`, `sessions/prompt`, `sessions/stop`, `sessions/unarchive`                                                                                                                               |
 | `skills:read`      | `skills/list`                                                                                                                                                                                                                 |
 | `soul:read`        | `agents/soul/get`, `agents/soul/history`, `agents/soul/validate`                                                                                                                                                              |
 | `soul:write`       | `agents/soul/delete`, `agents/soul/put`, `agents/soul/rollback`, `sessions/soul/refresh`                                                                                                                                      |
-| `task:read`        | `tasks`, `tasks/dashboard`, `tasks/get`, `tasks/inbox`, `tasks/runs`, `tasks/runs/get`, `tasks/runs/result`, `tasks/timeline`, `tasks/tree`                                                                                   |
-| `task:write`       | `tasks/cancel`, `tasks/create`, `tasks/runs/attach_session`, `tasks/runs/cancel`, `tasks/runs/complete`, `tasks/runs/enqueue`, `tasks/runs/fail`, `tasks/runs/start`, `tasks/update`                                          |
+
+`sessions:verdict` (`session.verdict`) is separate from `sessions:write` (`session.write`): it permits spending tokens on isolated verdict sessions.
 
 Read and write are separate areas everywhere, so a read-only reviewer extension never requests a
-mutation grant. Paged collection methods (`tasks`, `tasks/inbox`, `automation/jobs`,
+mutation grant. Paged collection methods (`loops/executions/list`, `automation/jobs`,
 `automation/triggers`) return bounded envelopes with page metadata —
 read the collection field and its page metadata together, never as a bare array.
 
@@ -130,8 +133,10 @@ The install source decides how much of the declared list can be granted.
 
 The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, and
 `tool.read`. A published extension that declares `sessions/prompt`, `models/refresh`, or
-`tasks/create` still installs, but those methods are not granted, and the trust report names each
-dropped request. Read the outcome with:
+`automation/jobs/create` still installs, but those methods are not granted, and the trust report names each
+dropped request. `session.verdict` is outside this ceiling, so a marketplace installation cannot receive it
+through its default grant. An operator can grant it by installing the extension from a local path or linking
+it in a workspace. Read the outcome with:
 
 ```bash
 compozy extension provenance <name> -o json

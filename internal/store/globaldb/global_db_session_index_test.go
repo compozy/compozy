@@ -86,6 +86,42 @@ func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 }
 
 func TestPageSessionsVisibilityExclusion(t *testing.T) {
+	// Invariant: replacements are the only rows counted and paged for a switched conversation.
+	// Owner: store catalog population. Suite: TestPageSessionsVisibilityExclusion.
+	t.Run("Should exclude replaced sources from pages and facets", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "replace-board", filepath.Join(t.TempDir(), "workspace"))
+		now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for index, id := range []string{"child", "source"} {
+			info := sessionInfoForWorkspaceStateIndexTest(
+				id,
+				workspace,
+				globalDBSessionStateStopped,
+				now.Add(time.Duration(index)*time.Hour),
+			)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO session_replacements VALUES ('source', 'child')`); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace, Limit: 1, Sort: "recent", Columns: []string{"done"},
+		}
+		page, err := db.PageSessions(ctx, query)
+		if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != "child" {
+			t.Fatalf("PageSessions() = %+v, %v, want one child", page, err)
+		}
+		facets, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || facets.Facets.All != 1 || facets.Facets.Board.Done != 1 {
+			t.Fatalf("SessionCatalogFacets() = %+v, %v, want one done child", facets, err)
+		}
+	})
+
 	t.Run("Should exclude durable instance mains from all session facets", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -138,6 +174,41 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		parked, err = db.SessionCatalogFacets(ctx, query)
 		if err != nil || parked.Later != 1 {
 			t.Fatalf("unfiltered Later count = %d, %v", parked.Later, err)
+		}
+
+		// A non-main root session of the same always-on agent stays visible under HideChildren,
+		// while depth-1 spawned children of the excluded instance main stay hidden.
+		childOfMain := sessionInfoForWorkspaceStateIndexTest(
+			"child-of-main", workspaceID, globalDBSessionStateStopped, at,
+		)
+		childOfMain.Lineage = &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			ParentSessionID: "instance-main",
+			RootSessionID:   "instance-main",
+			SpawnDepth:      1,
+		}
+		if err := db.RegisterSession(ctx, &childOfMain); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+			ReadScope:    store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID:  workspaceID,
+			Limit:        10,
+			Sort:         "recent",
+			HideChildren: true,
+			ExcludeIDs:   []string{"instance-main"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pageIDs []string
+		for _, row := range page.Sessions {
+			pageIDs = append(pageIDs, row.ID)
+		}
+		if !slices.Contains(pageIDs, "instance-child") ||
+			slices.Contains(pageIDs, "child-of-main") ||
+			slices.Contains(pageIDs, "instance-main") {
+			t.Fatalf("PageSessions(HideChildren+ExcludeIDs) = %v", pageIDs)
 		}
 	})
 
@@ -1249,6 +1320,64 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			t.Fatalf("SessionCatalogFacets(pinned exclude) later=%d, %v; want the pinned parked session",
 				facets.Later, err)
 		}
+	})
+
+	// Invariant: a replacement pin carries descendants while their lifecycle parent remains the source.
+	// Owner: store pin scopes. Suite: TestPageSessionsVisibilityExclusion.
+	t.Run("Should carry an original child under the replacement pin and restore it on delete", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "pin-replacement", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"conductor", "replacement", "worker"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET parent_session_id='conductor', root_session_id='conductor', spawn_depth=1, lineage_kind='provenance' WHERE id='worker'`,
+		)
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET parent_session_id='conductor', root_session_id='conductor', spawn_depth=1, lineage_kind='continue', origin_agent_name='coder' WHERE id='replacement'`,
+		)
+		for _, id := range []string{"conductor", "replacement"} {
+			if _, err := db.PinSession(ctx, workspace, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		execArchiveStoppedFixture(ctx, t, db,
+			`INSERT INTO session_replacements VALUES ('conductor', 'replacement')`)
+		check := func(root string) {
+			t.Helper()
+			scopes, err := db.SessionPinScopes(ctx, []string{"worker"})
+			if err != nil || scopes["worker"].RootID != root {
+				t.Fatalf("worker pin scope = %+v, %v, want %s", scopes, err, root)
+			}
+		}
+		check("replacement")
+		// The pin and placement mutation owner must reject the frozen ID atomically.
+		_, _, unpinErr := db.UnpinSession(ctx, workspace, "conductor")
+		scope := store.SessionLayoutScope{WorkspaceID: workspace, ProfileID: store.DefaultProfileID}
+		moveErr := db.MoveSession(ctx, scope, "conductor", "")
+		reorderErr := db.ReorderSessions(ctx, scope, "", []string{"conductor"})
+		pinOrderErr := db.ReorderPinnedSessions(ctx, scope, []string{"conductor", "replacement"})
+		for _, err := range []error{unpinErr, moveErr, reorderErr, pinOrderErr} {
+			refusal, ok := errors.AsType[*store.SessionReplacedError](err)
+			if !ok || refusal.SuccessorID != "replacement" {
+				t.Fatalf("frozen placement mutation = %v, want replacement refusal", err)
+			}
+		}
+		if err := db.DeleteSession(ctx, "replacement"); err != nil {
+			t.Fatal(err)
+		}
+		check("conductor")
 	})
 
 	t.Run("Should carry a pinned session's subtree into Pinned and back on unpin", func(t *testing.T) {
@@ -3671,7 +3800,7 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 					archived,
 				); !errors.Is(
 					err,
-					store.ErrSubagentArchiveFollowsParent,
+					store.ErrSubagentNotArchivable,
 				) {
 					t.Fatalf("standalone=%v", err)
 				}
@@ -3682,6 +3811,134 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should archive a settled child and preserve its claimed result", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		const child, sub, wake = "child", "sub", "wake"
+		registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagentWithPolicy(t, db, workspace, parent, sub, store.SubagentWakePolicyAlways, now)
+		if _, err := db.LinkChild(ctx, sub, child, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SetSessionArchived(
+			ctx,
+			workspace,
+			child,
+			true,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
+			t.Fatalf("archive live delegation = %v", err)
+		}
+		if _, err := db.ArchiveSessionTree(
+			ctx,
+			workspace,
+			child,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
+			t.Fatalf("archive live delegation tree = %v", err)
+		}
+		finalizeSubagent(t, db, sub, now)
+		if _, err := db.OpenOrJoinWake(ctx, parent, []string{sub}, wake); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SetWakeInput(ctx, wake, "queue", "wake-input"); err != nil {
+			t.Fatal(err)
+		}
+		before, rows, err := db.GetWake(ctx, wake)
+		if err != nil || len(rows) != 1 || rows[0].Result == nil {
+			t.Fatalf("wake before archive = %#v, %#v, %v", before, rows, err)
+		}
+		gotTree, err := db.ArchiveSessionTree(ctx, workspace, child)
+		if err != nil || gotTree.Root.ArchivedAt == nil {
+			t.Fatalf("settled archive = %#v, %v", gotTree, err)
+		}
+		after, delivered, err := db.GetWake(ctx, wake)
+		if err != nil || before.InputEntryID != after.InputEntryID || before.State != after.State ||
+			len(delivered) != 1 || delivered[0].Result == nil || *delivered[0].Result != *rows[0].Result ||
+			delivered[0].Delivery != rows[0].Delivery {
+			t.Fatalf("wake after archive = %#v, %#v, %v", after, delivered, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, parent); err != nil || at != nil {
+			t.Fatalf("parent was archived independently: %v, %v", at, err)
+		}
+	})
+	t.Run("Should keep an independently archived child when restoring its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for _, id := range []string{"independent", "cascade"} {
+			child := id + "-child"
+			registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+			reserveSubagent(t, db.SessionRepo, workspace, parent, id, now)
+			if _, err := db.LinkChild(ctx, id, child, now); err != nil {
+				t.Fatal(err)
+			}
+			finalizeSubagent(t, db, id, now)
+		}
+		db.now = func() time.Time { return now.Add(time.Minute) }
+		independent, err := db.SetSessionArchived(ctx, workspace, "independent-child", true)
+		if err != nil || independent.ArchivedAt == nil {
+			t.Fatalf("archive child = %v, %v", independent.ArchivedAt, err)
+		}
+		db.now = func() time.Time { return now.Add(2 * time.Minute) }
+		archived, err := db.SetSessionArchived(ctx, workspace, parent, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive parent = %v, %v", archived.ArchivedAt, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "cascade-child"); err != nil ||
+			at == nil || !at.Equal(*archived.ArchivedAt) {
+			t.Fatalf("cascade archive timestamp = %v, %v", at, err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, "independent-child", false); !errors.Is(
+			err, store.ErrSubagentUnarchiveParentArchived,
+		) {
+			t.Fatalf("restore child under archived parent = %v", err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, parent, false); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "independent-child"); err != nil ||
+			at == nil || !at.Equal(*independent.ArchivedAt) {
+			t.Fatalf("independent archive timestamp after parent restore = %v, %v", at, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "cascade-child"); err != nil || at != nil {
+			t.Fatalf("cascade child after parent restore = %v, %v", at, err)
+		}
+	})
+	t.Run("Should restore an archived child after its parent is deleted without children", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		const child, subagent = "child", "subagent"
+		registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db.SessionRepo, workspace, parent, subagent, now)
+		if _, err := db.LinkChild(ctx, subagent, child, now); err != nil {
+			t.Fatal(err)
+		}
+		finalizeSubagent(t, db, subagent, now)
+		archived, err := db.SetSessionArchived(ctx, workspace, child, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive child = %v, %v", archived.ArchivedAt, err)
+		}
+		if err := db.DeleteSession(ctx, parent); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.GetSubagentByChild(ctx, child); !errors.Is(err, store.ErrSubagentNotFound) {
+			t.Fatalf("roster after deleting the parent = %v, want no row", err)
+		}
+		if archivedAt, err := db.SessionArchivedAt(ctx, workspace, child); err != nil || archivedAt == nil {
+			t.Fatalf("child archive after deleting the parent = %v, %v", archivedAt, err)
+		}
+		restored, err := db.SetSessionArchived(ctx, workspace, child, false)
+		if err != nil || restored.ArchivedAt != nil {
+			t.Fatalf("restore orphaned child = %v, %v", restored.ArchivedAt, err)
+		}
+	})
 }
 
 func TestGlobalDBSessionTree(t *testing.T) {

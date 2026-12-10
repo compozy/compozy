@@ -6,8 +6,7 @@ func (d *Daemon) supportBundleSnapshotHandlers(state *bootState) *core.BaseHandl
 	return core.NewBaseHandlers(&core.BaseHandlerConfig{
 		TransportName: "support",
 		Sessions:      state.deps.Sessions,
-		Tasks:         state.deps.Tasks,
-
+		Scheduler:     state.deps.Scheduler,
 		Observer:      state.deps.Observer,
 		SchemaStreams: state.deps.SchemaStreams,
 		Resources:     state.deps.Resources,
@@ -21,7 +20,6 @@ func (d *Daemon) supportBundleSnapshotHandlers(state *bootState) *core.BaseHandl
 		AgentCatalog:        state.deps.AgentCatalog,
 		ModelCatalog:        state.deps.ModelCatalog,
 		AgentContextService: state.deps.AgentContext,
-		CoordinatorRole:     state.deps.CoordinatorRole,
 		SoulAuthoring:       state.deps.SoulAuthoring,
 		SoulRefresher:       state.deps.SoulRefresher,
 		HeartbeatAuthoring:  state.deps.HeartbeatAuthor,

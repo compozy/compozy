@@ -12,6 +12,7 @@ import {
   type WindowManagerShortcutMap,
 } from "@/systems/os";
 
+import { withExpectedRevisionOption } from "../lib/revision";
 import { withCommandReset } from "../lib/window-manager-shortcut-rows";
 import {
   shortcutRecorderLogic,
@@ -66,10 +67,15 @@ export function useWindowManagerShortcutRecorder(
   const titleFor = (commandId: string) =>
     section.commands.find(command => command.id === commandId)?.title ?? commandId;
 
-  const apply = async (desired: WindowManagerShortcutMap, commandId: string, chord: string) => {
+  const apply = async (
+    desired: WindowManagerShortcutMap,
+    commandId: string,
+    chord: string,
+    expectedRevision: string | undefined
+  ) => {
     store.trigger.errorCleared();
     try {
-      await commit({ shortcuts: desired });
+      await commit(withExpectedRevisionOption({ shortcuts: desired }, expectedRevision));
       store.trigger.conflictDismissed();
       store.trigger.announced({ announcement: `Shortcut set to ${shortcutLabel(chord)}.` });
     } catch (cause) {
@@ -77,7 +83,10 @@ export function useWindowManagerShortcutRecorder(
         const owner = cause.owner ?? "";
         store.trigger.conflictSet({
           announcement: `${shortcutLabel(chord)} is already used by ${titleFor(owner)}.`,
-          conflict: { commandId, chord, owner, ownerTitle: titleFor(owner), desired },
+          conflict: withExpectedRevisionOption(
+            { commandId, chord, owner, ownerTitle: titleFor(owner), desired },
+            expectedRevision
+          ),
         });
         return;
       }
@@ -118,8 +127,9 @@ export function useWindowManagerShortcutRecorder(
     const next: Record<string, readonly string[]> = { ...overrides };
     if (sameBinding(deduplicated, defaults[commandId] ?? [])) delete next[commandId];
     else next[commandId] = deduplicated;
+    const expectedRevision = section.revision;
     store.trigger.recordingStopped();
-    void apply(next, commandId, chord);
+    void apply(next, commandId, chord, expectedRevision);
   });
 
   useEffect(() => {
@@ -153,9 +163,11 @@ export function useWindowManagerShortcutRecorder(
     },
     overwrite: () => {
       if (conflict === null) return;
-      const { desired, commandId, chord, ownerTitle } = conflict;
+      const { desired, commandId, chord, ownerTitle, expectedRevision } = conflict;
       store.trigger.errorCleared();
-      void commit({ shortcuts: desired, overwrite: true })
+      void commit(
+        withExpectedRevisionOption({ shortcuts: desired, overwrite: true }, expectedRevision)
+      )
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({
@@ -171,7 +183,12 @@ export function useWindowManagerShortcutRecorder(
     dismissConflict: () => store.trigger.conflictDismissed(),
     reset: commandId => {
       store.trigger.errorCleared();
-      void commit({ shortcuts: withCommandReset(overrides, commandId) })
+      void commit(
+        withExpectedRevisionOption(
+          { shortcuts: withCommandReset(overrides, commandId) },
+          section.revision
+        )
+      )
         .then(() => store.trigger.announced({ announcement: "Shortcut restored to its default." }))
         .catch((cause: unknown) => {
           store.trigger.errorSet({
@@ -181,7 +198,7 @@ export function useWindowManagerShortcutRecorder(
     },
     resetAll: () => {
       store.trigger.errorCleared();
-      void commit({ shortcuts: {} })
+      void commit(withExpectedRevisionOption({ shortcuts: {} }, section.revision))
         .then(() =>
           store.trigger.announced({ announcement: "Every shortcut restored to its default." })
         )

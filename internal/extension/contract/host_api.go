@@ -30,6 +30,32 @@ type HostAPIMethodSpec struct {
 // EmptyResult is the empty JSON-RPC result for methods without payloads.
 type EmptyResult struct{}
 
+// LoopsUsageParams identifies one loop run and whether to include direct child runs.
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
+}
+
+// LoopRunUsage is the measured token usage of one loop run.
+type LoopRunUsage struct {
+	RunID      string `json:"run_id"`
+	LoopName   string `json:"loop_name,omitempty"`
+	TokensUsed int64  `json:"tokens_used"`
+}
+
+// LoopsUsageResult reports measured usage for a run and its direct child runs.
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
+}
+
 // SessionsListParams filters visible sessions.
 type SessionsListParams struct {
 	Workspace string `json:"workspace,omitempty"`
@@ -40,6 +66,21 @@ type SessionsListParams struct {
 type SessionsCreateParams struct {
 	Agent     string `json:"agent"`
 	Workspace string `json:"workspace,omitempty"`
+}
+
+// SessionsVerdictParams runs one isolated verdict turn.
+type SessionsVerdictParams struct {
+	Workspace string                                     `json:"workspace,omitempty"`
+	Agent     string                                     `json:"agent"`
+	Prompt    string                                     `json:"prompt"`
+	Contract  string                                     `json:"contract,omitempty"`
+	Runtime   *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS int64                                      `json:"timeout_ms,omitempty"`
+	MaxTokens int64                                      `json:"max_tokens,omitempty"`
+	// InvocationID is optional. When set it must belong to an active invocation of
+	// the calling extension and its session becomes the verdict's provenance;
+	// when omitted the extension itself is the provenance.
+	InvocationID string `json:"invocation_id,omitempty"`
 }
 
 // SessionsPromptParams submits one prompt to an existing session.
@@ -113,6 +154,29 @@ type SessionInputPromoteParams struct {
 type SessionTargetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
+}
+
+// SessionReadParams identifies one session within the extension's workspace.
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
+// SessionReadResult is a bounded projection of one session's retained conversation.
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+// SessionReadMessage contains visible text from a user or assistant message.
+type SessionReadMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
 }
 
 // SessionEventsParams filters persisted session events.

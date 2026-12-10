@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -23,6 +24,16 @@ const agyQuotaFixture = `{"groups":[{"displayName":"Claude and GPT models","buck
 	`"remainingFraction":0.4,"resetTime":"2026-10-21T03:00:00Z"},` +
 	`{"bucketId":"3p-off","window":"weekly","remainingFraction":1,"disabled":true}]}],` +
 	`"buckets":[{"bucketId":"burst","displayName":"Burst","window":"10m","remainingFraction":0}]}`
+
+const agyAvailableModelsFixture = `{"models":{` +
+	`"gemini-3.1-pro-high":{"displayName":"Gemini 3.1 Pro (High)","modelProvider":"MODEL_PROVIDER_GOOGLE",` +
+	`"quotaInfo":{"remainingFraction":0.8,"resetTime":"2026-10-21T05:00:00Z"}},` +
+	`"gemini-3-flash":{"displayName":"Gemini 3 Flash","modelProvider":"MODEL_PROVIDER_GOOGLE",` +
+	`"quotaInfo":{"remainingFraction":0.95,"resetTime":"2026-10-21T06:00:00Z"}},` +
+	`"gemini-disabled":{"displayName":"Gemini Disabled","modelProvider":"MODEL_PROVIDER_GOOGLE","disabled":true,` +
+	`"quotaInfo":{"remainingFraction":0.1,"resetTime":"2026-10-21T05:00:00Z"}},` +
+	`"claude-sonnet":{"displayName":"Claude Sonnet","modelProvider":"MODEL_PROVIDER_ANTHROPIC",` +
+	`"quotaInfo":{"remainingFraction":0.4,"resetTime":"2026-10-21T03:00:00Z"}}}}`
 
 func agyKeychainItem(t *testing.T, email string, expiry time.Time) string {
 	t.Helper()
@@ -59,6 +70,54 @@ func agyTestCollector(t *testing.T, url string, keychain KeychainReader, platfor
 }
 
 func TestAgyCollector(t *testing.T) {
+	t.Run("Should hide unused resets and order Gemini before third party windows", func(t *testing.T) {
+		t.Parallel()
+		keychain := &fakeClaudeKeychain{
+			data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+		}
+		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				writeCollectorResponse(t, w, `{}`)
+			case "/v1internal:retrieveUserQuotaSummary":
+				writeCollectorResponse(t, w, `{"buckets":[
+ {"bucketId":"other","remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"},
+ {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.5,"resetTime":"2026-10-27T00:00:00Z"},
+ {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":1,"resetTime":"2026-10-27T00:00:00Z"},
+ {"bucketId":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"},
+ {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.5,"resetTime":"2026-10-21T03:00:00Z"}]}`)
+			case "/v1internal:fetchAvailableModels":
+				writeCollectorResponse(
+					t,
+					w,
+					`{"models":{"gemini-test":{"quotaInfo":{"remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"}}}}`,
+				)
+			default:
+				t.Errorf("unexpected path: %s", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
+		requireNoError(t, err)
+		want := []string{
+			"bucket:gemini-5h",
+			"bucket:gemini-weekly",
+			"model:gemini-test",
+			"bucket:3p-5h",
+			"bucket:3p-weekly",
+			"bucket:other",
+		}
+		requireEqual(t, len(want), len(snapshot.Windows))
+		for index, window := range snapshot.Windows {
+			requireEqual(t, want[index], window.ID)
+			if *window.UsedPercent == 0 && window.ResetsAt != nil {
+				t.Fatalf("unused window has reset: %+v", window)
+			}
+			if *window.UsedPercent > 0 && window.ResetsAt == nil {
+				t.Fatalf("used window lost reset: %+v", window)
+			}
+		}
+	})
 	for _, platform := range []string{keychainPlatform, "linux", "windows"} {
 		t.Run("Should translate quota from the CLI login on "+platform, func(t *testing.T) {
 			t.Parallel()
@@ -83,6 +142,8 @@ func TestAgyCollector(t *testing.T) {
 					)
 				case "/v1internal:retrieveUserQuotaSummary":
 					writeCollectorResponse(t, w, agyQuotaFixture)
+				case "/v1internal:fetchAvailableModels":
+					writeCollectorResponse(t, w, agyAvailableModelsFixture)
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
@@ -101,7 +162,7 @@ func TestAgyCollector(t *testing.T) {
 			requireEqual(t, "fixture@example.test", snapshot.Account.Label)
 			requireEqual(t, "Google AI Pro", snapshot.Account.Plan)
 			requireEqual(t, int32(0), keychain.interactive.Load())
-			requireEqual(t, 3, len(snapshot.Windows))
+			requireEqual(t, 5, len(snapshot.Windows))
 			byID := map[string]Window{}
 			for _, window := range snapshot.Windows {
 				byID[window.ID] = window
@@ -119,11 +180,260 @@ func TestAgyCollector(t *testing.T) {
 			requireEqual(t, WindowKindOther, burst.Kind)
 			requireEqual(t, "Burst", burst.Label)
 			requireEqual(t, 100.0, *burst.UsedPercent)
+			geminiPro := byID["model:gemini-3-1-pro-high"]
+			requireEqual(t, WindowKindModel, geminiPro.Kind)
+			requireEqual(t, "Gemini 3.1 Pro (High)", geminiPro.Label)
+			requireEqual(t, 20.0, *geminiPro.UsedPercent)
+			requireEqual(t, time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), *geminiPro.ResetsAt)
+			geminiFlash := byID["model:gemini-3-flash"]
+			requireEqual(t, WindowKindModel, geminiFlash.Kind)
+			requireEqual(t, "Gemini 3 Flash", geminiFlash.Label)
+			requireEqual(t, 5.0, *geminiFlash.UsedPercent)
 			if _, disabled := byID["bucket:3p-off"]; disabled {
 				t.Fatal("disabled bucket was published")
 			}
+			if _, disabled := byID["model:gemini-disabled"]; disabled {
+				t.Fatal("disabled Gemini model was published")
+			}
+			if _, thirdParty := byID["model:claude-sonnet"]; thirdParty {
+				t.Fatal("non-Gemini model from fetchAvailableModels duplicated 3P summary")
+			}
 		})
 	}
+
+	t.Run(
+		"Should fall back to retrieveUserQuota for Gemini windows when fetchAvailableModels omits them",
+		func(t *testing.T) {
+			t.Parallel()
+			keychain := &fakeClaudeKeychain{
+				data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+			}
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(
+						t,
+						w,
+						`{"cloudaicompanionProject":"proj-agy","paidTier":{"name":"Google AI Pro"}}`,
+					)
+				case "/v1internal:retrieveUserQuotaSummary":
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				case "/v1internal:fetchAvailableModels":
+					writeCollectorResponse(t, w, `{"models":{}}`)
+				case "/v1internal:retrieveUserQuota":
+					writeCollectorResponse(
+						t,
+						w,
+						`{"buckets":[{"modelId":"gemini-3-pro","remainingFraction":0.65,"resetTime":"2026-10-21T07:00:00Z"}]}`,
+					)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
+			requireNoError(t, err)
+			requireEqual(t, StatusOK, snapshot.Status)
+			requireEqual(t, 4, len(snapshot.Windows))
+			byID := map[string]Window{}
+			for _, window := range snapshot.Windows {
+				byID[window.ID] = window
+			}
+			gemini := byID["model:gemini-3-pro"]
+			requireEqual(t, WindowKindModel, gemini.Kind)
+			requireEqual(t, "gemini-3-pro", gemini.Label)
+			requireEqual(t, 35.0, *gemini.UsedPercent)
+			requireEqual(t, time.Date(2026, 10, 21, 7, 0, 0, 0, time.UTC), *gemini.ResetsAt)
+		},
+	)
+
+	t.Run(
+		"Should preserve valid Gemini windows when a sibling model has a malformed fraction",
+		func(t *testing.T) {
+			t.Parallel()
+			keychain := &fakeClaudeKeychain{
+				data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+			}
+			mixedModels := `{"models":{` +
+				`"gemini-valid":{"displayName":"Gemini Valid","modelProvider":"MODEL_PROVIDER_GOOGLE",` +
+				`"quotaInfo":{"remainingFraction":0.7,"resetTime":"2026-10-21T05:00:00Z"}},` +
+				`"gemini-bad":{"displayName":"Gemini Bad","modelProvider":"MODEL_PROVIDER_GOOGLE",` +
+				`"quotaInfo":{"remainingFraction":1.5,"resetTime":"2026-10-21T06:00:00Z"}}}}`
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(t, w, `{"cloudaicompanionProject":"proj-agy"}`)
+				case "/v1internal:retrieveUserQuotaSummary":
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				case "/v1internal:fetchAvailableModels":
+					writeCollectorResponse(t, w, mixedModels)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
+			requireNoError(t, err)
+			requireEqual(t, StatusOK, snapshot.Status)
+			byID := map[string]Window{}
+			for _, window := range snapshot.Windows {
+				byID[window.ID] = window
+			}
+			gemini, ok := byID["model:gemini-valid"]
+			if !ok {
+				t.Fatalf("missing valid Gemini window in %#v", snapshot.Windows)
+			}
+			requireEqual(t, 30.0, *gemini.UsedPercent)
+			if _, bad := byID["model:gemini-bad"]; bad {
+				t.Fatal("malformed Gemini model was published")
+			}
+		},
+	)
+
+	t.Run(
+		"Should fall back to retrieveUserQuota when all fetchAvailableModels Gemini fractions are malformed",
+		func(t *testing.T) {
+			t.Parallel()
+			keychain := &fakeClaudeKeychain{
+				data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+			}
+			badModels := `{"models":{"gemini-bad":{"displayName":"Gemini Bad","modelProvider":"MODEL_PROVIDER_GOOGLE",` +
+				`"quotaInfo":{"remainingFraction":2.5,"resetTime":"2026-10-21T06:00:00Z"}}}}`
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(t, w, `{"cloudaicompanionProject":"proj-agy"}`)
+				case "/v1internal:retrieveUserQuotaSummary":
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				case "/v1internal:fetchAvailableModels":
+					writeCollectorResponse(t, w, badModels)
+				case "/v1internal:retrieveUserQuota":
+					writeCollectorResponse(
+						t,
+						w,
+						`{"buckets":[{"modelId":"gemini-3-pro","remainingFraction":0.6,"resetTime":"2026-10-21T07:00:00Z"}]}`,
+					)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
+			requireNoError(t, err)
+			requireEqual(t, StatusOK, snapshot.Status)
+			byID := map[string]Window{}
+			for _, window := range snapshot.Windows {
+				byID[window.ID] = window
+			}
+			gemini, ok := byID["model:gemini-3-pro"]
+			if !ok {
+				t.Fatalf("missing fallback Gemini window in %#v", snapshot.Windows)
+			}
+			requireEqual(t, 40.0, *gemini.UsedPercent)
+		},
+	)
+
+	t.Run("Should keep 3P summary windows when Gemini model lookup fails", func(t *testing.T) {
+		t.Parallel()
+		keychain := &fakeClaudeKeychain{
+			data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+		}
+		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				writeCollectorResponse(t, w, `{"paidTier":{"name":"Google AI Pro"}}`)
+			case "/v1internal:retrieveUserQuotaSummary":
+				writeCollectorResponse(t, w, agyQuotaFixture)
+			case "/v1internal:fetchAvailableModels":
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				t.Errorf("unexpected path %s", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
+		requireNoError(t, err)
+		requireEqual(t, StatusOK, snapshot.Status)
+		requireEqual(t, 3, len(snapshot.Windows))
+	})
+
+	t.Run(
+		"Should bound optional Gemini lookup to remaining flight budget so summary still publishes",
+		func(t *testing.T) {
+			t.Parallel()
+			clock := fixtureClock(t)
+			keychain := &fakeClaudeKeychain{
+				data: agyKeychainItem(t, "fixture@example.test", clock.Now().Add(time.Hour)),
+			}
+			geminiEntered := make(chan struct{})
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(t, w, `{"paidTier":{"name":"Google AI Pro"}}`)
+				case "/v1internal:retrieveUserQuotaSummary":
+					clock.Advance(15 * time.Second)
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				case "/v1internal:fetchAvailableModels":
+					if _, readErr := io.Copy(io.Discard, r.Body); readErr != nil {
+						t.Errorf("read fetchAvailableModels body: %v", readErr)
+						return
+					}
+					close(geminiEntered)
+					<-r.Context().Done()
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			collector := NewAgyCollector(
+				[]CollectorOption{WithCollectorBaseURL(server.URL), WithCollectorClock(clock.Now)},
+				WithAgyKeychain(keychain),
+				WithAgyPlatform("darwin"),
+			)
+			target := agyTestTarget(true)
+			cred, err := collector.Identity(t.Context(), target, IntentBackground)
+			requireNoError(t, err)
+
+			flightCtx, flightCancel := context.WithCancel(t.Context())
+			defer flightCancel()
+			flightTimer := clock.AfterFunc(30*time.Second, flightCancel)
+			defer flightTimer.Stop()
+			budgetCtx := withFlightBudget(flightCtx, clock, 30*time.Second)
+
+			type collectResult struct {
+				snapshot Snapshot
+				err      error
+			}
+			collectDone := make(chan collectResult, 1)
+			go func() {
+				snapshot, collectErr := collector.Collect(budgetCtx, target, IntentBackground, cred)
+				collectDone <- collectResult{snapshot: snapshot, err: collectErr}
+			}()
+
+			select {
+			case <-geminiEntered:
+				// Advance past the 7.5s optional budget (half of 15s remaining) while staying below the 30s flight budget.
+				clock.Advance(8 * time.Second)
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for optional Gemini request")
+			}
+
+			// Collection must finish promptly from the fake-clock optional cancellation,
+			// well before the 20s HTTP client timeout could provide an alternate exit.
+			var res collectResult
+			select {
+			case res = <-collectDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("Collect waited past the optional fake-clock budget")
+			}
+			requireNoError(t, res.err)
+			if flightCtx.Err() != nil {
+				t.Fatalf("flight context canceled before summary could publish: %v", flightCtx.Err())
+			}
+			requireEqual(t, StatusOK, res.snapshot.Status)
+			requireEqual(t, 3, len(res.snapshot.Windows))
+		},
+	)
 
 	t.Run("Should keep the account when the quota summary is refused", func(t *testing.T) {
 		t.Parallel()
@@ -310,6 +620,31 @@ func TestAgyCollector(t *testing.T) {
 		other := renewed
 		other.email = "other@example.test"
 		requireEqual(t, false, first.identity().Same(other.identity()))
+	})
+
+	t.Run("Should read an omitted fraction with a reset time as an exhausted quota", func(t *testing.T) {
+		t.Parallel()
+		var summary agyQuotaSummary
+		requireNoError(t, json.Unmarshal([]byte(`{"groups":[{"displayName":"Claude and GPT models","buckets":[`+
+			`{"bucketId":"3p-5h","window":"5h","resetTime":"2026-10-21T03:00:00Z"}]}]}`), &summary))
+		windows, err := summary.windows()
+		requireNoError(t, err)
+		requireEqual(t, 1, len(windows))
+		requireEqual(t, 100.0, *windows[0].UsedPercent)
+		requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *windows[0].ResetsAt)
+
+		var models agyAvailableModelsResponse
+		requireNoError(t, json.Unmarshal([]byte(`{"models":{`+
+			`"gemini-3-flash":{"displayName":"Gemini 3 Flash","modelProvider":"MODEL_PROVIDER_GOOGLE",`+
+			`"quotaInfo":{"resetTime":"2026-10-21T05:00:00Z"}},`+
+			`"gemini-unmetered":{"displayName":"Gemini Unmetered","modelProvider":"MODEL_PROVIDER_GOOGLE",`+
+			`"quotaInfo":{}}}}`), &models))
+		modelWindows, err := models.geminiWindows()
+		requireNoError(t, err)
+		requireEqual(t, 1, len(modelWindows))
+		requireEqual(t, "model:gemini-3-flash", modelWindows[0].ID)
+		requireEqual(t, 100.0, *modelWindows[0].UsedPercent)
+		requireEqual(t, time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), *modelWindows[0].ResetsAt)
 	})
 
 	t.Run("Should reject malformed quota buckets", func(t *testing.T) {

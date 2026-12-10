@@ -23,8 +23,10 @@ type daemonRuntimeWorkers struct {
 	remote                *remotehost.Host
 	computers             *computers.Registry
 	proactiveChecks       *heartbeat.CheckService
+	loopMaintenance       *retention.PeriodicWorker
 	instanceMaintenance   *retention.PeriodicWorker
 	supervision           *retention.PeriodicWorker
+	replacementStops      *retention.PeriodicWorker
 	autoTitle             *autoTitleRuntime
 	runtimeMemory         *runtimeMemoryMonitor
 	hostLoad              *admission.LoadMonitor
@@ -58,12 +60,18 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	if w.proactiveChecks != nil {
 		appendWrappedError(errs, "daemon: shutdown proactive checks", w.proactiveChecks.Shutdown(ctx))
 	}
+	if w.loopMaintenance != nil {
+		appendWrappedError(errs, "daemon: shutdown Loop maintenance", w.loopMaintenance.Shutdown(ctx))
+	}
 	appendWrappedError(errs, "daemon: stop managed delivery recovery",
 		stopOwnedWorker(ctx, managedDeliveryRecoveryLabel, w.managedDeliveries))
 	appendWrappedError(errs, "daemon: stop provider sign-in check",
 		stopOwnedWorker(ctx, providerAuthStartupLabel, w.providerAuthStartup))
 	if w.instanceMaintenance != nil {
 		appendWrappedError(errs, "daemon: shutdown instance maintenance", w.instanceMaintenance.Shutdown(ctx))
+	}
+	if w.replacementStops != nil {
+		appendWrappedError(errs, "daemon: stop replacement settlement", w.replacementStops.Shutdown(ctx))
 	}
 	if w.supervision != nil {
 		appendWrappedError(errs, "daemon: shutdown supervision", w.supervision.Shutdown(ctx))

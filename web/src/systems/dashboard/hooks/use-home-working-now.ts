@@ -1,24 +1,28 @@
+import { useLoopRunsList, type LoopRunRecord } from "@/systems/loops";
+import { sessionBadgeSignal, useSessions, type SessionPayload } from "@/systems/session";
+import { ownerDataScope, windowBindingValue, workspaceBadgeIdentity } from "@/systems/workspace";
+
 import type { HomeScope } from "../lib/home-scope";
-import { homeWorkingNowSessionFilters } from "../lib/home-working-now-query";
+import {
+  homeWorkingNowLoopFilters,
+  homeWorkingNowSessionFilters,
+} from "../lib/home-working-now-query";
 import type { HomeRunCardModel, HomeWorkingNowModel, HomeWorkingNowStatus } from "../types";
 import { elapsedSecondsSince } from "./use-elapsed-ticker";
-import { useProfileReadScope } from "@/systems/profiles";
-import { sessionBadgeSignal, useSessions, type SessionPayload } from "@/systems/session";
-import { useTaskDashboard } from "@/systems/tasks";
-import { ownerDataScope, windowBindingValue, workspaceBadgeIdentity } from "@/systems/workspace";
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 /**
- * Reads sessions and task runs only after workspace scope has settled. Under
- * All projects each card names its project (from `workspaceNames`).
+ * Reads live sessions and live Loop runs only after workspace scope has settled.
+ * Totals come from each source's exact server aggregate (`page.total` and
+ * `aggregates.live`), never from a bounded page length. Under All projects each
+ * card names its project (from `workspaceNames`).
  */
 export function useHomeWorkingNow(
   scope: HomeScope,
   enabled: boolean,
   workspaceNames: ReadonlyMap<string, string> = NO_NAMES
 ): HomeWorkingNowModel {
-  const profileScope = useProfileReadScope();
   const projectOf =
     scope.dataScope.kind === "all"
       ? (workspaceId: string | undefined) => ({
@@ -28,63 +32,51 @@ export function useHomeWorkingNow(
           },
         })
       : () => ({});
+
   const sessionsQuery = useSessions(scope.workspaceParam || null, {
     enabled,
     filters: homeWorkingNowSessionFilters(),
   });
-  const dashboardQuery = useTaskDashboard(scope.taskScope, { enabled });
+  const loopRunsQuery = useLoopRunsList(scope.loopTarget, homeWorkingNowLoopFilters(), enabled);
 
   const sessionsAtMs = sessionsQuery.dataUpdatedAt;
-  const dashboardAtMs = dashboardQuery.dataUpdatedAt;
-  const cards: HomeRunCardModel[] = [];
+  const loopsAtMs = loopRunsQuery.dataUpdatedAt;
 
-  const sessions = sessionsQuery.data ?? [];
-  const sessionIds = new Set(sessions.map(session => session.id));
-  for (const session of sessions) {
-    cards.push({
-      ...workingSessionCard(session, sessionsAtMs),
-      ...projectOf(session.workspace_id),
-    });
-  }
+  const sessionRows = sessionsQuery.data ?? [];
+  const sessions: HomeRunCardModel[] = sessionRows.map(session => ({
+    ...workingSessionCard(session, sessionsAtMs),
+    ...projectOf(session.workspace_id),
+  }));
 
-  const activeRuns = dashboardQuery.data?.active_runs;
-  const runItems = activeRuns?.items ?? [];
-  // A run bound to a loaded session is already represented by that session card.
-  const uniqueRunItems = runItems.filter(run => !run.session_id || !sessionIds.has(run.session_id));
-  for (const run of uniqueRunItems) {
-    cards.push({
-      key: `run:${run.run_id}`,
-      kind: "task_run",
-      agentName: run.task_owner?.ref ?? "",
-      agentScope: {
-        workspace: run.workspace_id || null,
-        profile: profileScope.destination,
-        enabled: !profileScope.aggregate,
-      },
-      title: run.task_title,
-      subtitle: `Run ${run.run_status}`,
-      elapsedBaseSeconds: Math.max(0, Math.floor(run.age_ms / 1000)),
-      baseAtMs: dashboardAtMs,
-      runLink: { taskId: run.task_id, runId: run.run_id },
-      ...projectOf(run.workspace_id),
-    });
-  }
+  const loopRows = loopRunsQuery.data?.runs ?? [];
+  const loops: HomeRunCardModel[] = loopRows.map(run => ({
+    ...workingLoopCard(run, loopsAtMs),
+    ...projectOf(run.workspace_id),
+  }));
 
-  // Count the loaded, deduplicated cards rather than unverifiable paged totals.
-  const sessionCount = sessions.length;
-  const runCount = uniqueRunItems.length;
-  // Either source can make the combined surface incomplete.
-  const anyLoading = sessionsQuery.isLoading || dashboardQuery.isLoading;
-  const anyError = sessionsQuery.isError || dashboardQuery.isError;
+  const cards = [...sessions, ...loops];
+  const sessionCount = sessionsQuery.isError
+    ? 0
+    : typeof sessionsQuery.total === "number"
+      ? sessionsQuery.total
+      : sessions.length;
+  const loopCount = loopRunsQuery.isError
+    ? 0
+    : (loopRunsQuery.data?.aggregates?.live ?? loops.length);
+
+  const anyLoading = sessionsQuery.isLoading || loopRunsQuery.isLoading;
+  const anyError = sessionsQuery.isError || loopRunsQuery.isError;
   const errorMessage = anyError
-    ? firstErrorMessage(sessionsQuery.error, dashboardQuery.error)
+    ? firstErrorMessage(sessionsQuery.error, loopRunsQuery.error)
     : null;
 
   return {
+    sessions,
+    loops,
     cards,
-    total: cards.length,
+    total: sessionCount + loopCount,
     sessionCount,
-    runCount,
+    loopCount,
     status: deriveWorkingNowStatus(cards.length > 0, anyLoading, anyError),
     errorMessage,
   };
@@ -134,5 +126,50 @@ function workingSessionCard(session: SessionPayload, sessionsAtMs: number): Home
     ),
     baseAtMs: sessionsAtMs,
     sessionLink: { agentName: session.agent_name, sessionId: session.id },
+  };
+}
+
+function loopRunLeadLabel(run: LoopRunRecord): string {
+  switch (run.status) {
+    case "needs-approval":
+      return "Waiting on you";
+    case "paused":
+      return "Paused";
+    case "watching":
+      return "Watching";
+    case "queued":
+      return "Queued";
+    default: {
+      const round = run.progress.round || run.generation || 1;
+      return `Round ${round}`;
+    }
+  }
+}
+
+function workingLoopCard(run: LoopRunRecord, fetchedAtMs: number): HomeRunCardModel {
+  const stepsDone = run.progress.steps_done;
+  const stepsTotal = run.progress.steps_total;
+  const lead = loopRunLeadLabel(run);
+  const subtitle = stepsTotal > 0 ? `${lead} · ${stepsDone} of ${stepsTotal} steps` : lead;
+  const loopStatus: "running" | "waiting" =
+    run.status === "needs-approval" || run.status === "paused" || run.status === "watching"
+      ? "waiting"
+      : "running";
+
+  return {
+    key: `loop:${run.id}`,
+    kind: "loop_run",
+    agentName: "",
+    title: run.loop_name,
+    subtitle,
+    elapsedBaseSeconds: elapsedSecondsSince(
+      Math.floor(fetchedAtMs / 1000),
+      run.started_at || run.created_at || ""
+    ),
+    baseAtMs: fetchedAtMs,
+    loopRunLink: { runId: run.id, workspaceId: run.workspace_id || undefined },
+    loopStatus,
+    stepsDone,
+    stepsTotal,
   };
 }

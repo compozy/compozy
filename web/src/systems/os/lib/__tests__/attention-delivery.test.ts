@@ -3,7 +3,8 @@
 // 5s dedup, completions coalesce into one grouped delivery whose window never
 // self-extends, the focused session and muted workspaces deliver nothing while
 // their counts remain, decisions read the state at delivery time, and one batch
-// is one delivery call (so one sound).
+// is one delivery call (so one sound). An ended MCP sign-in delivers once per occurrence id and
+// names only the server, the HTTP status and the OAuth code (#2141).
 // Owning layer: unit (systems/os/lib) — pure policy with injected clock/timers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,11 +16,13 @@ import {
   finishedDeliveryBody,
   NEEDS_YOU_DEDUP_MS,
   RESOLVE_GRACE_MS,
+  takeMCPAuthDelivery,
   type AttentionDelivery,
   type AttentionDeliveryContext,
   type AttentionDeliveryEngine,
   type AttentionDeliveryTarget,
 } from "../attention-delivery";
+import { systemNotificationContent } from "../attention-notification-content";
 
 function target(overrides: Partial<AttentionDeliveryTarget> = {}): AttentionDeliveryTarget {
   return {
@@ -367,5 +370,69 @@ describe("agent notifications (UT-083)", () => {
     });
     vi.advanceTimersByTime(1);
     expect(world.batches).toHaveLength(0);
+  });
+});
+
+describe("MCP sign-in notices (#2141)", () => {
+  const notice = {
+    occurrence_id: "mcp-occ-1",
+    profile_id: "00000000000000000000000000",
+    profile_name: "default",
+    workspace_id: "ws-compozy",
+    title: "linear sign-in ended",
+    body: "The provider ended this sign-in for extension:linear (HTTP 400 invalid_grant). Sign in again.",
+    at: "2026-12-09T12:00:00Z",
+    mcp_auth: {
+      target: {
+        server_name: "linear",
+        owner: "extension:linear",
+        scope: "workspace",
+        scope_id: "ws-compozy",
+      },
+      http_status: 400,
+      oauth_error: "invalid_grant",
+    },
+  };
+  const unmuted = { mutedWorkspaceIds: new Set<string>() };
+
+  it("Should deliver each occurrence once, however often its event arrives", () => {
+    const told = new Set<string>();
+
+    expect(takeMCPAuthDelivery(notice, told, unmuted)).toEqual({
+      kind: "mcp-auth",
+      key: "mcp-auth:mcp-occ-1",
+      notice,
+    });
+    expect(takeMCPAuthDelivery(notice, told, unmuted)).toBeNull();
+    expect(takeMCPAuthDelivery({ ...notice, occurrence_id: "mcp-occ-2" }, told, unmuted)?.key).toBe(
+      "mcp-auth:mcp-occ-2"
+    );
+  });
+
+  it("Should count a muted workspace's occurrence as told without a notice", () => {
+    const told = new Set<string>();
+    const muted = { mutedWorkspaceIds: new Set(["ws-compozy"]) };
+
+    expect(takeMCPAuthDelivery(notice, told, muted)).toBeNull();
+    expect(takeMCPAuthDelivery(notice, told, unmuted)).toBeNull();
+    // A personal grant has no workspace to mute.
+    expect(
+      takeMCPAuthDelivery(
+        { ...notice, occurrence_id: "mcp-occ-user", workspace_id: "" },
+        told,
+        muted
+      )
+    ).not.toBeNull();
+  });
+
+  it("Should name the server and the status and code, never the owner's raw id", () => {
+    const delivery = takeMCPAuthDelivery(notice, new Set(), unmuted);
+    if (delivery === null) throw new Error("expected a delivery");
+
+    expect(systemNotificationContent(delivery)).toEqual({
+      title: "linear sign-in ended",
+      body: "The provider ended this sign-in (HTTP 400 invalid_grant). Sign in again.",
+      tag: "mcp-auth:mcp-occ-1",
+    });
   });
 });

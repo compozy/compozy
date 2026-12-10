@@ -8,6 +8,8 @@ const (
 	loopNeedsYouLabel  = "NEEDS YOU"
 	loopNodeIDJSONKey  = "node_id"
 	loopRoundHeader    = "ROUND"
+	loopNodeHeader     = "NODE"
+	loopAttemptHeader  = "ATTEMPT"
 )
 
 func renderLoopReadTable(headers []string, rows [][]string) string {

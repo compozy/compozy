@@ -10,7 +10,7 @@ func sessionContinueDescriptor() toolspkg.Descriptor {
 		"session_continue",
 		"Session Continue",
 		"Continue a user session with another agent, runtime, or declared route. The new session "+
-			"starts with the source conversation carried over; the source is never changed. "+
+			"carries the source conversation. Set replace_source to stop and hide the source. "+
 			"Retrying with the same idempotency_key returns the recorded result.",
 		sessionContinueInputSchema,
 		toolspkg.RiskMutating,
@@ -95,6 +95,7 @@ const sessionContinueInputSchema = `{
 		"route":{"type":"integer","minimum":1},
 		"name":{"type":"string"},
 		"message":{"type":"string"},
+		"replace_source":{"type":"boolean"},
 		"idempotency_key":{"type":"string","minLength":1},
 		"expected_epoch":{"type":"integer","minimum":0},
 		"expected_generation":{"type":"integer","minimum":0},

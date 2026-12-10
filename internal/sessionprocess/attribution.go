@@ -14,9 +14,16 @@ func identity(p procutil.ScannedProcess) Identity {
 	return Identity{PID: p.PID, StartedAt: p.StartedAt}
 }
 
+type ancestorResult struct {
+	owner    Owner
+	attached bool
+}
+
 type attributionScan struct {
+	selfPID         int
 	byPID           map[int]procutil.ScannedProcess
 	leaders         map[int]Owner
+	ancestors       map[int]ancestorResult
 	protectedGroups map[int]bool
 	known           map[string]Owner
 	next            map[Identity]Observation
@@ -47,9 +54,11 @@ func (s *Service) reconcile(
 }
 
 func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner) *attributionScan {
+	selfPID := os.Getpid()
 	scan := &attributionScan{
-		byPID: make(map[int]procutil.ScannedProcess, len(snap.Processes)), leaders: make(map[int]Owner),
-		protectedGroups: make(map[int]bool), known: make(map[string]Owner),
+		selfPID: selfPID,
+		byPID:   make(map[int]procutil.ScannedProcess, len(snap.Processes)), leaders: make(map[int]Owner),
+		protectedGroups: make(map[int]bool), known: make(map[string]Owner, len(owners)),
 		next: make(map[Identity]Observation), groups: make(map[int]Observation),
 	}
 	for _, p := range snap.Processes {
@@ -57,7 +66,7 @@ func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner) *attribut
 			scan.byPID[p.PID] = p
 		}
 	}
-	if self, ok := scan.byPID[os.Getpid()]; ok {
+	if self, ok := scan.byPID[selfPID]; ok {
 		scan.protectedGroups[self.PGID] = true
 	}
 	for _, owner := range owners {
@@ -157,7 +166,7 @@ func (scan *attributionScan) discover(
 	now time.Time,
 	full bool,
 ) error {
-	if p.Zombie || p.PID <= 1 || p.PID == os.Getpid() {
+	if p.Zombie || p.PID <= 1 || p.PID == scan.selfPID {
 		return nil
 	}
 	if _, leader := scan.leaders[p.PID]; leader {
@@ -165,7 +174,7 @@ func (scan *attributionScan) discover(
 	}
 	id := identity(p)
 	old, retained := scan.next[id]
-	owner, attached := ancestorOwner(p, scan.byPID, scan.leaders)
+	owner, attached := scan.lookupAncestorOwner(p)
 	attribution := attributionLineage
 	envOwner, marked, err := scan.envOwner(ctx, source, p)
 	if err != nil {
@@ -263,10 +272,10 @@ func (scan *attributionScan) processes(terminals map[int]Terminal) []Process {
 	rows := make([]Process, 0, len(scan.next))
 	for id, observation := range scan.next {
 		p := scan.byPID[id.PID]
-		if observation.Owner.Starting || scan.protectedGroups[p.PGID] || p.PID == os.Getpid() {
+		if observation.Owner.Starting || scan.protectedGroups[p.PGID] || p.PID == scan.selfPID {
 			continue
 		}
-		_, attached := ancestorOwner(p, scan.byPID, scan.leaders)
+		_, attached := scan.lookupAncestorOwner(p)
 		kind, terminalID := kindBackground, ""
 		if attached {
 			kind = kindTool
@@ -286,14 +295,51 @@ func (scan *attributionScan) processes(terminals map[int]Terminal) []Process {
 	return rows
 }
 
+func (scan *attributionScan) lookupAncestorOwner(p procutil.ScannedProcess) (Owner, bool) {
+	if len(scan.leaders) == 0 || p.PPID <= 1 {
+		return Owner{}, false
+	}
+	if cached, ok := scan.ancestors[p.PID]; ok {
+		return cached.owner, cached.attached
+	}
+	owner, attached := ancestorOwner(p, scan.byPID, scan.leaders)
+	if scan.ancestors == nil {
+		scan.ancestors = make(map[int]ancestorResult, len(scan.byPID))
+	}
+	scan.ancestors[p.PID] = ancestorResult{owner: owner, attached: attached}
+	return owner, attached
+}
+
 func ancestorOwner(
 	p procutil.ScannedProcess,
 	rows map[int]procutil.ScannedProcess,
 	leaders map[int]Owner,
 ) (Owner, bool) {
-	seen := make(map[int]bool)
-	for p.PPID > 1 && !seen[p.PPID] {
-		seen[p.PPID] = true
+	if len(leaders) == 0 {
+		return Owner{}, false
+	}
+	var stackSeen [32]int
+	seenLen := 0
+	var overflowSeen map[int]bool
+	for p.PPID > 1 {
+		if seenLen < len(stackSeen) {
+			if slices.Contains(stackSeen[:seenLen], p.PPID) {
+				break
+			}
+			stackSeen[seenLen] = p.PPID
+			seenLen++
+		} else {
+			if overflowSeen == nil {
+				overflowSeen = make(map[int]bool, seenLen+8)
+				for _, pid := range stackSeen {
+					overflowSeen[pid] = true
+				}
+			}
+			if overflowSeen[p.PPID] {
+				break
+			}
+			overflowSeen[p.PPID] = true
+		}
 		if owner, ok := leaders[p.PPID]; ok {
 			return owner, true
 		}

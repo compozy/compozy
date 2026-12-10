@@ -28,7 +28,6 @@ export const HOW_OFTEN = [
 ] as const;
 
 export const LOOK_AT_IDS = [
-  "task",
   "session_health",
   "sessions_idle",
   "automations_failed",

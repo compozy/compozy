@@ -10,7 +10,6 @@ import (
 
 	"github.com/compozy/compozy/internal/loop/dsl"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -46,7 +45,7 @@ func isWatchSourceNode(node dsl.Node) bool {
 
 func evaluateWatchSourceNode(
 	ctx context.Context,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -56,7 +55,7 @@ func evaluateWatchSourceNode(
 	node dsl.Node,
 	outputs []GenerationOutput,
 	runtime coordinatorWatchRuntime,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	if runtime.poller == nil {
 		return output, watchBlockedTerminal(watchSourcePollerReason), nil
 	}
@@ -118,7 +117,7 @@ func pollWatchSource(
 	node dsl.Node,
 	outputs []GenerationOutput,
 	runtime coordinatorWatchRuntime,
-) (watchpkg.TickResult, *task.CoordinatorTerminal, error) {
+) (watchpkg.TickResult, *CoordinatorTerminal, error) {
 	namespace, err := runtimeNamespaceWithHistory(
 		run,
 		generation,
@@ -181,7 +180,7 @@ func logWatchTransitions(
 	}
 }
 
-func watchSpecRaw(node dsl.Node, namespace map[string]any) (json.RawMessage, *task.CoordinatorTerminal, error) {
+func watchSpecRaw(node dsl.Node, namespace map[string]any) (json.RawMessage, *CoordinatorTerminal, error) {
 	if len(node.WatchSpec) == 0 {
 		return nil, watchBlockedTerminal(watchSourceSpecInvalidReason), nil
 	}
@@ -208,24 +207,24 @@ func watchSpecRaw(node dsl.Node, namespace map[string]any) (json.RawMessage, *ta
 	return spec, nil, nil
 }
 
-func watchBlockedTerminal(reasonCode string) *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func watchBlockedTerminal(reasonCode string) *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusBlocked),
 		Cause:      string(TransitionCauseContract),
 		ReasonCode: reasonCode,
 	}
 }
 
-func watchWaitingTerminal() *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func watchWaitingTerminal() *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusWatching),
 		Cause:      string(TransitionCauseWatchPoll),
 		ReasonCode: watchSourceNotReadyReason,
 	}
 }
 
-func watchStalledTerminal() *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func watchStalledTerminal() *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusStalled),
 		Cause:      string(TransitionCauseNoProgress),
 		ReasonCode: watchSourceSilenceReason,

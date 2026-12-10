@@ -16,11 +16,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/gate"
 	speedpkg "github.com/compozy/compozy/internal/speed"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func TestControlRevokedErrorShouldPublishSafeRecovery(t *testing.T) {
@@ -86,7 +86,7 @@ func TestExecutorShouldProjectDurableRevocationAfterJudgeCancellation(t *testing
 			Key:                  checkpoint.Key,
 			ExpectedControlEpoch: checkpoint.ControlEpoch,
 			ExpectedBindingEpoch: checkpoint.BindingEpoch,
-			TaskRunID:            checkpoint.TaskRunID,
+			ExecutionID:          checkpoint.ExecutionID,
 			QueueEntryID:         checkpoint.QueueEntryID,
 			PromptID:             checkpoint.PromptID,
 			Disposition:          loop.ActionDispositionPaused,
@@ -353,7 +353,7 @@ func TestExecutorShouldConvergeOnThirdTurnWithDurableAudit(t *testing.T) {
 		var reported []int64
 		input := testGoalInput(t)
 		input.GoalContextNudgeRatio = new(0.37)
-		input.PersistedTaskTokensUsed = 5
+		input.PersistedExecutionTokensUsed = 5
 		input.UsageReporter = loop.ActionUsageReporterFunc(func(tokens int64) {
 			usageMu.Lock()
 			defer usageMu.Unlock()
@@ -1068,7 +1068,7 @@ func TestExecutorShouldFenceBudgetAroundCompaction(t *testing.T) {
 				Phase:             checkpointPhaseIdle,
 				Status:            goalStatusActive,
 				TurnLimit:         3,
-				TaskRunID:         input.CorrelationID,
+				ExecutionID:       input.CorrelationID,
 				BindingEpoch:      1,
 				ContextState:      "known",
 				ContextNudgeRatio: 0.8,
@@ -1258,7 +1258,7 @@ func TestExecutorShouldNeverReplayRecoveredJudgeEffects(t *testing.T) {
 				Status:            goalStatusActive,
 				TurnsUsed:         1,
 				TurnLimit:         3,
-				TaskRunID:         input.CorrelationID,
+				ExecutionID:       input.CorrelationID,
 				QueueEntryID:      "queue:recovered",
 				PromptID:          "prompt:recovered",
 				PromptKind:        promptKindWork,
@@ -1356,7 +1356,7 @@ func TestExecutorShouldContinueAfterApprovedAmbiguousJudgeRecovery(t *testing.T)
 			Status:            goalStatusActive,
 			TurnsUsed:         1,
 			TurnLimit:         3,
-			TaskRunID:         input.CorrelationID,
+			ExecutionID:       input.CorrelationID,
 			SessionID:         "session-recovered",
 			BindingHandle:     "goal:recovered",
 			BindingEpoch:      1,
@@ -1385,7 +1385,7 @@ func TestExecutorShouldContinueAfterApprovedAmbiguousJudgeRecovery(t *testing.T)
 			t.Fatalf("recovery successor requests = %#v, want one continuation", requests)
 		}
 		owner := requests[0].Owner
-		if owner.Turn != 2 || owner.ControlEpoch != 2 || owner.TaskRunID != input.CorrelationID {
+		if owner.Turn != 2 || owner.ControlEpoch != 2 || owner.ExecutionID != input.CorrelationID {
 			t.Fatalf("recovery successor owner = %#v, want turn 2 at control epoch 2", owner)
 		}
 		if strings.Contains(requests[0].Message, "Last authoritative judge outcome") {
@@ -1473,7 +1473,7 @@ func TestExecutorShouldRecoverPromptCheckpointsWithoutReplayingEffects(t *testin
 				Status:            goalStatusActive,
 				TurnsUsed:         tc.turnsUsed,
 				TurnLimit:         3,
-				TaskRunID:         input.CorrelationID,
+				ExecutionID:       input.CorrelationID,
 				QueueEntryID:      "queue:recover-work",
 				PromptID:          "prompt:recover-work",
 				PromptKind:        promptKindWork,
@@ -1574,7 +1574,7 @@ func TestExecutorShouldRecoverPromptCheckpointsWithoutReplayingEffects(t *testin
 				Status:            goalStatusActive,
 				TurnsUsed:         1,
 				TurnLimit:         3,
-				TaskRunID:         input.CorrelationID,
+				ExecutionID:       input.CorrelationID,
 				QueueEntryID:      "queue:blocked-recovery",
 				PromptID:          "prompt:blocked-recovery",
 				PromptKind:        promptKindWork,
@@ -1677,7 +1677,7 @@ func TestExecutorShouldApplyContextTelemetryPolicy(t *testing.T) {
 				Phase:             checkpointPhaseIdle,
 				Status:            goalStatusActive,
 				TurnLimit:         3,
-				TaskRunID:         input.CorrelationID,
+				ExecutionID:       input.CorrelationID,
 				BindingEpoch:      1,
 				ContextState:      "known",
 				ContextNudgeRatio: 0.8,
@@ -1803,7 +1803,7 @@ func TestExecutorShouldRestorePriorBlockingIssuesAfterRestart(t *testing.T) {
 				Status:            goalStatusActive,
 				TurnsUsed:         1,
 				TurnLimit:         5,
-				TaskRunID:         input.CorrelationID,
+				ExecutionID:       input.CorrelationID,
 				SessionID:         "session-restarted",
 				BindingHandle:     "goal:restarted",
 				BindingEpoch:      1,
@@ -3254,7 +3254,7 @@ func directSegmentForTest(t *testing.T, store *fakeExecutorStore) *segmentState 
 		Phase:             checkpointPhaseIdle,
 		Status:            goalStatusActive,
 		TurnLimit:         3,
-		TaskRunID:         input.CorrelationID,
+		ExecutionID:       input.CorrelationID,
 		SessionID:         "session-direct",
 		BindingHandle:     "goal:direct",
 		BindingEpoch:      1,
@@ -3344,7 +3344,7 @@ func testJudgeCriterion(criterionType dsl.CriterionType) map[string]any {
 
 func testGoalInput(t *testing.T) loop.ActionExecutionInput {
 	t.Helper()
-	actor, err := task.DeriveDaemonActorContext("loop-action", "test")
+	actor, err := actorpkg.DeriveDaemonContext("loop-action", "test")
 	if err != nil {
 		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
 	}

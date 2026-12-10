@@ -14,6 +14,7 @@ import { ProfileUnarchiveDialog } from "../profile-unarchive-dialog";
 
 const EMPTY_REMOVAL = {
   agents: 0,
+  archived_task_records: 0,
   config_keys: 0,
   credential_overrides: 0,
   desktop_partitions: 0,
@@ -89,6 +90,53 @@ describe("Profile lifecycle dialogs", () => {
     expect(confirm).toBeDisabled();
     await user.click(confirm);
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("Should list archived task records in delete confirmation only when present", () => {
+    const withArchive = render(
+      <ProfileDeleteDialog
+        open
+        onOpenChange={vi.fn()}
+        profile="marketing"
+        plan={{
+          approval_blockers: [],
+          removed: { ...EMPTY_REMOVAL, archived_task_records: 14 },
+          revision: "delete-revision",
+          selections_to_sweep: 0,
+        }}
+        planLoading={false}
+        workItems={0}
+        isPending={false}
+        onDelete={vi.fn()}
+        onArchiveInstead={vi.fn()}
+      />
+    );
+    const list = screen.getByTestId("profile-delete-enumeration");
+    expect(list).toHaveTextContent("Archived task records");
+    expect(list).toHaveTextContent("14");
+    withArchive.unmount();
+
+    render(
+      <ProfileDeleteDialog
+        open
+        onOpenChange={vi.fn()}
+        profile="marketing"
+        plan={{
+          approval_blockers: [],
+          removed: EMPTY_REMOVAL,
+          revision: "delete-revision",
+          selections_to_sweep: 0,
+        }}
+        planLoading={false}
+        workItems={0}
+        isPending={false}
+        onDelete={vi.fn()}
+        onArchiveInstead={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("profile-delete-enumeration")).not.toHaveTextContent(
+      "Archived task records"
+    );
   });
 
   it("Should disable rename while its current plan is refetching", () => {

@@ -9,7 +9,7 @@ import (
 )
 
 // SessionCatalogRelations reads direct-child aggregates and parent titles in one scoped query.
-// Continued and forked sessions name their source as provenance, so they never count as its children.
+// Replacement successors count under their display parent. Forks and plain continuations keep their provenance.
 func (g *SessionRepo) SessionCatalogRelations(
 	ctx context.Context,
 	query store.SessionCatalogRelationsQuery,
@@ -29,12 +29,20 @@ func (g *SessionRepo) SessionCatalogRelations(
 	if err := g.readContinuedTreeParents(ctx, query.ContinuedSourceIDs, result.ContinuedTreeParents); err != nil {
 		return result, err
 	}
+	displayParentIDs := append([]string(nil), query.ParentIDs...)
+	for _, id := range result.ContinuedTreeParents {
+		displayParentIDs = append(displayParentIDs, id)
+	}
+	result.ReplacementParents, err = g.readReplacementDisplayParents(ctx, displayParentIDs)
+	if err != nil {
+		return result, err
+	}
 	statement, args, err := sessionCatalogRelationsSQL(query, store.FormatTimestamp(g.now()))
 	if err != nil {
 		return result, err
 	}
 	// dynamic-sql: scoped page identifiers and active overlay exclusions share catalog filters.
-	rows, err := g.readDB.QueryContext(ctx, statement, args...)
+	rows, err := g.queryRead(ctx, statement, args...)
 	if err != nil {
 		return result, fmt.Errorf("store: query session relations: %w", err)
 	}
@@ -64,17 +72,17 @@ func (g *SessionRepo) SessionCatalogRelations(
 }
 
 func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now string) (string, []any, error) {
-	source, sourceArgs, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+	source, sourceArgs, err := sessionCatalogBoardSourceFrom(
+		"sessions",
+		query.RepositoryKeys,
+		query.DefaultBranches,
+	)
 	if err != nil {
 		return "", nil, err
 	}
 	children, err := json.Marshal(query.SessionIDs)
 	if err != nil {
 		return "", nil, fmt.Errorf("store: encode child relation ids: %w", err)
-	}
-	parents, err := json.Marshal(query.ParentIDs)
-	if err != nil {
-		return "", nil, fmt.Errorf("store: encode parent relation ids: %w", err)
 	}
 	where, args, err := sessionCatalogPageFilters(store.SessionCatalogPageQuery{
 		ReadScope:         query.ReadScope,
@@ -88,18 +96,24 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	if err != nil {
 		return "", nil, err
 	}
-	where = append(
-		where,
-		sessionCatalogHierarchyChildExpression,
-		"parent_session_id IN (SELECT value FROM json_each(?))",
-	)
-	args = append(sourceArgs, args...)
-	args = append(args, string(children))
-	statement := store.AppendWhere(
-		"SELECT parent_session_id, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1) FROM "+source,
+	where = append(where, "("+sessionCatalogHierarchyChildExpression+" OR EXISTS ("+
+		"SELECT 1 FROM session_replacements WHERE child_session_id = sessions.id))")
+	combinedArgs := append([]any{string(children)}, sourceArgs...)
+	combinedArgs = append(combinedArgs, args...)
+	statement := sessionCatalogDisplayChildrenCTE + store.AppendWhere(
+		"SELECT display_parent, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1) FROM "+source+
+			" JOIN catalog_children AS display_child ON display_child.member = sessions.id",
 		where,
 	)
-	statement += " GROUP BY parent_session_id, 3 UNION ALL "
+	statement += " GROUP BY display_parent, 3"
+	if len(query.ParentIDs) == 0 {
+		return statement, combinedArgs, nil
+	}
+	parents, err := json.Marshal(query.ParentIDs)
+	if err != nil {
+		return "", nil, fmt.Errorf("store: encode parent relation ids: %w", err)
+	}
+	statement += " UNION ALL "
 	parentWhere, parentArgs := store.BuildClauses(
 		store.ReadScopeClause("profile_id", query.ReadScope),
 		store.SessionWorkspaceClause(query.WorkspaceID),
@@ -113,9 +127,47 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 		"SELECT id, 'parent', "+sessionCatalogDisplayTitleExpression+", 0 FROM sessions",
 		parentWhere,
 	)
-	args = append(args, parentArgs...)
-	args = append(args, string(parents))
-	return statement, args, nil
+	combinedArgs = append(combinedArgs, parentArgs...)
+	combinedArgs = append(combinedArgs, string(parents))
+	return statement, combinedArgs, nil
+}
+
+// Resolve direct children under visible parents, including the predecessors of those parents.
+const sessionCatalogDisplayChildrenCTE = `WITH RECURSIVE display_parents(display_parent, member) AS (
+ SELECT value, value FROM json_each(?)
+ UNION
+ SELECT parents.display_parent, replacement.source_session_id
+ FROM display_parents AS parents
+ JOIN session_replacements AS replacement ON replacement.child_session_id = parents.member
+), catalog_children(display_parent, member) AS (
+ SELECT parents.display_parent, child.id FROM display_parents AS parents
+ JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parents.member
+ WHERE child.lineage_kind NOT IN ('continue', 'fork')
+ UNION
+ SELECT children.display_parent, child.id FROM catalog_children AS children
+ JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = children.member
+ WHERE child.lineage_kind = 'continue'
+) `
+
+func (g *SessionRepo) readReplacementDisplayParents(
+	ctx context.Context, parentIDs []string,
+) (map[string]string, error) {
+	result := make(map[string]string)
+	if len(parentIDs) == 0 {
+		return result, nil
+	}
+	ids, err := json.Marshal(parentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("store: encode replacement parent IDs: %w", err)
+	}
+	rows, err := g.readQueries.ListReplacementDisplayParents(ctx, string(ids))
+	if err != nil {
+		return nil, fmt.Errorf("store: read replacement parents: %w", err)
+	}
+	for _, row := range rows {
+		result[row.SourceID] = row.SuccessorID
+	}
+	return result, nil
 }
 
 // sessionContinuationChainLimit bounds a continue chain walk so malformed cyclic lineage terminates.
@@ -161,7 +213,7 @@ func (g *SessionRepo) readContinuedTreeParents(
 		return fmt.Errorf("store: encode continued source ids: %w", err)
 	}
 	// dynamic-sql: a recursive lineage walk over a variable source set has no static sqlc shape.
-	rows, err := g.readDB.QueryContext(ctx, sessionContinuedTreeParentsQuery, string(encoded))
+	rows, err := g.queryRead(ctx, sessionContinuedTreeParentsQuery, string(encoded))
 	if err != nil {
 		return fmt.Errorf("store: query continued tree parents: %w", err)
 	}

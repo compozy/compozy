@@ -26,10 +26,9 @@ type Counts struct {
 	ProposalPicks      int `json:"proposal_picks"`
 	Agents             int `json:"agents"`
 	Sessions           int `json:"sessions"`
-	Tasks              int `json:"tasks"`
-	TaskRuns           int `json:"task_runs"`
 	LoopDefinitions    int `json:"loop_definitions"`
 	LoopRuns           int `json:"loop_runs"`
+	LoopExecutions     int `json:"loop_executions"`
 	LoopGenerations    int `json:"loop_generations"`
 	LoopRunEvents      int `json:"loop_run_events"`
 	GoalTurns          int `json:"goal_turns"`
@@ -55,7 +54,6 @@ type Result struct {
 	WorkspaceName    string   `json:"workspace_name"`
 	WorkspaceIDs     []string `json:"workspace_ids"`
 	SessionIDs       []string `json:"session_ids"`
-	TaskIDs          []string `json:"task_ids"`
 	LoopName         string   `json:"loop_name"`
 	LoopNames        []string `json:"loop_names"`
 	LoopRunID        string   `json:"loop_run_id"`

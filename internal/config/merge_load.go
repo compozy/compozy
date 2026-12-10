@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	burnttoml "github.com/BurntSushi/toml"
@@ -47,6 +48,10 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 	}
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
 		overlay.Tools.Policy.restrictTo(dst.Tools.Policy)
+	}
+	if roleSource != RoleFieldSourceGlobal && overlay.Defaults.Timezone != nil {
+		slog.Warn("config: defaults.timezone is a user setting; overlay ignored")
+		overlay.Defaults.Timezone = nil
 	}
 	if roleSource != RoleFieldSourceGlobal && overlay.Agents.Heartbeat.Sources.present() {
 		slog.Warn("config: [agents.heartbeat.sources] is daemon-wide; overlay ignored")
@@ -90,6 +95,20 @@ func loadConfigOverlayBytes(contents []byte, source string) (configOverlay, erro
 	if err != nil {
 		return overlay, FileError{Op: "decode", Path: source, Err: err}
 	}
+	tagOverlayMCPDefinitionSources(&overlay, source)
+
+	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+		if err := handleUndecodedOverlayKeys(contents, source, &overlay, undecoded); err != nil {
+			return overlay, err
+		}
+	}
+	if overlay.Shell != nil && overlay.Shell.Sessions.Scope != nil {
+		warnShellScopeDeprecation()
+	}
+	return overlay, nil
+}
+
+func tagOverlayMCPDefinitionSources(overlay *configOverlay, source string) {
 	for i := range overlay.MCPServers {
 		overlay.MCPServers[i].definitionSource = source
 	}
@@ -99,41 +118,54 @@ func loadConfigOverlayBytes(contents []byte, source string) (configOverlay, erro
 		}
 		overlay.Providers[name] = provider
 	}
+}
 
-	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
-		undecoded = slices.DeleteFunc(undecoded, func(key burnttoml.Key) bool {
-			return len(key) > 0 && key[0] == retiredGatewayKey
-		})
-		undecoded = withoutRetiredProviderFullAccessKeys(withoutDynamicLoopInputKeys(undecoded))
-		if len(undecoded) == 0 {
-			return overlay, nil
+func handleUndecodedOverlayKeys(
+	contents []byte,
+	source string,
+	overlay *configOverlay,
+	undecoded []burnttoml.Key,
+) error {
+	undecoded = slices.DeleteFunc(undecoded, func(key burnttoml.Key) bool {
+		return len(key) > 0 && key[0] == retiredGatewayKey
+	})
+	var sawLegacyCap bool
+	undecoded, sawLegacyCap = withoutRetiredTaskConfigKeys(undecoded, source)
+	if sawLegacyCap && overlay.Loops.MaxActiveExecutionsPerWorkspace == nil {
+		legacyCap, capErr := extractLegacyMaxActiveRunsFromTOML(contents)
+		if capErr != nil {
+			return FileError{Op: "decode", Path: source, Err: capErr}
 		}
-		unknown := &UnknownKeysError{Path: source, Keys: uniqueTOMLKeys(undecoded)}
-		for _, key := range undecoded {
-			if err := ValidateRemovedConfigPath(key); err != nil {
-				unknown.Err = err
-				return overlay, unknown
-			}
-		}
-		if err := rejectRemovedLoopRuntimeKeys(source, undecoded); err != nil {
-			unknown.Err = err
-			return overlay, unknown
-		}
-		if err := rejectRemovedProviderModelKeys(source, undecoded); err != nil {
-			unknown.Err = err
-			return overlay, unknown
-		}
-		if err := rejectRemovedExtensionMarketplaceKeys(source, undecoded); err != nil {
-			unknown.Err = err
-			return overlay, unknown
-		}
-		return overlay, unknown
+		overlay.legacyMaxActiveRunsPerWorkspace = legacyCap
 	}
+	undecoded = withoutRetiredProviderFullAccessKeys(withoutDynamicLoopInputKeys(undecoded))
+	if len(undecoded) == 0 {
+		return nil
+	}
+	return rejectUndecodedOverlayKeys(source, undecoded)
+}
 
-	if overlay.Shell != nil && overlay.Shell.Sessions.Scope != nil {
-		warnShellScopeDeprecation()
+func rejectUndecodedOverlayKeys(source string, undecoded []burnttoml.Key) error {
+	unknown := &UnknownKeysError{Path: source, Keys: uniqueTOMLKeys(undecoded)}
+	for _, key := range undecoded {
+		if err := ValidateRemovedConfigPath(key); err != nil {
+			unknown.Err = err
+			return unknown
+		}
 	}
-	return overlay, nil
+	if err := rejectRemovedLoopRuntimeKeys(source, undecoded); err != nil {
+		unknown.Err = err
+		return unknown
+	}
+	if err := rejectRemovedProviderModelKeys(source, undecoded); err != nil {
+		unknown.Err = err
+		return unknown
+	}
+	if err := rejectRemovedExtensionMarketplaceKeys(source, undecoded); err != nil {
+		unknown.Err = err
+		return unknown
+	}
+	return unknown
 }
 
 func withoutDynamicLoopInputKeys(keys []burnttoml.Key) []burnttoml.Key {
@@ -257,6 +289,9 @@ func (o defaultsOverlay) Apply(dst *DefaultsConfig) {
 	if o.ReasoningEffort != nil {
 		dst.ReasoningEffort = *o.ReasoningEffort
 	}
+	if o.Timezone != nil {
+		dst.Timezone = *o.Timezone
+	}
 }
 
 func (o agentsOverlay) Apply(dst *AgentsConfig) {
@@ -280,6 +315,9 @@ func (o soulOverlay) Apply(dst *SoulConfig) {
 
 func (o heartbeatOverlay) Apply(dst *HeartbeatConfig) {
 	o.Sources.Apply(&dst.Sources)
+	if o.TriageProvider != nil {
+		dst.TriageProvider = strings.TrimSpace(*o.TriageProvider)
+	}
 	if o.TriageModels != nil {
 		dst.TriageModels = maps.Clone(o.TriageModels)
 	}

@@ -294,6 +294,57 @@ describe("CodeBlock", () => {
     expect(highlightedLine).toHaveAttribute("data-highlighted", "true");
   });
 
+  it("Should retain highlighted prefix lines during streaming and highlight final code when streaming stops", async () => {
+    const line1 = "const first: number = 1;";
+    const line2 = "const second: number = 2;";
+    const line3 = "export const done: boolean = true;";
+
+    const { container, rerender } = render(
+      <CodeBlock code={line1} language="typescript" streaming themeMode="dark" />
+    );
+    const root = container.querySelector<HTMLElement>('[data-slot="code-block"]');
+    await waitFor(
+      () => {
+        expect(root).toHaveAttribute("data-highlight-state", "highlighted");
+      },
+      { timeout: 5_000 }
+    );
+    const firstLine = () => container.querySelector<HTMLElement>('[data-line-number="1"]');
+    expect(firstLine()?.querySelectorAll('[data-slot="code-block-token"]').length).toBeGreaterThan(
+      0
+    );
+
+    // Append a streamed chunk: line 1 keeps its Shiki tokens immediately while the new line stays readable.
+    rerender(
+      <CodeBlock code={`${line1}\n${line2}`} language="typescript" streaming themeMode="dark" />
+    );
+    expect(root).toHaveAttribute("data-highlight-state", "highlighted");
+    expect(firstLine()?.querySelectorAll('[data-slot="code-block-token"]').length).toBeGreaterThan(
+      0
+    );
+    expect(container.querySelector('[data-line-number="2"]')?.textContent).toContain(line2);
+
+    // Finalize streaming with one more line: the full block highlights immediately.
+    rerender(
+      <CodeBlock
+        code={`${line1}\n${line2}\n${line3}`}
+        language="typescript"
+        streaming={false}
+        themeMode="dark"
+      />
+    );
+    await waitFor(
+      () => {
+        const finalLine = container.querySelector<HTMLElement>('[data-line-number="3"]');
+        expect(
+          finalLine?.querySelectorAll('[data-slot="code-block-token"]').length
+        ).toBeGreaterThan(0);
+      },
+      { timeout: 5_000 }
+    );
+    expect(root).toHaveAttribute("data-highlight-state", "highlighted");
+  });
+
   it("Should export CopyIconButton as a standalone copy primitive", async () => {
     const { container } = render(<CopyIconButton value="copy me" />);
     const button = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!;

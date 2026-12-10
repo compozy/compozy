@@ -83,8 +83,8 @@ Sensitive files such as `.env` stay hidden unless you add `--reveal`. See
 | Session has no useful events   | `compozy session events sess_1234 --last 50 -o json` | [Event Streaming](/docs/sessions/events)                      |
 | Follow-up prompt does not move | `compozy session status sess_1234 -o json`           | [Debug a Failed Session](/docs/guides/debug-a-failed-session) |
 
-## When to use tasks instead
+## When to use a Loop instead
 
-Use a plain session for one review. Use [task runs](/docs/autonomy/task-runs-and-leases)
-when review work needs assignment, leases, retry visibility, or completion records that other agents
-can claim.
+Use a plain session for one review. Use a [Loop](/docs/loops) and
+[Loop executions](/docs/loops/executions) when review work needs repeatable verification gates,
+bounded retries, or multi-step execution history across agents.

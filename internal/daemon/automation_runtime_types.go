@@ -13,7 +13,6 @@ import (
 
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -36,7 +35,6 @@ type automationManagerDeps struct {
 	InstanceEvents    automationpkg.InstanceEventSink
 	Store             automationpkg.Store
 	Sessions          SessionManager
-	Tasks             taskpkg.Manager
 	WorkspaceResolver workspacepkg.RuntimeResolver
 	Config            compozyconfig.AutomationConfig
 	Hooks             automationpkg.HookDispatcher

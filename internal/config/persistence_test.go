@@ -19,15 +19,26 @@ import (
 func TestEditConfigOverlayInitialTimezone(t *testing.T) {
 	// not parallel: each case controls the process TZ environment for first-config detection.
 	for _, tc := range []struct {
-		name     string
-		tz       string
-		existing *string
-		want     string
+		name         string
+		tz           string
+		existing     *string
+		wantUser     string
+		wantSchedule string
 	}{
-		{name: "Should persist the host zone for a new user config", tz: "America/Sao_Paulo", want: "America/Sao_Paulo"},
-		{name: "Should fall back to UTC for an invalid host zone", tz: "Invalid/Zone", want: "UTC"},
-		{name: "Should preserve UTC for an existing empty config", tz: "America/Sao_Paulo", existing: new(""), want: "UTC"},
-		{name: "Should preserve an explicit zone on reinstall", tz: "America/Sao_Paulo", existing: new("[automation]\ntimezone = \"Europe/London\"\n"), want: "Europe/London"},
+		{
+			name: "Should persist the host zone as the global zone for a new user config", tz: "America/Sao_Paulo",
+			wantUser: "America/Sao_Paulo", wantSchedule: "America/Sao_Paulo",
+		},
+		{name: "Should fall back to UTC for an invalid host zone", tz: "Invalid/Zone", wantUser: "UTC", wantSchedule: "UTC"},
+		{
+			name: "Should keep UTC schedules for an existing empty config", tz: "America/Sao_Paulo", existing: new(""),
+			wantUser: "America/Sao_Paulo", wantSchedule: "UTC",
+		},
+		{
+			name: "Should preserve an explicit automation zone on reinstall", tz: "America/Sao_Paulo",
+			existing: new("[automation]\ntimezone = \"Europe/London\"\n"),
+			wantUser: "Europe/London", wantSchedule: "Europe/London",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("TZ", tc.tz)
@@ -42,31 +53,182 @@ func TestEditConfigOverlayInitialTimezone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Automation.Timezone != tc.want {
-				t.Fatalf("timezone = %q, want %q", cfg.Automation.Timezone, tc.want)
+			if cfg.UserTimezone() != tc.wantUser || cfg.AutomationTimezone() != tc.wantSchedule {
+				t.Fatalf(
+					"zones = %q/%q, want %q/%q",
+					cfg.UserTimezone(), cfg.AutomationTimezone(), tc.wantUser, tc.wantSchedule,
+				)
 			}
 			reloaded, err := LoadGlobalConfig(homePaths)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if reloaded.Automation.Timezone != tc.want {
-				t.Fatalf("persisted timezone = %q, want %q", reloaded.Automation.Timezone, tc.want)
+			if reloaded.UserTimezone() != tc.wantUser || reloaded.AutomationTimezone() != tc.wantSchedule {
+				t.Fatalf(
+					"persisted zones = %q/%q, want %q/%q",
+					reloaded.UserTimezone(), reloaded.AutomationTimezone(), tc.wantUser, tc.wantSchedule,
+				)
 			}
 			if tc.existing == nil {
 				contents, err := os.ReadFile(homePaths.ConfigFile)
 				if err != nil {
 					t.Fatal(err)
 				}
-				var persisted struct{ Automation struct{ Timezone string } }
+				var persisted struct {
+					Defaults   struct{ Timezone string }
+					Automation struct{ Timezone *string }
+				}
 				if _, err := burnttoml.Decode(string(contents), &persisted); err != nil {
 					t.Fatal(err)
 				}
-				if persisted.Automation.Timezone != tc.want {
-					t.Fatalf("explicit timezone = %q, want %q", persisted.Automation.Timezone, tc.want)
+				if persisted.Defaults.Timezone != tc.wantUser {
+					t.Fatalf("defaults.timezone = %q, want %q", persisted.Defaults.Timezone, tc.wantUser)
+				}
+				if persisted.Automation.Timezone != nil {
+					t.Fatalf("automation.timezone = %q, want it unwritten", *persisted.Automation.Timezone)
 				}
 			}
 		})
 	}
+}
+
+// Invariant: a written document's own zone values validate before layers merge, and
+// defaults.timezone is written only to the user config the daemon reads it from.
+// Owning layer: config overlay write transaction.
+func TestEditConfigOverlayTimezoneWrites(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T) (HomePaths, string) {
+		t.Helper()
+		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := EnsureHomeLayout(homePaths); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, "[defaults]\ntimezone = \"Europe/Paris\"\n")
+		return homePaths, t.TempDir()
+	}
+	setZone := func(key string, zone string) func(*OverlayEditor) error {
+		return func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{key, "timezone"}, zone)
+		}
+	}
+
+	t.Run("Should refuse the global zone at profile and workspace scope", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		for _, scope := range []WriteScope{WriteScopeProfile, WriteScopeWorkspace} {
+			target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, scope, "work")
+			if err != nil {
+				t.Fatalf("ResolveConfigWriteTarget(%s) error = %v", scope, err)
+			}
+			_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone("defaults", "Asia/Tokyo"))
+			if err == nil || !strings.Contains(err.Error(), "--scope user") {
+				t.Fatalf("EditConfigOverlay(%s) error = %v, want a --scope user refusal", scope, err)
+			}
+			if _, statErr := os.Stat(target.Path()); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("%s overlay stat = %v, want it unwritten", scope, statErr)
+			}
+		}
+	})
+
+	t.Run("Should refuse a new process-local zone for both keys", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"automation", "defaults"} {
+			_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone(key, "Local"))
+			want := key + `.timezone is invalid: "Local" is not an IANA time zone`
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("EditConfigOverlay(%s.timezone = Local) error = %v, want a Local refusal", key, err)
+			}
+		}
+	})
+
+	t.Run("Should keep an existing process-local zone writable for unrelated edits", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		writeFile(t, homePaths.ConfigFile, "[automation]\ntimezone = \"Local\"\n")
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := EditConfigOverlay(homePaths, workspaceRoot, target, func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{"log", "level"}, "debug")
+		})
+		if err != nil {
+			t.Fatalf("EditConfigOverlay(log.level) error = %v, want nil beside an existing Local zone", err)
+		}
+		if cfg.Automation.Timezone != "Local" || cfg.Log.Level != "debug" {
+			t.Fatalf(
+				"config = automation.timezone %q log.level %q, want Local and debug",
+				cfg.Automation.Timezone, cfg.Log.Level,
+			)
+		}
+	})
+
+	t.Run("Should repair a mistyped stored zone with set and unset", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const mistyped = "[automation]\ntimezone = 123\n"
+		writeFile(t, homePaths.ConfigFile, mistyped)
+		cfg, err := EditConfigOverlay(homePaths, workspaceRoot, target, setZone("automation", "UTC"))
+		if err != nil || cfg.Automation.Timezone != "UTC" {
+			t.Fatalf("EditConfigOverlay(set UTC) = %q, %v; want the repaired UTC zone", cfg.Automation.Timezone, err)
+		}
+
+		writeFile(t, homePaths.ConfigFile, mistyped)
+		cfg, err = EditConfigOverlay(homePaths, workspaceRoot, target, func(editor *OverlayEditor) error {
+			return editor.Delete([]string{"automation", "timezone"})
+		})
+		if err != nil || cfg.Automation.Timezone != "" {
+			t.Fatalf("EditConfigOverlay(unset) = %q, %v; want the key removed", cfg.Automation.Timezone, err)
+		}
+
+		writeFile(t, homePaths.ConfigFile, mistyped)
+		_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone("automation", "Mars/Olympus"))
+		if err == nil || !strings.Contains(err.Error(), "automation.timezone is invalid") {
+			t.Fatalf("EditConfigOverlay(set Mars/Olympus) error = %v, want an invalid zone", err)
+		}
+	})
+
+	t.Run("Should reject an invalid user zone that a valid workspace zone hides", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		writeFile(t, filepath.Join(workspaceRoot, DirName, ConfigName), "[automation]\ntimezone = \"Europe/Paris\"\n")
+		before, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"automation", "defaults"} {
+			_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone(key, "Mars/Olympus"))
+			if err == nil || !strings.Contains(err.Error(), key+".timezone is invalid") {
+				t.Fatalf("EditConfigOverlay(%s.timezone) error = %v, want invalid zone", key, err)
+			}
+		}
+		after, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil || !bytes.Equal(after, before) {
+			t.Fatalf("user config = %q, %v; want it unchanged %q", after, err, before)
+		}
+	})
 }
 
 func TestHostTimezoneDetection(t *testing.T) {
@@ -2204,7 +2366,7 @@ func TestLoadPersistedConfigArchivesRetiredMemory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Roles.AutoTitle.Model != "title-model" || cfg.Roles.Coordinator.MaxChildren != 3 {
+			if cfg.Roles.AutoTitle.Model != "title-model" {
 				t.Fatalf("retained config was not applied: %#v", cfg)
 			}
 			first, err := os.ReadFile(path)

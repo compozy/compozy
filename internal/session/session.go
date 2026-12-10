@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ReplacedBySessionID      string
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -188,11 +189,16 @@ type Session struct {
 	steerBoundaryTimeout    time.Duration
 	mu                      sync.RWMutex
 	persistMu               sync.Mutex
+	commandsWriteFailed     bool                    // Protected by mu. Retries command persistence after any write error.
+	commandsHandler         func(*acp.AgentProcess) // Protected by mu.
+	commandsApplyState      atomic.Uint32           // Bit 0 owns the task; bit 1 requests another snapshot.
 	// runtimeApplySlot serializes live runtime reconfiguration with prompt runtime admission;
 	// a channel so a canceled waiter can leave. Order: slot before persistMu and mu. Protected by mu.
 	runtimeApplySlot           chan struct{}
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
+	replacementReserved        bool
+	replacedBySessionID        string
 
 	ID                string
 	ProfileID         string
@@ -348,6 +354,12 @@ func (s *Session) addProviderSecretRedactions(cleanups []func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.providerRedactions = append(s.providerRedactions, cleanups...)
+}
+
+func (s *Session) hasProviderSecretRedactions() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.providerRedactions) != 0
 }
 
 func (s *Session) clearProviderSecretRedactions() {

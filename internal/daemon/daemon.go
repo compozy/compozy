@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -37,7 +38,6 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -95,7 +95,6 @@ type Registry interface {
 	daemonWorkspaceRegistry
 	daemonAttentionWorkspaceMuteRegistry
 	store.SkillExposureRepository
-	core.TaskDesignationStore
 	store.OnboardingStore
 	looppkg.ReconciliationStore
 	VerifyDefaultProfile(context.Context) error
@@ -177,7 +176,7 @@ type extensionManagerDeps struct {
 	Sessions          SessionManager
 	Clarify           toolspkg.ClarifyBroker
 	Automation        func() extensionpkg.HostAPIAutomationManager
-	Tasks             taskpkg.Manager
+	LoopExecutions    execution.Reader
 	ModelCatalog      core.ModelCatalogService
 	Observer          Observer
 	SkillsRegistry    *skills.Registry
@@ -197,12 +196,18 @@ type extensionManagerDeps struct {
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
 	ViewPatches       extensionpkg.ViewPatchPublisher
+	LoopRuns          extensionLoopRunReader
 	ProcessRegistry   *toolruntime.Registry
 	SecretResolver    extensionpkg.SecretRefResolver
 	EnvBindings       extensionpkg.EnvBindingStore
 	InputRows         extensionpkg.InputRowReader
 	LifecycleEvents   extensionpkg.LifecycleEventSink
 	CompozyExecutable func() (string, error)
+}
+
+type extensionLoopRunReader interface {
+	GetLoopRun(context.Context, looppkg.WorkspaceID, looppkg.RunID) (looppkg.Run, error)
+	ListLoopRuns(context.Context, looppkg.RunListQuery) ([]looppkg.Run, error)
 }
 
 // Daemon is the sole Compozy composition root.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -37,6 +38,8 @@ type subagentRuntime interface {
 	// DeleteSession permanently removes a child session and its persisted history.
 	// A session that is already gone is reported as success.
 	DeleteSession(context.Context, string) error
+	// DeleteLinkedChild also commits the roster removal when the child still exists.
+	DeleteLinkedChild(context.Context, subagentChildDelete) (bool, error)
 	// TerminationBudget covers every phase of the cooperative stop ladder, so a
 	// caller that bounds a stop never fires its deadline before forced termination.
 	TerminationBudget() time.Duration
@@ -105,6 +108,7 @@ type subagentService struct {
 	worktrees          SubagentWorktrees
 	store              store.SubagentStore
 	runtime            subagentRuntime
+	workAdmission      admission.Checker
 	ctx                context.Context
 	now                func() time.Time
 	newID              IDGenerator
@@ -142,7 +146,8 @@ func NewSubagentService(db store.SubagentStore, manager *Manager, opts ...Subage
 	}
 	s := &subagentService{
 		store: db, runtime: managerSubagentRuntime{manager}, ctx: manager.fallbackLifecycleContext(),
-		now: manager.now, newID: newULIDGenerator("wake"), launch: manager.startTrackedPromptTask,
+		workAdmission: manager.workAdmission,
+		now:           manager.now, newID: newULIDGenerator("wake"), launch: manager.startTrackedPromptTask,
 		logger: manager.logger, resultLimit: func(context.Context, string) (int, error) { return 60000, nil },
 		recoveryRetryDelay: defaultSubagentRecoveryRetryDelay,
 		parents:            make(map[string]*subagentParentLock), flights: make(map[string]*subagentFlight),
@@ -256,11 +261,17 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 		return Subagent{}, err
 	}
 	result := presentSubagent(row)
-	if row.ChildSessionID != nil && !store.IsSubagentStatusTerminal(row.Status) {
+	if row.ChildSessionID == nil || store.IsSubagentStatusTerminal(row.Status) {
+		result.SubagentChildFields, err = s.readSubagentChildFields(ctx, &row)
+		if err != nil {
+			return Subagent{}, err
+		}
+	} else {
 		snapshot, readErr := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 		if readErr != nil && !errors.Is(readErr, ErrSessionNotFound) {
 			return Subagent{}, readErr
 		}
+		result.SubagentChildFields = subagentChildFields(&row, snapshot.Info)
 		if snapshot.Held {
 			result.Delivery = "held"
 		}
@@ -268,9 +279,52 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	return result, nil
 }
 func (s *subagentService) List(ctx context.Context, q store.SubagentListQuery) (store.SubagentPage, error) {
-	return s.store.ListSubagents(ctx, q)
+	page, err := s.store.ListSubagents(ctx, q)
+	if err != nil {
+		return page, err
+	}
+	err = s.enrichSubagentPageAttention(ctx, &page)
+	return page, err
 }
+
+func (s *subagentService) enrichSubagentPageAttention(ctx context.Context, page *store.SubagentPage) error {
+	reader, ok := s.runtime.(interface {
+		subagentChildInfos(context.Context, []string) (map[string]*Info, error)
+	})
+	if !ok {
+		return nil
+	}
+	ids := make([]string, 0, len(page.Items))
+	for i := range page.Items {
+		row := &page.Items[i]
+		if row.Origin == store.SubagentOriginDelegated && row.ChildSessionID != nil {
+			ids = append(ids, *row.ChildSessionID)
+		}
+	}
+	infos, err := reader.subagentChildInfos(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if page.ChildFields == nil {
+		page.ChildFields = make(map[string]store.SubagentChildFields)
+	}
+	for i := range page.Items {
+		row := &page.Items[i]
+		if row.ChildSessionID != nil && subagentChildFields(row, infos[*row.ChildSessionID]).AttentionDismissible {
+			fields := page.ChildFields[row.ID]
+			fields.AttentionDismissible = true
+			page.ChildFields[row.ID] = fields
+		}
+	}
+	return nil
+}
+
 func (s *subagentService) Summaries(ctx context.Context, ids []string) (map[string]store.SubagentSummary, error) {
+	if reader, ok := s.store.(interface {
+		VisibleSubagentSummaries(context.Context, []string) (map[string]store.SubagentSummary, error)
+	}); ok {
+		return reader.VisibleSubagentSummaries(ctx, ids)
+	}
 	return s.store.Summaries(ctx, ids)
 }
 

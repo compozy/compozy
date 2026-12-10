@@ -7,7 +7,6 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -24,18 +23,6 @@ type SessionPolicy struct {
 type SessionRuntimePolicy struct {
 	Mode        SessionRuntimeMode
 	Permissions compozyconfig.PermissionMode
-}
-
-func sessionPolicyFromTaskExecutionProfile(profile *taskpkg.ExecutionProfile) SessionPolicy {
-	if profile == nil {
-		return SessionPolicy{}
-	}
-	return SessionPolicy{
-
-		Runtime: SessionRuntimePolicy{
-			Mode: SessionRuntimeMode(profile.Runtime.Mode.Normalize()),
-		},
-	}
 }
 
 func applySessionPermissionPolicy(opts *session.CreateOpts, p SessionPolicy) {
@@ -102,4 +89,14 @@ func normalizeAllowedToolsForSessionGate(requested []string) ([]string, error) {
 	}
 	slices.Sort(normalized)
 	return normalized, nil
+}
+
+func joinPromptOverlays(values ...string) string {
+	parts := make([]string, 0, len(values))
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }

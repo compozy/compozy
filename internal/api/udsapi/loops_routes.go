@@ -39,6 +39,9 @@ func registerAutomationRoutes(api gin.IRouter, handlers *Handlers) {
 
 func registerLoopRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/loop-runs", handlers.ListLoopRuns)
+	api.GET("/loop-executions", handlers.ListLoopExecutions)
+	api.GET("/loop-executions/summary", handlers.SummarizeLoopExecutions)
+	api.GET("/loop-nodes", handlers.ListLoopNodes)
 	api.GET("/loop-requests", handlers.ListLoopRequests)
 	api.GET("/loops", handlers.ListLoops)
 	loops := api.Group("/workspaces/:workspace_id/loops")
@@ -66,6 +69,12 @@ func registerLoopRoutes(api gin.IRouter, handlers *Handlers) {
 		runs.GET("", handlers.ListLoopRuns)
 		runs.GET("/:run_id", handlers.GetLoopRun)
 		runs.GET("/:run_id/nodes", handlers.GetLoopRunNodes)
+		runs.GET("/:run_id/executions", handlers.ListLoopExecutions)
+		runs.GET("/:run_id/executions/:execution_id", handlers.GetLoopExecution)
+		runs.GET("/:run_id/executions/:execution_id/result", handlers.ReadLoopExecutionResult)
+		runs.POST("/:run_id/nodes/requeue", handlers.BulkRequeueLoopNodes)
+		runs.POST("/:run_id/nodes/cancel", handlers.BulkCancelLoopNodes)
+		runs.POST("/:run_id/nodes/amend", handlers.BulkAmendLoopNodes)
 		runs.GET("/:run_id/briefing", handlers.GetLoopRunBriefing)
 		runs.GET("/:run_id/timeline", handlers.GetLoopRunTimeline)
 		runs.GET("/:run_id/diff", handlers.DiffLoopRun)

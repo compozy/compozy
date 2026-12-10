@@ -32,3 +32,27 @@ export function resolveBlockedUnload(
   event.preventDefault();
   return true;
 }
+
+/**
+ * Serializes operator Quit requests. The product window asks about unsaved edits through the
+ * prompt above, and Stay keeps the app and its windows open. With no window to ask, for example
+ * once shutdown started, the quit goes on. A request while another is pending joins it, so one
+ * Quit never shows two prompts. The returned promise settles when the request is answered.
+ */
+export function operatorQuit(
+  product: () => { requestClose(): Promise<boolean> } | null,
+  quit: () => Promise<void>,
+  logger: { error(message: string, error: unknown): void }
+): () => Promise<void> {
+  let pending: Promise<void> | null = null;
+  return () => {
+    pending ??= (async () => {
+      if ((await product()?.requestClose()) ?? true) await quit();
+    })()
+      .catch(error => logger.error("operator quit", error))
+      .finally(() => {
+        pending = null;
+      });
+    return pending;
+  };
+}

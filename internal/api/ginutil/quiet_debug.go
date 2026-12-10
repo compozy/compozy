@@ -4,6 +4,7 @@ package ginutil
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,11 @@ func NewEngine() *gin.Engine {
 
 func decodeEscapedPathParams(context *gin.Context) {
 	for index := range context.Params {
-		decoded, err := url.PathUnescape(context.Params[index].Value)
+		value := context.Params[index].Value
+		if strings.IndexByte(value, '%') < 0 {
+			continue
+		}
+		decoded, err := url.PathUnescape(value)
 		if err != nil {
 			context.AbortWithStatus(http.StatusBadRequest)
 			return

@@ -13,7 +13,7 @@ import { absoluteUrl } from "@/lib/site-config";
 type DocsPage = InferPageType<typeof docsSource>;
 
 /**
- * Both texts below are compiled into the page module by `source.config.ts`, so a revalidating route
+ * Both texts below are compiled into the page module by Fumadocs, so a revalidating route
  * never reads `content/docs` from disk: a deployed function does not ship those files.
  */
 
@@ -22,7 +22,7 @@ export function getDocsPageSource(page: DocsPage): string {
   const raw = page.data._exports.rawSource;
   if (typeof raw !== "string") {
     throw new Error(
-      `${page.path} has no compiled rawSource: check postprocess in source.config.ts`
+      `${page.path} has no compiled rawSource: check postprocess in docs-collection.ts`
     );
   }
   return raw;

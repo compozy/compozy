@@ -3000,7 +3000,7 @@ func TestHostedServiceProjectionMatchesRegistrySessionProjection(t *testing.T) {
 		t.Parallel()
 
 		readID := tools.ToolIDToolInfo
-		mutateID := tools.ToolIDTaskRunFail
+		mutateID := tools.ToolIDLoopCancel
 		registry := hostedRuntimeRegistry(t, tools.PolicyInputs{
 			SystemPermissionMode: tools.PermissionModeApproveReads,
 			ApprovalAvailable:    false,
@@ -3067,7 +3067,7 @@ func TestHostedServiceCallUsesRegistryApprovalBridge(t *testing.T) {
 	t.Run("Should request daemon-mediated approval without accepting hosted approval tokens", func(t *testing.T) {
 		t.Parallel()
 
-		mutateID := tools.ToolIDTaskRunFail
+		mutateID := tools.ToolIDLoopCancel
 		bridge := &hostedApprovalBridge{}
 		registry := hostedRuntimeRegistry(t, tools.PolicyInputs{
 			SystemPermissionMode: tools.PermissionModeDenyAll,
@@ -3899,6 +3899,28 @@ func (hostedDeferredProvider) DeferInitialDiscovery() bool { return true }
 // Owner: advertised catalog; canonical suite: hosted catalog tests (UT-026/UT-027/UT-028).
 func TestHostedAdvertisedCatalogDigest(t *testing.T) {
 	t.Parallel()
+	t.Run("Should publish the same digest for a server alone and beside other sources", func(t *testing.T) {
+		t.Parallel()
+		first := hostedToolView("mcp__catalog__first")
+		first.Descriptor.Source = tools.SourceRef{Kind: tools.SourceMCP, Owner: "owner", RawServerName: "catalog"}
+		second := first
+		second.Descriptor.ID = "mcp__catalog__second"
+		extension := hostedToolView("ext__notes__ping")
+		extension.Descriptor.Source = tools.SourceRef{Kind: tools.SourceExtension, Owner: "notes"}
+		pair := []tools.ToolView{first, second}
+		single := tools.NewAdvertisedCatalog(pair)
+		mixed := tools.NewAdvertisedCatalog(
+			[]tools.ToolView{second, extension, first, hostedToolView("compozy__tool_list")},
+		)
+		want := tools.AdvertisedCatalogDigest(pair)
+		if single.Digest != want || single.ServerDigests["catalog"] != want || mixed.ServerDigests["catalog"] != want {
+			t.Fatal("the server digest does not match its advertised tools")
+		}
+		if len(mixed.Servers) != 2 || mixed.Servers["catalog"] != 2 || mixed.Servers["notes"] != 1 ||
+			mixed.ServerDigests["notes"] != tools.AdvertisedCatalogDigest([]tools.ToolView{extension}) {
+			t.Fatalf("unexpected server counts or digests: %+v", mixed)
+		}
+	})
 	t.Run("Should normalize fifty sources and include extension schemas", func(t *testing.T) {
 		t.Parallel()
 		views := make([]tools.ToolView, 0, 51)

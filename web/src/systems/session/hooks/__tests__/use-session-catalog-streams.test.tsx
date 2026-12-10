@@ -12,6 +12,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createDeferred } from "@/test/event-recorder";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
@@ -44,7 +45,11 @@ import {
   type SessionCatalogEventSource,
 } from "../use-session-catalog-streams";
 import { sessionCatalogStreamsLogic } from "../session-catalog-streams-store";
-import { sessionBoardPageOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
+import {
+  sessionBoardPageOptions,
+  sessionCatalogPageQueryOptions,
+  sessionFacetsOptions,
+} from "../../lib/session-catalog-options";
 
 vi.mock("../../adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/session-api")>()),
@@ -753,6 +758,85 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  it("Should promptly refresh visible renamed rows and retain a rename during an older read", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    let source: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+      { wrapper: wrapper(client) }
+    );
+    await act(async () => source.emit("open"));
+    // A rename can arrive after the five-second catalog window has elapsed.
+    await act(async () => vi.advanceTimersByTimeAsync(6_000));
+    const scope = { workspace_id: "ws_alpha", profile: "default" };
+    const boardKey = sessionBoardPageOptions(scope).queryKey;
+    const row = { id: "session-alpha", name: "Original" };
+    const oldPage = { pages: [{ sessions: [row] }] };
+    const updated = { sessions: [{ ...row, name: "Renamed" }] };
+    const prior = createDeferred<typeof oldPage>();
+    const boardRead = vi
+      .fn(async () => ({ pages: [updated] }))
+      .mockImplementationOnce(() => prior.promise);
+    const board = new QueryObserver(client, {
+      queryKey: boardKey,
+      queryFn: boardRead,
+      initialData: oldPage,
+      staleTime: Infinity,
+    });
+    const keys = [
+      sessionCatalogPageQueryOptions({ workspace_ids: ["ws_alpha"], all_profiles: true }).queryKey,
+      sessionBoardPageOptions({ ...scope, board_column: ["done"] }).queryKey,
+      sessionBoardPageOptions({ ...scope, profile: "marketing" }).queryKey,
+      sessionBoardPageOptions({ ...scope, workspace_id: "ws_beta" }).queryKey,
+      sessionBoardPageOptions(scope, "remote-computer").queryKey,
+    ];
+    const reads = keys.map(() => vi.fn(async () => updated));
+    const observers = keys.map(
+      (queryKey, index) =>
+        new QueryObserver(client, {
+          queryKey,
+          queryFn: reads[index]!,
+          initialData: { sessions: index === 1 ? [] : [row] },
+          staleTime: Infinity,
+        })
+    );
+    const stop = [
+      board.subscribe(() => {}),
+      ...observers.map(observer => observer.subscribe(() => {})),
+    ];
+    const inFlight = board.refetch();
+    await act(async () => {
+      for (let n = 0; n < 30; n++) {
+        source.emit("session_catalog_changed", {
+          kind: "upserted",
+          ...scope,
+          profile_name: scope.profile,
+          session_id: row.id,
+          name_changed: true,
+        });
+      }
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(boardRead).toHaveBeenCalledTimes(1);
+    expect(reads.map(read => read.mock.calls.length)).toEqual([1, 0, 0, 0, 0]);
+    await act(async () => {
+      prior.resolve(oldPage);
+      await inFlight;
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(boardRead).toHaveBeenCalledTimes(2);
+    expect(board.getCurrentResult().data).toEqual({ pages: [updated] });
+    expect(reads.map(read => read.mock.calls.length)).toEqual([1, 0, 0, 0, 0]);
+    // Newly matching searches and pages keep the normal catalog reconciliation.
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(reads[1]).toHaveBeenCalledTimes(1);
+    unmount();
+    for (const unsubscribe of stop) unsubscribe();
+    client.clear();
+  });
+
   it("Should keep workspace and profile paired across a coalesced catalog wake", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();
@@ -1344,7 +1428,7 @@ describe("useSessionCatalogStreams", () => {
     unmount();
   });
 
-  it("Should route each named attention event to its handler exactly once (UT-078, UT-083)", () => {
+  it("Should route each named attention event to its handler exactly once (UT-078, UT-083, #2141)", () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const sources: FakeCatalogEventSource[] = [];
@@ -1355,6 +1439,7 @@ describe("useSessionCatalogStreams", () => {
     };
     const onAttentionEdge = vi.fn();
     const onOperatorNotification = vi.fn();
+    const onMCPAuthGrantRejected = vi.fn();
     const alpha = { id: "ws_alpha" };
     const { unmount } = renderHook(
       () =>
@@ -1362,6 +1447,7 @@ describe("useSessionCatalogStreams", () => {
           eventSourceFactory: factory,
           onAttentionEdge,
           onOperatorNotification,
+          onMCPAuthGrantRejected,
         }),
       { wrapper: wrapper(queryClient) }
     );
@@ -1382,14 +1468,31 @@ describe("useSessionCatalogStreams", () => {
       body: "3 findings",
       at: "2026-07-13T12:05:00Z",
     };
+    // An ended MCP sign-in names no session.
+    const mcpAuth = {
+      occurrence_id: "mcp_occ_1",
+      profile_id: "00000000000000000000000000",
+      profile_name: "default",
+      workspace_id: "",
+      title: "linear sign-in ended",
+      body: "The provider ended this sign-in for manual (HTTP 400 invalid_grant). Sign in again.",
+      at: "2026-07-13T12:06:00Z",
+      mcp_auth: {
+        target: { server_name: "linear", owner: "manual", scope: "user" },
+        http_status: 400,
+        oauth_error: "invalid_grant",
+      },
+    };
 
     act(() => {
       sources[0]?.emit("session_attention_changed", edge);
       sources[0]?.emit("operator_notification", notification);
+      sources[0]?.emit("mcp_auth_grant_rejected", mcpAuth);
     });
 
     expect(onAttentionEdge).toHaveBeenCalledExactlyOnceWith(edge);
     expect(onOperatorNotification).toHaveBeenCalledExactlyOnceWith(notification);
+    expect(onMCPAuthGrantRejected).toHaveBeenCalledExactlyOnceWith(mcpAuth);
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists(alpha.id) }),
       { cancelRefetch: false }
@@ -1419,13 +1522,16 @@ describe("useSessionCatalogStreams", () => {
     act(() => {
       sources[0]?.emit("session_attention_changed", { session_id: "sess_alpha" });
       sources[0]?.emit("operator_notification", { notification_id: "ntf_2" });
+      sources[0]?.emit("mcp_auth_grant_rejected", { ...mcpAuth, mcp_auth: undefined });
     });
     expect(onAttentionEdge).toHaveBeenCalledTimes(2);
     expect(onOperatorNotification).toHaveBeenCalledTimes(2);
+    expect(onMCPAuthGrantRejected).toHaveBeenCalledOnce();
 
     unmount();
     expect(sources[0]?.listeners.get("session_attention_changed")?.size ?? 0).toBe(0);
     expect(sources[0]?.listeners.get("operator_notification")?.size ?? 0).toBe(0);
+    expect(sources[0]?.listeners.get("mcp_auth_grant_rejected")?.size ?? 0).toBe(0);
   });
 
   it("Should keep handler identity out of the connection lifetime (UT-078)", () => {

@@ -108,17 +108,20 @@ override. JSON files use the same field names.
 
 ## Lifecycle defaults
 
-`reconcile_interval` sits in the top-level `[loops]` table, above the `[loops.defaults.*]` tables
-described below. It controls how often the daemon repairs execution records left live after a Loop
-has ended:
+`max_active_executions_per_workspace` and `reconcile_interval` sit in the top-level `[loops]` table,
+above the `[loops.defaults.*]` tables described below:
 
 ```toml
 [loops]
+# Maximum active Loop executions per project workspace (0 disables the cap).
+max_active_executions_per_workspace = 16
 reconcile_interval = "1m"
 ```
 
-It defaults to `1m`, must be a positive duration, and requires a daemon restart. The daemon always
-runs the same repair once during startup before task recovery begins.
+`max_active_executions_per_workspace` defaults to `16` (`0` disables the limit), applies across
+profiles within a project workspace, and leaves User scope (`@user`) exempt. `reconcile_interval`
+defaults to `1m`, must be a positive duration, and requires a daemon restart; the daemon also runs
+the same repair once during startup before lease recovery begins.
 
 The current Configure sheet does not edit lifecycle policy. Set these operator defaults under both
 `[loops.defaults.delivery]` and `[loops.defaults.watch]` in `config.toml`:

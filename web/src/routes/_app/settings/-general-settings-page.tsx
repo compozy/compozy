@@ -39,6 +39,7 @@ import {
   EditorCommandSection,
   MemoryReportRow,
   RedactionSection,
+  TimezoneSection,
 } from "./-general-daemon-sections";
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
@@ -318,6 +319,7 @@ export function GeneralSettingsPage() {
     isDirty: save.isDirty,
     isInvalid: false,
     isSaving: save.isSaving,
+    isConflict: save.isConflict,
     error: save.error,
     warnings: save.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -366,6 +368,8 @@ export function GeneralSettingsPage() {
           state={saveBarState}
           onSave={save.onSave}
           onReset={save.onReset}
+          onReload={save.onReload}
+          onReapply={save.onReapply}
         />
       }
       slug="general"
@@ -438,6 +442,8 @@ export function GeneralSettingsPage() {
           }
         />
       </SettingsGroup>
+
+      <TimezoneSection draft={draft} setDraft={setDraft} runtime={envelope.runtime} />
 
       <RedactionSection draft={draft} setDraft={setDraft} />
 

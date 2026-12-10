@@ -6,13 +6,14 @@ export const BOOT_METHOD_VALUES = [
   "open_logs",
   "open_config",
   "open_release_notes",
+  "open_issues",
   "quit",
 ] as const;
 export type BootMethod = (typeof BOOT_METHOD_VALUES)[number];
 export const BOOT_METHODS = new Set<string>(BOOT_METHOD_VALUES);
 export type ForwardedBootMethod = Exclude<
   BootMethod,
-  "open_logs" | "open_config" | "open_release_notes" | "quit"
+  "open_logs" | "open_config" | "open_release_notes" | "open_issues" | "quit"
 >;
 const FORWARDED_BOOT_METHODS = new Set<string>([
   "retry",
@@ -61,7 +62,10 @@ function validError(value: unknown): boolean {
     typeof value.code === "string" &&
     value.code.trim() !== "" &&
     typeof value.safe_message === "string" &&
-    typeof value.log_path === "string"
+    typeof value.log_path === "string" &&
+    optionalCount(value.required_bytes) &&
+    (value.path === undefined || typeof value.path === "string") &&
+    (value.step === undefined || typeof value.step === "string")
   );
 }
 
@@ -74,7 +78,8 @@ function validBootProgress(value: unknown): boolean {
     (value.owner_pid === undefined ||
       (typeof value.owner_pid === "number" &&
         Number.isSafeInteger(value.owner_pid) &&
-        value.owner_pid >= 1))
+        value.owner_pid >= 1)) &&
+    (value.retry_reason === undefined || value.retry_reason === "database_in_use")
   );
 }
 
@@ -95,7 +100,8 @@ function validDiagnosticError(value: unknown): boolean {
     isRecord(value) &&
     typeof value.code === "string" &&
     value.code.trim() !== "" &&
-    typeof value.safe_message === "string"
+    typeof value.safe_message === "string" &&
+    (value.step === undefined || typeof value.step === "string")
   );
 }
 
@@ -176,6 +182,7 @@ export function validResponse(method: BootMethod, value: unknown): boolean {
     case "open_logs":
     case "open_config":
     case "open_release_notes":
+    case "open_issues":
       return value.opened === true;
     case "quit":
       return value.quitting === true;

@@ -29,13 +29,13 @@ import {
 import {
   $getRoot,
   $getSelection,
+  $isElementNode,
   $isRangeSelection,
   $isTextNode,
   $setSelection,
   getNearestEditorFromDOMNode,
   CONTROLLED_TEXT_INSERTION_COMMAND,
   UNDO_COMMAND,
-  type ElementNode,
 } from "lexical";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { OverlayContainerContext, toast } from "@compozy/ui";
@@ -1301,6 +1301,151 @@ describe("SessionThread transcript states", () => {
         order.indexOf("The manager suite passes now.")
       );
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
+    });
+
+    // Invariant: a replacement displays both prior ranges in chronological order.
+    // Owner: inherited thread reads and rendering. Suite: inherited conversation.
+    it.each([
+      { label: "replacement", kind: "continue", replaceSource: true },
+      { label: "plain Continue", kind: "continue", replaceSource: false },
+      { label: "Fork", kind: "fork", replaceSource: false },
+    ] as const)(
+      "Should page the $label predecessor after the newer range and retry a transient failure",
+      async ({ kind, replaceSource }) => {
+        const user = userEvent.setup();
+        const { child, origin } = inheritedChild({ replace_source: true });
+        const parentId = origin.origin.parentSessionId;
+        const parent = {
+          ...inheritedChild({
+            kind,
+            replace_source: replaceSource,
+            source_session_id: "first-agent-session",
+          }).child,
+          id: parentId,
+          lineage: { ...child.lineage!, kind, parent_session_id: "first-agent-session" },
+        };
+        const base = createFetchMock();
+        let detailReads = 0;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const pathname = getPathname(input);
+            if (pathname.endsWith(`/sessions/${parentId}/transcript/inherited`)) {
+              return jsonResponse(
+                inheritedPage([inheritedEntry(10, "user", "Original request")], null)
+              );
+            }
+            if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+              const url = new URL(
+                typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+                "http://localhost"
+              );
+              return url.searchParams.has("before_sequence")
+                ? jsonResponse(
+                    inheritedPage([inheritedEntry(6, "user", "Earlier follow-up")], null)
+                  )
+                : jsonResponse(
+                    inheritedPage([inheritedEntry(10, "user", "Follow-up request")], 10)
+                  );
+            }
+            if (pathname.endsWith(`/sessions/${parentId}`)) {
+              detailReads++;
+              return detailReads === 1
+                ? jsonResponse({ error: "Temporary read error" }, { status: 503 })
+                : jsonResponse({ session: parent });
+            }
+            if (pathname.endsWith("/sessions/first-agent-session")) {
+              return jsonResponse({
+                session: { ...parent, id: "first-agent-session", derivation: null },
+              });
+            }
+            return base(input, init);
+          })
+        );
+        renderThreadState({ status: "success", origin });
+
+        await user.click(await screen.findByTestId("session-inherited-toggle"));
+        const older = await screen.findByTestId("session-inherited-load-older");
+        expect(detailReads).toBe(0);
+        expect(screen.queryByText("Original request")).not.toBeInTheDocument();
+        await user.click(older);
+        expect(
+          await screen.findByText("Couldn't load the earlier conversation.")
+        ).toBeInTheDocument();
+        expect(screen.queryByTestId("session-inherited-unavailable")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Try again" }));
+        const original = await screen.findByText("Original request");
+        const earlierFollowUp = screen.getByText("Earlier follow-up");
+        expect(
+          original.compareDocumentPosition(earlierFollowUp) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+          screen.getByTestId("session-inherited-messages-first-agent-session")
+        ).toContainElement(original);
+        const followup = await screen.findByText("Follow-up request");
+        expect(
+          original.compareDocumentPosition(followup) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+      }
+    );
+
+    // Invariant: an empty intermediate range cannot hide earlier available history.
+    // Owner: inherited thread reads and rendering. Suite: inherited conversation.
+    it("Should show earlier history across an empty inherited range", async () => {
+      const user = userEvent.setup();
+      const { child, origin } = inheritedChild({ replace_source: true });
+      const emptyId = origin.origin.parentSessionId;
+      const earlierId = "earlier-agent-session";
+      const firstId = "first-agent-session";
+      const base = createFetchMock();
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+          return jsonResponse(inheritedPage([inheritedEntry(10, "user", "Latest request")], null));
+        }
+        if (pathname.endsWith(`/sessions/${earlierId}/transcript/inherited`)) {
+          return jsonResponse(
+            inheritedPage([inheritedEntry(10, "user", "Original request")], null)
+          );
+        }
+        if (pathname.endsWith(`/sessions/${emptyId}`)) {
+          return jsonResponse({
+            session: {
+              ...inheritedChild({
+                inherited_message_count: 0,
+                source_session_id: earlierId,
+              }).child,
+              id: emptyId,
+            },
+          });
+        }
+        if (pathname.endsWith(`/sessions/${earlierId}`)) {
+          return jsonResponse({
+            session: {
+              ...inheritedChild({ source_session_id: firstId }).child,
+              id: earlierId,
+            },
+          });
+        }
+        if (pathname.endsWith(`/sessions/${firstId}`)) {
+          return jsonResponse({ session: { ...child, id: firstId, derivation: null } });
+        }
+        return base(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      renderThreadState({ status: "success", origin });
+
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const original = await screen.findByText("Original request");
+      const latest = await screen.findByText("Latest request");
+      expect(
+        original.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        inheritedCalls(fetchMock).some(url =>
+          url.pathname.endsWith(`/sessions/${emptyId}/transcript/inherited`)
+        )
+      ).toBe(false);
     });
 
     it("Should stop paging and say the source is gone when an older page finds it unavailable", async () => {
@@ -9271,7 +9416,8 @@ describe("SessionThread composer mentions", () => {
     await act(async () => {
       editor.update(
         () => {
-          const paragraph = $getRoot().getFirstChildOrThrow<ElementNode>();
+          const paragraph = $getRoot().getFirstChildOrThrow();
+          if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
           const boundary = paragraph.getLastChild();
           if ($isTextNode(boundary) && boundary.getTextContent() === " ") boundary.remove();
           paragraph.selectEnd();
@@ -9348,7 +9494,8 @@ describe("SessionThread composer mentions", () => {
 
     // One text edit: one walk serves both detectors and the picker follows it.
     const edited = await commit("test-edit", () => {
-      const paragraph = $getRoot().getFirstChildOrThrow<ElementNode>();
+      const paragraph = $getRoot().getFirstChildOrThrow();
+      if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
       const text = paragraph.getLastChild();
       if ($isTextNode(text)) text.setTextContent("@Over");
       paragraph.selectEnd();
@@ -9365,7 +9512,9 @@ describe("SessionThread composer mentions", () => {
 
     // A selection-only move re-detects with one walk: the picker searches "O".
     const moved = await commit("test-move", () => {
-      const text = $getRoot().getFirstChildOrThrow<ElementNode>().getFirstChild();
+      const paragraph = $getRoot().getFirstChildOrThrow();
+      if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
+      const text = paragraph.getFirstChild();
       if ($isTextNode(text)) text.select(2, 2);
     });
     expect(moved).toBe(1);

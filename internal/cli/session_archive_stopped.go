@@ -97,7 +97,7 @@ func runSessionArchiveStopped(
 			return resolveErr
 		}
 		request.WorkspaceID = resolution.ID
-		scope = cmp.Or(strings.TrimSpace(resolution.Detail.Workspace.Name), resolution.ID)
+		scope = cmp.Or(strings.TrimSpace(resolution.Name), resolution.ID)
 	}
 	response, err := client.ArchiveStoppedSessions(ctx, request)
 	if err != nil {

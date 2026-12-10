@@ -63,7 +63,7 @@ const SNAPSHOT: WindowManagerSnapshot = {
             weights: [1, 1],
             children: [
               { id: "leaf:dashboard", kind: "leaf", windowId: "window:dashboard" },
-              { id: "leaf:tasks", kind: "leaf", windowId: "window:tasks" },
+              { id: "leaf:loops", kind: "leaf", windowId: "window:loops" },
             ],
           },
         },
@@ -74,7 +74,7 @@ const SNAPSHOT: WindowManagerSnapshot = {
   windows: {
     "window:usage": managedWindow("window:usage", "usage", "tab:pinned", "/usage"),
     "window:dashboard": managedWindow("window:dashboard", "dashboard", "tab:split", "/"),
-    "window:tasks": managedWindow("window:tasks", "tasks", "tab:split", "/tasks"),
+    "window:loops": managedWindow("window:loops", "loops", "tab:split", "/loops"),
   },
   closedEntryCount: 0,
   overrides: {},
@@ -87,8 +87,8 @@ const CLIENT: WindowManagerClientView = {
   clientId: "client:web",
   presentationRevision: 1,
   activeDesktopId: "desktop:main",
-  focusedWindowId: "window:tasks",
-  focusOrder: ["window:tasks", "window:dashboard"],
+  focusedWindowId: "window:loops",
+  focusOrder: ["window:loops", "window:dashboard"],
   activeTab: {},
   connectedAt: "2026-07-22T00:00:00Z",
 };
@@ -154,12 +154,12 @@ describe("window-manager view", () => {
       buildWindowManagerMinimums({
         windows: {
           "window:dashboard": { id: "window:dashboard", app: "dashboard" },
-          "window:tasks": { id: "window:tasks", app: "tasks" },
+          "window:loops": { id: "window:loops", app: "loops" },
         },
       })
     ).toEqual({
       "window:dashboard": { width: 220, height: 220 },
-      "window:tasks": { width: 220, height: 220 },
+      "window:loops": { width: 220, height: 220 },
     });
   });
 
@@ -195,13 +195,13 @@ describe("window-manager view", () => {
     expect(projections["tab:split"]?.collapsed).toEqual([
       expect.objectContaining({
         splitId: "split:main",
-        windowIds: ["window:dashboard", "window:tasks"],
-        shownWindowId: "window:tasks",
+        windowIds: ["window:dashboard", "window:loops"],
+        shownWindowId: "window:loops",
       }),
     ]);
-    expect(windows["window:tasks"]).toMatchObject({
+    expect(windows["window:loops"]).toMatchObject({
       tabId: "tab:split",
-      nodeId: "leaf:tasks",
+      nodeId: "leaf:loops",
       tabActive: true,
       inSplit: true,
       pinned: false,
@@ -224,7 +224,7 @@ describe("window-manager view", () => {
     expect(view.activeTabIds).toEqual({ "desktop:main": "tab:split" });
     expect(view.projections["tab:split"]?.collapsed).toEqual([]);
     expect(view.windows["window:dashboard"]?.shown).toBe(true);
-    expect(view.windows["window:tasks"]?.shown).toBe(true);
+    expect(view.windows["window:loops"]?.shown).toBe(true);
     expect(view.hydration).toBe("live");
   });
 
@@ -234,9 +234,9 @@ describe("window-manager view", () => {
     const view = buildOsDesktopRuntimeView(
       viewInput({ seamPreview: { splitId: "split:main", boundaryIndex: 0, deltaPx: 100 } })
     );
-    const [dashboard, tasks] = view.projections["tab:split"]?.windows ?? [];
+    const [dashboard, loops] = view.projections["tab:split"]?.windows ?? [];
 
-    expect(dashboard?.rect.w).toBeGreaterThan(tasks?.rect.w ?? Number.POSITIVE_INFINITY);
+    expect(dashboard?.rect.w).toBeGreaterThan(loops?.rect.w ?? Number.POSITIVE_INFINITY);
     const rendered = view.desktops[0]?.tabs[1]?.root;
     expect(rendered?.kind === "split" && rendered.weights[0]).toBeGreaterThan(
       rendered?.kind === "split" ? (rendered.weights[1] ?? 1) : 1

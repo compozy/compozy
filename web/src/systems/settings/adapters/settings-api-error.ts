@@ -1,3 +1,4 @@
+import { defaultApiErrorMessage } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
 type SettingsUpdateSkillsBadRequest = OperationResponse<"updateSettingsSkills", 400>;
@@ -13,11 +14,35 @@ export class SettingsApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly detail?: SettingsErrorDetail,
-    public readonly code?: string
+    public readonly code?: string,
+    public readonly currentRevision?: string
   ) {
     super(message);
     this.name = "SettingsApiError";
   }
+}
+
+export function settingsApiErrorFromResponse(
+  fallbackMessage: string,
+  response: Response,
+  error: unknown,
+  detail?: SettingsErrorDetail
+): SettingsApiError {
+  const rawCode = error != null && typeof error === "object" ? Reflect.get(error, "code") : null;
+  const code = typeof rawCode === "string" && rawCode !== "" ? rawCode : detail?.code;
+  const rawCurrentRevision =
+    error != null && typeof error === "object" ? Reflect.get(error, "current_revision") : null;
+  const currentRevision =
+    typeof rawCurrentRevision === "string" && rawCurrentRevision !== ""
+      ? rawCurrentRevision
+      : undefined;
+  return new SettingsApiError(
+    detail?.message ?? defaultApiErrorMessage(fallbackMessage, response, error),
+    response.status,
+    detail,
+    code,
+    currentRevision
+  );
 }
 
 /** A rejected fetch has no HTTP status; retain its cause and leave cancellation intact. */

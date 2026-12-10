@@ -26,6 +26,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
 	}
+	defer m.trackPromptAdmission(id)()
 	defer func() {
 		if err == nil {
 			m.refreshReplyWatchResult(ctx, &result)
@@ -203,6 +204,9 @@ func (m *Manager) prepareSendPrompt(
 	}
 	if req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{request: req, mode: mode}, nil, nil
+	}
+	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
+		return sendPromptPreparation{}, nil, err
 	}
 	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, &req, opts)
 	if err != nil {

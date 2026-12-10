@@ -79,6 +79,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionEvent", Value: []SessionEvent{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/read"),
+		Params: NamedType{Name: "SessionReadParams", Value: SessionReadParams{}},
+		Result: NamedType{Name: "SessionReadResult", Value: SessionReadResult{}},
+	},
+	{
 		Method: HostAPIMethod("sessions/soul/refresh"),
 		Params: NamedType{Name: "SessionSoulRefreshParams", Value: SessionSoulRefreshParams{}},
 		Result: NamedType{Name: "AgentSoulPayload", Value: apicontract.AgentSoulPayload{}},
@@ -94,6 +99,16 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionStatusResponse", Value: apicontract.SessionStatusResponse{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/verdict"),
+		Params: NamedType{Name: "SessionsVerdictParams", Value: SessionsVerdictParams{}},
+		Result: NamedType{Name: "SessionsVerdictResult", Value: SessionsVerdictResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/usage"),
+		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
+		Result: NamedType{Name: "SessionUsage", Value: SessionUsage{}},
+	},
+	{
 		Method:         HostAPIMethod("observe/health"),
 		Params:         NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 		Result:         NamedType{Name: "ObserveHealth", Value: ObserveHealth{}},
@@ -104,6 +119,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Params:         NamedType{Name: "ListLogsParams", Value: ListLogsParams{}},
 		Result:         NamedType{Name: "SessionEvent", Value: []SessionEvent{}},
 		OptionalParams: true,
+	},
+	{
+		Method: HostAPIMethod("loops/usage"),
+		Params: NamedType{Name: "LoopsUsageParams", Value: LoopsUsageParams{}},
+		Result: NamedType{Name: "LoopsUsageResult", Value: LoopsUsageResult{}},
 	},
 	{
 		Method:         HostAPIMethod("skills/list"),

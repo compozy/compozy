@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	marketplacepkg "github.com/compozy/compozy/internal/marketplace"
 	settingspkg "github.com/compozy/compozy/internal/settings"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,7 +31,7 @@ type marketplaceReadScope struct {
 	scope       settingspkg.ScopeKind
 	workspaceID string
 	profileName string
-	actor       *taskpkg.ActorContext
+	actor       *actorpkg.Context
 }
 
 // RefreshMarketplaceCatalog refreshes the extension catalog.
@@ -132,8 +132,8 @@ func (h *BaseHandlers) respondMarketplaceError(c *gin.Context, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, ErrMarketplaceUnavailable):
 		status = http.StatusServiceUnavailable
-	case errors.Is(err, taskpkg.ErrPermissionDenied):
-		status = StatusForTaskError(err)
+	case errors.Is(err, actorpkg.ErrPermissionDenied):
+		status = StatusForActorError(err)
 	}
 	h.respondError(c, status, err)
 }

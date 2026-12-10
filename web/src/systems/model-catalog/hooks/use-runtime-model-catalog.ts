@@ -6,7 +6,7 @@ import { ModelCatalogApiError } from "../adapters/model-catalog-api";
 import { modelSourceFailureMessage, modelRefreshErrorMessage } from "../lib/model-source-failure";
 import { allModelsListOptions, modelSourceStatusOptions } from "../lib/query-options";
 import { toRuntimeModelOptions } from "../lib/to-runtime-selector-options";
-import type { ProviderModelPayload, ProviderModelSourceStatus } from "../types";
+import type { ModelCatalogScope, ProviderModelPayload, ProviderModelSourceStatus } from "../types";
 import { useInitialModelCatalogRefresh } from "./use-initial-model-catalog-refresh";
 import { useRefreshAllModels } from "./use-refresh-all-models";
 import type { RuntimeModelOption } from "@/systems/runtime";
@@ -57,13 +57,20 @@ function describeCatalogError(error: unknown): string {
  */
 export function useRuntimeModelCatalog(
   providers: readonly RuntimeCatalogProvider[],
-  options: { enabled?: boolean; includeStale?: boolean; computerId?: ComputerId } = {}
+  options: ModelCatalogScope & {
+    enabled?: boolean;
+    includeStale?: boolean;
+    computerId?: ComputerId;
+  } = {}
 ): RuntimeModelCatalog {
-  const { enabled = true, includeStale = true, computerId } = options;
-  const query = useQuery(allModelsListOptions({ view: "all", includeStale, enabled, computerId }));
-  const refreshMutation = useRefreshAllModels(computerId);
+  const { enabled = true, includeStale = true, computerId, profile, workspaceId } = options;
+  const scope = profile || workspaceId ? { profile, workspaceId } : undefined;
+  const query = useQuery(
+    allModelsListOptions({ view: "all", includeStale, enabled, computerId, ...scope })
+  );
+  const refreshMutation = useRefreshAllModels(computerId, scope);
   const { mutate: refreshAllModels } = refreshMutation;
-  const sourceStatus = useQuery(modelSourceStatusOptions(enabled, computerId));
+  const sourceStatus = useQuery(modelSourceStatusOptions(enabled, computerId, scope));
 
   // Without explicit memoization, React Compiler rebuilds these Map/array
   // projections on unrelated shell renders and wakes their consumers.
@@ -77,6 +84,7 @@ export function useRuntimeModelCatalog(
     enabled,
     missingAllowedProvider,
     computerId,
+    scope,
   });
 
   // A user-initiated refresh must re-run discovery: an unforced refresh is a no-op

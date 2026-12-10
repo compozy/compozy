@@ -89,6 +89,8 @@ export type AgentInstanceRef = Pick<AgentInstancePayload, "id" | "profile_name">
 export interface AgentInstancesRead {
   instances: AgentInstancePayload[];
   capacity: Readonly<Record<string, AgentInstanceCapacityCount>>;
+  /** Profiles whose read failed: their instances are unknown, not absent. */
+  unreadProfiles?: readonly string[];
 }
 
 export interface AgentInstanceCapacityCount {
@@ -144,9 +146,13 @@ export async function fetchAgentInstances(
   );
   const reads = settled.flatMap(result => (result.status === "fulfilled" ? [result.value] : []));
   if (reads.length === 0 && settled[0]?.status === "rejected") throw settled[0].reason;
+  const unreadProfiles = profiles.filter(
+    (_profile, index) => settled[index]?.status === "rejected"
+  );
   return {
     instances: reads.flatMap(read => read.instances),
     capacity: Object.fromEntries(reads.map(read => [read.profile, read.capacity])),
+    ...(unreadProfiles.length > 0 ? { unreadProfiles } : {}),
   };
 }
 

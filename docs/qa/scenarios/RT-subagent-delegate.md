@@ -116,6 +116,16 @@ E2E-008, which use acpmock.
     explicit provider, model, and effort overrides and confirm they take precedence. Omit the target
     and confirm that the child inherits the parent's active runtime. Supply only a different effort
     and confirm the child keeps the parent's active model.
+18. **Pinned runtime policy (`runtime_policy: "pinned"`).** Call `compozy__subagent_capabilities` and
+    confirm each agent entry reports its resolved `model`, `reasoning_effort`, and `speed`. Delegate
+    with `target.agent` and `target.runtime_policy: "pinned"` on a fully pinned agent (including
+    `speed: "fast"`) and confirm the child uses the pinned selection (note: `pinned` governs runtime
+    selection, not launch route if `fallback_chain` reroutes). Repeat with an agent that has no
+    provider, a model-only agent, and a speed-only agent without provider: each fails with
+    `runtime_unpinned` before creating any subagent row. Repeat with `pinned` combined with explicit
+    `provider`, `model`, `reasoning_effort`, or `speed`, or without `target.agent`: each fails with
+    `invalid_request`. Repeat with `pinned` and `acp_options` on a pinned agent and confirm `acp_options`
+    are allowed and applied.
 
 QA impact 2026-10-08 (subagents): new in this change; no prior verdict.
 
@@ -225,9 +235,25 @@ Apply the observation after deletion. Verify that child activity stays stopped, 
 counts no resumed work for that child, and its urgency rank reflects the settled outcome.
 `TestGlobalDBSubagentStateUpdates` owns this schedule with real SQLite.
 
-Roster-removal failure follow-up: if child deletion commits but removing the retained delegation
-fails or reaches its cleanup deadline, the row stays terminal and its ordinary result remains
-deliverable with its final retained-checkout facts. A later roster-delete retry removes it
-successfully. `TestSubagentDelete` owns this failure-boundary coverage; its context-checking store
-fake verifies reconciliation has a fresh cleanup lifetime even when observing checkout facts
-exhausts its separate deadline. Final-head CI remains the execution authority for this change.
+If deletion fails, confirm the roster row still names the child session.
+Retry through the same roster route. Confirm the child history and roster row disappear together.
+`TestSubagentDelete` covers retry after process cleanup fails.
+
+## Subagent lifecycle actions
+
+1. Rename a delegated subagent through the roster route. Confirm the child session name changes.
+2. Rename through the child session route. Confirm the roster title changes.
+3. Check that blank titles and titles longer than 64 characters fail. Confirm both titles stay the same.
+4. Mark a child as seen through its session route. Confirm its roster no longer reports `attention_dismissible`.
+5. Run CLI cancel, delete, archive, and unarchive with a missing ID between valid IDs. Use `-o json`.
+6. Confirm three receipts in argument order, exit status 1, and success for both valid IDs.
+7. Run native rename, archive, unarchive, and delete against your own delegated subagent.
+8. Attempt each native action from a different parent. Confirm the tools return `subagent_not_found`.
+9. Run the mutation routes on a provider-native row. Confirm each action returns its corresponding 409 refusal.
+10. Delete a delegated subagent with a descendant via HTTP and UDS. Pass `with_children=true&processes=terminate`.
+11. Confirm both sessions disappear and their session-owned processes terminate. Confirm the roster row disappears.
+12. Repeat with `--with-children --keep-processes` in the CLI. Confirm the processes remain available.
+13. Repeat with `with_children: true` and `processes: "keep"` in `compozy__subagent_delete`.
+
+See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
+for archive eligibility, filters, and pending delivery. The manual walk is pending.

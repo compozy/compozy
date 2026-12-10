@@ -146,8 +146,12 @@ describe("Move to profile row verb", () => {
   } as unknown as SessionLifecycleActionHandlers;
 
   function menuItems(session: SessionPayload, handle: SessionProfileMoveHandle) {
+    // The menu reads an archived subagent session's parent, so it needs a query client.
+    const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => (
-      <SessionProfileMoveContext value={handle}>{children}</SessionProfileMoveContext>
+      <QueryClientProvider client={client}>
+        <SessionProfileMoveContext value={handle}>{children}</SessionProfileMoveContext>
+      </QueryClientProvider>
     );
     const nodes = renderHook(
       () => useSessionRowMenuTree(session, actions, { testIdPrefix: "session-row" }),

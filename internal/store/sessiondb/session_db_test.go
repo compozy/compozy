@@ -2411,6 +2411,43 @@ func readInlineTranscriptFixture(t *testing.T, db *sql.DB) transcript.Page {
 }
 
 func TestSessionDBTranscriptProjection(t *testing.T) {
+	t.Run("Should count retained conversation entries before taking the latest window", func(t *testing.T) {
+		t.Parallel()
+		const sessionID = "sess-conversation-tail"
+		db := openTestSessionDB(t, sessionID)
+		events := []acp.AgentEvent{
+			{Type: acp.EventTypeUserMessage, TurnID: "turn-1", Text: "First question"},
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn-1", Text: "First answer"},
+			{Type: acp.EventTypeDone, TurnID: "turn-1"},
+			{Type: acp.EventTypeUserMessage, TurnID: "turn-2", Text: "Second question"},
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn-2", Text: "Second answer"},
+			{Type: acp.EventTypeDone, TurnID: "turn-2"},
+			{Type: acp.EventTypeSyntheticReentry, TurnID: "turn-3", Text: "System context"},
+			{Type: acp.EventTypeToolCall, TurnID: "turn-3", ToolCallID: "tool-3", Title: "Bash"},
+			{
+				Type: acp.EventTypeToolResult, TurnID: "turn-3", ToolCallID: "tool-3",
+				Raw: json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"tool data"}}`),
+			},
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn-3", Text: "\u2003\n"},
+		}
+		for _, event := range events {
+			event.SessionID = sessionID
+			if _, err := db.RecordPersisted(t.Context(), canonicalStoreEvent(t, event, "coder")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := db.TranscriptPage(t.Context(), transcript.PageQuery{Limit: 2, ConversationTail: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.MessageCount != 4 || !got.HasOlder || len(got.Entries) != 2 {
+			t.Fatalf("unexpected conversation window: %+v", got)
+		}
+		if transcript.UIMessageText(got.Entries[0].Message) != "Second question" ||
+			transcript.UIMessageText(got.Entries[1].Message) != "Second answer" {
+			t.Fatalf("unexpected conversation order: %+v", got.Entries)
+		}
+	})
 	t.Run("Should preserve an entry at the cut across a late tool update", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -3734,6 +3771,76 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		if !errors.Is(err, store.ErrConversationRewindTargetInvalid) {
 			t.Fatalf("ConversationRewindTarget(compacted prefix) error = %v, want target invalid", err)
 		}
+	})
+
+	t.Run("Should reload cached assistant folds after interleaved writes from another handle", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		const sessionID = "sess-transcript-fold-interleaved-handles"
+		handleA := openTestSessionDB(t, sessionID)
+		handleB, err := OpenSessionDB(ctx, handleA.owner, handleA.path)
+		if err != nil {
+			t.Fatalf("OpenSessionDB(handleB) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := handleB.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close(handleB) error = %v", closeErr)
+			}
+		})
+
+		at := time.Date(2026, 12, 3, 18, 0, 0, 0, time.UTC)
+		appendOne := func(db *SessionDB, event SessionEvent) SessionEvent {
+			t.Helper()
+			persisted, recErr := db.RecordPersistedBatch(ctx, []SessionEvent{event})
+			if recErr != nil || len(persisted) != 1 {
+				t.Fatalf("RecordPersistedBatch(%s) = (%d, %v)", event.Type, len(persisted), recErr)
+			}
+			return persisted[0]
+		}
+
+		// Handle B appends a tool call to the same assistant entry while handle A retains its fold,
+		// handle A writes an unrelated session.report leaving the fold untouched, and handle A then
+		// extends the assistant entry and must reload handle B's tool part instead of overwriting it.
+		all := []store.SessionEvent{
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, SessionID: sessionID, TurnID: "turn-1", Text: "run tool", Timestamp: at,
+			}, "coder")),
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
+				Text: "step 1", Timestamp: at.Add(time.Second),
+			}, "coder")),
+			appendOne(handleB, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeToolCall, SessionID: sessionID, TurnID: "turn-1",
+				ToolCallID: "call-handle-b", Title: "Bash",
+				Raw: json.RawMessage(`{"rawInput":{"command":"echo from-b"}}`), Timestamp: at.Add(2 * time.Second),
+			}, "coder")),
+			appendOne(handleA, SessionEvent{
+				ID: "evt-report-a", SessionID: sessionID, TurnID: "report-turn-1",
+				Type: transcript.ReportEventType, AgentName: "coder",
+				Content: `{"report_id":"rep-1","summary":"ok"}`, Timestamp: at.Add(3 * time.Second),
+			}),
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
+				Text: "step 2", Timestamp: at.Add(4 * time.Second),
+			}, "coder")),
+		}
+
+		page, err := handleA.TranscriptPage(ctx, transcript.PageQuery{Limit: 20})
+		if err != nil {
+			t.Fatalf("TranscriptPage() error = %v", err)
+		}
+		replay, err := transcript.BuildProjection(all, page.Generation)
+		if err != nil {
+			t.Fatalf("BuildProjection() error = %v", err)
+		}
+		var want []transcript.Entry
+		for _, segment := range replay.Segments {
+			if segment.Entry != nil {
+				want = append(want, *segment.Entry)
+			}
+		}
+		assertTranscriptEntriesEqual(t, page.Entries, want)
 	})
 }
 

@@ -237,6 +237,30 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		}
 	})
 
+	t.Run("Should inspect every decoded string in descriptor metadata", func(t *testing.T) {
+		t.Parallel()
+		registry := newDynamicSecretRegistry()
+		registry.register("private-value")
+		registry.register("replacement-\uFFFD")
+		view := registry.snapshot.Load()
+		for _, tc := range []struct {
+			raw             string
+			unsafe, invalid bool
+		}{
+			{`{"k":"private-value","k":"fine"}`, true, false},
+			{`{"priva\u0074e-value":0}`, true, false},
+			{`["replacement-\ud800"]`, true, false},
+			{"[\"replacement-\xff\"]", true, false},
+			{`{"k":1e999,"k":[null,false,"fine"]}`, false, false},
+			{`{"k":]}`, false, true},
+		} {
+			unsafe, err := view.NeedsBinaryJSONRedaction([]byte(tc.raw))
+			if unsafe != tc.unsafe || (err != nil) != tc.invalid {
+				t.Errorf("scan %q = %v, %v", tc.raw, unsafe, err)
+			}
+		}
+	})
+
 	// Invariant: after a read races a registration, keep only values safe under the
 	// snapshot current at the end of validation. Owner and canonical suite: dynamic redaction.
 	for _, scenario := range []struct {

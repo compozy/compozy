@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
@@ -134,11 +135,15 @@ func (m *Manager) tryStartNextQueuedInputPrompt(sessionID string, attempt int) b
 		m.startManagedInputPrompt(session, managedInputFromQueueEntry(&selected))
 		return false
 	}
-	dispatchCtx, unlock := m.lockSubagentInputDispatch(m.fallbackLifecycleContext(), &selected)
+	defer m.trackPromptAdmission(target)()
+	claimCtx := m.fallbackLifecycleContext()
+	if err := admission.CheckRuntime(claimCtx, m.workAdmission); err != nil {
+		return false
+	}
+	dispatchCtx, unlock := m.lockSubagentInputDispatch(claimCtx, &selected)
 	defer unlock()
 	var entry store.SessionInputQueueEntry
 	var claimed bool
-	claimCtx := m.fallbackLifecycleContext()
 	claim := func(ctx context.Context) error {
 		var err error
 		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID)

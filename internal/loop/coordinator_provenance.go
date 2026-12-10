@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
 )
 
 func (r *CoordinatorRunner) provenanceParentSessionID(ctx context.Context, run Run) (string, error) {
@@ -64,7 +64,7 @@ func provenanceSessionID(run Run) string {
 			return sessionID
 		}
 	}
-	if run.StartedBy.Kind.Normalize() == task.ActorKindAgentSession {
+	if run.StartedBy.Kind.Normalize() == actor.KindAgentSession {
 		return strings.TrimSpace(run.StartedBy.Ref)
 	}
 	return ""

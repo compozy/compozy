@@ -147,10 +147,19 @@ func (s *service) collectionItemExistsBeforeMutation(
 func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings {
 	return AutomationSettings{
 		Enabled:           cfg.Automation.Enabled,
-		Timezone:          cfg.Automation.Timezone,
+		Timezone:          cfg.AutomationTimezone(),
+		TimezoneInherited: strings.TrimSpace(cfg.Automation.Timezone) == "",
 		MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
 		DefaultFireLimit:  cfg.Automation.DefaultFireLimit,
 	}
+}
+
+// storedAutomationSettings carries the stored automation.timezone ("" when unset) instead of the
+// effective zone Settings reports, so config snapshot diffs compare what the files hold.
+func storedAutomationSettings(cfg *compozyconfig.Config) AutomationSettings {
+	settings := automationSettingsFromConfig(cfg)
+	settings.Timezone = cfg.Automation.Timezone
+	return settings
 }
 
 func cloneActiveConfig(cfg *compozyconfig.Config) compozyconfig.Config {

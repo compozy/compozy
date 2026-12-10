@@ -169,6 +169,51 @@ func assertReparentLineage(t *testing.T, h *reparentHarness, session *Session, w
 func TestManagerAdoptSession(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: adopted or detached lineage cannot mutate a replaced source or attach a child to it.
+	// Owner: daemon reparenting. Suite: TestManagerAdoptSession.
+	t.Run("Should refuse lineage changes involving a replaced source", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := t.Context()
+		source := h.newDeriveSource(t)
+		other := h.newDeriveSource(t)
+		opts := h.continueOpts(source, "reparent-replaced")
+		opts.ReplaceSource = true
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		successor := result.ChildSessionID
+		before := make(map[string]store.SessionLineage)
+		for _, id := range []string{source.ID, other.ID, successor} {
+			meta, err := h.manager.readMetaWithContext(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before[id] = *store.NormalizeSessionLineage(id, meta.Lineage)
+		}
+		_, moveErr := h.manager.AdoptSession(ctx, h.workspaceID, source.ID, other.ID)
+		_, parentErr := h.manager.AdoptSession(ctx, h.workspaceID, other.ID, source.ID)
+		_, detachErr := h.manager.DetachSession(ctx, h.workspaceID, source.ID)
+		for _, err := range []error{moveErr, parentErr, detachErr} {
+			refusal, ok := errors.AsType[*store.SessionReplacedError](err)
+			if !ok || refusal.SuccessorID != successor {
+				t.Fatalf("lineage mutation = %v, want successor %s", err, successor)
+			}
+		}
+		for id, want := range before {
+			meta, err := h.manager.readMetaWithContext(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual := store.NormalizeSessionLineage(id, meta.Lineage)
+			if actual.ParentSessionID != want.ParentSessionID || actual.RootSessionID != want.RootSessionID ||
+				actual.SpawnDepth != want.SpawnDepth || actual.Kind != want.Kind {
+				t.Fatalf("lineage of %s after refusal = %+v, want %+v", id, actual, want)
+			}
+		}
+	})
+
 	t.Run("Should adopt a parentless session and re-root its subtree", func(t *testing.T) {
 		t.Parallel()
 
@@ -1053,7 +1098,7 @@ func TestStopIfParentStopped(t *testing.T) {
 		if !owned {
 			t.Fatal("claimSessionStopRun() did not own the run")
 		}
-		run.guard = func(context.Context, *Info) error { return failure }
+		run.guard = &stopGuard{check: func(context.Context, *Info) error { return failure }}
 		go func() { joined <- h.manager.Stop(joinCtx, worker.ID) }()
 		<-joinCtx.joined
 		h.manager.prepareSessionStopRun(ctx, run, CauseUserRequested, detail)
@@ -1078,7 +1123,7 @@ func TestStopIfParentStopped(t *testing.T) {
 		settled := &sessionStopRun{
 			ready:   closedSignalChan(),
 			done:    closedSignalChan(),
-			guard:   h.manager.parentStopGuard,
+			guard:   &stopGuard{check: h.manager.parentStopGuard},
 			outcome: StopOutcome{FinalState: StateStopped, Verified: true},
 		}
 		h.manager.mu.Lock()

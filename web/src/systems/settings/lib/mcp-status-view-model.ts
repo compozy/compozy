@@ -129,8 +129,30 @@ export function isOAuthRepairable(server: SettingsMCPServerEntry): boolean {
   return server.auth_status?.status !== "authenticated";
 }
 
+type MCPRefreshFailure = NonNullable<
+  NonNullable<SettingsMCPServerEntry["auth_status"]>["last_refresh_failure"]
+>;
+
+/** "HTTP 400 token_inactive": the token endpoint's status and OAuth code, never its description. */
+export function refreshFailureReason(failure: MCPRefreshFailure): string {
+  const code = failure.oauth_error?.trim() || failure.class;
+  return failure.http_status ? `HTTP ${failure.http_status} ${code}` : code;
+}
+
+/**
+ * The reason the provider ended this sign-in, or undefined. Renewal cannot repair an ended
+ * grant, so the row asks for a new sign-in instead of reading as a passing expiry.
+ */
+export function endedSignInReason(server: SettingsMCPServerEntry): string | undefined {
+  const auth = server.auth_status;
+  const failure = auth?.last_refresh_failure;
+  if (auth?.status !== "needs_login" || !failure?.grant_rejected) return undefined;
+  return refreshFailureReason(failure);
+}
+
 export function authorizeLabel(server: SettingsMCPServerEntry): MCPAuthorizeLabel | null {
   if (!isOAuthRepairable(server)) return null;
+  if (endedSignInReason(server)) return "Reauthorize";
   const status = server.auth_status?.status;
   return !status || status === "needs_login" || status === "unconfigured"
     ? "Sign in"
@@ -143,7 +165,7 @@ export function authorizeLabel(server: SettingsMCPServerEntry): MCPAuthorizeLabe
  */
 export function deriveMCPAuthFilter(server: SettingsMCPServerEntry): SettingsMCPAuthFilter | null {
   const management = deriveMCPManagementFilter(server);
-  if (!management) return null;
+  if (!management) return workspaceProfileAuthFilter(server);
   const owner = management.owner ? { owner: management.owner } : {};
   if (management.scope === "workspace") {
     return { scope: "workspace", workspace_id: management.workspace_id, ...owner };
@@ -157,6 +179,23 @@ export function deriveMCPAuthFilter(server: SettingsMCPServerEntry): SettingsMCP
     };
   }
   return { scope: "user", ...owner };
+}
+
+/**
+ * A project profile's own config or sidecar has no management filter, but it signs in: the daemon
+ * reads `profile` plus `workspace_id` as that project profile's credential.
+ */
+function workspaceProfileAuthFilter(server: SettingsMCPServerEntry): SettingsMCPAuthFilter | null {
+  const source = server.source_metadata?.effective_source;
+  if (
+    source?.kind !== "workspace-profile-config" &&
+    source?.kind !== "workspace-profile-mcp-sidecar"
+  ) {
+    return null;
+  }
+  const profile = source.profile?.trim();
+  const workspaceId = source.workspace_id?.trim();
+  return profile && workspaceId ? { scope: "profile", profile, workspace_id: workspaceId } : null;
 }
 
 /**
@@ -232,6 +271,14 @@ const SUMMARY_DANGER_LABEL: Record<string, string> = {
  */
 export function summarizeMCPStatus(server: SettingsMCPServerEntry): MCPStatusCell {
   if (server.disabled) return { label: "Off", tone: "neutral" };
+  const ended = endedSignInReason(server);
+  if (ended && isOAuthRepairable(server)) {
+    return {
+      label: "Sign-in ended",
+      tone: "warning",
+      code: `The provider ended this sign-in (${ended}). Sign in again.`,
+    };
+  }
   const runtime = server.runtime_status;
   const auth = server.auth_status?.status;
   const dangerLabel = runtime ? SUMMARY_DANGER_LABEL[runtime.state] : undefined;

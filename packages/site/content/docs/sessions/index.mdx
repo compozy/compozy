@@ -131,6 +131,8 @@ in another project. A pin that is archived or in Later stays pinned but carries 
 back. A project whose only sessions you pinned leaves the list until you unpin.
 **Unpin** returns the session and its children to their group and folder at the positions they
 held; pinning never changes a session's parent, folder, or manual position.
+When children rank before their parent, the Active page still shows them under that parent if it
+matches the same filters.
 
 A new pin goes on top. Drag a pin up or down inside Pinned, or use **Move up** and **Move down** in
 its **Move** menu, to set your own order; it stays the same after a reload and in every window.
@@ -241,6 +243,41 @@ Pinned Session windows and windows on other desktops are never reused. The conve
 screen keeps running and keeps its unsent draft; pick it again from the window's sessions sidebar.
 A session that already has its own window focuses that window. When you fork or continue a session,
 choose **New window** to keep both conversations on screen side by side.
+
+## Switch agents from the composer
+
+The composer's control row starts with the agent picker, before the model picker. It lists your
+on-demand agents. Always-on agents are not listed: they run as their own instances.
+
+1. Choose another agent, for example a spec agent when you are ready to implement.
+   The model picker gives way to the note "Send to switch agents".
+2. Type the message and send it.
+
+CompozyOS continues the conversation with that agent, the same way as **Continue with another
+agent**, and sends your message as its first message. A terminal excerpt you staged goes with the
+message. The conversation keeps its place in the window and session list. The new agent uses
+its default model. Open **Earlier conversation** to see the messages from previous agents.
+To cancel before you send, select **Cancel** or choose the current agent again.
+
+On a remote computer, the picker lists agents from the session's profile on that computer.
+The new session runs on the same computer. **Continue with another agent** in the session menu
+also uses that computer and profile. Use the menu to choose a model or a route.
+On older remote computers, switching creates a separate session and keeps the source in the
+session list.
+
+Wait for the current turn to finish before you switch. Let active monitors, queued or Later messages,
+and running child sessions or subagents finish. Wait for any replies from other sessions.
+If another session is waiting for a reply from this session, let this session answer first.
+If the source remains open in a window, select **Open the current one** to continue the
+conversation. Deleting the current session restores its immediate predecessor.
+Earlier conversation keeps its attachments. Use the current session to archive the conversation
+or move it to Later. Its existing children follow it in the session list.
+
+The picker is available for live user sessions outside an always-on agent's main session.
+Send the text first. Attach files in the new session.
+
+If the new session starts but its first message fails, the error message offers **Open new
+session**. Open it there instead of sending again.
 
 ## Resize the sessions sidebar
 
@@ -444,6 +481,7 @@ The move is refused, with the reason in the dialog, when the session:
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
   detached checkout, or a worktree that belongs to a task run
 - changed worktrees while the move was starting (try again)
+- continued the conversation through an agent switch that replaced an earlier session
 
 If a step fails after the original was archived, the daemon undoes the move: it releases the new
 checkout, checks the branch out again for the original profile, unarchives the original, and

@@ -107,16 +107,20 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 		m.finishFinalization(session.ID, err)
 		return
 	}
+	// Snapshot post-stop observers before releasing the stop barrier so Stop() callers
+	// cannot observe post-return observer rewiring during finalization cleanup.
+	replyWatches := m.ReplyWatches()
+	subagentService := m.subagentService()
 	// Keep post-stop work drainable while releasing the barrier its transcript reads need.
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
 	m.retryChildSettleWake(ctx, info)
-	if service := m.ReplyWatches(); service != nil {
-		service.OnTurnSettled(ctx, session.ID, "")
+	if replyWatches != nil {
+		replyWatches.OnTurnSettled(ctx, session.ID, "")
 	}
-	if service := m.subagentService(); service != nil {
-		m.logSubagentError(service.OnChildSettled(ctx, session.ID))
+	if subagentService != nil {
+		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
 	}
 }
 
@@ -138,14 +142,14 @@ func (m *Manager) markStorageStopped(ctx context.Context, session *Session, caus
 // finishStoppedPersistence retains the receipt until stop history, Goal cancellation
 // and supervised task recovery settle.
 func (m *Manager) finishStoppedPersistence(ctx context.Context, session *Session) error {
+	if err := m.markSessionStopped(ctx, session); err != nil {
+		m.dispatchSessionPostStop(ctx, session)
+		return errors.Join(session.stopFinalizationErr, err)
+	}
 	if err := m.cancelSessionInteractions(ctx, session.ID, "session-stopped"); err != nil {
 		session.setPendingStopState(true, true)
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(session.stopFinalizationErr, ErrRecoveryPersistence, err)
-	}
-	if err := m.markSessionStopped(ctx, session); err != nil {
-		m.dispatchSessionPostStop(ctx, session)
-		return errors.Join(session.stopFinalizationErr, err)
 	}
 	if err := m.stopSessionGoals(ctx, session.Info()); err != nil {
 		session.setPendingStopState(true, true)

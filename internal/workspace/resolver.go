@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +55,8 @@ type Resolver struct {
 	agentConfigWatched    map[string]struct{}
 	agentConfigGeneration uint64
 	skillsConfigCache     map[string]*cachedSkillsConfig
+	identityCache         map[string]cachedIdentityEntry
+	rootCanonicalCache    map[string]cachedCanonicalRoot
 }
 
 var _ RuntimeResolver = (*Resolver)(nil)
@@ -103,6 +103,8 @@ func NewResolver(store Store, opts ...Option) (*Resolver, error) {
 		agentConfigCache:    make(map[string]*cachedAgentConfig),
 		agentConfigObserved: make(map[string]*agentConfigObservation),
 		skillsConfigCache:   make(map[string]*cachedSkillsConfig),
+		identityCache:       make(map[string]cachedIdentityEntry),
+		rootCanonicalCache:  make(map[string]cachedCanonicalRoot),
 	}, nil
 }
 
@@ -402,6 +404,8 @@ func (r *Resolver) InvalidateAll() {
 	clear(r.cache)
 	clear(r.agentConfigCache)
 	clear(r.skillsConfigCache)
+	clear(r.identityCache)
+	clear(r.rootCanonicalCache)
 	r.mu.Unlock()
 	if r.invalidationHook != nil {
 		r.invalidationHook()
@@ -452,46 +456,4 @@ func (r *Resolver) buildResolvedWorkspace(
 		Skills:              cloneSkillPaths(skills),
 		ResolvedAt:          r.now(),
 	}, nil
-}
-
-func resolvedProfileRoot(profilesDir, profileName string) string {
-	if strings.TrimSpace(profileName) == "" || strings.TrimSpace(profilesDir) == "" {
-		return ""
-	}
-	return filepath.Join(profilesDir, profileName)
-}
-
-func workspaceProfileCacheKey(workspaceID, profileName string) string {
-	trimmedProfile := strings.TrimSpace(profileName)
-	if trimmedProfile == "" {
-		return strings.TrimSpace(workspaceID)
-	}
-	return strings.TrimSpace(workspaceID) + "\x00" + trimmedProfile
-}
-
-// canReuse requires matching dependency snapshots, merged skills, and workspace runtime overrides.
-func (c *cachedEntry) canReuse(ws Workspace, scan workspaceScan) bool {
-	if c == nil {
-		return false
-	}
-	if !filesnap.Equal(c.snapshots, scan.snapshots) || !slices.Equal(c.resolved.Skills, mergeSkillPaths(scan.skills)) {
-		return false
-	}
-	return sameWorkspaceRuntimeInputs(c.workspace, ws)
-}
-
-// evictExpiredLocked expires both resolver caches by last access while the resolver mutex is held.
-func (r *Resolver) evictExpiredLocked(now time.Time) {
-	cutoff := now.Add(-r.cacheTTL)
-	r.evictAgentConfigCacheLocked(cutoff)
-	r.evictSkillsConfigCacheLocked(cutoff)
-	for workspaceID, entry := range r.cache {
-		if entry.lastAccess.Before(cutoff) {
-			r.logger.Debug("workspace.cache.evict",
-				"workspace_id", workspaceID,
-				"age_minutes", int(now.Sub(entry.lastAccess).Minutes()),
-			)
-			delete(r.cache, workspaceID)
-		}
-	}
 }

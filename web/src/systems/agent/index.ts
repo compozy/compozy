@@ -420,6 +420,7 @@ export { markAgentInstanceSeen, type AgentInstanceRef } from "./adapters/agent-i
 export {
   AgentIdentityCatalogContext,
   AgentIdentityScopeContext,
+  noAgentCatalog,
 } from "./lib/agent-identity-context";
 export { InlineCodeText } from "./components/inline-code-text";
 

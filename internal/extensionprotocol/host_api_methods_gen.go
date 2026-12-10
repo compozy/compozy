@@ -17,11 +17,15 @@ const (
 	HostAPIMethodSessionsUnarchive        HostAPIMethod = "sessions/unarchive"
 	HostAPIMethodSessionsStatus           HostAPIMethod = "sessions/status"
 	HostAPIMethodSessionsEvents           HostAPIMethod = "sessions/events"
+	HostAPIMethodSessionsRead             HostAPIMethod = "sessions/read"
 	HostAPIMethodSessionsSoulRefresh      HostAPIMethod = "sessions/soul/refresh"
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
+	HostAPIMethodSessionsVerdict          HostAPIMethod = "sessions/verdict"
+	HostAPIMethodSessionsUsage            HostAPIMethod = "sessions/usage"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
+	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
 	HostAPIMethodSkillsList               HostAPIMethod = "skills/list"
 	HostAPIMethodModelsList               HostAPIMethod = "models/list"
 	HostAPIMethodModelsRefresh            HostAPIMethod = "models/refresh"
@@ -56,24 +60,9 @@ const (
 	HostAPIMethodAutomationTriggersRuns   HostAPIMethod = "automation/triggers/runs"
 	HostAPIMethodAutomationTriggersFire   HostAPIMethod = "automation/triggers/fire"
 	HostAPIMethodAutomationRuns           HostAPIMethod = "automation/runs"
-	HostAPIMethodTasks                    HostAPIMethod = "tasks"
-	HostAPIMethodTasksGet                 HostAPIMethod = "tasks/get"
-	HostAPIMethodTasksTimeline            HostAPIMethod = "tasks/timeline"
-	HostAPIMethodTasksTree                HostAPIMethod = "tasks/tree"
-	HostAPIMethodTasksDashboard           HostAPIMethod = "tasks/dashboard"
-	HostAPIMethodTasksInbox               HostAPIMethod = "tasks/inbox"
-	HostAPIMethodTasksCreate              HostAPIMethod = "tasks/create"
-	HostAPIMethodTasksUpdate              HostAPIMethod = "tasks/update"
-	HostAPIMethodTasksCancel              HostAPIMethod = "tasks/cancel"
-	HostAPIMethodTasksRuns                HostAPIMethod = "tasks/runs"
-	HostAPIMethodTasksRunsGet             HostAPIMethod = "tasks/runs/get"
-	HostAPIMethodTasksRunsResult          HostAPIMethod = "tasks/runs/result"
-	HostAPIMethodTasksRunsEnqueue         HostAPIMethod = "tasks/runs/enqueue"
-	HostAPIMethodTasksRunsStart           HostAPIMethod = "tasks/runs/start"
-	HostAPIMethodTasksRunsAttachSession   HostAPIMethod = "tasks/runs/attach_session"
-	HostAPIMethodTasksRunsComplete        HostAPIMethod = "tasks/runs/complete"
-	HostAPIMethodTasksRunsFail            HostAPIMethod = "tasks/runs/fail"
-	HostAPIMethodTasksRunsCancel          HostAPIMethod = "tasks/runs/cancel"
+	HostAPIMethodLoopExecutionsList       HostAPIMethod = "loops/executions/list"
+	HostAPIMethodLoopExecutionsGet        HostAPIMethod = "loops/executions/get"
+	HostAPIMethodLoopExecutionsResult     HostAPIMethod = "loops/executions/result"
 	HostAPIMethodResourcesList            HostAPIMethod = "resources/list"
 	HostAPIMethodResourcesGet             HostAPIMethod = "resources/get"
 	HostAPIMethodResourcesSnapshot        HostAPIMethod = "resources/snapshot"
@@ -95,11 +84,15 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsUnarchive,
 	HostAPIMethodSessionsStatus,
 	HostAPIMethodSessionsEvents,
+	HostAPIMethodSessionsRead,
 	HostAPIMethodSessionsSoulRefresh,
 	HostAPIMethodSessionsHealthGet,
 	HostAPIMethodSessionsStatusGet,
+	HostAPIMethodSessionsVerdict,
+	HostAPIMethodSessionsUsage,
 	HostAPIMethodObserveHealth,
 	HostAPIMethodListLogs,
+	HostAPIMethodLoopsUsage,
 	HostAPIMethodSkillsList,
 	HostAPIMethodModelsList,
 	HostAPIMethodModelsRefresh,
@@ -134,24 +127,9 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAutomationTriggersRuns,
 	HostAPIMethodAutomationTriggersFire,
 	HostAPIMethodAutomationRuns,
-	HostAPIMethodTasks,
-	HostAPIMethodTasksGet,
-	HostAPIMethodTasksTimeline,
-	HostAPIMethodTasksTree,
-	HostAPIMethodTasksDashboard,
-	HostAPIMethodTasksInbox,
-	HostAPIMethodTasksCreate,
-	HostAPIMethodTasksUpdate,
-	HostAPIMethodTasksCancel,
-	HostAPIMethodTasksRuns,
-	HostAPIMethodTasksRunsGet,
-	HostAPIMethodTasksRunsResult,
-	HostAPIMethodTasksRunsEnqueue,
-	HostAPIMethodTasksRunsStart,
-	HostAPIMethodTasksRunsAttachSession,
-	HostAPIMethodTasksRunsComplete,
-	HostAPIMethodTasksRunsFail,
-	HostAPIMethodTasksRunsCancel,
+	HostAPIMethodLoopExecutionsList,
+	HostAPIMethodLoopExecutionsGet,
+	HostAPIMethodLoopExecutionsResult,
 	HostAPIMethodResourcesList,
 	HostAPIMethodResourcesGet,
 	HostAPIMethodResourcesSnapshot,

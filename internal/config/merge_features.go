@@ -60,31 +60,6 @@ func (o extensionsRateLimitOverlay) Apply(dst *ExtensionsResourceRateLimitConfig
 	}
 }
 
-func (o autonomyOverlay) Apply(dst *AutonomyConfig) {
-	if o.BlockRecurrenceLimit != nil {
-		dst.BlockRecurrenceLimit = *o.BlockRecurrenceLimit
-	}
-	o.Scheduler.Apply(&dst.Scheduler)
-}
-
-func (o schedulerOverlay) Apply(dst *SchedulerConfig) {
-	if o.FanOutAfter != nil {
-		dst.FanOutAfter = *o.FanOutAfter
-	}
-	if o.SpawnAfter != nil {
-		dst.SpawnAfter = *o.SpawnAfter
-	}
-	if o.EventAfter != nil {
-		dst.EventAfter = *o.EventAfter
-	}
-	if o.NeedsAttentionAfter != nil {
-		dst.NeedsAttentionAfter = *o.NeedsAttentionAfter
-	}
-	if o.MinQueuedAge != nil {
-		dst.MinQueuedAge = *o.MinQueuedAge
-	}
-}
-
 func (o hooksOverlay) Apply(dst *HooksConfig) error {
 	if len(o.Declarations) == 0 {
 		return nil

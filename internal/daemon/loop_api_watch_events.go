@@ -17,11 +17,11 @@ import (
 // explicit contract projection of the loop domain park state — no internal DSL/watch
 // types cross the wire (ADR-024 §8).
 func loopWatchEventsReadModel(
-	run looppkg.Run,
+	run *looppkg.Run,
 	executedDefinition *contract.LoopDefinitionDocument,
 	generations []contract.LoopGenerationPayload,
 ) (*contract.LoopWatchEventsState, error) {
-	if executedDefinition == nil || run.Generation <= 0 {
+	if run == nil || executedDefinition == nil || run.Generation <= 0 {
 		return nil, nil
 	}
 	watchNodes := watchEventsNodeIDs(*executedDefinition)

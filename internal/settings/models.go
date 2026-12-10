@@ -205,6 +205,7 @@ type SectionRequest struct {
 type SectionUpdateRequest struct {
 	Marketplace *compozyconfig.MarketplaceCatalogConfig
 	SectionRequest
+	ExpectedRevision               string
 	General                        *GeneralSettings
 	Persona                        *compozyconfig.DefaultsConfig
 	Roles                          *compozyconfig.RolesConfig
@@ -277,6 +278,7 @@ type SectionEnvelope struct {
 	Marketplace     *compozyconfig.MarketplaceCatalogConfig
 	Section         SectionName
 	Scope           ScopeKind
+	Revision        string
 	WorkspaceID     string
 	ProfileName     string
 	AgentName       string
@@ -324,8 +326,11 @@ type MutationResult struct {
 	Warnings        []string         `json:"warnings,omitempty"`
 	Lifecycle       lifecycle.Lifecycle
 	DiffClass       lifecycle.DiffClass
-	MCPServer       *MCPServerItem `json:"-"`
+	MCPServer       *MCPServerItem   `json:"-"`
+	Revision        string           `json:"revision,omitempty"`
+	Envelope        *SectionEnvelope `json:"-"`
 	writePath       string
+	projectionErr   error
 }
 
 // MutationDescriptor identifies the changed fields or action behind one mutation.
@@ -356,6 +361,8 @@ type ApplyResult struct {
 	Record          ApplyRecord
 	Section         SectionName
 	Scope           ScopeKind
+	Revision        string
+	Envelope        *SectionEnvelope
 	WriteTarget     WriteTargetKind
 	WorkspaceID     string
 	ProfileName     string

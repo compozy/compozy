@@ -43,6 +43,7 @@ import {
   peekSessionTerminalQuote,
   stageSessionTerminalQuote,
 } from "@/systems/session/lib/session-terminal-quote";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 
 import type { LayoutDesktop } from "../../lib/window-manager-types";
 import type { OsAppId, OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
@@ -242,12 +243,12 @@ vi.mock("@/systems/session", async importOriginal => ({
         idle: counts.idle,
       },
       loading: paletteMocks.sessionsLoading,
+      placeholder: false,
+      loadingMore: false,
       failed: false,
-      next: matching.length > 100,
-      previous: false,
+      hasMore: matching.length > 100,
       paging: false,
-      nextPage: paletteMocks.nextCatalogPage,
-      previousPage: paletteMocks.previousCatalogPage,
+      loadMore: paletteMocks.nextCatalogPage,
       retry: vi.fn(),
     };
   },
@@ -428,18 +429,18 @@ vi.mock("../../stores/window-manager-store", async () => {
 
 function windowFixture(overrides: Partial<OsWindow> = {}): OsWindow {
   return {
-    app: "tasks",
+    app: "loops",
     desktopId: "desktop:alpha",
-    id: "window:tasks",
+    id: "window:loops",
     inSplit: false,
     instanceKey: null,
     navStack: [],
     nodeId: null,
     pinned: false,
-    route: { pathname: "/tasks", search: {} },
+    route: { pathname: "/loops", search: {} },
     shown: true,
     tabActive: true,
-    tabId: "tab:tasks",
+    tabId: "tab:loops",
     ...overrides,
   };
 }
@@ -454,7 +455,7 @@ const DESKTOPS: readonly LayoutDesktop[] = [
       {
         id: "tab:alpha",
         pinned: false,
-        root: { id: "leaf:alpha", kind: "leaf", windowId: "window:tasks" },
+        root: { id: "leaf:alpha", kind: "leaf", windowId: "window:loops" },
       },
     ],
   },
@@ -528,10 +529,10 @@ const PALETTE_REGISTRY: PaletteRegistry = (() => {
       execution: { retry_safe: true, single_flight: false },
     }),
     paletteCommand({
-      id: "app.open.tasks",
-      title: "Open Tasks",
+      id: "app.open.loops",
+      title: "Open Loops",
       section: "Apps",
-      action: { kind: "navigate", app: "tasks" },
+      action: { kind: "navigate", app: "loops" },
       execution: { retry_safe: true, single_flight: false },
     }),
     paletteCommand({
@@ -765,7 +766,7 @@ function resetPaletteHarness() {
   paletteMocks.workspaceGroups = [];
   paletteMocks.writeViewStack([]);
   paletteMocks.windowSlots.clear();
-  paletteMocks.desktop = desktopFixture({ "window:tasks": windowFixture() }, "window:tasks");
+  paletteMocks.desktop = desktopFixture({ "window:loops": windowFixture() }, "window:loops");
   paletteMocks.commandAvailable = false;
   clearChooseSessionTerminalQuote();
 }
@@ -805,11 +806,11 @@ describe("useOsPaletteRoot", () => {
     const user = userEvent.setup();
     renderPalette();
 
-    expect(screen.getByTestId("os-palette-command-app.open.tasks")).toBeInTheDocument();
-    await user.click(screen.getByTestId("os-palette-command-app.open.tasks"));
+    expect(screen.getByTestId("os-palette-command-app.open.loops")).toBeInTheDocument();
+    await user.click(screen.getByTestId("os-palette-command-app.open.loops"));
 
     expect(paletteDispatch.run).toHaveBeenCalledOnce();
-    expect(paletteDispatch.run.mock.lastCall?.[0]).toMatchObject({ id: "app.open.tasks" });
+    expect(paletteDispatch.run.mock.lastCall?.[0]).toMatchObject({ id: "app.open.loops" });
   });
 
   it("Should never widen session lookup to every project while resolution is pending [RA0289]", () => {
@@ -979,14 +980,14 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.paletteIntent = { kind: "destination", windowId: "window:new-tab" };
     paletteMocks.desktop = desktopFixture(
       {
-        "window:tasks": windowFixture({ id: "window:tasks", app: "tasks" }),
+        "window:loops": windowFixture({ id: "window:loops", app: "loops" }),
         "window:new-tab": newTabWindowFixture(),
       },
       "window:new-tab"
     );
     const { result } = renderRoot();
-    const command = PALETTE_REGISTRY.byId.get("app.open.tasks");
-    if (command === undefined) throw new Error("Expected the Tasks command fixture.");
+    const command = PALETTE_REGISTRY.byId.get("app.open.loops");
+    if (command === undefined) throw new Error("Expected the Loops command fixture.");
 
     await act(async () => {
       result.current.runCommand(command);
@@ -994,7 +995,7 @@ describe("useOsPaletteRoot", () => {
 
     expect(paletteMocks.paletteIntentCleared).toHaveBeenCalledOnce();
     expect(paletteMocks.coordinator.userOpen).toHaveBeenCalledWith({
-      app: "tasks",
+      app: "loops",
       afterWindowId: "window:new-tab",
     });
     await waitFor(() => expect(paletteMocks.closeWindow).toHaveBeenCalledWith("window:new-tab"));
@@ -1004,8 +1005,8 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.paletteIntent = { kind: "destination", windowId: "window:new-tab" };
     paletteMocks.desktop = desktopFixture(
       {
-        "window:tasks": windowFixture({ id: "window:tasks", app: "tasks", inSplit: true }),
-        "window:new-tab": { ...newTabWindowFixture(), inSplit: true, tabId: "tab:tasks" },
+        "window:loops": windowFixture({ id: "window:loops", app: "loops", inSplit: true }),
+        "window:new-tab": { ...newTabWindowFixture(), inSplit: true, tabId: "tab:loops" },
       },
       "window:new-tab"
     );
@@ -1033,7 +1034,7 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.paletteIntent = { kind: "destination", windowId: "window:new-tab" };
     paletteMocks.desktop = desktopFixture(
       {
-        "window:tasks": windowFixture({ id: "window:tasks", app: "tasks" }),
+        "window:loops": windowFixture({ id: "window:loops", app: "loops" }),
         "window:new-tab": newTabWindowFixture(),
       },
       "window:new-tab"
@@ -1059,7 +1060,7 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.paletteIntent = { kind: "destination", windowId: "window:new-tab" };
     paletteMocks.desktop = desktopFixture(
       {
-        "window:tasks": windowFixture({ id: "window:tasks", app: "tasks" }),
+        "window:loops": windowFixture({ id: "window:loops", app: "loops" }),
         "window:new-tab": newTabWindowFixture(),
       },
       "window:new-tab"
@@ -1161,36 +1162,48 @@ describe("useOsPaletteRoot", () => {
     expect(peekChooseSessionTerminalQuote()).toBeNull();
   });
 
-  it("Should stage a choose-held quote exactly once onto the picked session", async () => {
-    const held = stageSessionTerminalQuote({
-      sessionId: "session:held",
-      terminalId: "term-4f21c9a03b7e",
-      fromLine: 1,
-      lines: ["chosen quote"],
-    });
-    clearSessionTerminalQuote("session:held");
-    holdChooseSessionTerminalQuote(held);
-
-    const { result } = renderRoot();
-    await act(async () => {
-      result.current.openSession({
-        sessionId: "session:one",
-        title: "One",
-        agentName: "codex",
-        workspaceId: "workspace:alpha",
-        route: { pathname: "/agents/codex/sessions/session%3Aone", search: {} },
+  it.each([undefined, "cmp_remote"])(
+    "Should stage a choose-held quote exactly once on %s",
+    async computerId => {
+      const held = stageSessionTerminalQuote({
+        sessionId: "session:held",
+        terminalId: "term-4f21c9a03b7e",
+        fromLine: 1,
+        lines: ["chosen quote"],
       });
-    });
+      clearSessionTerminalQuote("session:held");
+      holdChooseSessionTerminalQuote(held);
 
-    expect(peekSessionTerminalQuote("session:one")?.text).toBe(held.text);
-    expect(peekChooseSessionTerminalQuote()).toBeNull();
-    clearSessionTerminalQuote("session:one");
-  });
+      const { result } = renderRoot();
+      await act(async () => {
+        result.current.openSession({
+          sessionId: "session:one",
+          title: "One",
+          agentName: "codex",
+          workspaceId: "workspace:alpha",
+          ...(computerId ? { computerId } : {}),
+          route: {
+            pathname: "/agents/codex/sessions/session%3Aone",
+            search: computerId ? { computer: computerId } : {},
+          },
+        });
+      });
+
+      const sessionKey = sessionRowKey({
+        sessionId: "session:one",
+        computerId: computerId ?? "local",
+      });
+      expect(peekSessionTerminalQuote(sessionKey)?.text).toBe(held.text);
+      if (computerId) expect(peekSessionTerminalQuote("session:one")).toBeNull();
+      expect(peekChooseSessionTerminalQuote()).toBeNull();
+      clearSessionTerminalQuote(sessionKey);
+    }
+  );
 
   it("Should open a concrete domain row on its identity route", async () => {
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("workspace:alpha"),
     };
     const onOpenChange = vi.fn();
@@ -1198,10 +1211,10 @@ describe("useOsPaletteRoot", () => {
 
     await act(async () => {
       result.current.openDomainRow({
-        app: "tasks",
-        key: "task:task-42",
+        app: "loops",
+        key: "loop:task-42",
         label: "Review release",
-        route: { pathname: "/tasks/task-42", search: {} },
+        route: { pathname: "/loops/task-42", search: {} },
         workspaceId: "workspace:alpha",
       });
     });
@@ -1211,9 +1224,9 @@ describe("useOsPaletteRoot", () => {
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
     expect(paletteMocks.openItem).toHaveBeenCalledExactlyOnceWith(
       {
-        app: "tasks",
+        app: "loops",
         binding: { kind: "project", workspaceId: "workspace:alpha" },
-        route: { pathname: "/tasks/task-42", search: {} },
+        route: { pathname: "/loops/task-42", search: {} },
       },
       "Couldn't open Review release. Try again."
     );
@@ -1227,7 +1240,7 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.scope = "global";
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("global"),
     };
     const { result } = renderRoot(true);
@@ -1264,16 +1277,16 @@ describe("useOsPaletteRoot", () => {
     expect(paletteMocks.openItem).toHaveBeenCalledTimes(1);
   });
 
-  it("Should bind a User task row to the User scope", async () => {
+  it("Should bind a User loop row to the User scope", async () => {
     paletteMocks.scope = "global";
     const { result } = renderRoot(true);
 
     await act(async () => {
       result.current.openDomainRow({
-        app: "tasks",
-        key: "task:task-user",
-        label: "User task",
-        route: { pathname: "/tasks/task-user", search: {} },
+        app: "loops",
+        key: "loop:task-user",
+        label: "User loop",
+        route: { pathname: "/loops/task-user", search: {} },
       });
     });
 
@@ -1286,7 +1299,7 @@ describe("useOsPaletteRoot", () => {
   it("Should open a terminal catalog row as that instance, not a session", async () => {
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("workspace:alpha"),
     };
     const { result } = renderRoot(true);
@@ -1313,7 +1326,7 @@ describe("useOsPaletteRoot", () => {
   it("Should report when the coordinator refuses a concrete domain target", async () => {
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("workspace:alpha"),
     };
     paletteMocks.coordinator.userOpen.mockResolvedValueOnce(null);
@@ -1341,7 +1354,7 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.scope = "global";
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("workspace:alpha"),
     };
     const onOpenChange = vi.fn();
@@ -1379,7 +1392,7 @@ describe("useOsPaletteRoot", () => {
     paletteMocks.scope = "global";
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("workspace:alpha"),
     };
     const onOpenChange = vi.fn();
@@ -1417,7 +1430,7 @@ describe("useOsPaletteRoot", () => {
   it("Should wait for the window manager workspace after the runtime is ready", async () => {
     paletteMocks.commandAvailable = true;
     paletteMocks.desktop = {
-      ...desktopFixture({ "window:tasks": windowFixture() }, "window:tasks"),
+      ...desktopFixture({ "window:loops": windowFixture() }, "window:loops"),
       snapshot: commandSnapshot("workspace:stale"),
     };
     const onOpenChange = vi.fn();
@@ -1472,21 +1485,21 @@ describe("useOsPaletteRoot", () => {
   it("Should preserve the selected tab route by activating its existing window [UT-090]", async () => {
     paletteMocks.desktop = desktopFixture(
       {
-        "window:deep-task": windowFixture({
-          id: "window:deep-task",
-          navStack: [{ pathname: "/tasks", search: {} }],
-          route: { pathname: "/tasks/task-42", search: { pane: "activity" } },
+        "window:deep-loop": windowFixture({
+          id: "window:deep-loop",
+          navStack: [{ pathname: "/loops", search: {} }],
+          route: { pathname: "/loops/task-42", search: { pane: "activity" } },
         }),
       },
-      "window:deep-task"
+      "window:deep-loop"
     );
     const { result } = renderRoot();
 
     await act(async () => {
-      result.current.goToTab("window:deep-task");
+      result.current.goToTab("window:deep-loop");
     });
 
-    expect(paletteMocks.coordinator.userActivateWindow).toHaveBeenCalledWith("window:deep-task");
+    expect(paletteMocks.coordinator.userActivateWindow).toHaveBeenCalledWith("window:deep-loop");
   });
 
   // Invariant: the link command reaches the focused session's one dialog, only once asked for.
@@ -1608,8 +1621,8 @@ describe("useOsPaletteRoot", () => {
     const rendered = renderPalette();
 
     expect(screen.getByText("Go to tab")).toBeInTheDocument();
-    expect(screen.getByTestId("os-palette-tab-window:alpha")).toHaveTextContent("TasksAlpha");
-    expect(screen.getByTestId("os-palette-tab-window:beta")).toHaveTextContent("TasksBeta");
+    expect(screen.getByTestId("os-palette-tab-window:alpha")).toHaveTextContent("LoopsAlpha");
+    expect(screen.getByTestId("os-palette-tab-window:beta")).toHaveTextContent("LoopsBeta");
     expect(screen.getByTestId("os-palette-tab-window:waiting")).toHaveTextContent(
       "Needs input1Beta"
     );
@@ -1729,12 +1742,12 @@ describe("palette nested views", () => {
     const user = userEvent.setup();
     paletteMocks.sessions = [paletteSession({ id: "s-1", name: "Refactor session store" })];
     const rendered = renderPalette();
-    expect(screen.getByTestId("os-palette-command-app.open.tasks")).toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-command-app.open.loops")).toBeInTheDocument();
 
     await pushSessionsView(user);
     expect(screen.getByTestId("os-palette-session-view-s-1")).toBeInTheDocument();
     // No root row bleeds into the level (BR-32): the view owns the surface.
-    expect(screen.queryByTestId("os-palette-command-app.open.tasks")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-palette-command-app.open.loops")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("os-palette-command-palette.view.sessions")
     ).not.toBeInTheDocument();
@@ -1933,20 +1946,20 @@ describe("palette nested views", () => {
 
   it("Should keep the selected domain row when an earlier async domain arrives [UT-114]", async () => {
     const user = userEvent.setup();
-    const taskRows = ["alpha", "beta"].map(id => ({
-      key: `task:${id}`,
-      label: `Task ${id}`,
-      app: "tasks" as const,
-      route: { pathname: "/tasks", search: { q: id } },
+    const loopRows = ["alpha", "beta"].map(id => ({
+      key: `loop:${id}`,
+      label: `Loop ${id}`,
+      app: "loops" as const,
+      route: { pathname: "/loops", search: { q: id } },
     }));
     paletteMocks.domainSections = [
-      { title: "Tasks", rows: taskRows, total: taskRows.length, loading: false, error: null },
+      { title: "Loops", rows: loopRows, total: loopRows.length, loading: false, error: null },
     ];
     const rendered = renderPalette();
 
-    const selectedTask = screen.getByTestId("os-palette-domain-row-task:beta");
-    await user.hover(selectedTask);
-    expect(selectedTask).toHaveAttribute("aria-selected", "true");
+    const selectedLoop = screen.getByTestId("os-palette-domain-row-loop:beta");
+    await user.hover(selectedLoop);
+    expect(selectedLoop).toHaveAttribute("aria-selected", "true");
 
     paletteMocks.domainSections = [
       {
@@ -1963,7 +1976,7 @@ describe("palette nested views", () => {
         loading: false,
         error: null,
       },
-      { title: "Tasks", rows: taskRows, total: taskRows.length, loading: false, error: null },
+      { title: "Loops", rows: loopRows, total: loopRows.length, loading: false, error: null },
     ];
     rendered.rerender(
       <PaletteHarness>
@@ -1971,7 +1984,7 @@ describe("palette nested views", () => {
       </PaletteHarness>
     );
 
-    expect(screen.getByTestId("os-palette-domain-row-task:beta")).toHaveAttribute(
+    expect(screen.getByTestId("os-palette-domain-row-loop:beta")).toHaveAttribute(
       "aria-selected",
       "true"
     );
@@ -1997,8 +2010,8 @@ describe("palette nested views", () => {
       expect.objectContaining({ sort: "navigator", limit: 100 })
     );
     expect(screen.getByTestId("os-palette-session-filter-all")).toHaveTextContent(/All\s*212/);
-    expect(screen.getByText("100 sessions on this page.")).toBeInTheDocument();
-    await user.click(screen.getByTestId("os-palette-sessions-next"));
+    expect(screen.getByText("100 sessions loaded.")).toBeInTheDocument();
+    await user.click(screen.getByTestId("os-palette-sessions-load-more"));
     expect(paletteMocks.nextCatalogPage).toHaveBeenCalledTimes(1);
     await user.click(input);
     await user.paste("Session 211");
@@ -2067,13 +2080,13 @@ describe("palette nested views", () => {
   it("Should render a prepared domain section's cap, overflow, error, and labels [UT-113, UT-115, UT-116]", () => {
     paletteMocks.domainSections = [
       {
-        title: "Tasks",
+        title: "Loops",
         rows: Array.from({ length: TEST_WEIGHTS.entity_section_visible_cap }, (_, index) => ({
-          key: `task:${index}`,
-          label: `Task ${index}`,
+          key: `loop:${index}`,
+          label: `Loop ${index}`,
           workspaceLabel: "Alpha",
-          app: "tasks" as const,
-          route: { pathname: "/tasks", search: { q: `Task ${index}` } },
+          app: "loops" as const,
+          route: { pathname: "/loops", search: { q: `Loop ${index}` } },
         })),
         total: TEST_WEIGHTS.entity_section_visible_cap + 4,
         loading: false,
@@ -2089,7 +2102,7 @@ describe("palette nested views", () => {
     ];
     renderPalette();
 
-    expect(screen.getAllByTestId(/^os-palette-domain-row-task:/)).toHaveLength(
+    expect(screen.getAllByTestId(/^os-palette-domain-row-loop:/)).toHaveLength(
       TEST_WEIGHTS.entity_section_visible_cap
     );
     expect(
@@ -2100,7 +2113,7 @@ describe("palette nested views", () => {
     expect(screen.getByTestId("os-palette-domain-error-jobs")).toHaveTextContent(
       "Jobs: transport offline"
     );
-    for (const row of screen.getAllByTestId(/^os-palette-domain-row-task:/)) {
+    for (const row of screen.getAllByTestId(/^os-palette-domain-row-loop:/)) {
       expect(within(row).getByText("Alpha")).toBeInTheDocument();
     }
   });

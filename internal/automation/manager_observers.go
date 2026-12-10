@@ -79,9 +79,6 @@ func (o managerSessionObserver) OnSessionCreated(ctx context.Context, sess *sess
 
 func (o managerSessionObserver) OnSessionStopped(ctx context.Context, sess *session.Session) {
 	if o.manager != nil {
-		if sess != nil {
-			o.manager.DeleteAutomationSessionTaskActor(sess.ID)
-		}
 		o.manager.fireSessionStopped(ctx, sess)
 	}
 }

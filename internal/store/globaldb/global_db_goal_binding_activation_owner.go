@@ -13,7 +13,7 @@ import (
 
 func validateBindingActivationOwner(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 ) error {
 	if req.CellFence != nil {
@@ -36,7 +36,7 @@ func validateBindingActivationOwner(
 
 func validateBindingActivationCell(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.BindingKey,
 	fence goal.BindingCellFence,
 ) error {
@@ -44,7 +44,7 @@ func validateBindingActivationCell(
 		return fmt.Errorf("store: validate binding activation cell fence: %w", err)
 	}
 	if fence.Key.WorkspaceID != key.WorkspaceID || fence.Key.LoopRunID != key.LoopRunID ||
-		fence.Epoch < 0 || strings.TrimSpace(fence.TaskRunID) == "" {
+		fence.Epoch < 0 || strings.TrimSpace(fence.ExecutionID) == "" {
 		return fmt.Errorf("%w: binding activation cell owner is incomplete", looppkg.ErrValidation)
 	}
 	var exists int
@@ -55,14 +55,14 @@ func validateBindingActivationCell(
 		 JOIN loop_runs AS run ON run.id = output.loop_run_id
 		 WHERE output.loop_run_id = ? AND run.workspace_id = ? AND run.status = 'running'
 		   AND output.generation = ? AND output.node_id = ? AND output.item_index = ?
-		   AND output.status IN ('enqueued', 'running') AND output.epoch = ? AND output.task_run_id = ?`,
+		   AND output.status IN ('enqueued', 'running') AND output.epoch = ? AND output.execution_id = ?`,
 		string(key.LoopRunID),
 		string(key.WorkspaceID),
 		fence.Key.Generation,
 		string(fence.Key.NodeID),
 		fence.Key.ItemIndex,
 		fence.Epoch,
-		strings.TrimSpace(fence.TaskRunID),
+		strings.TrimSpace(fence.ExecutionID),
 	).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return goalControlStaleError("binding activation cell owner is stale")
@@ -75,7 +75,7 @@ func validateBindingActivationCell(
 
 func validateBindingActivationControlEpoch(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 ) error {
 	query := `SELECT 1 FROM loop_goal_checkpoints WHERE loop_run_id = ? AND control_epoch = ?`

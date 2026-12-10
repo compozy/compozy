@@ -24,6 +24,18 @@ The dynamic-source scheduler covers provider-live and extension sources. Both ex
 five-minute TTL and retain their last successful rows when a background, read-triggered, or explicit
 refresh fails.
 
+QA impact for [issue #2176](https://github.com/compozy/compozy/issues/2176).
+On Windows, install Node.js in its default location and sign in to Claude Code.
+Run `compozy provider models refresh claude --force --source provider_live:claude`.
+Confirm the live source succeeds and the model picker allows selection of live Claude models.
+The `Go (Windows terminal runtime)` CI job checks the batch launch with a fixture.
+The live provider refresh still requires a Windows machine with Claude credentials.
+
+QA impact for [issue #2188](https://github.com/compozy/compozy/issues/2188).
+The Windows CI job checks that an unsupported argument list returns `ErrUnsafeWindowsBatchArgs` before a custom batch file starts.
+For a recognized npm shim, the job checks that Node.js receives each original argument and the process record keeps the configured command.
+It also checks that the `npx` warm-up arguments still work with a batch path that contains spaces.
+
 QA 2026-08-27: an isolated Cursor discovery source advertised the synthetic logical model
 `qa-future-1`, which had no seed or source-code entry. An explicit refresh published it consistently
 through CLI, HTTP, and the native tool. A same-source failure retained it as `available_stale`; a

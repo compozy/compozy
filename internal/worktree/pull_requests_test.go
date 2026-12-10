@@ -15,6 +15,18 @@ import (
 // Owner: PullRequestService; this is its canonical suite (new subsystem).
 func TestPullRequestService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should return empty cached and refreshing reads without storage", func(t *testing.T) {
+		t.Parallel()
+		service := NewPullRequestService(t.Context(), nil, nil, nil, nil)
+		t.Cleanup(service.Close)
+		for _, read := range []func(context.Context, []PullRequestKey) map[PullRequestKey]PullRequestEntry{
+			service.Peek, service.Read,
+		} {
+			if entries := read(t.Context(), nil); entries == nil || len(entries) != 0 {
+				t.Fatalf("empty read returned %v", entries)
+			}
+		}
+	})
 	// Invariant: passive display reads preserve the no-PR backoff owned by this service.
 	t.Run("Should retain absence backoff across cached reads", func(t *testing.T) {
 		t.Parallel()

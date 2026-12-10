@@ -41,6 +41,7 @@ func (s *service) updateAttentionSection(
 	configChanges := diffAttentionRequest(cfg.Attention, desired)
 	mutesChanged := attentionWorkspaceMutesChanged(currentMutes, desired.MutedWorkspaces)
 	result, err := s.updateConfigSection(
+		ctx,
 		req.Section,
 		configChanges,
 		target,
@@ -57,7 +58,7 @@ func (s *service) updateAttentionSection(
 			profileID,
 			desired.MutedWorkspaces,
 		); err != nil {
-			rollbackErr := s.rollbackAttentionConfig(target, cfg.Attention, len(configChanges) > 0)
+			rollbackErr := s.rollbackAttentionConfig(ctx, target, cfg.Attention, len(configChanges) > 0)
 			return MutationResult{}, errors.Join(
 				fmt.Errorf("settings: replace attention workspace mutes: %w", err),
 				rollbackErr,
@@ -73,6 +74,7 @@ func (s *service) updateAttentionSection(
 }
 
 func (s *service) rollbackAttentionConfig(
+	ctx context.Context,
 	target compozyconfig.WriteTarget,
 	previous compozyconfig.AttentionConfig,
 	needed bool,
@@ -81,6 +83,7 @@ func (s *service) rollbackAttentionConfig(
 		return nil
 	}
 	_, err := s.updateConfigSection(
+		ctx,
 		SectionAttention,
 		[]string{"attention.toasts", "attention.sound", "attention.system"},
 		target,

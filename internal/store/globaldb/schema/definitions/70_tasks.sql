@@ -1,24 +1,15 @@
-CREATE TABLE scheduler_pause (
-			id         INTEGER PRIMARY KEY CHECK (id = 1),
-			paused     INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
-			paused_by  TEXT NOT NULL DEFAULT '',
-			paused_at  TEXT,
-			reason     TEXT NOT NULL DEFAULT '',
-			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);
-
-CREATE TABLE task_block_recurrences (
-			task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+CREATE TABLE archived_task_block_recurrences (
+			task_id    TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 			kind       TEXT NOT NULL,
 			count      INTEGER NOT NULL DEFAULT 0,
 			updated_at TEXT NOT NULL,
 			PRIMARY KEY (task_id, kind)
 		);
 
-CREATE TABLE task_blocks (
+CREATE TABLE archived_task_blocks (
 			id              TEXT PRIMARY KEY,
 			workspace_id    TEXT,
-			task_id         TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+			task_id         TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 			kind            TEXT NOT NULL CHECK (kind IN ('needs_input','capability','transient')),
 			reason          TEXT NOT NULL CHECK (length(reason) > 0),
 			details_json    TEXT,
@@ -32,27 +23,27 @@ CREATE TABLE task_blocks (
 			clear_note      TEXT
 		);
 
-CREATE TABLE task_dependencies (
-		task_id             TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-		depends_on_task_id  TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+CREATE TABLE archived_task_dependencies (
+		task_id             TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
+		depends_on_task_id  TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 		kind                TEXT NOT NULL CHECK (kind IN ('blocks')),
 		created_at          TEXT NOT NULL,
 		PRIMARY KEY (task_id, depends_on_task_id, kind),
 		CHECK (task_id <> depends_on_task_id)
 	);
 
-CREATE TABLE task_designation_rollups (
+CREATE TABLE archived_task_designation_rollups (
 			designation_group_id  TEXT PRIMARY KEY,
-			task_id               TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+			task_id               TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 			summary_json          TEXT NOT NULL,
 			created_at            TEXT NOT NULL
 		);
 
-CREATE TABLE task_events (
+CREATE TABLE archived_task_events (
 		id          TEXT PRIMARY KEY,
 		event_seq   INTEGER NOT NULL,
-		task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-		run_id      TEXT REFERENCES task_runs(id) ON DELETE SET NULL,
+		task_id     TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
+		run_id      TEXT REFERENCES archived_task_runs(id) ON DELETE SET NULL,
 		event_type  TEXT NOT NULL,
 		actor_kind  TEXT NOT NULL CHECK (
 			actor_kind IN (
@@ -70,8 +61,8 @@ CREATE TABLE task_events (
 		timestamp   TEXT NOT NULL
 	);
 
-CREATE TABLE task_triage_state (
-		task_id               TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+CREATE TABLE archived_task_triage_state (
+		task_id               TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 		actor_kind            TEXT NOT NULL CHECK (
 			actor_kind IN (
 				'human', 'agent_session', 'automation', 'extension', 'daemon'
@@ -86,13 +77,13 @@ CREATE TABLE task_triage_state (
 		PRIMARY KEY (task_id, actor_kind, actor_id)
 	);
 
-CREATE TABLE "tasks" (
+CREATE TABLE "archived_tasks" (
 		id              TEXT PRIMARY KEY,
 		profile_id      TEXT NOT NULL REFERENCES profiles(id),
 		identifier      TEXT,
 		scope           TEXT NOT NULL CHECK (scope IN ('global', 'workspace')),
 		workspace_id    TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
-		parent_task_id  TEXT REFERENCES tasks(id),
+		parent_task_id  TEXT REFERENCES archived_tasks(id),
 		title           TEXT NOT NULL,
 		description     TEXT,
 		priority        TEXT NOT NULL DEFAULT 'medium' CHECK (
@@ -128,7 +119,7 @@ CREATE TABLE "tasks" (
 		updated_at      TEXT NOT NULL,
 		closed_at       TEXT,
 		metadata_json   TEXT,
-		current_run_id  TEXT REFERENCES task_runs(id) ON DELETE SET NULL,
+		current_run_id  TEXT REFERENCES archived_task_runs(id) ON DELETE SET NULL,
 		paused          INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
 		paused_by       TEXT NOT NULL DEFAULT '',
 		paused_at       TEXT,
@@ -172,67 +163,72 @@ CREATE TABLE "tasks" (
 		);
 
 CREATE INDEX idx_task_blocks_expiry
-			ON task_blocks(expires_at)
+			ON archived_task_blocks(expires_at)
 			WHERE cleared_at IS NULL AND expires_at IS NOT NULL;
 
 CREATE INDEX idx_task_blocks_open
-			ON task_blocks(task_id)
+			ON archived_task_blocks(task_id)
 			WHERE cleared_at IS NULL;
 
-CREATE INDEX idx_task_blocks_task_created ON task_blocks(task_id, created_at, id);
+CREATE INDEX idx_task_blocks_task_created ON archived_task_blocks(task_id, created_at, id);
 
-CREATE INDEX idx_task_designation_rollups_task ON task_designation_rollups(task_id);
+CREATE INDEX idx_task_designation_rollups_task ON archived_task_designation_rollups(task_id);
 
-CREATE INDEX idx_task_dependencies_depends_on ON task_dependencies(depends_on_task_id, task_id ASC);
+CREATE INDEX idx_task_dependencies_depends_on ON archived_task_dependencies(depends_on_task_id, task_id ASC);
 
-CREATE INDEX idx_task_dependencies_task ON task_dependencies(task_id, created_at ASC, depends_on_task_id ASC);
+CREATE INDEX idx_task_dependencies_task ON archived_task_dependencies(task_id, created_at ASC, depends_on_task_id ASC);
 
-CREATE INDEX idx_task_events_run ON task_events(run_id, timestamp DESC, id DESC);
+CREATE INDEX idx_task_events_run ON archived_task_events(run_id, timestamp DESC, id DESC);
 
-CREATE INDEX idx_task_events_task ON task_events(task_id, timestamp DESC, id DESC);
+CREATE INDEX idx_task_events_task ON archived_task_events(task_id, timestamp DESC, id DESC);
 
-CREATE INDEX idx_task_events_task_seq ON task_events(task_id, event_seq ASC);
+CREATE INDEX idx_task_events_task_seq ON archived_task_events(task_id, event_seq ASC);
 
-CREATE INDEX idx_task_events_type ON task_events(event_type, timestamp DESC, id DESC);
+CREATE INDEX idx_task_events_type ON archived_task_events(event_type, timestamp DESC, id DESC);
 
 CREATE INDEX idx_task_events_type_seq
-ON task_events(event_type, event_seq);
+ON archived_task_events(event_type, event_seq);
 
 CREATE INDEX idx_task_events_wake_event
-ON task_events(task_id, event_type, json_extract(payload_json, '$.wake_event_id'))
+ON archived_task_events(task_id, event_type, json_extract(payload_json, '$.wake_event_id'))
 WHERE event_type IN ('task.wake.delivered', 'task.wake.suppressed');
 
-CREATE INDEX idx_task_triage_actor ON task_triage_state(actor_kind, actor_id, updated_at DESC, task_id);
+CREATE INDEX idx_task_triage_actor ON archived_task_triage_state(actor_kind, actor_id, updated_at DESC, task_id);
 
-CREATE INDEX idx_task_triage_task ON task_triage_state(task_id, updated_at DESC);
+CREATE INDEX idx_task_triage_task ON archived_task_triage_state(task_id, updated_at DESC);
 
-CREATE INDEX idx_tasks_approval_state ON tasks(approval_state);
+CREATE INDEX idx_tasks_approval_state ON archived_tasks(approval_state);
 
-CREATE INDEX idx_tasks_created_by ON tasks(created_by_kind, created_by_ref);
+CREATE INDEX idx_tasks_created_by ON archived_tasks(created_by_kind, created_by_ref);
 
-CREATE INDEX idx_tasks_current_run ON tasks(current_run_id);
+CREATE INDEX idx_tasks_current_run ON archived_tasks(current_run_id);
 
-CREATE INDEX idx_tasks_owner ON tasks(owner_kind, owner_ref);
+CREATE INDEX idx_tasks_owner ON archived_tasks(owner_kind, owner_ref);
 
-CREATE INDEX idx_tasks_parent ON tasks(parent_task_id);
+CREATE INDEX idx_tasks_parent ON archived_tasks(parent_task_id);
 
-CREATE INDEX idx_tasks_paused ON tasks(paused, updated_at DESC);
+CREATE INDEX idx_tasks_paused ON archived_tasks(paused, updated_at DESC);
 
-CREATE INDEX idx_tasks_priority ON tasks(priority);
+CREATE INDEX idx_tasks_priority ON archived_tasks(priority);
 
-CREATE INDEX idx_tasks_profile ON tasks(profile_id);
+CREATE INDEX idx_tasks_profile ON archived_tasks(profile_id);
 
-CREATE INDEX idx_tasks_review_policy ON tasks(review_policy);
+CREATE INDEX idx_tasks_profile_scope_workspace ON archived_tasks(profile_id, scope, workspace_id, status);
 
-CREATE INDEX idx_tasks_review_round ON tasks(review_round);
+CREATE INDEX idx_tasks_review_policy ON archived_tasks(review_policy);
 
-CREATE INDEX idx_tasks_scope ON tasks(scope);
+CREATE INDEX idx_tasks_review_round ON archived_tasks(review_round);
 
-CREATE INDEX idx_tasks_status ON tasks(status);
+CREATE INDEX idx_tasks_scope ON archived_tasks(scope);
 
-CREATE INDEX idx_tasks_workspace ON tasks(workspace_id);
+CREATE INDEX idx_tasks_status ON archived_tasks(status);
 
-CREATE UNIQUE INDEX uq_task_events_event_seq ON task_events(event_seq);
+CREATE INDEX idx_tasks_workspace ON archived_tasks(workspace_id);
 
-CREATE INDEX idx_tasks_unsettled ON tasks(id)
+CREATE INDEX idx_tasks_workspace_scope ON archived_tasks(workspace_id, scope, status)
+    WHERE workspace_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uq_task_events_event_seq ON archived_task_events(event_seq);
+
+CREATE INDEX idx_tasks_unsettled ON archived_tasks(id)
     WHERE status NOT IN ('completed','failed','canceled');

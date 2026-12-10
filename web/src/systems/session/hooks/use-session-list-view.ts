@@ -22,6 +22,7 @@ import {
   sessionListGroupFiltersFor,
   settledSearchCatalog,
 } from "../lib/session-list-view-helpers";
+import { sessionListShelfReadsRows } from "../lib/session-list-shelf";
 import type { SessionListFilters } from "../types";
 import type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
 
@@ -299,6 +300,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
 
   const showAutomation = sidebar.showAutomation;
   const shelf = sidebar.shelf;
+  const listed = sessionListShelfReadsRows(enabled, shelf);
   const groupFilters = sessionListGroupFiltersFor(
     remoteSearch,
     options.worktreeId,
@@ -315,7 +317,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     search: remoteSearch,
     worktreeId: options.worktreeId,
     pinned: groupFilters.pinned,
-    enabled,
+    enabled: listed,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
   });
@@ -358,7 +360,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     },
     { groupFilters, sort: preferences.sort, shelf },
     folders,
-    enabled && flat,
+    listed && flat,
     search
   );
   const totals = useSessionListTotals({

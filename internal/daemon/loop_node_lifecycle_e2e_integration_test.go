@@ -103,8 +103,8 @@ func TestDaemonE2ELoopNodeLifecycleShouldRetryRouteEscalateAndDeliverEffects(t *
 		if fallback.Status != "succeeded" || !strings.Contains(fallback.OutputRef, "fallback completed") {
 			t.Fatalf("fallback output = %#v, want success", fallback)
 		}
-		if successOnly.TaskRunID != "" || successOnly.OutputRef != "branch_skipped" {
-			t.Fatalf("success-only output = %#v, want skipped without a task run", successOnly)
+		if successOnly.ExecutionID != "" || successOnly.OutputRef != "branch_skipped" {
+			t.Fatalf("success-only output = %#v, want skipped without an execution", successOnly)
 		}
 		events := readLoopRunSSEUntil(
 			t,

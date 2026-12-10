@@ -23,6 +23,7 @@ type RunListQuery struct {
 	Status           Status
 	OriginKind       string
 	OriginSessionID  string
+	ParentLoopRunID  RunID
 	Live             *bool
 	Limit            int
 	CreatedAfter     time.Time

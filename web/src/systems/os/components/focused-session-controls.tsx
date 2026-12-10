@@ -52,8 +52,8 @@ export function FocusedSessionControlsHost({
   const listView = useSessionListView({
     scope: dataScope,
     worktreeId,
-    enabled: worktreeResolved,
-    pending: !worktreeResolved,
+    enabled: open && worktreeResolved,
+    pending: open && !worktreeResolved,
   });
   const sidebar = useSessionSidebarState();
   useLayoutEffect(() => {

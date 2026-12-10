@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
@@ -116,7 +117,7 @@ func writeLoopAnnotations(
 		})
 	}
 	if err := db.ReplaceLoopUIAnnotations(
-		ctx, looppkg.WorkspaceID(workspaceID), "", placement.name, annotations,
+		ctx, looppkg.WorkspaceID(workspaceID), store.DefaultProfileID, placement.name, annotations,
 	); err != nil {
 		return fmt.Errorf("demo seed: write Loop annotations for %q: %w", placement.name, err)
 	}

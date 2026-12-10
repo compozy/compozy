@@ -8,6 +8,16 @@ const (
 	specInvalidSettingsScopeDescription  = "Invalid settings scope"
 )
 
+func settingsRevisionDeprecationHeaders() map[string]ParameterSpec {
+	return map[string]ParameterSpec{
+		"Warning": {
+			Kind: specStringKey,
+			Description: "Present when expected_revision is omitted; " +
+				"deprecated and scheduled for removal in v0.10.0",
+		},
+	}
+}
+
 func registrySettingsOperations() []OperationSpec {
 	return []OperationSpec{
 		listSettingsApplyRecordsOperationSpec(),
@@ -227,7 +237,12 @@ func updateSettingsAutomationOperationSpec() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		RequestBody: contract.UpdateSettingsAutomationRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: specConflictingSettingsChangeDescription, Body: contract.ErrorPayload{}},
@@ -262,7 +277,12 @@ func updateSettingsGeneralOperationSpec() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		RequestBody: contract.UpdateSettingsGeneralRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: specConflictingSettingsChangeDescription, Body: contract.ErrorPayload{}},
@@ -354,7 +374,12 @@ func updateSettingsHooksExtensionsOperationSpec() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		RequestBody: contract.UpdateSettingsHooksExtensionsRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: specConflictingSettingsChangeDescription, Body: contract.ErrorPayload{}},

@@ -34,6 +34,9 @@ func (n *daemonNativeTools) sessionStop(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if err := authorizeNativeSubagentChildMutation(scope, req.ToolID, info); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if err := n.prepareSessionProcessPolicy(ctx, req.ToolID, input.Processes); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -117,7 +120,8 @@ func (n *daemonNativeTools) legacySessionStop(
 }
 
 func (n *daemonNativeTools) continueSessionProcessCleanup(id string, policy contract.SessionProcessPolicy, err error) {
-	if policy != contract.SessionProcessesTerminate || !errors.Is(err, context.DeadlineExceeded) {
+	if policy != contract.SessionProcessesTerminate ||
+		(!errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled)) {
 		return
 	}
 	if manager, ok := n.deps.Sessions.(nativeSessionStopper); ok {

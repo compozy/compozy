@@ -1,6 +1,14 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { productTitleBarOverlay, productWindowChrome } from "../product-window-chrome";
+import {
+  linuxWindowIcon,
+  productTitleBarOverlay,
+  productWindowChrome,
+} from "../product-window-chrome";
 
 // Suite: product window chrome policy
 // Invariant: native product chrome occupies the 52px topbar only on supported desktop platforms,
@@ -40,5 +48,19 @@ describe("product window chrome policy", () => {
 
   it("Should preserve the system title bar on unsupported platforms", () => {
     expect(productWindowChrome("win32", true)).toEqual({});
+  });
+
+  it("Should supply the BrowserWindow icon only on Linux when the file exists", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "compozy-window-icon-"));
+    try {
+      const iconPath = join(dir, "icon.png");
+      await writeFile(iconPath, "png");
+      expect(linuxWindowIcon("linux", iconPath)).toEqual({ icon: iconPath });
+      expect(linuxWindowIcon("linux", join(dir, "missing.png"))).toEqual({});
+      expect(linuxWindowIcon("darwin", iconPath)).toEqual({});
+      expect(linuxWindowIcon("win32", iconPath)).toEqual({});
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

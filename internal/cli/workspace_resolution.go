@@ -28,7 +28,7 @@ const (
 var errWorkspaceReferenceRequired = errors.New("cli: workspace reference is required")
 
 type workspaceLookupClient interface {
-	GetWorkspace(context.Context, string) (WorkspaceDetailRecord, error)
+	GetWorkspaceRegistration(context.Context, string) (WorkspaceRecord, error)
 }
 
 type workspaceResolutionRequest struct {
@@ -41,7 +41,7 @@ type workspaceResolution struct {
 	Root          string
 	Source        string
 	IdentityAgent string
-	Detail        WorkspaceDetailRecord
+	Name          string
 }
 
 type workspaceResolutionContextKey struct{}
@@ -357,11 +357,11 @@ func resolveWorkspaceCandidate(
 		recordWorkspaceResolution(cmd, resolution)
 		return resolution, nil
 	}
-	detail, err := client.GetWorkspace(ctx, trimmed)
+	registration, err := client.GetWorkspaceRegistration(ctx, trimmed)
 	if err != nil {
 		return workspaceResolution{}, fmt.Errorf("cli: resolve workspace %q from %s: %w", trimmed, source, err)
 	}
-	id := strings.TrimSpace(detail.Workspace.ID)
+	id := strings.TrimSpace(registration.ID)
 	if id == "" {
 		return workspaceResolution{}, fmt.Errorf(
 			"cli: resolve workspace %q from %s: missing workspace id",
@@ -371,9 +371,9 @@ func resolveWorkspaceCandidate(
 	}
 	resolution := workspaceResolution{
 		ID:     id,
-		Root:   strings.TrimSpace(detail.Workspace.RootDir),
+		Root:   strings.TrimSpace(registration.RootDir),
 		Source: source,
-		Detail: detail,
+		Name:   registration.Name,
 	}
 	recordWorkspaceResolution(cmd, resolution)
 	return resolution, nil

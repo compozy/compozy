@@ -325,6 +325,285 @@ type AppTokenOrigin struct {
 	CreatedAt  string `json:"created_at"`
 }
 
+type ArchivedTask struct {
+	ID                    string         `json:"id"`
+	ProfileID             string         `json:"profile_id"`
+	Identifier            sql.NullString `json:"identifier"`
+	Scope                 string         `json:"scope"`
+	WorkspaceID           sql.NullString `json:"workspace_id"`
+	ParentTaskID          sql.NullString `json:"parent_task_id"`
+	Title                 string         `json:"title"`
+	Description           sql.NullString `json:"description"`
+	Priority              string         `json:"priority"`
+	MaxAttempts           int64          `json:"max_attempts"`
+	Status                string         `json:"status"`
+	ApprovalPolicy        string         `json:"approval_policy"`
+	ApprovalState         string         `json:"approval_state"`
+	OwnerKind             sql.NullString `json:"owner_kind"`
+	OwnerRef              sql.NullString `json:"owner_ref"`
+	CreatedByKind         string         `json:"created_by_kind"`
+	CreatedByRef          string         `json:"created_by_ref"`
+	OriginKind            string         `json:"origin_kind"`
+	OriginRef             string         `json:"origin_ref"`
+	CreatedAt             string         `json:"created_at"`
+	UpdatedAt             string         `json:"updated_at"`
+	ClosedAt              sql.NullString `json:"closed_at"`
+	MetadataJson          sql.NullString `json:"metadata_json"`
+	CurrentRunID          sql.NullString `json:"current_run_id"`
+	Paused                int64          `json:"paused"`
+	PausedBy              string         `json:"paused_by"`
+	PausedAt              sql.NullString `json:"paused_at"`
+	PausedReason          string         `json:"paused_reason"`
+	MaxRuntimeSeconds     int64          `json:"max_runtime_seconds"`
+	SpawnFailureCount     int64          `json:"spawn_failure_count"`
+	LastSpawnError        string         `json:"last_spawn_error"`
+	ReviewPolicy          string         `json:"review_policy"`
+	ReviewMaxRounds       int64          `json:"review_max_rounds"`
+	ReviewRound           int64          `json:"review_round"`
+	LastReviewID          sql.NullString `json:"last_review_id"`
+	LastReviewOutcome     sql.NullString `json:"last_review_outcome"`
+	ReviewCircuitOpenedAt sql.NullString `json:"review_circuit_opened_at"`
+	ReviewCircuitReason   sql.NullString `json:"review_circuit_reason"`
+	AutoEnqueueOnReady    int64          `json:"auto_enqueue_on_ready"`
+	NeedsAttentionReason  sql.NullString `json:"needs_attention_reason"`
+	NeedsAttentionAt      sql.NullString `json:"needs_attention_at"`
+	NeedsAttentionByKind  sql.NullString `json:"needs_attention_by_kind"`
+	NeedsAttentionByRef   sql.NullString `json:"needs_attention_by_ref"`
+	WakeCreator           int64          `json:"wake_creator"`
+	GrantCeiling          string         `json:"grant_ceiling"`
+}
+
+type ArchivedTaskBlock struct {
+	ID            string         `json:"id"`
+	WorkspaceID   sql.NullString `json:"workspace_id"`
+	TaskID        string         `json:"task_id"`
+	Kind          string         `json:"kind"`
+	Reason        string         `json:"reason"`
+	DetailsJson   sql.NullString `json:"details_json"`
+	CreatedByKind string         `json:"created_by_kind"`
+	CreatedByRef  string         `json:"created_by_ref"`
+	CreatedAt     string         `json:"created_at"`
+	ExpiresAt     sql.NullString `json:"expires_at"`
+	ClearedAt     sql.NullString `json:"cleared_at"`
+	ClearedByKind sql.NullString `json:"cleared_by_kind"`
+	ClearedByRef  sql.NullString `json:"cleared_by_ref"`
+	ClearNote     sql.NullString `json:"clear_note"`
+}
+
+type ArchivedTaskBlockRecurrence struct {
+	TaskID    string `json:"task_id"`
+	Kind      string `json:"kind"`
+	Count     int64  `json:"count"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type ArchivedTaskDependency struct {
+	TaskID          string `json:"task_id"`
+	DependsOnTaskID string `json:"depends_on_task_id"`
+	Kind            string `json:"kind"`
+	CreatedAt       string `json:"created_at"`
+}
+
+type ArchivedTaskDesignationRollup struct {
+	DesignationGroupID string `json:"designation_group_id"`
+	TaskID             string `json:"task_id"`
+	SummaryJson        string `json:"summary_json"`
+	CreatedAt          string `json:"created_at"`
+}
+
+type ArchivedTaskEvent struct {
+	ID          string         `json:"id"`
+	EventSeq    int64          `json:"event_seq"`
+	TaskID      string         `json:"task_id"`
+	RunID       sql.NullString `json:"run_id"`
+	EventType   string         `json:"event_type"`
+	ActorKind   string         `json:"actor_kind"`
+	ActorID     string         `json:"actor_id"`
+	OriginKind  string         `json:"origin_kind"`
+	OriginRef   string         `json:"origin_ref"`
+	PayloadJson sql.NullString `json:"payload_json"`
+	Timestamp   string         `json:"timestamp"`
+}
+
+type ArchivedTaskExecutionProfile struct {
+	TaskID                string `json:"task_id"`
+	CoordinatorMode       string `json:"coordinator_mode"`
+	CoordinatorAgentName  string `json:"coordinator_agent_name"`
+	CoordinatorProvider   string `json:"coordinator_provider"`
+	CoordinatorModel      string `json:"coordinator_model"`
+	CoordinatorGuidance   string `json:"coordinator_guidance"`
+	WorkerMode            string `json:"worker_mode"`
+	WorkerAgentName       string `json:"worker_agent_name"`
+	WorkerProvider        string `json:"worker_provider"`
+	WorkerModel           string `json:"worker_model"`
+	WorkerReasoningEffort string `json:"worker_reasoning_effort"`
+	WorkerSpeed           string `json:"worker_speed"`
+	WorkerAcpOptionsJson  string `json:"worker_acp_options_json"`
+	ReviewAgentName       string `json:"review_agent_name"`
+	ReviewProvider        string `json:"review_provider"`
+	ReviewModel           string `json:"review_model"`
+	ReviewReasoningEffort string `json:"review_reasoning_effort"`
+	ReviewSpeed           string `json:"review_speed"`
+	ReviewAcpOptionsJson  string `json:"review_acp_options_json"`
+	WorktreeMode          string `json:"worktree_mode"`
+	WorktreeRef           string `json:"worktree_ref"`
+	CreatedAt             string `json:"created_at"`
+	UpdatedAt             string `json:"updated_at"`
+	RuntimeMode           string `json:"runtime_mode"`
+}
+
+type ArchivedTaskProfileAgent struct {
+	TaskID     string `json:"task_id"`
+	Role       string `json:"role"`
+	Preference string `json:"preference"`
+	AgentName  string `json:"agent_name"`
+}
+
+type ArchivedTaskProfileCapability struct {
+	TaskID       string `json:"task_id"`
+	Role         string `json:"role"`
+	Preference   string `json:"preference"`
+	CapabilityID string `json:"capability_id"`
+}
+
+type ArchivedTaskRun struct {
+	ID                      string         `json:"id"`
+	TaskID                  string         `json:"task_id"`
+	WorkspaceID             sql.NullString `json:"workspace_id"`
+	WorktreeID              sql.NullString `json:"worktree_id"`
+	Status                  string         `json:"status"`
+	Attempt                 int64          `json:"attempt"`
+	RecoveryCount           int64          `json:"recovery_count"`
+	PreviousRunID           sql.NullString `json:"previous_run_id"`
+	FailureKind             string         `json:"failure_kind"`
+	ClaimedByKind           sql.NullString `json:"claimed_by_kind"`
+	ClaimedByRef            sql.NullString `json:"claimed_by_ref"`
+	SessionID               sql.NullString `json:"session_id"`
+	OriginKind              string         `json:"origin_kind"`
+	OriginRef               string         `json:"origin_ref"`
+	IdempotencyKey          sql.NullString `json:"idempotency_key"`
+	DesignationGroupID      string         `json:"designation_group_id"`
+	ResolvedWorktreeMode    string         `json:"resolved_worktree_mode"`
+	ResolvedWorktreeRef     string         `json:"resolved_worktree_ref"`
+	QueuedAt                string         `json:"queued_at"`
+	ClaimedAt               sql.NullString `json:"claimed_at"`
+	StartedAt               sql.NullString `json:"started_at"`
+	EndedAt                 sql.NullString `json:"ended_at"`
+	Error                   sql.NullString `json:"error"`
+	MetadataJson            sql.NullString `json:"metadata_json"`
+	ResultJson              sql.NullString `json:"result_json"`
+	Summary                 string         `json:"summary"`
+	ClaimedAgentName        string         `json:"claimed_agent_name"`
+	TerminalizedBySessionID string         `json:"terminalized_by_session_id"`
+	TerminalizedByAgentName string         `json:"terminalized_by_agent_name"`
+	TerminalizedByActorKind string         `json:"terminalized_by_actor_kind"`
+	TerminalizedByActorRef  string         `json:"terminalized_by_actor_ref"`
+	ReviewRequired          bool           `json:"review_required"`
+	ReviewRequestRound      int64          `json:"review_request_round"`
+	ReviewPolicySnapshot    string         `json:"review_policy_snapshot"`
+	ReviewRequestID         sql.NullString `json:"review_request_id"`
+	ParentRunID             sql.NullString `json:"parent_run_id"`
+	ReviewID                sql.NullString `json:"review_id"`
+	ReviewRound             int64          `json:"review_round"`
+	ContinuationReason      string         `json:"continuation_reason"`
+	MissingWorkJson         string         `json:"missing_work_json"`
+	NextRoundGuidance       string         `json:"next_round_guidance"`
+	ClaimToken              sql.NullString `json:"claim_token"`
+	ClaimTokenHash          sql.NullString `json:"claim_token_hash"`
+	LeaseUntil              sql.NullString `json:"lease_until"`
+	HeartbeatAt             sql.NullString `json:"heartbeat_at"`
+	RunKind                 string         `json:"run_kind"`
+	LoopRunID               sql.NullString `json:"loop_run_id"`
+	TokensUsed              int64          `json:"tokens_used"`
+}
+
+type ArchivedTaskRunIdempotency struct {
+	IdempotencyKey string `json:"idempotency_key"`
+	OriginKind     string `json:"origin_kind"`
+	OriginRef      string `json:"origin_ref"`
+	RunID          string `json:"run_id"`
+	CreatedAt      string `json:"created_at"`
+}
+
+type ArchivedTaskRunPreferredCapability struct {
+	RunID        string `json:"run_id"`
+	CapabilityID string `json:"capability_id"`
+}
+
+type ArchivedTaskRunRequiredCapability struct {
+	RunID        string `json:"run_id"`
+	CapabilityID string `json:"capability_id"`
+}
+
+type ArchivedTaskRunReview struct {
+	ReviewID          string          `json:"review_id"`
+	TaskID            string          `json:"task_id"`
+	RunID             string          `json:"run_id"`
+	ParentReviewID    sql.NullString  `json:"parent_review_id"`
+	Policy            string          `json:"policy"`
+	ReviewRound       int64           `json:"review_round"`
+	Attempt           int64           `json:"attempt"`
+	Status            string          `json:"status"`
+	Outcome           sql.NullString  `json:"outcome"`
+	Confidence        sql.NullFloat64 `json:"confidence"`
+	Reason            string          `json:"reason"`
+	DeliveryID        sql.NullString  `json:"delivery_id"`
+	MissingWorkJson   string          `json:"missing_work_json"`
+	NextRoundGuidance string          `json:"next_round_guidance"`
+	ReviewText        string          `json:"review_text"`
+	ReviewerSessionID sql.NullString  `json:"reviewer_session_id"`
+	ReviewerAgentName string          `json:"reviewer_agent_name"`
+	ReviewedByKind    string          `json:"reviewed_by_kind"`
+	ReviewedByRef     string          `json:"reviewed_by_ref"`
+	RequestedAt       string          `json:"requested_at"`
+	RoutedAt          sql.NullString  `json:"routed_at"`
+	StartedAt         sql.NullString  `json:"started_at"`
+	ReviewedAt        sql.NullString  `json:"reviewed_at"`
+	DeadlineAt        sql.NullString  `json:"deadline_at"`
+	CreatedAt         string          `json:"created_at"`
+	UpdatedAt         string          `json:"updated_at"`
+}
+
+type ArchivedTaskRunStarvation struct {
+	RunID            string         `json:"run_id"`
+	WakeCount        int64          `json:"wake_count"`
+	FirstStarvedAt   string         `json:"first_starved_at"`
+	LastWakeAt       sql.NullString `json:"last_wake_at"`
+	EscalationTier   int64          `json:"escalation_tier"`
+	SpawnRequestedAt sql.NullString `json:"spawn_requested_at"`
+	StarvedEventAt   sql.NullString `json:"starved_event_at"`
+	UpdatedAt        string         `json:"updated_at"`
+}
+
+type ArchivedTaskRunTerminalCommand struct {
+	CommandID            string         `json:"command_id"`
+	RunID                string         `json:"run_id"`
+	TaskID               string         `json:"task_id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	Kind                 string         `json:"kind"`
+	Phase                string         `json:"phase"`
+	SourceStatus         string         `json:"source_status"`
+	SourceSessionID      string         `json:"source_session_id"`
+	SourceClaimTokenHash string         `json:"source_claim_token_hash"`
+	SourceLeaseUntil     sql.NullString `json:"source_lease_until"`
+	IntentJson           string         `json:"intent_json"`
+	ActorJson            string         `json:"actor_json"`
+	CommandAt            string         `json:"command_at"`
+	AdmittedAt           string         `json:"admitted_at"`
+	UpdatedAt            string         `json:"updated_at"`
+}
+
+type ArchivedTaskTriageState struct {
+	TaskID             string         `json:"task_id"`
+	ActorKind          string         `json:"actor_kind"`
+	ActorID            string         `json:"actor_id"`
+	IsRead             bool           `json:"is_read"`
+	Archived           bool           `json:"archived"`
+	Dismissed          bool           `json:"dismissed"`
+	LastSeenActivityAt sql.NullString `json:"last_seen_activity_at"`
+	UpdatedAt          string         `json:"updated_at"`
+}
+
 type AttentionAcknowledgement struct {
 	ProfileID      string `json:"profile_id"`
 	ActorKind      string `json:"actor_kind"`
@@ -871,6 +1150,16 @@ type LoopAdmissionClaim struct {
 	LastSuppressedAt sql.NullTime `json:"last_suppressed_at"`
 }
 
+type LoopCellState struct {
+	LoopRunID    string         `json:"loop_run_id"`
+	Generation   int64          `json:"generation"`
+	NodeID       string         `json:"node_id"`
+	ItemIndex    int64          `json:"item_index"`
+	Label        string         `json:"label"`
+	MetadataJson sql.NullString `json:"metadata_json"`
+	UpdatedAt    string         `json:"updated_at"`
+}
+
 type LoopConfig struct {
 	ProfileID           string         `json:"profile_id"`
 	WorkspaceID         string         `json:"workspace_id"`
@@ -915,6 +1204,79 @@ type LoopEffectOutbox struct {
 	Attempts      int64        `json:"attempts"`
 	CreatedAt     time.Time    `json:"created_at"`
 	DeliveredAt   sql.NullTime `json:"delivered_at"`
+}
+
+type LoopExecution struct {
+	ID                   string         `json:"id"`
+	ProfileID            string         `json:"profile_id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	LoopRunID            string         `json:"loop_run_id"`
+	Kind                 string         `json:"kind"`
+	Generation           sql.NullInt64  `json:"generation"`
+	NodeID               sql.NullString `json:"node_id"`
+	ItemIndex            sql.NullInt64  `json:"item_index"`
+	Attempt              int64          `json:"attempt"`
+	CellEpoch            sql.NullInt64  `json:"cell_epoch"`
+	GoalControlEpoch     sql.NullInt64  `json:"goal_control_epoch"`
+	Status               string         `json:"status"`
+	RecoveryCount        int64          `json:"recovery_count"`
+	MaxAttempts          int64          `json:"max_attempts"`
+	PreviousExecutionID  sql.NullString `json:"previous_execution_id"`
+	FailureKind          string         `json:"failure_kind"`
+	ClaimedByKind        sql.NullString `json:"claimed_by_kind"`
+	ClaimedByRef         sql.NullString `json:"claimed_by_ref"`
+	ClaimToken           sql.NullString `json:"claim_token"`
+	ClaimTokenHash       sql.NullString `json:"claim_token_hash"`
+	LeaseUntil           sql.NullString `json:"lease_until"`
+	HeartbeatAt          sql.NullString `json:"heartbeat_at"`
+	SessionID            sql.NullString `json:"session_id"`
+	WorktreeID           sql.NullString `json:"worktree_id"`
+	ResolvedWorktreeMode string         `json:"resolved_worktree_mode"`
+	ResolvedWorktreeRef  string         `json:"resolved_worktree_ref"`
+	OriginKind           string         `json:"origin_kind"`
+	OriginRef            string         `json:"origin_ref"`
+	IdempotencyKey       sql.NullString `json:"idempotency_key"`
+	Priority             string         `json:"priority"`
+	MetadataJson         sql.NullString `json:"metadata_json"`
+	ResultJson           sql.NullString `json:"result_json"`
+	Error                sql.NullString `json:"error"`
+	TokensUsed           int64          `json:"tokens_used"`
+	QueuedAt             string         `json:"queued_at"`
+	ClaimedAt            sql.NullString `json:"claimed_at"`
+	StartedAt            sql.NullString `json:"started_at"`
+	EndedAt              sql.NullString `json:"ended_at"`
+}
+
+type LoopExecutionCapability struct {
+	ExecutionID  string `json:"execution_id"`
+	Preference   string `json:"preference"`
+	CapabilityID string `json:"capability_id"`
+}
+
+type LoopExecutionIdempotency struct {
+	IdempotencyKey string `json:"idempotency_key"`
+	OriginKind     string `json:"origin_kind"`
+	OriginRef      string `json:"origin_ref"`
+	ExecutionID    string `json:"execution_id"`
+	CreatedAt      string `json:"created_at"`
+}
+
+type LoopExecutionTerminalCommand struct {
+	CommandID            string         `json:"command_id"`
+	ExecutionID          string         `json:"execution_id"`
+	LoopRunID            string         `json:"loop_run_id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	Kind                 string         `json:"kind"`
+	Phase                string         `json:"phase"`
+	SourceStatus         string         `json:"source_status"`
+	SourceSessionID      string         `json:"source_session_id"`
+	SourceClaimTokenHash string         `json:"source_claim_token_hash"`
+	SourceLeaseUntil     sql.NullString `json:"source_lease_until"`
+	IntentJson           string         `json:"intent_json"`
+	ActorJson            string         `json:"actor_json"`
+	CommandAt            string         `json:"command_at"`
+	AdmittedAt           string         `json:"admitted_at"`
+	UpdatedAt            string         `json:"updated_at"`
 }
 
 type LoopGateDecision struct {
@@ -962,7 +1324,7 @@ type LoopGenerationOutput struct {
 	ArtifactName        sql.NullString `json:"artifact_name"`
 	Status              string         `json:"status"`
 	OutputRef           sql.NullString `json:"output_ref"`
-	TaskRunID           sql.NullString `json:"task_run_id"`
+	ExecutionID         sql.NullString `json:"execution_id"`
 	ChildLoopRunID      sql.NullString `json:"child_loop_run_id"`
 	ResolvedRuntimeJson sql.NullString `json:"resolved_runtime_json"`
 	Attempt             int64          `json:"attempt"`
@@ -1000,7 +1362,7 @@ type LoopGoalCheckpoint struct {
 	TurnLimit                   int64          `json:"turn_limit"`
 	BrokenStreak                int64          `json:"broken_streak"`
 	RecoveryStreak              int64          `json:"recovery_streak"`
-	TaskRunID                   sql.NullString `json:"task_run_id"`
+	ExecutionID                 sql.NullString `json:"execution_id"`
 	QueueEntryID                sql.NullString `json:"queue_entry_id"`
 	PromptID                    sql.NullString `json:"prompt_id"`
 	PromptKind                  sql.NullString `json:"prompt_kind"`
@@ -1271,6 +1633,8 @@ type LoopRun struct {
 	OriginCreationDigest     sql.NullString  `json:"origin_creation_digest"`
 	BestGeneration           sql.NullInt64   `json:"best_generation"`
 	BestScore                sql.NullFloat64 `json:"best_score"`
+	QuarantinedTokens        int64           `json:"quarantined_tokens"`
+	PauseReason              sql.NullString  `json:"pause_reason"`
 }
 
 type LoopRunEvent struct {
@@ -1393,6 +1757,23 @@ type MarketplaceCatalogState struct {
 	Owner           string         `json:"owner"`
 	Revision        string         `json:"revision"`
 	Generation      int64          `json:"generation"`
+}
+
+type McpAuthGrantRejection struct {
+	ID                    string         `json:"id"`
+	Scope                 string         `json:"scope"`
+	ScopeID               string         `json:"scope_id"`
+	Owner                 string         `json:"owner"`
+	ServerName            string         `json:"server_name"`
+	DefinitionFingerprint string         `json:"definition_fingerprint"`
+	ProfileID             sql.NullString `json:"profile_id"`
+	WorkspaceID           string         `json:"workspace_id"`
+	Notify                bool           `json:"notify"`
+	FailureClass          string         `json:"failure_class"`
+	HttpStatus            int64          `json:"http_status"`
+	OauthError            string         `json:"oauth_error"`
+	Attempts              int64          `json:"attempts"`
+	OccurredAt            string         `json:"occurred_at"`
 }
 
 type McpAuthToken struct {
@@ -1944,7 +2325,7 @@ type SessionInputQueue struct {
 	RuntimeSpeed             string         `json:"runtime_speed"`
 	RuntimeAcpOptionsJson    string         `json:"runtime_acp_options_json"`
 	SessionGeneration        int64          `json:"session_generation"`
-	TaskRunID                string         `json:"task_run_id"`
+	ExecutionID              string         `json:"execution_id"`
 	RunGeneration            sql.NullInt64  `json:"run_generation"`
 	AttemptCount             int64          `json:"attempt_count"`
 	EnqueuedAt               string         `json:"enqueued_at"`
@@ -2129,6 +2510,11 @@ type SessionPromptReplyWatch struct {
 	InterimWait       sql.NullString `json:"interim_wait"`
 }
 
+type SessionReplacement struct {
+	SourceSessionID string `json:"source_session_id"`
+	ChildSessionID  string `json:"child_session_id"`
+}
+
 type SessionSubagent struct {
 	ID                     string         `json:"id"`
 	WorkspaceID            string         `json:"workspace_id"`
@@ -2223,283 +2609,15 @@ type SkillExposure struct {
 	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
-type Task struct {
-	ID                    string         `json:"id"`
-	ProfileID             string         `json:"profile_id"`
-	Identifier            sql.NullString `json:"identifier"`
-	Scope                 string         `json:"scope"`
-	WorkspaceID           sql.NullString `json:"workspace_id"`
-	ParentTaskID          sql.NullString `json:"parent_task_id"`
-	Title                 string         `json:"title"`
-	Description           sql.NullString `json:"description"`
-	Priority              string         `json:"priority"`
-	MaxAttempts           int64          `json:"max_attempts"`
-	Status                string         `json:"status"`
-	ApprovalPolicy        string         `json:"approval_policy"`
-	ApprovalState         string         `json:"approval_state"`
-	OwnerKind             sql.NullString `json:"owner_kind"`
-	OwnerRef              sql.NullString `json:"owner_ref"`
-	CreatedByKind         string         `json:"created_by_kind"`
-	CreatedByRef          string         `json:"created_by_ref"`
-	OriginKind            string         `json:"origin_kind"`
-	OriginRef             string         `json:"origin_ref"`
-	CreatedAt             string         `json:"created_at"`
-	UpdatedAt             string         `json:"updated_at"`
-	ClosedAt              sql.NullString `json:"closed_at"`
-	MetadataJson          sql.NullString `json:"metadata_json"`
-	CurrentRunID          sql.NullString `json:"current_run_id"`
-	Paused                int64          `json:"paused"`
-	PausedBy              string         `json:"paused_by"`
-	PausedAt              sql.NullString `json:"paused_at"`
-	PausedReason          string         `json:"paused_reason"`
-	MaxRuntimeSeconds     int64          `json:"max_runtime_seconds"`
-	SpawnFailureCount     int64          `json:"spawn_failure_count"`
-	LastSpawnError        string         `json:"last_spawn_error"`
-	ReviewPolicy          string         `json:"review_policy"`
-	ReviewMaxRounds       int64          `json:"review_max_rounds"`
-	ReviewRound           int64          `json:"review_round"`
-	LastReviewID          sql.NullString `json:"last_review_id"`
-	LastReviewOutcome     sql.NullString `json:"last_review_outcome"`
-	ReviewCircuitOpenedAt sql.NullString `json:"review_circuit_opened_at"`
-	ReviewCircuitReason   sql.NullString `json:"review_circuit_reason"`
-	AutoEnqueueOnReady    int64          `json:"auto_enqueue_on_ready"`
-	NeedsAttentionReason  sql.NullString `json:"needs_attention_reason"`
-	NeedsAttentionAt      sql.NullString `json:"needs_attention_at"`
-	NeedsAttentionByKind  sql.NullString `json:"needs_attention_by_kind"`
-	NeedsAttentionByRef   sql.NullString `json:"needs_attention_by_ref"`
-	WakeCreator           int64          `json:"wake_creator"`
-	GrantCeiling          string         `json:"grant_ceiling"`
-}
-
-type TaskBlock struct {
-	ID            string         `json:"id"`
-	WorkspaceID   sql.NullString `json:"workspace_id"`
-	TaskID        string         `json:"task_id"`
-	Kind          string         `json:"kind"`
-	Reason        string         `json:"reason"`
-	DetailsJson   sql.NullString `json:"details_json"`
-	CreatedByKind string         `json:"created_by_kind"`
-	CreatedByRef  string         `json:"created_by_ref"`
-	CreatedAt     string         `json:"created_at"`
-	ExpiresAt     sql.NullString `json:"expires_at"`
-	ClearedAt     sql.NullString `json:"cleared_at"`
-	ClearedByKind sql.NullString `json:"cleared_by_kind"`
-	ClearedByRef  sql.NullString `json:"cleared_by_ref"`
-	ClearNote     sql.NullString `json:"clear_note"`
-}
-
-type TaskBlockRecurrence struct {
-	TaskID    string `json:"task_id"`
-	Kind      string `json:"kind"`
-	Count     int64  `json:"count"`
-	UpdatedAt string `json:"updated_at"`
-}
-
-type TaskDependency struct {
-	TaskID          string `json:"task_id"`
-	DependsOnTaskID string `json:"depends_on_task_id"`
-	Kind            string `json:"kind"`
-	CreatedAt       string `json:"created_at"`
-}
-
-type TaskDesignationRollup struct {
-	DesignationGroupID string `json:"designation_group_id"`
-	TaskID             string `json:"task_id"`
-	SummaryJson        string `json:"summary_json"`
-	CreatedAt          string `json:"created_at"`
-}
-
-type TaskEvent struct {
-	ID          string         `json:"id"`
-	EventSeq    int64          `json:"event_seq"`
-	TaskID      string         `json:"task_id"`
-	RunID       sql.NullString `json:"run_id"`
-	EventType   string         `json:"event_type"`
-	ActorKind   string         `json:"actor_kind"`
-	ActorID     string         `json:"actor_id"`
-	OriginKind  string         `json:"origin_kind"`
-	OriginRef   string         `json:"origin_ref"`
-	PayloadJson sql.NullString `json:"payload_json"`
-	Timestamp   string         `json:"timestamp"`
-}
-
-type TaskExecutionProfile struct {
-	TaskID                string `json:"task_id"`
-	CoordinatorMode       string `json:"coordinator_mode"`
-	CoordinatorAgentName  string `json:"coordinator_agent_name"`
-	CoordinatorProvider   string `json:"coordinator_provider"`
-	CoordinatorModel      string `json:"coordinator_model"`
-	CoordinatorGuidance   string `json:"coordinator_guidance"`
-	WorkerMode            string `json:"worker_mode"`
-	WorkerAgentName       string `json:"worker_agent_name"`
-	WorkerProvider        string `json:"worker_provider"`
-	WorkerModel           string `json:"worker_model"`
-	WorkerReasoningEffort string `json:"worker_reasoning_effort"`
-	WorkerSpeed           string `json:"worker_speed"`
-	WorkerAcpOptionsJson  string `json:"worker_acp_options_json"`
-	ReviewAgentName       string `json:"review_agent_name"`
-	ReviewProvider        string `json:"review_provider"`
-	ReviewModel           string `json:"review_model"`
-	ReviewReasoningEffort string `json:"review_reasoning_effort"`
-	ReviewSpeed           string `json:"review_speed"`
-	ReviewAcpOptionsJson  string `json:"review_acp_options_json"`
-	WorktreeMode          string `json:"worktree_mode"`
-	WorktreeRef           string `json:"worktree_ref"`
-	CreatedAt             string `json:"created_at"`
-	UpdatedAt             string `json:"updated_at"`
-	RuntimeMode           string `json:"runtime_mode"`
-}
-
-type TaskProfileAgent struct {
-	TaskID     string `json:"task_id"`
-	Role       string `json:"role"`
-	Preference string `json:"preference"`
-	AgentName  string `json:"agent_name"`
-}
-
-type TaskProfileCapability struct {
-	TaskID       string `json:"task_id"`
-	Role         string `json:"role"`
-	Preference   string `json:"preference"`
-	CapabilityID string `json:"capability_id"`
-}
-
-type TaskRun struct {
-	ID                      string         `json:"id"`
-	TaskID                  string         `json:"task_id"`
-	WorkspaceID             sql.NullString `json:"workspace_id"`
-	WorktreeID              sql.NullString `json:"worktree_id"`
-	Status                  string         `json:"status"`
-	Attempt                 int64          `json:"attempt"`
-	RecoveryCount           int64          `json:"recovery_count"`
-	PreviousRunID           sql.NullString `json:"previous_run_id"`
-	FailureKind             string         `json:"failure_kind"`
-	ClaimedByKind           sql.NullString `json:"claimed_by_kind"`
-	ClaimedByRef            sql.NullString `json:"claimed_by_ref"`
-	SessionID               sql.NullString `json:"session_id"`
-	OriginKind              string         `json:"origin_kind"`
-	OriginRef               string         `json:"origin_ref"`
-	IdempotencyKey          sql.NullString `json:"idempotency_key"`
-	DesignationGroupID      string         `json:"designation_group_id"`
-	ResolvedWorktreeMode    string         `json:"resolved_worktree_mode"`
-	ResolvedWorktreeRef     string         `json:"resolved_worktree_ref"`
-	QueuedAt                string         `json:"queued_at"`
-	ClaimedAt               sql.NullString `json:"claimed_at"`
-	StartedAt               sql.NullString `json:"started_at"`
-	EndedAt                 sql.NullString `json:"ended_at"`
-	Error                   sql.NullString `json:"error"`
-	MetadataJson            sql.NullString `json:"metadata_json"`
-	ResultJson              sql.NullString `json:"result_json"`
-	Summary                 string         `json:"summary"`
-	ClaimedAgentName        string         `json:"claimed_agent_name"`
-	TerminalizedBySessionID string         `json:"terminalized_by_session_id"`
-	TerminalizedByAgentName string         `json:"terminalized_by_agent_name"`
-	TerminalizedByActorKind string         `json:"terminalized_by_actor_kind"`
-	TerminalizedByActorRef  string         `json:"terminalized_by_actor_ref"`
-	ReviewRequired          bool           `json:"review_required"`
-	ReviewRequestRound      int64          `json:"review_request_round"`
-	ReviewPolicySnapshot    string         `json:"review_policy_snapshot"`
-	ReviewRequestID         sql.NullString `json:"review_request_id"`
-	ParentRunID             sql.NullString `json:"parent_run_id"`
-	ReviewID                sql.NullString `json:"review_id"`
-	ReviewRound             int64          `json:"review_round"`
-	ContinuationReason      string         `json:"continuation_reason"`
-	MissingWorkJson         string         `json:"missing_work_json"`
-	NextRoundGuidance       string         `json:"next_round_guidance"`
-	ClaimToken              sql.NullString `json:"claim_token"`
-	ClaimTokenHash          sql.NullString `json:"claim_token_hash"`
-	LeaseUntil              sql.NullString `json:"lease_until"`
-	HeartbeatAt             sql.NullString `json:"heartbeat_at"`
-	RunKind                 string         `json:"run_kind"`
-	LoopRunID               sql.NullString `json:"loop_run_id"`
-	TokensUsed              int64          `json:"tokens_used"`
-}
-
-type TaskRunIdempotency struct {
-	IdempotencyKey string `json:"idempotency_key"`
-	OriginKind     string `json:"origin_kind"`
-	OriginRef      string `json:"origin_ref"`
-	RunID          string `json:"run_id"`
-	CreatedAt      string `json:"created_at"`
-}
-
-type TaskRunPreferredCapability struct {
-	RunID        string `json:"run_id"`
-	CapabilityID string `json:"capability_id"`
-}
-
-type TaskRunRequiredCapability struct {
-	RunID        string `json:"run_id"`
-	CapabilityID string `json:"capability_id"`
-}
-
-type TaskRunReview struct {
-	ReviewID          string          `json:"review_id"`
-	TaskID            string          `json:"task_id"`
-	RunID             string          `json:"run_id"`
-	ParentReviewID    sql.NullString  `json:"parent_review_id"`
-	Policy            string          `json:"policy"`
-	ReviewRound       int64           `json:"review_round"`
-	Attempt           int64           `json:"attempt"`
-	Status            string          `json:"status"`
-	Outcome           sql.NullString  `json:"outcome"`
-	Confidence        sql.NullFloat64 `json:"confidence"`
-	Reason            string          `json:"reason"`
-	DeliveryID        sql.NullString  `json:"delivery_id"`
-	MissingWorkJson   string          `json:"missing_work_json"`
-	NextRoundGuidance string          `json:"next_round_guidance"`
-	ReviewText        string          `json:"review_text"`
-	ReviewerSessionID sql.NullString  `json:"reviewer_session_id"`
-	ReviewerAgentName string          `json:"reviewer_agent_name"`
-	ReviewedByKind    string          `json:"reviewed_by_kind"`
-	ReviewedByRef     string          `json:"reviewed_by_ref"`
-	RequestedAt       string          `json:"requested_at"`
-	RoutedAt          sql.NullString  `json:"routed_at"`
-	StartedAt         sql.NullString  `json:"started_at"`
-	ReviewedAt        sql.NullString  `json:"reviewed_at"`
-	DeadlineAt        sql.NullString  `json:"deadline_at"`
-	CreatedAt         string          `json:"created_at"`
-	UpdatedAt         string          `json:"updated_at"`
-}
-
-type TaskRunStarvation struct {
-	RunID            string         `json:"run_id"`
-	WakeCount        int64          `json:"wake_count"`
-	FirstStarvedAt   string         `json:"first_starved_at"`
-	LastWakeAt       sql.NullString `json:"last_wake_at"`
-	EscalationTier   int64          `json:"escalation_tier"`
-	SpawnRequestedAt sql.NullString `json:"spawn_requested_at"`
-	StarvedEventAt   sql.NullString `json:"starved_event_at"`
-	UpdatedAt        string         `json:"updated_at"`
-}
-
-type TaskRunTerminalCommand struct {
-	CommandID            string         `json:"command_id"`
-	RunID                string         `json:"run_id"`
-	TaskID               string         `json:"task_id"`
-	WorkspaceID          string         `json:"workspace_id"`
-	Kind                 string         `json:"kind"`
-	Phase                string         `json:"phase"`
-	SourceStatus         string         `json:"source_status"`
-	SourceSessionID      string         `json:"source_session_id"`
-	SourceClaimTokenHash string         `json:"source_claim_token_hash"`
-	SourceLeaseUntil     sql.NullString `json:"source_lease_until"`
-	IntentJson           string         `json:"intent_json"`
-	ActorJson            string         `json:"actor_json"`
-	CommandAt            string         `json:"command_at"`
-	AdmittedAt           string         `json:"admitted_at"`
-	UpdatedAt            string         `json:"updated_at"`
-}
-
-type TaskTriageState struct {
-	TaskID             string         `json:"task_id"`
-	ActorKind          string         `json:"actor_kind"`
-	ActorID            string         `json:"actor_id"`
-	IsRead             bool           `json:"is_read"`
-	Archived           bool           `json:"archived"`
-	Dismissed          bool           `json:"dismissed"`
-	LastSeenActivityAt sql.NullString `json:"last_seen_activity_at"`
-	UpdatedAt          string         `json:"updated_at"`
+type TaskRetirementLog struct {
+	SubjectKind    string `json:"subject_kind"`
+	SubjectID      string `json:"subject_id"`
+	ProfileID      string `json:"profile_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	Disposition    string `json:"disposition"`
+	Reason         string `json:"reason"`
+	RetiredAt      string `json:"retired_at"`
+	PreviousStatus string `json:"previous_status"`
 }
 
 type TelemetryDeletedScope struct {

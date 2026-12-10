@@ -210,7 +210,7 @@ export function sessionListFacetFilters({
       : sessionCatalogBreadthParams(breadthQuery(scope ?? { kind: "all" }));
   return {
     ...breadth,
-    ...(population ?? { subagents: sessionListSubagentsParam(search) }),
+    ...(population ?? { subagents: sessionListSubagentsParam(search, shelf) }),
     ...(worktreeId ? { worktree: worktreeId } : {}),
     ...shelfFilters,
     ...(hideAutomation && !search?.trim() ? { exclude_automation: true } : {}),

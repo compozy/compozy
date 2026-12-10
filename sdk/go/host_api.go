@@ -12,6 +12,10 @@ type HostAPIMethod string
 const (
 	// HostAPIMethodSessionsList lists sessions visible to the extension.
 	HostAPIMethodSessionsList HostAPIMethod = "sessions/list"
+	// HostAPIMethodSessionsVerdict runs an isolated verdict turn.
+	HostAPIMethodSessionsVerdict HostAPIMethod = "sessions/verdict"
+	// HostAPIMethodSessionsUsage returns session token usage.
+	HostAPIMethodSessionsUsage HostAPIMethod = "sessions/usage"
 	// HostAPIMethodSessionsCreate creates a session.
 	HostAPIMethodSessionsCreate HostAPIMethod = "sessions/create"
 	// HostAPIMethodSessionsPrompt prompts a session.
@@ -28,6 +32,8 @@ const (
 	HostAPIMethodSessionsStatusGet HostAPIMethod = "sessions/status/get"
 	// HostAPIMethodSessionsEvents returns session events.
 	HostAPIMethodSessionsEvents HostAPIMethod = "sessions/events"
+	// HostAPIMethodSessionsRead returns a bounded, redacted session transcript excerpt.
+	HostAPIMethodSessionsRead HostAPIMethod = "sessions/read"
 	// HostAPIMethodSessionsSoulRefresh refreshes a session's Soul snapshot through managed authoring.
 	HostAPIMethodSessionsSoulRefresh HostAPIMethod = "sessions/soul/refresh"
 	// HostAPIMethodSessionsHealthGet returns metadata-only session health.

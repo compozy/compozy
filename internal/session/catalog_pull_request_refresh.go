@@ -10,18 +10,10 @@ func (m *Manager) SessionDisplayedLinkedWork(
 	return m.sessionLinkedWork(ctx, infos, true)
 }
 
-func requestDisplayedLinkedWork(
-	ctx context.Context,
-	reader PullRequestReader,
+func eligibleRefreshBranchKeys(
 	reads linkedWorkReads,
 	roots map[string]*Info,
-) {
-	requester, ok := reader.(interface {
-		RequestPullRequests(context.Context, []BranchKey)
-	})
-	if !ok {
-		return
-	}
+) map[BranchKey]bool {
 	eligible := make(map[BranchKey]bool)
 	for _, member := range reads.family {
 		root := roots[member.RootID]
@@ -37,6 +29,22 @@ func requestDisplayedLinkedWork(
 			}
 		}
 	}
+	return eligible
+}
+
+func requestDisplayedLinkedWork(
+	ctx context.Context,
+	reader PullRequestReader,
+	reads linkedWorkReads,
+	roots map[string]*Info,
+) {
+	requester, ok := reader.(interface {
+		RequestPullRequests(context.Context, []BranchKey)
+	})
+	if !ok {
+		return
+	}
+	eligible := eligibleRefreshBranchKeys(reads, roots)
 	keys := make([]BranchKey, 0, len(reads.keys))
 	for _, key := range reads.keys {
 		if eligible[key] {

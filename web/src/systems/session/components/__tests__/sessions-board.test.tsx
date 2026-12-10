@@ -55,6 +55,8 @@ import { SessionsBoard } from "../session-board/sessions-board";
 import { SessionsBoardSelection } from "../session-board/sessions-board-selection";
 import { SessionsBoardSkeleton } from "../session-board/sessions-board-skeleton";
 import * as agentApi from "@/systems/agent/adapters/agent-api";
+import * as sessionApi from "../../adapters/session-api";
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
 const mockInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
@@ -634,6 +636,60 @@ describe("SessionsBoard card actions", () => {
     expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(working);
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  // Invariant: a card lists no parent, so its menu reads an archived subagent session's parent.
+  // Under an archived parent it offers no Unarchive (the daemon refuses it); under an active or
+  // deleted parent it does. A parent it cannot read stays unknown, so Unarchive stays out.
+  // Owner: the session row menu, through the board card host.
+  it.each([
+    { parent: "archived", offered: false, reads: 1 },
+    { parent: "active", offered: true, reads: 1 },
+    { parent: "deleted", offered: true, reads: 1 },
+    { parent: "unreadable", offered: false, reads: 2 },
+  ])(
+    "Should offer Unarchive on an archived subagent card only under an active parent: $parent",
+    async ({ parent, offered, reads }) => {
+      const user = userEvent.setup();
+      const fetchParent = vi.spyOn(sessionApi, "fetchSession").mockImplementation(async () => {
+        if (parent === "deleted") throw new SessionApiError("Session not found", 404);
+        if (parent === "unreadable") throw new Error("Daemon unavailable");
+        return card("parent-a", {
+          archived_at: parent === "archived" ? "2026-10-21T09:00:00Z" : null,
+        });
+      });
+      onTestFinished(() => fetchParent.mockRestore());
+      const subagent = card("sub", {
+        archived_at: "2026-10-21T10:00:00Z",
+        board_column: "done",
+        lineage: {
+          kind: "spawn",
+          spawn_role: "subagent",
+          parent_session_id: "parent-a",
+          root_session_id: "parent-a",
+          spawn_depth: 1,
+          auto_stop_on_parent: false,
+          notify_creator: false,
+          spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+          permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+        },
+      });
+      renderBoard(board({}, { sessions: [subagent], count: 1 }), vi.fn(), lifecycleActions());
+      await user.click(screen.getByTestId("sessions-board-archive-toggle"));
+      await user.click(screen.getByRole("button", { name: "More actions for Session sub" }));
+
+      expect(await screen.findByTestId("session-row-delete-sub")).toBeInTheDocument();
+      // A failed read retries once before it settles.
+      await waitFor(() => expect(fetchParent.mock.calls.length).toBeGreaterThanOrEqual(reads), {
+        timeout: 3_000,
+      });
+      if (offered) expect(await screen.findByTestId("session-row-unarchive-sub")).toBeVisible();
+      else {
+        await act(async () => {});
+        expect(screen.queryByTestId("session-row-unarchive-sub")).not.toBeInTheDocument();
+      }
+      expect(fetchParent.mock.calls[0]?.[1]).toBe("parent-a");
+    }
+  );
 
   it("Should reach the card's `…` from the keyboard right after its card", async () => {
     const user = userEvent.setup();
@@ -1243,8 +1299,20 @@ describe("SessionsBoard selection", () => {
       })
     );
     await user.click(screen.getByTestId("sessions-board-column-select-working"));
-    await user.click(screen.getByTestId("sessions-board-selection-more"));
-    await user.click(await screen.findByTestId("sessions-board-selection-move"));
+    expect(selectedCount()).toHaveTextContent("2 selected");
+
+    // jsdom 31 lacks the layout needed for pointer-driven menus. The Move item was missing
+    // after the pointer click, so open both menus with the keyboard.
+    const more = within(screen.getByRole("toolbar", { name: "Selected sessions" })).getByRole(
+      "button",
+      { name: "More actions" }
+    );
+    more.focus();
+    await user.keyboard("{Enter}");
+    const move = await screen.findByRole("menuitem", { name: "Move" });
+    move.focus();
+    await user.keyboard("{ArrowRight}");
+
     expect(await screen.findByTestId("sessions-board-selection-move-blocked")).toHaveTextContent(
       "Select sessions from one project and profile to move them."
     );

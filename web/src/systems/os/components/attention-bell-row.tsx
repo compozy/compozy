@@ -3,10 +3,10 @@ import {
   BellOff,
   Clock3,
   KeyRound,
-  ListChecks,
   MessageCircleQuestionMark,
   PanelsTopLeft,
   TriangleAlert,
+  Unplug,
   type LucideIcon,
 } from "@compozy/ui/icons";
 
@@ -29,7 +29,7 @@ interface AgentReasonProps {
   workspaceId?: string;
 }
 
-function loopIcon(state: "waiting" | "attention"): LucideIcon {
+function loopIcon(state: "waiting" | "quarantined" | "attention"): LucideIcon {
   return state === "waiting" ? LOOP_STORY_ICONS.waiting : LOOP_STORY_ICONS.attention;
 }
 
@@ -53,14 +53,17 @@ export function LayoutUpgradeMark() {
   return <NonSessionMark icon={PanelsTopLeft} tone={INFO_TONE} />;
 }
 
+/** An ended MCP sign-in went wrong: the server's tools stop until the operator signs in again. */
+export function McpAuthMark() {
+  return <NonSessionMark icon={Unplug} tone="bg-warning-tint text-warning" />;
+}
+
 function RowMark({ row }: { row: OsAttentionRow }) {
   switch (row.kind) {
     case "session":
       return <SessionBadgeGlyph badge={row.badge} />;
     // One "needs you" tone; the glyph carries the type. Warning stays for
     // states that actually went wrong, never for an ordinary request.
-    case "task":
-      return <NonSessionMark icon={ListChecks} tone={NEEDS_YOU_TONE} />;
     case "loop-request":
       return <NonSessionMark icon={TriangleAlert} tone={NEEDS_YOU_TONE} />;
     case "terminal-input":
@@ -80,9 +83,12 @@ function RowMark({ row }: { row: OsAttentionRow }) {
     case "layout-upgrade":
       return <LayoutUpgradeMark />;
     case "automation-failure":
+    case "retired-hook":
       return <NonSessionMark icon={TriangleAlert} tone="bg-warning-tint text-warning" />;
     case "operator-notice":
       return <NonSessionMark icon={Bell} tone={INFO_TONE} />;
+    case "mcp-auth":
+      return <McpAuthMark />;
   }
 }
 
@@ -113,19 +119,19 @@ function rowReason(row: OsAttentionRow): ReactNode {
       return (
         <AgentReason agentName={row.agentName} reason={row.reason} workspaceId={row.workspaceId} />
       );
-    case "task":
-      return row.reason ?? "task approval";
     case "loop-request":
-      return `${row.loopName} — ${row.requestKind}`;
+      return row.reason ?? `${row.loopName} — ${row.requestKind}`;
     case "terminal-input":
       return (
         <AgentReason agentName={row.agentName} reason={row.reason} workspaceId={row.workspaceId} />
       );
     case "loop-node":
-      return row.state;
+      return row.reason ?? (row.state === "quarantined" ? "Needs a decision" : row.state);
     case "automation-failure":
     case "operator-notice":
     case "layout-upgrade":
+    case "retired-hook":
+    case "mcp-auth":
       return row.reason;
   }
 }
@@ -138,8 +144,9 @@ function rowWorkspace(row: OsAttentionRow): string | null {
     case "automation-failure":
     case "operator-notice":
     case "layout-upgrade":
+    case "retired-hook":
+    case "mcp-auth":
       return row.workspaceLabel;
-    case "task":
     case "loop-node":
       return row.workspaceLabel ?? null;
   }
@@ -153,8 +160,9 @@ function rowIsStale(row: OsAttentionRow): boolean {
     case "automation-failure":
     case "operator-notice":
     case "layout-upgrade":
+    case "retired-hook":
+    case "mcp-auth":
       return row.stale;
-    case "task":
     case "loop-node":
       return false;
   }
@@ -211,6 +219,7 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
         ) : null}
         {isSession ? <Time iso={row.changedAt} /> : null}
         {isTerminalInput ? <Time iso={row.requestedAt} /> : null}
+        {row.kind === "loop-node" && row.changedAt ? <Time iso={row.changedAt} /> : null}
         {"occurredAt" in row ? <Time iso={row.occurredAt} /> : null}
         {isLoopRequest ? (
           <span className="flex flex-col items-end">

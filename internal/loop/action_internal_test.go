@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -288,21 +289,46 @@ func TestActionSchemaAndJSONInternalsShouldCoverStructuredExtraction(t *testing.
 				`"output_schema":{"type":"object","properties":{"status":{"type":"string"},` +
 				`"summary":{"type":"string"}},"required":["status","summary"]}}`,
 		)
-		run := task.Run{
-			ID: "run-worker", RunKind: task.RunKindWorker, LoopRunID: "looprun-worker", Metadata: metadata,
+		run := execution.Execution{
+			ID: "run-worker", Kind: execution.KindWorker, LoopRunID: "looprun-worker", Metadata: metadata,
 		}
-		valid := task.RunResult{Value: json.RawMessage(`{"status":"done","summary":"complete"}`)}
-		if err := ValidateActionRunResult(run, valid); err != nil {
+		valid := execution.ActionResult{Value: json.RawMessage(`{"status":"done","summary":"complete"}`)}
+		if err := ValidateActionRunResult(&run, valid); err != nil {
 			t.Fatalf("ValidateActionRunResult(valid) error = %v", err)
 		}
-		invalid := task.RunResult{Value: json.RawMessage(`{"status":"done"}`)}
-		err := ValidateActionRunResult(run, invalid)
+		invalid := execution.ActionResult{Value: json.RawMessage(`{"status":"done"}`)}
+		err := ValidateActionRunResult(&run, invalid)
 		if !errors.Is(err, ErrActionInvalidOutput) {
 			t.Fatalf("ValidateActionRunResult(invalid) error = %v, want ErrActionInvalidOutput", err)
 		}
 		provider, ok := errors.AsType[SafeActionFailureProvider](err)
 		if !ok || provider.SafeActionFailure().Code != string(ReasonCodeInvalidOutput) {
 			t.Fatalf("ValidateActionRunResult(invalid) failure = %#v, want invalid_output", provider)
+		}
+	})
+
+	t.Run("Should validate the await aggregate separately from a closed agent schema", func(t *testing.T) {
+		t.Parallel()
+
+		metadata := json.RawMessage(
+			`{"generation":1,"node_id":"worker","item_index":0,"attempt":1,"epoch":0,"await_subagents":true,` +
+				`"output_schema":{"type":"object","properties":{"answer":{"type":"string"}},` +
+				`"required":["answer"],"additionalProperties":false}}`,
+		)
+		run := execution.Execution{
+			ID: "run-worker", Kind: execution.KindWorker, LoopRunID: "looprun-worker", Metadata: metadata,
+		}
+		result := execution.ActionResult{Value: json.RawMessage(
+			`{"answer":"done","subagents":[],"subagents_complete":true,"await_timed_out":false}`,
+		)}
+		if err := ValidateActionRunResult(&run, result); err != nil {
+			t.Fatalf("ValidateActionRunResult() error = %v", err)
+		}
+		invalid := execution.ActionResult{Value: json.RawMessage(
+			`{"answer":12,"subagents":[],"subagents_complete":true,"await_timed_out":false}`,
+		)}
+		if err := ValidateActionRunResult(&run, invalid); !errors.Is(err, ErrActionInvalidOutput) {
+			t.Fatalf("ValidateActionRunResult() error = %v, want ErrActionInvalidOutput", err)
 		}
 	})
 
@@ -657,7 +683,7 @@ func (r *internalEventRangeReader) ReadActionEventRange(
 
 type internalLoopStarter struct{}
 
-func (s *internalLoopStarter) Start(context.Context, WorkspaceID, string, Inputs, task.ActorContext) (*Run, error) {
+func (s *internalLoopStarter) Start(context.Context, WorkspaceID, string, Inputs, actor.Context) (*Run, error) {
 	return nil, nil
 }
 

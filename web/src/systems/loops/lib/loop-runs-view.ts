@@ -101,7 +101,7 @@ const LIVE_SUMMARIES: Partial<Record<LoopRunStatus, string>> = {
 
 const ATTENTION_SUMMARIES: Record<string, string> = {
   approval: "an approval is waiting",
-  quarantine: "a step is quarantined",
+  quarantine: "a step needs a decision",
   request: "a question is waiting",
 };
 

@@ -63,7 +63,7 @@
 			runtime_acp_options_json TEXT NOT NULL DEFAULT '[]'
 			CHECK (json_valid(runtime_acp_options_json)),
 			session_generation INTEGER NOT NULL DEFAULT 0,
-			task_run_id TEXT NOT NULL DEFAULT '',
+			execution_id TEXT NOT NULL DEFAULT '',
 			run_generation INTEGER,
 			attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
 			enqueued_at TEXT NOT NULL,
@@ -87,10 +87,14 @@ CREATE INDEX idx_session_input_queue_generation
 			ON session_input_queue(session_id, session_generation, status);
 
 CREATE INDEX idx_session_input_queue_goal_owner
-			ON session_input_queue(loop_run_id, task_run_id, owner_epoch, status, dispatchable, fence_kind);
+			ON session_input_queue(loop_run_id, execution_id, owner_epoch, status, dispatchable, fence_kind);
 
 	CREATE INDEX idx_session_input_queue_pending
 			ON session_input_queue(session_id, status, origin_class, delivery DESC, priority DESC, enqueued_at ASC, id ASC);
+
+CREATE INDEX idx_session_input_queue_board_pending
+			ON session_input_queue(session_id)
+			WHERE status = 'dispatching' OR (status = 'queued' AND dispatchable = 1);
 
 	CREATE UNIQUE INDEX uq_session_input_queue_prompt_admission
 			ON session_input_queue(prompt_admission_id)

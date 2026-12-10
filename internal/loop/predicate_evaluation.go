@@ -6,7 +6,6 @@ import (
 
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/dsl/refs"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const predicateCostWarningCode = "predicate_cost_warning"
@@ -103,23 +102,23 @@ func applyPredicateFailureDisposition(
 	return (*outputs)[index], nil
 }
 
-func predicateExitTerminal(diagnostic PredicateDiagnostic) *task.CoordinatorTerminal {
+func predicateExitTerminal(diagnostic PredicateDiagnostic) *CoordinatorTerminal {
 	details, err := json.Marshal(diagnostic)
 	if err != nil {
 		details = json.RawMessage(predicateEvaluationJSON)
 	}
-	return &task.CoordinatorTerminal{
+	return &CoordinatorTerminal{
 		Status: string(StatusDone), Cause: string(TransitionCauseContract),
 		ReasonCode: predicateEvaluationFailed, Details: details,
 	}
 }
 
-func predicateFailureTerminal(diagnostic PredicateDiagnostic) *task.CoordinatorTerminal {
+func predicateFailureTerminal(diagnostic PredicateDiagnostic) *CoordinatorTerminal {
 	details, err := json.Marshal(diagnostic)
 	if err != nil {
 		details = json.RawMessage(predicateEvaluationJSON)
 	}
-	return &task.CoordinatorTerminal{
+	return &CoordinatorTerminal{
 		Status: string(StatusFailed), Cause: string(TransitionCauseContract),
 		ReasonCode: predicateEvaluationFailed, Details: details,
 	}

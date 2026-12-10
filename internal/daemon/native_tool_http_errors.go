@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/api/core"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
@@ -16,6 +17,9 @@ import (
 )
 
 func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error {
+	if _, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return core.NativeToolError(id, err)
+	}
 	if errors.Is(err, admission.ErrLocalExecutionDisabled) {
 		result := toolspkg.NewToolError(
 			admission.LocalExecutionDisabledCode,

@@ -27,6 +27,7 @@ import {
   isLiveSessionState,
   SESSION_LIVE_REFETCH_INTERVAL_MS,
   SESSION_STARTING_REFETCH_INTERVAL_MS,
+  SESSION_STREAM_SAFETY_REFETCH_INTERVAL_MS,
   sessionStreamBackedRefetchInterval,
 } from "./session-stream-liveness";
 import { expiredInteractionsByRequest } from "./session-pending-interactions";
@@ -90,7 +91,12 @@ function sessionDetailRefetchInterval(
     state === "starting"
       ? SESSION_STARTING_REFETCH_INTERVAL_MS
       : sessionStreamBackedRefetchInterval(sessionId, state, computerId);
-  return withPullRequestReread(interval, session);
+  // Remote windows do not subscribe to the local catalog stream.
+  const cadence =
+    interval === false && isRemoteComputerId(computerId) && session?.supports_source_replacement
+      ? SESSION_STREAM_SAFETY_REFETCH_INTERVAL_MS
+      : interval;
+  return withPullRequestReread(cadence, session);
 }
 
 export function sessionsListOptions(filters: SessionListFilters = {}, computerId?: ComputerId) {

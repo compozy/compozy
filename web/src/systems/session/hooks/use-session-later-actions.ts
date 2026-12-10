@@ -49,9 +49,13 @@ function reportError(action: LaterVerb, error: unknown): void {
 }
 
 /** Splits a selection into the sessions a verb applies to and the skipped ones by reason. */
-function eligibleFor(action: LaterVerb, sessions: readonly SessionPayload[]) {
+function eligibleFor(
+  action: LaterVerb,
+  sessions: readonly SessionPayload[],
+  alsoSkipped: ReadonlyMap<string, number> = new Map()
+) {
   const eligible: SessionPayload[] = [];
-  const skipped = new Map<string, number>();
+  const skipped = new Map(alsoSkipped);
   for (const session of sessions) {
     const reason = batchSkipReason(action, session);
     if (reason === null) eligible.push(session);
@@ -245,9 +249,12 @@ export function useSessionLaterActions({
       onMoveToLater: (session: SessionPayload) => {
         if (!locked()) setTarget({ sessions: [session], skipped: new Map() });
       },
-      onMoveToLaterMany: (sessions: readonly SessionPayload[]) => {
+      onMoveToLaterMany: (
+        sessions: readonly SessionPayload[],
+        alsoSkipped?: ReadonlyMap<string, number>
+      ) => {
         if (locked()) return;
-        const { eligible, skipped } = eligibleFor("later", sessions);
+        const { eligible, skipped } = eligibleFor("later", sessions, alsoSkipped);
         if (eligible.length > 0) setTarget({ sessions: eligible, skipped });
       },
       onBackFromLater: (session: SessionPayload) => {

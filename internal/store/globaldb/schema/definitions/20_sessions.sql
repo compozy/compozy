@@ -117,6 +117,11 @@ CREATE TABLE sessions (
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),
 		UNIQUE (workspace_id, id));
 
+CREATE TABLE session_replacements (
+	source_session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+	child_session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE
+);
+
 -- Immutable usage receipts are intentionally independent of the sessions FK:
 -- quiet instance triage deletes its session after a completed turn, but must
 -- never refund the instance or permit the same turn to be counted again.
@@ -251,6 +256,14 @@ CREATE INDEX idx_sessions_catalog_recent
 CREATE INDEX idx_sessions_profile_catalog_recent
 			ON sessions(profile_id, workspace_id, state, updated_at DESC, created_at DESC, id DESC);
 
+CREATE INDEX idx_sessions_profile_workspace_active_recent
+			ON sessions(profile_id, workspace_id, updated_at DESC, created_at DESC, id DESC)
+			WHERE archived_at IS NULL AND parked_at IS NULL;
+
+CREATE INDEX idx_sessions_profile_active_recent
+			ON sessions(profile_id, updated_at DESC, created_at DESC, id DESC)
+			WHERE archived_at IS NULL AND parked_at IS NULL;
+
 CREATE INDEX idx_sessions_global_catalog_navigator
  ON sessions(archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
@@ -329,6 +342,7 @@ CREATE INDEX idx_sessions_profile_catalog_archive_recent
 
 CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
 CREATE INDEX idx_sessions_side ON sessions(lineage_kind) WHERE lineage_kind = 'side';
+CREATE INDEX idx_session_derivations_side ON session_derivations(kind) WHERE kind = 'side';
 
 CREATE INDEX idx_sessions_resumable
 			ON sessions(state, failure_kind, last_update_at, updated_at);

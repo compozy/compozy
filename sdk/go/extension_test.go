@@ -562,12 +562,14 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			Query string `json:"query"`
 		}
 		workspaceSeen := make(chan *compozysdk.ExtensionToolWorkspaceScope, 1)
+		identitySeen := make(chan [2]string, 1)
 		if err := compozysdk.Tool[searchInput](
 			extension,
 			"search",
 			validToolOptions(),
 			func(_ context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
 				workspaceSeen <- req.TrustedWorkspace
+				identitySeen <- [2]string{req.SessionID, req.InvocationID}
 				return compozysdk.TextResult("result:" + req.Input.Query), nil
 			},
 		); err != nil {
@@ -623,6 +625,7 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			"tool_id":       "ext__go_tool__search",
 			"handler":       "search",
 			"invocation_id": "invocation-1",
+			"session_id":    "session-1",
 			"trusted_workspace": map[string]any{
 				"id":   "workspace-1",
 				"root": "/workspace/one",
@@ -638,6 +641,9 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			t.Fatalf("tool result = %#v, want result:alpha", callResult.Result)
 		}
 		workspace := <-workspaceSeen
+		if identity := <-identitySeen; identity != [2]string{"session-1", "invocation-1"} {
+			t.Fatalf("tool identity = %#v, want session-1 and invocation-1", identity)
+		}
 		if workspace == nil || workspace.ID != "workspace-1" || workspace.Root != "/workspace/one" {
 			t.Fatalf("trusted workspace = %#v, want daemon-authenticated scope", workspace)
 		}

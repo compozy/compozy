@@ -111,7 +111,7 @@ func (m *Manager) stopWithCauseReceipt(ctx context.Context, id string, cause Sto
 }
 
 func (m *Manager) guardedStopWithCauseReceipt(
-	ctx context.Context, id string, cause StopCause, detail string, guard stopGuard, onCommitted func(),
+	ctx context.Context, id string, cause StopCause, detail string, guard *stopGuard, onCommitted func(),
 ) (bool, error) {
 	if cause == CauseNone {
 		cause = CauseUserRequested
@@ -131,6 +131,27 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if err != nil || run == nil {
 		return false, err
 	}
+	cascade := guard == nil || !guard.sourceOnly
+	var sideErr error
+	if cascade {
+		sideErr = m.stopOwnedSessions(ctx, id, cause)
+	}
+	outcome, err := m.waitSessionStopRun(ctx, strings.TrimSpace(id), run)
+	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
+		err = nil
+	}
+	if err == nil {
+		if service := m.subagentService(); service != nil {
+			err = service.OnChildSettled(ctx, id)
+		}
+	}
+	if cascade && cause == CauseUserRequested {
+		sideErr = errors.Join(sideErr, m.stopSideSessions(ctx, id, true))
+	}
+	return true, errors.Join(err, coverageErr, sideErr)
+}
+
+func (m *Manager) stopOwnedSessions(ctx context.Context, id string, cause StopCause) error {
 	var sideErr error
 	if cause == CauseUserRequested {
 		sideErr = m.stopSideSessions(ctx, id, false)
@@ -143,19 +164,7 @@ func (m *Manager) guardedStopWithCauseReceipt(
 			m.logger.ErrorContext(ctx, "subagent.stop_cascade", "session_id", id, "error", cascadeErr)
 		}
 	}
-	outcome, err := m.waitSessionStopRun(ctx, strings.TrimSpace(id), run)
-	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
-		err = nil
-	}
-	if err == nil {
-		if service := m.subagentService(); service != nil {
-			err = service.OnChildSettled(ctx, id)
-		}
-	}
-	if cause == CauseUserRequested {
-		sideErr = errors.Join(sideErr, m.stopSideSessions(ctx, id, true))
-	}
-	return true, errors.Join(err, coverageErr, sideErr)
+	return sideErr
 }
 
 func (m *Manager) finalizedStopRun(id string) *sessionStopRun {
@@ -237,10 +246,8 @@ func (m *Manager) prepareStopWithCauseMode(
 		appliedDetail = ""
 	}
 
-	if session.Info().State == StateActive && (!observedProcessExit || fatalPromptFailure) {
-		if err := m.dispatchSessionPreStop(ctx, session); err != nil {
-			return nil, nil, false, false, false, fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", id, err)
-		}
+	if err := m.prepareStopHooks(ctx, session, run, !observedProcessExit || fatalPromptFailure); err != nil {
+		return nil, nil, false, false, false, err
 	}
 
 	promptSetupDone, err := m.prepareStopStateAndGoals(ctx, session, appliedCause, appliedDetail, run)
@@ -256,6 +263,22 @@ func (m *Manager) prepareStopWithCauseMode(
 	}
 	process = session.processHandle()
 	return session, process, false, stopWasAlreadyRequested, observedProcessExit, nil
+}
+
+func (m *Manager) prepareStopHooks(ctx context.Context, session *Session, run *sessionStopRun, dispatch bool) error {
+	if run != nil && run.guard != nil && run.guard.idleOnly && session.IsPrompting() {
+		return store.ErrSubagentArchiveRequiresSettled
+	}
+	if !dispatch {
+		return nil
+	}
+	if session.Info().State != StateActive {
+		return nil
+	}
+	if err := m.dispatchSessionPreStop(ctx, session, run); err != nil {
+		return fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", session.ID, err)
+	}
+	return nil
 }
 
 func (m *Manager) prepareStopStateAndGoals(

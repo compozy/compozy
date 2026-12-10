@@ -2,18 +2,17 @@ package loop
 
 import (
 	"context"
-
-	"github.com/compozy/compozy/internal/task"
+	"strings"
 )
 
 func (r *CoordinatorRunner) applyPausedNodeControls(
 	ctx context.Context,
 	run Run,
-	plan task.CoordinatorCompletionPlan,
-) (task.CoordinatorCompletionPlan, error) {
+	plan CoordinatorCompletionPlan,
+) (CoordinatorCompletionPlan, error) {
 	controls, err := r.listNodeControls(ctx, run)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	paused := make(map[NodeID]struct{})
 	for _, control := range controls {
@@ -26,7 +25,7 @@ func (r *CoordinatorRunner) applyPausedNodeControls(
 	}
 	payload, err := GenerationSnapshotPayloadFrom(plan.Snapshot.Payload)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	parked := false
 	for index := range payload.Outputs {
@@ -37,7 +36,7 @@ func (r *CoordinatorRunner) applyPausedNodeControls(
 		case generationOutputPending, generationOutputEnqueued, generationOutputRetrying:
 			parked = true
 			payload.Outputs[index].Status = generationOutputPaused
-			payload.Outputs[index].TaskRunID = ""
+			payload.Outputs[index].ExecutionID = ""
 			payload.Outputs[index].Epoch++
 		}
 	}
@@ -45,12 +44,13 @@ func (r *CoordinatorRunner) applyPausedNodeControls(
 		return plan, nil
 	}
 	plan.Snapshot.Payload = payload
-	plan.NodeRuns, err = nodeRunsWithoutPausedNodes(plan.NodeRuns, paused)
+	plan.NodeExecutions, err = nodeExecutionsWithoutPausedNodes(plan.NodeExecutions, paused)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
+	plan.NodeCells = nodeCellsWithoutPausedNodes(plan.NodeCells, paused)
 	plan.GenerationInFlight = true
-	if len(plan.NodeRuns) == 0 {
+	if len(plan.NodeExecutions) == 0 {
 		if plan.Terminal != nil && plan.Terminal.ReasonCode == noReadyNodesReasonCode {
 			plan.Terminal = nil
 		}
@@ -61,17 +61,38 @@ func (r *CoordinatorRunner) applyPausedNodeControls(
 	return plan, nil
 }
 
-func nodeRunsWithoutPausedNodes(runs []task.EnqueueSpec, paused map[NodeID]struct{}) ([]task.EnqueueSpec, error) {
-	filtered := make([]task.EnqueueSpec, 0, len(runs))
-	for _, run := range runs {
-		metadata, err := parseCoordinatorActionRunMetadata(run.Metadata)
-		if err != nil {
-			return nil, err
+func nodeExecutionsWithoutPausedNodes(
+	execs []CoordinatorEnqueueSpec,
+	paused map[NodeID]struct{},
+) ([]CoordinatorEnqueueSpec, error) {
+	filtered := make([]CoordinatorEnqueueSpec, 0, len(execs))
+	for _, exec := range execs {
+		nodeID := strings.TrimSpace(exec.NodeID)
+		if nodeID == "" {
+			metadata, err := parseCoordinatorActionRunMetadata(exec.Metadata)
+			if err != nil {
+				return nil, err
+			}
+			nodeID = metadata.NodeID
 		}
-		if _, found := paused[NodeID(metadata.NodeID)]; found {
+		if _, found := paused[NodeID(nodeID)]; found {
 			continue
 		}
-		filtered = append(filtered, run)
+		filtered = append(filtered, exec)
 	}
 	return filtered, nil
+}
+
+func nodeCellsWithoutPausedNodes(
+	cells []CoordinatorCellSpec,
+	paused map[NodeID]struct{},
+) []CoordinatorCellSpec {
+	filtered := make([]CoordinatorCellSpec, 0, len(cells))
+	for _, cell := range cells {
+		if _, found := paused[cell.NodeID]; found {
+			continue
+		}
+		filtered = append(filtered, cell)
+	}
+	return filtered
 }

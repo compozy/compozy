@@ -440,6 +440,9 @@ func requireSessionLayoutMember(
 	if err != nil {
 		return fmt.Errorf("store: read session layout owner %q: %w", sessionID, err)
 	}
+	if err := guardSessionReplacement(ctx, q, sessionID, false); err != nil {
+		return err
+	}
 	if owner.SpawnRole.Valid && owner.SpawnRole.String == store.SubagentSpawnRole {
 		return fmt.Errorf("%w: %s", store.ErrSessionLayoutSubagent, sessionID)
 	}

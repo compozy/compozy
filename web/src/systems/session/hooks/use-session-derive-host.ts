@@ -42,6 +42,7 @@ export function useSessionDeriveHost({ workspaceId, currentSession }: UseSession
   ) => {
     const next = source ?? currentSession;
     if (!next || !isUserControllableSession(next)) return;
+    if (kind === "continue" && next.replaced_by_session_id) return;
     setTarget(previous => ({
       kind,
       source: next,

@@ -25,7 +25,7 @@ import { automationBreadthParams, breadthQuery } from "@/systems/workspace";
 
 /**
  * Both lists with the shared filters minus `start`: a Start view only decides which kind
- * renders, so both totals (the view counts) load. `target=task` never asks for triggers.
+ * renders, so both totals (the view counts) load.
  */
 export async function preloadAutomationsRoute(
   queryClient: QueryClient,
@@ -48,12 +48,9 @@ export async function preloadAutomationsRoute(
   };
   const suggestions = automationSuggestionsSource(dataScope, !profileScope.all_profiles);
   const jobsQuery = queryClient.ensureInfiniteQueryData(automationJobsListOptions(filters));
-  const triggersQuery =
-    search.target !== "task"
-      ? queryClient.ensureInfiniteQueryData(automationTriggersListOptions(filters))
-      : undefined;
+  const triggersQuery = queryClient.ensureInfiniteQueryData(automationTriggersListOptions(filters));
   const suggestionsQuery =
-    suggestions && !automationRouteHasActiveFilters(search) && triggersQuery
+    suggestions && !automationRouteHasActiveFilters(search)
       ? Promise.all([jobsQuery, triggersQuery]).then(([jobs, triggers]) => {
           if (jobs.pages[0]?.page.total !== 0 || triggers.pages[0]?.page.total !== 0) {
             return undefined;

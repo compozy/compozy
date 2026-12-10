@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // bootstrapReadyPhase selects the daemon lifecycle phase this bootstrap reports as ready.
@@ -221,53 +222,117 @@ func (e *bootstrapExecution) launch(
 		return status, err
 	}
 	ownerPID := bootstrapMutationOwnerPID(daemonStartUpdateLockPath(e.homePaths))
-	message := "Another CompozyOS update or restart is in progress; waiting for it to finish."
-	if ownerPID > 0 {
-		message = fmt.Sprintf(
-			"Another CompozyOS update or restart is in progress (pid %d); waiting for it to finish.", ownerPID,
-		)
+	emittedUpgrade := false
+	if e.isActiveUpgrade(ownerPID) {
+		if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
+			Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
+			Resolution: resolution, Message: bootstrapUpgradeMessage,
+		}); writeErr != nil {
+			return DaemonStatus{}, writeErr
+		}
+		emittedUpgrade = true
+	} else {
+		message := "Another CompozyOS update or restart is in progress; waiting for it to finish."
+		if ownerPID > 0 {
+			message = fmt.Sprintf(
+				"Another CompozyOS update or restart is in progress (pid %d); waiting for it to finish.", ownerPID,
+			)
+		}
+		if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
+			Type: bootstrapEventType, Phase: bootstrapPhaseStart, Status: bootstrapStatusStarted,
+			Resolution: resolution, Attempt: attempt, Classification: bootstrapProbeMutationBusy,
+			Wait:    &bootstrapWait{Reason: bootstrapWaitRuntimeMutation, OwnerPID: ownerPID},
+			Message: message,
+		}); writeErr != nil {
+			return DaemonStatus{}, writeErr
+		}
 	}
-	if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
-		Type: bootstrapEventType, Phase: bootstrapPhaseStart, Status: bootstrapStatusStarted,
-		Resolution: resolution, Attempt: attempt, Classification: bootstrapProbeMutationBusy,
-		Wait:    &bootstrapWait{Reason: bootstrapWaitRuntimeMutation, OwnerPID: ownerPID},
-		Message: message,
-	}); writeErr != nil {
-		return DaemonStatus{}, writeErr
-	}
+	return e.waitForRuntimeMutation(ctx, resolution, runtimePath, observe, ownerPID, emittedUpgrade, err)
+}
+
+func (e *bootstrapExecution) waitForRuntimeMutation(
+	ctx context.Context,
+	resolution bootstrapResolution,
+	runtimePath string,
+	observe bootstrapStartObserver,
+	ownerPID int,
+	emittedUpgrade bool,
+	mutationErr error,
+) (DaemonStatus, error) {
 	timeout := e.deps.bootstrapAttachTimeout
-	// Serving probes share the wait budget, so a daemon that never answers cannot outlast it.
-	probeCtx, cancelProbes := context.WithTimeout(ctx, timeout)
-	defer cancelProbes()
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
+	windowCtx, windowCancel := context.WithTimeout(ctx, timeout)
+	defer cancelLatestContext(&windowCancel)
 	ticker := time.NewTicker(e.deps.pollInterval)
 	defer ticker.Stop()
 	serving := bootstrapServingProbe{execution: e}
+	extendOrTimeout := func() error {
+		if ctx.Err() != nil {
+			return fmt.Errorf("cli: stopped waiting for the runtime mutation: %w", ctx.Err())
+		}
+		if e.isActiveUpgrade(ownerPID) {
+			if err := e.emitMutationUpgradeOnce(resolution, ownerPID, &emittedUpgrade); err != nil {
+				return err
+			}
+			windowCancel()
+			windowCtx, windowCancel = context.WithTimeout(ctx, timeout)
+			return nil
+		}
+		return fmt.Errorf(
+			"cli: another CompozyOS update or restart did not finish within %s; "+
+				"inspect the runtime log before retrying: %w",
+			timeout, mutationErr,
+		)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return DaemonStatus{}, fmt.Errorf("cli: stopped waiting for the runtime mutation: %w", ctx.Err())
-		case <-deadline.C:
-			return DaemonStatus{}, fmt.Errorf(
-				"cli: another CompozyOS update or restart did not finish within %s; "+
-					"inspect the runtime log before retrying: %w",
-				timeout, err,
-			)
+		case <-windowCtx.Done():
+			if err := extendOrTimeout(); err != nil {
+				return DaemonStatus{}, err
+			}
+			continue
 		case <-ticker.C:
 		}
-		if servingStatus, ok := serving.status(probeCtx, 0); ok {
+		if upgradeErr := readBootstrapUpgradeFailure(e.homePaths, mutationErr); upgradeErr != nil {
+			return DaemonStatus{}, upgradeErr
+		}
+		if err := e.emitMutationUpgradeOnce(resolution, ownerPID, &emittedUpgrade); err != nil {
+			return DaemonStatus{}, err
+		}
+		if servingStatus, ok := serving.status(windowCtx, 0); ok && windowCtx.Err() == nil {
 			return servingStatus, nil
 		}
-		if probeCtx.Err() != nil {
-			// The wait budget ended during the probe: report the expiry instead of starting a child.
+		if windowCtx.Err() != nil {
+			if err := extendOrTimeout(); err != nil {
+				return DaemonStatus{}, err
+			}
 			continue
 		}
-		status, err = runBootstrapDaemonDetached(ctx, e.deps, e.homePaths, runtimePath, e.options.readyPhase, observe)
+		status, err := runBootstrapDaemonDetached(ctx, e.deps, e.homePaths, runtimePath, e.options.readyPhase, observe)
 		if !errors.Is(err, compozydaemon.ErrRuntimeMutationInProgress) {
 			return status, err
 		}
+		mutationErr = err
 	}
+}
+
+func (e *bootstrapExecution) emitMutationUpgradeOnce(
+	resolution bootstrapResolution,
+	ownerPID int,
+	emitted *bool,
+) error {
+	if *emitted || !e.isActiveUpgrade(ownerPID) {
+		return nil
+	}
+	if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
+		Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
+		Resolution: resolution, Message: bootstrapUpgradeMessage,
+	}); err != nil {
+		return err
+	}
+	*emitted = true
+	return nil
 }
 
 // bootstrapMutationOwnerPID reads the PID the runtime mutation lock holder recorded, or 0 when it
@@ -291,6 +356,12 @@ func bootstrapMutationOwnerPID(lockPath string) int {
 // runtime cannot load, a runtime mutation that outlasted the wait, or a runtime binary that is
 // missing or not permitted to run. Every other failure may be transient and returns nil.
 func (e *bootstrapExecution) terminalStartFailure(startErr error) (bootstrapProbeClass, error) {
+	if upgradeErr := readBootstrapUpgradeFailure(e.homePaths, startErr); upgradeErr != nil {
+		if upgradeErr.Code == store.SQLiteUpgradeInUse {
+			return "", nil
+		}
+		return bootstrapUpgradeProbeClass(upgradeErr.Code), upgradeErr
+	}
 	if configErr := e.configFailureAfterStart(startErr); configErr != nil {
 		return bootstrapProbeConfigInvalid, configErr
 	}

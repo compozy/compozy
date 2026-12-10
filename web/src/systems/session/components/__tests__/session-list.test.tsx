@@ -17,7 +17,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { formatAbsoluteTime, toast } from "@compozy/ui";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
@@ -38,6 +38,7 @@ import { primaryAgentFixture } from "@/systems/agent/testing";
 import { agentsListOptions } from "@/systems/agent";
 
 import { primarySessionFixture } from "../../testing";
+import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
 import {
@@ -69,6 +70,7 @@ import { sessionWindowDrawerLogic } from "../../contexts/session-window-drawer-s
 import { sessionParentPickerStore } from "../../hooks/use-session-parent-picker";
 import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/query-options";
 import { preloadSessionEntry } from "../../lib/session-entry-preload";
+import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
@@ -989,6 +991,7 @@ describe("SessionList subagents", () => {
     delivery: "none",
     depth: 1,
     wait_timed_out: false,
+    archived_at: null as string | null,
     runtime: { agent: "coder", provider: "claude", model: "", reasoning_effort: "", speed: "" },
     started_at: `2026-10-08T12:${String(index).padStart(2, "0")}:00Z`,
     settled_at: null,
@@ -1436,6 +1439,42 @@ describe("SessionList subagents", () => {
       { headers: { "Content-Type": "application/json" } }
     );
 
+  // Invariant: only a roster the branch read itself is current. Cached pages shown during the
+  // refetch, which can predate rows the selection holds, expose no roster to reconcile; the
+  // completed read does. The cache is past the branch's stale time, so the mount reads again.
+  // Owner: useSessionSubagentBranch.
+  it("Should expose a branch roster only once its own read completes", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
+    const workspaceId = primarySessionFixture.workspace_id ?? "";
+    queryClient.setQueryData(
+      sessionKeys.subagentBranch(workspaceId, "parent"),
+      { pages: [{ subagents: [wireSubagent(5, "completed")] }], pageParams: [""] } as never,
+      { updatedAt: Date.now() - 60_000 }
+    );
+    let respond!: (response: Response) => void;
+    vi.mocked(globalThis.fetch).mockImplementation(
+      () =>
+        new Promise<Response>(resolve => {
+          respond = resolve;
+        })
+    );
+    const { result } = renderHook(() => useSessionSubagentBranch(workspaceId, "parent", 2), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+    expect(result.current.rows.map(row => row.id)).toEqual(["sub-5"]);
+    expect(result.current.roster).toBeNull();
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(result.current.roster).toBeNull();
+    await act(async () => respond(subagentPage(3, 5)));
+    await waitFor(() =>
+      expect(result.current.roster?.map(row => row.id).sort()).toEqual(["sub-3", "sub-4"])
+    );
+  });
+
   // Invariant: an opened branch keeps the rows' place while its first page is read, sized by the
   // parent's summary, and hands it to the real rows. Owner: the rail's subagent branch.
   it("Should hold an opened branch's place with placeholder rows until its list answers", async () => {
@@ -1751,6 +1790,47 @@ describe("SessionList subagents", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  // Invariant: the stream's roster holds archived rows too; the live branch shows them like the
+  // list route does, only under an archived parent. An archive from the rail then leaves the
+  // branch at once while the parent's conversation stays open. Owner: the live branch projection.
+  it.each([
+    { parent: "active", archivedAt: null, shown: ["Subagent 2"] },
+    { parent: "archived", archivedAt: "2026-10-08T14:00:00Z", shown: ["Subagent 1", "Subagent 2"] },
+  ])(
+    "Should show archived live roster rows only under an archived parent: $parent",
+    async ({ archivedAt, shown }) => {
+      const user = userEvent.setup();
+      const parent = row("parent", { ...summary(0, 2), archived_at: archivedAt });
+      const { queryClient } = renderList({ sessions: [parent] });
+      const workspaceId = primarySessionFixture.workspace_id ?? "";
+      queryClient.setQueryData(sessionKeys.subagentRoster(workspaceId, "parent"), {
+        rows: [
+          { ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" },
+          wireSubagent(2, "completed"),
+        ].map(payload => subagentViewFromPayload(payload as never)),
+        staleIds: new Set<string>(),
+      });
+      renderHook(() => useSubagentRoster(workspaceId, "parent"), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      });
+      await user.click(screen.getByRole("button", { name: "2 subagents" }));
+
+      const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+      await waitFor(() =>
+        expect(branch.querySelectorAll('[data-slot="session-subagent-row"]')).toHaveLength(
+          shown.length
+        )
+      );
+      for (const title of ["Subagent 1", "Subagent 2"]) {
+        if (shown.includes(title)) expect(within(branch).getByText(title)).toBeInTheDocument();
+        else expect(within(branch).queryByText(title)).not.toBeInTheDocument();
+      }
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    }
+  );
+
   // M9: an open parent's stream-fed roster feeds the branch; the list route stays cold.
   // Invariant: only this parent's workspace-qualified roster updates its live
   // branch; removing its last stream observer restores the authoritative list.
@@ -2039,26 +2119,38 @@ describe("SessionList subagents", () => {
     expect(await screen.findByTestId("session-sidebar-session-plain")).toBeVisible();
   });
 
-  it("offers no standalone archive on a subagent session row", async () => {
-    const user = userEvent.setup();
-    const parent = row("parent", { state: "stopped", badge: "stopped" });
-    const viewed = row("viewed-sub", {
-      state: "stopped",
-      badge: "stopped",
-      lineage: lineage("parent", "subagent"),
-    });
-    renderList({ sessions: [parent], revealedSession: viewed });
+  // Invariant: a settled subagent session archives on its own; a live one follows its parent and
+  // offers no Archive. Neither moves to Later. Owner: the session row menu, this suite.
+  it.each([
+    { name: "settled", patch: { state: "stopped", badge: "stopped" }, archives: true },
+    {
+      name: "live",
+      patch: {
+        state: "active",
+        badge: "running",
+        activity: { turn_id: "turn-1" } as SessionPayload["activity"],
+      },
+      archives: false,
+    },
+  ] satisfies { name: string; patch: Partial<SessionPayload>; archives: boolean }[])(
+    "Should offer Archive on a $name subagent session row only once it settles",
+    async ({ patch, archives }) => {
+      const user = userEvent.setup();
+      const parent = row("parent", { state: "stopped", badge: "stopped" });
+      const viewed = row("viewed-sub", { ...patch, lineage: lineage("parent", "subagent") });
+      renderList({ sessions: [parent], revealedSession: viewed });
 
-    await user.click(screen.getByTestId("session-row-actions-viewed-sub"));
-    expect(await screen.findByTestId("session-row-delete-viewed-sub")).toBeInTheDocument();
-    expect(screen.queryByTestId("session-row-archive-viewed-sub")).not.toBeInTheDocument();
-    // A subagent session follows its parent into and out of Later, too.
-    expect(screen.queryByTestId("session-row-later-viewed-sub")).not.toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByTestId("session-row-actions-parent"));
-    expect(await screen.findByTestId("session-row-archive-parent")).toBeInTheDocument();
-    expect(screen.getByTestId("session-row-later-parent")).toBeInTheDocument();
-  });
+      await user.click(screen.getByTestId("session-row-actions-viewed-sub"));
+      expect(await screen.findByTestId("session-row-delete-viewed-sub")).toBeInTheDocument();
+      expect(Boolean(screen.queryByTestId("session-row-archive-viewed-sub"))).toBe(archives);
+      // A subagent session follows its parent into and out of Later, too.
+      expect(screen.queryByTestId("session-row-later-viewed-sub")).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByTestId("session-row-actions-parent"));
+      expect(await screen.findByTestId("session-row-archive-parent")).toBeInTheDocument();
+      expect(screen.getByTestId("session-row-later-parent")).toBeInTheDocument();
+    }
+  );
 
   // Invariant: a subagent row is a row, not a link: right-click and Shift+F10 open its own
   // verbs, while left click still opens the child session. Owner: rail's subagent branch.
@@ -2092,9 +2184,11 @@ describe("SessionList subagents", () => {
     );
   });
 
-  // Invariant: provider-native rows follow the parent turn and a settled row cannot stop, so
-  // neither gets Stop; only a delegated row offers Delete. Owner: rail's subagent row menu.
-  it("Should offer Stop and Delete only on the rows that can take them", async () => {
+  // Invariant: menu gating per row kind and state. A delegated row offers Rename and Delete; Stop
+  // only while live; Archive only when settled and its child runs no turn; Unarchive only when
+  // archived; Mark as seen only with dismissible attention. A provider-native row follows the
+  // parent turn and offers Copy only. Owner: rail's subagent row menu.
+  it("Should offer each subagent verb only on the rows that can take it", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -2102,12 +2196,18 @@ describe("SessionList subagents", () => {
             wireSubagent(1, "running"),
             { ...wireSubagent(2, "completed"), settled_at: "2026-10-08T12:30:00Z" },
             { ...wireSubagent(3, "running"), origin: "provider_native" },
+            {
+              ...wireSubagent(4, "completed"),
+              archived_at: "2026-10-08T13:00:00Z",
+              attention_dismissible: true,
+            },
+            { ...wireSubagent(5, "completed"), child_activity: "working" },
           ],
         }),
         { headers: { "Content-Type": "application/json" } }
       )
     );
-    renderList({ sessions: [row("parent", summary(1, 3))], subagentThreadIds: ["parent"] });
+    renderList({ sessions: [row("parent", summary(1, 5))], subagentThreadIds: ["parent"] });
 
     const user = userEvent.setup();
     const close = async () => {
@@ -2119,20 +2219,55 @@ describe("SessionList subagents", () => {
       expect(await screen.findByRole("menuitem", { name: "Copy" })).toBeVisible();
     };
 
-    await openMenu("session-sidebar-subagent-menu-sub-1");
-    expect(screen.getByRole("menuitem", { name: "Stop subagent" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
-    await close();
-
+    const verbs = [
+      "Rename subagent",
+      "Mark as seen",
+      "Stop subagent",
+      "Archive subagent",
+      "Unarchive subagent",
+      "Delete subagent",
+    ];
+    const offered = () => verbs.filter(name => screen.queryByRole("menuitem", { name }) !== null);
+    const expected: Record<string, string[]> = {
+      // Live: no Archive until it settles.
+      "sub-1": ["Rename subagent", "Stop subagent", "Delete subagent"],
+      "sub-2": ["Rename subagent", "Archive subagent", "Delete subagent"],
+      // Provider-native: Copy only.
+      "sub-3": [],
+      "sub-4": ["Rename subagent", "Mark as seen", "Unarchive subagent", "Delete subagent"],
+      // Settled, but its child still runs a turn.
+      "sub-5": ["Rename subagent", "Delete subagent"],
+    };
+    for (const [id, names] of Object.entries(expected)) {
+      await openMenu(`session-sidebar-subagent-menu-${id}`);
+      expect(offered()).toEqual(names);
+      await close();
+    }
+    // Later, Pin, Move, Fork and Continue stay hidden: a subagent has no place of its own.
     await openMenu("session-sidebar-subagent-menu-sub-2");
-    expect(screen.queryByRole("menuitem", { name: "Stop subagent" })).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
+    for (const name of [/later/i, /^pin/i, /^move/i, /^fork/i, /^continue/i]) {
+      expect(screen.queryByRole("menuitem", { name })).not.toBeInTheDocument();
+    }
     await close();
+  });
 
-    await openMenu("session-sidebar-subagent-menu-sub-3");
-    expect(screen.queryByRole("menuitem", { name: "Stop subagent" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Delete subagent" })).not.toBeInTheDocument();
-    await close();
+  // Invariant: the daemon refuses to unarchive a subagent while its parent stays archived, so an
+  // archived row under an archived parent offers no Unarchive; Rename and Delete stay. Owner:
+  // rail's subagent row menu.
+  it("Should hide Unarchive on an archived subagent under an archived parent", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([{ ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" }])
+    );
+    renderList({
+      sessions: [row("parent", { ...summary(0, 1), archived_at: "2026-10-08T14:00:00Z" })],
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.contextMenu(await openSubagent(1));
+    expect(await screen.findByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Rename subagent" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Unarchive subagent" })).not.toBeInTheDocument();
   });
 
   // Invariant: Delete confirms, then permanently removes the delegated row and its child
@@ -2296,6 +2431,336 @@ describe("SessionList subagents", () => {
       );
       expect(url.searchParams.get("profile")).toBe("default");
     });
+  });
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  /** Serves one roster; DELETE answers 204 and other writes echo the addressed row. */
+  const rosterServer = (rows: ReturnType<typeof wireSubagent>[]) =>
+    vi.fn(async (input: RequestInfo | URL) => {
+      const request = input as Request;
+      if (request.method === "GET") return json({ subagents: rows });
+      if (request.method === "DELETE") return new Response(null, { status: 204 });
+      const id = new URL(request.url).pathname.split("/").find(part => part.startsWith("sub-"));
+      return json(rows.find(item => item.subagent_id === id) ?? rows[0]);
+    });
+  const writes = (fetcher: ReturnType<typeof rosterServer>) =>
+    fetcher.mock.calls
+      .map(([input]) => input as Request)
+      .filter(request => request.method !== "GET")
+      .map(request => `${request.method} ${new URL(request.url).pathname}`);
+  const subagentPath = (rest: string) =>
+    `/api/workspaces/${primarySessionFixture.workspace_id}/subagents/${rest}`;
+  const openSubagent = (index: number) =>
+    screen.findByRole("button", { name: `Open Subagent ${index} · claude · Coder` });
+
+  // Invariant: mixed selection counts. Delegated subagent rows join the rail's selection beside
+  // session rows under one count, and every count names the members it acts on; a
+  // provider-native row has no checkbox and its ⌘-click never selects it. Owner: the rail's bulk
+  // selection and its selection menu.
+  it("Should count selected subagents and sessions under one selection", async () => {
+    const user = userEvent.setup();
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([
+        wireSubagent(1, "running"),
+        wireSubagent(2, "completed"),
+        wireSubagent(3, "completed"),
+        { ...wireSubagent(4, "running"), origin: "provider_native" },
+      ])
+    );
+    renderList({ sessions: [row("parent", summary(1, 4))], subagentThreadIds: ["parent"] });
+
+    for (const index of [1, 2, 3]) fireEvent.click(await openSubagent(index), { ctrlKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-parent"), { metaKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
+
+    expect(screen.queryByRole("checkbox", { name: "Select Subagent 4" })).not.toBeInTheDocument();
+    // Without a drawer host a provider-native row is plain text: ⌘-click on it selects nothing.
+    fireEvent.click(await screen.findByText("Subagent 4"), { metaKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
+
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    // The live parent archives after a stop; only the two settled subagents archive.
+    expect(await screen.findByTestId("session-sidebar-selection-archive")).toHaveTextContent(
+      "Stop and archive1 session and 2 subagents"
+    );
+    expect(screen.getByTestId("session-sidebar-selection-delete-item")).toHaveTextContent(
+      "Delete 1 session and 3 subagents"
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // A mixed selection's heading names no single noun.
+    fireEvent.contextMenu(await openSubagent(2));
+    expect(await screen.findByTestId("session-sidebar-selection-menu-count")).toHaveTextContent(
+      "4 selected"
+    );
+  });
+
+  // Invariant: a subagent-only bulk delete confirms once for every row and deletes each through
+  // `DELETE /subagents/:id`, never as a session. Owner: the rail's subagent actions.
+  it("Should bulk delete selected subagents through the subagent route", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([wireSubagent(1, "running"), wireSubagent(2, "completed")]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    const { actions } = renderList({
+      sessions: [row("parent", summary(1, 2))],
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.click(await openSubagent(1), { metaKey: true });
+    fireEvent.click(await openSubagent(2), { metaKey: true });
+    await user.click(screen.getByTestId("session-sidebar-selection-delete"));
+    expect(await screen.findByRole("dialog", { name: "Delete 2 subagents" })).toBeVisible();
+    await user.click(screen.getByTestId("subagent-delete-dialog-confirm"));
+
+    await waitFor(() =>
+      expect([...writes(fetcher)].sort()).toEqual([
+        `DELETE ${subagentPath("sub-1")}`,
+        `DELETE ${subagentPath("sub-2")}`,
+      ])
+    );
+    expect(actions.onDeleteMany).not.toHaveBeenCalled();
+  });
+
+  // Invariant: bulk Archive is settled-only. A live subagent in the selection sits it out with a
+  // receipt; only settled rows reach `POST /subagents/:id/archive`. Owner: the rail's subagent
+  // bulk verbs.
+  it("Should archive only the settled subagents of a selection", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([
+      wireSubagent(1, "running"),
+      wireSubagent(2, "completed"),
+      wireSubagent(3, "failed"),
+    ]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    renderList({ sessions: [row("parent", summary(1, 3))], subagentThreadIds: ["parent"] });
+
+    for (const index of [1, 2, 3]) fireEvent.click(await openSubagent(index), { metaKey: true });
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    // An all-subagent selection names subagents, never sessions.
+    expect(await screen.findByTestId("session-sidebar-selection-delete-item")).toHaveTextContent(
+      "Delete 3 subagents"
+    );
+    const success = vi.spyOn(toast, "success");
+    await user.click(await screen.findByTestId("session-sidebar-selection-archive"));
+
+    await waitFor(() =>
+      expect([...writes(fetcher)].sort()).toEqual([
+        `POST ${subagentPath("sub-2/archive")}`,
+        `POST ${subagentPath("sub-3/archive")}`,
+      ])
+    );
+    // The live subagent never reaches the archive route; its receipt says why.
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith("2 subagents archived", {
+        description: "1 skipped: 1 still running.",
+      })
+    );
+    success.mockRestore();
+  });
+
+  // Invariant: a mixed Stop or Archive runs its subagent half only once the session half's batch
+  // ran. A canceled processes confirmation never reports, so the subagents stay untouched. An
+  // archived parent takes its own subagents; under a parent whose archive failed they archive on
+  // their own. Owner: the rail's bulk selection over the lifecycle handlers.
+  it.each([
+    { verb: "stop", parent: "done", written: "sub-1/cancel" },
+    { verb: "archive", parent: "done", written: null },
+    { verb: "archive", parent: "failed", written: "sub-2/archive" },
+  ] as const)(
+    "Should run a mixed $verb's subagent half only after the session half (parent $parent)",
+    async ({ verb, parent, written }) => {
+      const user = userEvent.setup();
+      const fetcher = rosterServer([wireSubagent(1, "running"), wireSubagent(2, "completed")]);
+      vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+      const { actions } = renderList({
+        sessions: [row("parent", summary(1, 2))],
+        subagentThreadIds: ["parent"],
+      });
+
+      fireEvent.click(await openSubagent(verb === "stop" ? 1 : 2), { metaKey: true });
+      fireEvent.click(screen.getByTestId("session-sidebar-session-parent"), { metaKey: true });
+      await user.click(screen.getByTestId("session-sidebar-selection-more"));
+      await user.click(await screen.findByTestId(`session-sidebar-selection-${verb}`));
+
+      const handler = verb === "stop" ? actions.onStopMany : actions.onArchiveMany;
+      expect(handler).toHaveBeenCalledExactlyOnceWith(
+        [expect.objectContaining({ id: "parent" })],
+        expect.any(Function)
+      );
+      // Until the session batch reports (a canceled confirmation never does), nothing is sent.
+      expect(writes(fetcher)).toEqual([]);
+      const onSettled = vi.mocked(handler!).mock.calls[0]![1]!;
+      act(() => onSettled([{ id: "parent", status: parent }]));
+      if (written)
+        await waitFor(() => expect(writes(fetcher)).toEqual([`POST ${subagentPath(written)}`]));
+      else {
+        await act(async () => {});
+        expect(writes(fetcher)).toEqual([]);
+      }
+    }
+  );
+
+  // Invariant: bulk Unarchive never sends a subagent whose parent is archived; the batch skips
+  // it with a receipt that names the next step, even when such rows are the whole selection.
+  // Owner: the rail's subagent bulk verbs.
+  it("Should skip subagents under an archived parent in a bulk unarchive", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([
+      { ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" },
+    ]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    renderList({
+      sessions: [row("parent", { ...summary(0, 1), archived_at: "2026-10-08T14:00:00Z" })],
+      subagentThreadIds: ["parent"],
+    });
+
+    // Only that row is selected: the verb still shows, so its receipt can name the next step.
+    fireEvent.click(await openSubagent(1), { metaKey: true });
+    const info = vi.spyOn(toast, "info");
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
+
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith("No subagents unarchived", {
+        description: "1 skipped: 1 under an archived parent. Unarchive the parent session first.",
+      })
+    );
+    expect(writes(fetcher)).toEqual([]);
+    info.mockRestore();
+  });
+
+  // Invariant: the Archived shelf lists an archived subagent session under its active parent,
+  // read as a context row, and its session menu offers Unarchive there (the parent's subagent
+  // list hides archived rows). Owner: SessionList's subagent context on the Archived shelf.
+  it("Should offer Unarchive on an archived subagent session under an active parent on the Archived shelf", async () => {
+    const user = userEvent.setup();
+    const parent = row("parent");
+    const archived = row("sub-session", {
+      lineage: lineage("parent", "subagent"),
+      archived_at: "2026-10-08T13:00:00Z",
+      state: "stopped",
+    });
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const request = input as Request;
+      return new URL(request.url).pathname.endsWith("/sessions/parent")
+        ? json({ session: parent })
+        : json({}, 404);
+    });
+    const { actions } = renderList({ sessions: [archived], view: { ...view, shelf: "archive" } });
+
+    const thread = await screen.findByTestId("session-sidebar-thread-parent");
+    const subagentRow = within(thread).getByTestId("session-sidebar-session-sub-session");
+    // It nests under its parent, never as "Subagent of a deleted session".
+    expect(subagentRow).not.toHaveTextContent("Subagent of a deleted session");
+    fireEvent.contextMenu(subagentRow);
+    await chooseItem(user, await screen.findByRole("menuitem", { name: "Unarchive session" }));
+    expect(actions.onUnarchive).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sub-session" })
+    );
+  });
+
+  // Invariant: an archived subagent session whose listed parent is archived cannot unarchive
+  // first. Its session menu hides Unarchive, and a bulk Unarchive leaves it out with a receipt
+  // reason. Owner: SessionList's session menu and bulk selection on the Archived shelf.
+  it("Should keep an archived subagent session under an archived parent out of Unarchive", async () => {
+    const user = userEvent.setup();
+    const parent = row("parent", {
+      name: "Audit parent",
+      archived_at: "2026-10-08T14:00:00Z",
+      state: "stopped",
+    });
+    const archived = row("sub-session", {
+      name: "Audit child",
+      lineage: lineage("parent", "subagent"),
+      archived_at: "2026-10-08T13:00:00Z",
+      state: "stopped",
+    });
+    const { actions } = renderList({
+      sessions: [parent, archived],
+      view: { ...view, shelf: "archive", search: "audit", setSearch: vi.fn() },
+    });
+
+    const thread = await screen.findByTestId("session-sidebar-thread-parent");
+    const subagentRow = within(thread).getByTestId("session-sidebar-session-sub-session");
+    fireEvent.contextMenu(subagentRow);
+    expect(await screen.findByRole("menu")).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Unarchive session" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    fireEvent.click(within(thread).getByTestId("session-sidebar-session-parent"), {
+      metaKey: true,
+    });
+    fireEvent.click(subagentRow, { metaKey: true });
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
+    expect(actions.onUnarchiveMany).toHaveBeenCalledExactlyOnceWith(
+      [expect.objectContaining({ id: "parent" })],
+      new Map([["under an archived parent", 1]])
+    );
+  });
+
+  // Invariant: a mixed Unarchive whose session members all wait for an archived parent still runs
+  // the session half, so its receipt names them beside the subagent half's receipt.
+  // Owner: the rail's bulk selection over the lifecycle handlers.
+  it("Should name waiting sessions in a mixed Unarchive with no eligible session", async () => {
+    const user = userEvent.setup();
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([{ ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" }])
+    );
+    const parent = row("parent", {
+      ...summary(0, 1),
+      archived_at: "2026-10-08T14:00:00Z",
+      state: "stopped",
+    });
+    const waiting = row("sub-session", {
+      lineage: lineage("parent", "subagent"),
+      archived_at: "2026-10-08T13:00:00Z",
+      state: "stopped",
+    });
+    const { actions } = renderList({
+      sessions: [parent, waiting],
+      revealedSession: waiting,
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.click(await openSubagent(1), { metaKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-sub-session"), { metaKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("2 selected");
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
+    expect(actions.onUnarchiveMany).toHaveBeenCalledExactlyOnceWith(
+      [],
+      new Map([["under an archived parent", 1]])
+    );
+  });
+
+  // Invariant: Rename on a delegated row renames the roster row and its child session together
+  // through `PATCH /subagents/:id`. Owner: the rail's subagent actions.
+  it("Should rename a subagent through the subagent route", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([wireSubagent(1, "completed")]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    renderList({ sessions: [row("parent", summary(0, 1))], subagentThreadIds: ["parent"] });
+
+    fireEvent.contextMenu(await openSubagent(1));
+    await user.click(await screen.findByTestId("session-sidebar-subagent-menu-sub-1-rename"));
+    expect(await screen.findByRole("dialog", { name: "Rename subagent" })).toBeVisible();
+    const name = screen.getByTestId("session-rename-name");
+    await user.clear(name);
+    await user.type(name, "Audit the rail");
+    await user.click(screen.getByTestId("session-rename-confirm"));
+
+    await waitFor(() => expect(writes(fetcher)).toEqual([`PATCH ${subagentPath("sub-1")}`]));
+    const patch = fetcher.mock.calls
+      .map(([input]) => input as Request)
+      .find(request => request.method === "PATCH");
+    expect(new URL(patch!.url).searchParams.get("profile")).toBe("default");
+    expect(await patch!.clone().json()).toEqual({ title: "Audit the rail" });
   });
 });
 
@@ -2511,15 +2976,15 @@ describe("SessionList Pinned", () => {
     expect(screen.getByTestId("session-sidebar-pinned-toggle")).toHaveTextContent(/^Pinned$/);
     update([], { ...view, pinned: pinnedRead([]) });
     expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
-    // A later page an unpin emptied keeps the section and its Previous; the list is not empty.
+    // While more pins exist beyond loaded pages, Load more stays available and the list is not empty.
     update([], {
       ...view,
       catalog: sessionListCatalogFixture(),
-      pinned: { ...pinnedRead([], true), catalog: sessionListCatalogFixture({ previous: true }) },
+      pinned: { ...pinnedRead([], true), catalog: sessionListCatalogFixture({ hasMore: true }) },
     });
     expect(
       within(screen.getByTestId("session-sidebar-pinned")).getByRole("button", {
-        name: "Previous sessions",
+        name: "Load more",
       })
     ).toBeVisible();
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
@@ -2623,8 +3088,24 @@ describe("SessionList Pinned", () => {
     await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
     expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
 
+    // With additional unchanged pins present, Move up sends only the swapped pair.
+    reorder.mockClear();
+    const third: SessionPayload = { ...pinned, id: "pinned-3", name: "Backlog triage" };
+    update([], {
+      ...view,
+      pinned: { ...pinnedRead([pinned, second, third]), reorder },
+    });
+    await user.click(screen.getByTestId("session-row-actions-pinned-3"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-3"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-3"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-3", "pinned-2"]);
+
     // Dragging a pin past another reorders them; a carried row is no drag source.
     reorder.mockClear();
+    update([], {
+      ...view,
+      pinned: { ...pinnedRead([pinned, second, carried, orphan]), reorder },
+    });
     const row = (id: string) => screen.getByTestId(`session-sidebar-session-${id}`).parentElement!;
     for (const id of ["carried", "orphan"]) {
       fireEvent.dragStart(row(id));
@@ -2673,6 +3154,217 @@ describe("SessionList Pinned", () => {
     await user.click(screen.getByTestId("session-row-actions-sub"));
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     expect(screen.queryByTestId("session-row-pin-sub")).not.toBeInTheDocument();
+  });
+});
+
+// Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
+// project folder › project › session folder, with only the segments that apply and the full path
+// in its tooltip and name (the separators live in the folder segments, never the project; the
+// truncation order is measured in a real browser by `session-pinned-location.spec.ts`); the regular
+// list keeps its rows as they were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
+// an empty shelf says how to pin. Owner: SessionList through its sidebar host.
+describe("SessionList Pinned location and shelf", () => {
+  const PROJECT = primarySessionFixture.workspace_id ?? "";
+  const pinned: SessionPayload = {
+    ...primarySessionFixture,
+    id: "pinned",
+    name: "Launch plan",
+    archived_at: null,
+    state: "stopped",
+    pinned_at: "2026-11-18T09:00:00Z",
+    folder_id: "sf-releases",
+  };
+  const pinnedRead = (rows: SessionPayload[], extra: Partial<MultiComputerPinnedRead> = {}) => ({
+    sessions: rows,
+    loading: false,
+    failed: false,
+    more: false,
+    retry: vi.fn(),
+    ...extra,
+  });
+  const allProjects = (overrides: Partial<SessionListViewModel>): SessionListViewModel => ({
+    ...view,
+    allProjects: true,
+    badgeOf: session =>
+      workspaceBadgeIdentity(session.workspace_id, new Map([[PROJECT, "compozy"]])),
+    ...overrides,
+  });
+  const segments = (line: HTMLElement) =>
+    [...line.querySelectorAll<HTMLElement>("[data-segment]")].map(segment => [
+      segment.dataset.segment,
+      segment.textContent,
+    ]);
+
+  beforeEach(() => {
+    // The project's session folders and the profile's project folders, on any computer.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const url = new URL(input.url);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+        if (url.pathname.endsWith(`/api/workspaces/${PROJECT}/session-folders`)) {
+          return json({
+            folders: [
+              {
+                id: "sf-releases",
+                name: "Releases",
+                position: 0,
+                profile_id: "default",
+                session_count: 1,
+                workspace_id: PROJECT,
+                created_at: "2026-11-18T09:00:00Z",
+                updated_at: "2026-11-18T09:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url.pathname.endsWith("/api/workspace-folders")) {
+          return json({
+            folders: [workspaceFolderFixture("wf-clients", "Clients")],
+            placements: [{ workspace_id: PROJECT, folder_id: "wf-clients", position: 0 }],
+          });
+        }
+        return json({ error: "not found" }, 404);
+      })
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should show a pinned row's path on its own line in Pinned only, with the path in its tooltip", async () => {
+    const regular = { ...sessions[0]!, folder_id: "sf-releases" };
+    renderList({ sessions: [regular], view: allProjects({ pinned: pinnedRead([pinned]) }) });
+
+    const line = await screen.findByTestId("session-row-location-pinned");
+    await waitFor(() =>
+      expect(segments(line)).toEqual([
+        ["workspace-folder", "Clients›"],
+        ["project", "compozy"],
+        ["session-folder", "›Releases"],
+      ])
+    );
+    const target = screen.getByTestId("session-sidebar-session-pinned");
+    expect(target.getAttribute("title")).toMatch(/^Clients › compozy › Releases\n/);
+    expect(target).toHaveAccessibleName(/in Clients › compozy › Releases/);
+    // The project moved up to the location line; the regular row keeps its badge and no line.
+    expect(screen.queryByTestId("session-row-project-pinned")).not.toBeInTheDocument();
+    expect(screen.getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
+    expect(screen.queryByTestId(`session-row-location-${regular.id}`)).not.toBeInTheDocument();
+  });
+
+  it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {
+    const remote: SessionPayload = {
+      ...pinned,
+      id: "remote",
+      workspace_id: "ws_elsewhere",
+      folder_id: undefined,
+      computerId: "cmp_devbox",
+    };
+    const { update } = renderList({
+      sessions: [],
+      view: allProjects({
+        pinned: pinnedRead([remote], {
+          computerBySessionId: new Map([
+            [
+              sessionRowKey({ computerId: "cmp_devbox", sessionId: "remote" }),
+              {
+                id: "cmp_devbox",
+                name: "devbox",
+                platform: "linux_x86_64",
+                iconKind: "server",
+                offline: false,
+              },
+            ],
+          ]),
+        }),
+      }),
+    });
+    // Outside any project folder and session folder: the project alone, no separator.
+    const line = await screen.findByTestId("session-row-location-remote");
+    expect(segments(line)).toEqual([["project", "ws_elsewhere"]]);
+    expect(within(screen.getByTestId("session-sidebar-pinned")).getByText("devbox")).toBeVisible();
+
+    // A project's own list implies the project: the session folder alone, or no line.
+    update([], { ...view, pinned: pinnedRead([pinned]) });
+    await waitFor(() =>
+      expect(segments(screen.getByTestId("session-row-location-pinned"))).toEqual([
+        ["session-folder", "Releases"],
+      ])
+    );
+    update([], { ...view, pinned: pinnedRead([{ ...pinned, folder_id: undefined }]) });
+    expect(screen.queryByTestId("session-row-location-pinned")).not.toBeInTheDocument();
+  });
+
+  it("Should switch to the Pinned shelf and back, listing only pins with their place", async () => {
+    const user = userEvent.setup();
+    const setShelf = vi.fn();
+    const second: SessionPayload = { ...pinned, id: "pinned-2", name: "Release notes" };
+    const reorder = vi.fn();
+    const pins = pinnedRead([pinned, second], { reorder });
+    const { update } = renderList({ sessions, view: allProjects({ pinned: pins, setShelf }) });
+
+    const toggle = screen.getByTestId("session-sidebar-pinned-shelf");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("session-sidebar-pinned-shelf-count")).toHaveTextContent("2");
+    await user.click(toggle);
+    expect(setShelf).toHaveBeenLastCalledWith("pinned");
+
+    // The shelf: the pins alone, no fold header, the regular rows gone, the location kept.
+    update(sessions, allProjects({ pinned: pins, setShelf, shelf: "pinned" }));
+    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.queryByTestId("session-sidebar-pinned-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("session-row-location-pinned-2")).toBeVisible();
+    // Pins still reorder there.
+    await user.click(screen.getByTestId("session-row-actions-pinned-2"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-2"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
+
+    // Off returns to the active list; Archived or Later replaces the shelf.
+    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
+    expect(setShelf).toHaveBeenLastCalledWith("active");
+    await user.click(screen.getByTestId("session-sidebar-archived"));
+    expect(setShelf).toHaveBeenLastCalledWith("archive");
+    update(sessions, allProjects({ pinned: undefined, setShelf, shelf: "archive" }));
+    // A switch between shelves announces only the destination: Pinned turning off stays quiet.
+    const announced = () =>
+      [...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent);
+    expect(announced()).toContain("Archived sessions");
+    expect(announced()).not.toContain("Active sessions");
+    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
+    expect(setShelf).toHaveBeenLastCalledWith("pinned");
+  });
+
+  it("Should say how to pin on an empty Pinned shelf", () => {
+    renderList({
+      sessions,
+      view: {
+        ...view,
+        shelf: "pinned",
+        pinned: pinnedRead([]),
+        catalog: sessionListCatalogFixture(),
+      },
+    });
+
+    const empty = screen.getByTestId("session-sidebar-pinned-empty");
+    expect(empty).toHaveTextContent(/No pinned sessions/);
+    expect(empty).toHaveTextContent("Choose Pin to top on a session to keep it here.");
+    expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
   });
 });
 
@@ -3318,23 +4010,26 @@ describe("SessionList folders and manual order", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Move" })).not.toBeInTheDocument();
   });
 
-  // Invariant: stale aggregate rows cannot navigate while a page change is in flight.
-  it.each([true, false])("Should gate aggregate selection while paging is %s", async paging => {
-    const rows = [{ ...layoutRows[0]!, profile_id: "default", profile_name: "default" }];
-    const { onSelect } = renderList({
-      sessions: rows,
-      view: {
-        ...view,
-        aggregate: true,
-        catalog: sessionListCatalogFixture({ sessions: rows, paging }),
-      },
-    });
-    const row = screen.getByTestId("session-sidebar-session-r1");
-    await userEvent.setup().click(row);
-    expect(onSelect).toHaveBeenCalledTimes(paging ? 0 : 1);
-    if (paging) expect(row.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
-    else expect(row.closest("[aria-busy]")).toBeNull();
-  });
+  // Invariant: stale aggregate rows cannot navigate while a replacement search is in flight.
+  it.each([true, false])(
+    "Should gate aggregate selection while placeholder is %s",
+    async placeholder => {
+      const rows = [{ ...layoutRows[0]!, profile_id: "default", profile_name: "default" }];
+      const { onSelect } = renderList({
+        sessions: rows,
+        view: {
+          ...view,
+          aggregate: true,
+          catalog: sessionListCatalogFixture({ sessions: rows, placeholder, paging: placeholder }),
+        },
+      });
+      const row = screen.getByTestId("session-sidebar-session-r1");
+      await userEvent.setup().click(row);
+      expect(onSelect).toHaveBeenCalledTimes(placeholder ? 0 : 1);
+      if (placeholder) expect(row.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+      else expect(row.closest("[aria-busy]")).toBeNull();
+    }
+  );
 
   it("Should select mixed-profile rows together in the aggregate", async () => {
     const rows = [
@@ -3632,7 +4327,7 @@ describe("SessionList folders and manual order", () => {
   // A reorder pins the listed rows ahead of every omitted member, so it needs the
   // whole container on screen.
   it.each([
-    ["on a later catalog page", { previous: true }, {}],
+    ["while more sessions remain unloaded", { hasMore: true }, {}],
     ["while a worktree narrows the list", {}, { worktreeId: "wt-1" }],
   ])("Should keep manual reorder off %s", async (_case, page, narrowed) => {
     const layout = fakeLayout();
@@ -3644,12 +4339,12 @@ describe("SessionList folders and manual order", () => {
       needsYou: undefined,
       loading: false,
       placeholder: false,
+      loadingMore: false,
       failed: false,
-      next: false,
-      previous: false,
+      loadMoreFailed: false,
+      hasMore: false,
       paging: false,
-      nextPage: vi.fn(),
-      previousPage: vi.fn(),
+      loadMore: vi.fn(),
       retry: vi.fn(),
       ...page,
     };
@@ -3677,20 +4372,20 @@ describe("SessionList folders and manual order", () => {
   // minimum, so without `shrink-0` a long page squeezed the zone and its rows spilled under the
   // paging row that follows it. jsdom has no layout, so the class is the guard; the
   // ArchivedPaged contract story shows the rendered geometry.
-  it("Should keep the folder list's root zone from shrinking above the paging row", () => {
+  it("Should keep the folder list's root zone from shrinking above the Load more row", () => {
     renderList({
       sessions: layoutRows,
       view: {
         ...view,
         shelf: "archive",
         layout: fakeLayout(),
-        catalog: sessionListCatalogFixture({ sessions: layoutRows, next: true }),
+        catalog: sessionListCatalogFixture({ sessions: layoutRows, hasMore: true }),
       },
     });
     const root = screen.getByTestId("session-sidebar-root");
-    // Structure only: the pager is the root zone's next sibling in the scroll column.
+    // Structure only: the Load more footer is the root zone's next sibling in the scroll column.
     expect(root.nextElementSibling).toContainElement(
-      screen.getByRole("button", { name: "Next sessions" })
+      screen.getByRole("button", { name: "Load more" })
     );
     expect(root).toHaveClass("shrink-0");
   });
@@ -4299,7 +4994,7 @@ describe("SessionList breadth and Group by", () => {
   const failing = new Set<string>();
   /** Session folders the daemon lists, by the workspace id in the request path. */
   const listedFolders = new Map<string, unknown[]>();
-  let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+  let fetcher: MockInstance<typeof globalThis.fetch>;
   beforeEach(() => {
     failing.clear();
     listedFolders.clear();
@@ -5352,14 +6047,37 @@ describe("SessionList loading", () => {
     expect(screen.getByText(/^No sessions/)).toBeVisible();
   });
 
-  it("Should keep the rows it has while a loaded page refetches or pages", () => {
-    renderList({
+  it("Should keep the rows it has while a loaded page refetches or loads more, and keep them clickable unless stale", async () => {
+    const user = userEvent.setup();
+    const { onSelect, update } = renderList({
       sessions,
-      view: { ...view, catalog: sessionListCatalogFixture({ sessions, paging: true }) },
+      view: {
+        ...view,
+        catalog: sessionListCatalogFixture({
+          sessions,
+          paging: true,
+          loadingMore: true,
+          placeholder: false,
+          hasMore: true,
+        }),
+      },
     });
 
     expect(screen.queryByTestId("session-list-skeleton")).not.toBeInTheDocument();
-    expect(screen.getByTestId("session-sidebar-session-running")).toBeVisible();
+    expect(screen.getByText("Loading sessions…")).toHaveAttribute("role", "status");
+    const row = screen.getByTestId("session-sidebar-session-running");
+    expect(row).toBeVisible();
+    await user.click(row);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    // Stale search placeholder still blocks row selection until the new query lands.
+    onSelect.mockClear();
+    update(sessions, {
+      ...view,
+      catalog: sessionListCatalogFixture({ sessions, paging: true, placeholder: true }),
+    });
+    await user.click(screen.getByTestId("session-sidebar-session-running"));
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("Should hold grouped lists' place with header and row placeholders while their facets load", () => {

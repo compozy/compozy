@@ -4,16 +4,16 @@ import (
 	"context"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/resources"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) InventoryScoped(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInventoryPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionInventoryPayload{}, err
@@ -25,7 +25,7 @@ func (s *daemonExtensionService) InventoryScoped(
 		return contract.ExtensionInventoryPayload{}, err
 	}
 	if !actor.Authority.Read {
-		return contract.ExtensionInventoryPayload{}, taskpkg.ErrPermissionDenied
+		return contract.ExtensionInventoryPayload{}, actorpkg.ErrPermissionDenied
 	}
 	runtime, err := s.devRuntime()
 	if err != nil {

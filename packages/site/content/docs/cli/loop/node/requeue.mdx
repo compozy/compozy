@@ -1,11 +1,11 @@
 ---
 title: "compozy loop node requeue"
-description: "Requeue one quarantined Loop node"
+description: "Requeue quarantined Loop nodes"
 ---
 
 ## compozy loop node requeue
 
-Requeue one quarantined Loop node
+Requeue quarantined Loop nodes
 
 ```
 compozy loop node requeue [flags]
@@ -15,8 +15,10 @@ compozy loop node requeue [flags]
 
 ```
   -h, --help               help for requeue
+      --limit int          Maximum quarantined nodes to process in bulk mode
       --node string        Loop node ID
-      --reason string      Operator reason
+      --note string        Operator note for bulk quarantine actions
+      --reason string      Quarantine reason (bulk) or operator reason (with --node)
       --run-id string      Loop run ID
       --workspace string   Override workspace (ID, name, or path)
 ```

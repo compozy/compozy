@@ -10,6 +10,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/facets", handlers.ListSessionFacets)
 		sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
+		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
@@ -18,9 +19,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		registerSessionReadRoutes(sessions, handlers)
 		sessions.POST("", handlers.CreateSession)
 	}
-	api.GET("/workspaces/:workspace_id/subagents/:subagent_id", handlers.GetSubagent)
-	api.POST("/workspaces/:workspace_id/subagents/:subagent_id/cancel", handlers.CancelSubagent)
-	api.DELETE("/workspaces/:workspace_id/subagents/:subagent_id", handlers.DeleteSubagent)
+	registerSubagentRoutes(api, handlers)
 	registerSessionLayoutRoutes(api, handlers)
 	workspaceSessions := api.Group("/workspaces/:workspace_id/sessions")
 	workspaceSessions.GET("", handlers.ListSessions)
@@ -66,6 +65,16 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
 		workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
 	}
+}
+
+func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {
+	const path = "/workspaces/:workspace_id/subagents/:subagent_id"
+	api.GET(path, handlers.GetSubagent)
+	api.POST(path+"/cancel", handlers.CancelSubagent)
+	api.DELETE(path, handlers.DeleteSubagent)
+	api.POST(path+"/archive", handlers.ArchiveSubagent)
+	api.POST(path+"/unarchive", handlers.UnarchiveSubagent)
+	api.PATCH(path, handlers.RenameSubagent)
 }
 
 func registerSessionProcessRoutes(api gin.IRouter, handlers *Handlers) {

@@ -138,10 +138,12 @@ func DefaultPolicyInputs() PolicyInputs {
 
 // EffectivePolicyEvaluator computes policy below the ACP permission ceiling.
 type EffectivePolicyEvaluator struct {
-	inputs          PolicyInputs
-	registryAllowed map[ToolID]struct{}
-	agentAllowed    map[ToolID]struct{}
-	sessionAllowed  map[ToolID]struct{}
+	inputs                   PolicyInputs
+	registryAllowed          map[ToolID]struct{}
+	agentAllowed             map[ToolID]struct{}
+	sessionAllowed           map[ToolID]struct{}
+	sessionAllowedMCPServers map[string]struct{}
+	sessionNarrowedMCPOwners map[string]struct{}
 }
 
 var _ PolicyEvaluator = (*EffectivePolicyEvaluator)(nil)
@@ -152,7 +154,23 @@ func NewEffectivePolicyEvaluator(
 	toolsets ToolsetCatalog,
 	universe []ToolID,
 ) (*EffectivePolicyEvaluator, error) {
-	normalizedUniverse := normalizeToolUniverse(universe)
+	return newEffectivePolicyEvaluator(inputs, toolsets, normalizeToolUniverse(universe))
+}
+
+func newEffectivePolicyEvaluatorWithNormalizedUniverse(
+	inputs PolicyInputs,
+	toolsets ToolsetCatalog,
+	normalizedUniverse []ToolID,
+) (*EffectivePolicyEvaluator, error) {
+	return newEffectivePolicyEvaluator(inputs, toolsets, normalizedUniverse)
+}
+
+func newEffectivePolicyEvaluator(
+	inputs PolicyInputs,
+	toolsets ToolsetCatalog,
+	normalizedUniverse []ToolID,
+) (*EffectivePolicyEvaluator, error) {
+	inputs, _ = dropRetiredPolicyInputs(inputs, toolsets, normalizedUniverse)
 	if err := validatePolicyInputs(inputs); err != nil {
 		return nil, err
 	}
@@ -174,16 +192,28 @@ func NewEffectivePolicyEvaluator(
 	if err != nil {
 		return nil, err
 	}
-	sessionAllowed, err := normalizeSessionPolicyAtoms(inputs.Session.Tools)
+	sessionAllowed, sessionNarrowedMCPOwners, err := normalizeSessionPolicyAtoms(
+		inputs.Session.Tools,
+		inputs.Session.Enforced && inputs.Session.MCPByServer,
+	)
 	if err != nil {
 		return nil, err
 	}
+	var sessionAllowedMCPServers map[string]struct{}
+	if inputs.Session.Enforced && len(inputs.Session.MCPServers) > 0 {
+		sessionAllowedMCPServers = make(map[string]struct{}, len(inputs.Session.MCPServers))
+		for _, name := range inputs.Session.MCPServers {
+			sessionAllowedMCPServers[name] = struct{}{}
+		}
+	}
 
 	return &EffectivePolicyEvaluator{
-		inputs:          inputs,
-		registryAllowed: registryAllowed,
-		agentAllowed:    agentAllowed,
-		sessionAllowed:  sessionAllowed,
+		inputs:                   inputs,
+		registryAllowed:          registryAllowed,
+		agentAllowed:             agentAllowed,
+		sessionAllowed:           sessionAllowed,
+		sessionAllowedMCPServers: sessionAllowedMCPServers,
+		sessionNarrowedMCPOwners: sessionNarrowedMCPOwners,
 	}, nil
 }
 
@@ -203,17 +233,25 @@ func validatePolicyInputs(inputs PolicyInputs) error {
 	default:
 		return NewValidationError("external_default", ReasonSourceDisabled, "unsupported external default")
 	}
-	grants := [][]SourceGrant{inputs.TrustedSources, inputs.AllowSources}
-	for groupIndex, group := range grants {
-		for i, grant := range group {
-			if err := grant.Validate(fmt.Sprintf("source_grants[%d][%d]", groupIndex, i)); err != nil {
-				return err
-			}
+	for i, grant := range inputs.TrustedSources {
+		if err := grant.Validate(fmt.Sprintf("source_grants[0][%d]", i)); err != nil {
+			return err
 		}
 	}
-	for i, id := range append(append([]ToolsetID(nil), inputs.AllowToolsets...), inputs.Agent.Toolsets...) {
+	for i, grant := range inputs.AllowSources {
+		if err := grant.Validate(fmt.Sprintf("source_grants[1][%d]", i)); err != nil {
+			return err
+		}
+	}
+	for i, id := range inputs.AllowToolsets {
 		if err := id.Validate(); err != nil {
 			return wrapField(err, fmt.Sprintf("toolsets[%d]", i))
+		}
+	}
+	offset := len(inputs.AllowToolsets)
+	for i, id := range inputs.Agent.Toolsets {
+		if err := id.Validate(); err != nil {
+			return wrapField(err, fmt.Sprintf("toolsets[%d]", offset+i))
 		}
 	}
 	return nil
@@ -225,7 +263,10 @@ func expandOptionalPolicyAtoms(
 	toolsetIDs []ToolsetID,
 	universe []ToolID,
 ) (map[ToolID]struct{}, error) {
-	expanded := make(map[ToolID]struct{})
+	if len(patterns) == 0 && len(toolsetIDs) == 0 {
+		return nil, nil
+	}
+	expanded := make(map[ToolID]struct{}, len(patterns))
 	for _, pattern := range patterns {
 		if id, ok := pattern.exactID(); ok {
 			expanded[id] = struct{}{}
@@ -250,15 +291,30 @@ func expandOptionalPolicyAtoms(
 	return expanded, nil
 }
 
-func normalizeSessionPolicyAtoms(ids []ToolID) (map[ToolID]struct{}, error) {
+func normalizeSessionPolicyAtoms(
+	ids []ToolID,
+	trackMCPOwners bool,
+) (map[ToolID]struct{}, map[string]struct{}, error) {
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
 	allowed := make(map[ToolID]struct{}, len(ids))
+	var narrowedOwners map[string]struct{}
 	for i, id := range ids {
 		if err := id.Validate(); err != nil {
-			return nil, wrapField(err, fmt.Sprintf("session.tools[%d]", i))
+			return nil, nil, wrapField(err, fmt.Sprintf("session.tools[%d]", i))
 		}
 		allowed[id] = struct{}{}
+		if trackMCPOwners && strings.HasPrefix(string(id), "mcp__") {
+			if owner, err := MCPToolOwner(id); err == nil {
+				if narrowedOwners == nil {
+					narrowedOwners = make(map[string]struct{})
+				}
+				narrowedOwners[owner] = struct{}{}
+			}
+		}
 	}
-	return allowed, nil
+	return allowed, narrowedOwners, nil
 }
 
 func (e *EffectivePolicyEvaluator) permissionMode() PermissionMode {

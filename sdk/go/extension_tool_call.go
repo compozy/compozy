@@ -45,6 +45,7 @@ func (e *Extension) handleToolCall(
 		context:          contextValue,
 		toolID:           call.ToolID,
 		handler:          call.Handler,
+		sessionID:        call.SessionID,
 		invocationID:     call.InvocationID,
 		trustedWorkspace: call.TrustedWorkspace,
 	})

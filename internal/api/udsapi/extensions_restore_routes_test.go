@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -72,12 +72,12 @@ func TestExtensionRestoreRouteOrdering(t *testing.T) {
 		t.Parallel()
 
 		var gotName string
-		var gotActor taskpkg.ActorContext
+		var gotActor actorpkg.Context
 		handlers := newTestHandlersWithExtensions(t, &stubSessionManager{}, stubObserver{}, stubExtensionService{
 			RestoreFn: func(
 				_ context.Context,
 				name string,
-				actor taskpkg.ActorContext,
+				actor actorpkg.Context,
 			) (contract.ExtensionRestorePayload, error) {
 				gotName, gotActor = name, actor
 				return contract.ExtensionRestorePayload{

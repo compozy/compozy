@@ -63,6 +63,8 @@ export interface AgentCommandListProps {
    * the list never claims that nothing matches. Agents already in hand are listed as usual.
    */
   loading?: boolean;
+  /** False where a runtime picker beside the list already names the provider. */
+  showProvider?: boolean;
 }
 
 export function AgentCommandList({
@@ -73,6 +75,7 @@ export function AgentCommandList({
   itemTestId,
   leadingItems,
   loading = false,
+  showProvider = true,
 }: AgentCommandListProps) {
   const groups = collectGroups(buildAgentCategoryTree(agents));
 
@@ -104,7 +107,7 @@ export function AgentCommandList({
             return (
               <CommandItem
                 key={agent.name}
-                value={agentSearchKey(agent, categoryLabel)}
+                value={agentSearchKey(agent, categoryLabel, showProvider)}
                 onSelect={() => onSelect(agent)}
                 data-checked={selected ? "true" : "false"}
                 data-testid={itemTestId ? itemTestId(agent) : `agent-command-item-${agent.name}`}
@@ -119,12 +122,14 @@ export function AgentCommandList({
                     state="unknown"
                   />
                   <span className="truncate text-small-body text-fg">{identity.label}</span>
-                  <Eyebrow
-                    className="text-muted-foreground"
-                    data-testid={`agent-command-provider-${agent.name}`}
-                  >
-                    {agent.provider}
-                  </Eyebrow>
+                  {showProvider ? (
+                    <Eyebrow
+                      className="text-muted-foreground"
+                      data-testid={`agent-command-provider-${agent.name}`}
+                    >
+                      {agent.provider}
+                    </Eyebrow>
+                  ) : null}
                   {categoryLabel ? (
                     <Eyebrow
                       className="text-muted-foreground ml-auto truncate"
@@ -143,8 +148,10 @@ export function AgentCommandList({
   );
 }
 
-function agentSearchKey(agent: AgentPayload, categoryLabel: string): string {
-  const segments = [agent.name, agentIdentityOf(agent).label, agent.provider];
+/** Search matches what the row shows: a hidden provider does not match. */
+function agentSearchKey(agent: AgentPayload, categoryLabel: string, withProvider: boolean): string {
+  const segments = [agent.name, agentIdentityOf(agent).label];
+  if (withProvider) segments.push(agent.provider);
   if (categoryLabel) segments.push(categoryLabel);
   return segments.join(" ");
 }

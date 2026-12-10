@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
@@ -41,11 +42,45 @@ func watchEventsDefinition(nodeID, kind string) *contract.LoopDefinitionDocument
 	}
 }
 
+func loopWatchEventsDefinitionForTest(t *testing.T) *looppkg.ResolvedDefinition {
+	t.Helper()
+	resolved, err := looppkg.NewCompiler().Compile(dsl.Definition{
+		APIVersion: dsl.APIVersion,
+		Kind:       dsl.KindLoop,
+		Inputs: map[string]dsl.Input{
+			"target_loop_run_id": {Type: dsl.InputTypeString},
+		},
+		Graph: dsl.Graph{
+			Nodes: []dsl.Node{{
+				ID:    "watch_loops",
+				Class: dsl.NodeClassSource,
+				Kind:  string(dsl.SourceWatchEvents),
+				Events: []dsl.EventSubscription{{
+					Kind:   string(hookspkg.HookLoopNodeTerminal),
+					Filter: `event.loop_run_id == inputs.target_loop_run_id`,
+				}},
+			}, {
+				ID:    "summarize",
+				Class: dsl.NodeClassAction,
+				Kind:  string(dsl.ActionTransform),
+				Params: dsl.NodeParams{
+					"map": map[string]any{"ok": map[string]any{"value": true}},
+				},
+			}},
+			Edges: []dsl.Edge{{From: "watch_loops", To: "summarize"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile(watch-events loop) error = %v", err)
+	}
+	return resolved
+}
+
 func TestLoopWatchEventsReadModel(t *testing.T) {
 	t.Run("Should project a parked node from the hydrated executed-definition envelope", func(t *testing.T) {
 		t.Parallel()
 
-		resolved := schedulerWatchEventsDefinitionForTest(t)
+		resolved := loopWatchEventsDefinitionForTest(t)
 		effective, err := looppkg.ResolveEffectiveConfig(
 			resolved,
 			looppkg.DefaultLoopDefaults(),
@@ -73,21 +108,21 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 		}
 		ref, err := watchpkg.EventsPendingOutputRef(watchpkg.EventsPendingState{
 			Subscriptions: []watchpkg.EventSubscriptionRef{{
-				Kind:   string(contract.LoopWatchEventTaskBlocked),
-				Filter: `event.task_id == inputs.target_task_id`,
+				Kind:   string(contract.LoopWatchEventLoopNodeTerminal),
+				Filter: `event.loop_run_id == inputs.target_loop_run_id`,
 			}},
-			Cursors: map[string]int64{looppkg.WatchEventsTaskStream: 7},
+			Cursors: map[string]int64{looppkg.WatchEventsLoopStream: 7},
 		})
 		if err != nil {
 			t.Fatalf("EventsPendingOutputRef() error = %v", err)
 		}
 		state, err := loopWatchEventsReadModel(
-			looppkg.Run{Generation: 1},
+			&looppkg.Run{Generation: 1},
 			&document,
 			[]contract.LoopGenerationPayload{{
 				Generation: 1,
 				Outputs: []contract.LoopGenerationOutput{{
-					NodeID:    "watch_tasks",
+					NodeID:    "watch_loops",
 					Status:    daemonRuntimeStatusRunning,
 					OutputRef: ref,
 				}},
@@ -97,11 +132,11 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			t.Fatalf("loopWatchEventsReadModel() error = %v", err)
 		}
 		if state == nil || len(state.Subscriptions) != 1 ||
-			state.Subscriptions[0].Kind != contract.LoopWatchEventTaskBlocked {
-			t.Fatalf("hydrated watch-events state = %#v, want task.blocked subscription", state)
+			state.Subscriptions[0].Kind != contract.LoopWatchEventLoopNodeTerminal {
+			t.Fatalf("hydrated watch-events state = %#v, want loop.node.terminal subscription", state)
 		}
-		if got, want := state.Cursors[looppkg.WatchEventsTaskStream], int64(7); got != want {
-			t.Fatalf("hydrated task cursor = %d, want %d", got, want)
+		if got, want := state.Cursors[looppkg.WatchEventsLoopStream], int64(7); got != want {
+			t.Fatalf("hydrated loop cursor = %d, want %d", got, want)
 		}
 	})
 
@@ -110,11 +145,11 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 		ref, err := watchpkg.EventsPendingOutputRef(watchpkg.EventsPendingState{
 			Subscriptions: []watchpkg.EventSubscriptionRef{
 				{
-					Kind:   string(contract.LoopWatchEventTaskStatusChanged),
-					Filter: "event.payload.to_status == 'completed'",
+					Kind:   string(contract.LoopWatchEventLoopNodeTerminal),
+					Filter: "event.payload.status == 'succeeded'",
 				},
 			},
-			Cursors: map[string]int64{looppkg.WatchEventsTaskStream: 42},
+			Cursors: map[string]int64{looppkg.WatchEventsLoopStream: 42},
 		})
 		if err != nil {
 			t.Fatalf("EventsPendingOutputRef() error = %v", err)
@@ -130,7 +165,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)
@@ -141,13 +176,13 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			t.Fatal("loopWatchEventsReadModel() state = nil, want parked state")
 		}
 		wantSubscriptions := []contract.LoopWatchEventSubscription{
-			{Kind: contract.LoopWatchEventTaskStatusChanged, Filter: "event.payload.to_status == 'completed'"},
+			{Kind: contract.LoopWatchEventLoopNodeTerminal, Filter: "event.payload.status == 'succeeded'"},
 		}
 		if !slices.Equal(state.Subscriptions, wantSubscriptions) {
 			t.Fatalf("subscriptions = %#v, want %#v", state.Subscriptions, wantSubscriptions)
 		}
-		if got, want := state.Cursors[looppkg.WatchEventsTaskStream], int64(42); got != want {
-			t.Fatalf("task_events cursor = %d, want %d", got, want)
+		if got, want := state.Cursors[looppkg.WatchEventsLoopStream], int64(42); got != want {
+			t.Fatalf("loop_run_events cursor = %d, want %d", got, want)
 		}
 		if state.LastWakeAt == nil || !state.LastWakeAt.Equal(wokeAt) {
 			t.Fatalf("LastWakeAt = %#v, want %s", state.LastWakeAt, wokeAt)
@@ -156,8 +191,8 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 	t.Run("Should return nil when the watch-events node is not parked", func(t *testing.T) {
 		t.Parallel()
 		ref, err := watchpkg.EventsConfirmedOutputRef(
-			[]map[string]any{{watchEventsPayloadKindKey: string(contract.LoopWatchEventTaskStatusChanged)}},
-			map[string]int64{looppkg.WatchEventsTaskStream: 43},
+			[]map[string]any{{watchEventsPayloadKindKey: string(contract.LoopWatchEventLoopNodeTerminal)}},
+			map[string]int64{looppkg.WatchEventsLoopStream: 43},
 		)
 		if err != nil {
 			t.Fatalf("EventsConfirmedOutputRef() error = %v", err)
@@ -168,7 +203,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			Outputs:    []contract.LoopGenerationOutput{{NodeID: "watch", Status: "succeeded", OutputRef: ref}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)
@@ -187,7 +222,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			Outputs:    []contract.LoopGenerationOutput{{NodeID: "load", Status: "succeeded"}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition("load", string(dsl.SourceFileImport)),
 			generations,
 		)
@@ -217,7 +252,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)
@@ -245,7 +280,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)

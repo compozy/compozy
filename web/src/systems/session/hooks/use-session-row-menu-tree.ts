@@ -1,4 +1,5 @@
 import type { MenuTreeNode } from "@compozy/ui";
+import { useQuery } from "@tanstack/react-query";
 import { use } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -10,9 +11,16 @@ import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-va
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
 import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
+import { isSessionUnavailable } from "../adapters/session-api-errors";
+import { sessionDetailOptions } from "../lib/query-options";
 import { copySessionText } from "../lib/session-copy";
+import { isSubagentSession } from "../lib/session-hierarchy";
 import type { SessionMenuLinkedWork } from "../lib/session-menu-linked-work";
-import { sessionMenuTree, type SessionRowLayoutMenu } from "../lib/session-menu-tree";
+import {
+  sessionMenuTree,
+  type SessionMenuInput,
+  type SessionRowLayoutMenu,
+} from "../lib/session-menu-tree";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
@@ -29,6 +37,36 @@ export interface SessionRowMenuOptions {
   linkedWork?: SessionMenuSourceData["linkedWork"];
   /** Opens this session: Link another… and Show all need its window. */
   onOpen?: () => void;
+  /** The session's listed parent is archived; omitted, the menu reads the parent itself. */
+  parentArchived?: boolean;
+}
+
+/**
+ * Whether an archived subagent session's parent is archived too, so Unarchive stays out (the
+ * daemon refuses it). A host that lists the parent says so; otherwise the menu, mounted only while
+ * open, reads the parent once. Until that read shows an active or deleted parent, Unarchive
+ * stays out.
+ */
+function useParentArchived(session: SessionPayload, listed: boolean | undefined): boolean {
+  const workspaceId = session.workspace_id ?? "";
+  const parentId =
+    listed === undefined && workspaceId && session.archived_at && isSubagentSession(session)
+      ? (session.lineage?.parent_session_id ?? "")
+      : "";
+  const computerId = sessionComputerOf(session);
+  // The detail options read only with both ids, so a session with no parent to read reads nothing.
+  const parent = useQuery(
+    sessionDetailOptions(
+      workspaceId,
+      parentId,
+      isRemoteComputerId(computerId) ? computerId : undefined
+    )
+  );
+  if (listed !== undefined) return listed;
+  if (parentId === "") return false;
+  if (parent.data) return Boolean(parent.data.archived_at);
+  // A deleted parent holds nothing back. A read still pending or failed leaves the parent unknown.
+  return !isSessionUnavailable(parent.error);
 }
 
 /** The catalog row's own linked work: its summary's lead, before the full list is read. */
@@ -74,6 +112,33 @@ function linkedWorkMenu(
   };
 }
 
+function openParentPicker(source: SessionPayload) {
+  requestSessionParentPicker(source.id);
+}
+
+function useLocalRowMenuActions(
+  sessionId: string,
+  actions: SessionLifecycleActionHandlers,
+  remote: boolean
+): Pick<
+  SessionMenuInput,
+  "onFork" | "onSameSetup" | "profileTargets" | "onMoveToProfile" | "clear" | "onMoveUnder"
+> {
+  const requestFork = use(SessionForkContext);
+  const requestSameSetup = use(SessionSameSetupContext);
+  const clear = use(SessionClearContext);
+  const profileMove = use(SessionProfileMoveContext);
+  if (remote) return { clear: null };
+  return {
+    onFork: requestFork ?? undefined,
+    onSameSetup: requestSameSetup ?? undefined,
+    profileTargets: profileMove?.targets,
+    onMoveToProfile: profileMove?.request,
+    clear: clear?.sessionId === sessionId ? clear : null,
+    onMoveUnder: actions.onAdopt ? openParentPicker : undefined,
+  };
+}
+
 /**
  * One session's menu tree for its row or card, `…` or right-click: the session's verbs, plus the
  * Continue, Fork, New session with same setup, Move to profile and Clear conversation entries the surrounding host provides,
@@ -85,36 +150,25 @@ export function useSessionRowMenuTree(
   options: SessionRowMenuOptions
 ): MenuTreeNode[] {
   const requestContinue = use(SessionDeriveContext);
-  const requestFork = use(SessionForkContext);
-  const requestSameSetup = use(SessionSameSetupContext);
-  const clear = use(SessionClearContext);
-  const profileMove = use(SessionProfileMoveContext);
+  const parentArchived = useParentArchived(session, options.parentArchived);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
+  const localActions = useLocalRowMenuActions(session.id, actions, remote);
   const agentLabelOf = useSessionAgentLabelOf({
-    workspace: session.workspace_id,
+    workspace: remote ? (session.workspace_id ?? null) : session.workspace_id,
     profile: session.profile_name,
+    ...(remote ? { computerId } : {}),
   });
   return sessionMenuTree({
     session,
     agentLabelOf,
     actions,
     testIdPrefix: options.testIdPrefix,
-    ...(!remote && requestContinue
-      ? { onContinue: (source: SessionPayload) => requestContinue(source) }
-      : {}),
-    ...(!remote && requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
-    ...(!remote && requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
-    ...(!remote && profileMove
-      ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
-      : {}),
-    clear: !remote && clear?.sessionId === session.id ? clear : null,
-    // One picker, hosted by the shell, serves local rows, cards and the palette.
-    ...(!remote && actions.onAdopt
-      ? { onMoveUnder: (source: SessionPayload) => requestSessionParentPicker(source.id) }
-      : {}),
-    ...(options.layout ? { layout: options.layout } : {}),
+    ...localActions,
+    onContinue: requestContinue ?? undefined,
+    layout: options.layout,
+    parentArchived,
     linkedWork: linkedWorkMenu(session, options, openSession, computerId),
     onCopy: (text, kind) => void copySessionText(text, kind),
   });

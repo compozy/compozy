@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	settingspkg "github.com/compozy/compozy/internal/settings"
@@ -10,7 +11,8 @@ import (
 
 func parseUpdateSettingsRolesRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsRolesConfigPayload `json:"config"`
+		Config           *contract.SettingsRolesConfigPayload `json:"config"`
+		ExpectedRevision string                               `json:"expected_revision"`
 	}
 	if err := decodeStrictJSONBody(c, &body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -30,5 +32,9 @@ func parseUpdateSettingsRolesRequest(c *gin.Context) (settingspkg.SectionUpdateR
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, Roles: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		Roles:            &config,
+	}, nil
 }

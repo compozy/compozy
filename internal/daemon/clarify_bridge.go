@@ -193,6 +193,7 @@ func (b *clarifyBridge) Ask(
 			AgentName:   normalizedScope.AgentName,
 			Question:    normalizedQuestion.Question,
 			Choices:     append([]string(nil), normalizedQuestion.Choices...),
+			ChoicesOnly: normalizedQuestion.ChoicesOnly,
 			AskedAt:     now,
 			Deadline:    deadline,
 		},

@@ -54,6 +54,9 @@ func (m *Manager) SessionPullRequests(ctx context.Context, infos []*Info) (map[s
 			ids = append(ids, info.ID)
 		}
 	}
+	if len(ids) == 0 {
+		return out, nil
+	}
 	snapshots, err := branches.SessionBranches(ctx, ids)
 	if err != nil {
 		return nil, err

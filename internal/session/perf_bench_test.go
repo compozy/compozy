@@ -176,7 +176,7 @@ func BenchmarkManagerWorkspaceSessions(b *testing.B) {
 				var infos []*Info
 				var err error
 				if scoped {
-					infos, err = manager.ListForWorkspace(b.Context(), "ws-read-00")
+					infos, err = manager.ListForWorkspace(b.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 				} else {
 					infos, err = manager.ListAll(b.Context())
 					infos = slices.DeleteFunc(infos, func(info *Info) bool { return info.WorkspaceID != "ws-read-00" })

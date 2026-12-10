@@ -20,9 +20,9 @@ import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surfa
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
 import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
-import { useForkDeadSession } from "./use-fork-dead-session";
 import { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
+import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
 import { useSessionWindowWorktreeDialogs } from "./hooks/use-session-window-worktree-dialogs";
 import type { useSessionWindowDerive } from "./use-session-window-derive";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,7 +36,7 @@ import {
   type SessionPayload,
   SessionEnvironmentControl,
   type SessionEnvironmentControlHandle,
-  SessionPromptRuntimeSelector,
+  SessionComposerAgentControl,
   SessionClearContext,
   SessionDeriveHost,
   SessionLinkDialogHost,
@@ -251,13 +251,14 @@ export function SessionWindowContent({
     onSendPrompt,
     successorId,
     alwaysOnMain,
+    alwaysOnMainKnown,
+    alwaysOnMainReadFailed,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
   const remoteComposerBlocked =
     remoteOfflineComputerName !== null || remoteEntitlementPausedComputerName !== null;
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
-  const deadSession = useForkDeadSession(session, sessionId, workspaceId, sidebar.onSelectSession);
   const promptImageCapability = sessionPromptCapability(
     session,
     "prompt_image",
@@ -269,6 +270,16 @@ export function SessionWindowContent({
     promptRuntimeSnapshot
   );
   const openSubagent = subagentOpener(sidebar.openSession, workspaceId, computerId);
+  const { deadSession, agentSwitch, submitInterceptor } = useSessionWindowReplacements({
+    session,
+    sessionId,
+    workspaceId,
+    computerId,
+    alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
+    alwaysOnMainReadFailed,
+    sideChatInterceptor: sideChat.submitInterceptor,
+    openInThisWindow: sidebar.onSelectSession,
+  });
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
 
@@ -277,6 +288,10 @@ export function SessionWindowContent({
       host={derive.deriveHost}
       openInNewWindow={derive.openInNewWindow}
       openInThisWindow={sidebar.onSelectSession}
+      openReplacement={(child, source) => {
+        if (sessionRowKeyFor(source) === sessionRowKeyFor(session)) sidebar.onSelectSession(child);
+        else derive.openReplacement(child, source);
+      }}
       // Like Fork, the palette's same-setup session starts on this computer only.
       paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
     >
@@ -320,14 +335,16 @@ export function SessionWindowContent({
                     }
                   >
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                      <SessionWindowNotice
-                        agentName={agentName}
-                        controls={controls}
-                        isForking={deadSession.isForking}
-                        onFork={deadSession.fork}
-                        session={session}
-                        sessionId={sessionId}
-                      />
+                      {session.replaced_by_session_id ? null : (
+                        <SessionWindowNotice
+                          agentName={agentName}
+                          controls={controls}
+                          isForking={deadSession.isForking}
+                          onFork={deadSession.fork}
+                          session={session}
+                          sessionId={sessionId}
+                        />
+                      )}
                       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
                         <SessionThread
                           liveDataEnabled={liveDataEnabled && !remoteComposerBlocked}
@@ -340,7 +357,9 @@ export function SessionWindowContent({
                           failure={session.failure}
                           statusSession={session}
                           stopCompletionNote={controls.stopCompletionNote}
-                          canPrompt={controls.canPrompt && !remoteComposerBlocked}
+                          canPrompt={
+                            successorId === null && controls.canPrompt && !remoteComposerBlocked
+                          }
                           onCancelPrompt={controls.handleCancelPrompt}
                           onQueuePrompt={controls.handleQueuePrompt}
                           onSteerPrompt={controls.handleSteerPrompt}
@@ -376,7 +395,10 @@ export function SessionWindowContent({
                           monitorControl={<SessionComposerMonitors session={session} />}
                           processControl={<SessionComposerProcesses session={session} />}
                           runtimeControl={
-                            <SessionPromptRuntimeSelector canPrompt={controls.canPrompt} />
+                            <SessionComposerAgentControl
+                              agentSwitch={agentSwitch}
+                              canPrompt={controls.canPrompt}
+                            />
                           }
                           environmentControl={
                             <SessionEnvironmentControl
@@ -397,7 +419,7 @@ export function SessionWindowContent({
                             environmentControl.current?.openFork();
                             return true;
                           }}
-                          submitInterceptor={sideChat.submitInterceptor}
+                          submitInterceptor={submitInterceptor}
                           promptImageCapability={promptImageCapability}
                           promptEmbeddedContextCapability={promptEmbeddedContextCapability}
                           subagentNavigation={{
@@ -420,9 +442,11 @@ export function SessionWindowContent({
                       />
                       {successorId ? (
                         <SupersededNotice
-                          onOpenCurrent={() =>
-                            sidebar.onSelectSession({ ...session, id: successorId })
-                          }
+                          onOpenCurrent={() => {
+                            if (session.replaced_by_session_id)
+                              derive.onOpenOriginSource(successorId);
+                            else sidebar.onSelectSession({ ...session, id: successorId });
+                          }}
                         />
                       ) : null}
                     </div>

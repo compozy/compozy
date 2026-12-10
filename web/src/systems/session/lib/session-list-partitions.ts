@@ -22,7 +22,7 @@ export function sessionListPartitionOptions(
       ...filters,
       folder,
       skip_total: false,
-      ...(countOnly ? { limit: 1, include_health: false } : {}),
+      ...(countOnly ? { limit: 1, include_health: false, include_ancestors: false } : {}),
     },
     computerId
   );

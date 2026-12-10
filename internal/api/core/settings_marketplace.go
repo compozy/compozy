@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -16,7 +17,8 @@ func (h *BaseHandlers) GetSettingsMarketplace(c *gin.Context) {
 
 func (h *BaseHandlers) UpdateSettingsMarketplace(c *gin.Context) {
 	var body struct {
-		Config *contract.SettingsMarketplaceCatalogPayload `json:"config"`
+		Config           *contract.SettingsMarketplaceCatalogPayload `json:"config"`
+		ExpectedRevision string                                      `json:"expected_revision"`
 	}
 	if err := decodeStrictJSONBody(c, &body); err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
@@ -32,7 +34,8 @@ func (h *BaseHandlers) UpdateSettingsMarketplace(c *gin.Context) {
 		return
 	}
 	h.updateSettingsSection(c, settingspkg.SectionUpdateRequest{
-		SectionRequest: req,
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
 		Marketplace: &compozyconfig.MarketplaceCatalogConfig{
 			BaseURL: body.Config.BaseURL,
 			TTL:     body.Config.TTL,

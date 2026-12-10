@@ -80,8 +80,8 @@ const USE_CASES: ReadonlyArray<{
   {
     lane: "Ops",
     icon: ListChecks,
-    title: "Keep release checks as claimed work",
-    body: "Each concern is a task an agent claims. Runs close with evidence.",
+    title: "Run release checks on a verified Loop",
+    body: "Each check runs as a leased Loop execution and settles with evidence.",
     art: ASSET.ucClaims,
     span: "lg:col-span-7",
   },

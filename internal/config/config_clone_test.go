@@ -9,7 +9,6 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 
 	"github.com/compozy/compozy/internal/resources"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
@@ -43,8 +42,8 @@ func TestCloneConfig(t *testing.T) {
 		provider.MCPServers[0].Env["TOKEN"] = "mutated"
 		cloned.Providers["codex"] = provider
 		*cloned.ModelCatalog.Sources.ModelsDev.Enabled = false
-		cloned.Roles.Coordinator.FallbackChain[0].Model = "mutated"
-		cloned.RoleSources[RoleCoordinator][RoleFieldModel] = RoleFieldSourceWorkspace
+		cloned.Roles.AutoTitle.FallbackChain[0].Model = "mutated"
+		cloned.RoleSources[RoleAutoTitle][RoleFieldModel] = RoleFieldSourceWorkspace
 		cloned.Skills.DisabledSkills[0] = "mutated"
 		cloned.Observability.OTel.Headers["api-key"] = "mutated"
 		cloned.Observability.OTel.env.headers["x-tenant"] = "mutated"
@@ -115,11 +114,11 @@ func configCloneFixture() Config {
 		ModelCatalog: ModelCatalogConfig{Sources: ModelCatalogSourcesConfig{
 			ModelsDev: ModelsDevSourceConfig{Enabled: &enabled},
 		}},
-		Roles: RolesConfig{Coordinator: CoordinatorRoleConfig{
+		Roles: RolesConfig{AutoTitle: RoleConfig{
 			FallbackChain: []RoleFallback{{Provider: "codex", Model: "gpt-5.6"}},
 		}},
 		RoleSources: RoleFieldSources{
-			RoleCoordinator: {RoleFieldModel: RoleFieldSourceGlobal},
+			RoleAutoTitle: {RoleFieldModel: RoleFieldSourceGlobal},
 		},
 		Skills: SkillsConfig{
 			DisabledSkills:          []string{"alpha"},
@@ -135,7 +134,7 @@ func configCloneFixture() Config {
 		Automation: AutomationConfig{
 			Jobs: []AutomationJob{{
 				Task: &automationpkg.JobTaskConfig{
-					Owner: &taskpkg.Ownership{Kind: taskpkg.OwnerKindAgentSession, Ref: "agent-1"},
+					Owner: &automationpkg.JobTaskOwnership{Kind: "agent_session", Ref: "agent-1"},
 				},
 				LoopTarget: &automationpkg.LoopTarget{
 					Inputs:       map[string]any{"nested": map[string]any{"value": "original"}},

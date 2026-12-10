@@ -115,7 +115,7 @@ func dispatchToolHookEvent(
 	if event.Type == acp.EventTypeToolResult {
 		updateType = hookAgentEventsToolCallUpdateKey
 	}
-	status := strings.ToLower(strings.TrimSpace(raw.Status))
+	status := strings.ToLower(firstNonEmpty(strings.TrimSpace(event.ToolStatus()), strings.TrimSpace(raw.Status)))
 	switch {
 	case updateType == hookAgentEventsToolCallKey && !event.ToolPrechecked() && status != hookAgentEventsPendingKey:
 		_, err := hooks.DispatchToolPreCall(ctx, hookspkg.ToolPreCallPayload{

@@ -9,9 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,7 +84,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var clockOffset atomic.Int64
 		manager, err := terminalpkg.NewManager(
+			terminalpkg.WithClock(func() time.Time { return time.Now().Add(time.Duration(clockOffset.Load())) }),
 			terminalpkg.WithJournal(journal),
 			terminalpkg.WithWorkspaceResolver(resolver),
 		)
@@ -105,6 +111,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		router.DELETE("/api/workspaces/:workspace_id/terminals/:id", handlers.DeleteTerminal)
 		server := httptest.NewServer(router)
 		t.Cleanup(server.Close)
+		// The HTTP composition always hands the core the effective bound host; the harness must
+		// mirror that, or a same-origin browser request has no target to be compatible with.
+		handlers.Config.HTTP.Host = strings.TrimPrefix(server.URL, "http://")
 
 		created := terminalTestJSONRequest(t, server.Client(), http.MethodPost,
 			server.URL+"/api/workspaces/"+registered.ID+"/terminals", `{"shell":"sh","cols":80,"rows":24}`)
@@ -129,10 +138,139 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		if err := json.Unmarshal(ticketBody, &ticketResponse); err != nil {
 			t.Fatalf("decode ticket response: %v", err)
 		}
+		// A separately minted ticket expires according to the service clock before claim.
+		expiredBody := terminalTestJSONRequest(
+			t,
+			server.Client(),
+			http.MethodPost,
+			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket",
+			`{"mode":"write"}`,
+		)
+		var expiredTicket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(expiredBody, &expiredTicket); err != nil {
+			t.Fatal(err)
+		}
+		clockOffset.Store(int64(31 * time.Second))
+		expiredURL := "ws" + strings.TrimPrefix(
+			server.URL,
+			"http",
+		) + "/api/workspaces/" + registered.ID + "/terminals/" + createResponse.Terminal.ID + "/stream?mode=write&ticket=" + expiredTicket.Ticket
+		expiredConn, expiredResponse, expiredErr := (&websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}).Dial(
+			expiredURL,
+			nil,
+		)
+		clockOffset.Store(0)
+		if expiredErr == nil {
+			_ = expiredConn.Close()
+			t.Fatal("expired ticket upgraded")
+		}
+		if expiredResponse == nil {
+			t.Fatalf("expired ticket response missing: %v", expiredErr)
+		}
+		var expiredPayload contract.TerminalErrorResponse
+		if err := json.NewDecoder(expiredResponse.Body).Decode(&expiredPayload); err != nil {
+			t.Fatal(err)
+		}
+		_ = expiredResponse.Body.Close()
+		if expiredResponse.StatusCode != http.StatusForbidden ||
+			expiredPayload.Error.Code != string(terminalpkg.ErrorCodeTicketExpired) {
+			t.Fatalf("expired ticket status/code = %d/%s", expiredResponse.StatusCode, expiredPayload.Error.Code)
+		}
+
+		// Exercise the same handler over an actual Unix socket, including ticket claim.
+		udsHandlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: manager})
+		udsRouter := gin.New()
+		udsRouter.GET("/api/workspaces/:workspace_id/terminals/:id/stream", udsHandlers.StreamTerminal)
+		// Linux caps a Unix socket path at 108 bytes, and CI's GOTMPDIR makes a nested
+		// t.TempDir() too long for it, so the socket gets a short direct path instead.
+		socketDir, err := os.MkdirTemp("", "ct")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+		listener, err := net.Listen("unix", filepath.Join(socketDir, "t.sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		udsServer := httptest.NewUnstartedServer(udsRouter)
+		_ = udsServer.Listener.Close()
+		udsServer.Listener = listener
+		udsServer.Start()
+		t.Cleanup(udsServer.Close)
+		udsTicketBody := terminalTestJSONRequest(
+			t,
+			server.Client(),
+			http.MethodPost,
+			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket",
+			`{"mode":"read"}`,
+		)
+		var udsTicket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(udsTicketBody, &udsTicket); err != nil {
+			t.Fatal(err)
+		}
+		udsDialer := websocket.Dialer{
+			Subprotocols: []string{terminalwire.Subprotocol},
+			NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", listener.Addr().String())
+			},
+		}
+		udsURL := "ws://localhost/api/workspaces/" + registered.ID + "/terminals/" + createResponse.Terminal.ID + "/stream?mode=read&ticket=" + udsTicket.Ticket
+		udsConn, udsResponse, err := udsDialer.DialContext(t.Context(), udsURL, nil)
+		if err != nil {
+			t.Fatalf("UDS dial: %v, response: %v", err, udsResponse)
+		}
+		if udsResponse.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatalf("UDS status = %d", udsResponse.StatusCode)
+		}
+		if frame := terminalReadServerFrame(t, udsConn); frame.Op != terminalwire.ServerOpAttached {
+			t.Fatalf("UDS first opcode = %d", frame.Op)
+		}
+		if err := udsConn.Close(); err != nil {
+			t.Fatal(err)
+		}
+
 		wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID + "/terminals/" +
 			createResponse.Terminal.ID + "/stream?mode=write&flow=ack&ticket=" + ticketResponse.Ticket
 		dialer := websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}
-		headers := http.Header{"Origin": []string{server.URL}}
+		// gorilla injects an Origin derived from the URL unless the caller supplies the header,
+		// so an empty value is what makes this a genuinely native request with no browser metadata.
+		headers := http.Header{"Host": []string{"10.0.2.2"}, "Origin": []string{""}}
+		// Rejections before claim must leave the same ticket usable by the next request.
+		for _, tc := range []struct {
+			name      string
+			origin    string
+			protocols []string
+			status    int
+		}{
+			{"cross origin", "http://attacker.example", []string{terminalwire.Subprotocol}, http.StatusForbidden},
+			{"null origin", "null", []string{terminalwire.Subprotocol}, http.StatusForbidden},
+			{"missing protocol", "", nil, http.StatusUpgradeRequired},
+			{"wrong protocol", "", []string{"compozy.terminal.v1"}, http.StatusUpgradeRequired},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				d := websocket.Dialer{Subprotocols: tc.protocols}
+				h := http.Header{}
+				if tc.origin != "" {
+					h.Set("Origin", tc.origin)
+				}
+				c, resp, dialErr := d.Dial(wsURL, h)
+				if dialErr == nil {
+					_ = c.Close()
+					t.Fatal("unexpected upgrade")
+				}
+				if resp == nil {
+					t.Fatalf("missing response: %v", dialErr)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != tc.status {
+					t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+				}
+			})
+		}
 		conn, response, err := dialer.Dial(wsURL, headers)
 		if err != nil {
 			if response != nil && response.Body != nil {
@@ -147,12 +285,41 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 				t.Errorf("websocket Close() error = %v", err)
 			}
 		})
+		if response.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatalf("upgrade status = %d, want 101", response.StatusCode)
+		}
 		if conn.Subprotocol() != terminalwire.Subprotocol {
 			t.Fatalf("negotiated subprotocol = %q, want %q", conn.Subprotocol(), terminalwire.Subprotocol)
 		}
 		attached := terminalReadServerFrame(t, conn)
 		if attached.Op != terminalwire.ServerOpAttached {
 			t.Fatalf("first opcode = 0x%02x, want ATTACHED", attached.Op)
+		}
+		browserTicketBody := terminalTestJSONRequest(
+			t, server.Client(), http.MethodPost,
+			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket",
+			`{"mode":"read"}`,
+		)
+		var browserTicket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(browserTicketBody, &browserTicket); err != nil {
+			t.Fatalf("decode browser ticket response: %v", err)
+		}
+		browserURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID +
+			"/terminals/" + createResponse.Terminal.ID + "/stream?mode=read&ticket=" + browserTicket.Ticket
+		browserConn, browserResponse, err := dialer.Dial(browserURL, http.Header{"Origin": []string{server.URL}})
+		if err != nil {
+			t.Fatalf("same-origin browser dial: %v, response: %v", err, browserResponse)
+		}
+		if browserResponse.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatalf("same-origin browser status = %d, want 101", browserResponse.StatusCode)
+		}
+		if frame := terminalReadServerFrame(t, browserConn); frame.Op != terminalwire.ServerOpAttached {
+			t.Fatalf("same-origin browser first opcode = 0x%02x, want ATTACHED", frame.Op)
+		}
+		if err := browserConn.Close(); err != nil {
+			t.Fatalf("close same-origin browser connection: %v", err)
 		}
 		reused, reusedResponse, reuseErr := dialer.Dial(wsURL, headers)
 		if reuseErr == nil {

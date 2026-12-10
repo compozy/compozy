@@ -63,7 +63,7 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 
-# Fumadocs
+# Fumadocs output from builds before the macro collection
 .source/
 
 # Velite

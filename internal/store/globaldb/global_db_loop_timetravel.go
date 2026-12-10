@@ -43,7 +43,7 @@ func (g *LoopRepo) CreateRerun(
 	if err := g.checkReady(ctx, "create Loop rerun"); err != nil {
 		return looppkg.RerunResult{}, false, err
 	}
-	err = g.withTaskImmediateTransaction(ctx, "create Loop rerun", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "create Loop rerun", func(exec globalSQLExecutor) error {
 		return g.createRerunWithExecutor(ctx, exec, request, &result, &replayed)
 	})
 	return result, replayed, err
@@ -56,7 +56,7 @@ func (g *LoopRepo) CreateFork(
 	if err := g.checkReady(ctx, "create Loop fork"); err != nil {
 		return looppkg.Run{}, false, err
 	}
-	err = g.withTaskImmediateTransaction(ctx, "create Loop fork", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "create Loop fork", func(exec globalSQLExecutor) error {
 		return g.createForkWithExecutor(ctx, exec, request, &created, &replayed)
 	})
 	return created, replayed, err
@@ -99,7 +99,7 @@ type storedTimeTravelReplay struct {
 
 func getTimeTravelReplay(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	key string,
 ) (storedTimeTravelReplay, bool, error) {
@@ -123,7 +123,7 @@ func getTimeTravelReplay(
 
 func insertTimeTravelOp(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	op looppkg.TimeTravelOp,
 ) error {
@@ -144,7 +144,7 @@ func insertTimeTravelOp(
 
 func insertTimeTravelOutputs(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	outputs []looppkg.GenerationOutput,
 ) error {
@@ -162,7 +162,7 @@ func insertTimeTravelOutputs(
 	return nil
 }
 
-func validateForkSeedBlobs(ctx context.Context, exec taskSQLExecutor, outputs []looppkg.GenerationOutput) error {
+func validateForkSeedBlobs(ctx context.Context, exec globalSQLExecutor, outputs []looppkg.GenerationOutput) error {
 	for _, output := range outputs {
 		if !looppkg.OutputRefLooksContentAddressed(output.OutputRef) {
 			continue

@@ -4,12 +4,15 @@ import { HttpResponse } from "msw";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { holdWindowOpen } from "@/storybook/route-story-meta";
 import { CenteredSurface } from "@/storybook/story-layout";
+import type { SettingsMCPServerCollection, SettingsMCPServerEntry } from "@/systems/settings";
 
 import { sessionKeys } from "../../lib/query-keys";
 import {
   sessionMCPFailedFixture,
   sessionMCPFixture,
+  sessionMCPNeedsSignInFixture,
   sessionMCPReloadFailedFixture,
   sessionMCPSummaryFixture,
   sessionMCPWaitingFixture,
@@ -46,11 +49,12 @@ const FAILED_READ_CLIENT = cachedReadClient(sessionMCPReloadFailedFixture);
 const meta: Meta<typeof SessionComposerMCP> = {
   title: "systems/session/components/SessionComposerMCP",
   component: SessionComposerMCP,
+  beforeEach: holdWindowOpen,
   parameters: {
     docs: {
       description: {
         component:
-          "The composer's MCP control. The closed trigger reports attention and the last reload outcome (issue #1758). Row actions open a panel beside the row, inside the popover: Review shows what a project server runs before Allow, and Not working says why with Check again.",
+          "The composer's MCP control. The closed trigger reports attention and the last reload outcome (issue #1758). Row actions open a panel beside the row, inside the popover: Sign in starts OAuth for an auth-required server, Review shows what a project server runs before Allow, and Not working says why with Check again.",
       },
     },
   },
@@ -130,6 +134,90 @@ export const NotWorkingCheckAgain: Story = {
     await expect(await within(panel).findByTestId("mcp-issue-panel-still")).toHaveTextContent(
       "Still not working after the check."
     );
+  },
+};
+
+const NOTION_UNCONFIGURED_OAUTH_ENTRY: SettingsMCPServerEntry = {
+  name: "notion",
+  owner: "manual",
+  transport: "http",
+  url: "https://mcp.notion.com/mcp",
+  scope: "user",
+  approval: {
+    required: false,
+    state: "not_required",
+    definition_digest: "sha256:manual-notion",
+  },
+  callable_in_sessions: true,
+  headers_configured: false,
+  auth_status: {
+    server_name: "notion",
+    owner: "manual",
+    scope: "user",
+    status: "unconfigured",
+    token_present: false,
+    refreshable: false,
+  },
+  runtime_status: {
+    configured: true,
+    initialized: false,
+    state: "auth_required",
+    probe: "skipped",
+    tool_count: 0,
+    reason: "mcp_auth_required",
+  },
+  source_metadata: {
+    available_targets: ["global-mcp-sidecar"],
+    effective_source: { kind: "global-mcp-sidecar", scope: "user" },
+  },
+};
+
+const NOTION_SETTINGS_COLLECTION: SettingsMCPServerCollection = {
+  available_scopes: ["user", "profile", "workspace"],
+  collection: "mcp-servers",
+  mcp_servers: [NOTION_UNCONFIGURED_OAUTH_ENTRY],
+  scope: "workspace",
+  workspace_id: WORKSPACE_ID,
+};
+
+/** An HTTP server needs OAuth sign-in with no stored token: Sign in opens the sign-in panel beside the row. */
+export const NeedsSignIn: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    msw: {
+      handlers: [
+        sessionMCPHandler(sessionMCPNeedsSignInFixture),
+        compozyApiMock.get("/api/settings/mcp-servers", () =>
+          HttpResponse.json(NOTION_SETTINGS_COLLECTION)
+        ),
+        compozyApiMock.get("/api/settings/mcp-servers/{name}", () =>
+          HttpResponse.json({ server: NOTION_UNCONFIGURED_OAUTH_ENTRY })
+        ),
+        compozyApiMock.post("/api/settings/mcp-servers/{name}/auth/begin", () =>
+          HttpResponse.json({
+            authorization_url: "https://auth.notion.so/authorize?client_id=compozy&state=demo",
+            callback_url: "http://127.0.0.1:2123/api/mcp/oauth/callback",
+            expires_at: "2026-12-08T19:00:00Z",
+            manual_supported: true,
+            state: "demo",
+          })
+        ),
+      ],
+    },
+  },
+  args: { session: session(sessionMCPSummaryFixture(sessionMCPNeedsSignInFixture)) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTestId("composer-mcp-button"));
+    const signInButton = await screen.findByRole("button", { name: "Sign in notion" });
+    await waitFor(() => expect(signInButton).toBeEnabled());
+    await userEvent.click(signInButton);
+    const panel = await screen.findByRole("dialog", { name: "Sign in to notion" });
+    await expect(within(panel).getByTestId("mcp-sign-in-panel")).toHaveAttribute(
+      "data-phase",
+      "waiting"
+    );
+    await expect(screen.queryByTestId("mcp-issue-panel")).not.toBeInTheDocument();
   },
 };
 

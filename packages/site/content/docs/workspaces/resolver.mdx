@@ -54,6 +54,10 @@ CompozyOS stores workspace registrations in the global catalog database at `~/.c
 The ID is random and stable. The default name comes from the root directory basename, and CompozyOS adds
 numeric suffixes such as `repo-2` when another workspace already has the same name.
 
+On HTTP or UDS, use `GET /api/workspaces/{id}?registration_only=true` to read the registration.
+The response contains a `workspace` object with the ID, root directory, and registration fields.
+Omit the query parameter to include sessions for the selected profile, agents, skills, and configured providers.
+
 ## Typical `.compozy/` Layout
 
 ```text
@@ -335,3 +339,6 @@ what actually crossed.
 - [Agent Definitions](/docs/agents/definitions) documents the current `AGENT.md` parser.
 - [Skills Overview](/docs/skills) explains skill precedence after workspace resolution.
 - [Permissions](/docs/sessions/permissions#cross-workspace-access) documents the permission modes that decide cross-workspace requests.
+
+The CLI validates a managed caller against its session. It uses `GET /api/sessions/{id}?skip_mcp_summary=true` for this read.
+The daemon checks the selected profile and omits the optional MCP summary.

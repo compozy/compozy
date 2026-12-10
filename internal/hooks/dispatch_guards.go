@@ -33,33 +33,6 @@ func guardImmutableSessionWorkspacePatch(
 	return nil
 }
 
-func guardTaskRunPreClaimPatch(
-	_ context.Context,
-	hook RegisteredHook,
-	payload TaskRunPreClaimPayload,
-	patch TaskRunPreClaimPatch,
-) error {
-	if patch.PriorityMin != nil && *patch.PriorityMin < payload.Criteria.PriorityMin {
-		return fmt.Errorf(
-			"%w: hook %q cannot lower task-run claim priority_min from %d to %d",
-			ErrHookPatchRejected,
-			hook.Name,
-			payload.Criteria.PriorityMin,
-			*patch.PriorityMin,
-		)
-	}
-	for _, capability := range patch.AddRequiredCapabilities {
-		if strings.TrimSpace(capability) == "" {
-			return fmt.Errorf(
-				"%w: hook %q cannot add blank task-run claim capability",
-				ErrHookPatchRejected,
-				hook.Name,
-			)
-		}
-	}
-	return nil
-}
-
 func guardSpawnCreatePatch(
 	_ context.Context,
 	hook RegisteredHook,

@@ -39,6 +39,7 @@ type defaultsOverlay struct {
 	Provider        *string `toml:"provider"`
 	Model           *string `toml:"model"`
 	ReasoningEffort *string `toml:"reasoning_effort"`
+	Timezone        *string `toml:"timezone"`
 }
 
 type agentsOverlay struct {
@@ -56,6 +57,7 @@ type soulOverlay struct {
 
 type heartbeatOverlay struct {
 	Sources                      heartbeatSourcesOverlay `toml:"sources"`
+	TriageProvider               *string                 `toml:"triage_provider"`
 	TriageModels                 map[string]string       `toml:"triage_models"`
 	MaxInterval                  *time.Duration          `toml:"max_interval"`
 	MaxConcurrentTriage          *int                    `toml:"max_concurrent_triage"`
@@ -223,19 +225,6 @@ type extensionsRateLimitOverlay struct {
 	Requests *int           `toml:"requests"`
 	Window   *time.Duration `toml:"window"`
 	Queue    *int           `toml:"queue"`
-}
-
-type autonomyOverlay struct {
-	BlockRecurrenceLimit *int             `toml:"block_recurrence_limit"`
-	Scheduler            schedulerOverlay `toml:"scheduler"`
-}
-
-type schedulerOverlay struct {
-	FanOutAfter         *int           `toml:"fan_out_after"`
-	SpawnAfter          *int           `toml:"spawn_after"`
-	EventAfter          *int           `toml:"event_after"`
-	NeedsAttentionAfter *int           `toml:"needs_attention_after"`
-	MinQueuedAge        *time.Duration `toml:"min_queued_age"`
 }
 
 type hooksOverlay struct {

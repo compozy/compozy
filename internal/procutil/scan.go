@@ -49,7 +49,12 @@ func ScanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, er
 	return scanProcessGroup(ctx, pgid)
 }
 
+var compozyEnvMarkerPrefix = []byte("COMPOZY_")
+
 func processMarkers(p *ScannedProcess, env []byte) {
+	if !bytes.Contains(env, compozyEnvMarkerPrefix) {
+		return
+	}
 	for entry := range bytes.SplitSeq(env, []byte{0}) {
 		key, value, found := bytes.Cut(entry, []byte{'='})
 		if !found {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -295,6 +297,173 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should enforce pinned runtime_policy resolution rules", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"caller", "reviewer"} {
+			workspace.Config.Providers[name] = compozyconfig.ProviderConfig{
+				Command: "go", AuthMode: compozyconfig.ProviderAuthModeNone,
+				Models: compozyconfig.ProviderModelsConfig{
+					Default:   name + "-default",
+					Reasoning: compozyconfig.ProviderReasoningConfig{Apply: compozyconfig.ReasoningApplyACPOption},
+				},
+			}
+		}
+		workspace.Agents = []compozyconfig.AgentDef{
+			{Name: "coder", Provider: "caller", Prompt: "Code."},
+			{
+				Name:            "pinned-full",
+				Provider:        "reviewer",
+				Model:           "reviewer-model",
+				ReasoningEffort: "medium",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{
+					Speed: "fast",
+				},
+				Prompt: "Review.",
+			},
+			{Name: "provider-only", Provider: "reviewer", Prompt: "Review."},
+			{
+				Name:     "speed-only-provider",
+				Provider: "reviewer",
+				Prompt:   "Review.",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{
+					Speed: "fast",
+				},
+			},
+			{
+				Name:                 "speed-only",
+				Prompt:               "Review.",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{Speed: "fast"},
+			},
+			{Name: "model-only", Model: "configured-model", ReasoningEffort: "low", Prompt: "Review."},
+			{Name: "no-runtime", Prompt: "Review."},
+			{Name: "operator-override", Prompt: "Review."},
+		}
+		workspace.Config.Agents.Overrides = map[string]compozyconfig.AgentOverride{
+			"operator-override": {Provider: "reviewer", Model: "override-model", ReasoningEffort: "medium"},
+		}
+		h.resolver.upsert(&workspace)
+		runtime := managerSubagentRuntime{h.manager}
+		parent := &Info{
+			WorkspaceID: h.workspaceID, AgentName: "coder", Provider: "caller",
+			Model: "active-model", ReasoningEffort: "high", Speed: "fast",
+			ACPOptions: []acp.SessionConfigOptionSelection{{ID: "fixture-option", ValueID: "parent"}},
+		}
+		for _, tc := range []struct {
+			name                           string
+			request                        SubagentTarget
+			provider, model, effort, speed string
+		}{
+			{
+				"Should use the exact pin including speed when fully pinned",
+				SubagentTarget{Agent: "pinned-full", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "reviewer-model", "medium", "fast",
+			},
+			{
+				"Should use the operator override pin",
+				SubagentTarget{Agent: "operator-override", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "override-model", "medium", "normal",
+			},
+			{
+				"Should use the pinned provider and its default model when model is omitted",
+				SubagentTarget{Agent: "provider-only", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "reviewer-default", "", "normal",
+			},
+			{
+				"Should use the pinned speed when pinned with provider and speed only",
+				SubagentTarget{Agent: "speed-only-provider", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "reviewer-default", "", "fast",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got, err := runtime.Resolve(t.Context(), parent, tc.request)
+				if err != nil {
+					t.Fatalf("Resolve() error = %v", err)
+				}
+				if got.Provider != tc.provider || got.Model != tc.model ||
+					got.ReasoningEffort != tc.effort || got.Speed != tc.speed {
+					t.Fatalf("runtime = %s/%s/%s/%s, want %s/%s/%s/%s",
+						got.Provider, got.Model, got.ReasoningEffort, got.Speed,
+						tc.provider, tc.model, tc.effort, tc.speed)
+				}
+			})
+		}
+		t.Run("Should preserve requested acp_options under pinned", func(t *testing.T) {
+			t.Parallel()
+			opts := []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}}
+			got, err := runtime.Resolve(t.Context(), parent, SubagentTarget{
+				Agent: "pinned-full", RuntimePolicy: RuntimePolicyPinned, ACPOptions: opts,
+			})
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			if !slices.Equal(got.ACPOptions, opts) {
+				t.Fatalf("ACPOptions = %+v, want %+v", got.ACPOptions, opts)
+			}
+		})
+		for _, agentName := range []string{"no-runtime", "model-only", "speed-only"} {
+			t.Run("Should fail with runtime_unpinned for "+agentName, func(t *testing.T) {
+				t.Parallel()
+				_, err := runtime.Resolve(t.Context(), parent, SubagentTarget{
+					Agent: agentName, RuntimePolicy: RuntimePolicyPinned,
+				})
+				detail, ok := errors.AsType[*SubagentError](err)
+				if !ok || detail.Code != "runtime_unpinned" {
+					t.Fatalf("Resolve(%s) error = %v, want runtime_unpinned", agentName, err)
+				}
+			})
+		}
+		t.Run(
+			"Should return runtime_unpinned from Resolve rather than provider error from PermissionLimit",
+			func(t *testing.T) {
+				t.Parallel()
+				noProviderParent := &Info{WorkspaceID: h.workspaceID, AgentName: "coder"}
+				req := SubagentTarget{Agent: "no-runtime", RuntimePolicy: RuntimePolicyPinned}
+				if _, err := runtime.PermissionLimit(t.Context(), noProviderParent, req); err != nil {
+					t.Fatalf("PermissionLimit() error = %v, want nil", err)
+				}
+				_, err := runtime.Resolve(t.Context(), noProviderParent, req)
+				detail, ok := errors.AsType[*SubagentError](err)
+				if !ok || detail.Code != "runtime_unpinned" {
+					t.Fatalf("Resolve() error = %v, want runtime_unpinned", err)
+				}
+			},
+		)
+	})
+	t.Run(
+		"Should reject invalid runtime_policy combinations and reserve no row on runtime_unpinned",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, target := range []SubagentTarget{
+				{RuntimePolicy: "explicit", Agent: "reviewer"},
+				{RuntimePolicy: RuntimePolicyPinned},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", Provider: "caller"},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", Model: "other"},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", ReasoningEffort: "high"},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", Speed: "fast"},
+			} {
+				req := subagentTestRequest()
+				req.Target = target
+				if _, err := normalizeSubagentRequest(req); !errors.Is(err, ErrSubagentInvalidRequest) {
+					t.Fatalf("normalizeSubagentRequest(%+v) error = %v, want ErrSubagentInvalidRequest", target, err)
+				}
+			}
+			s, db, runtime := newSubagentTestService(t)
+			runtime.resolveErr = runtimeUnpinnedError("no-runtime")
+			req := subagentTestRequest()
+			req.Target = SubagentTarget{Agent: "no-runtime", RuntimePolicy: RuntimePolicyPinned}
+			_, err := s.Delegate(t.Context(), req)
+			detail, ok := errors.AsType[*SubagentError](err)
+			if !ok || detail.Code != "runtime_unpinned" || len(db.rows) != 0 {
+				t.Fatalf("Delegate() err=%v rows=%d, want runtime_unpinned and 0 rows", err, len(db.rows))
+			}
+		},
+	)
 	t.Run("Should enforce permission mode ranks UT-011", func(t *testing.T) {
 		t.Parallel()
 		info := &Info{EffectivePermissions: "approve-reads"}
@@ -729,8 +898,311 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 		}
 	})
 }
+
+type failingSubagentChildInfo struct {
+	*subagentTestRuntime
+	err error
+}
+
+func (r failingSubagentChildInfo) subagentChildInfo(context.Context, string) (*Info, error) {
+	return nil, r.err
+}
+
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should archive a completed subagent with an idle child in one call", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newDeriveHarness(t)
+		parent := createSession(t, h.harness)
+		child, err := h.manager.Create(ctx, &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Name: "Child", Type: SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole,
+				ParentSessionID: parent.ID, RootSessionID: parent.ID, SpawnDepth: 1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionSubagent{
+			ID: "sub-archive", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "archive", RequestFingerprint: "archive",
+			Title: "Child", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
+		}
+		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		now := child.Info().CreatedAt
+		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusCompleted, Result: new("retained result"), SettledAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const wakeID = "archive-wake"
+		if _, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, wakeID); err != nil {
+			t.Fatal(err)
+		}
+		svc, err := NewSubagentService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetSubagentService(svc)
+		gate := make(chan acp.AgentEvent, 1)
+		started := make(chan acp.AgentEvent, 1)
+		releasePrompt := sync.OnceFunc(func() { close(gate) })
+		defer releasePrompt()
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			started <- acp.AgentEvent{
+				Type: acp.EventTypeDone, TurnID: req.TurnID, SessionID: proc.handle.SessionID,
+				PromptStopReason: acp.PromptStopReasonEndTurn, StopReason: string(acp.PromptStopReasonEndTurn),
+			}
+			return gate, nil
+		}
+		events, err := h.manager.Prompt(ctx, child.ID, "Follow-up")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var done acp.AgentEvent
+		select {
+		case done = <-started:
+		case <-ctx.Done():
+			t.Fatal("follow-up prompt did not start")
+		}
+		actor := SubagentActor{Kind: SubagentActorOperator}
+		if _, err := svc.SetArchived(
+			ctx,
+			actor,
+			h.workspaceID,
+			row.ID,
+			true,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
+			t.Fatalf("archive with turn in flight = %v", err)
+		}
+		if !child.IsPrompting() || child.Info().State != StateActive {
+			t.Fatal("archive stopped the active turn")
+		}
+		promptDone := child.currentPromptCompletion()
+		gate <- done
+		releasePrompt()
+		collectEvents(t, events)
+		select {
+		case <-promptDone:
+		case <-ctx.Done():
+			t.Fatal("follow-up prompt did not finish")
+		}
+		if child.IsPrompting() || child.Info().State != StateActive {
+			t.Fatal("the child did not settle into an idle, active session")
+		}
+		archived, err := svc.SetArchived(ctx, actor, h.workspaceID, row.ID, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive idle child = %#v, %v", archived, err)
+		}
+		info, err := h.manager.Status(ctx, child.ID)
+		if err != nil || info.State != StateStopped || info.ArchivedAt == nil {
+			t.Fatalf("child after archive = %#v, %v", info, err)
+		}
+		_, rows, err := h.db.GetWake(ctx, wakeID)
+		if err != nil || len(rows) != 1 || rows[0].Result == nil || *rows[0].Result != "retained result" ||
+			rows[0].Delivery != store.SubagentDeliveryClaimed {
+			t.Fatalf("parent delivery after archive = %#v, %v", rows, err)
+		}
+	})
+
+	t.Run("Should stop live descendants when archiving a settled subagent tree with stop", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		parent := h.stoppedSource(t, "", "")
+		root := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+		row := store.SessionSubagent{
+			ID: "sub-tree", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "tree", RequestFingerprint: "tree",
+			Title: root.Name, Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
+		}
+		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.LinkChild(ctx, row.ID, root.ID, root.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusCompleted, SettledAt: root.UpdatedAt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		descendant, err := h.manager.Create(ctx, &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind:            store.LineageKindSpawn,
+				ParentSessionID: root.ID,
+				RootSessionID:   root.Lineage.RootSessionID,
+				SpawnDepth:      root.Lineage.SpawnDepth + 1,
+				TTLExpiresAt:    new(h.manager.now().UTC().Add(time.Hour)),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ArchiveWithChildren(ctx, h.workspaceID, root.ID, ArchiveTreeOptions{}); !errors.Is(
+			err, ErrSessionArchiveRequiresStopped,
+		) {
+			t.Fatalf("archive without stop = %v", err)
+		}
+		tree, err := h.manager.ArchiveWithChildren(ctx, h.workspaceID, root.ID, ArchiveTreeOptions{Stop: true})
+		if err != nil || tree.Root.ArchivedAt == nil || len(tree.Descendants) != 1 {
+			t.Fatalf("archive tree = %#v, %v", tree, err)
+		}
+		info := tree.Descendants[0]
+		if info.ID != descendant.ID || info.ArchivedAt == nil || info.State != StateStopped {
+			t.Fatalf("archived descendant = %#v", info)
+		}
+	})
+	t.Run("Should refuse to replace child fields after a durable read fails", func(t *testing.T) {
+		t.Parallel()
+		ctx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		svc, db, runtime := newSubagentTestService(t)
+		row := requireSubagent(t, svc, subagentTestRequest())
+		snapshot, err := runtime.Snapshot(ctx, *row.ChildSessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settled, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusCompleted, SettledAt: snapshot.Info.UpdatedAt,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failure := errors.New("child catalog read failed")
+		svc.runtime = failingSubagentChildInfo{runtime, failure}
+		if _, err := svc.Get(ctx, row.WorkspaceID, row.ID); !errors.Is(err, failure) {
+			t.Fatalf("read failure = %v", err)
+		}
+		updates, cancel, err := svc.SubscribeSubagentUpdates(ctx, row.ParentSessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		svc.publish(ctx, settled)
+		select {
+		case update, open := <-updates:
+			if open {
+				t.Fatalf("published child fields on a read failure: %#v", update.Subagent.SubagentChildFields)
+			}
+		case <-ctx.Done():
+			t.Fatal("read failure did not close the update stream")
+		}
+	})
+	t.Run("Should refuse lifecycle actions on another parent's subagent", func(t *testing.T) {
+		t.Parallel()
+		s, _, runtime := newSubagentTestService(t)
+		ctx := t.Context()
+		row := requireSubagent(t, s, subagentTestRequest())
+		other := runtime.snapshots["parent"]
+		info := *other.Info
+		info.ID = "another-parent"
+		other.Info = &info
+		runtime.snapshots[info.ID] = other
+		actor := SubagentActor{Kind: SubagentActorAgent, ID: info.ID, Caller: &SubagentCaller{
+			WorkspaceID: row.WorkspaceID, SessionID: info.ID, AgentName: info.AgentName,
+		}}
+		if _, err := s.SetArchived(ctx, actor, row.WorkspaceID, row.ID, true); !errors.Is(err, ErrSubagentNotFound) {
+			t.Fatalf("foreign archive = %v", err)
+		}
+		if _, err := s.Rename(ctx, actor, row.WorkspaceID, row.ID, "Forbidden"); !errors.Is(err, ErrSubagentNotFound) {
+			t.Fatalf("foreign rename = %v", err)
+		}
+	})
+
+	t.Run("Should persist one title through both rename surfaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		parent := h.stoppedSource(t, "", "")
+		child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+		svc, err := NewSubagentService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionSubagent{
+			ID: "sub-title", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "title", RequestFingerprint: "title",
+			Title: "Original", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
+		}
+		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, child.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		meta, err := h.manager.readMetaWithContext(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "Process exited"}
+		if err := store.WriteSessionMeta(
+			store.SessionMetaFile(filepath.Join(h.manager.homePaths.SessionsDir, child.ID)),
+			&meta,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.db.UpdateSessionState(ctx, store.SessionStateUpdate{
+			ID:         child.ID,
+			State:      string(StateStopped),
+			FailureSet: true,
+			Failure:    meta.Failure,
+			UpdatedAt:  child.UpdatedAt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		actor := SubagentActor{Kind: SubagentActorOperator}
+		if _, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "  "); !errors.Is(err, ErrValidation) {
+			t.Fatalf("blank title = %v", err)
+		}
+		renamed, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "  Review   changes ")
+		if err != nil || renamed.Title != "Review changes" || !renamed.AttentionDismissible {
+			t.Fatalf("subagent rename = %#v, %v", renamed, err)
+		}
+		info, err := h.manager.Status(ctx, child.ID)
+		if err != nil || info.Name != "Review changes" {
+			t.Fatalf("child after subagent rename = %#v, %v", info, err)
+		}
+		query := store.SubagentListQuery{WorkspaceID: h.workspaceID, ParentSessionID: parent.ID}
+		page, err := svc.List(ctx, query)
+		if err != nil || !page.ChildFields[row.ID].AttentionDismissible {
+			t.Fatalf("unseen failure roster fields = %#v, %v", page.ChildFields, err)
+		}
+		attention, err := h.db.GetSessionAttention(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.DismissSessionAttention(ctx, child.ID, attention.Fence(), child.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		seen, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "Review failure")
+		if err != nil || seen.AttentionDismissible {
+			t.Fatalf("rename after dismiss = %#v, %v", seen, err)
+		}
+		page, err = svc.List(ctx, query)
+		if err != nil || page.ChildFields[row.ID].AttentionDismissible {
+			t.Fatalf("seen failure roster fields = %#v, %v", page.ChildFields, err)
+		}
+		if _, err := h.manager.Rename(ctx, h.workspaceID, child.ID, "Check tests"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
+		if err != nil || got.Title != "Check tests" {
+			t.Fatalf("roster after session rename = %#v, %v", got, err)
+		}
+	})
+
 	t.Run("Should finalize once and retain result limit UT-020 UT-032 UT-043", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -4977,6 +5449,34 @@ func TestSubagentFingerprintCompatibility(t *testing.T) {
 			t.Fatalf("fingerprints shared=%s worktree=%s based=%s must differ", shared, worktree, based)
 		}
 	})
+	t.Run("Should omit empty runtime_policy as byte-identical legacy JSON", func(t *testing.T) {
+		t.Parallel()
+		raw, err := json.Marshal(
+			SubagentTarget{Agent: "claude"},
+			json.Deterministic(true),
+			json.FormatNilSliceAsNull(true),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const wantLiteral = `{"Agent":"claude","Provider":"","Model":"","ReasoningEffort":"","Speed":"","ACPOptions":null}`
+		if string(raw) != wantLiteral {
+			t.Fatalf("marshaled target = %s, want %s", raw, wantLiteral)
+		}
+		emptyPolicy, err := subagentFingerprint(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		explicitInherit := base
+		explicitInherit.Target.RuntimePolicy = RuntimePolicyInherit
+		inheritPolicy, err := subagentFingerprint(explicitInherit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if emptyPolicy == inheritPolicy {
+			t.Fatalf("explicit inherit must remain distinct from omitted policy")
+		}
+	})
 }
 
 func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
@@ -5015,6 +5515,44 @@ func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
 			if !ok || detail.Code != "provider_disabled" || !errors.Is(err, compozyconfig.ErrProviderDisabled) {
 				t.Fatalf("Resolve(%s) error = %v, want a provider_disabled subagent error", provider, err)
 			}
+		}
+	})
+
+	t.Run("Should expose resolved model, reasoning_effort, and speed per agent in capabilities", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace.Config.Providers["codex"] = compozyconfig.ProviderConfig{
+			Command: "go", AuthMode: compozyconfig.ProviderAuthModeNone,
+			Models: compozyconfig.ProviderModelsConfig{Default: "gpt-default"},
+		}
+		workspace.Agents = []compozyconfig.AgentDef{
+			{
+				Name:            "reviewer",
+				Provider:        "codex",
+				Model:           "gpt-review",
+				ReasoningEffort: "high",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{
+					Speed: "fast",
+				},
+				Prompt: "Review.",
+			},
+		}
+		h.resolver.upsert(&workspace)
+		runtime := managerSubagentRuntime{h.manager}
+		agents, _, err := runtime.Capabilities(
+			t.Context(),
+			&Info{WorkspaceID: h.workspaceID, AgentName: "reviewer", Provider: "codex"},
+		)
+		if err != nil {
+			t.Fatalf("Capabilities() error = %v", err)
+		}
+		if len(agents) != 1 || agents[0].Provider != "codex" || agents[0].Model != "gpt-review" ||
+			agents[0].ReasoningEffort != "high" || agents[0].Speed != "fast" {
+			t.Fatalf("agents = %+v", agents)
 		}
 	})
 }

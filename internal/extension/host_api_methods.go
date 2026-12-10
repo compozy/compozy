@@ -19,28 +19,14 @@ func hostAPIMethodHandlers(handler *HostAPIHandler) map[string]hostAPIMethodFunc
 		hostAPIAutomationTriggersRunsPath:                              handler.handleAutomationTriggersRuns,
 		hostAPIAutomationTriggersFirePath:                              handler.handleAutomationTriggersFire,
 		hostAPIAutomationRunsPath:                                      handler.handleAutomationRuns,
-		string(extensioncontract.HostAPIMethodTasks):                   handler.handleTasks,
-		string(extensioncontract.HostAPIMethodTasksGet):                handler.handleTasksGet,
-		string(extensioncontract.HostAPIMethodTasksTimeline):           handler.handleTasksTimeline,
-		string(extensioncontract.HostAPIMethodTasksTree):               handler.handleTasksTree,
-		string(extensioncontract.HostAPIMethodTasksDashboard):          handler.handleTasksDashboard,
-		string(extensioncontract.HostAPIMethodTasksInbox):              handler.handleTasksInbox,
-		string(extensioncontract.HostAPIMethodTasksCreate):             handler.handleTasksCreate,
-		string(extensioncontract.HostAPIMethodTasksUpdate):             handler.handleTasksUpdate,
-		string(extensioncontract.HostAPIMethodTasksCancel):             handler.handleTasksCancel,
-		string(extensioncontract.HostAPIMethodTasksRuns):               handler.handleTasksRuns,
-		string(extensioncontract.HostAPIMethodTasksRunsGet):            handler.handleTasksRunsGet,
-		string(extensioncontract.HostAPIMethodTasksRunsResult):         handler.handleTasksRunsResult,
-		string(extensioncontract.HostAPIMethodTasksRunsEnqueue):        handler.handleTasksRunsEnqueue,
-		string(extensioncontract.HostAPIMethodTasksRunsStart):          handler.handleTasksRunsStart,
-		string(extensioncontract.HostAPIMethodTasksRunsAttachSession):  handler.handleTasksRunsAttachSession,
-		string(extensioncontract.HostAPIMethodTasksRunsComplete):       handler.handleTasksRunsComplete,
-		string(extensioncontract.HostAPIMethodTasksRunsFail):           handler.handleTasksRunsFail,
-		string(extensioncontract.HostAPIMethodTasksRunsCancel):         handler.handleTasksRunsCancel,
+		string(extensioncontract.HostAPIMethodLoopExecutionsList):      handler.handleLoopExecutions,
+		string(extensioncontract.HostAPIMethodLoopExecutionsGet):       handler.handleLoopExecutionGet,
+		string(extensioncontract.HostAPIMethodLoopExecutionsResult):    handler.handleLoopExecutionResult,
 		hostAPIResourcesListPath:                                       handler.handleResourcesList,
 		hostAPIResourcesGetPath:                                        handler.handleResourcesGet,
 		hostAPIResourcesSnapshotPath:                                   handler.handleResourcesSnapshot,
 		hostAPIListLogsPath:                                            handler.handleListLogs,
+		string(extensioncontract.HostAPIMethodLoopsUsage):              handler.handleLoopsUsage,
 		hostAPIObserveHealthPath:                                       handler.handleObserveHealth,
 		string(extensioncontract.HostAPIMethodModelsList):              handler.handleModelsList,
 		string(extensioncontract.HostAPIMethodModelsRefresh):           handler.handleModelsRefresh,
@@ -73,6 +59,9 @@ func registerHostAPISessionMethodHandlers(
 ) {
 	handlers[hostAPISessionsCreatePath] = handler.handleSessionsCreate
 	handlers[hostAPISessionsEventsPath] = handler.handleSessionsEvents
+	handlers[string(extensioncontract.HostAPIMethodSessionsRead)] = handler.handleSessionsRead
+	handlers[string(extensioncontract.HostAPIMethodSessionsVerdict)] = handler.handleSessionsVerdict
+	handlers[string(extensioncontract.HostAPIMethodSessionsUsage)] = handler.handleSessionsUsage
 	handlers[string(extensioncontract.HostAPIMethodSessionsSoulRefresh)] = handler.handleSessionsSoulRefresh
 	handlers[string(extensioncontract.HostAPIMethodSessionsHealthGet)] = handler.handleSessionsHealthGet
 	handlers[hostAPISessionsListPath] = handler.handleSessionsList

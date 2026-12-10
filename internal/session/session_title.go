@@ -79,12 +79,19 @@ func (m *Manager) ApplyAutomaticSessionTitle(
 	if ctx == nil {
 		return false, errors.New("session: automatic title context is required")
 	}
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, sessionID)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	session, ok := m.Get(sessionID)
 	if !ok {
 		return false, nil
 	}
 	var info *Info
 	applied, err := func() (bool, error) {
+		session.persistMu.Lock()
+		defer session.persistMu.Unlock()
 		session.mu.Lock()
 		defer session.mu.Unlock()
 

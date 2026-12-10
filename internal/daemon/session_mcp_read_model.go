@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -68,7 +69,7 @@ func (r *sessionMCPReadModel) listSessionMCP(
 		WorkspaceID: info.WorkspaceID,
 		AgentName:   info.AgentName,
 	}
-	views, err := r.sessionMCPViews(ctx, scope)
+	catalog, err := r.sessionMCPCatalog(ctx, scope)
 	if err != nil {
 		return session.MCP{}, err
 	}
@@ -78,7 +79,7 @@ func (r *sessionMCPReadModel) listSessionMCP(
 	if !ok {
 		return session.MCP{}, errors.New("daemon: session MCP runtime reader unavailable")
 	}
-	runtime, err := runtimeReader.MCPReadSnapshot(ctx, id, views.advertised)
+	runtime, err := runtimeReader.MCPReadSnapshot(ctx, id, catalog.Advertised)
 	if err != nil {
 		return session.MCP{}, err
 	}
@@ -89,8 +90,7 @@ func (r *sessionMCPReadModel) listSessionMCP(
 		id,
 		collection.MCPServers,
 		authority.MCPServers,
-		views.callable,
-		views.diagnostics,
+		catalog,
 		runtime,
 	)
 	if provider, ok := r.state.mcpToolProvider.(*toolspkg.MCPProvider); ok {
@@ -105,8 +105,14 @@ func (r *sessionMCPReadModel) listSessionMCP(
 			if index < 0 {
 				continue
 			}
-			name := cmp.Or(collection.MCPServers[index].RuntimeName, row.Name)
-			if reason := provider.CatalogDiscoveryReason(ctx, scope, name); reason != "" {
+			item := &collection.MCPServers[index]
+			name := cmp.Or(item.RuntimeName, row.Name)
+			code, reason := provider.CatalogDiscoveryStatus(ctx, scope, name)
+			if isSessionMCPOAuthCapable(item) && isMCPDiscoveryAuthRequired(code) {
+				row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
+				continue
+			}
+			if reason != "" {
 				row.Reason = reason
 			}
 		}
@@ -114,57 +120,35 @@ func (r *sessionMCPReadModel) listSessionMCP(
 	return result, nil
 }
 
-type sessionMCPToolViews struct {
-	callable, diagnostics []toolspkg.ToolView
-	advertised            toolspkg.AdvertisedCatalog
-}
-
-func (r *sessionMCPReadModel) sessionMCPViews(ctx context.Context, scope toolspkg.Scope) (sessionMCPToolViews, error) {
+func (r *sessionMCPReadModel) sessionMCPCatalog(
+	ctx context.Context, scope toolspkg.Scope,
+) (toolspkg.SessionMCPCatalog, error) {
 	batch, share := ctx.Value(sessionMCPSummaryBatchKey{}).(*sessionMCPSummaryBatch)
 	if !share || ctx.Value(projectionPolicyBuildKey{}) != nil {
-		return r.buildSessionMCPViews(ctx, scope)
+		return r.registry.SessionMCPCatalog(ctx, scope)
 	}
 	class, known := r.registry.ProjectionVisibility(ctx, scope)
 	if !known {
-		return r.buildSessionMCPViews(ctx, scope)
+		return r.registry.SessionMCPCatalog(ctx, scope)
 	}
-	if views, ok := batch.views[class]; ok {
-		return views, nil
+	if catalog, ok := batch.catalogs[class]; ok {
+		return catalog, nil
 	}
-	views, err := r.buildSessionMCPViews(ctx, scope)
+	catalog, err := r.registry.SessionMCPCatalog(ctx, scope)
 	if err == nil {
-		if batch.views == nil {
-			batch.views = make(map[string]sessionMCPToolViews)
+		if batch.catalogs == nil {
+			batch.catalogs = make(map[string]toolspkg.SessionMCPCatalog)
 		}
-		batch.views[class] = views
+		batch.catalogs[class] = catalog
 	}
-	return views, err
-}
-
-func (r *sessionMCPReadModel) buildSessionMCPViews(
-	ctx context.Context,
-	scope toolspkg.Scope,
-) (sessionMCPToolViews, error) {
-	callable, err := r.registry.SessionProjection(ctx, scope)
-	if err != nil {
-		return sessionMCPToolViews{}, err
-	}
-	advertised, err := r.registry.AdvertisedSessionProjection(ctx, scope)
-	if err != nil {
-		return sessionMCPToolViews{}, err
-	}
-	diagnostics, err := r.registry.DiagnosticProjection(ctx, scope)
-	if err != nil {
-		return sessionMCPToolViews{}, err
-	}
-	return sessionMCPToolViews{callable, diagnostics, toolspkg.NewAdvertisedCatalog(advertised)}, nil
+	return catalog, err
 }
 
 func composeSessionMCP(
 	id string,
 	items []settingspkg.MCPServerItem,
 	allowed []string,
-	callable, diagnostics []toolspkg.ToolView,
+	catalog toolspkg.SessionMCPCatalog,
 	runtime session.MCPRuntimeSnapshot,
 ) session.MCP {
 	result := session.MCP{
@@ -181,7 +165,7 @@ func composeSessionMCP(
 	}
 	for i := range items {
 		item := &items[i]
-		row := sessionMCPRow(item, allowed, callable, diagnostics, runtime)
+		row := sessionMCPRow(item, allowed, catalog, runtime)
 		result.CompozyServers = append(result.CompozyServers, row)
 		switch row.State {
 		case "ready", "applies_next_message":
@@ -235,7 +219,7 @@ func runtimeMCPRowState(server *runtimemcp.Server, offInCompozy bool) string {
 func sessionMCPRow(
 	item *settingspkg.MCPServerItem,
 	allowed []string,
-	callable, diagnostics []toolspkg.ToolView,
+	catalog toolspkg.SessionMCPCatalog,
 	runtime session.MCPRuntimeSnapshot,
 ) session.MCPServerRow {
 	source := item.SourceMetadata.EffectiveSource
@@ -264,8 +248,8 @@ func sessionMCPRow(
 	if name == "" {
 		name = item.Name
 	}
-	row.ToolCount = sessionMCPToolCount(diagnostics, name)
-	row.CallableCount = sessionMCPToolCount(callable, name)
+	row.ToolCount = catalog.ToolCounts[name]
+	row.CallableCount = catalog.CallableCounts[name]
 	authBlocked := false
 	if item.AuthStatus != nil && item.AuthStatus.Status != "" {
 		_, authBlocked = runtimeStateFromMCPAuthStatus(*item.AuthStatus)
@@ -286,15 +270,23 @@ func sessionMCPRow(
 	return row
 }
 
-func sessionMCPToolCount(views []toolspkg.ToolView, name string) int {
-	count := 0
-	for i := range views {
-		source := views[i].Descriptor.Source
-		if source.Kind == toolspkg.SourceMCP && source.RawServerName == name {
-			count++
-		}
+func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
+	if item == nil || item.AuthStatus == nil {
+		return false
 	}
-	return count
+	return item.Transport == "" || item.Transport == compozyconfig.MCPServerTransportHTTP
+}
+
+func isMCPDiscoveryAuthRequired(reason toolspkg.ReasonCode) bool {
+	switch reason {
+	case toolspkg.ReasonMCPAuthRequired,
+		toolspkg.ReasonMCPAuthExpired,
+		toolspkg.ReasonMCPAuthInvalid,
+		toolspkg.ReasonMCPAuthRefreshFailed:
+		return true
+	default:
+		return false
+	}
 }
 
 func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServerItem) {

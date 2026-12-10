@@ -2,10 +2,10 @@ package transcript
 
 import (
 	"encoding/json"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -35,17 +35,100 @@ func JoinUIMessageText(messages []UIMessage) string {
 	return strings.Join(parts, "\n")
 }
 
-func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
-	decoded := &decodedStoredEvent{
-		stored: storedEvent,
-		parsed: parseEvent(storedEvent),
+type storedCanonicalEventPayload struct {
+	canonicalEventPayload
+	LegacyToolCallID json.RawMessage `json:"toolCallId"`
+}
+
+func decodeStoredCanonicalPayload(raw []byte) (canonicalEventPayload, bool, error) {
+	var stored storedCanonicalEventPayload
+	err := json.Unmarshal(raw, &stored)
+	if err == nil || stored.Schema == CanonicalSchema {
+		return stored.canonicalEventPayload, len(stored.LegacyToolCallID) > 0, err
 	}
-	if event, err := UnmarshalAgentEvent(strings.TrimSpace(storedEvent.Content)); err == nil {
-		decoded.agent = event
-	} else {
-		decoded.agent = fallbackAgentEvent(decoded.parsed, storedEvent)
+	payload, err := decodeAgentEventPayload(raw)
+	return payload, false, err
+}
+
+func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
+	trimmed := strings.TrimSpace(storedEvent.Content)
+	if trimmed != "" {
+		if payload, hasLegacyToolCallID, err := decodeStoredCanonicalPayload([]byte(trimmed)); err == nil {
+			agent := agentEventFromCanonicalPayload(&payload)
+			if payload.Schema == CanonicalSchema &&
+				payload.Type != events.TranscriptMarkerCreated &&
+				payload.Type != events.TranscriptMarkerRedacted &&
+				(payload.ToolCallID != "" || !hasLegacyToolCallID) {
+				parsed := parsedEventFromCanonicalPayload(storedEvent, &payload, agent)
+				decoded := &decodedStoredEvent{
+					stored: storedEvent,
+					parsed: parsed,
+					agent:  agent,
+				}
+				fillDecodedAgentDefaults(decoded, storedEvent)
+				return decoded
+			}
+			decoded := &decodedStoredEvent{
+				stored: storedEvent,
+				parsed: parseEvent(storedEvent),
+				agent:  agent,
+			}
+			fillDecodedAgentDefaults(decoded, storedEvent)
+			return decoded
+		}
 	}
 
+	parsed := parseEvent(storedEvent)
+	decoded := &decodedStoredEvent{
+		stored: storedEvent,
+		parsed: parsed,
+	}
+	if trimmed == "" {
+		decoded.agent = acp.AgentEvent{}
+	} else {
+		decoded.agent = fallbackAgentEvent(parsed, storedEvent)
+	}
+	fillDecodedAgentDefaults(decoded, storedEvent)
+	decoded.agent = RedactAgentEvent(decoded.agent)
+	return decoded
+}
+
+func parsedEventFromCanonicalPayload(
+	storedEvent store.SessionEvent,
+	payload *canonicalEventPayload,
+	redactedAgent acp.AgentEvent,
+) event {
+	parsed := event{
+		ID:          strings.TrimSpace(storedEvent.ID),
+		TurnID:      strings.TrimSpace(storedEvent.TurnID),
+		Type:        firstNonEmpty(payload.Type, strings.TrimSpace(storedEvent.Type)),
+		Timestamp:   storedEvent.Timestamp.UTC(),
+		Text:        redactedAgent.Text,
+		Attachments: redactedAgent.Attachments(),
+		StopReason:  redactedAgent.StopReason,
+		Error:       redactDisplayString(payload.Error),
+		Runtime:     redactedAgent.Runtime,
+		ToolCallID:  redactStructuralString(payload.ToolCallID),
+		ToolName:    redactStructuralString(firstNonEmpty(payload.ToolName, payload.Title)),
+		ToolInput:   redactedAgent.ToolInput(),
+	}
+	if payload.AuthoredText != "" {
+		parsed.Text = redactDisplayString(payload.AuthoredText)
+	}
+	if redactedAgent.Failure != nil && !redactedAgent.Failure.IsZero() {
+		parsed.Failure = redactedAgent.Failure
+	}
+	if payload.ToolResult != nil {
+		parsed.ToolResult = redactTranscriptToolResult(payload.ToolResult)
+	}
+	parsed.ToolError = payload.ToolError || strings.TrimSpace(payload.Error) != ""
+	if parsed.ToolResult != nil && strings.TrimSpace(parsed.ToolResult.Error) != "" {
+		parsed.ToolError = true
+	}
+	return parsed
+}
+
+func fillDecodedAgentDefaults(decoded *decodedStoredEvent, storedEvent store.SessionEvent) {
 	if strings.TrimSpace(decoded.agent.Type) == "" {
 		decoded.agent.Type = decoded.parsed.Type
 	}
@@ -76,10 +159,6 @@ func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
 	if decoded.agent.Usage != nil {
 		decoded.agent.Usage.Sequence = storedEvent.Sequence
 	}
-	// parseEvent already redacted parsed on every path; redacting it again
-	// doubled the dominant cost of every transcript projection.
-	decoded.agent = RedactAgentEvent(decoded.agent)
-	return decoded
 }
 
 func fallbackAgentEvent(parsed event, storedEvent store.SessionEvent) acp.AgentEvent {

@@ -26,6 +26,62 @@ import (
 func TestGlobalDBSessionLineageMigration(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: existing sessions remain visible after the replacement migration and reopen.
+	// Owner: global migration. Suite: TestGlobalDBSessionLineageMigration.
+	t.Run("Should keep pre-replacement sessions visible after upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00238_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		priorOpen := true
+		t.Cleanup(func() {
+			if priorOpen {
+				if err := prior.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		at := "2026-12-01T12:00:00Z"
+		if _, err := prior.ExecContext(ctx, `INSERT INTO sessions
+			(id, profile_id, name, agent_name, workspace_id, scope, state, created_at, updated_at)
+			VALUES ('retained', ?, 'Saved session', 'agent', '', 'global', 'stopped', ?, ?)`,
+			store.DefaultProfileID, at, at); err != nil {
+			t.Fatal(err)
+		}
+		telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, telemetry.DB())
+		if err := errors.Join(bindErr, telemetry.Close(context.WithoutCancel(ctx))); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		priorOpen = false
+		for range 2 {
+			db, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, readErr := db.ListSessions(ctx, store.SessionListQuery{
+				ID: "retained", ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			})
+			replacement, replaceErr := db.SessionReplacement(ctx, "retained")
+			closeErr := db.Close(context.WithoutCancel(ctx))
+			if err := errors.Join(readErr, replaceErr, closeErr); err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].ID != "retained" || replacement != "" {
+				t.Fatalf("upgraded list = %+v, replacement = %q", rows, replacement)
+			}
+		}
+	})
+
 	t.Run("Should backfill lineage kinds and preserve them across reopen", func(t *testing.T) {
 		t.Parallel()
 
@@ -107,7 +163,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 			"sess-spawned":     store.LineageKindSpawn,
 			"sess-coordinator": store.LineageKindSpawn,
 		}
-		assertMigratedLineageKinds(t, upgraded, want)
+		assertMigratedLineageKinds(ctx, t, upgraded, want)
 		status, err := store.Status(ctx, upgraded.db, MigrationStream())
 		if err != nil {
 			t.Fatalf("Status(after migration) error = %v", err)
@@ -127,7 +183,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 				t.Errorf("close reopened database error = %v", closeErr)
 			}
 		})
-		assertMigratedLineageKinds(t, reopened, want)
+		assertMigratedLineageKinds(ctx, t, reopened, want)
 		provenance, err := reopened.ListSessions(ctx, SessionListQuery{
 			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 			WorkspaceID: "ws-lineage-migration",
@@ -142,10 +198,12 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 	})
 }
 
-func assertMigratedLineageKinds(t *testing.T, db *GlobalDB, want map[string]store.LineageKind) {
+func assertMigratedLineageKinds(
+	ctx context.Context, t *testing.T, db *GlobalDB, want map[string]store.LineageKind,
+) {
 	t.Helper()
 
-	sessions, err := db.ListSessions(t.Context(), SessionListQuery{
+	sessions, err := db.ListSessions(ctx, SessionListQuery{
 		ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 		WorkspaceID: "ws-lineage-migration",
 	})
@@ -175,15 +233,13 @@ func TestSideLineageMigration(t *testing.T) {
 	t.Run("Should preserve sessions and receipts across a crash and admit only the new side kind", func(t *testing.T) {
 		t.Parallel()
 		// IT-005
-		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefix := globalMigrationPrefixBefore(t, "00210_schema.sql")
-		db, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
-			return store.Apply(ctx, db, prefix)
-		})
+		db, err := openGlobalMigrationPrefixDatabase(t, path, prefix)
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx := globalMigrationTestContext(t)
 		at := store.FormatTimestamp(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
 		if _, err := db.ExecContext(
 			ctx,
@@ -240,10 +296,11 @@ func TestSideLineageMigration(t *testing.T) {
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSideLineageMigration$")
+		crashCtx := globalMigrationTestContext(t)
+		cmd := exec.CommandContext(crashCtx, os.Args[0], "-test.run=^TestSideLineageMigration$")
 		cmd.Env = append(cmd.Environ(), sideMigrationCrashPathEnv+"="+path)
 		output, err := cmd.CombinedOutput()
-		if _, exited := errors.AsType[*exec.ExitError](err); !exited || ctx.Err() != nil ||
+		if _, exited := errors.AsType[*exec.ExitError](err); !exited || crashCtx.Err() != nil ||
 			!bytes.Contains(output, []byte(sideMigrationCrashMarker)) || bytes.Contains(output, []byte("FAIL")) {
 			t.Fatalf("expected migration subprocess to be killed before rename, got %v\n%s", err, output)
 		}

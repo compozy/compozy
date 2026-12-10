@@ -1,8 +1,8 @@
 package extensionpkg
 
 import (
+	"encoding/json"
 	"maps"
-
 	"slices"
 
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
@@ -180,4 +180,11 @@ func cloneInitializeResponse(src *subprocess.InitializeResponse) *subprocess.Ini
 	cloned.AcceptedCapabilities.Provides = slices.Clone(src.AcceptedCapabilities.Provides)
 	cloned.AcceptedCapabilities.Permissions = slices.Clone(src.AcceptedCapabilities.Permissions)
 	return &cloned
+}
+
+func cloneRawMessage(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	return append(json.RawMessage(nil), raw...)
 }

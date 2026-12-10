@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func (r *CoordinatorRunner) repeatedFailureNodes(
@@ -49,24 +48,24 @@ func (r *CoordinatorRunner) applyQuarantineToPlan(
 	run Run,
 	generation int,
 	graph dsl.Graph,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	outputs []GenerationOutput,
 	nodeIDs []string,
-) (task.CoordinatorCompletionPlan, []GenerationOutput, error) {
+) (CoordinatorCompletionPlan, []GenerationOutput, error) {
 	if len(nodeIDs) == 0 {
 		return plan, outputs, nil
 	}
 	payload, err := GenerationSnapshotPayloadFrom(plan.Snapshot.Payload)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, nil, err
+		return CoordinatorCompletionPlan{}, nil, err
 	}
 	controls, err := r.listNodeControls(ctx, run)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, nil, err
+		return CoordinatorCompletionPlan{}, nil, err
 	}
 	allAttempts, err := r.listNodeAttempts(ctx, run)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, nil, err
+		return CoordinatorCompletionPlan{}, nil, err
 	}
 	controlByNode := nodeControlsByID(controls)
 	quarantined := make(map[string]struct{}, len(nodeIDs))
@@ -99,7 +98,7 @@ func (r *CoordinatorRunner) applyQuarantineToPlan(
 			controlByNode[NodeID(nodeID)],
 		)
 		if buildErr != nil {
-			return task.CoordinatorCompletionPlan{}, nil, buildErr
+			return CoordinatorCompletionPlan{}, nil, buildErr
 		}
 		mutation.QuarantineEntry = entry
 		payload.Controls = append(payload.Controls, mutation)
@@ -220,20 +219,20 @@ func (r *CoordinatorRunner) applyParkedDependencyAttention(
 	graph dsl.Graph,
 	topology controlTopology,
 	outputs []GenerationOutput,
-	plan task.CoordinatorCompletionPlan,
-) (task.CoordinatorCompletionPlan, bool, error) {
+	plan CoordinatorCompletionPlan,
+) (CoordinatorCompletionPlan, bool, error) {
 	if !generationHasParkedOutput(outputs) {
 		return plan, false, nil
 	}
 	controls, err := r.listNodeControls(ctx, run)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	controlByNode := nodeControlsByID(controls)
 	planned := make(map[NodeID]struct{})
 	payload, err := GenerationSnapshotPayloadFrom(plan.Snapshot.Payload)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	for _, output := range outputs {
 		if output.Status != generationOutputPending {

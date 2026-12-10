@@ -1,5 +1,8 @@
 package contract
 
+// DrainOwnerHeader correlates the update CLI's drain and cleanup requests over UDS.
+const DrainOwnerHeader = "X-Compozy-Drain-Owner"
+
 // DrainState is the closed daemon new-work admission state.
 type DrainState string
 

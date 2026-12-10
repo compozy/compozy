@@ -624,6 +624,21 @@ func TestSecretRefValidationSupportsSessionNamespace(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept the profiles namespace root as a list prefix", func(t *testing.T) {
+		t.Parallel()
+
+		for _, prefix := range []string{"vault:profiles/", "vault:profiles/marketing/"} {
+			if err := ValidateSecretRefPrefix(prefix); err != nil {
+				t.Fatalf("ValidateSecretRefPrefix(%q) error = %v", prefix, err)
+			}
+		}
+		for _, prefix := range []string{"vault:profiles/Marketing/", "vault:profiles/marketing/secrets/"} {
+			if err := ValidateSecretRefPrefix(prefix); !errors.Is(err, ErrUnsupportedSecretRef) {
+				t.Fatalf("ValidateSecretRefPrefix(%q) error = %v, want ErrUnsupportedSecretRef", prefix, err)
+			}
+		}
+	})
+
 	t.Run("Should match exact refs or slash-delimited children for prefixes", func(t *testing.T) {
 		t.Parallel()
 

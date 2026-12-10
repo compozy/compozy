@@ -176,9 +176,9 @@ const SNAPSHOT: WindowManagerSnapshot = {
 function windowFixture(id: string, overrides: Partial<OsWindow> = {}): OsWindow {
   return {
     id,
-    app: "tasks",
+    app: "loops",
     instanceKey: null,
-    route: { pathname: "/tasks", search: {} },
+    route: { pathname: "/loops", search: {} },
     navStack: [],
     desktopId: "desktop:main",
     tabId: `tab:${id}`,
@@ -1543,7 +1543,7 @@ describe("useOsDeskLayer", () => {
     expect(renders).toBe(initialRenders);
     expect(result.current).toEqual({ [primary.id]: primary });
 
-    const changedPrimary = { ...primary, route: { pathname: "/tasks/updated", search: {} } };
+    const changedPrimary = { ...primary, route: { pathname: "/loops/updated", search: {} } };
     act(() => {
       shell.setRuntimeState({ windows: { [primary.id]: changedPrimary, [peer.id]: changedPeer } });
     });
