@@ -66,7 +66,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Add a member or helper with a public brief and working copy, then start its first turn immediately.",
+                "description": "Add a member or helper with a public brief and working copy, then admit its first prompt.",
                 "handler": "add",
                 "input_schema": {
                     "type": "object",
@@ -75,7 +75,7 @@
                     "properties": {
                         "name": {
                             "type": "string",
-                            "description": "Unique roster name for @mentions. Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names and prior names stay unavailable."
+                            "description": "Unique roster name for @mentions. Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, operator, everyone, system) and prior names stay unavailable."
                         },
                         "assignment": {
                             "type": "string",
@@ -92,7 +92,7 @@
                         "workspace": {
                             "type": "string",
                             "enum": ["own", "shared"],
-                            "description": "Working copy mode. Choose own for a separate Git worktree from the caller's current commit, which retire removes only after commits land. Choose shared to use the caller's checkout directly."
+                            "description": "Working copy mode. Choose own for a separate Git working copy from the caller's current commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the caller's checkout directly."
                         },
                         "runtime": {
                             "type": "object",
@@ -134,7 +134,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Report a finished assignment with working copy branch stats and wake the lead. End your turn after calling this tool.",
+                "description": "Report a finished assignment with working copy branch stats and wake the lead. End your turn after you call this tool.",
                 "handler": "done",
                 "input_schema": {
                     "type": "object",
@@ -151,7 +151,7 @@
                         },
                         "captures": {
                             "type": "array",
-                            "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later worktree removal keeps them.",
+                            "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
@@ -159,7 +159,7 @@
                                 "properties": {
                                     "path": {
                                         "type": "string",
-                                        "description": "File path to a PNG, JPEG, WebP, or GIF image (up to 10 MiB) inside your working copy or the workspace."
+                                        "description": "File path to a PNG, JPEG, WebP, or GIF image (up to 10 MiB). A member in an own working copy may pass paths in that working copy or the workspace root. The lead and operator must pass paths in the workspace root, or Swarm rejects them with outside_root."
                                     },
                                     "caption": {
                                         "type": "string",
@@ -193,7 +193,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "summary": {
                             "type": "string",
@@ -219,7 +219,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "live_members": {
                             "type": "integer",
@@ -281,7 +281,7 @@
                     "properties": {
                         "session_id": {
                             "type": "string",
-                            "description": "Lead or member session ID whose Swarm panel to read."
+                            "description": "Lead or member session ID belonging to the swarm whose Swarm panel to read."
                         },
                         "tab": {
                             "type": "string",
@@ -300,7 +300,7 @@
                         },
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID to inspect an earlier swarm of session_id, or to read from outside the swarm."
+                            "description": "Optional for the operator or the lead reading its own session to select an earlier swarm of session_id. Required for other callers outside the swarm."
                         }
                     }
                 },
@@ -322,7 +322,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         }
                     }
                 },
@@ -360,7 +360,7 @@
                                 "properties": {
                                     "name": {
                                         "type": "string",
-                                        "description": "Group mention name (@name). Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter, distinct from member and reserved names."
+                                        "description": "Group mention name (@name). Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, operator, everyone, system) and member names stay unavailable."
                                     },
                                     "title": {
                                         "type": "string",
@@ -389,7 +389,7 @@
                     "properties": {
                         "text": {
                             "type": "string",
-                            "description": "Message body, up to 32,768 bytes. Use @name, @group, or @all (lead or operator only) to wake targets. Use @operator for the operator filter and #seq to cite earlier messages."
+                            "description": "Message body, up to 32,768 bytes. Use @name, @group, or @all (lead or operator only) to wake targets. Use @operator to flag the message for the operator. It wakes no session. Use #seq to cite earlier messages."
                         },
                         "kind": {
                             "type": "string",
@@ -402,11 +402,11 @@
                         },
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session. Participants always post to their own swarm."
+                            "description": "Required when an operator posts without a selected participant session. Participants always post to their own swarm."
                         },
                         "captures": {
                             "type": "array",
-                            "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later worktree removal keeps them.",
+                            "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
@@ -414,7 +414,7 @@
                                 "properties": {
                                     "path": {
                                         "type": "string",
-                                        "description": "File path to a PNG, JPEG, WebP, or GIF image (up to 10 MiB) inside your working copy or the workspace."
+                                        "description": "File path to a PNG, JPEG, WebP, or GIF image (up to 10 MiB). A member in an own working copy may pass paths in that working copy or the workspace root. The lead and operator must pass paths in the workspace root, or Swarm rejects them with outside_root."
                                     },
                                     "caption": {
                                         "type": "string",
@@ -478,7 +478,7 @@
                         },
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID when reading from outside a participant session. Outside reads never move any cursor."
+                            "description": "Required when calling from outside a participant session without a selected participant. The runtime infers it for participants. Outside reads never move any cursor."
                         }
                     }
                 },
@@ -500,7 +500,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         }
                     }
                 },
@@ -514,7 +514,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Permanently stop and archive a member and its helpers, and remove its own working copy only when clean and landed.",
+                "description": "Permanently stop and archive a member and its helpers. Remove its own working copy only when clean and merged into the landing checkout.",
                 "handler": "retire",
                 "input_schema": {
                     "type": "object",
@@ -523,7 +523,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "name": {
                             "type": "string",
@@ -554,7 +554,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "name": {
                             "type": "string",
@@ -592,7 +592,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read or change operator defaults for future swarms in this workspace and profile.",
+                "description": "Operator only. Read or change defaults for future swarms in this workspace and profile.",
                 "handler": "settings",
                 "input_schema": {
                     "type": "object",
@@ -676,7 +676,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID when calling from outside a participant session."
+                            "description": "Required when calling from outside a participant session without a selected participant. The runtime infers it for participants."
                         }
                     }
                 },
@@ -698,7 +698,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         }
                     }
                 },
@@ -721,7 +721,7 @@
                     "properties": {
                         "swarm_id": {
                             "type": "string",
-                            "description": "Optional swarm ID for operator calls without a selected participant session."
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "name": {
                             "type": "string",

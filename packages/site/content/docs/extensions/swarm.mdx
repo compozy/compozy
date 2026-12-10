@@ -5,7 +5,11 @@ description: Start a swarm, assign work to member sessions, and inspect it from 
 
 In a session you started, send `/swarm` followed by the objective. You can also use `/swarm:swarm`. The lead session records a plan and gives each member an assignment. Members run in child sessions that you can open independently.
 
-A member can use a separate working copy from the caller's current commit. The add result tells you how many uncommitted files were left in the caller's checkout. Use a shared checkout for read-only assignments or for workspaces without Git.
+A member can use a separate working copy from the caller's current commit. The
+`ext__swarm__add` result reports `uncommitted_in_caller` (uncommitted files left
+in the caller's checkout) and `next` guidance for the caller. Omit `runtime` on
+`ext__swarm__add` to inherit the caller's effective runtime. Use a shared
+working copy for read-only assignments or for workspaces without Git.
 
 ## Follow the transcript
 
@@ -14,11 +18,12 @@ can plan an assignment group, brief the `invoices` and `receipts` members, and
 send each one to its own working copy. The transcript records the tool calls
 and their results, including each member's session ID, branch and brief number.
 
-Members post progress and report completion with their branch and summary.
-The lead opens the feed with `ext__swarm__read`, lands the changes, retires the
-members, and finishes the swarm. Refer to an earlier message with its number,
-such as `#7`. Use `@invoices` to wake that member with a new request. A
-`blocked` report with a mention records who the member is waiting on.
+Members post progress and report completion with `ext__swarm__done`, which
+records their branch stats and summary and returns `next` guidance to end the
+turn. The lead opens the feed with `ext__swarm__read`, lands the changes,
+retires the members, and finishes the swarm. Refer to an earlier message with
+its number, such as `#7`. Use `@invoices` to wake that member with a new
+request. A `blocked` report with a mention records who the member is waiting on.
 
 An operator-authored `/swarm` command grants that session access to Swarm tools
 when the agent's own tool list omits them. Start in a session you created.
@@ -117,11 +122,13 @@ finish and other queued inputs stay in place. Resume delivers the held wakes.
 Use `ext__swarm__stop` to pause and stop running member turns, or
 `ext__swarm__stop_member` with a member name to stop one turn.
 
-Retire stops and archives the member and its helpers. It removes a clean
-working copy when its commits are in the lead's checkout, or in the member's
-checkout for a helper. The result includes the path, reason, and `next`
-guidance for a kept copy. Finish retires the remaining members and leaves the
-feed readable.
+Retire stops and archives the member and its helpers. It removes a clean `own`
+working copy only when its HEAD is merged into the lead's landing checkout (or
+the parent member's working copy for a helper). A cherry-pick or squash keeps
+the working copy, and repeating `ext__swarm__retire` does not retry removal. The
+result includes the path, reason, and `next` guidance naming
+`compozy__worktree_remove` (`ref`) or `compozy worktree remove <ref>` for a kept
+working copy. Finish retires the remaining members and leaves the feed readable.
 
 Use `ext__swarm__set_runtime` with the member's name and runtime selection to
 save its runtime for upcoming turns. Use `ext__swarm__limits` to change the

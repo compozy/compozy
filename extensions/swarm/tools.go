@@ -9,8 +9,8 @@ import (
 
 const (
 	schemaObjectStart = `{"type":"object","additionalProperties":false,`
-	operatorSwarmID   = `"swarm_id":{"type":"string","description":"Optional swarm ID for operator ` +
-		`calls without a selected participant session."}`
+	operatorSwarmID   = `"swarm_id":{"type":"string","description":"Required when an operator calls ` +
+		`without a selected participant session. The runtime infers it from a participant session."}`
 	runtimeProps = `"properties":{` +
 		`"provider":{"type":"string","description":"Provider name (for example claude, codex, or agy)."},` +
 		`"model":{"type":"string","description":"Optional model identifier supported by the provider."},` +
@@ -55,17 +55,18 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`"items":{"type":"object","additionalProperties":false,"required":["name","title"],`+
 				`"properties":{`+
 				`"name":{"type":"string","description":"Group mention name (@name). Use 1 to 32 lowercase `+
-				`letters, digits, or hyphens, starting with a letter, distinct from member and reserved names."},`+
+				`letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, `+
+				`operator, everyone, system) and member names stay unavailable."},`+
 				`"title":{"type":"string","description":"Human-readable group heading shown in the `+
 				`Swarm panel."}}}}}}`),
 			false, plan),
 		register(ext, p, "add",
-			"Add a member or helper with a public brief and working copy, then start its first turn immediately.",
+			"Add a member or helper with a public brief and working copy, then admit its first prompt.",
 			json.RawMessage(schemaObjectStart+
 				`"required":["name","assignment","brief","workspace","request_id"],"properties":{`+
 				`"name":{"type":"string","description":"Unique roster name for @mentions. Use 1 to 32 `+
-				`lowercase letters, digits, or hyphens, starting with a letter. Reserved names and prior `+
-				`names stay unavailable."},`+
+				`lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, `+
+				`lead, operator, everyone, system) and prior names stay unavailable."},`+
 				`"assignment":{"type":"string","description":"Short one-line label for the member's task `+
 				`shown in status and the panel, 1 to 120 characters."},`+
 				`"brief":{"type":"string","description":"Self-contained assignment instructions, up to `+
@@ -74,8 +75,9 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`"group":{"type":"string","description":"Optional group name from ext__swarm__plan so `+
 				`@group wakes this member and groups it in the panel."},`+
 				`"workspace":{"type":"string","enum":["own","shared"],"description":"Working copy mode. `+
-				`Choose own for a separate Git worktree from the caller's current commit, which retire `+
-				`removes only after commits land. Choose shared to use the caller's checkout directly."},`+
+				`Choose own for a separate Git working copy from the caller's current commit, which `+
+				`retire removes only after its HEAD merges into the landing checkout. Choose shared to `+
+				`use the caller's checkout directly."},`+
 				`"runtime":`+runtimeSchema("Optional runtime override for this member. Omit to inherit "+
 				"the caller's effective runtime unless the operator asks for another or quota requires it.")+`,`+
 				`"agent":{"type":"string","description":"Optional agent definition name for the child `+
@@ -92,15 +94,15 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 			"Post a numbered message to the feed and wake each addressed member or group.",
 			json.RawMessage(`{"type":"object","required":["text"],"properties":{`+
 				`"text":{"type":"string","description":"Message body, up to 32,768 bytes. Use @name, `+
-				`@group, or @all (lead or operator only) to wake targets. Use @operator for the operator `+
-				`filter and #seq to cite earlier messages."},`+
+				`@group, or @all (lead or operator only) to wake targets. Use @operator to flag the `+
+				`message for the operator. It wakes no session. Use #seq to cite earlier messages."},`+
 				`"kind":{"type":"string","enum":["note","blocked","error"],"description":"Message kind. `+
 				`Defaults to note (wakes explicit @mentions only). Both blocked and error from a member `+
 				`or helper also wake the lead automatically."},`+
 				`"request_id":{"type":"string","description":"Unique idempotency key for this post. `+
 				`Reuse the same value on retry. Omit only when an operator calls this tool on a session."},`+
-				`"swarm_id":{"type":"string","description":"Optional swarm ID for operator calls without `+
-				`a selected participant session. Participants always post to their own swarm."},`+
+				`"swarm_id":{"type":"string","description":"Required when an operator posts without a `+
+				`selected participant session. Participants always post to their own swarm."},`+
 				`"captures":`+captureSchema+`}}`),
 			false, post),
 		register(ext, p, "read",
@@ -123,12 +125,13 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 				`"advance":{"type":"boolean","description":"Override whether to move your read cursor to `+
 				`the last returned message. Defaults to true for unfiltered reads and false for filtered `+
 				`reads. Setting seq disables cursor updates."},`+
-				`"swarm_id":{"type":"string","description":"Optional swarm ID when reading from outside `+
-				`a participant session. Outside reads never move any cursor."}}}`),
+				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
+				`participant session without a selected participant. The runtime infers it for `+
+				`participants. Outside reads never move any cursor."}}}`),
 			false, read),
 		register(ext, p, "done",
 			"Report a finished assignment with working copy branch stats and wake the lead. "+
-				"End your turn after calling this tool.",
+				"End your turn after you call this tool.",
 			json.RawMessage(schemaObjectStart+`"required":["summary","request_id"],"properties":{`+
 				`"summary":{"type":"string","description":"Concise completion report, up to 32,768 bytes, `+
 				`with outcome, changed paths, key signatures, commits, and check results."},`+
@@ -145,8 +148,9 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 			"Read the swarm roster, member activity, assignment progress, wake counts, token usage, "+
 				"kept working copies, and limits.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
-				`"swarm_id":{"type":"string","description":"Optional swarm ID when calling from outside `+
-				`a participant session."}}}`),
+				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
+				`participant session without a selected participant. The runtime infers it for `+
+				`participants."}}}`),
 			true, status),
 		register(ext, p, "list",
 			"List swarms in the current workspace and profile, newest first.",
@@ -157,7 +161,7 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`swarm."}}}`),
 			true, list),
 		register(ext, p, "settings",
-			"Read or change operator defaults for future swarms in this workspace and profile.",
+			"Operator only. Read or change defaults for future swarms in this workspace and profile.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				`"get":{"type":"boolean","description":"Set true to read current defaults without `+
 				`changing them. Do not combine get with set."},`+
@@ -175,16 +179,17 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "panel_read",
 			"Read the Swarm panel data tree for a lead or member session.",
 			json.RawMessage(schemaObjectStart+`"required":["session_id"],"properties":{`+
-				`"session_id":{"type":"string","description":"Lead or member session ID whose Swarm `+
-				`panel to read."},`+
+				`"session_id":{"type":"string","description":"Lead or member session ID belonging to the `+
+				`swarm whose Swarm panel to read."},`+
 				`"tab":{"type":"string","description":"Optional panel tab to read or page, such as `+
 				`overview, messages, members, activity, or progress."},`+
 				`"after":{"type":"integer","minimum":0,"description":"Optional nonnegative message `+
 				`sequence cursor for paging the messages tab."},`+
 				`"limit":{"type":"integer","minimum":1,"maximum":200,"description":"Optional page size `+
 				`for the messages tab, from 1 to 200 (defaults to 50)."},`+
-				`"swarm_id":{"type":"string","description":"Optional swarm ID to inspect an earlier `+
-				`swarm of session_id, or to read from outside the swarm."}}}`),
+				`"swarm_id":{"type":"string","description":"Optional for the operator or the lead reading `+
+				`its own session to select an earlier swarm of session_id. Required for other callers `+
+				`outside the swarm."}}}`),
 			true, panelRead),
 	)
 }
@@ -197,8 +202,8 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 	}
 	return errors.Join(
 		register(ext, p, "retire",
-			"Permanently stop and archive a member and its helpers, and remove its own working copy "+
-				"only when clean and landed.",
+			"Permanently stop and archive a member and its helpers. "+
+				"Remove its own working copy only when clean and merged into the landing checkout.",
 			member(
 				"Roster name of the member or helper to retire. Cannot target lead "+
 					"(use ext__swarm__finish to close the swarm).",
