@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// Snapshot is a daemon API value.
+type Snapshot struct {
+	Runtime     string      `json:"runtime"`
+	DisplayName string      `json:"display_name"`
+	Installed   bool        `json:"installed"`
+	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
+	ReadState   string      `json:"read_state"`
+	ReadError   string      `json:"read_error,omitempty"`
+	ConfigFiles []string    `json:"config_files"`
+	Notes       []string    `json:"notes,omitempty"`
+	Servers     []Server    `json:"servers"`
+}
+
+// SourceErrorCode is a daemon API value.
+type SourceErrorCode string
+
+// SourceHealth is a daemon API value.
+type SourceHealth string
+
 // SourceKind is a daemon API value.
 type SourceKind string
 
@@ -429,22 +448,3 @@ type TerminalAttachTicketResponse struct {
 type TerminalCapabilitiesPayload struct {
 	Interactive bool `json:"interactive"`
 }
-
-// TerminalCatalogSnapshot is a daemon API value.
-type TerminalCatalogSnapshot struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}
-
-// TerminalCloseRequest is a daemon API value.
-type TerminalCloseRequest struct {
-	Signal TerminalSignal `json:"signal"`
-}
-
-// TerminalCommandActorPayload is a daemon API value.
-type TerminalCommandActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// TerminalCommandApproval is a daemon API value.
-type TerminalCommandApproval string

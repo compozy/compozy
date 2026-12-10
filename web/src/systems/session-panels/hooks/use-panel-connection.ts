@@ -11,7 +11,12 @@ import {
   sendPanelViewEvent,
   type PanelScope,
 } from "../adapters/session-panels-api";
-import { panelFailure, panelReconnectDelay, type PanelSessionContext } from "../lib/panel-session";
+import {
+  PANEL_RESYNC_ATTEMPTS,
+  panelFailure,
+  panelReconnectDelay,
+  type PanelSessionContext,
+} from "../lib/panel-session";
 import { createPanelSessionStore, type PanelSessionStore } from "../stores/panel-session-store";
 import { PANEL_HOST_CAPABILITIES, PANEL_PROTOCOL_VERSION, type PanelViewFrame } from "../types";
 
@@ -52,7 +57,7 @@ interface PanelEventTarget {
 
 /**
  * Posts one program or control event under the drawn revision. A program handler that the latest
- * frame did not declare is dropped. A failed `resync` lets the store ask again.
+ * frame did not declare is dropped. A failed `resync` moves the store to its backoff wait.
  */
 function postPanelEvent(
   { store, sessionRef, seqRef, attachmentToken }: PanelEventTarget,
@@ -203,6 +208,20 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     store.trigger.resyncSent();
     postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, "resync", []);
   }, [attachmentToken, session, state.resync, store]);
+
+  // A failed ask waits on a short backoff before the next one; after the last attempt the panel
+  // waits for a new gap, a reload or a reconnect (F1-10).
+  const retryResync = useEffectEvent(() => store.trigger.resyncRetried());
+  useEffect(() => {
+    if (state.resync !== "waiting" || state.resyncAttempts >= PANEL_RESYNC_ATTEMPTS) {
+      return undefined;
+    }
+    const timer = window.setTimeout(
+      () => retryResync(),
+      panelReconnectDelay(state.resyncAttempts - 1)
+    );
+    return () => window.clearTimeout(timer);
+  }, [state.resync, state.resyncAttempts]);
 
   useEffect(() => {
     if (!session || typeof document === "undefined") return undefined;

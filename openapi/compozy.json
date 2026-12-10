@@ -23508,6 +23508,9 @@
             },
             "type": "array"
           },
+          "rail": {
+            "type": "boolean"
+          },
           "range": {
             "oneOf": [
               {
@@ -23522,6 +23525,9 @@
             ]
           },
           "replay": {
+            "type": "boolean"
+          },
+          "roster": {
             "type": "boolean"
           },
           "search": {

@@ -38,8 +38,14 @@ export interface PanelSessionContext {
   snapshot: PanelSnapshot | null;
   /** Program handlers that the latest frame declared live. */
   handlers: readonly string[];
-  /** A gap was seen: the host keeps the last good tree until a full tree arrives. */
-  resync: "none" | "needed" | "sent";
+  /**
+   * A gap was seen: the host keeps the last good tree until a full tree arrives. `waiting`: the
+   * last ask failed; the host asks again after a backoff, or after a new gap once every attempt
+   * failed.
+   */
+  resync: "none" | "needed" | "sent" | "waiting";
+  /** Failed full-tree asks since the gap. */
+  resyncAttempts: number;
   failure: PanelFailure | null;
   /** Required blocks or capabilities that this host lacks (US-032 AC-3). */
   missing: readonly string[];
@@ -52,18 +58,22 @@ export interface PanelSessionContext {
 /** Reopen attempts after a dropped stream before the panel reads as crashed. */
 export const PANEL_RECONNECT_ATTEMPTS = 3;
 
+/** Failed full-tree asks for one gap before the host waits for a new gap or a reconnect. */
+export const PANEL_RESYNC_ATTEMPTS = 3;
+
 export const INITIAL_PANEL_SESSION: PanelSessionContext = {
   phase: "opening",
   snapshot: null,
   handlers: [],
   resync: "none",
+  resyncAttempts: 0,
   failure: null,
   missing: [],
   openEpoch: 0,
   reconnectAttempts: 0,
 };
 
-/** The wait before reopen attempt `attempt` (0-based): 0.5 s, 1 s, 2 s. */
+/** The wait before reopen or full-tree ask `attempt` (0-based): 0.5 s, 1 s, 2 s. */
 export function panelReconnectDelay(attempt: number): number {
   return 500 * 2 ** Math.min(attempt, 4);
 }
@@ -73,10 +83,26 @@ export function panelReconnectDelay(attempt: number): number {
  * timer reopens it. Without a tree the first open runs again.
  */
 function retriedPanelSession(context: PanelSessionContext): PanelSessionContext {
-  const reset = { ...context, failure: null, resync: "none" as const, reconnectAttempts: 0 };
+  const reset = {
+    ...context,
+    failure: null,
+    resync: "none" as const,
+    resyncAttempts: 0,
+    reconnectAttempts: 0,
+  };
   return context.snapshot
     ? { ...reset, phase: "reconnecting" }
     : { ...reset, phase: "opening", openEpoch: context.openEpoch + 1 };
+}
+
+/**
+ * Asks once for a full tree. An ask that is in flight or in backoff stays as it is. After every
+ * attempt failed, a new gap or reload asks again with a new attempt budget.
+ */
+function askedForFullTree(context: PanelSessionContext): PanelSessionContext {
+  const exhausted = context.resync === "waiting" && context.resyncAttempts >= PANEL_RESYNC_ATTEMPTS;
+  if (context.resync !== "none" && !exhausted) return context;
+  return { ...context, resync: "needed", resyncAttempts: 0 };
 }
 
 export const panelSessionTransitions = {
@@ -99,6 +125,7 @@ export const panelSessionTransitions = {
       snapshot: outcome.snapshot,
       handlers: event.frame.handlers,
       resync: "none",
+      resyncAttempts: 0,
       failure: null,
       missing,
       reconnectAttempts: 0,
@@ -134,7 +161,7 @@ export const panelSessionTransitions = {
     const outcome = applyPanelFrame(context.snapshot, event.frame);
     if (outcome.kind === "resync") {
       // Keep the last good tree; ask once until a full tree arrives.
-      return context.resync === "none" ? { ...context, resync: "needed" } : context;
+      return askedForFullTree(context);
     }
     if (context.resync !== "none" && !event.frame.payload?.panel) return context;
     return {
@@ -142,15 +169,27 @@ export const panelSessionTransitions = {
       snapshot: outcome.snapshot,
       handlers: event.frame.handlers,
       resync: "none",
+      resyncAttempts: 0,
     };
   },
 
   resyncSent: (context: PanelSessionContext): PanelSessionContext =>
     context.resync === "needed" ? { ...context, resync: "sent" } : context,
 
-  /** The send failed; the next gap or reconnect asks again. */
+  /**
+   * The send failed: wait instead of asking again at once (F1-10). The connection asks again after
+   * a backoff while attempts remain; then a new gap, a reload or a reconnect asks again.
+   */
   resyncFailed: (context: PanelSessionContext): PanelSessionContext =>
-    context.resync === "sent" ? { ...context, resync: "needed" } : context,
+    context.resync === "sent"
+      ? { ...context, resync: "waiting", resyncAttempts: context.resyncAttempts + 1 }
+      : context,
+
+  /** The backoff after a failed ask ended: ask again while attempts remain. */
+  resyncRetried: (context: PanelSessionContext): PanelSessionContext =>
+    context.resync === "waiting" && context.resyncAttempts < PANEL_RESYNC_ATTEMPTS
+      ? { ...context, resync: "needed" }
+      : context,
 
   /** The stream closed under a live panel: keep the tree and reconnect with no error state. */
   streamLost: (context: PanelSessionContext): PanelSessionContext =>
@@ -165,9 +204,7 @@ export const panelSessionTransitions = {
 
   /** `action_stale`: a live panel asks for a full tree; any other state retries. */
   reloadRequested: (context: PanelSessionContext): PanelSessionContext => {
-    if (context.phase === "open" || context.phase === "missing") {
-      return context.resync === "none" ? { ...context, resync: "needed" } : context;
-    }
+    if (context.phase === "open" || context.phase === "missing") return askedForFullTree(context);
     return retriedPanelSession(context);
   },
 };

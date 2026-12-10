@@ -4,8 +4,11 @@
 // quiet placeholder; a block that throws on bad data shows its own error state while its siblings
 // still draw; a panel that leaves the list (extension disabled) loses its toggle and closes. The
 // graph table lists the same edges and counts as the canvas; media load only from the asset route.
-// Boundary IN: registry, block view and boundary, useSessionPanelsHost with the list adapter
-// mocked at its I/O boundary, the graph canvas library mocked at its render boundary.
+// The host picks the roster and the feed position rail from the block hints only, never from the
+// extension name (ADR-001 decision 5, ADR-006).
+// Boundary IN: registry, block view and boundary, useSessionPanelsHost and SessionPanelHost with
+// the panel adapter mocked at its I/O boundary, the graph canvas library mocked at its render
+// boundary.
 // Boundary OUT: transport and frames (panel session suite), the right-region store (its suite).
 
 import { UIProvider } from "@compozy/ui";
@@ -14,20 +17,36 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { extensionAssetUrl, listSessionPanels } from "../adapters/session-panels-api";
+import type { StreamEventSource } from "@/lib/ticketed-event-source";
+
+import {
+  extensionAssetUrl,
+  listSessionPanels,
+  openSessionPanel,
+} from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { SessionPanelHost } from "../components/session-panel-host";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
-import { FIXTURE_PANEL } from "../mocks/panel-fixtures";
+import {
+  feedItems,
+  FIXTURE_PANEL,
+  FIXTURE_VIEW_SESSION,
+  fullFrame,
+  messagesFeed,
+} from "../mocks/panel-fixtures";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
-import type { PanelBlock } from "../types";
+import type { PanelBlock, PanelTree } from "../types";
 
 vi.mock("../adapters/session-panels-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../adapters/session-panels-api")>()),
   listSessionPanels: vi.fn(),
+  openSessionPanel: vi.fn(),
+  sendPanelViewEvent: vi.fn(async () => undefined),
+  closePanelViewSession: vi.fn(async () => undefined),
 }));
 
 interface CapturedCanvas {
@@ -433,5 +452,97 @@ describe("panel list [UT-044]", () => {
     );
     expect(screen.getByTestId("open-panel")).toHaveTextContent("none");
     expect(sessionRightRegion("sess-disable")).toMatchObject({ kind: "none" });
+  });
+});
+
+/** A program tree with a list tab and a feed tab; `hinted` sets the roster and rail hints. */
+function hintedTree(hinted: boolean): PanelTree {
+  const roster: PanelBlock = {
+    type: "list",
+    id: "crew",
+    ...(hinted ? { roster: true } : {}),
+    groups: [
+      {
+        title: "Working",
+        count: 2,
+        rows: [
+          { id: "alpha", title: "alpha" },
+          { id: "beta", title: "beta" },
+        ],
+      },
+    ],
+  };
+  return {
+    protocol_version: 1,
+    tabs: [
+      { id: "people", title: "People", blocks: [roster] },
+      {
+        id: "log",
+        title: "Log",
+        blocks: [messagesFeed(feedItems(1, 6), { id: "log", ...(hinted ? { rail: true } : {}) })],
+      },
+    ],
+  };
+}
+
+function quietEventSource(): StreamEventSource {
+  return {
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    close: () => undefined,
+    onmessage: null,
+    onerror: null,
+    onopen: null,
+  };
+}
+
+function renderHost(tree: PanelTree, activeTab: string) {
+  vi.mocked(openSessionPanel).mockResolvedValue({
+    view_session: FIXTURE_VIEW_SESSION,
+    stream_token: "stream",
+    revision: "r1",
+    capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
+    first_frame: fullFrame("r1", tree),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <UIProvider>
+      <QueryClientProvider client={client}>
+        <SessionPanelHost
+          activeTab={activeTab}
+          attachmentToken="attach"
+          descriptor={FIXTURE_PANEL}
+          eventSourceFactory={quietEventSource}
+          onClose={() => undefined}
+          onSelectTab={() => undefined}
+          scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
+        />
+      </QueryClientProvider>
+    </UIProvider>
+  );
+}
+
+describe("panel presentation hints [UT-044]", () => {
+  it("Should draw the roster and the position rail for another extension from the hints", async () => {
+    const roster = renderHost(hintedTree(true), "people");
+    expect(await screen.findByLabelText("Member view")).toBeInTheDocument();
+    expect(screen.getByLabelText("Grid view")).toBeInTheDocument();
+    roster.unmount();
+
+    renderHost(hintedTree(true), "log");
+    expect(
+      await screen.findByRole("navigation", { name: "Message position rail" })
+    ).toBeInTheDocument();
+  });
+
+  it("Should draw a plain list and feed when the blocks carry no hint", async () => {
+    const list = renderHost(hintedTree(false), "people");
+    expect(await screen.findByTestId("panel-list-row-alpha")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Member view")).toBeNull();
+    list.unmount();
+
+    renderHost(hintedTree(false), "log");
+    expect(await screen.findByTestId("panel-feed-viewport")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Message position rail" })).toBeNull();
   });
 });

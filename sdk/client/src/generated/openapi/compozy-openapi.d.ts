@@ -15003,8 +15003,10 @@ export interface components {
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
+      rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
+      roster?: boolean;
       search?: boolean;
       secondary?: components["schemas"]["PanelBlock"][];
       segments?: components["schemas"]["PanelSegment"][];

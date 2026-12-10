@@ -107,7 +107,7 @@ func rosterList(groups []contracts.PanelRowGroup, index int) contracts.PanelBloc
 	if index > 0 {
 		id = fmt.Sprintf("%s-%d", id, index)
 	}
-	return panel.List(contracts.PanelBlock{ID: id, Groups: groups})
+	return panel.List(contracts.PanelBlock{ID: id, Groups: groups, Roster: true})
 }
 
 func (r *panelRoster) nestedHelpers() (map[string][]memberSummary, map[string]bool) {

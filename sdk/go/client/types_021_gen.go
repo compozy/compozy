@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// SessionDeriveResponse is a daemon API value.
+type SessionDeriveResponse struct {
+	Session *SessionPayload       `json:"session,omitzero"`
+	Derived SessionDerivedPayload `json:"derived"`
+}
+
 // SessionDerivedPayload is a daemon API value.
 type SessionDerivedPayload struct {
 	Kind                 string `json:"kind"`
@@ -439,9 +445,4 @@ type SessionMonitorPayload struct {
 	TargetSessionIDs []string                      `json:"target_session_ids,omitempty"`
 	States           []string                      `json:"states,omitempty"`
 	Targets          []SessionMonitorTargetPayload `json:"targets,omitempty"`
-}
-
-// SessionMonitorResponse is a daemon API value.
-type SessionMonitorResponse struct {
-	Monitor SessionMonitorPayload `json:"monitor"`
 }

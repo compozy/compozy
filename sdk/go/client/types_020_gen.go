@@ -4,6 +4,24 @@ package client
 
 import "time"
 
+// SessionAnnotationPayload is a daemon API value.
+type SessionAnnotationPayload struct {
+	Namespace string `json:"namespace"`
+	Key       string `json:"key"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Fold      bool   `json:"fold"`
+}
+
+// SessionApprovalResponse is a daemon API value.
+type SessionApprovalResponse struct {
+	Outcome          string `json:"outcome"`
+	InteractionID    string `json:"interaction_id,omitempty"`
+	RequestID        string `json:"request_id"`
+	Decision         string `json:"decision"`
+	ResolvedDecision string `json:"resolved_decision,omitempty"`
+}
+
 // SessionArchiveStoppedFailure is a daemon API value.
 type SessionArchiveStoppedFailure struct {
 	RootID      string `json:"root_id"`
@@ -429,10 +447,4 @@ type SessionDerivePreviewResponse struct {
 	NativeForkRefusalReason string                   `json:"native_fork_refusal_reason,omitempty"`
 	Cut                     *SessionDeriveCutPayload `json:"cut,omitzero"`
 	Transcript              SessionTranscriptFences  `json:"transcript"`
-}
-
-// SessionDeriveResponse is a daemon API value.
-type SessionDeriveResponse struct {
-	Session *SessionPayload       `json:"session,omitzero"`
-	Derived SessionDerivedPayload `json:"derived"`
 }

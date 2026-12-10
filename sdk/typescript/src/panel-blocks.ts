@@ -88,10 +88,10 @@ export const panelBlocks = {
     ...options,
     type: "progress",
   }),
-  list: (options: BlockOptions<"groups">): PanelBlock => ({ ...options, type: "list" }),
+  list: (options: BlockOptions<"groups" | "roster">): PanelBlock => ({ ...options, type: "list" }),
   feed: (
     options: Required<Pick<PanelBlock, "id" | "window">> &
-      BlockOptions<"items" | "unread_from" | "filters" | "search">
+      BlockOptions<"items" | "unread_from" | "filters" | "search" | "rail">
   ): PanelBlock => ({ ...options, type: "feed" }),
   timeline: (
     options: BlockOptions<"lanes" | "spans" | "marks" | "range" | "replay">

@@ -13,10 +13,13 @@ import (
 
 const ProtocolVersion = 1
 
-const feedBlockType = "feed"
+const (
+	feedBlockType = "feed"
+	listBlockType = "list"
+)
 
 var blockTypes = []string{
-	"header", "tabs", "section", "banner", "split", "metric_grid", "progress", "list",
+	"header", "tabs", "section", "banner", "split", "metric_grid", "progress", listBlockType,
 	feedBlockType, "timeline", "graph", "media_strip", "compare", "text", "form", "action",
 	"menu", "composer", "attention", "empty",
 }
@@ -121,6 +124,9 @@ func (v *treeValidator) block(block *extensionprotocol.PanelBlock, path string) 
 	if err := validateBlockContent(block, path); err != nil {
 		return err
 	}
+	if err := validatePresentationHints(block, path); err != nil {
+		return err
+	}
 	if err := v.blockActions(block, path); err != nil {
 		return err
 	}
@@ -175,6 +181,17 @@ func validateBlockContent(block *extensionprotocol.PanelBlock, path string) erro
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// validatePresentationHints keeps each presentation hint on the block type that defines it.
+func validatePresentationHints(block *extensionprotocol.PanelBlock, path string) error {
+	if block.Roster && block.Type != listBlockType {
+		return fmt.Errorf("%s.roster: only a list block accepts roster", path)
+	}
+	if block.Rail && block.Type != feedBlockType {
+		return fmt.Errorf("%s.rail: only a feed block accepts rail", path)
 	}
 	return nil
 }

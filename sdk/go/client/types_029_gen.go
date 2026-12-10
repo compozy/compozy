@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ToolAvailabilityPayload is a daemon API value.
+type ToolAvailabilityPayload struct {
+	Registered  bool         `json:"registered"`
+	Enabled     bool         `json:"enabled"`
+	Available   bool         `json:"available"`
+	Authorized  bool         `json:"authorized"`
+	Executable  bool         `json:"executable"`
+	Conflicted  bool         `json:"conflicted"`
+	ReasonCodes []ReasonCode `json:"reason_codes,omitempty"`
+}
+
 // ToolBackendRefPayload is a daemon API value.
 type ToolBackendRefPayload struct {
 	Kind                 BackendKind `json:"kind"`
@@ -436,10 +447,4 @@ type UpdateSettingsAttentionPayload struct {
 type UpdateSettingsAttentionRequest struct {
 	Config           UpdateSettingsAttentionPayload `json:"config"`
 	ExpectedRevision string                         `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsAutomationRequest is a daemon API value.
-type UpdateSettingsAutomationRequest struct {
-	Config           SettingsAutomationConfigPayload `json:"config"`
-	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }

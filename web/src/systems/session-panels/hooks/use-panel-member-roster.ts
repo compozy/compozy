@@ -6,6 +6,7 @@ import { sessionBadgeOf } from "@/systems/session/lib/session-badge";
 
 import {
   groupStuckMembers,
+  isRosterList,
   memberCells,
   PREVIOUS_MEMBERS,
   rosterCounts,
@@ -17,7 +18,7 @@ import { usePanelBlockHost } from "./use-panel-block-host";
 export type RosterMode = "list" | "grid";
 
 function useRosterLists(blocks: readonly PanelBlock[], workspaceId?: string) {
-  const lists = blocks.filter(block => block.type === "list" && block.id);
+  const lists = blocks.filter(isRosterList);
   const ids = memberCells(lists).flatMap(({ row, group }) =>
     row.session_id && group !== "Lead" && group !== PREVIOUS_MEMBERS ? [row.session_id] : []
   );

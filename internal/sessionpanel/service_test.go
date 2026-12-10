@@ -22,7 +22,7 @@ import (
 
 func TestPanelTreeValidation(t *testing.T) {
 	t.Parallel()
-	t.Run("Should cap tree size and reject foreign tools [UT-026]", func(t *testing.T) {
+	t.Run("Should cap tree size and reject foreign tools and misplaced hints [UT-026]", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			tree protocol.Panel
@@ -34,6 +34,9 @@ func TestPanelTreeValidation(t *testing.T) {
 			{protocol.Panel{Blocks: []protocol.PanelBlock{{Type: "action", Action: &protocol.PanelAction{
 				ID: "remove", Tool: "ext__foreign__remove", Label: "Remove",
 			}}}}, ".tool"},
+			{protocol.Panel{Blocks: []protocol.PanelBlock{{Type: "feed", ID: "f", Roster: true,
+				Window: &protocol.PanelWindow{}}}}, ".roster"},
+			{protocol.Panel{Blocks: []protocol.PanelBlock{{Type: "list", Rail: true}}}, ".rail"},
 		} {
 			_, err := validateTree(&tc.tree, "swarm")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {

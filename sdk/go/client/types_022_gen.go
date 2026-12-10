@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// SessionMonitorResponse is a daemon API value.
+type SessionMonitorResponse struct {
+	Monitor SessionMonitorPayload `json:"monitor"`
+}
+
 // SessionMonitorSummaryPayload is a daemon API value.
 type SessionMonitorSummaryPayload struct {
 	Active int `json:"active"`
@@ -433,17 +438,4 @@ type SessionStatusResponse struct {
 	Lineage             *SessionLineagePayload           `json:"lineage,omitempty"`
 	Derivation          *SessionDerivationPayload        `json:"derivation,omitempty"`
 	UpdatedAt           time.Time                        `json:"updated_at"`
-}
-
-// SessionStopPayload is a daemon API value.
-type SessionStopPayload struct {
-	SessionID    string       `json:"session_id"`
-	Status       string       `json:"status"`
-	State        SessionState `json:"state"`
-	Verified     bool         `json:"verified"`
-	Escalated    bool         `json:"escalated"`
-	StopCause    string       `json:"stop_cause,omitempty"`
-	Phase        StopPhase    `json:"phase,omitempty"`
-	StoppedAfter string       `json:"stopped_after,omitempty"`
-	Attention    string       `json:"attention,omitempty"`
 }

@@ -6499,8 +6499,10 @@ export type PanelBlock = {
   placeholder?: string;
   playhead?: number | null;
   primary?: Array<PanelBlock>;
+  rail?: boolean;
   range?: PanelRange | null;
   replay?: boolean;
+  roster?: boolean;
   search?: boolean;
   secondary?: Array<PanelBlock>;
   segments?: Array<PanelSegment>;

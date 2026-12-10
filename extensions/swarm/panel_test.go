@@ -191,7 +191,7 @@ func testPanelMessagesAndMembers(t *testing.T) {
 	}
 	assertVolumeRoster(t, tree)
 	feed := messagesBlock(tree)
-	if feed == nil || len(feed.Items) != 200 || !feed.Window.HasEarlier || feed.Window.Last != 300 {
+	if feed == nil || !feed.Rail || len(feed.Items) != 200 || !feed.Window.HasEarlier || feed.Window.Last != 300 {
 		t.Fatalf("latest feed = %+v", feed)
 	}
 
@@ -222,7 +222,7 @@ func testPanelMessagesAndMembers(t *testing.T) {
 func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
 	t.Helper()
 	index := slices.IndexFunc(tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == membersTab })
-	if index < 0 || len(tree.Tabs[index].Blocks) != 1 {
+	if index < 0 || len(tree.Tabs[index].Blocks) != 1 || !tree.Tabs[index].Blocks[0].Roster {
 		t.Fatalf("missing single roster block: %+v", tree.Tabs)
 	}
 	groups := tree.Tabs[index].Blocks[0].Groups

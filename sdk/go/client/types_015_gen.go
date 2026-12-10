@@ -266,11 +266,13 @@ type PanelBlock struct {
 	Total       float64                    `json:"total,omitzero"`
 	Label       string                     `json:"label,omitempty"`
 	Groups      []PanelRowGroup            `json:"groups,omitempty"`
+	Roster      bool                       `json:"roster,omitzero"`
 	Window      *PanelWindow               `json:"window,omitempty"`
 	Items       []PanelItem                `json:"items,omitempty"`
 	UnreadFrom  *int64                     `json:"unread_from,omitempty"`
 	Filters     []PanelFilter              `json:"filters,omitempty"`
 	Search      bool                       `json:"search,omitzero"`
+	Rail        bool                       `json:"rail,omitzero"`
 	Lanes       []PanelNode                `json:"lanes,omitempty"`
 	Spans       []PanelSpan                `json:"spans,omitempty"`
 	Marks       []PanelMark                `json:"marks,omitempty"`
@@ -433,18 +435,4 @@ type PanelReadResponse struct {
 	Tree     *Panel `json:"tree"`
 	Text     string `json:"text"`
 	More     bool   `json:"more"`
-}
-
-// PanelRow is a daemon API value.
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
 }

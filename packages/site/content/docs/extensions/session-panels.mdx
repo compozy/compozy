@@ -198,6 +198,17 @@ and `reset`. Await each call to observe acceptance or rejection by the host.
 Every block may have an ID and a fallback block. A panel can declare `requires` for the protocol
 features or blocks it needs. Use the host capabilities from the open request to choose what to send.
 
+Two optional hints change how the web host presents a block. The host reads only the hint, never
+the extension name. A host that does not know a hint draws the block as usual.
+
+| Hint     | Block  | Effect                                                                                                                |
+| -------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| `roster` | `list` | The tab shows its `roster` lists as a roster with a list view, a grid view and a state filter. The list needs an `id` |
+| `rail`   | `feed` | The feed shows a position rail with one mark per numbered item. A mark jumps to its item                              |
+
+The daemon rejects `roster` on a block that is not a `list` and `rail` on a block that is not a
+`feed`.
+
 A header can use `filters` to offer alternate views of the same subject. Set the header ID to
 the selected option's ID. The host sends a `filter` event with `["history", option_id]` when
 the operator selects an option. Header child blocks sit below the metrics. Direct `form` children

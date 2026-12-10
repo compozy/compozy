@@ -195,7 +195,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
               </>
             )}
           />
-          {host.extensionName === "swarm" && block.id === "swarm-messages" ? (
+          {block.rail ? (
             <FeedPositionRail
               activeKey={list.activeKey}
               markedNumber={feed.markedNumber}

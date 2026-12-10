@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// UpdateSettingsAutomationRequest is a daemon API value.
+type UpdateSettingsAutomationRequest struct {
+	Config           SettingsAutomationConfigPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
+}
+
 // UpdateSettingsCmdPaletteRequest is a daemon API value.
 type UpdateSettingsCmdPaletteRequest struct {
 	FallbackAgentEnabled *bool              `json:"fallback_agent_enabled,omitzero"`

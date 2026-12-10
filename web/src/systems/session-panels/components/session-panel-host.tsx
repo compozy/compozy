@@ -8,6 +8,7 @@ import type { PanelScope } from "../adapters/session-panels-api";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { panelSignalTone } from "../lib/panel-format";
+import { hasRosterList } from "../lib/panel-member-roster";
 import type { PanelPhase } from "../lib/panel-session";
 import {
   PANEL_HOST_CAPABILITIES,
@@ -106,21 +107,23 @@ function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
   return <PanelBlockList blocks={blocks} />;
 }
 
-/** The panel body: the tab on screen, then the tree's root blocks. */
+/**
+ * The panel body: the tab on screen, then the tree's root blocks. A tab whose list sets the
+ * `roster` hint draws its lists as a roster with list and grid views; the extension name never
+ * selects a presentation (ADR-001 decision 5, ADR-006).
+ */
 function PanelHostBody({
-  extension,
   tree,
   currentTab,
   citationKey,
   revision,
 }: {
-  extension: string;
   revision: string | undefined;
   tree: PanelTree;
   currentTab: PanelTab | undefined;
   citationKey: string | number | undefined;
 }) {
-  const showMembers = extension === "swarm" && currentTab?.id === "members";
+  const showMembers = currentTab ? hasRosterList(currentTab.blocks) : false;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
       {currentTab && showMembers ? (
@@ -184,7 +187,6 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
     <PanelHostBody
       citationKey={view.citationKey}
       currentTab={currentTab}
-      extension={descriptor.extension}
       revision={state.snapshot?.revision}
       tree={tree}
     />

@@ -1,7 +1,7 @@
 import { Button, cn, Empty, ToggleGroup, ToggleGroupItem } from "@compozy/ui";
 import { ArrowLeft, LayoutGrid, LayoutList, Users } from "@compozy/ui/icons";
 import { usePanelMemberRoster } from "../../hooks/use-panel-member-roster";
-import { memberGroupKey, PREVIOUS_MEMBERS } from "../../lib/panel-member-roster";
+import { isRosterList, memberGroupKey, PREVIOUS_MEMBERS } from "../../lib/panel-member-roster";
 import type { PanelBlock } from "../../types";
 import { ListBlock } from "./list-block";
 import { PanelListRow } from "./list-row";
@@ -84,7 +84,7 @@ function MemberRosterToolbar({
   );
 }
 
-/** The Swarm Members tab arranges its existing list blocks in either presentation. */
+/** A tab whose lists set the `roster` hint draws them in either presentation. */
 export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
   const roster = usePanelMemberRoster(blocks);
   const { renderBlocks, lists, cells, counts, selected, view, filter, backButton, inspect, back } =
@@ -131,7 +131,7 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
                 title="No members match this state"
               />
             ) : null}
-            {renderBlocks(blocks.filter(block => block.type !== "list" || !block.id))}
+            {renderBlocks(blocks.filter(block => !isRosterList(block)))}
           </div>
         )}
       </div>

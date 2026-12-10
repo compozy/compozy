@@ -29,6 +29,7 @@ var messageKindFilters = []contracts.PanelFilter{
 func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
 	feed := panel.Feed(messagesFeed, page.window, page.items...)
 	feed.Search = true
+	feed.Rail = true
 	feed.Text = "No messages yet"
 	feed.Hint = "Members post here once they start."
 	if page.more {

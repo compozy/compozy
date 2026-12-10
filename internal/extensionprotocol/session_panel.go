@@ -99,11 +99,13 @@ type PanelBlock struct {
 	Total       float64                    `json:"total,omitzero"`
 	Label       string                     `json:"label,omitempty"`
 	Groups      []PanelRowGroup            `json:"groups,omitempty"`
+	Roster      bool                       `json:"roster,omitzero"`
 	Window      *PanelWindow               `json:"window,omitempty"`
 	Items       []PanelItem                `json:"items,omitempty"`
 	UnreadFrom  *int64                     `json:"unread_from,omitempty"`
 	Filters     []PanelFilter              `json:"filters,omitempty"`
 	Search      bool                       `json:"search,omitzero"`
+	Rail        bool                       `json:"rail,omitzero"`
 	Lanes       []PanelNode                `json:"lanes,omitempty"`
 	Spans       []PanelSpan                `json:"spans,omitempty"`
 	Marks       []PanelMark                `json:"marks,omitempty"`

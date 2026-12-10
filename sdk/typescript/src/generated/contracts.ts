@@ -3608,11 +3608,13 @@ export interface PanelBlock {
   total?: number;
   label?: string;
   groups?: PanelRowGroup[];
+  roster?: boolean;
   window?: PanelWindow;
   items?: PanelItem[];
   unread_from?: number;
   filters?: PanelFilter[];
   search?: boolean;
+  rail?: boolean;
   lanes?: PanelNode[];
   spans?: PanelSpan[];
   marks?: PanelMark[];

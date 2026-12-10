@@ -6,6 +6,16 @@ export function memberGroupKey(title: string): string {
   return title === "Failed and stuck" || title === "Stuck" ? "Failed" : title;
 }
 
+/** A `list` block that asks for the roster presentation (list and grid views). */
+export function isRosterList(block: PanelBlock): boolean {
+  return block.type === "list" && Boolean(block.id) && block.roster === true;
+}
+
+/** The host draws a tab as a roster when one of its lists sets the `roster` hint. */
+export function hasRosterList(blocks: readonly PanelBlock[]): boolean {
+  return blocks.some(isRosterList);
+}
+
 export interface PanelMemberCell {
   row: PanelRow;
   group: string;

@@ -1,13 +1,15 @@
 // Suite: panel session store (ADR-006, UT-043)
 // Invariant: the host draws exactly the program's tree at the latest revision it can prove; a
 // frame that does not follow that revision keeps the last good tree and asks once for a full
-// tree; a dropped stream reconnects with the tree still drawn and no error state.
+// tree; a failed ask waits on a bounded backoff, never asks again at once, and after the last
+// attempt waits for a new gap; a dropped stream reconnects with the tree still drawn and no error
+// state.
 // Boundary IN: panel session store, frame apply (patch and collection), reconnect transitions.
 // Boundary OUT: transport (adapter), rendering (block suites).
 
 import { describe, expect, it } from "vitest";
 
-import { PANEL_RECONNECT_ATTEMPTS } from "../lib/panel-session";
+import { PANEL_RECONNECT_ATTEMPTS, PANEL_RESYNC_ATTEMPTS } from "../lib/panel-session";
 import { walkPanelBlocks } from "../lib/panel-tree";
 import { collectionFrame, fullFrame, patchFrame, releasePanelTree } from "../mocks/panel-fixtures";
 import { createPanelSessionStore } from "../stores/panel-session-store";
@@ -152,6 +154,40 @@ describe("panel session store [UT-043]", () => {
     expect(context(store)).toMatchObject({
       resync: "none",
       snapshot: { revision: "r10", tree: { header: { title: "Release v1.5.0" } } },
+    });
+  });
+
+  it("Should wait after a failed full-tree ask and stop after the last attempt", () => {
+    const store = openStore();
+    const before = context(store).snapshot;
+    const gap = () =>
+      store.trigger.frameReceived({
+        frame: patchFrame("r7", "r8", [{ op: "replace", path: "/header/title", value: "Lost" }]),
+      });
+    gap();
+
+    for (let attempt = 1; attempt <= PANEL_RESYNC_ATTEMPTS; attempt += 1) {
+      store.trigger.resyncSent();
+      store.trigger.resyncFailed();
+      // The connection asks only on `needed`: a rejected POST must not ask again at once.
+      expect(context(store)).toMatchObject({ resync: "waiting", resyncAttempts: attempt });
+      store.trigger.resyncRetried();
+    }
+    expect(context(store)).toMatchObject({
+      resync: "waiting",
+      resyncAttempts: PANEL_RESYNC_ATTEMPTS,
+    });
+    expect(context(store).snapshot).toBe(before);
+
+    gap();
+    expect(context(store)).toMatchObject({ resync: "needed", resyncAttempts: 0 });
+
+    store.trigger.resyncSent();
+    store.trigger.frameReceived({ frame: fullFrame("r9") });
+    expect(context(store)).toMatchObject({
+      resync: "none",
+      resyncAttempts: 0,
+      snapshot: { revision: "r9" },
     });
   });
 
