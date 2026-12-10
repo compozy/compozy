@@ -6,12 +6,12 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func (r *CoordinatorRunner) configureActionExecutionInput(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun *execution.Execution,
 	actionCtx *coordinatorActionRunContext,
 	input *ActionExecutionInput,
 ) error {
@@ -52,6 +52,6 @@ func (r *CoordinatorRunner) configureActionExecutionInput(
 	if recorder, ok := r.outputs.(ActionAppliedRuntimeRecorder); ok {
 		input.RuntimeSelection.Recorder = recorder
 	}
-	input.PersistedTaskTokensUsed = taskRun.TokensUsed
+	input.PersistedExecutionTokensUsed = taskRun.TokensUsed
 	return nil
 }

@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type extensionLifecycleEventStoreSink struct {
@@ -79,14 +79,14 @@ func (s extensionLifecycleEventStoreSink) summary(
 
 func (s *daemonExtensionService) recordCanonicalExtensionLifecycleEvent(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	event extensionpkg.LifecycleEvent,
 ) error {
 	return s.canonicalLifecycleEventSink(actor).RecordExtensionLifecycleEvent(ctx, event)
 }
 
 func (s *daemonExtensionService) canonicalLifecycleEventSink(
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) extensionLifecycleEventStoreSink {
 	return extensionLifecycleEventStoreSink{
 		writer:    s.eventWriter,
@@ -98,7 +98,7 @@ func (s *daemonExtensionService) canonicalLifecycleEventSink(
 
 func (s *daemonExtensionService) recordCanonicalExtensionLifecycleEvents(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	events ...extensionpkg.LifecycleEvent,
 ) error {
 	if len(events) == 0 {
@@ -166,7 +166,7 @@ type extensionDigestVerificationPayload struct {
 func (s *daemonExtensionService) recordExtensionEvent(
 	ctx context.Context,
 	eventType string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	item *contract.ExtensionPayload,
 ) error {
 	payload := extensionEventPayload(item)
@@ -175,7 +175,7 @@ func (s *daemonExtensionService) recordExtensionEvent(
 
 func (s *daemonExtensionService) recordExtensionEnableEvents(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	result *contract.ExtensionEnableResult,
 ) error {
 	count := len(result.AutomationStarted)
@@ -210,7 +210,7 @@ func extensionEventPayload(item *contract.ExtensionPayload) extensionLifecycleEv
 
 func (s *daemonExtensionService) recordExtensionRemoveEvent(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	item contract.ManagedExtensionRemovePayload,
 ) error {
 	return s.recordExtensionLifecycleEvent(ctx, eventspkg.ExtensionRemoved, actor, extensionLifecycleEventPayload{
@@ -221,7 +221,7 @@ func (s *daemonExtensionService) recordExtensionRemoveEvent(
 func (s *daemonExtensionService) recordExtensionLifecycleEvent(
 	ctx context.Context,
 	eventType string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	payload extensionLifecycleEventPayload,
 ) error {
 	payload.ActorKind = string(actor.Actor.Kind.Normalize())
@@ -247,7 +247,7 @@ func (s *daemonExtensionService) recordExtensionLifecycleEvent(
 
 func (s *daemonExtensionService) observeExtensionDigestVerification(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	trust *extensionpkg.MarketplaceTrustEvidence,
 	installErr error,
 ) {
@@ -325,7 +325,7 @@ func (s *daemonExtensionService) extensionEventSummary(
 }
 
 func (s *daemonExtensionService) extensionRemovalSummary(
-	actor taskpkg.ActorContext, name, workspaceID string,
+	actor actorpkg.Context, name, workspaceID string,
 ) (store.EventSummary, error) {
 	payload := extensionLifecycleEventPayload{
 		Name: name, Status: extensionRemovalStatusRemoved, WorkspaceID: workspaceID,

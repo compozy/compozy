@@ -15,22 +15,22 @@ import { humanizeLoopNodeId } from "./loop-node-labels";
 
 export const LOOP_NODE_INVENTORY_LABELS = {
   waiting: "Waiting",
-  quarantined: "Set aside",
+  quarantined: "Needs a decision",
   attention: "Needs attention",
   retrying: "Retrying",
 } as const satisfies Record<LoopNodeInventoryState, string>;
 
 export const LOOP_NODE_INVENTORY_TONES = {
   waiting: "info",
-  quarantined: "destructive",
+  quarantined: "warning",
   attention: "warning",
   retrying: "neutral",
 } as const satisfies Record<LoopNodeInventoryState, PillTone>;
 
-/** Canonical `StateGlyph` per inventory state (quarantine is a failure, retries wait their turn). */
+/** Canonical `StateGlyph` per inventory state (quarantine needs a decision, retries wait their turn). */
 export const LOOP_NODE_INVENTORY_GLYPHS = {
   waiting: "queued",
-  quarantined: "failed",
+  quarantined: "attention",
   attention: "attention",
   retrying: "queued",
 } as const satisfies Record<LoopNodeInventoryState, StateGlyphState>;
@@ -82,8 +82,15 @@ const WAIT_REASON: Record<string, string> = {
 
 const ATTENTION_REASON: Record<string, string> = {
   silence: "No activity for a while",
-  dependency_quarantined: "Waiting on a step that was set aside",
+  dependency_quarantined: "Waiting on a step that needs a decision",
   expired_wait: "Waited too long with no fallback",
+};
+
+const UPGRADE_QUARANTINE_SUMMARY: Record<string, string> = {
+  upgrade_unclassified: "Stopped during upgrade",
+  retired_task_gate: "Blocked on a retired task check",
+  retired_watch_event: "Waiting on a retired event",
+  retired_watch_field: "Uses a retired filter field",
 };
 
 function waitReason(item: LoopNodeInventoryItem, nowMs: number): string {
@@ -103,7 +110,11 @@ function waitReason(item: LoopNodeInventoryItem, nowMs: number): string {
 
 function quarantineReason(item: LoopNodeInventoryItem): string {
   const entry = readQuarantineEntry(item.control?.quarantine_entry);
-  if (!entry) return "set aside";
+  if (!entry) return "needs a decision";
+  const upgradeSummary = entry.reason ? UPGRADE_QUARANTINE_SUMMARY[entry.reason] : undefined;
+  if (upgradeSummary) {
+    return entry.target ? `${upgradeSummary} · ${entry.target}` : upgradeSummary;
+  }
   const episodes = entry.episodes.length;
   const attempts = entry.attemptCount;
   const parts = [
@@ -111,7 +122,7 @@ function quarantineReason(item: LoopNodeInventoryItem): string {
     episodes > 1 ? `${episodes} times` : null,
     entry.target === "" ? null : entry.target,
   ].filter(Boolean);
-  return parts.length === 0 ? "set aside" : parts.join(" · ");
+  return parts.length === 0 ? "needs a decision" : parts.join(" · ");
 }
 
 function retryReason(item: LoopNodeInventoryItem, nowMs: number): string {
@@ -200,15 +211,15 @@ export function inventoryEmptyCopy(
       };
     case "quarantined":
       return {
-        title: "Nothing is set aside",
-        description: "No step has been set aside. Steps that keep failing show up here.",
+        title: "Nothing needs a decision",
+        description: "No step is waiting for a decision right now.",
         icon,
       };
     case "attention":
       return {
         title: "Nothing needs attention",
         description:
-          "No step is flagged. Steps show up here when they go quiet or wait on a step that was set aside.",
+          "No step is flagged. Steps show up here when they go quiet or wait on a step that needs a decision.",
         icon,
       };
     case "retrying":

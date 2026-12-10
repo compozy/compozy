@@ -64,7 +64,7 @@ func runConfigUnsetCommand(
 	if err != nil {
 		return err
 	}
-	path, _, _, err := configMutationPath(rawPath)
+	path, err := configUnsetMutationPath(rawPath)
 	if err != nil {
 		return err
 	}

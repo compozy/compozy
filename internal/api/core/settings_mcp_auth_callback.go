@@ -23,22 +23,22 @@ const unknownMCPOAuthServer = "unknown"
 // OpenID Connect Core §3.1.2.6). The provider `error` value is inbound and untrusted, so the page
 // and the log name it only when it is one of these; anything else becomes provider_error.
 var oauthErrorCodes = map[string]struct{}{
-	"access_denied":              {},
-	"account_selection_required": {},
-	"consent_required":           {},
-	"interaction_required":       {},
-	"invalid_request":            {},
-	"invalid_request_object":     {},
-	"invalid_request_uri":        {},
-	"invalid_scope":              {},
-	"login_required":             {},
-	"registration_not_supported": {},
-	"request_not_supported":      {},
-	"request_uri_not_supported":  {},
-	"server_error":               {},
-	"temporarily_unavailable":    {},
-	"unauthorized_client":        {},
-	"unsupported_response_type":  {},
+	"access_denied":               {},
+	"account_selection_required":  {},
+	"consent_required":            {},
+	"interaction_required":        {},
+	cmdPaletteInvalidRequestError: {},
+	"invalid_request_object":      {},
+	"invalid_request_uri":         {},
+	"invalid_scope":               {},
+	"login_required":              {},
+	"registration_not_supported":  {},
+	"request_not_supported":       {},
+	"request_uri_not_supported":   {},
+	"server_error":                {},
+	"temporarily_unavailable":     {},
+	"unauthorized_client":         {},
+	"unsupported_response_type":   {},
 }
 
 // CompleteSettingsMCPAuthCallback completes a browser redirect and renders the outcome page.

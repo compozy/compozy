@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
 )
@@ -14,7 +15,11 @@ func (s *daemonLoopAPIService) GetLoopRunNodes(
 	workspaceID string,
 	runID string,
 	query looppkg.RosterQuery,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopRunNodesResponse, error) {
+	if _, err := s.requireLoopRunScope(ctx, workspaceID, runID, readScope); err != nil {
+		return contract.LoopRunNodesResponse{}, err
+	}
 	if s == nil || s.runReads == nil {
 		return contract.LoopRunNodesResponse{}, errors.New("daemon: loop read service is unavailable")
 	}
@@ -29,7 +34,11 @@ func (s *daemonLoopAPIService) GetLoopRunBriefing(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopBriefingResponse, error) {
+	if _, err := s.requireLoopRunScope(ctx, workspaceID, runID, readScope); err != nil {
+		return contract.LoopBriefingResponse{}, err
+	}
 	if s == nil || s.runReads == nil {
 		return contract.LoopBriefingResponse{}, errors.New("daemon: loop read service is unavailable")
 	}
@@ -45,7 +54,11 @@ func (s *daemonLoopAPIService) GetLoopRunTimeline(
 	workspaceID string,
 	runID string,
 	query looppkg.TimelineQuery,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopTimelineResponse, error) {
+	if _, err := s.requireLoopRunScope(ctx, workspaceID, runID, readScope); err != nil {
+		return contract.LoopTimelineResponse{}, err
+	}
 	if s == nil || s.runReads == nil {
 		return contract.LoopTimelineResponse{}, errors.New("daemon: loop read service is unavailable")
 	}

@@ -31,23 +31,27 @@ type ForkSessionRequest struct {
 
 // SessionDerivedPayload is the recorded outcome of one continue or fork.
 type SessionDerivedPayload struct {
-	Kind                 string `json:"kind"`
-	SourceSessionID      string `json:"source_session_id"`
-	OriginAgentName      string `json:"origin_agent_name"`
-	OriginMessageID      string `json:"origin_message_id,omitempty"`
-	ThroughTurnID        string `json:"through_turn_id"`
-	Seed                 string `json:"seed"`
-	NativeState          string `json:"native_state,omitempty"`
-	ACPSessionID         string `json:"acp_session_id,omitempty"`
-	NativeForkError      string `json:"native_fork_error,omitempty"`
-	ReplayMessageCount   *int   `json:"replay_message_count,omitzero"`
-	ReplayBytes          *int   `json:"replay_bytes,omitzero"`
-	Truncated            bool   `json:"truncated"`
-	OmittedCount         int    `json:"omitted_count"`
-	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
-	FirstPrompt          string `json:"first_prompt"`
-	Replayed             bool   `json:"replayed"`
-	ChildDeleted         bool   `json:"child_deleted,omitzero"`
+	Branch                 string `json:"branch,omitempty"`
+	CodeSource             string `json:"code_source,omitempty"`
+	ForkedFromMoved        bool   `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable *bool  `json:"uncommitted_unavailable,omitzero"`
+	Kind                   string `json:"kind"`
+	SourceSessionID        string `json:"source_session_id"`
+	OriginAgentName        string `json:"origin_agent_name"`
+	OriginMessageID        string `json:"origin_message_id,omitempty"`
+	ThroughTurnID          string `json:"through_turn_id"`
+	Seed                   string `json:"seed"`
+	NativeState            string `json:"native_state,omitempty"`
+	ACPSessionID           string `json:"acp_session_id,omitempty"`
+	NativeForkError        string `json:"native_fork_error,omitempty"`
+	ReplayMessageCount     *int   `json:"replay_message_count,omitzero"`
+	ReplayBytes            *int   `json:"replay_bytes,omitzero"`
+	Truncated              bool   `json:"truncated"`
+	OmittedCount           int    `json:"omitted_count"`
+	SourceTurnInProgress   bool   `json:"source_turn_in_progress"`
+	FirstPrompt            string `json:"first_prompt"`
+	Replayed               bool   `json:"replayed"`
+	ChildDeleted           bool   `json:"child_deleted,omitzero"`
 	// ChildSessionID names the derived session; it stays set after the child was deleted.
 	ChildSessionID string `json:"child_session_id"`
 }
@@ -75,7 +79,12 @@ type SessionDeriveCutPayload struct {
 
 // SessionDerivePreviewResponse reports what a continue or fork would carry right now.
 type SessionDerivePreviewResponse struct {
-	MessageCount int `json:"message_count"`
+	Branch                 string `json:"branch,omitempty"`
+	CodeSource             string `json:"code_source,omitempty"`
+	ForkedFromMoved        bool   `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable *bool  `json:"uncommitted_unavailable,omitzero"`
+	MoveNote               string `json:"move_note,omitempty"`
+	MessageCount           int    `json:"message_count"`
 	// SourceMessageCount is the whole source transcript's message count, so a fork cut
 	// or a truncated carry reads "k of n".
 	SourceMessageCount      int                      `json:"source_message_count"`

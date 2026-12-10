@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 var ErrInvalidRosterCursor = errors.New("invalid_cursor")
@@ -79,21 +79,21 @@ type NodeUsage struct {
 }
 
 type RosterNode struct {
-	Generation     int               `json:"generation"`
-	NodeID         NodeID            `json:"node_id"`
-	ItemIndex      int               `json:"item_index"`
-	State          NodeState         `json:"state"`
-	Attempt        int               `json:"attempt"`
-	Attempts       []NodeAttemptView `json:"attempts"`
-	NextRetryAt    *time.Time        `json:"next_retry_at,omitempty"`
-	ChildLoopRunID string            `json:"child_loop_run_id,omitempty"`
-	Cancellation   *NodeCancellation `json:"cancellation,omitzero"`
-	StartedAt      *time.Time        `json:"started_at,omitempty"`
-	EndedAt        *time.Time        `json:"ended_at,omitempty"`
-	SessionID      string            `json:"session_id,omitempty"`
-	CellTaskID     string            `json:"cell_task_id,omitempty"`
-	Usage          *NodeUsage        `json:"usage,omitzero"`
-	Action         bool              `json:"-"`
+	Generation        int               `json:"generation"`
+	NodeID            NodeID            `json:"node_id"`
+	ItemIndex         int               `json:"item_index"`
+	State             NodeState         `json:"state"`
+	Attempt           int               `json:"attempt"`
+	Attempts          []NodeAttemptView `json:"attempts"`
+	NextRetryAt       *time.Time        `json:"next_retry_at,omitempty"`
+	ChildLoopRunID    string            `json:"child_loop_run_id,omitempty"`
+	Cancellation      *NodeCancellation `json:"cancellation,omitzero"`
+	StartedAt         *time.Time        `json:"started_at,omitempty"`
+	EndedAt           *time.Time        `json:"ended_at,omitempty"`
+	SessionID         string            `json:"session_id,omitempty"`
+	LatestExecutionID string            `json:"latest_execution_id,omitempty"`
+	Usage             *NodeUsage        `json:"usage,omitzero"`
+	Action            bool              `json:"-"`
 }
 
 type FanoutRollup struct {
@@ -335,7 +335,7 @@ func newRosterNode(
 	return view
 }
 
-func applyRosterOutput(view *RosterNode, runID RunID, output GenerationOutput) {
+func applyRosterOutput(view *RosterNode, _ RunID, output GenerationOutput) {
 	state, err := mapOutputState(output.Status)
 	if err == nil {
 		view.State = state
@@ -347,16 +347,16 @@ func applyRosterOutput(view *RosterNode, runID RunID, output GenerationOutput) {
 	view.NextRetryAt = output.NextAttemptAt
 	view.ChildLoopRunID = output.ChildLoopRunID
 	view.SessionID = output.SessionID
-	view.CellTaskID = NodeCellTaskID(runID, view.Generation, string(view.NodeID), view.ItemIndex)
+	view.LatestExecutionID = strings.TrimSpace(output.ExecutionID)
 	if output.FirstScheduledAt != nil {
 		view.StartedAt = new(output.FirstScheduledAt.UTC())
 	}
 	if output.NextAttemptAt != nil {
 		view.State = NodeStateRetrying
 	}
-	view.State = overlayTaskRunState(view.State, output.TaskRunStatus)
-	if output.TaskRunTokensUsed > 0 {
-		view.Usage = &NodeUsage{Tokens: output.TaskRunTokensUsed}
+	view.State = overlayExecutionState(view.State, output.ExecutionStatus)
+	if output.ExecutionTokensUsed > 0 {
+		view.Usage = &NodeUsage{Tokens: output.ExecutionTokensUsed}
 	}
 }
 
@@ -418,18 +418,18 @@ func applyRosterCancellation(
 	}
 }
 
-func overlayTaskRunState(current NodeState, status task.RunStatus) NodeState {
+func overlayExecutionState(current NodeState, status execution.Status) NodeState {
 	switch status.Normalize() {
-	case task.TaskRunStatusQueued:
+	case execution.StatusQueued:
 		if current == NodeStatePending {
 			return NodeStateQueued
 		}
-	case task.TaskRunStatusClaimed, task.TaskRunStatusStarting, task.TaskRunStatusRunning:
+	case execution.StatusClaimed, execution.StatusStarting, execution.StatusRunning:
 		switch current {
 		case NodeStatePending, NodeStateQueued, NodeStateRunning, NodeStateRetrying:
 			return NodeStateRunning
 		}
-	case task.TaskRunStatusCompleted:
+	case execution.StatusCompleted:
 		// The worker completion and the coordinator output projection are separate
 		// commits. Keep a dispatched node live during that handoff instead of
 		// briefly regressing it to pending or queued on public reads.

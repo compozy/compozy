@@ -62,9 +62,9 @@ preferences:
       start: "12:00"
       end: "13:00"
 context:
-  include: [task, session_health, monitors_fired]
+  include: [session_health, monitors_fired]
 ---
-Flag blocked tasks and PRs waiting on me.
+Flag stalled sessions and PRs waiting on me.
 `;
 
 function settingsOf(source: string): CheckInSettings {
@@ -79,8 +79,8 @@ describe("HEARTBEAT.md form", () => {
       stop: 3,
       hours: [9, 19],
       lunch: true,
-      looksAt: ["task", "session_health", "monitors_fired"],
-      also: "Flag blocked tasks and PRs waiting on me.",
+      looksAt: ["session_health", "monitors_fired"],
+      also: "Flag stalled sessions and PRs waiting on me.",
       timezone: "America/Sao_Paulo",
       kept: { version: 1, enabled: true, summary: "Keeps issues moving" },
     });
@@ -223,6 +223,7 @@ Watch issues.
       `---\npreferences:\n  quiet_windows:\n    - timezone: UTC\n      start: "15:00"\n      end: "16:00"\n---\n`,
     ],
     ["an unknown context source", `---\ncontext:\n  include: [weather]\n---\n`],
+    ["a retired task context source", `---\ncontext:\n  include: [task]\n---\n`],
     ["a comment", `---\n# keep this\nenabled: true\n---\n`],
   ])("Should refuse %s", (_name, source) => {
     expect(parseCheckInsFile(source, DEFAULTS).block).toBe("settings");
@@ -362,7 +363,7 @@ describe("frontmatter subset", () => {
         min_interval: "1h",
         active_hours: [{ timezone: "America/Sao_Paulo", start: "09:00", end: "19:00" }],
       },
-      context: { include: ["task", "session_health", "monitors_fired"] },
+      context: { include: ["session_health", "monitors_fired"] },
     });
   });
 

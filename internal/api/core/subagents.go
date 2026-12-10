@@ -21,11 +21,11 @@ func (h *BaseHandlers) ListSessionSubagents(c *gin.Context) {
 		return
 	}
 	id := c.Param("session_id")
-	workspaceID, ok := h.subagentWorkspace(c, "session_not_found", "Session "+id+" not found.")
+	workspaceID, ok := h.subagentWorkspace(c, sessionNotFoundCode, "Session "+id+" not found.")
 	if !ok {
 		return
 	}
-	parent := h.authorizeSubagentParent(c, workspaceID, id, false, "session_not_found", "Session "+id+" not found.")
+	parent := h.authorizeSubagentParent(c, workspaceID, id, false, sessionNotFoundCode, "Session "+id+" not found.")
 	if parent == nil {
 		return
 	}

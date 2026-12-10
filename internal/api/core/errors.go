@@ -23,7 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -141,6 +141,9 @@ func normalizeErrorStatus(status int, err error, maskInternalErrors bool) normal
 	if detail, ok := errors.AsType[*workspaceDetailResolutionError](err); ok {
 		err = detail.cause
 	}
+	if session.MoveErrorCode(err) != "" {
+		return normalizedErrorStatus{status: http.StatusConflict, err: err}
+	}
 	if errors.Is(err, context.Canceled) {
 		return normalizedErrorStatus{status: statusClientClosedRequest, err: err}
 	}
@@ -208,6 +211,9 @@ func errorPayloadForNormalizedStatus(
 
 // StatusForSessionError maps session and workspace-domain errors to transport statuses.
 func StatusForSessionError(err error) int {
+	if session.MoveErrorCode(err) != "" {
+		return http.StatusConflict
+	}
 	return statusForSessionError(err)
 }
 
@@ -378,7 +384,7 @@ func RespondOpenAIError(c *gin.Context, status int, err error, maskInternalError
 	case strings.TrimSpace(message) == "":
 		message = errorsUnknownErrorValue
 	}
-	message = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(message))
+	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	c.JSON(status, contract.OpenAIErrorResponse{
 		Error: contract.OpenAIErrorPayload{
 			Message: message,

@@ -49,6 +49,11 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context) error {
 // Idle instance mains and required worker parents reopen their binding without replaying a
 // completed turn. Preserve a refused binding in the existing restart history as well as the log.
 func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) error {
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return err
@@ -227,6 +232,14 @@ func (m *Manager) checkReopenedInstanceMain(ctx context.Context, id string) erro
 
 // ResumeInterruptedSession consumes a durable interruption through the existing prompt admission owner.
 func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool, error) {
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
+	if MoveErrorCode(err) != "" {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer releaseMove()
 	if _, held := m.restartInputsHeld.LoadOrStore(id, true); held {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
@@ -246,14 +259,20 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 	if err != nil || !found {
 		return false, err
 	}
-	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
+	return m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
+}
+
+func (m *Manager) resumeRestartCheckpoint(
+	ctx context.Context, id string, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint,
+) (bool, error) {
+	reason, err := m.restartSkipReason(ctx, meta, checkpoint)
 	if err != nil {
 		return false, err
 	}
 	if reason != "" {
-		return false, m.skipRestartContinuation(ctx, &meta, checkpoint, reason)
+		return false, m.skipRestartContinuation(ctx, meta, checkpoint, reason)
 	}
-	if err := m.appendRestartEvent(ctx, &meta, restartAttemptEvent, checkpoint, ""); err != nil {
+	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
 		return false, err
 	}
 	active, err := m.resume(ctx, id, resumeWithoutDispatch)

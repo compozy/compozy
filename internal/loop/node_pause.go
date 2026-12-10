@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // NodePauseMode controls what happens to an in-flight node attempt.
@@ -41,7 +42,7 @@ type NodePauseMutation struct {
 	Reason           string
 	RuleID           string
 	ExpectedRevision *int64
-	Actor            task.ActorContext
+	Actor            actorpkg.Context
 	RequestedAt      time.Time
 }
 
@@ -53,7 +54,7 @@ type NodeResumeMutation struct {
 	ItemIndex        *int
 	Mode             NodeResumeMode
 	ExpectedRevision *int64
-	Actor            task.ActorContext
+	Actor            actorpkg.Context
 	RequestedAt      time.Time
 }
 
@@ -64,10 +65,11 @@ type NodePauseResult struct {
 	Applied    bool
 }
 
-// NodeResumeResult reports committed truth and the coordinator wake, when one was needed.
+// NodeResumeResult reports committed truth, the coordinator wake, and any queued node workers to activate.
 type NodeResumeResult struct {
 	Control     NodeControl
-	Coordinator *task.Run
+	Coordinator *execution.Execution
+	Workers     []execution.Execution
 	Applied     bool
 }
 

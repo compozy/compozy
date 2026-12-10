@@ -20,7 +20,7 @@ export function hasNoRecordedWork(overview: HomeOverview): boolean {
     overview.attention.total === 0 &&
     overview.today.runs_completed === 0 &&
     overview.today.runs_failed === 0 &&
-    overview.today.tasks_closed === 0 &&
+    overview.today.sessions_finished === 0 &&
     overview.outcomes.completed === 0 &&
     overview.outcomes.failed === 0 &&
     overview.outcomes.canceled === 0 &&

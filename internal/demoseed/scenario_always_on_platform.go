@@ -224,23 +224,23 @@ func releaseWatchBeats(clock timeline) []checkInBeat {
 			At: clock.daysHoursAgo(5, 7), Result: checkResultReported,
 			Proposals: []proposalStory{{
 				Title: "rc-2026.11.2 is ready and waiting on you",
-				Body: "All checks passed on rc-2026.11.2, including settlement-replay. The release task needs an " +
-					"operator approval before the canary starts.",
+				Body: "All checks passed on rc-2026.11.2, including settlement-replay. The release-train Loop " +
+					"needs an operator approval before the canary starts.",
 				ItemKeys: []string{"release:rc-2026.11.2"},
 			}},
 			PickAt: clock.daysHoursAgo(5, 5),
 			Reply: []transcriptStep{
 				{
 					Kind:       stepTool,
-					ToolName:   toolTaskRead,
+					ToolName:   toolLoopExecutions,
 					ToolKind:   toolKindRead,
-					ToolInput:  `{"workspace_id":"$WORKSPACE_ID","id":"task_northstar_release_train"}`,
+					ToolInput:  `{"workspace_id":"$WORKSPACE_ID","run_id":"` + loopReleaseParentRun + `"}`,
 					ToolResult: `{"content":"Release train: rc-2026.11.2, 4 changes, approval pending (operator)."}`,
 				},
 				agentSays(
-					"rc-2026.11.2 is still green and the approval is the only thing left. Approve the release " +
-						"task when you're ready; the canary starts at 5% and the rollback threshold is the usual 1.0% " +
-						"authorization errors for five minutes.",
+					"rc-2026.11.2 is still green and the approval is the only thing left. Approve the " +
+						"release-train gate when you're ready; the canary starts at 5% and the rollback " +
+						"threshold is the usual 1.0% authorization errors for five minutes.",
 				),
 			},
 		},

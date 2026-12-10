@@ -44,7 +44,7 @@ var (
 	)
 	extensionStartupPromptCatalogPattern = regexp.MustCompile(`(?s)<available-skills>(.*?)</available-skills>`)
 	extensionPromptSkillNamePattern      = regexp.MustCompile(`<skill name="([^"]+)">`)
-	reviewerSkillNames                   = append([]string{"compozy"}, specCycleIntegrationSkillNames...)
+	reviewerSkillNames                   = append([]string{"compozy", "swarm"}, specCycleIntegrationSkillNames...)
 )
 
 func TestDaemonE2EExtensionPublishedAgentSessionCommandsAndPrompt(t *testing.T) {

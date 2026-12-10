@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/retired"
 )
 
 func (c *lintContext) lintWait(node dsl.Node) {
@@ -30,6 +31,13 @@ func (c *lintContext) lintWait(node dsl.Node) {
 		kind := hooks.HookEvent(strings.TrimSpace(params.Event.Kind))
 		if kind == "" {
 			c.add(node.ID, CodeWaitShapeInvalid, "wait event kind is required")
+		} else if entry, ok := retired.Lookup(retired.WatchEvent, string(kind)); ok {
+			c.add(
+				node.ID,
+				CodeWatchEventRetired,
+				"%s",
+				retiredWatchEventLintMessage("wait event kind", string(kind), entry),
+			)
 		} else if kind.Validate() != nil {
 			c.add(
 				node.ID,

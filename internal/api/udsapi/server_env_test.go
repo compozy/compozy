@@ -17,7 +17,6 @@ func TestNewWithHomePathsRealignsDefaultConfig(t *testing.T) {
 			WithHomePaths(homePaths),
 			WithSocketPath(socketPath),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 		)

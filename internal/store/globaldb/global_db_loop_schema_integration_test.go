@@ -31,7 +31,7 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 		environment := dsl.EnvironmentSpec{Mode: dsl.EnvironmentPerRun}
 		if err := first.UpsertLoopConfig(
 			testutil.Context(t),
-			"ws-loop-environment", "", "delivery",
+			"ws-loop-environment", store.DefaultProfileID, "delivery",
 			looppkg.LoopConfig{Environment: &environment},
 		); err != nil {
 			t.Fatalf("UpsertLoopConfig(environment) error = %v", err)
@@ -63,7 +63,9 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 			}
 		})
 		assertLoopRunStateSchema(t, second)
-		stored, err := second.GetLoopConfig(testutil.Context(t), "ws-loop-environment", "", "delivery")
+		stored, err := second.GetLoopConfig(
+			testutil.Context(t), "ws-loop-environment", store.DefaultProfileID, "delivery",
+		)
 		if err != nil {
 			t.Fatalf("GetLoopConfig(reopened environment) error = %v", err)
 		}
@@ -307,10 +309,23 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 		}
 		ctx := testutil.Context(t)
 		claimedAt := time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)
+		workspaceID := registerPrefixWorkspace(t, prefixDB, "upgrade", t.TempDir())
+		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_runs (
+			id, workspace_id, loop_name, status, generation, reattempt_strategy,
+			last_progress_at, inputs_json, created_at, started_at
+		) VALUES ('run-pre-v47', ?, 'delivery', 'done', 1, 'failed_only', ?, '{}', ?, ?)`,
+			workspaceID,
+			claimedAt,
+			claimedAt,
+			claimedAt,
+		); err != nil {
+			t.Fatalf("insert pre-v47 loop run error = %v", err)
+		}
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_admission_claims (
 			workspace_id, loop_name, source_key, event_key, loop_run_id, claimed_at,
 			suppressed_count, last_suppressed_at
-		) VALUES ('ws-upgrade', 'delivery', 'source', 'event:42', 'run-pre-v47', ?, 2, ?)`,
+		) VALUES (?, 'delivery', 'source', 'event:42', 'run-pre-v47', ?, 2, ?)`,
+			workspaceID,
 			claimedAt,
 			claimedAt.Add(time.Hour),
 		); err != nil {
@@ -338,7 +353,9 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 				t.Errorf("Close(reopened cleanup) error = %v", closeErr)
 			}
 		})
-		claim, err := reopened.GetAdmissionClaim(verificationCtx, "ws-upgrade", "", "delivery", "source", "event:42")
+		claim, err := reopened.GetAdmissionClaim(
+			verificationCtx, looppkg.WorkspaceID(workspaceID), store.DefaultProfileID, "delivery", "source", "event:42",
+		)
 		if err != nil {
 			t.Fatalf("GetAdmissionClaim() error = %v", err)
 		}
@@ -363,10 +380,23 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 		ctx := testutil.Context(t)
 		claimedAt := time.Date(2026, 8, 2, 12, 0, 0, 123456789, time.UTC)
 		formattedClaimedAt := store.FormatTimestamp(claimedAt)
+		workspaceID := registerPrefixWorkspace(t, prefixDB, "upgrade", t.TempDir())
+		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_runs (
+			id, workspace_id, loop_name, status, generation, reattempt_strategy,
+			last_progress_at, inputs_json, created_at, started_at
+		) VALUES ('run-pre-v59', ?, 'delivery', 'done', 1, 'failed_only', ?, '{}', ?, ?)`,
+			workspaceID,
+			formattedClaimedAt,
+			formattedClaimedAt,
+			formattedClaimedAt,
+		); err != nil {
+			t.Fatalf("insert pre-v59 loop run error = %v", err)
+		}
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_admission_claims (
 			workspace_id, loop_name, source_key, event_key, loop_run_id, claimed_at,
 			expires_at, suppressed_count, last_suppressed_at
-		) VALUES ('ws-upgrade', 'delivery', 'source', 'event:fractional', 'run-pre-v59', ?, ?, 0, NULL)`,
+		) VALUES (?, 'delivery', 'source', 'event:fractional', 'run-pre-v59', ?, ?, 0, NULL)`,
+			workspaceID,
 			formattedClaimedAt,
 			formattedClaimedAt,
 		); err != nil {
@@ -375,10 +405,22 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 		writerClaimedAt := time.Date(2026, 8, 2, 10, 0, 0, 123456789, time.UTC)
 		writerExpiresAt := writerClaimedAt.Add(168 * time.Hour)
 		writerLastSuppressedAt := writerClaimedAt.Add(time.Hour)
+		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_runs (
+			id, workspace_id, loop_name, status, generation, reattempt_strategy,
+			last_progress_at, inputs_json, created_at, started_at
+		) VALUES ('run-pre-v59-writer', ?, 'delivery', 'done', 1, 'failed_only', ?, '{}', ?, ?)`,
+			workspaceID,
+			writerClaimedAt,
+			writerClaimedAt,
+			writerClaimedAt,
+		); err != nil {
+			t.Fatalf("insert pre-v59 writer loop run error = %v", err)
+		}
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_admission_claims (
 			workspace_id, loop_name, source_key, event_key, loop_run_id, claimed_at,
 			expires_at, suppressed_count, last_suppressed_at
-		) VALUES ('ws-upgrade', 'delivery', 'source', 'event:writer', 'run-pre-v59-writer', ?, ?, 1, ?)`,
+		) VALUES (?, 'delivery', 'source', 'event:writer', 'run-pre-v59-writer', ?, ?, 1, ?)`,
+			workspaceID,
 			writerClaimedAt,
 			writerExpiresAt,
 			writerLastSuppressedAt,
@@ -409,7 +451,9 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 		})
 		claim, err := reopened.GetAdmissionClaim(
 			verificationCtx,
-			"ws-upgrade", "", "delivery",
+			looppkg.WorkspaceID(workspaceID),
+			store.DefaultProfileID,
+			"delivery",
 			"source",
 			"event:fractional",
 		)
@@ -429,7 +473,9 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 		}
 		writerClaim, err := reopened.GetAdmissionClaim(
 			verificationCtx,
-			"ws-upgrade", "", "delivery",
+			looppkg.WorkspaceID(workspaceID),
+			store.DefaultProfileID,
+			"delivery",
 			"source",
 			"event:writer",
 		)
@@ -576,9 +622,9 @@ func TestOpenGlobalDBBootstrapsLoopSchemaIntegration(t *testing.T) {
 			{
 				name: "admission claim",
 				query: `INSERT INTO loop_admission_claims (
-					workspace_id, loop_name, source_key, event_key, loop_run_id, claimed_at, expires_at
-				) VALUES ('ws-1', 'delivery', 'source', 'event', ?, ?, ?)`,
-				args: []any{created.ID, now, now.Add(7 * 24 * time.Hour)},
+					profile_id, workspace_id, loop_name, source_key, event_key, loop_run_id, claimed_at, expires_at
+				) VALUES (?, 'ws-1', 'delivery', 'source', 'event', ?, ?, ?)`,
+				args: []any{store.DefaultProfileID, created.ID, now, now.Add(7 * 24 * time.Hour)},
 			},
 		}
 		for _, insert := range inserts {
@@ -782,7 +828,7 @@ func assertMigratedLoopLifecycleRows(t *testing.T, db *sql.DB, workspaceID strin
 	var (
 		status           string
 		outputRef        sql.NullString
-		taskRunID        sql.NullString
+		executionID      sql.NullString
 		resolvedRuntime  sql.NullString
 		attempt          int
 		nextAttemptAt    sql.NullTime
@@ -794,14 +840,14 @@ func assertMigratedLoopLifecycleRows(t *testing.T, db *sql.DB, workspaceID strin
 	)
 	if err := db.QueryRowContext(
 		ctx,
-		`SELECT status, output_ref, task_run_id, resolved_runtime_json, attempt,
+		`SELECT status, output_ref, execution_id, resolved_runtime_json, attempt,
 		        next_attempt_at, first_scheduled_at, epoch, goal_status, goal_turns_used, goal_turn_limit
 		 FROM loop_generation_outputs
 		 WHERE loop_run_id = 'run-v38' AND generation = 1 AND node_id = 'goal' AND item_index = 0`,
 	).Scan(
 		&status,
 		&outputRef,
-		&taskRunID,
+		&executionID,
 		&resolvedRuntime,
 		&attempt,
 		&nextAttemptAt,
@@ -813,7 +859,7 @@ func assertMigratedLoopLifecycleRows(t *testing.T, db *sql.DB, workspaceID strin
 	); err != nil {
 		t.Fatalf("query migrated generation output error = %v", err)
 	}
-	if status != "succeeded" || outputRef.String != "output-v38" || taskRunID.String != "task-v38" ||
+	if status != "succeeded" || outputRef.String != "output-v38" || executionID.String != "task-v38" ||
 		resolvedRuntime.String != `{"model":"pinned"}` || attempt != 1 || nextAttemptAt.Valid ||
 		firstScheduledAt.Valid || epoch != 0 || goalStatus.String != "complete" ||
 		goalTurnsUsed.Int64 != 4 || goalTurnLimit.Int64 != 9 {
@@ -925,6 +971,8 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 		"origin_creation_digest",
 		"best_generation",
 		"best_score",
+		"quarantined_tokens",
+		"pause_reason",
 	})
 	assertTableExcludesColumns(
 		t,
@@ -941,7 +989,7 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 		"artifact_name",
 		"status",
 		"output_ref",
-		"task_run_id",
+		"execution_id",
 		"child_loop_run_id",
 		"resolved_runtime_json",
 		"attempt",
@@ -1083,9 +1131,9 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 		"runtime_rules_json",
 		"environment_json",
 	})
-	assertTableHasColumn(t, globalDB.db, "task_runs", "run_kind")
-	assertTableHasColumn(t, globalDB.db, "task_runs", "loop_run_id")
-	assertTableHasColumn(t, globalDB.db, "task_runs", "tokens_used")
+	assertTableHasColumn(t, globalDB.db, "loop_executions", "kind")
+	assertTableHasColumn(t, globalDB.db, "loop_executions", "loop_run_id")
+	assertTableHasColumn(t, globalDB.db, "loop_executions", "tokens_used")
 	assertIndexesPresent(
 		t,
 		globalDB.db,
@@ -1161,7 +1209,8 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 		"idx_loop_runs_catalog",
 		"ON loop_runs(workspace_id, loop_name, created_at DESC, id DESC, status)",
 	)
-	assertIndexesPresent(t, globalDB.db, "task_runs", "uq_task_runs_active_loop_coordinator")
+	assertIndexesPresent(t, globalDB.db, "loop_runs", "idx_loop_runs_profile_catalog")
+	assertIndexesPresent(t, globalDB.db, "loop_executions", "uq_loop_executions_active_coordinator")
 	assertIndexesPresent(
 		t,
 		globalDB.db,
@@ -1172,10 +1221,10 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 	assertIndexSQLContains(
 		t,
 		globalDB.db,
-		"uq_task_runs_active_loop_coordinator",
-		"ON task_runs(loop_run_id)",
+		"uq_loop_executions_active_coordinator",
+		"ON loop_executions(loop_run_id)",
 	)
-	assertIndexSQLContains(t, globalDB.db, "uq_task_runs_active_loop_coordinator", "run_kind = 'coordinator'")
+	assertIndexSQLContains(t, globalDB.db, "uq_loop_executions_active_coordinator", "kind = 'coordinator'")
 	assertIndexSQLContains(
 		t,
 		globalDB.db,
@@ -1191,7 +1240,7 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 	assertIndexSQLContains(
 		t,
 		globalDB.db,
-		"uq_task_runs_active_loop_coordinator",
+		"uq_loop_executions_active_coordinator",
 		"status IN ('queued', 'claimed', 'starting', 'running')",
 	)
 	assertTableSQLContains(t, globalDB.db, "loop_generation_outputs", "REFERENCES loop_runs(id) ON DELETE CASCADE")

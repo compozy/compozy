@@ -22,7 +22,7 @@ func (h *BaseHandlers) RefreshSessionPullRequest(c *gin.Context) {
 		return
 	}
 	if info == nil || info.Type == session.SessionTypeTriage || !scope.Matches(info.ProfileID) {
-		c.JSON(http.StatusNotFound, contract.ErrorPayload{Code: "session_not_found", Error: "session not found"})
+		c.JSON(http.StatusNotFound, contract.ErrorPayload{Code: sessionNotFoundCode, Error: sessionNotFoundMessage})
 		return
 	}
 	refresher, ok := h.Sessions.(interface {

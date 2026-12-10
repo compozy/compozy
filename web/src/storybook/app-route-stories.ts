@@ -1,8 +1,6 @@
 import { storyAgentNames, storySessionIds } from "./fintech-scenario";
 import type { RouteStoryRegistryEntry } from "./route-story-types";
 
-const storyTaskId = "task_001";
-const storyTaskRunId = "run_001";
 const storyLoopName = "implement-tasks";
 const storyLoopRunId = "looprun_running";
 const storyLoopDiffRunId = "looprun_release_train";
@@ -93,11 +91,18 @@ export const appRouteStories = [
     storyName: "Project",
   },
   {
-    system: "tasks",
+    system: "session",
     routePath: "/tasks",
     storybookPath: "/tasks",
-    title: "systems/tasks/routes/Tasks",
-    storyName: "DefaultList",
+    title: "systems/session/routes/Sessions",
+    storyName: "LegacyTasksRedirect",
+  },
+  {
+    system: "session",
+    routePath: "/tasks/$",
+    storybookPath: "/tasks/task-1",
+    title: "systems/session/routes/Sessions",
+    storyName: "LegacyTaskSubpathRedirect",
   },
   {
     system: "loops",
@@ -162,20 +167,6 @@ export const appRouteStories = [
     storybookPath: "/triggers/rerun-delivery",
     title: "systems/automation/routes/Automations",
     storyName: "LegacyTriggerDetailRedirect",
-  },
-  {
-    system: "tasks",
-    routePath: "/tasks/new",
-    storybookPath: "/tasks/new",
-    title: "systems/tasks/routes/TaskCreate",
-    storyName: "Default",
-  },
-  {
-    system: "tasks",
-    routePath: "/tasks/$id",
-    storybookPath: `/tasks/${storyTaskId}`,
-    title: "systems/tasks/routes/TaskDetail",
-    storyName: "Overview",
   },
   {
     system: "session",
@@ -255,13 +246,6 @@ export const appRouteStories = [
     storyName: "Basics",
   },
   {
-    system: "tasks",
-    routePath: "/tasks/$id/edit",
-    storybookPath: `/tasks/${storyTaskId}/edit`,
-    title: "systems/tasks/routes/TaskEdit",
-    storyName: "Default",
-  },
-  {
     system: "loops",
     routePath: "/loops/$name/run",
     storybookPath: `/loops/${storyLoopName}/run`,
@@ -281,13 +265,6 @@ export const appRouteStories = [
     storybookPath: `/loops/${storyLoopName}/configure`,
     title: "systems/loops/routes/Loops",
     storyName: "Configure",
-  },
-  {
-    system: "tasks",
-    routePath: "/tasks/$id/runs/$runId",
-    storybookPath: `/tasks/${storyTaskId}/runs/${storyTaskRunId}`,
-    title: "systems/tasks/routes/TaskRunDetail",
-    storyName: "Running",
   },
   {
     system: "session",

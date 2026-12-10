@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -17,7 +18,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/verdict"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
 	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -72,7 +72,7 @@ func (c loopCancellationSessionController) StopLoopSession(ctx context.Context, 
 			return err
 		}
 	}
-	err := c.sessions.StopWithCause(ctx, id, session.CauseUserRequested, reason)
+	err := c.sessions.StopWithCause(session.WithDaemonStopActor(ctx), id, session.CauseUserRequested, reason)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotActive) {
 		return nil
 	}
@@ -349,7 +349,7 @@ func (s lazyLoopStarter) Start(
 	ws looppkg.WorkspaceID,
 	name string,
 	inputs looppkg.Inputs,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (*looppkg.Run, error) {
 	if s.current == nil {
 		return nil, errors.New("daemon: loop starter resolver is unavailable")

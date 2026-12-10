@@ -9,17 +9,16 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/watch"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func evaluateWaitNode(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs []GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	var params dsl.WaitParams
 	if err := node.Params.Decode(&params); err != nil {
 		return GenerationOutput{}, nil, fmt.Errorf("loop: decode wait node %q: %w", node.ID, err)
@@ -34,11 +33,19 @@ func evaluateWaitNode(
 		return GenerationOutput{}, nil, err
 	}
 	now := eval.now.UTC()
+	hasAmendment, retiredHit, err := resolveWaitEventAmendment(eval, node.ID, &params)
+	if err != nil {
+		return GenerationOutput{}, nil, err
+	}
+	if retiredHit != nil {
+		quarantined, qErr := quarantineRetiredWatchNode(eval, plan, output, node, *retiredHit, now)
+		return quarantined, nil, qErr
+	}
 	var aheadRejectFence json.RawMessage
 	var aheadRejectCursors map[string]int64
 	if params.Event != nil && params.AheadArrival != dsl.WaitAheadReject {
 		consumed, consumedOutput, err := consumeAheadWaitEvent(
-			eval, plan, output, node, params, outputs, outputBlobs, now,
+			eval, plan, output, node, params, hasAmendment, outputs, outputBlobs, now,
 		)
 		if err != nil {
 			return GenerationOutput{}, nil, err
@@ -47,12 +54,52 @@ func evaluateWaitNode(
 			return consumedOutput, nil, nil
 		}
 	} else if params.Event != nil {
-		fence, cursors, captureErr := captureRejectedAheadWaitEvents(eval, params)
+		fence, cursors, captureErr := captureRejectedAheadWaitEvents(eval, params, hasAmendment)
 		if captureErr != nil {
 			return GenerationOutput{}, nil, captureErr
 		}
 		aheadRejectFence, aheadRejectCursors = fence, cursors
 	}
+	return parkWaitNode(eval, plan, output, node, params, aheadRejectFence, aheadRejectCursors, now)
+}
+
+func resolveWaitEventAmendment(
+	eval *controlEvalContext,
+	nodeID NodeID,
+	params *dsl.WaitParams,
+) (bool, *RetiredWatchHit, error) {
+	if params.Event == nil {
+		return false, nil, nil
+	}
+	amended, found, err := loadNodeWatchAmendment(eval, nodeID)
+	if err != nil {
+		return false, nil, err
+	}
+	hasAmendment := false
+	if found && len(amended) == 1 {
+		hasAmendment = true
+		params.Event = &dsl.EventSubscription{
+			Kind:   strings.TrimSpace(amended[0].Kind),
+			Filter: strings.TrimSpace(amended[0].Filter),
+		}
+	}
+	hit, retiredFound := DetectRetiredWatchSubscription(params.Event.Kind, params.Event.Filter)
+	if retiredFound {
+		return hasAmendment, hit, nil
+	}
+	return hasAmendment, nil, nil
+}
+
+func parkWaitNode(
+	eval *controlEvalContext,
+	plan *CoordinatorCompletionPlan,
+	output GenerationOutput,
+	node dsl.Node,
+	params dsl.WaitParams,
+	aheadRejectFence json.RawMessage,
+	aheadRejectCursors map[string]int64,
+	now time.Time,
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	intent, err := buildNodeWaitIntent(node, output, params, now)
 	if err != nil {
 		return GenerationOutput{}, nil, err
@@ -65,7 +112,7 @@ func evaluateWaitNode(
 		intent.NextEscalationAt = new(now.Add(lifecycle.AdmissionHorizon))
 	}
 	output.Status = generationOutputWaiting
-	output.TaskRunID = ""
+	output.ExecutionID = ""
 	output.NextAttemptAt = nil
 	output.Epoch++
 	intent.IssuedEpoch = output.Epoch
@@ -253,6 +300,7 @@ func renderMonitorTargets(
 func captureRejectedAheadWaitEvents(
 	eval *controlEvalContext,
 	params dsl.WaitParams,
+	hasAmendment bool,
 ) (json.RawMessage, map[string]int64, error) {
 	if eval == nil || eval.watchEventsRuntime.ledger == nil || params.Event == nil {
 		return nil, nil, fmt.Errorf("%w: reject ahead_arrival requires the watch-events ledger", ErrValidation)
@@ -261,11 +309,12 @@ func captureRejectedAheadWaitEvents(
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: reject ahead_arrival requires watch-events cursors", ErrValidation)
 	}
+	contracts := effectiveWatchEventsContracts(eval.resolved.WatchEventsContracts, hasAmendment)
 	subscriptions := []watch.EventSubscriptionRef{{
 		Kind: strings.TrimSpace(params.Event.Kind), Filter: strings.TrimSpace(params.Event.Filter),
 	}}
 	streams, kinds, err := watchEventsInitialStreamsAndKinds(
-		subscriptions, eval.run.Inputs, eval.resolved.WatchEventsContracts,
+		subscriptions, eval.run.Inputs, contracts,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -293,10 +342,11 @@ func captureRejectedAheadWaitEvents(
 
 func consumeAheadWaitEvent(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	params dsl.WaitParams,
+	hasAmendment bool,
 	outputs []GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
 	now time.Time,
@@ -305,13 +355,14 @@ func consumeAheadWaitEvent(
 	if runtime.ledger == nil || params.Event == nil {
 		return false, output, nil
 	}
+	contracts := effectiveWatchEventsContracts(eval.resolved.WatchEventsContracts, hasAmendment)
 	subscriptions := []watch.EventSubscriptionRef{{
 		Kind: strings.TrimSpace(params.Event.Kind), Filter: strings.TrimSpace(params.Event.Filter),
 	}}
 	streams, kinds, err := watchEventsInitialStreamsAndKinds(
 		subscriptions,
 		eval.run.Inputs,
-		eval.resolved.WatchEventsContracts,
+		contracts,
 	)
 	if err != nil {
 		return false, output, err
@@ -329,7 +380,7 @@ func consumeAheadWaitEvent(
 	state := watch.EventsPendingState{Subscriptions: subscriptions, Cursors: streams}
 	matches, _, _, terminal, err := filterWatchEventsRows(&watchEventsEvaluationContext{
 		control: *eval, plan: plan, outputs: outputs,
-	}, output, node, state, rows)
+	}, output, node, state, contracts, hasAmendment, rows)
 	if err != nil {
 		return false, output, err
 	}
@@ -358,7 +409,7 @@ func consumeAheadWaitEvent(
 }
 
 func recordAheadWaitEvent(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	params dsl.WaitParams,
@@ -372,7 +423,7 @@ func recordAheadWaitEvent(
 		return output, fmt.Errorf("loop: persist ahead wait event output: %w", err)
 	}
 	output.Status = generationOutputSucceeded
-	output.TaskRunID = ""
+	output.ExecutionID = ""
 	output.NextAttemptAt = nil
 	setGenerationOutputRef(&output, storedRef)
 	output.runtimePayload = runtimePayload

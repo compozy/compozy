@@ -13,8 +13,9 @@ var _ looppkg.CancellationStore = (*LoopRepo)(nil)
 const (
 	liveCancelOutputStatuses = "'pending','enqueued','running','retrying'," +
 		"'waiting','paused','awaiting_child','control_pending','awaiting_goal'"
-	loopCancelNodeFilterSQL = " AND node_id = ?"
-	loopCancelItemFilterSQL = " AND item_index = ?"
+	nodeCancelOutputStatuses = liveCancelOutputStatuses + ",'quarantined'"
+	loopCancelNodeFilterSQL  = " AND node_id = ?"
+	loopCancelItemFilterSQL  = " AND item_index = ?"
 )
 
 // RequestRunCancellation records first-writer Run intent and fences every live node cell.
@@ -29,7 +30,7 @@ func (g *LoopRepo) RequestRunCancellation(
 		return looppkg.CancellationResult{}, err
 	}
 	var result looppkg.CancellationResult
-	err := g.withTaskImmediateTransaction(ctx, "request Loop run cancellation", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "request Loop run cancellation", func(exec globalSQLExecutor) error {
 		run, err := cancellationRun(ctx, exec, mutation)
 		if err != nil {
 			return err
@@ -83,40 +84,58 @@ func (g *LoopRepo) RequestNodeCancellation(
 		return looppkg.CancellationResult{}, err
 	}
 	var result looppkg.CancellationResult
-	err := g.withTaskImmediateTransaction(ctx, "request Loop node cancellation", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "request Loop node cancellation", func(exec globalSQLExecutor) error {
 		run, err := cancellationRun(ctx, exec, mutation)
 		if err != nil {
 			return err
 		}
 		result.Run = run
 		if run.Status.Terminal() {
+			if mutation.ExpectedRevision != nil || strings.TrimSpace(mutation.ExpectedQuarantineReason) != "" {
+				return loopLifecycleReasonError(
+					looppkg.ReasonCodeRunTerminal,
+					fmt.Errorf(
+						"%w: terminal loop run %q cannot cancel quarantined node",
+						looppkg.ErrInvalidTransition,
+						mutation.RunID,
+					),
+					string(run.Status),
+					[]string{},
+					runLifecycleWinner(run),
+				)
+			}
 			result.Terminal = run.Status.Terminal()
 			return nil
 		}
 		if mutation.ItemIndex != nil {
 			return g.requestNodeLaneCancellation(ctx, exec, mutation, run, &result)
 		}
-		live, err := nodeHasLiveCancellationOutputs(ctx, exec, mutation.RunID, mutation.NodeID)
-		if err != nil {
-			return err
-		}
-		if !live {
-			return nil
-		}
-		result.Applied, err = writeNodeCancellationIntent(ctx, exec, mutation)
-		if err != nil {
-			return err
-		}
-		if !result.Applied {
-			return nil
-		}
-		if result.Applied {
-			if err := fenceNodeCancellation(ctx, exec, mutation); err != nil {
+		if mutation.ExpectedRevision != nil || strings.TrimSpace(mutation.ExpectedQuarantineReason) != "" {
+			if err := applyGuardedQuarantineNodeCancellationIntent(ctx, exec, run, mutation); err != nil {
 				return err
 			}
-			if err := claimCancellationWaits(ctx, exec, mutation, run); err != nil {
+			result.Applied = true
+		} else {
+			live, err := nodeHasLiveCancellationOutputs(ctx, exec, mutation.RunID, mutation.NodeID)
+			if err != nil {
 				return err
 			}
+			if !live {
+				return nil
+			}
+			result.Applied, err = writeNodeCancellationIntent(ctx, exec, mutation)
+			if err != nil {
+				return err
+			}
+			if !result.Applied {
+				return nil
+			}
+		}
+		if err := fenceNodeCancellation(ctx, exec, mutation); err != nil {
+			return err
+		}
+		if err := claimCancellationWaits(ctx, exec, mutation, run); err != nil {
+			return err
 		}
 		result.SessionIDs, err = listNodeCancellationSessions(ctx, exec, mutation)
 		if err != nil {
@@ -136,7 +155,7 @@ func (g *LoopRepo) RequestNodeCancellation(
 
 func cancellationRun(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) (looppkg.Run, error) {
 	run, err := getLoopRunByIDWithExecutor(ctx, exec, mutation.RunID)
@@ -149,7 +168,7 @@ func cancellationRun(
 	return run, nil
 }
 
-func projectRunCancellation(ctx context.Context, exec taskSQLExecutor, mutation looppkg.CancellationMutation) error {
+func projectRunCancellation(ctx context.Context, exec globalSQLExecutor, mutation looppkg.CancellationMutation) error {
 	if _, err := exec.ExecContext(ctx, `INSERT INTO loop_node_controls (
 		loop_run_id, node_id, cancel_state, cancel_actor_kind, cancel_actor_id, cancel_reason,
 		cancel_requested_at, revision, updated_at
@@ -184,9 +203,74 @@ func projectRunCancellation(ctx context.Context, exec taskSQLExecutor, mutation 
 	return nil
 }
 
+func applyGuardedQuarantineNodeCancellationIntent(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	run looppkg.Run,
+	mutation looppkg.CancellationMutation,
+) error {
+	control, found, err := loadNodePauseControl(ctx, exec, run.WorkspaceID, run.ID, mutation.NodeID)
+	if err != nil {
+		return err
+	}
+	if !found || !control.Quarantined {
+		return fmt.Errorf("%w: node %q is not quarantined", looppkg.ErrNodeNotQuarantined, mutation.NodeID)
+	}
+	if control.CancelState != "" {
+		return fmt.Errorf("%w: node %q is already canceled", looppkg.ErrNodeBusy, mutation.NodeID)
+	}
+	if mutation.ExpectedRevision != nil && control.Revision != *mutation.ExpectedRevision {
+		return fmt.Errorf("%w: node %q control revision changed", looppkg.ErrNodeBusy, mutation.NodeID)
+	}
+	if expectedReason := strings.TrimSpace(mutation.ExpectedQuarantineReason); expectedReason != "" {
+		entry, decodeErr := looppkg.DecodeQuarantineEntry(control.QuarantineEntry)
+		if decodeErr != nil || strings.TrimSpace(entry.Reason) != expectedReason {
+			return fmt.Errorf("%w: node %q quarantine reason changed", looppkg.ErrNodeBusy, mutation.NodeID)
+		}
+	}
+	res, err := exec.ExecContext(
+		ctx,
+		`UPDATE loop_node_controls
+		 SET quarantined = 0,
+		     quarantined_at = NULL,
+		     cancel_state = ?,
+		     cancel_actor_kind = ?,
+		     cancel_actor_id = ?,
+		     cancel_reason = ?,
+		     cancel_requested_at = ?,
+		     revision = revision + 1,
+		     updated_at = ?
+		 WHERE loop_run_id = ?
+		   AND node_id = ?
+		   AND quarantined = 1
+		   AND cancel_state = ''
+		   AND revision = ?`,
+		looppkg.CancelStateCanceled,
+		mutation.Actor.Actor.Kind.Normalize(),
+		strings.TrimSpace(mutation.Actor.Actor.Ref),
+		strings.TrimSpace(mutation.Reason),
+		mutation.RequestedAt.UTC(),
+		mutation.RequestedAt.UTC(),
+		mutation.RunID,
+		mutation.NodeID,
+		control.Revision,
+	)
+	if err != nil {
+		return fmt.Errorf("store: request guarded Loop node cancellation: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: inspect guarded Loop node cancellation: %w", err)
+	}
+	if affected != 1 {
+		return fmt.Errorf("%w: node %q control revision changed", looppkg.ErrNodeBusy, mutation.NodeID)
+	}
+	return nil
+}
+
 func writeNodeCancellationIntent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) (bool, error) {
 	result, err := exec.ExecContext(ctx, `INSERT INTO loop_node_controls (
@@ -194,6 +278,7 @@ func writeNodeCancellationIntent(
 		cancel_requested_at, revision, updated_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
 	ON CONFLICT(loop_run_id, node_id) DO UPDATE SET
+		quarantined = 0, quarantined_at = NULL,
 		cancel_state = excluded.cancel_state, cancel_actor_kind = excluded.cancel_actor_kind,
 		cancel_actor_id = excluded.cancel_actor_id, cancel_reason = excluded.cancel_reason,
 		cancel_requested_at = excluded.cancel_requested_at, revision = loop_node_controls.revision + 1,
@@ -209,9 +294,9 @@ func writeNodeCancellationIntent(
 	return affected == 1, err
 }
 
-func fenceNodeCancellation(ctx context.Context, exec taskSQLExecutor, mutation looppkg.CancellationMutation) error {
+func fenceNodeCancellation(ctx context.Context, exec globalSQLExecutor, mutation looppkg.CancellationMutation) error {
 	_, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET epoch = epoch + 1
-		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+liveCancelOutputStatuses+`)`,
+		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+nodeCancelOutputStatuses+`)`,
 		mutation.RunID, mutation.NodeID)
 	if err != nil {
 		return fmt.Errorf("store: fence Loop node cancellation: %w", err)
@@ -221,7 +306,7 @@ func fenceNodeCancellation(ctx context.Context, exec taskSQLExecutor, mutation l
 
 func cleanupRunCancellationGoals(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) ([]looppkg.GoalPromptLease, error) {
 	request := goalCancellationRequest{
@@ -240,15 +325,19 @@ func cleanupRunCancellationGoals(
 
 func terminalizeRunCancellation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	run looppkg.Run,
 ) error {
 	if err := claimCancellationWaits(ctx, exec, mutation, run); err != nil {
 		return err
 	}
-	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'canceled',
-		next_attempt_at = NULL WHERE loop_run_id = ? AND status IN (`+liveCancelOutputStatuses+`)`, mutation.RunID); err != nil {
+	if _, err := exec.ExecContext(
+		ctx,
+		`UPDATE loop_generation_outputs SET status = 'canceled',
+		next_attempt_at = NULL WHERE loop_run_id = ? AND status IN (`+liveCancelOutputStatuses+`)`,
+		mutation.RunID,
+	); err != nil {
 		return fmt.Errorf("store: terminalize canceled Loop outputs: %w", err)
 	}
 	if err := compareAndSwapLoopRunStatusWithEffects(

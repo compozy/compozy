@@ -22,7 +22,7 @@ func (m *Manager) applyJobToRuntime(ctx context.Context, job Job) error {
 		_, err = scheduler.Update(ctx, job)
 		return err
 	case errors.Is(err, ErrScheduledJobNotFound):
-		if !job.Enabled {
+		if !job.Enabled || job.IsRetiredTaskTarget() {
 			return nil
 		}
 		_, err = scheduler.Register(ctx, job)

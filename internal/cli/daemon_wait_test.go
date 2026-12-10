@@ -628,10 +628,9 @@ func TestStatusCommandReturnsDaemonStatus(t *testing.T) {
 						Monitored: 1,
 						Unhealthy: 1,
 					},
-					Tasks: contract.TaskHealthPayload{RunTotals: []contract.TaskRunTotalPayload{{
-						Status: "needs_attention",
-						Count:  1,
-					}}},
+					LoopExecutions: contract.LoopExecutionHealthPayload{
+						ByStatus: map[string]int{"needs_attention": 1},
+					},
 				}, nil
 			},
 		})
@@ -640,7 +639,7 @@ func TestStatusCommandReturnsDaemonStatus(t *testing.T) {
 		if err != nil {
 			t.Fatalf("executeRootCommand() error = %v", err)
 		}
-		for _, expected := range []string{"Subprocess Health", "degraded", "Needs Attention", "1 task run"} {
+		for _, expected := range []string{"Subprocess Health", "degraded", "Needs Attention", "1 loop executions"} {
 			if !strings.Contains(stdout, expected) {
 				t.Fatalf("status output = %q, want %q", stdout, expected)
 			}

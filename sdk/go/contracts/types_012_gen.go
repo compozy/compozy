@@ -7,6 +7,276 @@ import (
 	"time"
 )
 
+type LoopExecutionPreClaimPayload struct {
+	Event       HookEvent                  `json:"event"`
+	Timestamp   time.Time                  `json:"timestamp"`
+	ProfileID   string                     `json:"profile_id"`
+	WorkspaceID string                     `json:"workspace_id"`
+	ExecutionID string                     `json:"execution_id"`
+	LoopRunID   string                     `json:"loop_run_id"`
+	LoopName    string                     `json:"loop_name"`
+	NodeID      string                     `json:"node_id"`
+	Kind        string                     `json:"kind"`
+	Attempt     int64                      `json:"attempt"`
+	SessionID   string                     `json:"session_id,omitempty"`
+	AgentName   string                     `json:"agent_name,omitempty"`
+	ActorKind   string                     `json:"actor_kind"`
+	ActorID     string                     `json:"actor_id"`
+	OriginKind  string                     `json:"origin_kind"`
+	OriginRef   string                     `json:"origin_ref"`
+	Criteria    LoopExecutionClaimCriteria `json:"criteria"`
+	Denied      bool                       `json:"denied,omitzero"`
+	DenyReason  string                     `json:"deny_reason,omitempty"`
+}
+
+type LoopExecutionRecord struct {
+	ProfileID           string              `json:"profile_id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	ID                  string              `json:"id"`
+	LoopRunID           string              `json:"loop_run_id"`
+	Kind                LoopExecutionKind   `json:"kind"`
+	Generation          *int64              `json:"generation"`
+	NodeID              *string             `json:"node_id"`
+	ItemIndex           *int64              `json:"item_index"`
+	Attempt             int64               `json:"attempt"`
+	Status              LoopExecutionStatus `json:"status"`
+	SessionID           *string             `json:"session_id"`
+	TokensUsed          int64               `json:"tokens_used"`
+	QueuedAt            time.Time           `json:"queued_at"`
+	StartedAt           *time.Time          `json:"started_at"`
+	EndedAt             *time.Time          `json:"ended_at"`
+	FailureKind         string              `json:"failure_kind"`
+	Error               *string             `json:"error"`
+	HasResult           bool                `json:"has_result"`
+	PreviousExecutionID *string             `json:"previous_execution_id"`
+}
+
+type LoopExecutionReleasedPayload struct {
+	Event              HookEvent `json:"event"`
+	Timestamp          time.Time `json:"timestamp"`
+	ProfileID          string    `json:"profile_id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	ExecutionID        string    `json:"execution_id"`
+	LoopRunID          string    `json:"loop_run_id"`
+	LoopName           string    `json:"loop_name"`
+	NodeID             string    `json:"node_id"`
+	Kind               string    `json:"kind"`
+	Attempt            int64     `json:"attempt"`
+	SessionID          string    `json:"session_id,omitempty"`
+	AgentName          string    `json:"agent_name,omitempty"`
+	ActorKind          string    `json:"actor_kind"`
+	ActorID            string    `json:"actor_id"`
+	OriginKind         string    `json:"origin_kind"`
+	OriginRef          string    `json:"origin_ref"`
+	Status             string    `json:"status"`
+	PreviousStatus     string    `json:"previous_status"`
+	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
+	Reason             string    `json:"reason,omitempty"`
+}
+
+type LoopExecutionResponse struct {
+	ProfileID           string              `json:"profile_id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	ID                  string              `json:"id"`
+	LoopRunID           string              `json:"loop_run_id"`
+	Kind                LoopExecutionKind   `json:"kind"`
+	Generation          *int64              `json:"generation"`
+	NodeID              *string             `json:"node_id"`
+	ItemIndex           *int64              `json:"item_index"`
+	Attempt             int64               `json:"attempt"`
+	Status              LoopExecutionStatus `json:"status"`
+	SessionID           *string             `json:"session_id"`
+	TokensUsed          int64               `json:"tokens_used"`
+	QueuedAt            time.Time           `json:"queued_at"`
+	StartedAt           *time.Time          `json:"started_at"`
+	EndedAt             *time.Time          `json:"ended_at"`
+	FailureKind         string              `json:"failure_kind"`
+	Error               *string             `json:"error"`
+	HasResult           bool                `json:"has_result"`
+	PreviousExecutionID *string             `json:"previous_execution_id"`
+	RecoveryCount       int64               `json:"recovery_count"`
+	ClaimTokenHash      *string             `json:"claim_token_hash"`
+	LeaseUntil          *time.Time          `json:"lease_until"`
+	WorktreeID          *string             `json:"worktree_id"`
+}
+
+type LoopExecutionResultParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id"`
+	ExecutionID string `json:"execution_id"`
+	Offset      int64  `json:"offset,omitempty"`
+	Limit       int64  `json:"limit,omitempty"`
+}
+
+type LoopExecutionResultResponse struct {
+	DataBase64 string `json:"data_base64"`
+	Offset     int64  `json:"offset"`
+	NextOffset int64  `json:"next_offset"`
+	EOF        bool   `json:"eof"`
+	TotalBytes int64  `json:"total_bytes"`
+}
+
+type LoopExecutionStatus string
+
+type LoopExecutionTerminalPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ProfileID       string          `json:"profile_id"`
+	WorkspaceID     string          `json:"workspace_id"`
+	ExecutionID     string          `json:"execution_id"`
+	LoopRunID       string          `json:"loop_run_id"`
+	LoopName        string          `json:"loop_name"`
+	NodeID          string          `json:"node_id"`
+	Kind            string          `json:"kind"`
+	Attempt         int64           `json:"attempt"`
+	SessionID       string          `json:"session_id"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	Status          string          `json:"status"`
+	TokensUsed      int64           `json:"tokens_used"`
+	ActorKind       string          `json:"actor_kind"`
+	ActorID         string          `json:"actor_id"`
+	OriginKind      string          `json:"origin_kind"`
+	OriginRef       string          `json:"origin_ref"`
+	Error           string          `json:"error,omitempty"`
+	FailureMetadata json.RawMessage `json:"failure_metadata,omitempty"`
+}
+
+type LoopExecutionsParams struct {
+	WorkspaceID string              `json:"workspace_id,omitempty"`
+	RunID       string              `json:"run_id,omitempty"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Kind        []LoopExecutionKind `json:"kind,omitempty"`
+	Status      LoopExecutionStatus `json:"status,omitempty"`
+	EndedSince  *time.Time          `json:"ended_since,omitempty"`
+	Cursor      string              `json:"cursor,omitempty"`
+	Limit       int                 `json:"limit,omitempty"`
+}
+
+type LoopExecutionsResponse struct {
+	Executions []LoopExecutionRecord `json:"executions"`
+	Page       LoopExecutionPage     `json:"page"`
+}
+
+type LoopGatePostPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	OriginKind      string    `json:"origin_kind,omitempty"`
+	OriginRef       string    `json:"origin_ref,omitempty"`
+	GateID          string    `json:"gate_id,omitempty"`
+	// Outcome is the machine result already computed when the hook observes the gate.
+	Outcome string `json:"outcome,omitempty"`
+	// Score is the computed metric score, when the observed gate has a metric criterion.
+	Score *float64 `json:"score,omitempty"`
+	// BestGeneration is the durable best generation known when the hook observes the result.
+	BestGeneration *int64          `json:"best_generation,omitempty"`
+	Status         string          `json:"status,omitempty"`
+	ReasonCode     string          `json:"reason_code,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	Denied         bool            `json:"denied,omitempty"`
+	DenyReason     string          `json:"deny_reason,omitempty"`
+}
+
+type LoopGatePrePatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
+}
+
+type LoopGatePrePayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	OriginKind      string    `json:"origin_kind,omitempty"`
+	OriginRef       string    `json:"origin_ref,omitempty"`
+	GateID          string    `json:"gate_id,omitempty"`
+	// Outcome is the machine result already computed when the hook observes the gate.
+	Outcome string `json:"outcome,omitempty"`
+	// Score is the computed metric score, when the observed gate has a metric criterion.
+	Score *float64 `json:"score,omitempty"`
+	// BestGeneration is the durable best generation known when the hook observes the result.
+	BestGeneration *int64          `json:"best_generation,omitempty"`
+	Status         string          `json:"status,omitempty"`
+	ReasonCode     string          `json:"reason_code,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	Denied         bool            `json:"denied,omitempty"`
+	DenyReason     string          `json:"deny_reason,omitempty"`
+}
+
+type LoopGenerationOrigin string
+
+const (
+	LoopGenerationOriginInitial            LoopGenerationOrigin = "initial"
+	LoopGenerationOriginStopWhen           LoopGenerationOrigin = "stop_when"
+	LoopGenerationOriginReattempt          LoopGenerationOrigin = "reattempt"
+	LoopGenerationOriginGateRevise         LoopGenerationOrigin = "gate_revise"
+	LoopGenerationOriginGateNextGeneration LoopGenerationOrigin = "gate_next_generation"
+	LoopGenerationOriginDodRetry           LoopGenerationOrigin = "dod_retry"
+	LoopGenerationOriginRatchetRestore     LoopGenerationOrigin = "ratchet_restore"
+)
+
+type LoopGenerationPostPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	// OriginKind identifies the actor or task source kind that started the loop.
+	OriginKind string `json:"origin_kind,omitempty"`
+	// OriginRef identifies the actor or task source reference that started the loop.
+	OriginRef string `json:"origin_ref,omitempty"`
+	// Origin is the closed loop-generation provenance value that explains why this generation exists.
+	Origin           LoopGenerationOrigin `json:"origin"`
+	ParentGeneration int64                `json:"parent_generation"`
+	Status           string               `json:"status,omitempty"`
+	ReasonCode       string               `json:"reason_code,omitempty"`
+	Details          json.RawMessage      `json:"details,omitempty"`
+	Denied           bool                 `json:"denied,omitempty"`
+	DenyReason       string               `json:"deny_reason,omitempty"`
+}
+
 type LoopGenerationPrePatch struct {
 	Deny       bool   `json:"deny,omitempty"`
 	DenyReason string `json:"deny_reason,omitempty"`
@@ -15,6 +285,7 @@ type LoopGenerationPrePatch struct {
 type LoopGenerationPrePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
 	ProfileID       string    `json:"profile_id,omitempty"`
 	LoopRunID       string    `json:"loop_run_id,omitempty"`
 	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
@@ -47,6 +318,7 @@ type LoopGenerationPrePayload struct {
 type LoopLifecyclePayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
 	ProfileID       string          `json:"profile_id,omitempty"`
 	LoopRunID       string          `json:"loop_run_id,omitempty"`
 	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
@@ -73,6 +345,7 @@ type LoopLifecyclePayload struct {
 type LoopNodeTerminalPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
 	ProfileID       string          `json:"profile_id,omitempty"`
 	LoopRunID       string          `json:"loop_run_id,omitempty"`
 	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
@@ -104,22 +377,6 @@ type LoopObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
-type LoopProvenance struct {
-	RunID      string             `json:"run_id"`
-	LoopName   string             `json:"loop_name,omitempty"`
-	Role       LoopProvenanceRole `json:"role"`
-	Generation *int               `json:"generation,omitempty"`
-	NodeID     string             `json:"node_id,omitempty"`
-	ItemIndex  *int               `json:"item_index,omitempty"`
-}
-
-type LoopProvenanceRole string
-
-const (
-	LoopProvenanceRoleCoordinator LoopProvenanceRole = "coordinator"
-	LoopProvenanceRoleCell        LoopProvenanceRole = "cell"
-)
-
 type LoopRunUsage struct {
 	RunID      string `json:"run_id"`
 	LoopName   string `json:"loop_name,omitempty"`
@@ -129,6 +386,7 @@ type LoopRunUsage struct {
 type LoopStartedPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
 	ProfileID       string          `json:"profile_id,omitempty"`
 	LoopRunID       string          `json:"loop_run_id,omitempty"`
 	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
@@ -163,6 +421,7 @@ type LoopTarget struct {
 type LoopTerminalPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
 	ProfileID       string          `json:"profile_id,omitempty"`
 	LoopRunID       string          `json:"loop_run_id,omitempty"`
 	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
@@ -184,182 +443,4 @@ type LoopTerminalPayload struct {
 	Cause           string          `json:"cause,omitempty"`
 	ReasonCode      string          `json:"reason_code,omitempty"`
 	Details         json.RawMessage `json:"details,omitempty"`
-}
-
-type LoopsUsageParams struct {
-	WorkspaceID     string `json:"workspace_id"`
-	RunID           string `json:"run_id"`
-	IncludeChildren bool   `json:"include_children"`
-}
-
-type LoopsUsageResult struct {
-	RunID       string         `json:"run_id"`
-	LoopName    string         `json:"loop_name,omitempty"`
-	TokensUsed  int64          `json:"tokens_used"`
-	Children    []LoopRunUsage `json:"children"`
-	TotalTokens int64          `json:"total_tokens"`
-	Scope       string         `json:"scope"`
-	Complete    bool           `json:"complete"`
-	Missing     []string       `json:"missing"`
-}
-
-type MarketplaceInputBindingPayload struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
-}
-
-type MarketplaceInputPayload struct {
-	ID       string                         `json:"id"`
-	Prompt   string                         `json:"prompt"`
-	Type     string                         `json:"type"`
-	Required bool                           `json:"required"`
-	Binding  MarketplaceInputBindingPayload `json:"binding"`
-	Default  json.RawMessage                `json:"default,omitempty"`
-}
-
-type MessageDeltaPatch struct {
-	Deny       bool    `json:"deny,omitempty"`
-	DenyReason string  `json:"deny_reason,omitempty"`
-	Role       *string `json:"role,omitempty"`
-	DeltaType  *string `json:"delta_type,omitempty"`
-	Text       *string `json:"text,omitempty"`
-}
-
-type MessageDeltaPayload struct {
-	Event           HookEvent       `json:"event"`
-	Timestamp       time.Time       `json:"timestamp"`
-	LineageKind     string          `json:"lineage_kind,omitempty"`
-	ParentSessionID string          `json:"parent_session_id,omitempty"`
-	ProfileID       string          `json:"profile_id,omitempty"`
-	SessionID       string          `json:"session_id,omitempty"`
-	SessionName     string          `json:"session_name,omitempty"`
-	SessionType     string          `json:"session_type,omitempty"`
-	AgentName       string          `json:"agent_name,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
-	Workspace       string          `json:"workspace,omitempty"`
-	WorktreeID      string          `json:"worktree_id,omitempty"`
-	ACPSessionID    string          `json:"acp_session_id,omitempty"`
-	State           string          `json:"state,omitempty"`
-	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string          `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	TurnID          string          `json:"turn_id,omitempty"`
-	MessageID       string          `json:"message_id,omitempty"`
-	Role            string          `json:"role,omitempty"`
-	DeltaType       string          `json:"delta_type,omitempty"`
-	Text            string          `json:"text,omitempty"`
-	Raw             json.RawMessage `json:"raw,omitempty"`
-}
-
-type MessageEndPatch struct {
-	Deny       bool    `json:"deny,omitempty"`
-	DenyReason string  `json:"deny_reason,omitempty"`
-	Role       *string `json:"role,omitempty"`
-	DeltaType  *string `json:"delta_type,omitempty"`
-	Text       *string `json:"text,omitempty"`
-}
-
-type MessageEndPayload struct {
-	Event           HookEvent       `json:"event"`
-	Timestamp       time.Time       `json:"timestamp"`
-	LineageKind     string          `json:"lineage_kind,omitempty"`
-	ParentSessionID string          `json:"parent_session_id,omitempty"`
-	ProfileID       string          `json:"profile_id,omitempty"`
-	SessionID       string          `json:"session_id,omitempty"`
-	SessionName     string          `json:"session_name,omitempty"`
-	SessionType     string          `json:"session_type,omitempty"`
-	AgentName       string          `json:"agent_name,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
-	Workspace       string          `json:"workspace,omitempty"`
-	WorktreeID      string          `json:"worktree_id,omitempty"`
-	ACPSessionID    string          `json:"acp_session_id,omitempty"`
-	State           string          `json:"state,omitempty"`
-	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string          `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	TurnID          string          `json:"turn_id,omitempty"`
-	MessageID       string          `json:"message_id,omitempty"`
-	Role            string          `json:"role,omitempty"`
-	DeltaType       string          `json:"delta_type,omitempty"`
-	Text            string          `json:"text,omitempty"`
-	Raw             json.RawMessage `json:"raw,omitempty"`
-}
-
-type MessagePatch struct {
-	Deny       bool    `json:"deny,omitempty"`
-	DenyReason string  `json:"deny_reason,omitempty"`
-	Role       *string `json:"role,omitempty"`
-	DeltaType  *string `json:"delta_type,omitempty"`
-	Text       *string `json:"text,omitempty"`
-}
-
-type MessagePayload struct {
-	Event           HookEvent       `json:"event"`
-	Timestamp       time.Time       `json:"timestamp"`
-	LineageKind     string          `json:"lineage_kind,omitempty"`
-	ParentSessionID string          `json:"parent_session_id,omitempty"`
-	ProfileID       string          `json:"profile_id,omitempty"`
-	SessionID       string          `json:"session_id,omitempty"`
-	SessionName     string          `json:"session_name,omitempty"`
-	SessionType     string          `json:"session_type,omitempty"`
-	AgentName       string          `json:"agent_name,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
-	Workspace       string          `json:"workspace,omitempty"`
-	WorktreeID      string          `json:"worktree_id,omitempty"`
-	ACPSessionID    string          `json:"acp_session_id,omitempty"`
-	State           string          `json:"state,omitempty"`
-	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string          `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	TurnID          string          `json:"turn_id,omitempty"`
-	MessageID       string          `json:"message_id,omitempty"`
-	Role            string          `json:"role,omitempty"`
-	DeltaType       string          `json:"delta_type,omitempty"`
-	Text            string          `json:"text,omitempty"`
-	Raw             json.RawMessage `json:"raw,omitempty"`
-}
-
-type MessageStartPatch struct {
-	Deny       bool    `json:"deny,omitempty"`
-	DenyReason string  `json:"deny_reason,omitempty"`
-	Role       *string `json:"role,omitempty"`
-	DeltaType  *string `json:"delta_type,omitempty"`
-	Text       *string `json:"text,omitempty"`
-}
-
-type MessageStartPayload struct {
-	Event           HookEvent       `json:"event"`
-	Timestamp       time.Time       `json:"timestamp"`
-	LineageKind     string          `json:"lineage_kind,omitempty"`
-	ParentSessionID string          `json:"parent_session_id,omitempty"`
-	ProfileID       string          `json:"profile_id,omitempty"`
-	SessionID       string          `json:"session_id,omitempty"`
-	SessionName     string          `json:"session_name,omitempty"`
-	SessionType     string          `json:"session_type,omitempty"`
-	AgentName       string          `json:"agent_name,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
-	Workspace       string          `json:"workspace,omitempty"`
-	WorktreeID      string          `json:"worktree_id,omitempty"`
-	ACPSessionID    string          `json:"acp_session_id,omitempty"`
-	State           string          `json:"state,omitempty"`
-	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string          `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	TurnID          string          `json:"turn_id,omitempty"`
-	MessageID       string          `json:"message_id,omitempty"`
-	Role            string          `json:"role,omitempty"`
-	DeltaType       string          `json:"delta_type,omitempty"`
-	Text            string          `json:"text,omitempty"`
-	Raw             json.RawMessage `json:"raw,omitempty"`
-}
-
-type MetaField struct {
-	Label    string            `json:"label"`
-	Value    string            `json:"value"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
 }

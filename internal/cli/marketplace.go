@@ -363,7 +363,7 @@ func marketplaceRefreshBundle(response MarketplaceRefreshRecord) outputBundle {
 		"Marketplace Refresh",
 		[]string{"Source", "Outcome", "Entries", outputStaleValue, "Error Class"},
 		"marketplace_refresh",
-		[]string{"source", cliOutcomeKey, "entry_count", outputStaleKey, "error_class"},
+		[]string{cliOutputSourceKey, cliOutcomeKey, "entry_count", outputStaleKey, "error_class"},
 		func(item contract.MarketplaceRefreshSourcePayload) []string {
 			return []string{
 				item.Source,

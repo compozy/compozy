@@ -76,6 +76,9 @@ type SessionMeta struct {
 	SessionType            string          `json:"session_type,omitempty"`
 	Lineage                *SessionLineage `json:"lineage,omitzero"`
 	State                  string          `json:"state"`
+	StopActor              string          `json:"stop_actor,omitempty"`
+	StopSeq                int64           `json:"stop_seq,omitempty"`
+	PendingStopActor       string          `json:"pending_stop_actor,omitempty"`
 	StopReason             *StopReason     `json:"stop_reason,omitzero"`
 	StopEscalated          bool            `json:"stop_escalated,omitzero"`
 	StopVerificationFailed bool            `json:"stop_verification_failed,omitzero"`
@@ -89,7 +92,7 @@ type SessionMeta struct {
 	// RestartBoundary snapshots the last dispatched turn without adding transcript events.
 	// Older metadata omits it and is recovered from the existing prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
-	// Derivation and ImportedContext are present only on continued or forked children.
+	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
 	Derivation      *SessionDerivation      `json:"derivation,omitzero"`
 	ImportedContext *SessionImportedContext `json:"imported_context,omitzero"`
 

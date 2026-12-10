@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	storepkg "github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 var _ looppkg.WaitAdmission = (*LoopRepo)(nil)
@@ -27,7 +27,7 @@ func (g *LoopRepo) ResumeWait(
 	}
 	var result looppkg.WaitResumeResult
 	var admissionErr error
-	err := g.withTaskImmediateTransaction(ctx, "resume Loop wait", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "resume Loop wait", func(exec globalSQLExecutor) error {
 		run, err := nodePauseRun(ctx, exec, mutation.WorkspaceID, mutation.RunID)
 		if err != nil {
 			return err
@@ -92,7 +92,7 @@ func (g *LoopRepo) ResumeWait(
 			loopRunEventNodeWaitResumed, waitResumeEventPayload(mutation, wait), mutation.RequestedAt); err != nil {
 			return err
 		}
-		coordinator, err := g.reserveOrReuseOpenLoopCoordinatorRunWithExecutor(
+		coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
 			ctx, exec, run, waitResumeOrigin(mutation), mutation.RequestedAt,
 			waitResumeIdempotencyKey(mutation, wait.IssuedEpoch),
 		)
@@ -116,7 +116,7 @@ func (g *LoopRepo) ResumeWait(
 
 func loadWaitForResume(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.WaitResumeMutation,
 ) (looppkg.NodeWait, error) {
 	var wait looppkg.NodeWait
@@ -168,7 +168,7 @@ func loadWaitForResume(
 
 func recordWaitAdmissionFailure(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	mutation looppkg.WaitResumeMutation,
 	wait looppkg.NodeWait,
@@ -216,7 +216,7 @@ func recordWaitAdmissionFailure(
 
 func validateWaitResumeCell(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.WaitResumeMutation,
 	wait looppkg.NodeWait,
 ) error {
@@ -246,7 +246,7 @@ func validateWaitResumeCell(
 
 func claimAndResolveWait(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.WaitResumeMutation,
 	wait looppkg.NodeWait,
 	outputRef string,
@@ -272,7 +272,7 @@ func claimAndResolveWait(
 		return err
 	}
 	result, err = exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'succeeded',
-		output_ref = ?, task_run_id = NULL, next_attempt_at = NULL,
+		output_ref = ?, execution_id = NULL, next_attempt_at = NULL,
 		first_scheduled_at = ?, epoch = epoch + 1
 		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
 		AND status = 'waiting' AND epoch = ?`, outputRef, firstScheduledAt, mutation.RunID, mutation.Generation,
@@ -293,8 +293,8 @@ func waitResumeEventPayload(m looppkg.WaitResumeMutation, wait looppkg.NodeWait)
 	}
 }
 
-func waitResumeOrigin(m looppkg.WaitResumeMutation) taskpkg.Origin {
-	return taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "loop.wait-resume:" + strings.TrimSpace(m.ClaimedByID)}
+func waitResumeOrigin(m looppkg.WaitResumeMutation) actor.Origin {
+	return actor.Origin{Kind: actor.OriginKindDaemon, Ref: "loop.wait-resume:" + strings.TrimSpace(m.ClaimedByID)}
 }
 
 func waitResumeIdempotencyKey(m looppkg.WaitResumeMutation, epoch int64) string {

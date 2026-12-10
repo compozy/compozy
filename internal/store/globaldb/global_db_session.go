@@ -142,6 +142,10 @@ func (g *SessionRepo) ListSessions(
 			args = append(args, id)
 		}
 	}
+	if !query.IncludeMoveTargets {
+		where = append(where, sessionCatalogVisibleMove)
+	}
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where = appendSubagentSessionFilter(where, query.Subagents)
 	if query.Resumable {
 		where = append(
@@ -312,7 +316,10 @@ func (g *SessionRepo) admitSessionRegistration(
 			return err
 		}
 	}
-	return g.registerSession(ctx, exec, &(session))
+	if session.ChildToolGrant != nil {
+		return g.registerSessionWithDelegatedGrant(ctx, exec, &session)
+	}
+	return g.registerSession(ctx, exec, &session)
 }
 
 // registerSession mirrors catalog metadata during recovery without admitting runtime work.
@@ -334,6 +341,7 @@ func (g *SessionRepo) registerSession(
 	queries := sqlcgen.New(exec)
 	affected, err := queries.UpsertSession(ctx, params)
 	if err != nil {
+		err = mapSessionAnnotationConstraint(err)
 		return mapProfileAdmissionConstraint(
 			session.ProfileID,
 			mapSessionLaterConstraint(session.ID, mapSessionArchivedConstraint(session.ID, err)),

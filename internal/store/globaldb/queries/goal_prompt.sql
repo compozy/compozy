@@ -17,7 +17,7 @@ SET phase = 'prompting', turns_used = sqlc.arg(turns_used), updated_at = CAST(sq
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND phase = 'queued' AND task_run_id = sqlc.arg(task_run_id)
+  AND phase = 'queued' AND execution_id = sqlc.arg(execution_id)
   AND queue_entry_id = sqlc.arg(queue_entry_id) AND prompt_id = sqlc.arg(prompt_id);
 
 -- name: StartGoalCompactionCheckpoint :execrows
@@ -26,7 +26,7 @@ SET phase = 'compacting', updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND phase = 'queued' AND task_run_id = sqlc.arg(task_run_id)
+  AND phase = 'queued' AND execution_id = sqlc.arg(execution_id)
   AND queue_entry_id = sqlc.arg(queue_entry_id) AND prompt_id = sqlc.arg(prompt_id);
 
 -- name: ClaimGoalQueueRow :execrows
@@ -74,14 +74,14 @@ SELECT budget_version FROM loop_runs WHERE id = sqlc.arg(id);
 -- name: InsertPreparedGoalPromptQueue :exec
 INSERT INTO session_input_queue (
     id, session_id, status, mode, text, session_generation,
-    task_run_id, run_generation, attempt_count, enqueued_at, updated_at,
+    execution_id, run_generation, attempt_count, enqueued_at, updated_at,
     loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id,
     prompt_kind, prompt_attempt, operation_usage_base_tokens, dispatchable,
     runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, origin_class
 ) VALUES (
     sqlc.arg(id), sqlc.arg(session_id), 'queued', sqlc.arg(mode), sqlc.arg(text),
     (SELECT input_generation FROM sessions WHERE id = sqlc.arg(session_id)),
-    sqlc.arg(task_run_id), sqlc.arg(run_generation), 0, CAST(sqlc.arg(enqueued_at) AS TEXT),
+    sqlc.arg(execution_id), sqlc.arg(run_generation), 0, CAST(sqlc.arg(enqueued_at) AS TEXT),
     CAST(sqlc.arg(updated_at) AS TEXT), sqlc.narg(loop_run_id), sqlc.narg(owner_kind),
     sqlc.narg(owner_epoch), sqlc.narg(binding_epoch), sqlc.narg(prompt_id),
     sqlc.narg(prompt_kind), sqlc.arg(prompt_attempt), sqlc.narg(operation_usage_base_tokens), 0,
@@ -90,7 +90,7 @@ INSERT INTO session_input_queue (
 
 -- name: CheckpointPreparedGoalPrompt :execrows
 UPDATE loop_goal_checkpoints
-SET phase = 'queued', task_run_id = sqlc.narg(task_run_id), queue_entry_id = sqlc.narg(queue_entry_id),
+SET phase = 'queued', execution_id = sqlc.narg(execution_id), queue_entry_id = sqlc.narg(queue_entry_id),
     prompt_id = sqlc.narg(prompt_id), prompt_kind = sqlc.narg(prompt_kind),
     prompt_attempt = sqlc.arg(prompt_attempt), session_id = sqlc.narg(session_id),
     binding_handle = sqlc.narg(binding_handle), binding_epoch = sqlc.narg(binding_epoch),
@@ -101,8 +101,8 @@ WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND control_epoch = sqlc.arg(control_epoch) AND goal_status = 'active'
   AND phase IN ('idle','preparing');
 
--- name: ValidateGoalPromptTaskRun :one
-SELECT 1 FROM task_runs WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id);
+-- name: ValidateGoalPromptExecution :one
+SELECT 1 FROM loop_executions WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.arg(loop_run_id);
 
 -- name: EnsureAmbiguousGoalQueueTerminal :execrows
 UPDATE session_input_queue
@@ -128,7 +128,7 @@ SET phase = 'awaiting_control', goal_status = 'paused', control_cause = sqlc.nar
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND task_run_id = sqlc.arg(task_run_id) AND queue_entry_id = sqlc.arg(queue_entry_id)
+  AND execution_id = sqlc.arg(execution_id) AND queue_entry_id = sqlc.arg(queue_entry_id)
   AND prompt_id = sqlc.arg(prompt_id) AND phase IN ('prompting','compacting','persisting');
 
 -- name: RejectPreparedGoalQueueRow :execrows
@@ -139,7 +139,7 @@ SET status = 'failed', dispatchable = 0, terminal_kind = 'rejected-before-submit
     failed_at = CAST(sqlc.arg(failed_at) AS TEXT), failure_summary = sqlc.arg(failure_summary),
     updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
 WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND prompt_id = sqlc.narg(prompt_id)
-  AND task_run_id = sqlc.arg(task_run_id) AND owner_kind = 'goal'
+  AND execution_id = sqlc.arg(execution_id) AND owner_kind = 'goal'
   AND owner_epoch = sqlc.narg(owner_epoch) AND binding_epoch = sqlc.narg(binding_epoch)
   AND status = 'queued' AND terminal_at IS NULL AND dispatch_token_hash IS NULL;
 
@@ -152,7 +152,7 @@ SET wait_deferrals = wait_deferrals + sqlc.arg(wait_deferred),
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND phase = 'queued' AND task_run_id = sqlc.arg(task_run_id)
+  AND phase = 'queued' AND execution_id = sqlc.arg(execution_id)
   AND queue_entry_id = sqlc.arg(queue_entry_id) AND prompt_id = sqlc.arg(prompt_id);
 
 -- name: TerminalizePreparedGoalRevocation :execrows
@@ -162,7 +162,7 @@ SET status = 'canceled', terminal_kind = 'control-fenced',
     terminal_tokens_reported = 0, terminal_tokens_used = NULL,
     terminal_at = CAST(sqlc.arg(terminal_at) AS TEXT), canceled_at = CAST(sqlc.arg(canceled_at) AS TEXT),
     updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
-WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND task_run_id = sqlc.arg(task_run_id)
+WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND execution_id = sqlc.arg(execution_id)
   AND prompt_id = sqlc.narg(prompt_id) AND owner_kind = sqlc.narg(owner_kind)
   AND owner_epoch = sqlc.narg(owner_epoch) AND binding_epoch = sqlc.narg(binding_epoch)
   AND status = 'queued' AND dispatchable = 0 AND terminal_at IS NULL;
@@ -173,7 +173,7 @@ SET status = 'failed', terminal_kind = 'ambiguous', terminal_reason_code = sqlc.
     terminal_tokens_reported = 0, terminal_tokens_used = NULL,
     terminal_at = CAST(sqlc.arg(terminal_at) AS TEXT), failed_at = CAST(sqlc.arg(failed_at) AS TEXT),
     failure_summary = sqlc.arg(failure_summary), updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
-WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND task_run_id = sqlc.arg(task_run_id)
+WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND execution_id = sqlc.arg(execution_id)
   AND prompt_id = sqlc.narg(prompt_id) AND owner_kind = sqlc.narg(owner_kind)
   AND owner_epoch = sqlc.narg(owner_epoch) AND binding_epoch = sqlc.narg(binding_epoch)
   AND status IN ('dispatching','sent') AND terminal_at IS NULL;
@@ -203,7 +203,7 @@ SET control_epoch = control_epoch + 1, phase = 'terminal', goal_status = sqlc.ar
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND task_run_id = sqlc.arg(task_run_id) AND queue_entry_id = sqlc.arg(queue_entry_id)
+  AND execution_id = sqlc.arg(execution_id) AND queue_entry_id = sqlc.arg(queue_entry_id)
   AND prompt_id = sqlc.arg(prompt_id) AND phase IN ('queued','prompting','compacting','judging','persisting');
 
 -- name: MarkGoalRunCleared :execrows
@@ -213,7 +213,7 @@ WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id);
 -- name: RecordGoalDriverAttached :execrows
 UPDATE session_input_queue
 SET status = 'sent', sent_at = CAST(sqlc.arg(sent_at) AS TEXT), updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
-WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND task_run_id = sqlc.arg(task_run_id)
+WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND execution_id = sqlc.arg(execution_id)
   AND prompt_id = sqlc.narg(prompt_id) AND owner_kind = sqlc.narg(owner_kind)
   AND owner_epoch = sqlc.narg(owner_epoch) AND binding_epoch = sqlc.narg(binding_epoch)
   AND session_id = sqlc.arg(session_id) AND status = 'dispatching'
@@ -228,7 +228,7 @@ SET status = sqlc.arg(status), terminal_event_start_seq = sqlc.narg(terminal_eve
     terminal_tokens_used = sqlc.narg(terminal_tokens_used), terminal_at = CAST(sqlc.arg(terminal_at) AS TEXT),
     failed_at = CASE WHEN sqlc.arg(status) = 'failed' THEN CAST(sqlc.arg(terminal_at) AS TEXT) ELSE failed_at END,
     updated_at = CAST(sqlc.arg(terminal_at) AS TEXT)
-WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND task_run_id = sqlc.arg(task_run_id)
+WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.narg(loop_run_id) AND execution_id = sqlc.arg(execution_id)
   AND prompt_id = sqlc.narg(prompt_id) AND owner_kind = sqlc.narg(owner_kind)
   AND owner_epoch = sqlc.narg(owner_epoch) AND binding_epoch = sqlc.narg(binding_epoch)
   AND session_id = sqlc.arg(session_id) AND status IN ('dispatching','sent') AND terminal_at IS NULL

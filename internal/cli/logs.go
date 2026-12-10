@@ -211,7 +211,7 @@ func logsBundle(events []LogEventRecord) outputBundle {
 			logsAgentValue,
 			installProviderValue,
 			"Component",
-			taskOutcomeValue,
+			cliOutcomeValue,
 			authoredContextSummaryValue,
 			"Timestamp",
 		},

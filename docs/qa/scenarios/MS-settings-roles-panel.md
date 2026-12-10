@@ -4,7 +4,7 @@ area: MS
 title: Configure background roles in Settings
 persona: Dora
 journey: J-route-background-work
-expected: Settings → Roles renders the two roles (Coordinator, Auto title) in product order with truthful builtin, inherit, off, provenance, fallback, and diagnostic states; a valid edit applies Live, survives reload, and never exposes virtual builtins in the Agents fleet.
+expected: Settings → Roles renders the active background role (`Auto title`; `Coordinator` was retired in v0.9.0) with truthful builtin, inherit, off, provenance, fallback, and diagnostic states; a valid edit applies Live, survives reload, and never exposes reserved builtins in the Agents fleet.
 entry_points: Web /settings/roles; GET/PATCH /api/settings/roles; GET /api/roles
 qa_status: untested
 bug_ids: BUG-20260724-inherited-role-provider-resolution
@@ -45,3 +45,5 @@ the owning role consistently. Flag only; the next QA cycle owns save-blocking fo
 QA impact 2026-09-28 (normie pass): the BUILTIN/INHERIT pills are gone from the collapsed row; the resolution line carries that state ("Built in · <agent>", "Uses your default agent."). The routing field is labelled "Model" and an unresolved route reads "Decided when the role runs.". Flag only; the next QA cycle owns the re-walk.
 
 QA impact 2026-10-07 (memory removal): the roster is now `coordinator` and `auto_title` only — the Dream, Checkpoint summary, Memory extractor, and Memory controller rows are gone, and no role carries a timeout input (the auto-title deadline is a 60s constant). `PATCH /api/settings/roles` rejects the removed role keys with the strict-JSON unknown-field error. Stale verdict reset to untested; historical evidence preserved; no QA session ran. The next QA cycle owns the two-panel render, Live save/reload, and the strict rejection of a removed role key.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): The `Coordinator` role row was removed from Settings → Roles, leaving `Auto title` as the sole active background role; `PATCH /api/settings/roles` rejects retired role keys while saved `[roles.coordinator]` blocks in `config.toml` stay tolerated and ignored without file rewrite. Status stays `untested`.

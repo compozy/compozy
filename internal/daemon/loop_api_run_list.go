@@ -59,7 +59,8 @@ func (s *daemonLoopAPIService) ListLoopRuns(
 		return contract.LoopRunsResponse{}, err
 	}
 	payloads := make([]contract.LoopRunPayload, 0, len(runs))
-	for _, run := range runs {
+	for idx := range runs {
+		run := &runs[idx]
 		if summary, ok := summaries[run.ID]; ok {
 			run.SetForks(summary.Forks)
 		}
@@ -160,7 +161,8 @@ func (s *daemonLoopAPIService) loopRunListSummaries(
 		return map[looppkg.RunID]looppkg.RunListSummary{}, nil
 	}
 	groups := make(map[looppkg.WorkspaceID][]looppkg.RunID)
-	for _, run := range runs {
+	for idx := range runs {
+		run := &runs[idx]
 		groups[run.WorkspaceID] = append(groups[run.WorkspaceID], run.ID)
 	}
 	if len(groups) > 1 || len(runs) > 0 && runs[0].WorkspaceID != workspaceID {

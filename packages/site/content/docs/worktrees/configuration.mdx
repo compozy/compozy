@@ -1,6 +1,6 @@
 ---
 title: Worktree Configuration
-description: Configure managed placement, per-run branch names, bootstrap copying, setup, discovery freshness, and the default Task policy.
+description: Configure managed placement, per-run branch names, bootstrap copying, setup, teardown, and discovery freshness.
 ---
 
 Worktree configuration belongs to the parent workspace. Put defaults in
@@ -26,10 +26,6 @@ teardown_timeout = "10m"
 checkout_timeout = "15m"
 # Git discovery and cached status freshness.
 discovery_cache_ttl = "30s"
-
-[task.orchestration.profile]
-# inherit resolves to workspace-root semantics unless a higher task policy supplies a mode.
-default_worktree_mode = "inherit"
 ```
 
 ## Worktree fields
@@ -51,12 +47,9 @@ list and setup command apply only during managed creation, not adoption. Only ig
 files matching `copy_list` are candidates, so keep secret-bearing pathspecs narrow and never copy a
 file that the new checkout should not receive.
 
-`default_worktree_mode` accepts `inherit`, `none`, or `per_run`. Task profiles additionally accept
-`ref` because they can carry a specific `worktree_ref`; the global default cannot name one Worktree.
-
 ## Apply and verify
 
-Both key families have `live` lifecycle. Reload after a file change:
+`[worktrees]` keys have `live` lifecycle. Reload after a file change:
 
 ```bash
 compozy config reload -o json

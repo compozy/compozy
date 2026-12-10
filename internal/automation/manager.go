@@ -13,8 +13,6 @@ import (
 
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -26,9 +24,6 @@ var (
 	// ErrDefinitionReadOnly reports that a managed definition cannot be
 	// mutated through the runtime CRUD surface.
 	ErrDefinitionReadOnly = errors.New("automation: definition is managed and read-only")
-	// ErrSessionTaskActorNotFound reports that no automation-linked task actor
-	// context is recorded for the supplied session.
-	ErrSessionTaskActorNotFound = errors.New("automation: session task actor context not found")
 )
 
 const managerRuntimeCleanupTimeout = 2 * time.Second
@@ -97,7 +92,6 @@ type Option func(*managerOptions)
 type managerOptions struct {
 	store             Store
 	sessions          SessionManager
-	tasks             TaskService
 	loopStarter       LoopStarter
 	workspaceResolver workspacepkg.RuntimeResolver
 	config            compozyconfig.AutomationConfig
@@ -192,9 +186,6 @@ func managerDispatcherOptions(options *managerOptions) []DispatcherOption {
 
 		WithDispatcherMaxConcurrent(options.config.MaxConcurrentJobs),
 	}
-	if options.tasks != nil {
-		dispatcherOpts = append(dispatcherOpts, WithDispatcherTasks(options.tasks))
-	}
 	if options.loopStarter != nil {
 		dispatcherOpts = append(dispatcherOpts, WithDispatcherLoopStarter(options.loopStarter))
 	}
@@ -206,7 +197,6 @@ func managerDispatcherOptions(options *managerOptions) []DispatcherOption {
 type Manager struct {
 	store             Store
 	sessions          SessionManager
-	tasks             TaskService
 	loopStarter       LoopStarter
 	workspaceResolver workspacepkg.RuntimeResolver
 	config            compozyconfig.AutomationConfig
@@ -236,9 +226,6 @@ type Manager struct {
 	resourceOverlayMu sync.Mutex
 	manualRuns        *sync.WaitGroup
 	shutdownDone      chan struct{}
-
-	taskActorMu       sync.RWMutex
-	sessionTaskActors map[string]taskpkg.ActorContext
 }
 
 // WithStore injects the automation persistence store.
@@ -253,14 +240,6 @@ func WithStore(store Store) Option {
 func WithSessions(sessions SessionManager) Option {
 	return func(opts *managerOptions) {
 		opts.sessions = sessions
-	}
-}
-
-// WithTasks injects the task-domain service used for task-backed automation
-// jobs.
-func WithTasks(tasks TaskService) Option {
-	return func(opts *managerOptions) {
-		opts.tasks = tasks
 	}
 }
 
@@ -367,7 +346,6 @@ func New(opts ...Option) (*Manager, error) {
 	manager := &Manager{
 		store:             options.store,
 		sessions:          options.sessions,
-		tasks:             options.tasks,
 		loopStarter:       options.loopStarter,
 		workspaceResolver: options.workspaceResolver,
 		config:            options.config,
@@ -384,10 +362,6 @@ func New(opts ...Option) (*Manager, error) {
 		now:               options.now,
 		projectedJobs:     make(map[string]Job),
 		projectedTriggers: make(map[string]Trigger),
-		sessionTaskActors: make(map[string]taskpkg.ActorContext),
-	}
-	if manager.tasks != nil {
-		manager.dispatcher.taskActors = manager
 	}
 
 	return manager, nil

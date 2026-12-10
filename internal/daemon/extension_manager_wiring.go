@@ -39,6 +39,7 @@ func (d *Daemon) applyExtensionManagerFactoryDefault() {
 				deps.SourceSessions,
 			)...,
 		)
+		registerExtensionSessionChanges(deps.Sessions, manager)
 		return newExtensionRuntimeWithMCPHostAPI(manager, hostAPIFacade)
 	}
 }

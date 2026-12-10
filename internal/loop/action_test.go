@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	speedpkg "github.com/compozy/compozy/internal/speed"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -743,7 +743,7 @@ func TestReservedActionExecutorsShouldRunAgentLoopAndTransform(t *testing.T) {
 			t.Fatalf("bind item index = %d, want 2", bind.ItemIndex)
 		}
 		if bind.TargetBindingEpoch != 5 || bind.ExpectedControlEpoch != 0 || bind.CellFence == nil ||
-			bind.CellFence.Epoch != 4 || bind.CellFence.TaskRunID != "taskrun-managed-5" {
+			bind.CellFence.Epoch != 4 || bind.CellFence.ExecutionID != "taskrun-managed-5" {
 			t.Fatalf("managed bind fence = %#v, want binding epoch 5 + exact cell owner", bind)
 		}
 		if bind.OriginSessionID != "" || bind.ProvenanceParentSessionID != "sess-provenance-parent" {
@@ -938,8 +938,8 @@ func TestReservedActionExecutorsShouldRunAgentLoopAndTransform(t *testing.T) {
 		}, loop.ActionExecutionInput{
 			WorkspaceID: "ws-1", Attempt: 2,
 			DeathResume: &loop.DeathResumeContext{
-				SourceTaskRunID: "taskrun-dead",
-				SourceSessionID: "sess-dead",
+				SourceExecutionID: "exec-dead",
+				SourceSessionID:   "sess-dead",
 				Checkpoint: &loop.DeathResumeCheckpoint{
 					SessionID: "sess-dead", EventStartSeq: 41, EventEndSeq: 44,
 					Partials: []loop.DeathResumePartial{{
@@ -953,6 +953,7 @@ func TestReservedActionExecutorsShouldRunAgentLoopAndTransform(t *testing.T) {
 		}
 		prompts := binder.promptMessages()
 		if len(prompts) != 1 || !strings.Contains(prompts[0], "Confirmed-death continuation context:") ||
+			!strings.Contains(prompts[0], `"source_execution_id":"exec-dead"`) ||
 			!strings.Contains(prompts[0], `"event_end_seq":44`) ||
 			!strings.Contains(prompts[0], "completed database migration") ||
 			strings.Contains(prompts[0], "Automatic retry context:") {
@@ -1653,10 +1654,10 @@ func newActionRegistryForTest(
 	return actions
 }
 
-func mustDaemonActor(t *testing.T) task.ActorContext {
+func mustDaemonActor(t *testing.T) actorpkg.Context {
 	t.Helper()
 
-	actor, err := task.DeriveDaemonActorContext("loop", "")
+	actor, err := actorpkg.DeriveDaemonContext("loop", "")
 	if err != nil {
 		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
 	}
@@ -1937,7 +1938,7 @@ type fakeLoopStart struct {
 	ws          loop.WorkspaceID
 	name        string
 	inputs      loop.Inputs
-	actor       task.ActorContext
+	actor       actorpkg.Context
 	hadDeadline bool
 }
 
@@ -1946,7 +1947,7 @@ func (s *fakeActionLoopStarter) Start(
 	ws loop.WorkspaceID,
 	name string,
 	inputs loop.Inputs,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (*loop.Run, error) {
 	_, hadDeadline := ctx.Deadline()
 	if s.blockUntilContextDone {

@@ -42,7 +42,7 @@ export const COMPARISON_GROUPS: readonly ComparisonGroup[] = [
     title: "Local runtime",
     rows: [
       {
-        label: "Sessions, Loops, automations, tasks, and worktrees",
+        label: "Sessions, Loops, automations, and worktrees",
         free: "Included",
         pro: "Included",
       },
@@ -146,7 +146,7 @@ export const PRICING_FAQ: readonly PricingFaqItem[] = [
     id: "what-stays-free",
     question: "What stays free?",
     answer: [
-      "Every local feature stays free: durable sessions, always-on agents, Loops, automations, tasks, worktrees, extensions, and unlimited projects and sessions on your own computers.",
+      "Every local feature stays free: durable sessions, always-on agents, Loops, automations, worktrees, extensions, and unlimited projects and sessions on your own computers.",
       "Free also includes one remote computer connected over LAN or SSH, with no time limit and no credit card required.",
     ],
   },

@@ -37,109 +37,61 @@ func ObserveHealthPayloadFromHealth(health *observepkg.Health) contract.ObserveH
 	}
 }
 
-// TaskHealthPayloadFromObserve converts observer task health into the shared status payload.
-func TaskHealthPayloadFromObserve(health observepkg.TaskHealth) contract.TaskHealthPayload {
-	return contract.TaskHealthPayload{
-		Status:                strings.TrimSpace(health.Status),
-		QueueDepthTotal:       health.QueueDepthTotal,
-		OldestQueuedAt:        optionalTime(health.OldestQueuedAt),
-		OldestQueueAgeMilli:   health.OldestQueueAgeMilli,
-		QueueDepth:            TaskQueueDepthPayloadsFromObserve(health.QueueDepth),
-		StuckRuns:             StuckTaskRunPayloadsFromObserve(health.StuckRuns),
-		ActiveOrphanRuns:      health.ActiveOrphanRuns,
-		TaskTotals:            TaskStatusTotalPayloadsFromObserve(health.TaskTotals),
-		RunTotals:             TaskRunTotalPayloadsFromObserve(health.RunTotals),
-		OwnerTotals:           TaskOwnerTotalPayloadsFromObserve(health.OwnerTotals),
-		ForcedStopsSinceStart: health.ForcedStopsSinceStart,
-		RecoverySinceStart: contract.TaskRecoveryTotalsPayload{
-			Requeued:      health.RecoverySinceStart.Requeued,
-			MarkedRunning: health.RecoverySinceStart.MarkedRunning,
-			Failed:        health.RecoverySinceStart.Failed,
-		},
+// LoopExecutionHealthPayloadFromObserve converts observer Loop-execution health into the shared status payload.
+func LoopExecutionHealthPayloadFromObserve(health observepkg.LoopExecutionHealth) contract.LoopExecutionHealthPayload {
+	var byStatus map[string]int
+	if len(health.ByStatus) > 0 {
+		byStatus = make(map[string]int, len(health.ByStatus))
+		for status, count := range health.ByStatus {
+			byStatus[string(status)] = count
+		}
+	}
+	return contract.LoopExecutionHealthPayload{
+		Status:                 strings.TrimSpace(health.Status),
+		QueueDepthTotal:        health.QueueDepthTotal,
+		OldestQueuedAt:         optionalTime(health.OldestQueuedAt),
+		OldestQueueAgeMilli:    health.OldestQueueAgeMilli,
+		ActiveExecutions:       health.ActiveExecutions,
+		ActiveOrphanExecutions: health.ActiveOrphanExecutions,
+		StuckExecutions:        StuckLoopExecutionPayloadsFromObserve(health.StuckExecutions),
+		ByStatus:               byStatus,
 	}
 }
 
-// TaskQueueDepthPayloadsFromObserve converts task queue-depth rows.
-func TaskQueueDepthPayloadsFromObserve(rows []observepkg.TaskQueueDepth) []contract.TaskQueueDepthPayload {
+// StuckLoopExecutionPayloadsFromObserve converts stuck Loop-execution diagnostics.
+func StuckLoopExecutionPayloadsFromObserve(
+	rows []observepkg.StuckLoopExecution,
+) []contract.StuckLoopExecutionPayload {
 	if len(rows) == 0 {
 		return nil
 	}
-	payloads := make([]contract.TaskQueueDepthPayload, 0, len(rows))
+	payloads := make([]contract.StuckLoopExecutionPayload, 0, len(rows))
 	for _, row := range rows {
-		payloads = append(payloads, contract.TaskQueueDepthPayload{
-			Count:               row.Count,
-			OldestQueuedAt:      optionalTime(row.OldestQueuedAt),
-			OldestQueueAgeMilli: row.OldestQueueAgeMilli,
+		payloads = append(payloads, contract.StuckLoopExecutionPayload{
+			ExecutionID: strings.TrimSpace(row.ExecutionID),
+			LoopRunID:   strings.TrimSpace(row.LoopRunID),
+			Kind:        strings.TrimSpace(string(row.Kind)),
+			NodeID:      strings.TrimSpace(row.NodeID),
+			Status:      strings.TrimSpace(string(row.Status)),
+			OriginKind:  strings.TrimSpace(string(row.OriginKind)),
+			SessionID:   strings.TrimSpace(row.SessionID),
+			AgeMillis:   row.AgeMillis,
 		})
 	}
 	return payloads
 }
 
-// StuckTaskRunPayloadsFromObserve converts stuck task-run diagnostics.
-func StuckTaskRunPayloadsFromObserve(rows []observepkg.StuckTaskRun) []contract.StuckTaskRunPayload {
-	if len(rows) == 0 {
-		return nil
+// SchedulerPauseHealthPayloadFromObserve converts observer scheduler pause state into the shared payload.
+func SchedulerPauseHealthPayloadFromObserve(
+	health observepkg.SchedulerPauseHealth,
+) contract.SchedulerPauseHealthPayload {
+	return contract.SchedulerPauseHealthPayload{
+		Paused:    health.Paused,
+		PausedBy:  strings.TrimSpace(health.PausedBy),
+		PausedAt:  optionalTime(health.PausedAt),
+		Reason:    strings.TrimSpace(health.Reason),
+		UpdatedAt: optionalTime(health.UpdatedAt),
 	}
-	payloads := make([]contract.StuckTaskRunPayload, 0, len(rows))
-	for _, row := range rows {
-		payloads = append(payloads, contract.StuckTaskRunPayload{
-			TaskID:     strings.TrimSpace(row.TaskID),
-			RunID:      strings.TrimSpace(row.RunID),
-			Status:     strings.TrimSpace(row.Status.String()),
-			OriginKind: strings.TrimSpace(string(row.OriginKind)),
-			SessionID:  strings.TrimSpace(row.SessionID),
-			AgeMillis:  row.AgeMillis,
-		})
-	}
-	return payloads
-}
-
-// TaskStatusTotalPayloadsFromObserve converts task status buckets.
-func TaskStatusTotalPayloadsFromObserve(rows []observepkg.TaskStatusTotal) []contract.TaskStatusTotalPayload {
-	if len(rows) == 0 {
-		return nil
-	}
-	payloads := make([]contract.TaskStatusTotalPayload, 0, len(rows))
-	for _, row := range rows {
-		payloads = append(payloads, contract.TaskStatusTotalPayload{
-			Scope:  strings.TrimSpace(string(row.Scope)),
-			Status: strings.TrimSpace(string(row.Status)),
-			Count:  row.Count,
-		})
-	}
-	return payloads
-}
-
-// TaskRunTotalPayloadsFromObserve converts task-run status buckets.
-func TaskRunTotalPayloadsFromObserve(rows []observepkg.TaskRunTotal) []contract.TaskRunTotalPayload {
-	if len(rows) == 0 {
-		return nil
-	}
-	payloads := make([]contract.TaskRunTotalPayload, 0, len(rows))
-	for _, row := range rows {
-		payloads = append(payloads, contract.TaskRunTotalPayload{
-			Status:     strings.TrimSpace(row.Status.String()),
-			OriginKind: strings.TrimSpace(string(row.OriginKind)),
-			Count:      row.Count,
-		})
-	}
-	return payloads
-}
-
-// TaskOwnerTotalPayloadsFromObserve converts task ownership buckets.
-func TaskOwnerTotalPayloadsFromObserve(rows []observepkg.TaskOwnerTotal) []contract.TaskOwnerTotalPayload {
-	if len(rows) == 0 {
-		return nil
-	}
-	payloads := make([]contract.TaskOwnerTotalPayload, 0, len(rows))
-	for _, row := range rows {
-		payloads = append(payloads, contract.TaskOwnerTotalPayload{
-			OwnerKind: strings.TrimSpace(string(row.OwnerKind)),
-			OwnerRef:  strings.TrimSpace(row.OwnerRef),
-			Count:     row.Count,
-		})
-	}
-	return payloads
 }
 
 // ObservePersistenceHealthPayloadFromHealth converts persistence health into the shared payload.

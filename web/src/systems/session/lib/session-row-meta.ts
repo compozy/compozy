@@ -7,6 +7,7 @@ import { sessionLaterDetails, sessionLaterSpoken } from "./session-later";
 import { maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
+import { sessionMovedTargetName } from "./session-move-state";
 import { SUBAGENT_OF_DELETED_SESSION } from "./session-subagent-summary";
 
 export interface RowMeta {
@@ -50,7 +51,10 @@ export function rowMeta({
   if (masked !== null) attention.push(masked);
   const notes: string[] = [];
   if (orphanedSubagent) notes.push(SUBAGENT_OF_DELETED_SESSION);
-  if (session.archived_at !== null) notes.push("Archived");
+  // A moved copy reads where it went, like the status line (session-machine-handoff S8).
+  const movedTo = sessionMovedTargetName(session.computer_move);
+  if (movedTo !== null) notes.push(`Moved to ${movedTo}`);
+  else if (session.archived_at !== null) notes.push("Archived");
   const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime);
   const spoken = [
     runtime?.next ? `${runtime.label}, next message: ${runtime.next.label}` : runtime?.label,

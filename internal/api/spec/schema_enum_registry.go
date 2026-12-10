@@ -5,18 +5,19 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/modelcatalog"
 
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
@@ -98,6 +99,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.TerminalInputRejectOutcome]():     contract.TerminalInputRejectOutcomeValues(),
 		reflect.TypeFor[contract.TerminalInputResolutionOutcome](): contract.TerminalInputResolutionOutcomeValues(),
 		reflect.TypeFor[contract.TerminalErrorCode]():              contract.TerminalErrorCodeValues(),
+		reflect.TypeFor[contract.ExtensionComponentStatus]():       contract.ExtensionComponentStatusValues(),
 		reflect.TypeFor[contract.IssueSeverity]():                  contract.IssueSeverityValues(),
 		reflect.TypeFor[contract.DrainState]():                     drainStateValues(),
 		reflect.TypeFor[contract.SettingsShellSessionSort]():       settingsShellSessionSortValues(),
@@ -112,31 +114,12 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[automationpkg.SchedulerCatchUpPolicy]():    automationSchedulerCatchUpPolicyValues(),
 		reflect.TypeFor[automationpkg.RetryStrategy]():             automationRetryStrategyValues(),
 		reflect.TypeFor[automationpkg.RunStatus]():                 automationRunStatusValues(),
-		reflect.TypeFor[taskpkg.Scope]():                           taskScopeValues(),
-		reflect.TypeFor[taskpkg.Status]():                          taskStatusValues(),
-		reflect.TypeFor[taskpkg.Priority]():                        taskPriorityValues(),
-		reflect.TypeFor[taskpkg.ApprovalPolicy]():                  taskApprovalPolicyValues(),
-		reflect.TypeFor[taskpkg.ApprovalState]():                   taskApprovalStateValues(),
-		reflect.TypeFor[taskpkg.RunStatus]():                       taskRunStatusValues(),
-		reflect.TypeFor[taskpkg.ActorKind]():                       taskActorKindValues(),
-		reflect.TypeFor[taskpkg.OwnerKind]():                       taskOwnerKindValues(),
-		reflect.TypeFor[taskpkg.OriginKind]():                      taskOriginKindValues(),
-		reflect.TypeFor[taskpkg.DependencyKind]():                  taskDependencyKindValues(),
-		reflect.TypeFor[taskpkg.BlockKind]():                       taskBlockKindValues(),
-		reflect.TypeFor[taskpkg.BlockedSource]():                   taskBlockedSourceValues(),
-		reflect.TypeFor[taskpkg.CoordinatorMode]():                 taskCoordinatorModeValues(),
-		reflect.TypeFor[taskpkg.WorkerMode]():                      taskWorkerModeValues(),
-		reflect.TypeFor[taskpkg.WorktreeMode]():                    taskWorktreeModeValues(),
-		reflect.TypeFor[contract.ResolvedWorktreeMode]():           contract.ResolvedWorktreeModeValues(),
-		reflect.TypeFor[taskpkg.RuntimeMode]():                     taskRuntimeModeValues(),
-		reflect.TypeFor[taskpkg.ReviewPolicy]():                    taskReviewPolicyValues(),
-		reflect.TypeFor[taskpkg.RunReviewStatus]():                 taskRunReviewStatusValues(),
-		reflect.TypeFor[taskpkg.RunReviewOutcome]():                taskRunReviewOutcomeValues(),
-		reflect.TypeFor[contract.TaskInboxLane]():                  taskInboxLaneValues(),
-		reflect.TypeFor[contract.LoopProvenanceRole]():             contract.LoopProvenanceRoleValues(),
+		reflect.TypeFor[actor.Kind]():                              actorKindValues(),
+		reflect.TypeFor[actor.OriginKind]():                        actorOriginKindValues(),
+		reflect.TypeFor[execution.Kind]():                          loopExecutionKindValues(),
+		reflect.TypeFor[execution.Status]():                        loopExecutionStatusValues(),
 		reflect.TypeFor[contract.AgentCreateScope]():               agentCreateScopeValues(),
 		reflect.TypeFor[contract.AgentOrigin]():                    agentOriginValues(),
-		reflect.TypeFor[contract.CoordinatorConfigSource]():        coordinatorConfigSourceValues(),
 		reflect.TypeFor[contract.RoleResolutionMode]():             roleResolutionModeValues(),
 		reflect.TypeFor[contract.LoopSource]():                     loopSourceValues(),
 		reflect.TypeFor[contract.LoopRunStatus]():                  loopRunStatusValues(),

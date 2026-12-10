@@ -44,7 +44,11 @@ func (r *Registry) RoundTrip(
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
-	response, err := link.transport.RoundTrip(out)
+	transport := link.transport
+	if _, bounded := ctx.Deadline(); bounded && movePeerCanWaitForHeaders(out) {
+		transport = link.moveTransport
+	}
+	response, err := transport.RoundTrip(out)
 	if err != nil {
 		return nil, ErrOffline
 	}
@@ -106,4 +110,28 @@ func bridgePath(path string) bool {
 		}
 	}
 	return true
+}
+
+func movePeerCanWaitForHeaders(req *http.Request) bool {
+	if req.Method != http.MethodPost {
+		return false
+	}
+	peer, ok := strings.CutPrefix(req.URL.Path, "/api/session-moves/peer/")
+	if !ok {
+		return false
+	}
+	switch peer {
+	case "check-target", "inspect", "add-project":
+		return true
+	}
+	_, operation, ok := strings.Cut(peer, "/")
+	if !ok {
+		return false
+	}
+	switch operation {
+	case "admit", "export", "prepare", "decide", "activate", "abort", "complete":
+		return true
+	default:
+		return false
+	}
 }

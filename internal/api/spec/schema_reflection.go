@@ -47,9 +47,10 @@ func reflectSchemaValue(
 		}
 	}
 	sources := make(map[*openapi3.Schema]reflect.Type)
+	generated := make(openapi3.Schemas)
 	schemaRef, err := openapi3gen.NewSchemaRefForValue(
 		value,
-		schemas,
+		generated,
 		openapi3gen.CreateTypeNameGenerator(func(t reflect.Type) string {
 			if name := names[t]; name != "" {
 				return name
@@ -71,6 +72,11 @@ func reflectSchemaValue(
 	)
 	if err != nil {
 		return nil, nil, err
+	}
+	for name, ref := range generated {
+		if !recursivePanelType(sources[ref.Value]) {
+			schemas[name] = ref
+		}
 	}
 	resolveSchemaReferences(schemaRef, schemas, make(map[*openapi3.Schema]struct{}))
 	applySchemaRequirements(schemaRef, rootType)
@@ -205,6 +211,7 @@ func schemaCustomizer(_ string, t reflect.Type, tag reflect.StructTag, schema *o
 		schema.Min = new(float64(0))
 		schema.Max = nil
 	}
+	normalizePanelSchema(t, schema)
 	if customizer, ok := schemaCustomizers[t]; ok {
 		customizer(schema)
 		return nil

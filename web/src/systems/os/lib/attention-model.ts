@@ -26,7 +26,6 @@ import {
   type SessionPayload,
 } from "@/systems/session";
 import type { MCPAuthNoticeTarget } from "@/systems/settings";
-import type { TaskDashboardView, TaskListItem } from "@/systems/tasks";
 import type { LoopRequestAttentionItem } from "@/systems/loops";
 
 import { terminalInputAttentionTitle } from "@/systems/terminal";
@@ -35,7 +34,6 @@ import { compareAttentionRecency } from "./attention-order";
 
 export interface OsAttentionBadges {
   sessions?: number;
-  tasks?: number;
   loops?: number;
   terminal?: number;
 }
@@ -59,16 +57,6 @@ export interface OsSessionAttentionRow {
   stale: boolean;
 }
 
-export interface OsTaskAttentionRow {
-  workspaceId?: string;
-  reason?: string;
-  workspaceLabel?: string;
-  kind: "task";
-  id: string;
-  title: string;
-  identifier?: string;
-}
-
 export interface OsLoopNodeAttentionRow {
   kind: "loop-node";
   id: string;
@@ -76,7 +64,10 @@ export interface OsLoopNodeAttentionRow {
   workspaceLabel?: string;
   runId?: string;
   title: string;
-  state: "waiting" | "attention";
+  state: "waiting" | "quarantined" | "attention";
+  /** Why it stopped, in plain words; without it the row names the state. */
+  reason?: string;
+  changedAt?: string;
 }
 
 export interface OsLoopRequestAttentionRow {
@@ -90,6 +81,8 @@ export interface OsLoopRequestAttentionRow {
   nodeId: string;
   itemIndex: number;
   requestKind: "ask" | "review";
+  /** What the Loop wants, in plain words; without it the row names the kind. */
+  reason?: string;
   openedAt: string;
   expiresAt?: string;
   stale: boolean;
@@ -163,6 +156,22 @@ export interface OsOperatorNoticeAttentionRow {
 }
 
 /**
+ * A retired `task.run.pre_claim` safety hook that no longer blocks claims.
+ * Clear all skips it; only its own mark-as-read clears it.
+ */
+export interface OsRetiredHookAttentionRow {
+  kind: "retired-hook";
+  id: string;
+  notificationId?: string;
+  title: string;
+  workspaceId: string;
+  workspaceLabel: string;
+  reason: string;
+  occurredAt: string;
+  stale: boolean;
+}
+
+/**
  * A remote MCP provider ended a server's sign-in. The row opens that server in Settings › MCP
  * servers, where Reauthorize signs in again; a new sign-in or a logout clears it.
  */
@@ -183,21 +192,31 @@ export interface OsMcpAuthAttentionRow {
 
 export type OsAttentionRow = (
   | OsSessionAttentionRow
-  | OsTaskAttentionRow
   | OsLoopNodeAttentionRow
   | OsLoopRequestAttentionRow
   | OsTerminalInputAttentionRow
   | OsLayoutUpgradeAttentionRow
   | OsAutomationFailureAttentionRow
   | OsOperatorNoticeAttentionRow
+  | OsRetiredHookAttentionRow
   | OsMcpAuthAttentionRow
 ) & { notificationId?: string };
 
 export interface OsAttentionSections {
-  /** Questions, permissions, failures, task approvals, loop nodes. */
+  /** Questions, permissions, failures, loop nodes, retired safety hooks. */
   needsYou: OsAttentionRow[];
   /** Finished-unseen sessions and news that asks nothing (a layout upgrade) — visible, never counted. */
   finished: (OsSessionAttentionRow | OsLayoutUpgradeAttentionRow)[];
+}
+
+/** Rows that Clear all leaves alone until acknowledged individually. */
+export function isClearAllSkippedRow(row: OsAttentionRow): boolean {
+  return row.kind === "retired-hook";
+}
+
+/** True when at least one listed notification can be cleared by Clear all. */
+export function hasBulkClearableNotifications(sections: OsAttentionSections): boolean {
+  return sections.finished.length > 0 || sections.needsYou.some(row => !isClearAllSkippedRow(row));
 }
 
 export interface OsAttentionSummary {
@@ -238,8 +257,6 @@ export interface DeriveAttentionBadgesInput {
   /** Exact cross-workspace counts from the daemon; null while unavailable. */
   summary: OsAttentionSummary | null;
   summaryStale: boolean;
-  dashboard: TaskDashboardView | null;
-  tasksStale: boolean;
   loopsPending?: number;
 }
 
@@ -247,7 +264,6 @@ export function deriveAttentionBadges(input: DeriveAttentionBadgesInput): OsAtte
   const loops = visibleCount(input.loopsPending ?? 0, false);
   return {
     sessions: visibleCount(input.summary?.needsYou ?? 0, input.summaryStale),
-    tasks: visibleCount(input.dashboard?.totals.awaiting_approval_tasks ?? 0, input.tasksStale),
     ...(loops === undefined ? {} : { loops }),
   };
 }
@@ -259,8 +275,6 @@ export interface DeriveAttentionSectionsInput {
   /** Workspace id → display name. A missing entry falls back to the id. */
   workspaceLabels: ReadonlyMap<string, string>;
   mutedWorkspaceIds: ReadonlySet<string>;
-  tasks: readonly TaskListItem[];
-  taskRowsStale: boolean;
   /** Daemon presence probes — the row renders only when that state has an item. */
   loopWaitingPresent: boolean;
   loopAttentionPresent: boolean;
@@ -311,19 +325,6 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
   const needsYouSessions = input.sessions.filter(isNeedsYouSession).sort(compareAttentionRecency);
   const finishedSessions = input.sessions.filter(isFinishedSession).sort(compareAttentionRecency);
 
-  const taskRows: OsTaskAttentionRow[] = [];
-  if (!input.taskRowsStale) {
-    for (const task of input.tasks) {
-      if (task.approval_state !== "pending") continue;
-      taskRows.push({
-        kind: "task",
-        id: task.id,
-        title: task.title,
-        ...(task.identifier ? { identifier: task.identifier } : {}),
-      });
-    }
-  }
-
   const loopRows: OsLoopNodeAttentionRow[] = [];
   if (input.loopWaitingPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS[0]);
   if (input.loopAttentionPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS[1]);
@@ -367,7 +368,6 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
   return {
     needsYou: [
       ...needsYouSessions.map(session => toSessionRow(session, input)),
-      ...taskRows,
       ...requestRows,
       ...loopRows,
       ...terminalRows,
@@ -377,7 +377,5 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
 }
 
 export function attentionCount(badges: OsAttentionBadges): number {
-  return (
-    (badges.sessions ?? 0) + (badges.tasks ?? 0) + (badges.loops ?? 0) + (badges.terminal ?? 0)
-  );
+  return (badges.sessions ?? 0) + (badges.loops ?? 0) + (badges.terminal ?? 0);
 }

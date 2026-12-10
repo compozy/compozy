@@ -108,12 +108,11 @@ func newHandlerFixture(
 	observer testutil.StubObserver,
 	workspaces testutil.StubWorkspaceService,
 ) handlerFixture {
-	return newHandlerFixtureWithAutomationAndTasks(
+	return newHandlerFixtureWithAutomation(
 		t,
 		manager,
 		observer,
 		testutil.StubAutomationManager{},
-		&testutil.StubTaskManager{},
 		workspaces,
 	)
 }
@@ -125,47 +124,11 @@ func newHandlerFixtureWithAutomation(
 	automation testutil.StubAutomationManager,
 	workspaces testutil.StubWorkspaceService,
 ) handlerFixture {
-	return newHandlerFixtureWithAutomationAndTasks(
-		t,
-		manager,
-		observer,
-		automation,
-		&testutil.StubTaskManager{},
-		workspaces,
-	)
-}
-
-func newHandlerFixtureWithTasks(
-	t *testing.T,
-	manager *testutil.StubSessionManager,
-	observer testutil.StubObserver,
-	tasks *testutil.StubTaskManager,
-	workspaces testutil.StubWorkspaceService,
-) handlerFixture {
-	return newHandlerFixtureWithAutomationAndTasks(
-		t,
-		manager,
-		observer,
-		testutil.StubAutomationManager{},
-		tasks,
-		workspaces,
-	)
-}
-
-func newHandlerFixtureWithAutomationAndTasks(
-	t *testing.T,
-	manager *testutil.StubSessionManager,
-	observer testutil.StubObserver,
-	automation testutil.StubAutomationManager,
-	tasks *testutil.StubTaskManager,
-	workspaces testutil.StubWorkspaceService,
-) handlerFixture {
 	return newHandlerFixtureWithRuntime(
 		t,
 		manager,
 		observer,
 		automation,
-		tasks,
 		workspaces,
 	)
 }
@@ -175,8 +138,6 @@ func newHandlerFixtureWithRuntime(
 	manager *testutil.StubSessionManager,
 	observer testutil.StubObserver,
 	automation testutil.StubAutomationManager,
-	tasks *testutil.StubTaskManager,
-
 	workspaces testutil.StubWorkspaceService,
 ) handlerFixture {
 	t.Helper()
@@ -199,14 +160,12 @@ func newHandlerFixtureWithRuntime(
 		SessionCatalog:               manager,
 		Observer:                     observer,
 		Automation:                   automation,
-		Tasks:                        tasks,
-
-		Workspaces:          workspaces,
-		AgentDefinitionSync: noOpAgentDefinitionSync{},
-		HomePaths:           homePaths,
-		Config:              cfg,
-		Logger:              testutil.DiscardLogger(),
-		StartedAt:           time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC),
+		Workspaces:                   workspaces,
+		AgentDefinitionSync:          noOpAgentDefinitionSync{},
+		HomePaths:                    homePaths,
+		Config:                       cfg,
+		Logger:                       testutil.DiscardLogger(),
+		StartedAt:                    time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC),
 		Now: func() time.Time {
 			return time.Date(2026, 4, 3, 12, 0, 1, 0, time.UTC)
 		},
@@ -296,65 +255,13 @@ func newHandlerFixtureWithRuntime(
 	engine.POST("/webhooks/global/:endpoint", handlers.DeliverGlobalWebhook)
 	engine.POST("/webhooks/workspaces/:workspace_id/:endpoint", handlers.DeliverWorkspaceWebhook)
 
-	engine.GET("/tasks", handlers.ListTasks)
-	engine.POST("/tasks", handlers.CreateTask)
-	engine.GET("/tasks/:id", handlers.GetTask)
-	engine.DELETE("/tasks/:id", handlers.DeleteTask)
-	engine.PATCH("/tasks/:id", handlers.UpdateTask)
-	engine.GET("/tasks/:id/execution-profile", handlers.GetTaskExecutionProfile)
-	engine.PUT("/tasks/:id/execution-profile", handlers.SetTaskExecutionProfile)
-	engine.PATCH("/tasks/:id/execution-profile/worktree", handlers.SetTaskWorktreePolicy)
-	engine.DELETE("/tasks/:id/execution-profile", handlers.DeleteTaskExecutionProfile)
-
-	engine.GET("/tasks/:id/reviews", handlers.ListTaskReviews)
-	engine.POST("/tasks/:id/publish", handlers.PublishTask)
-	engine.POST("/tasks/:id/start", handlers.StartTask)
-	engine.POST("/tasks/:id/cancel", handlers.CancelTask)
-	engine.POST("/tasks/:id/pause", handlers.PauseTask)
-	engine.POST("/tasks/:id/resume", handlers.ResumeTask)
-	engine.POST("/tasks/:id/children", handlers.CreateChildTask)
-	engine.POST("/tasks/:id/dependencies", handlers.AddTaskDependency)
-	engine.DELETE("/tasks/:id/dependencies/:depends_on_id", handlers.RemoveTaskDependency)
-	engine.GET("/tasks/:id/runs", handlers.ListTaskRuns)
-	engine.GET("/tasks/:id/inspect", handlers.InspectTask)
-	engine.GET("/tasks/:id/timeline", handlers.TaskTimeline)
-	engine.GET("/tasks/:id/stream", handlers.StreamTask)
-	engine.GET("/tasks/:id/tree", handlers.TaskTree)
-	engine.POST("/tasks/:id/approve", handlers.ApproveTask)
-	engine.POST("/tasks/:id/reject", handlers.RejectTask)
-	engine.POST("/tasks/:id/triage/read", handlers.MarkTaskRead)
-	engine.POST("/tasks/:id/triage/archive", handlers.ArchiveTask)
-	engine.POST("/tasks/:id/triage/dismiss", handlers.DismissTask)
-	engine.POST("/tasks/:id/runs", handlers.EnqueueTaskRun)
-	engine.POST("/tasks/:id/runs/fan-out", handlers.FanOutTaskRuns)
-	engine.GET("/task-runs/:id", handlers.GetTaskRun)
-	engine.GET("/task-runs/:id/result", handlers.ReadTaskRunResult)
-
-	engine.GET("/runs/:id/inspect", handlers.InspectRun)
-	engine.POST("/runs/:id/release", handlers.ForceReleaseTaskRun)
-	engine.POST("/runs/:id/fail", handlers.ForceFailTaskRun)
-	engine.POST("/runs/:id/retry", handlers.RetryTaskRun)
-	engine.POST("/runs/bulk/release", handlers.BulkForceReleaseTaskRuns)
-	engine.POST("/runs/bulk/fail", handlers.BulkForceFailTaskRuns)
 	engine.GET("/scheduler", handlers.GetScheduler)
 	engine.POST("/scheduler/pause", handlers.PauseScheduler)
 	engine.POST("/scheduler/resume", handlers.ResumeScheduler)
 	engine.POST("/scheduler/drain", handlers.DrainScheduler)
-	engine.GET("/scheduler/backlog", handlers.GetSchedulerBacklog)
-	engine.POST("/task-runs/:id/start", handlers.StartTaskRun)
-	engine.POST("/task-runs/:id/attach-session", handlers.AttachTaskRunSession)
-	engine.POST("/task-runs/:id/complete", handlers.CompleteTaskRun)
-	engine.POST("/task-runs/:id/fail", handlers.FailTaskRun)
-	engine.POST("/task-runs/:id/cancel", handlers.CancelTaskRun)
-	engine.POST("/task-runs/:id/reviews", handlers.RequestTaskRunReview)
-	engine.GET("/task-runs/:id/reviews", handlers.ListTaskRunReviews)
-	engine.GET("/task-reviews/:id", handlers.GetTaskRunReview)
-	engine.POST("/task-reviews/:id/verdict", handlers.SubmitTaskRunReviewVerdict)
 	engine.GET("/observe/overview", handlers.ObserveOverview)
 	engine.GET("/permissions/rollup", handlers.PermissionRollup)
 	engine.GET("/permissions", handlers.PermissionEntries)
-	engine.GET("/observe/tasks/dashboard", handlers.TaskDashboard)
-	engine.GET("/observe/tasks/inbox", handlers.TaskInbox)
 	engine.POST("/workspaces", handlers.CreateWorkspace)
 	engine.GET("/workspaces", handlers.ListWorkspaces)
 	engine.GET("/workspaces/:workspace_id", handlers.GetWorkspace)

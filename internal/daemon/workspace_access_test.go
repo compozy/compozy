@@ -13,14 +13,11 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
-	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
@@ -302,7 +299,11 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		t.Parallel()
 		sessions := sessionsFor(workspaceaccess.ModeApproveAll)
 		binder := newNativeWorkspaceInputBinder(nativeTestWorkspaceService(t), sessions, newPolicy(t, sessions), nil)
-		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDTaskList, toolspkg.ToolIDAgentCreate, toolspkg.ToolIDExtensionsInstall} {
+		for _, id := range []toolspkg.ToolID{
+			toolspkg.ToolIDConfigList,
+			toolspkg.ToolIDAgentCreate,
+			toolspkg.ToolIDExtensionsInstall,
+		} {
 			t.Run("Should authorize the global scope for "+string(id), func(t *testing.T) {
 				var descriptor toolspkg.Descriptor
 				for _, item := range builtintools.NativeDescriptors() {
@@ -510,74 +511,6 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 					t.Fatal(err)
 				}
 				check(false)
-			})
-		}
-	})
-	t.Run("Should preserve authorized global and all task catalog scopes through dispatch", func(t *testing.T) {
-		t.Parallel()
-		sessions := sessionsFor(workspaceaccess.ModeApproveAll)
-		status := sessions.StatusFn
-		sessions.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
-			info, err := status(ctx, id)
-			if info != nil {
-				info.ProfileID = store.DefaultProfileID
-			}
-			return info, err
-		}
-		policy := newPolicy(t, sessions)
-		db := openDaemonTestGlobalDB(t)
-		now := time.Now().UTC()
-		if err := db.InsertWorkspace(t.Context(), workspacepkg.Workspace{
-			ID: homeWorkspace, Name: "catalog", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		tasks, err := taskpkg.NewManager(taskpkg.WithStore(db), taskpkg.WithWorkspaceAccessPolicy(policy))
-		if err != nil {
-			t.Fatal(err)
-		}
-		operator, err := taskpkg.DeriveHumanActorContext("fixture", taskpkg.OriginKindCLI, "task.create")
-		if err != nil {
-			t.Fatal(err)
-		}
-		global, err := tasks.CreateTask(t.Context(), taskpkg.CreateTask{
-			ProfileID: store.DefaultProfileID, Scope: taskpkg.ScopeGlobal, Title: "User work",
-		}, operator)
-		if err != nil {
-			t.Fatal(err)
-		}
-		project, err := tasks.CreateTask(t.Context(), taskpkg.CreateTask{
-			ProfileID: store.DefaultProfileID, Scope: taskpkg.ScopeWorkspace,
-			WorkspaceID: homeWorkspace, Title: "Project work",
-		}, operator)
-		if err != nil {
-			t.Fatal(err)
-		}
-		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, &daemonNativeToolsDeps{
-			Sessions: sessions, Tasks: tasks, Workspaces: nativeTestWorkspaceService(t),
-		}, toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()), policy)
-		for _, requested := range []string{"global", "all"} {
-			t.Run("Should preserve task catalog scope "+requested, func(t *testing.T) {
-				result, err := registry.Call(t.Context(), actorScope, toolspkg.CallRequest{
-					ToolID: toolspkg.ToolIDTaskList,
-					Input:  json.RawMessage(`{"scope":"` + requested + `","include_drafts":true}`),
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				var payload contract.TasksResponse
-				if err := json.Unmarshal(result.Structured, &payload); err != nil {
-					t.Fatal(err)
-				}
-				want := 1
-				if requested == "all" {
-					want = 2
-					requireNativeStructuredContains(t, result, []byte(project.ID))
-				}
-				if len(payload.Tasks) != want || payload.Page.Total != want {
-					t.Fatalf("task catalog %s = %#v", requested, payload)
-				}
-				requireNativeStructuredContains(t, result, []byte(global.ID))
 			})
 		}
 	})

@@ -13,11 +13,12 @@ import (
 
 // Projector routes ordered events to deterministic, independently rebuildable entries.
 type Projector struct {
-	state      ProjectionState
-	resolver   ProjectionResolver
-	identities map[string]EntryIdentity
-	toolRoutes map[string]string
-	latest     map[string]string
+	state           ProjectionState
+	resolver        ProjectionResolver
+	identities      map[string]EntryIdentity
+	toolRoutes      map[string]string
+	latest          map[string]string
+	componentClaims map[string]string
 }
 
 // NewProjector starts an incremental projection from durable routing state.
@@ -34,11 +35,12 @@ func NewProjector(state ProjectionState, resolver ProjectionResolver) (*Projecto
 		return nil, fmt.Errorf("%w: negative generation %d", ErrProjectionCorrupt, state.Generation)
 	}
 	return &Projector{
-		state:      state,
-		resolver:   resolver,
-		identities: make(map[string]EntryIdentity),
-		toolRoutes: make(map[string]string),
-		latest:     make(map[string]string),
+		state:           state,
+		resolver:        resolver,
+		identities:      make(map[string]EntryIdentity),
+		toolRoutes:      make(map[string]string),
+		latest:          make(map[string]string),
+		componentClaims: make(map[string]string),
 	}, nil
 }
 
@@ -93,6 +95,9 @@ func (p *Projector) Assign(ctx context.Context, stored store.SessionEvent) (Assi
 		identity.Complete = true
 	}
 	p.remember(identity)
+	if component := decoded.component; component != nil && component.Status == store.ComponentPending {
+		p.componentClaims[component.BlockID] = identity.Key
+	}
 
 	if kind == EntryKindAssistant && !routed {
 		p.state.ActiveEntryKey = identity.Key
@@ -114,8 +119,9 @@ func (p *Projector) completeActiveBoundary(
 	kind EntryKind,
 	boundarySequence int64,
 ) ([]string, error) {
-	// A report lands beside a running turn without ending the assistant message it interrupts.
-	if kind == EntryKindAssistant || kind == EntryKindReport || strings.TrimSpace(p.state.ActiveEntryKey) == "" {
+	// Auxiliary entries can land beside a running turn without ending its assistant message.
+	if kind == EntryKindAssistant || kind == EntryKindReport || kind == EntryKindComponent ||
+		strings.TrimSpace(p.state.ActiveEntryKey) == "" {
 		return nil, nil
 	}
 	identity, ok, err := p.resolveIdentity(ctx, p.state.ActiveEntryKey)
@@ -141,6 +147,9 @@ func (p *Projector) routeExisting(
 ) (EntryIdentity, bool, error) {
 	if kind == EntryKindCompaction {
 		return p.resolveIdentity(ctx, p.compactionEntryKey(decoded))
+	}
+	if kind == EntryKindComponent {
+		return p.routeComponent(ctx, decoded)
 	}
 	if kind != EntryKindAssistant {
 		return EntryIdentity{}, false, nil
@@ -209,7 +218,7 @@ func (p *Projector) newIdentity(decoded *decodedStoredEvent, kind EntryKind) Ent
 	case EntryKindSystem:
 		logicalID = inputMessageID(decoded, UIRoleSystem)
 		baseID = logicalID
-	case EntryKindReport:
+	case EntryKindReport, EntryKindComponent:
 		logicalID = strings.TrimSpace(decoded.stored.ID)
 		baseID = logicalID
 	case EntryKindMarker:
@@ -303,6 +312,9 @@ func (p *Projector) resolveLatest(
 }
 
 func classifyProjectionEvent(decoded *decodedStoredEvent) EntryKind {
+	if decoded.stored.Type == store.ComponentBlockEvent {
+		return EntryKindComponent
+	}
 	if decoded.stored.Type == ReportEventType {
 		return EntryKindReport
 	}

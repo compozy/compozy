@@ -96,7 +96,7 @@ func loopSuccessRate(aggregate contract.LoopCatalogAggregatePayload) float64 {
 	return float64(aggregate.Succeeded) / float64(aggregate.Runs)
 }
 
-func loopRunPayload(run looppkg.Run) (contract.LoopRunPayload, error) {
+func loopRunPayload(run *looppkg.Run) (contract.LoopRunPayload, error) {
 	startMetadata, err := cloneLoopAPIMap(run.StartMetadata)
 	if err != nil {
 		return contract.LoopRunPayload{}, err
@@ -135,6 +135,7 @@ func loopRunPayload(run looppkg.Run) (contract.LoopRunPayload, error) {
 		TokensUsed:        run.TokensUsed,
 		ParentLoopRunID:   string(run.ParentLoopRunID),
 		PauseRequested:    run.PauseRequested,
+		PauseReason:       run.PauseReasonSnapshot(),
 		Inputs:            inputs,
 	}
 	payload.BestGeneration = cloneOptional(run.BestGeneration)
@@ -163,7 +164,8 @@ func cloneOptional[T any](value *T) *T {
 
 func loopRunsAggregate(runs []looppkg.Run) contract.LoopRunsAggregatePayload {
 	var aggregate contract.LoopRunsAggregatePayload
-	for _, run := range runs {
+	for idx := range runs {
+		run := &runs[idx]
 		aggregate.Total++
 		if run.Historical {
 			aggregate.Historical++

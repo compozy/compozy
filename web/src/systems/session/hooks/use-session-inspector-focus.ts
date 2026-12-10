@@ -1,7 +1,7 @@
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 
-import { sessionInspectorStore } from "./use-session-inspector-state";
+import { setSessionInspectorOpen } from "./use-session-inspector-state";
 
 export type SessionInspectorFocusSection = "subagents";
 
@@ -36,7 +36,7 @@ export function requestSessionInspectorSection(
 ): void {
   if (!sessionId) return;
   sessionInspectorFocusStore.trigger.sectionRequested({ sessionId, section });
-  sessionInspectorStore.trigger.inspectorVisibilityChanged({ sessionId, open: true });
+  setSessionInspectorOpen(sessionId, true);
 }
 
 /** Whether this session's inspector should land on `section`; `land` consumes the request. */

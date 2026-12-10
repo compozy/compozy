@@ -17,7 +17,7 @@ structured output. Never guess a schema — resolve `compozy__tool_info` for the
 
 ## Long-running command gates
 
-Coordinator claims renew while inline gates execute; `last_progress_at` advances without redispatching
+Loop execution leases renew while inline gates execute; `last_progress_at` advances without redispatching
 the active attempt. Completed gate attempts and machine verdicts are committed after evaluation.
 A successful gate attempt means the evaluation completed; consult its verdict for approval or rejection.
 Every command must keep its work in the foreground: the entire local process group is cleaned up
@@ -35,41 +35,46 @@ effort within that grace. Slow remote cleanup still requires author-owned recove
 
 ## The Tool Set And CLI Verbs
 
-Toolset `compozy__loops` — 29 native tools. All 26 Loop tools have matching `compozy loop` verbs;
+Toolset `compozy__loops` — 34 native tools. All 31 Loop tools have matching `compozy loop` verbs;
 the three session-bound Goal tools use the session command/native control and report surfaces. The CLI also exposes
-operator-focused `edit`, `why`, `events`, and run-scoped `nodes` reads without new native tool IDs.
+operator-focused `edit`, `why`, `events`, `execution show`, and run-scoped `nodes` reads without new native tool IDs.
 
-| Native tool                  | Mode                            | CLI                         | Purpose                                                                                      |
-| ---------------------------- | ------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
-| `compozy__loop_list`         | read                            | `compozy loop list`         | List Loop definitions in the workspace.                                                      |
-| `compozy__loop_inspect`      | read                            | `compozy loop inspect`      | Read one definition: inputs, contract, start bindings, version.                              |
-| `compozy__loop_validate`     | read                            | `compozy loop validate`     | Lint + compile a definition without saving.                                                  |
-| `compozy__loop_status`       | read                            | `compozy loop status`       | Read one run's status with generation detail.                                                |
-| `compozy__loop_runs`         | read                            | `compozy loop runs`         | List runs in the workspace.                                                                  |
-| `compozy__loop_requests`     | read                            | `compozy loop requests`     | List pending or resolved human requests.                                                     |
-| `compozy__loop_request`      | read                            | `compozy loop request`      | Read one request with its full redacted context.                                             |
-| `compozy__loop_respond`      | mutating · **capability-gated** | `compozy loop respond`      | Admit one schema-valid request answer or review decision.                                    |
-| `compozy__loop_node_amend`   | mutating · **capability-gated** | `compozy loop node amend`   | Append an overlay to one parked, settled node output.                                        |
-| `compozy__loop_diff`         | read                            | `compozy loop diff`         | Compare generations or same-Loop runs.                                                       |
-| `compozy__loop_rerun`        | mutating · **capability-gated** | `compozy loop rerun`        | Rerun one settled node and its dependents.                                                   |
-| `compozy__loop_fork`         | mutating · **capability-gated** | `compozy loop fork`         | Create a linked run from a historical generation.                                            |
-| `compozy__loop_create`       | mutating                        | `compozy loop create`       | Create/fork, or CAS-publish when `expected_version` is set.                                  |
-| `compozy__loop_run`          | mutating                        | `compozy loop run`          | Start a run, or dry-run with `dry: true` / `--dry-run`.                                      |
-| `compozy__loop_configure`    | mutating                        | `compozy loop configure`    | Write per-Loop runtime config overrides.                                                     |
-| `compozy__loop_pause`        | mutating                        | `compozy loop pause`        | Request a generation-boundary pause.                                                         |
-| `compozy__loop_resume`       | mutating                        | `compozy loop resume`       | Resume a paused or pause-requested run.                                                      |
-| `compozy__loop_approve`      | mutating · **capability-gated** | `compozy loop approve`      | Apply one human-gate decision.                                                               |
-| `compozy__loop_cancel`       | destructive                     | `compozy loop cancel`       | Immediately cancel one active run and stop its owned sessions.                               |
-| `compozy__loop_nodes`        | read                            | `compozy loop nodes`        | List waiting, quarantined, attention, or retrying nodes.                                     |
-| `compozy__loop_node_pause`   | mutating                        | `compozy loop node pause`   | Pause one authored node or addressed fan-out cell.                                           |
-| `compozy__loop_node_resume`  | mutating                        | `compozy loop node resume`  | Resume one paused node, cell, or manual wait.                                                |
-| `compozy__loop_node_cancel`  | destructive                     | `compozy loop node cancel`  | Immediately cancel one authored node or addressed cell.                                      |
-| `compozy__loop_node_requeue` | mutating                        | `compozy loop node requeue` | Requeue one quarantined node into a successor generation.                                    |
-| `compozy__loop_delete`       | destructive                     | `compozy loop delete`       | Delete a writable definition plus its config and editor annotations.                         |
-| `compozy__goal_get`          | read · session-scoped           | `/goal status`              | Read the caller session's visible Goal, including terminal-until-clear.                      |
-| `compozy__goal_control`      | mutating · session-scoped       | `session goal`              | Set, replace, pause, resume, stop, clear, or inspect a Goal on an authorized target session. |
-| `compozy__goal_report`       | mutating · prompt-scoped        | —                           | Record one current-prompt `complete` or evidenced `blocked` boundary intent.                 |
-| `compozy__loop_turns`        | read                            | `compozy loop turns`        | Read a Run's total-order Goal turn audit with cursor and node/item filters.                  |
+| Native tool                      | Mode                            | CLI                                  | Purpose                                                                                      |
+| -------------------------------- | ------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `compozy__loop_list`             | read                            | `compozy loop list`                  | List Loop definitions in the workspace.                                                      |
+| `compozy__loop_inspect`          | read                            | `compozy loop inspect`               | Read one definition: inputs, contract, start bindings, version.                              |
+| `compozy__loop_validate`         | read                            | `compozy loop validate`              | Lint + compile a definition without saving.                                                  |
+| `compozy__loop_status`           | read                            | `compozy loop status`                | Read one run's status with generation detail.                                                |
+| `compozy__loop_runs`             | read                            | `compozy loop runs`                  | List runs in the workspace.                                                                  |
+| `compozy__loop_executions`       | read                            | `compozy loop executions`            | List daemon-owned Loop execution attempts with run, node, kind, and status filters.          |
+| `compozy__loop_execution_result` | read                            | `compozy loop execution result`      | Page exact bytes behind an execution attempt's inline result or `result_ref`.                |
+| `compozy__loop_requests`         | read                            | `compozy loop requests`              | List pending or resolved human requests.                                                     |
+| `compozy__loop_request`          | read                            | `compozy loop request`               | Read one request with its full redacted context.                                             |
+| `compozy__loop_respond`          | mutating · **capability-gated** | `compozy loop respond`               | Admit one schema-valid request answer or review decision.                                    |
+| `compozy__loop_node_amend`       | mutating · **capability-gated** | `compozy loop node amend`            | Append an overlay to one parked, settled node output.                                        |
+| `compozy__loop_nodes_amend`      | mutating · **capability-gated** | `compozy loop node amend --reason`   | Amend quarantined watch nodes matching one quarantine reason in bulk.                        |
+| `compozy__loop_diff`             | read                            | `compozy loop diff`                  | Compare generations or same-Loop runs.                                                       |
+| `compozy__loop_rerun`            | mutating · **capability-gated** | `compozy loop rerun`                 | Rerun one settled node and its dependents.                                                   |
+| `compozy__loop_fork`             | mutating · **capability-gated** | `compozy loop fork`                  | Create a linked run from a historical generation.                                            |
+| `compozy__loop_create`           | mutating                        | `compozy loop create`                | Create/fork, or CAS-publish when `expected_version` is set.                                  |
+| `compozy__loop_run`              | mutating                        | `compozy loop run`                   | Start a run, or dry-run with `dry: true` / `--dry-run`.                                      |
+| `compozy__loop_configure`        | mutating                        | `compozy loop configure`             | Write per-Loop runtime config overrides.                                                     |
+| `compozy__loop_pause`            | mutating                        | `compozy loop pause`                 | Request a generation-boundary pause.                                                         |
+| `compozy__loop_resume`           | mutating                        | `compozy loop resume`                | Resume a paused or pause-requested run.                                                      |
+| `compozy__loop_approve`          | mutating · **capability-gated** | `compozy loop approve`               | Apply one human-gate decision.                                                               |
+| `compozy__loop_cancel`           | destructive                     | `compozy loop cancel`                | Immediately cancel one active run and stop its owned sessions.                               |
+| `compozy__loop_nodes`            | read                            | `compozy loop nodes`                 | List waiting, quarantined, attention, or retrying nodes.                                     |
+| `compozy__loop_node_pause`       | mutating                        | `compozy loop node pause`            | Pause one authored node or addressed fan-out cell.                                           |
+| `compozy__loop_node_resume`      | mutating                        | `compozy loop node resume`           | Resume one paused node, cell, or manual wait.                                                |
+| `compozy__loop_node_cancel`      | destructive                     | `compozy loop node cancel`           | Immediately cancel one authored node or addressed cell.                                      |
+| `compozy__loop_nodes_cancel`     | destructive                     | `compozy loop node cancel --reason`  | Cancel quarantined nodes matching one quarantine reason in bulk.                             |
+| `compozy__loop_node_requeue`     | mutating                        | `compozy loop node requeue`          | Requeue one quarantined node into a successor generation.                                    |
+| `compozy__loop_nodes_requeue`    | mutating                        | `compozy loop node requeue --reason` | Requeue quarantined nodes matching one quarantine reason in bulk.                            |
+| `compozy__loop_delete`           | destructive                     | `compozy loop delete`                | Delete a writable definition plus its config and editor annotations.                         |
+| `compozy__goal_get`              | read · session-scoped           | `/goal status`                       | Read the caller session's visible Goal, including terminal-until-clear.                      |
+| `compozy__goal_control`          | mutating · session-scoped       | `session goal`                       | Set, replace, pause, resume, stop, clear, or inspect a Goal on an authorized target session. |
+| `compozy__goal_report`           | mutating · prompt-scoped        | —                                    | Record one current-prompt `complete` or evidenced `blocked` boundary intent.                 |
+| `compozy__loop_turns`            | read                            | `compozy loop turns`                 | Read a Run's total-order Goal turn audit with cursor and node/item filters.                  |
 
 When `loop why` publishes a request unblocker, execute it and enter the response JSON at the
 `Response JSON:` prompt. The command uses `--payload-stdin`; it never invents an empty response for
@@ -162,7 +167,7 @@ answering their own run. Treat `request_already_answered` as durable winner trut
 canceled requests return `request_expired` or `request_canceled` and cannot be reopened.
 
 Action nodes may declare `review` with an allowlist of `approve`, `edit`, `reject`, and `respond`.
-The coordinator opens the request before it creates a task run. `approve` admits the exact frozen
+The Loop runtime opens the request before it enqueues a node execution. `approve` admits the exact frozen
 parameters, `edit` admits a schema-valid replacement, `reject` follows the declared forward route
 or fails with `quality_rejection`, and `respond` supplies a schema-valid result without execution.
 Use `decision` with `compozy__loop_respond`; `edit` and `respond` require `payload`.
@@ -364,7 +369,7 @@ The Goal remains resumable, and resuming the session alone never resumes the Goa
 then explicitly resume the Goal. Removing the session cancels its Goal before deleting history.
 If lifecycle settlement fails, the durable stop receipt remains pending; retrying Stop or restarting
 the daemon retries the settlement. Deletion cannot bypass a pending settlement.
-Run, turn, and task audit records remain available. Catalog Loop origin lineage
+Run, turn, and execution audit records remain available. Catalog Loop origin lineage
 stays informational; stopping that origin does not cancel independent catalog work. Daemon shutdown
 and closing a window or disconnecting a stream do not mean an operator stopped the Goal session.
 
@@ -377,22 +382,23 @@ not new work; the reserved quarantine continuation is parked for explicit recove
 For older orphaned Goals whose session is already gone, use `compozy loop runs --origin session
 --origin-session <id> -o json`, then `compozy loop cancel --run-id <run-id> -o json`.
 Run cancellation does not require a live session and is idempotent. Verify terminal truth through
-`compozy loop status --run-id <run-id> -o json`; retained turns and node/task audit remain inspectable.
+`compozy loop status --run-id <run-id> -o json` and `compozy loop executions --run-id <run-id> -o json`; retained turns and execution audit remain inspectable.
 A missing-session response from a session-scoped control is not evidence that Run cancellation failed.
 Connection refusal means the daemon is unavailable; reconnect to the owning daemon before retrying.
 
 Known context is adopted under the exact active binding before the first Goal prompt and is reread
 from its pinned event sequence. Unknown context remains unknown; pending compaction still requires
-newer evidence. Initial admission, ongoing task leases, and admitted wait deadlines bound Loop work
+newer evidence. Initial admission, ongoing execution leases, and admitted wait deadlines bound Loop work
 freshness. Status reads never extend those bounds. Expired evidence remains stale attention, while
 quarantine, intervention, and approval retain explicit attention even alongside fresh agent progress.
 
 ## Terminal Outcomes And Live States
 
-When a Loop reaches a terminal state, CompozyOS settles its coordinator and cell task records in the
-same store transaction. Use `compozy task timeline <task>` to distinguish an inline settlement
-(`reason = loop_run_terminal`), a reconciliation repair (`reconciled_run_terminal`), and an
-execution record whose Loop run was removed (`run_missing`).
+When a Loop reaches a terminal state, CompozyOS settles its active execution records in the same
+store transaction. Inspect `compozy loop executions --run-id <run-id> -o json` or
+`compozy loop execution show --run-id <run-id> --execution <exec-id> -o json` to distinguish an
+inline settlement (`loop_run_terminal`), a reconciliation repair (`reconciled_run_terminal`), and an
+execution whose Loop run was removed (`run_missing`).
 
 A run holds one of twelve states. Report the terminal outcome exactly — never round an error or an
 exhausted budget up to success.
@@ -410,7 +416,7 @@ exhausted budget up to success.
 - `stalled` — no progress: the no-progress window elapsed, the failure circuit breaker tripped, the
   blocker-ID signature repeated, or a watched source went silent.
 
-When the coordinator decides a terminal, `loop why -o json` reports `outcome.reason_code`,
+When the Loop runtime decides a terminal, `loop why -o json` reports `outcome.reason_code`,
 `outcome.node_id`, and `outcome.message` (also on the terminal `status_changed` event); for example
 `no_ready_nodes` names the node that can never run and its unsettled dependencies. Quote them
 instead of guessing. `completion_state` reports collect coverage only, never success.
@@ -465,25 +471,26 @@ and retry after transient failures or daemon restart; origin-borrowed sessions a
 canceled run cannot resume; use rerun to start a new generation.
 
 Automatic retirement of an owned session records `stop_reason: owner_released`, without an
-operator-cancellation marker or cancellation failure. This does not assert that the task or Loop
+operator-cancellation marker or cancellation failure. This does not assert that the execution or Loop
 succeeded: read their independent outcomes. Explicit Run/node cancel or stop still records the
 operator's request; actual provider failures remain visible.
 
 The Loop silence window raises attention and never auto-kills or auto-pauses. Separately, configured
 session supervision can stop a session whose in-flight turn stays silent after all work evidence
 expires and `stop_grace` elapses; a session with no turn in flight is never stopped for inactivity.
-A verified supervised stop recovers its authoritative task work within `max_attempts`; an owned
-`run-agent` cell advances to the linked task attempt and next epoch. Explicit cancellation,
-paused/quarantined cells, and borrowed Goal bindings are not automatically requeued.
-Confirmed process/transport death may
-resume from progress through the bounded death-streak authority; parked nodes are never
-death-resumed. Paused nodes, durable waits, approval waits, and quarantined cells suspend node
-clocks and the run wall-clock work budget; token spend still counts.
+A verified supervised stop recovers its owned execution within `max_attempts`; an owned `run-agent`
+cell advances to the linked execution attempt and next epoch. Explicit cancellation,
+paused/quarantined cells, and borrowed Goal bindings are not automatically requeued. Confirmed
+process/transport death may resume from progress through the bounded death-streak authority; parked
+nodes are never death-resumed. Paused nodes, durable waits, approval waits, and quarantined cells
+suspend node clocks and the run wall-clock work budget; token spend still counts.
 
-When another failure parks a Loop worker task run as `needs_attention`, use
-`compozy task run recover <run-id> --reason <reason> -o json` after fixing the cause. Recovery queues
-a linked child and atomically rebinds the same node cell at the next attempt and epoch while
-preserving its workspace and runtime binding.
+When a failure or `v0.8.x` -> `v0.9.0` upgrade quarantines a node cell, inspect its latest execution
+with `compozy loop executions --run-id <run-id> --node <node-id> -o json`, repair the cause, and
+recover with `compozy loop node requeue --run-id <run-id> --node <node-id> -o json` (or bulk
+`--reason <reason>` via `compozy loop node requeue|cancel|amend --reason <reason>` /
+`compozy__loop_nodes_{requeue,cancel,amend}`). Runs paused with `pause_reason = upgrade_quarantine`
+require resolving every quarantined node and running `compozy loop resume`.
 
 A missing bound provider credential ends the run as `blocked` with `credential_missing` before
 ACP starts. Bind the required credential in the same profile, then start a new run. This explicit
@@ -648,13 +655,12 @@ parked cell.
 A fan-out requires positive `max_fan_out`; logical lanes may exceed 64, while only its
 `max_parallel` window materializes at once.
 A `run-agent` result is validated against its pinned `output_schema` before the owning daemon
-settles the task and again before node success is published. A mismatch fails with
-`invalid_output`; content-addressed storage preserves the exact structured value. The bound agent
-session may call `compozy__task_run_heartbeat`, but only the owning daemon may call
-complete, fail, release, or block-and-release operations for that task. A worker must return its
-result to the owning Loop executor instead of releasing that executor's claim.
+settles the execution and again before node success is published. A mismatch fails with
+`invalid_output`; content-addressed storage preserves the exact structured value. Execution leases
+are owned and renewed exclusively by the daemon's Loop runtime.
 Loop action results up to 16 KiB stay inline; larger accepted values publish `result_ref` and
-`result_bytes`. Use `compozy__task_run_result` to page the exact bytes. The configured
+`result_bytes`. Use `compozy__loop_execution_result` or `compozy loop execution result --output` to
+page the exact bytes. The configured
 `tools.default_max_result_bytes` is the outer action bound, a literal tool action's smaller
 descriptor limit wins, and zero selects the 16 MiB platform ceiling. A result above the effective
 bound or already marked truncated fails as `action_result_too_large`; use its node, tool, byte count,
@@ -887,19 +893,26 @@ line. Dry-run has no run ID and never emits a URL.
 
 ## Loop Hook Events
 
-The `loop.*` hook family has seven events; two can block. Dispatch is typed and fail-open — a broken
-hook does not fail a run.
+The `loop.*` hook family has 16 events: seven run/node lifecycle hooks and nine execution substrate
+hooks (`loop.execution.*`). Dispatch is typed and fail-open — a broken hook does not fail a run.
 
-- `loop.started`, `loop.generation.post`, `loop.gate.post`, `loop.node.terminal`, `loop.terminal` —
-  observe-only.
-- `loop.generation.pre` — sync-eligible; a denial ends the run `failed`.
-- `loop.gate.pre` — sync-eligible; a denial ends the run `blocked`.
+- Run and node observe-only: `loop.started`, `loop.generation.post`, `loop.gate.post`,
+  `loop.node.terminal`, `loop.terminal`.
+- Run and gate blocking (sync-eligible): `loop.generation.pre` (a denial ends the run `failed`),
+  `loop.gate.pre` (a denial ends the run `blocked`).
+- Execution substrate (all sync-eligible; `loop.execution.pre_claim` can deny dispatch):
+  `loop.execution.enqueued`, `loop.execution.pre_claim`, `loop.execution.claimed`,
+  `loop.execution.lease_extended`, `loop.execution.lease_expired`,
+  `loop.execution.lease_recovered`, `loop.execution.released`, `loop.execution.completed`,
+  `loop.execution.failed`.
 
 Every payload carries the loop context (`loop_run_id`, `workspace_id`, `loop_name`, `generation`,
-`node_id`, and more). Generation payloads expose `parent_generation` plus the closed `origin`
-vocabulary: `initial`, `stop_when`, `reattempt`, `gate_revise`, `gate_next_generation`, `dod_retry`,
-`ratchet_restore`, or `requeue`. Gate payloads expose `outcome`, optional `score`, and optional
-`best_generation`. Manage hooks with `compozy__hooks_*`.
+`node_id`, and on execution hooks `execution_id`, `execution_kind`, `attempt`). Supported matchers
+are `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, and `node_id`. Generation payloads
+expose `parent_generation` plus the closed `origin` vocabulary: `initial`, `stop_when`, `reattempt`,
+`gate_revise`, `gate_next_generation`, `dod_retry`, `ratchet_restore`, or `requeue`. Gate payloads
+expose `outcome`, optional `score`, and optional `best_generation`. Manage hooks with
+`compozy__hooks_*`.
 
 ## Loop Run Event Stream
 
@@ -957,15 +970,16 @@ stream. For loop events, it is shared across runs and is separate from the per-r
 Supported kinds are validated at publish against the family registry; an unsupported kind fails lint
 (`watch_events_kind_unsupported`, which names the supported set). Only post-state observation hooks
 are subscribable — sync-eligible `pre_*` hooks are rejected. Supported families are:
-`task.status_changed`, `task.blocked`, `task.unblocked`, `task.needs_attention`, `task.recovered`
-(`task_events`); `task.run.completed`, `task.run.failed` (`task_events`); `loop.terminal`,
-`loop.node.terminal` (`loop_run_events`); `automation.run.completed`, `automation.run.failed`
-(`automation_watch_events`, whose terminal snapshots outlive `automation_runs` deletion);
-`coordinator.spawned`, `coordinator.decision`,
-`coordinator.stopped`, `coordinator.failed` (`event_summaries`); `event.post_record`
-(`session_events:<session_id>`). `event.post_record` must constrain `event.session_id` with equality
-or lint returns `watch_events_filter_too_broad`; its output excludes record content and exposes only
-metadata such as `record_type`, `sequence`, `turn_id`, `agent_name`, and `session_id`.
+`loop.terminal`, `loop.node.terminal`, `loop.execution.completed`, `loop.execution.failed`
+(`loop_run_events`); `automation.run.completed`, `automation.run.failed`
+(`automation_watch_events`, whose terminal snapshots outlive `automation_runs` deletion); and
+`event.post_record` (`session_events:<session_id>`). Watch filters over Loop execution events read
+`event.execution_id` (retired `event.task_id`, `event.payload.task_id`, and
+`event.payload.task_run_id` fields are rejected; upgraded watch nodes referencing retired Task or
+Coordinator events are quarantined so they can be amended or canceled). `event.post_record` must
+constrain `event.session_id` with equality or lint returns `watch_events_filter_too_broad`; its
+output excludes record content and exposes only metadata such as `record_type`, `sequence`,
+`turn_id`, `agent_name`, and `session_id`.
 
 A Loop with a `watch-events` node holds `watching` between wakes and **never stalls on silence** — a
 quiet subscription is healthy dormancy. It uses the delivery fallback of `50` when there is no

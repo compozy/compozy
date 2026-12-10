@@ -27,6 +27,7 @@ type DeclarationProvider func(context.Context) ([]HookDecl, error)
 type Hooks struct {
 	mu                 sync.RWMutex
 	snapshot           map[HookEvent][]*ResolvedHook
+	retiredHooks       []retiredHookRecord
 	deprecatedSurfaces sync.Map
 
 	pool *asyncPool

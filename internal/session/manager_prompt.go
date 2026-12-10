@@ -99,6 +99,15 @@ func (m *Manager) PromptWithOpts(ctx context.Context, id string, opts PromptOpts
 	if err != nil {
 		return nil, err
 	}
+	operation := moveWrite
+	if opts.TurnSource == TurnSourceUser {
+		operation = moveHumanPrompt
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, req.target, operation)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	defer m.trackPromptAdmission(req.target)()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
@@ -116,7 +125,11 @@ func (m *Manager) PromptWithOpts(ctx context.Context, id string, opts PromptOpts
 		m.prepareMentions(ctx, &req)
 	}
 
-	return m.submitPromptRequest(ctx, req)
+	events, err := m.submitPromptRequest(ctx, req)
+	if err == nil && operation == moveHumanPrompt {
+		m.onMoveHumanInput(ctx, req.target)
+	}
+	return events, err
 }
 
 // attachDaemonLocalBudgetAdmission is shared by regular daemon-local prompts

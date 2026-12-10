@@ -493,7 +493,6 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			maps.Keys(roleTables),
 		), []string{
 			"auto_title",
-			"coordinator",
 		}; !slices.Equal(
 			got,
 			want,
@@ -652,7 +651,6 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 
 		current := compozyconfig.DefaultRolesConfig()
 		desired := compozyconfig.CloneRolesConfig(&current)
-		desired.Coordinator.FallbackChain = make([]compozyconfig.RoleFallback, 0)
 		desired.AutoTitle.FallbackChain = make([]compozyconfig.RoleFallback, 0)
 		if changed := diffRolesSettings(&current, &desired); len(changed) != 0 {
 			t.Fatalf("diffRolesSettings() = %#v, want no changes", changed)

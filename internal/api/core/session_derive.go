@@ -261,7 +261,7 @@ func (h *BaseHandlers) sessionDeriveResponse(
 func SessionDerivedPayloadFromResult(result session.DeriveResult) contract.SessionDerivedPayload {
 	messageCount := result.ReplayMessageCount
 	replayBytes := result.ReplayBytes
-	return contract.SessionDerivedPayload{
+	payload := contract.SessionDerivedPayload{
 		Kind:                 string(result.Kind),
 		SourceSessionID:      result.SourceSessionID,
 		OriginAgentName:      result.OriginAgentName,
@@ -280,7 +280,12 @@ func SessionDerivedPayloadFromResult(result session.DeriveResult) contract.Sessi
 		Replayed:             result.Replayed,
 		ChildDeleted:         result.ChildDeleted,
 		ChildSessionID:       result.ChildSessionID,
+		Branch:               result.Branch, CodeSource: result.CodeSource, ForkedFromMoved: result.ForkedFromMoved,
 	}
+	if result.ForkedFromMoved {
+		payload.UncommittedUnavailable = new(result.UncommittedUnavailable)
+	}
+	return payload
 }
 
 // SessionDerivePreviewPayload projects a derive preview onto the public payload.
@@ -294,9 +299,14 @@ func SessionDerivePreviewPayload(preview session.DerivePreview) contract.Session
 		SourceTurnInProgress:    preview.SourceTurnInProgress,
 		NativeForkPossible:      preview.NativeForkPossible,
 		NativeForkRefusalReason: preview.NativeForkRefusalReason,
+		Branch:                  preview.Branch, CodeSource: preview.CodeSource, MoveNote: preview.MoveNote,
+		ForkedFromMoved: preview.ForkedFromMoved,
 		Transcript: contract.SessionTranscriptFences{
 			Epoch: preview.Epoch, Generation: preview.Generation, MaxSequence: preview.MaxSequence,
 		},
+	}
+	if preview.ForkedFromMoved {
+		payload.UncommittedUnavailable = new(preview.UncommittedUnavailable)
 	}
 	if preview.Cut != nil {
 		payload.Cut = &contract.SessionDeriveCutPayload{
@@ -307,7 +317,7 @@ func SessionDerivePreviewPayload(preview session.DerivePreview) contract.Session
 }
 
 func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.SessionDerivationPayload {
-	if derivation == nil || !derivation.Kind.Derivation() {
+	if derivation == nil || (!derivation.Kind.Derivation() && derivation.Kind != store.LineageKindMove) {
 		return nil
 	}
 	payload := &contract.SessionDerivationPayload{
@@ -316,6 +326,7 @@ func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.Ses
 		Seed:            strings.TrimSpace(derivation.Seed),
 		ReplaceSource:   derivation.ReplaceSource,
 		FirstPrompt:     strings.TrimSpace(derivation.FirstPrompt.State),
+		ForkedFromMoved: derivation.ForkedFromMoved,
 	}
 	if native := derivation.Native; native != nil {
 		payload.NativeState = strings.TrimSpace(native.State)
@@ -325,6 +336,9 @@ func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.Ses
 		payload.InheritedMessageCount = new(history.MessageCount)
 		payload.ReplayMessageCount = new(history.ReplayMessageCount)
 		payload.ReplayOmittedCount = new(history.ReplayOmittedCount)
+		if history.CopyOmittedCount != nil {
+			payload.CopyOmittedCount = new(*history.CopyOmittedCount)
+		}
 	}
 	return payload
 }

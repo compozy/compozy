@@ -4,17 +4,23 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/goccy/go-yaml"
 )
 
-// Restored by #1618: v0.6.1 removed this shim while v0.6.0 homes still carried the values it
-// handles, which stopped the daemon from starting. One shim generation; remove it, its call
-// sites and their tests in v0.7.0.
+var warnedRetiredAgentHooks sync.Map
+
+// Restored by #1618: v0.6.1 removed the compaction matcher shim while v0.6.0 homes still carried
+// those values. Task/Coordinator hook recognition is permanent under ADR-005 and never rewrites
+// AGENT.md files.
 //
-// ignoreRetiredAgentHookMatchers drops the retired compaction matcher keys from persisted AGENT.md
-// hooks in memory and never rewrites the file.
+// ignoreRetiredAgentHookMatchers drops retired compaction matcher keys from persisted AGENT.md
+// hooks in memory, warns once for retired Task/Coordinator hook events or matchers, and never
+// rewrites the file.
 func ignoreRetiredAgentHookMatchers(data []byte) ([]byte, error) {
 	var document map[string]any
 	yamlFormat := yaml.Unmarshal(data, &document) == nil
@@ -35,7 +41,11 @@ func ignoreRetiredAgentHookMatchers(data []byte) ([]byte, error) {
 		entries = hooks
 	}
 	var dropped []string
+	var retiredRefs []string
 	for index, entry := range entries {
+		if event, ok := entry["event"].(string); ok && retired.IsRetired(retired.HookEvent, event) {
+			retiredRefs = append(retiredRefs, fmt.Sprintf("hooks[%d].event=%s", index, strings.TrimSpace(event)))
+		}
 		matcher, ok := entry["matcher"].(map[string]any)
 		if !ok {
 			continue
@@ -46,7 +56,13 @@ func ignoreRetiredAgentHookMatchers(data []byte) ([]byte, error) {
 				dropped = append(dropped, fmt.Sprintf("hooks[%d].matcher.%s", index, key))
 			}
 		}
+		for _, key := range []string{"task_id", "run_id", "workflow_id", "coordinator_session_id", "autonomy"} {
+			if _, exists := matcher[key]; exists && retired.IsRetired(retired.HookMatcher, key) {
+				retiredRefs = append(retiredRefs, fmt.Sprintf("hooks[%d].matcher.%s", index, key))
+			}
+		}
 	}
+	warnRetiredAgentHookRefs(document["name"], retiredRefs)
 	if len(dropped) == 0 {
 		return data, nil
 	}
@@ -66,4 +82,21 @@ func ignoreRetiredAgentHookMatchers(data []byte) ([]byte, error) {
 	}
 	slog.Warn("agent.retired_entries_ignored", "agent", document["name"], "entries", dropped)
 	return sanitized, nil
+}
+
+func warnRetiredAgentHookRefs(agentName any, refs []string) {
+	if len(refs) == 0 {
+		return
+	}
+	owner := fmt.Sprintf("agent:%v", agentName)
+	key := owner + "\x00" + strings.Join(refs, ",")
+	if _, loaded := warnedRetiredAgentHooks.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	slog.Warn(
+		"retired.reference_ignored",
+		"owner", owner,
+		"surface", string(retired.HookEvent),
+		"entries", refs,
+	)
 }

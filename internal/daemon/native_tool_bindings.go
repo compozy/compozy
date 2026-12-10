@@ -23,6 +23,9 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 		bindings,
 		n.sessionToolBindings(availability.sessions, availability.sessionCatalog, availability.sessionRuntime),
 	)
+	addNativeToolBindings(bindings, n.sessionComputerMoveToolBindings(availability.sessionCatalog))
+	addNativeToolBindings(bindings, n.sessionPanelBindings())
+	addNativeToolBindings(bindings, n.sessionToolGrantBindings())
 	addNativeToolBindings(bindings, n.sessionLaterToolBindings(availability.sessionCatalog))
 	addNativeToolBindings(bindings, n.sessionWorktreeToolBindings())
 	addNativeToolBindings(bindings, n.sessionLayoutToolBindings(availability.sessionCatalog))
@@ -67,8 +70,6 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	))
 	addNativeToolBindings(bindings, n.observeToolBindings(availability.observe))
 	addNativeToolBindings(bindings, n.remoteHostBindings())
-	addNativeToolBindings(bindings, n.taskToolBindings(availability.tasks))
-	addNativeToolBindings(bindings, n.autonomyToolBindings(availability.tasks))
 	addNativeToolBindings(bindings, n.configToolBindings(availability.config))
 	addNativeToolBindings(bindings, n.hookToolBindings(availability.hookRead, availability.hookMutation))
 	addNativeToolBindings(bindings, n.loopToolBindings(availability.loops))

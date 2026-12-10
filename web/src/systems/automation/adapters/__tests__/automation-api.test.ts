@@ -105,14 +105,14 @@ describe("listAutomationJobs", () => {
       profile: " marketing ",
       all_profiles: false,
       source: "package",
-      target: "task",
+      target: "loop",
       limit: 10,
     });
 
     expect(result.jobs).toEqual([jobFixture]);
     expect(result.page.total).toBe(12);
     await expectFetchRequest({
-      path: "/api/automation/jobs?scope=workspace&workspace_id=ws_alpha&source=package&target=task&enabled=false&q=review&cursor=job-cursor-1&limit=10&loop=release-loop&profile=marketing&all_profiles=false",
+      path: "/api/automation/jobs?scope=workspace&workspace_id=ws_alpha&source=package&target=loop&enabled=false&q=review&cursor=job-cursor-1&limit=10&loop=release-loop&profile=marketing&all_profiles=false",
     });
   });
 

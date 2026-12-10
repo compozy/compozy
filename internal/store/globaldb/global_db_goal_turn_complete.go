@@ -41,7 +41,7 @@ func (g *GoalRepo) CompleteTurn(
 		return goal.Checkpoint{}, err
 	}
 	var completed goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "complete Goal turn", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "complete Goal turn", func(exec globalSQLExecutor) error {
 		var err error
 		completed, err = g.completeGoalTurnWithExecutor(ctx, exec, req)
 		return err
@@ -54,7 +54,7 @@ func (g *GoalRepo) CompleteTurn(
 
 func (g *GoalRepo) completeGoalTurnWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.CompleteTurnRequest,
 ) (goal.Checkpoint, error) {
 	if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -104,7 +104,7 @@ func (g *GoalRepo) completeGoalTurnWithExecutor(
 
 func validateGoalTurnSettlementEffect(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	req goal.CompleteTurnRequest,
 ) error {
@@ -118,7 +118,7 @@ func validateGoalTurnSettlementEffect(
 		return err
 	}
 	if err := requireGoalPromptOwner(
-		&row, req.Key, req.TaskRunID, req.QueueEntryID, req.ExpectedBindingEpoch,
+		&row, req.Key, req.ExecutionID, req.QueueEntryID, req.ExpectedBindingEpoch,
 	); err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func validateGoalTurnSettlementEffect(
 
 func finalizeGoalTurnSettlement(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	settlement goalTurnSettlement,
 	req goal.CompleteTurnRequest,
@@ -150,7 +150,7 @@ func finalizeGoalTurnSettlement(
 
 func persistGoalTurnSettlementRow(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.CompleteTurnRequest,
 	diagnostics goalVerdictDiagnostics,
 	evidenceRef string,
@@ -189,7 +189,7 @@ func persistGoalTurnSettlementRow(
 	return requireGoalAffectedCount(affected, "complete Goal turn row")
 }
 
-func clearSettledGoalPause(ctx context.Context, exec taskSQLExecutor, runID looppkg.RunID) error {
+func clearSettledGoalPause(ctx context.Context, exec globalSQLExecutor, runID looppkg.RunID) error {
 	err := sqlcgen.New(exec).ClearSettledGoalPause(ctx, string(runID))
 	if err != nil {
 		return fmt.Errorf("store: clear settled Goal pause request: %w", err)
@@ -199,7 +199,7 @@ func clearSettledGoalPause(ctx context.Context, exec taskSQLExecutor, runID loop
 
 func finalizeGoalTurnProjection(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	settlement goalTurnSettlement,
 	req goal.CompleteTurnRequest,
@@ -234,7 +234,7 @@ func validateCompleteGoalTurnRequest(req goal.CompleteTurnRequest) error {
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" ||
 		strings.TrimSpace(req.Result.PromptID) != strings.TrimSpace(req.PromptID) ||
 		strings.TrimSpace(req.DispatchActorKind) == "" || strings.TrimSpace(req.DispatchActorID) == "" {
@@ -258,7 +258,7 @@ func validateCompleteGoalTurnRequest(req goal.CompleteTurnRequest) error {
 func validateCompleteGoalTurnOwner(checkpoint goal.Checkpoint, req goal.CompleteTurnRequest) error {
 	if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
 		checkpoint.BindingEpoch != req.ExpectedBindingEpoch ||
-		checkpoint.TaskRunID != strings.TrimSpace(req.TaskRunID) ||
+		checkpoint.ExecutionID != strings.TrimSpace(req.ExecutionID) ||
 		checkpoint.QueueEntryID != strings.TrimSpace(req.QueueEntryID) ||
 		checkpoint.PromptID != strings.TrimSpace(req.PromptID) ||
 		(checkpoint.Phase != goalCheckpointPhasePrompting &&
@@ -271,7 +271,7 @@ func validateCompleteGoalTurnOwner(checkpoint goal.Checkpoint, req goal.Complete
 
 func goalTurnAlreadyCompleted(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.CompleteTurnRequest,
 ) (bool, error) {
 	row, err := sqlcgen.New(exec).GetCompletedGoalTurn(ctx, sqlcgen.GetCompletedGoalTurnParams{
@@ -301,7 +301,7 @@ func goalTurnAlreadyCompleted(
 	if err := requireGoalPromptOwner(
 		&prompt,
 		req.Key,
-		req.TaskRunID,
+		req.ExecutionID,
 		req.QueueEntryID,
 		req.ExpectedBindingEpoch,
 	); err != nil {

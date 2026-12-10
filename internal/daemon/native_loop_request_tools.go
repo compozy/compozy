@@ -57,8 +57,12 @@ func (n *daemonNativeTools) loopRequest(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	readScope, err := n.nativeProfileReadScope(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	response, err := n.loopService().GetLoopRequest(
-		ctx, workspaceID, runID, input.Generation, input.NodeID, input.ItemIndex,
+		ctx, workspaceID, runID, input.Generation, input.NodeID, input.ItemIndex, readScope,
 	)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLoopToolError(req.ToolID, err)
@@ -111,7 +115,7 @@ func (n *daemonNativeTools) loopNodeAmend(
 	}
 	response, err := n.loopService().AmendLoopNode(ctx, workspaceID, runID, input.NodeID,
 		contract.LoopNodeAmendRequest{
-			ItemIndex: input.ItemIndex, Payload: input.Payload, Reason: input.Reason,
+			ItemIndex: input.ItemIndex, Payload: input.Payload, Events: input.Events, Reason: input.Reason,
 		}, actor)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLoopToolError(req.ToolID, err)

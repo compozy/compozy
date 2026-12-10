@@ -33,15 +33,7 @@ import type {
   SettingsProviderRequest,
   SettingsSkillsSection,
 } from "@/systems/settings";
-import type {
-  TaskDashboardView,
-  TaskInboxView,
-  TaskRecord,
-  TaskRun,
-  TaskRunDetailView,
-} from "@/systems/tasks";
 import type { BrowserExtensionRegistrySeed } from "./extension-registry-server";
-import type { TaskCatalogSemanticItem } from "./scenario-contracts";
 
 const execFileAsync = promisify(execFile);
 const MOCK_AGENT_PROVIDER_NAME = "acpmock";
@@ -217,61 +209,6 @@ export interface BrowserAutomationOperatorFlowResult {
   baselineRun: AutomationRun;
 }
 
-export interface BrowserTasksOperatorFlowSeed {
-  referenceTaskScope?: "global" | "workspace";
-  sessionAgentName: string;
-  timeoutMs?: number;
-  workspaceRootDir?: string;
-}
-
-export interface BrowserTasksOperatorFlowResult {
-  approvalInbox: TaskInboxView;
-  approvalTask: TaskRecord;
-  dashboard: TaskDashboardView;
-  referenceTask: TaskRecord;
-  runningRun: TaskRun;
-  runningRunDetail: TaskRunDetailView;
-  runningTask: TaskRecord;
-  session: SeededSessionPayload;
-  workspace: WorkspacePayload;
-}
-
-export interface BrowserTaskCatalogQuery {
-  includeLoop?: boolean;
-  loopRunId?: string;
-  workspace?: string;
-}
-
-export interface BrowserTaskCatalogResponse {
-  tasks: TaskCatalogSemanticItem[];
-  page: {
-    has_more: boolean;
-    limit: number;
-    next_cursor?: string;
-    total: number;
-  };
-}
-
-export async function readBrowserTaskCatalog(
-  runtime: Pick<BrowserRuntimeSeedClient, "requestJSON">,
-  query: BrowserTaskCatalogQuery = {}
-): Promise<BrowserTaskCatalogResponse> {
-  const params = new URLSearchParams();
-  if (query.includeLoop) {
-    params.set("include_loop", "true");
-  }
-  const loopRunId = query.loopRunId?.trim();
-  if (loopRunId) {
-    params.set("loop_run_id", loopRunId);
-  }
-  const workspace = query.workspace?.trim();
-  if (workspace) {
-    params.set("workspace", workspace);
-  }
-  const suffix = params.size > 0 ? `?${params.toString()}` : "";
-  return await runtime.requestJSON<BrowserTaskCatalogResponse>(`/api/tasks${suffix}`);
-}
-
 export interface BrowserRuntimeSeedResult {
   workspace?: WorkspacePayload;
   session?: SeededSessionPayload;
@@ -301,15 +238,7 @@ interface MockFixture {
   agents?: MockFixtureAgent[];
 }
 
-type BrowserTasksOperatorSeedRuntime = Pick<BrowserRuntimeSeedClient, "requestJSON"> &
-  Partial<Pick<BrowserRuntimeSeedClient, "resolveWorkspace">> & {
-    paths?: {
-      workspaceDir: string;
-    };
-    seeded?: BrowserRuntimeSeedResult;
-  };
 const AUTOMATION_OPERATOR_FLOW_TIMEOUT_MS = 15_000;
-const TASKS_OPERATOR_FLOW_TIMEOUT_MS = 15_000;
 const SETTINGS_OPERATOR_FLOW_TIMEOUT_MS = 15_000;
 const BROWSER_SEED_POLL_MS = 150;
 const BROWSER_SEED_SESSION_ACTIVE_TIMEOUT_MS = 30_000;
@@ -368,24 +297,6 @@ export const browserSettingsOperatorFlowScenario = {
   },
 } as const;
 
-export const browserTasksOperatorFlowScenario = {
-  approvalTask: {
-    identifier: "TASK-BROWSER-APPROVAL",
-    title: "Approve browser regression rollout",
-  },
-  referenceTask: {
-    identifier: "TASK-BROWSER-QUEUE",
-    title: "Prepare operator queue summary",
-  },
-  runningTask: {
-    identifier: "TASK-BROWSER-RUN",
-    title: "Capture tasks operator evidence",
-  },
-  runningRun: {
-    claimIdempotencyKey: "tasks-browser-claim-01",
-    enqueueIdempotencyKey: "tasks-browser-enqueue-01",
-  },
-} as const;
 export async function seedBrowserRuntimeHome(
   paths: BrowserRuntimeSeedPaths,
   seed: BrowserRuntimeSeed | undefined
@@ -706,157 +617,6 @@ export async function seedBrowserAutomationOperatorFlow(
   };
 }
 
-export async function seedBrowserTasksOperatorFlow(
-  runtime: BrowserTasksOperatorSeedRuntime,
-  seed: BrowserTasksOperatorFlowSeed
-): Promise<BrowserTasksOperatorFlowResult> {
-  const sessionAgentName = seed.sessionAgentName.trim();
-  if (sessionAgentName === "") {
-    throw new Error("tasks operator flow seed requires a non-empty session agent name");
-  }
-
-  const timeoutMs = seed.timeoutMs ?? TASKS_OPERATOR_FLOW_TIMEOUT_MS;
-  const sessionWorkspace = await resolveBrowserTasksWorkspace(runtime, seed, timeoutMs);
-  const createdSession = (
-    await runtime.requestJSON<{ session: SeededSessionPayload }>("/api/sessions", {
-      method: "POST",
-      body: JSON.stringify({
-        agent_name: sessionAgentName,
-        workspace: sessionWorkspace.id,
-      }),
-    })
-  ).session;
-
-  // The claim-next call below authenticates as this session; it 401s with
-  // `identity_stale` until background-role activation commits. Gate on active.
-  const activeSession = await waitForSeedSessionActive(runtime, createdSession.id, timeoutMs);
-  const referenceTaskScope = seed.referenceTaskScope ?? "global";
-
-  const referenceTask = await createBrowserTask(runtime, {
-    description: "Seeded ready task for list and dashboard coverage.",
-    identifier: browserTasksOperatorFlowScenario.referenceTask.identifier,
-    owner: {
-      kind: "human",
-      ref: "qa-operator",
-    },
-    priority: "medium",
-    scope: referenceTaskScope,
-    title: browserTasksOperatorFlowScenario.referenceTask.title,
-    ...(referenceTaskScope === "workspace" ? { workspace: sessionWorkspace.id } : {}),
-  });
-
-  const approvalTask = await createBrowserTask(runtime, {
-    approval_policy: "manual",
-    description: "Approval-gated task for inbox regression coverage.",
-    identifier: browserTasksOperatorFlowScenario.approvalTask.identifier,
-    owner: {
-      kind: "human",
-      ref: "release-manager",
-    },
-    priority: "high",
-    scope: "global",
-    title: browserTasksOperatorFlowScenario.approvalTask.title,
-  });
-
-  const runningTask = await createBrowserTask(runtime, {
-    description: "Running task for dashboard, detail, and run-detail regression coverage.",
-    identifier: browserTasksOperatorFlowScenario.runningTask.identifier,
-    owner: {
-      kind: "automation",
-      ref: "browser-task-runner",
-    },
-    priority: "urgent",
-    scope: "global",
-    title: browserTasksOperatorFlowScenario.runningTask.title,
-  });
-
-  const runningRun = (
-    await runtime.requestJSON<{ run: TaskRun }>(
-      `/api/tasks/${encodeURIComponent(runningTask.id)}/runs`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          idempotency_key: browserTasksOperatorFlowScenario.runningRun.enqueueIdempotencyKey,
-        }),
-      }
-    )
-  ).run;
-
-  // Operator HTTP claim was removed (Task #03); seed claims via the agent claim-next path.
-  // Claim-next binds the caller session and leaves the run claimed — enough for dashboard
-  // active_runs. Operator /start would try to spawn a second task session and 500.
-  await runtime.requestJSON<{ claim: { run: TaskRun } }>("/api/agent/tasks/claim-next", {
-    method: "POST",
-    headers: {
-      "X-Compozy-Session-ID": activeSession.id,
-      "X-Compozy-Agent": sessionAgentName,
-    },
-    body: JSON.stringify({
-      run_id: runningRun.id,
-      idempotency_key: browserTasksOperatorFlowScenario.runningRun.claimIdempotencyKey,
-    }),
-  });
-
-  const runningRunDetail = await waitForSeedCondition(
-    async () => {
-      const payload = await runtime.requestJSON<{ run: TaskRunDetailView }>(
-        `/api/task-runs/${encodeURIComponent(runningRun.id)}`
-      );
-      const detail = payload.run;
-      return detail.session?.session_id === activeSession.id &&
-        ["claimed", "queued", "running", "starting"].includes(detail.run.status)
-        ? detail
-        : null;
-    },
-    `task run detail ${runningRun.id} to expose linked session`,
-    timeoutMs
-  );
-
-  const dashboard = await waitForSeedCondition(
-    async () => {
-      const payload = await runtime.requestJSON<{ dashboard: TaskDashboardView }>(
-        "/api/observe/tasks/dashboard"
-      );
-      const candidate = payload.dashboard;
-      const minimumTaskCount = referenceTaskScope === "workspace" ? 2 : 3;
-      return candidate.totals.tasks_total >= minimumTaskCount &&
-        candidate.active_runs.items?.some(item => item.run_id === runningRun.id)
-        ? candidate
-        : null;
-    },
-    "task dashboard seeded operator state",
-    timeoutMs
-  );
-
-  const approvalInbox = await waitForSeedCondition(
-    async () => {
-      const payload = await runtime.requestJSON<{ inbox: TaskInboxView }>(
-        "/api/observe/tasks/inbox?lane=approvals&limit=10"
-      );
-      const candidate = payload.inbox;
-      return candidate.groups?.some(group =>
-        (group.items ?? []).some(item => item.task.id === approvalTask.id)
-      )
-        ? candidate
-        : null;
-    },
-    "task approvals inbox seeded operator state",
-    timeoutMs
-  );
-
-  return {
-    approvalInbox,
-    approvalTask,
-    dashboard,
-    referenceTask,
-    runningRun,
-    runningRunDetail,
-    runningTask,
-    session: activeSession,
-    workspace: sessionWorkspace,
-  };
-}
-
 export async function seedBrowserSettingsFixtures(
   runtime: BrowserSettingsSeedRuntime,
   seed: BrowserSettingsFixturesSeed = {}
@@ -1157,60 +917,6 @@ async function ignoreNotFound<T>(operation: Promise<T>): Promise<T | undefined> 
     }
     throw error;
   }
-}
-
-async function resolveBrowserTasksWorkspace(
-  runtime: BrowserTasksOperatorSeedRuntime,
-  seed: BrowserTasksOperatorFlowSeed,
-  timeoutMs: number
-): Promise<WorkspacePayload> {
-  const workspaceRootDir = seed.workspaceRootDir?.trim();
-  if (workspaceRootDir) {
-    if (!runtime.resolveWorkspace) {
-      throw new Error(
-        "tasks operator flow seed requires resolveWorkspace when workspaceRootDir is provided"
-      );
-    }
-    return await runtime.resolveWorkspace(workspaceRootDir);
-  }
-
-  const seededWorkspace = runtime.seeded?.workspace;
-  if (seededWorkspace) {
-    return seededWorkspace;
-  }
-
-  const resolveWorkspace = runtime.resolveWorkspace?.bind(runtime);
-  const workspaceDir = runtime.paths?.workspaceDir;
-  if (resolveWorkspace && workspaceDir) {
-    return await waitForSeedCondition(
-      async () => await resolveWorkspace(workspaceDir),
-      "browser tasks workspace",
-      timeoutMs
-    );
-  }
-
-  return await waitForSeedCondition(
-    async () => {
-      const payload = await runtime.requestJSON<{ workspaces: WorkspacePayload[] }>(
-        "/api/workspaces"
-      );
-      return payload.workspaces[0] ?? null;
-    },
-    "browser tasks workspace",
-    timeoutMs
-  );
-}
-
-async function createBrowserTask(
-  runtime: Pick<BrowserRuntimeSeedClient, "requestJSON">,
-  body: Record<string, unknown>
-): Promise<TaskRecord> {
-  return (
-    await runtime.requestJSON<{ task: TaskRecord }>("/api/tasks", {
-      method: "POST",
-      body: JSON.stringify(body),
-    })
-  ).task;
 }
 
 async function resolveSeedWorkspace(

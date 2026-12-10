@@ -8,7 +8,7 @@ import {
   deriveMCPManagementFilter,
   mcpDefinitionKey,
 } from "../lib/mcp-management-target";
-import { mcpAuthNoticeMatches, mcpAuthNoticeWorkspaceId } from "../lib/mcp-auth-notice-target";
+import { mcpAuthNoticeMatches, mcpAuthNoticeWorkspaceId } from "../lib/mcp-sign-in-notice-target";
 import { deriveMCPAuthFilter } from "../lib/mcp-status-view-model";
 import type {
   MCPAuthNoticeTarget,

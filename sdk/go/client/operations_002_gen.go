@@ -9,6 +9,71 @@ import (
 	"strings"
 )
 
+// AnswerSessionClarification Answer a live session clarification
+func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ClarifyAnswer
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AnswerTerminalInputRequestParams carries the path, query, and header parameters.
+type AnswerTerminalInputRequestParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	RequestID   string  `url:"request_id"`
+	Profile     *string `url:"profile"`
+}
+
+// AnswerTerminalInputRequest Answer one terminal input request
+func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTerminalInputRequestParams, body TerminalAnswerInputRequest) (*TerminalInputAnswerResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalInputAnswerResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ApplySettingsUpdate Durably acquire an asynchronous software update operation
+func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApplyRequest) (*SettingsUpdateApplyResponse, error) {
+	path := "/api/settings/update/apply"
+	var out SettingsUpdateApplyResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ApproveAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
+type ApproveAgentHeartbeatAuthorityParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // ApproveAgentHeartbeatAuthority approve check-in authority
 func (c *Client) ApproveAgentHeartbeatAuthority(ctx context.Context, params ApproveAgentHeartbeatAuthorityParams, body HeartbeatScriptApprovalRequest) error {
 	path := "/api/agents/{name}/heartbeat/authority/approve"
@@ -126,30 +191,6 @@ func (c *Client) ApproveSession(ctx context.Context, params ApproveSessionParams
 		path += "?" + query.Encode()
 	}
 	var out SessionApprovalResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ApproveTaskParams carries the path, query, and header parameters.
-type ApproveTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// ApproveTask Approve one approval-gated task and enqueue executable work
-func (c *Client) ApproveTask(ctx context.Context, params ApproveTaskParams, body TaskExecutionRequest) (*TaskExecutionResponse, error) {
-	path := "/api/tasks/{id}/approve"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskExecutionResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -278,30 +319,6 @@ func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentPara
 	return &out, nil
 }
 
-// ArchiveTaskParams carries the path, query, and header parameters.
-type ArchiveTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// ArchiveTask Archive one task inbox item
-func (c *Client) ArchiveTask(ctx context.Context, params ArchiveTaskParams) (*TaskTriageStateResponse, error) {
-	path := "/api/tasks/{id}/triage/archive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskTriageStateResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // ArchiveWorkspaceParams carries the path, query, and header parameters.
 type ArchiveWorkspaceParams struct {
 	ID string `url:"id"`
@@ -338,30 +355,6 @@ func (c *Client) AttachSession(ctx context.Context, params AttachSessionParams, 
 		path += "?" + query.Encode()
 	}
 	var out SessionAttachResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AttachTaskRunSessionParams carries the path, query, and header parameters.
-type AttachTaskRunSessionParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// AttachTaskRunSession Attach an existing session to one task run
-func (c *Client) AttachTaskRunSession(ctx context.Context, params AttachTaskRunSessionParams, body AttachTaskRunSessionRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/attach-session"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

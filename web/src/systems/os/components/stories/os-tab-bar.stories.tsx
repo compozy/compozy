@@ -50,11 +50,11 @@ function solo(windowId: string, pinned = false): LayoutTab {
 
 /** Pinned Dashboard, then single tabs and a two-window split; `extra` single tabs crowd the bar. */
 function barSnapshot(extra = 0): WindowManagerSnapshot {
-  const apps = ["tasks", "loops", "files", "vault", "usage", "automations", "marketplace"];
+  const apps = ["loops", "agents", "files", "vault", "usage", "automations", "marketplace"];
   const extraIds = Array.from({ length: extra }, (_, index) => `w-extra-${index}`);
   const tabs: LayoutTab[] = [
     solo("w-dash", true),
-    solo("w-tasks"),
+    solo("w-loops"),
     {
       id: "tab:split",
       pinned: false,
@@ -74,7 +74,7 @@ function barSnapshot(extra = 0): WindowManagerSnapshot {
   ];
   const windows: Record<string, WindowManagerWindow> = {
     "w-dash": storyWindow("w-dash", "dashboard", "tab:w-dash"),
-    "w-tasks": storyWindow("w-tasks", "tasks", "tab:w-tasks"),
+    "w-loops": storyWindow("w-loops", "loops", "tab:w-loops"),
     "w-agents": storyWindow("w-agents", "agents", "tab:split"),
     "w-terminal": storyWindow("w-terminal", "terminal", "tab:split"),
     "w-files": storyWindow("w-files", "files", "tab:w-files"),
@@ -86,7 +86,7 @@ function barSnapshot(extra = 0): WindowManagerSnapshot {
     version: 6,
     workspaceId: "workspace-compozy",
     revision: 4,
-    desktops: [{ id: DESKTOP_ID, name: "Launch", order: 0, tabs, activeTabId: "tab:w-tasks" }],
+    desktops: [{ id: DESKTOP_ID, name: "Launch", order: 0, tabs, activeTabId: "tab:w-loops" }],
     windows,
     closedEntryCount: 1,
     overrides: {},
@@ -97,7 +97,7 @@ function barSnapshot(extra = 0): WindowManagerSnapshot {
 
 function LiveBar({ extra, width }: { extra?: number; width?: number }) {
   const [shell] = useState(() =>
-    createLiveStoryShell({ snapshot: barSnapshot(extra), focusedWindowId: "w-tasks" })
+    createLiveStoryShell({ snapshot: barSnapshot(extra), focusedWindowId: "w-loops" })
   );
   return (
     <OsShellContext.Provider value={shell}>
@@ -108,7 +108,7 @@ function LiveBar({ extra, width }: { extra?: number; width?: number }) {
   );
 }
 
-/** Room for every tab at its widest: pinned Dashboard, Tasks active, a split, Files. */
+/** Room for every tab at its widest: pinned Dashboard, Loops active, a split, Files. */
 export const Resting: Story = { render: () => <LiveBar /> };
 
 /** More tabs than fit at 224px: regular tabs shrink, shedding detail from the end. */

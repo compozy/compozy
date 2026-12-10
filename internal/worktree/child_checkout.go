@@ -1,0 +1,235 @@
+package worktree
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/compozy/compozy/internal/diagnostics"
+)
+
+const CallerHeadBase = "caller_head"
+
+// ChildCheckoutBase takes one snapshot of the caller's tracked and untracked changes.
+// An explicit ref is resolved from the workspace root by the create path.
+func (s *Service) ChildCheckoutBase(ctx context.Context, path, base string) (string, int, error) {
+	if _, err := s.commonDir(ctx, path); err != nil {
+		return "", 0, err
+	}
+	raw, stderr, err := s.runner.Run(ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z")
+	if err != nil {
+		return "", 0, fmt.Errorf("worktree: read caller status: %s: %w",
+			diagnostics.RedactAndBound(string(stderr), setupDiagnosticLimit), err)
+	}
+	status, err := ParseStatusV2(raw)
+	if err != nil {
+		return "", 0, err
+	}
+	if base == CallerHeadBase {
+		base = status.HeadSHA
+		if base == "" {
+			return "", 0, ErrRepoHasNoCommits
+		}
+	}
+	return base, status.DirtyFiles, nil
+}
+
+// CreateOrAdoptChild checks and materializes a caller-assigned worktree ID under the repository lock.
+func (s *Service) CreateOrAdoptChild(
+	ctx context.Context, workspaceID string, options CreateOptions,
+) (*Worktree, bool, error) {
+	if _, err := s.capability.Check(ctx); err != nil {
+		return nil, false, err
+	}
+	if strings.HasPrefix(options.Branch, "-") || strings.HasPrefix(options.BaseRef, "-") {
+		return nil, false, refusal(ErrRefInvalid, "worktree branch and base cannot start with a hyphen")
+	}
+	workspace, err := s.resolveWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, false, err
+	}
+	commonDir, err := s.commonDir(ctx, workspace.Root)
+	if err != nil {
+		return nil, false, err
+	}
+	release, err := s.locks.Acquire(ctx, commonDir)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+
+	existing, err := s.store.Get(ctx, workspace.ID, options.ID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, false, err
+	}
+	if existing != nil {
+		return s.adoptChildUnderLock(ctx, workspace, commonDir, *existing, options)
+	}
+	return s.createChildUnderLock(ctx, workspace, commonDir, options)
+}
+
+func (s *Service) createChildUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, options CreateOptions,
+) (*Worktree, bool, error) {
+	if _, stderr, err := s.runner.Run(
+		ctx,
+		workspace.Root,
+		"check-ref-format",
+		"refs/heads/"+options.Branch,
+	); err != nil {
+		return nil, false, refusal(ErrRefInvalid, diagnostics.RedactAndBound(string(stderr), setupDiagnosticLimit))
+	}
+	item, err := s.prepareCreate(ctx, workspace, options)
+	if err != nil {
+		return nil, false, err
+	}
+	options.skipBootstrapCopy = true
+	created, err := s.createUnderLock(ctx, workspace, commonDir, item, options)
+	return created, err == nil, err
+}
+
+func (s *Service) adoptChildUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, bool, error) {
+	if !childCheckoutMatches(item, options) {
+		return nil, false, refusal(ErrNameTaken, "worktree id belongs to a different creation")
+	}
+	if item.State == StateReady {
+		presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
+		if err != nil {
+			return nil, false, err
+		}
+		if presence != interruptedCheckoutUsable {
+			return nil, false, errCheckoutReplaced
+		}
+		return &item, false, nil
+	}
+	if item.State != StatePending || s.getCreateOperation(workspace.ID, item.ID) != nil {
+		return nil, false, refusal(ErrOperationInProgress, "worktree is not available for adoption")
+	}
+	presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case presence == interruptedCheckoutForeign:
+		return nil, false, errCheckoutReplaced
+	case presence == interruptedCheckoutUsable && (item.PendingPhase == PhaseCopy || item.PendingPhase == PhaseSetup):
+		if err := s.completeInterruptedCheckout(ctx, item); err != nil {
+			return nil, false, err
+		}
+		ready, err := s.Get(ctx, workspace.ID, item.ID)
+		return ready, false, err
+	default:
+		if err := s.rollbackCreate(ctx, workspace, commonDir, item); err != nil {
+			return nil, false, err
+		}
+		if err := s.store.DeletePending(ctx, workspace.ID, item.ID); err != nil {
+			return nil, false, err
+		}
+		return s.createChildUnderLock(ctx, workspace, commonDir, options)
+	}
+}
+
+func childCheckoutMatches(item Worktree, options CreateOptions) bool {
+	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
+		item.ExtensionOwner == options.ExtensionOwner &&
+		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&
+		item.BaseRef == options.BaseRef && item.CreatedBranch
+}
+
+// UndoChildCreation releases the exact creation that a failed session accept owns.
+func (s *Service) UndoChildCreation(ctx context.Context, created *Worktree) error {
+	releaseUsage, acquired := s.usage.tryAcquireExclusive(worktreeUsageKey(created.WorkspaceID, created.ID))
+	if !acquired {
+		return ErrOperationInProgress
+	}
+	defer releaseUsage()
+	workspace, err := s.resolveWorkspace(ctx, created.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	commonDir, err := s.commonDir(ctx, workspace.Root)
+	if err != nil {
+		return err
+	}
+	release, err := s.locks.Acquire(ctx, commonDir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	current, err := s.Get(ctx, workspace.ID, created.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.undoChildUnderLock(ctx, workspace, commonDir, current, created); err != nil {
+		s.logger.WarnContext(ctx, "Child checkout rollback did not complete",
+			"worktree_id", current.ID, "path", diagnostics.RedactAndBound(current.Path, setupDiagnosticLimit),
+			logErrorKey, diagnostics.RedactAndBound(err.Error(), setupDiagnosticLimit))
+		return err
+	}
+	return nil
+}
+
+func (s *Service) undoChildUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, current, created *Worktree,
+) error {
+	if current.State != StateReady || current.ID != created.ID || current.GitDir != created.GitDir ||
+		!current.CreatedAt.Equal(created.CreatedAt) {
+		return ErrOperationInProgress
+	}
+	if err := s.requireNoActiveSession(ctx, *current); err != nil {
+		return err
+	}
+	if err := s.requireNoBoundSession(ctx, *current); err != nil {
+		return err
+	}
+	presence, err := s.inspectInterruptedCheckout(ctx, workspace, *current)
+	if err != nil {
+		return err
+	}
+	if presence != interruptedCheckoutUsable {
+		return errCheckoutReplaced
+	}
+	head, dirty, err := s.ChildCheckoutBase(ctx, current.Path, CallerHeadBase)
+	if err != nil {
+		return errors.Join(ErrStatusUnreadable, err)
+	}
+	if dirty != 0 {
+		return ErrDirtyRequiresForce
+	}
+	if head != current.CreatedHead {
+		return ErrUnpushedRequiresForce
+	}
+	// Keep the ready record until Git accepts the removal. A refusal must never
+	// put a populated checkout on the interrupted-create rollback path.
+	if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, current.Path, 0); err != nil {
+		return err
+	}
+	if err := s.rollbackCreatedBranch(ctx, workspace.Root, *current); err != nil {
+		return err
+	}
+	changed, err := s.store.CompareAndSwapState(ctx, current.WorkspaceID, current.ID,
+		StateReady, StatePending, s.now().UTC())
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return ErrOperationInProgress
+	}
+	if err := s.store.DeletePending(ctx, current.WorkspaceID, current.ID); err != nil {
+		return err
+	}
+	s.invalidateDiscovery(current.WorkspaceID)
+	s.emit(ctx, EventCreationCanceled, *current)
+	return nil
+}
+
+// ValidateChildWorktreeID rejects ambiguous refs and names before a lookup by ID.
+func ValidateChildWorktreeID(id string) error {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\\x00") {
+		return refusal(ErrRefInvalid, "worktree id must be a single identifier")
+	}
+	return nil
+}

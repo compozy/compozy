@@ -123,10 +123,8 @@ func (g *SessionRepo) archiveSessionTree(
 			return e
 		}
 		now := store.FormatTimestamp(g.now())
-		if e = sqlcgen.New(exec).SetSubagentFamilyArchived(ctx, sqlcgen.SetSubagentFamilyArchivedParams{
-			WorkspaceID: workspaceID, Ids: encoded, ArchivedAt: sql.NullString{String: now, Valid: true}, Now: now,
-		}); e != nil {
-			return mapSessionArchivedConstraint(sessionID, e)
+		if e := setSessionFamilyArchive(ctx, sqlcgen.New(exec), workspaceID, sessionID, encoded, now, true); e != nil {
+			return e
 		}
 		if result.Root, e = sessionInWorkspace(ctx, exec, workspaceID, sessionID); e != nil {
 			return e

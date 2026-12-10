@@ -5,16 +5,16 @@ import (
 	"errors"
 	"slices"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // The install coordinator holds the package and input-cell locks before inspecting the existing record.
 func (s *daemonExtensionService) reinstallPreparedExtension(
 	ctx context.Context, prepared preparedDaemonExtensionInstall, installed *extensionpkg.ExtensionInfo,
-	request contract.InstallExtensionRequest, actor taskpkg.ActorContext, item *contract.ExtensionPayload,
+	request contract.InstallExtensionRequest, actor actorpkg.Context, item *contract.ExtensionPayload,
 ) error {
 	if err := s.validateReinstallAuthority(ctx, prepared, installed, request, actor); err != nil {
 		return err
@@ -84,7 +84,7 @@ func (s *daemonExtensionService) validateReinstallAuthority(
 	prepared preparedDaemonExtensionInstall,
 	installed *extensionpkg.ExtensionInfo,
 	request contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	// A dependency attach of the installed bytes replaces nothing, so it needs no replace authority (D9).
 	if prepared.keepInstalled && prepared.published.MatchesInstalled(installed) {
@@ -100,7 +100,7 @@ func (s *daemonExtensionService) validateReinstallAuthority(
 	}
 	if !actor.Scope.Operator && installed.Provenance.SourceRef == "" &&
 		prepared.published.Origin().SourceRef != "" {
-		return taskpkg.ErrPermissionDenied
+		return actorpkg.ErrPermissionDenied
 	}
 	return nil
 }

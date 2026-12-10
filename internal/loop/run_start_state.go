@@ -13,6 +13,21 @@ type RunStartState struct {
 	forkedFrom          *ForkRef
 	forks               []ForkRef
 	grantCeiling        string
+	pauseReason         string
+}
+
+// PauseReasonSnapshot returns the active pause reason recorded on the run.
+func (r Run) PauseReasonSnapshot() string {
+	if r.RunStartState == nil {
+		return ""
+	}
+	return r.pauseReason
+}
+
+// SetPauseReason replaces the active pause reason recorded on the run.
+func (r *Run) SetPauseReason(reason string) {
+	r.ensureStartState()
+	r.pauseReason = reason
 }
 
 // GrantCeilingSnapshot returns the workspace-access ceiling the run was authored under.

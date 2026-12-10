@@ -80,6 +80,30 @@
   }
 }
 
+/* Panel feed cite flash: the cited item's ring fades out once, then its static mark shows. The
+   feed skips the flash under reduced motion; the rule below covers a late preference change. */
+@keyframes panel-feed-cite-flash {
+  0% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.panel-feed-cite-flash {
+  animation: panel-feed-cite-flash 1400ms var(--ease-out) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-feed-cite-flash {
+    animation-duration: 1ms;
+  }
+}
+
 /* Runtime speed switch: the bolt zaps as fast engages (design ref:
    runtime-selector-variations.html). Global reduced-motion collapse in
    @compozy/ui tokens-runtime.css zeroes this out. */

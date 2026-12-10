@@ -45,14 +45,8 @@ func (c *Config) validateFeatures(lookup envLookup) error {
 	if err := c.Goals.Validate(); err != nil {
 		return fmt.Errorf("validate goals config: %w", err)
 	}
-	if err := c.Task.Validate(); err != nil {
-		return fmt.Errorf("validate task config: %w", err)
-	}
 	if err := c.Hooks.Validate(); err != nil {
 		return fmt.Errorf("validate hooks config: %w", err)
-	}
-	if err := c.Autonomy.Validate(); err != nil {
-		return fmt.Errorf("validate autonomy config: %w", err)
 	}
 	if err := c.Worktrees.Validate(); err != nil {
 		return fmt.Errorf("validate worktrees config: %w", err)

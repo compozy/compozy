@@ -5,6 +5,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 )
 
@@ -26,16 +27,26 @@ func (d *Daemon) extensionManagerDeps(
 	if reader, ok := any(state.registry).(extensionLoopRunReader); ok {
 		loopRuns = reader
 	}
+	var annotations hostAPISessionAnnotationStore
+	if store, ok := state.registry.(hostAPISessionAnnotationStore); ok {
+		annotations = store
+	}
+	var loopExecutions execution.Reader
+	if reader, ok := any(state.registry).(execution.Reader); ok {
+		loopExecutions = reader
+	}
 	return extensionManagerDeps{
-		Registry:   extRegistry,
-		HomePaths:  d.homePaths,
-		Extensions: state.cfg.Extensions,
-		Sessions:   state.sessions,
-		Clarify:    state.clarify,
+		Registry:    extRegistry,
+		HomePaths:   d.homePaths,
+		Extensions:  state.cfg.Extensions,
+		Sessions:    state.sessions,
+		Annotations: annotations,
+		Worktrees:   state.worktrees,
+		Clarify:     state.clarify,
 		Automation: func() extensionpkg.HostAPIAutomationManager {
 			return state.automation
 		},
-		Tasks:             state.deps.Tasks,
+		LoopExecutions:    loopExecutions,
 		ModelCatalog:      state.modelCatalog,
 		Observer:          state.observer,
 		SkillsRegistry:    state.skillsRegistry,
@@ -45,31 +56,22 @@ func (d *Daemon) extensionManagerDeps(
 		ResourceStore:     resourceRawStore(state.resourceKernel),
 		SourceSessions:    resourceSourceSessions(state.resourceKernel),
 		ResourceCodecs:    state.resourceCodecs,
-		ResourceTrigger: func(
-			ctx context.Context,
-			kind resources.ResourceKind,
-			reason resources.ReconcileReason,
-		) error {
-			if state.resourceReconcile == nil {
-				return nil
-			}
-			_, err := state.resourceReconcile.Trigger(ctx, kind, reason)
-			return err
-		},
-		SoulAuthoring:   state.deps.SoulAuthoring,
-		SoulRefresher:   state.deps.SoulRefresher,
-		HeartbeatAuthor: state.deps.HeartbeatAuthor,
-		HeartbeatStatus: state.deps.HeartbeatStatus,
-		HeartbeatWake:   state.deps.HeartbeatWake,
-		SessionHealth:   state.deps.SessionHealth,
-		WakeEvents:      state.deps.WakeEvents,
-		CmdPalette:      cmdPaletteViews,
-		ViewPatches:     state.viewPatches,
-		LoopRuns:        loopRuns,
-		ProcessRegistry: state.processRegistry,
-		SecretResolver:  state.providerVault,
-		EnvBindings:     envBindings,
-		InputRows:       state.extensionInputs,
+		ResourceTrigger:   extensionResourceTrigger(state),
+		SoulAuthoring:     state.deps.SoulAuthoring,
+		SoulRefresher:     state.deps.SoulRefresher,
+		HeartbeatAuthor:   state.deps.HeartbeatAuthor,
+		HeartbeatStatus:   state.deps.HeartbeatStatus,
+		HeartbeatWake:     state.deps.HeartbeatWake,
+		SessionHealth:     state.deps.SessionHealth,
+		WakeEvents:        state.deps.WakeEvents,
+		CmdPalette:        cmdPaletteViews,
+		PanelBadge:        sessionPanelBadgeWriter(state),
+		ViewPatches:       state.viewPatches,
+		LoopRuns:          loopRuns,
+		ProcessRegistry:   state.processRegistry,
+		SecretResolver:    state.providerVault,
+		EnvBindings:       envBindings,
+		InputRows:         state.extensionInputs,
 		LifecycleEvents: extensionPaletteLifecycleEventSink{
 			primary: extensionLifecycleEventStoreSink{
 				writer: extensionEventSummaryStore(state.registry),
@@ -78,5 +80,17 @@ func (d *Daemon) extensionManagerDeps(
 			notifier: newExtensionPaletteNotifier(state),
 		},
 		CompozyExecutable: d.executable,
+	}
+}
+
+func extensionResourceTrigger(
+	state *bootState,
+) func(context.Context, resources.ResourceKind, resources.ReconcileReason) error {
+	return func(ctx context.Context, kind resources.ResourceKind, reason resources.ReconcileReason) error {
+		if state.resourceReconcile == nil {
+			return nil
+		}
+		_, err := state.resourceReconcile.Trigger(ctx, kind, reason)
+		return err
 	}
 }

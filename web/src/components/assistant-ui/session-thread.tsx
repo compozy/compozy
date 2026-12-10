@@ -1,5 +1,6 @@
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { useStore } from "@xstate/store-react";
+import type { ReactNode } from "react";
 
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
@@ -85,6 +86,8 @@ interface SessionThreadProps extends Omit<
   readOnly?: boolean;
   /** The right-edge message trail; an always-on agent's main omits it (#1303). */
   messageTrail?: boolean;
+  /** The agent's open move request, docked after the decision asks (`session-machine-handoff` S6). */
+  moveDock?: ReactNode;
   /** Opens sessions from the transcript (subagent drill-in, Open parent); host-owned. */
   subagentNavigation?: SubagentNavigation | null;
   /** The parent of a delegated subagent session, for the "Subagent of" divider (S4). */
@@ -150,6 +153,7 @@ export function SessionThread({
   promptEmbeddedContextCapability = "unknown",
   readOnly = false,
   messageTrail = true,
+  moveDock,
   subagentNavigation = null,
   subagentOrigin = null,
   autoFocus = false,
@@ -249,12 +253,17 @@ export function SessionThread({
                       contentInset={contentInset}
                       decisionDock={
                         workspaceId ? (
-                          <SessionDecisionDock
-                            enabled={liveDataEnabled}
-                            sessionId={sessionId}
-                            workspaceId={workspaceId}
-                          />
-                        ) : undefined
+                          <>
+                            <SessionDecisionDock
+                              enabled={liveDataEnabled}
+                              sessionId={sessionId}
+                              workspaceId={workspaceId}
+                            />
+                            {moveDock}
+                          </>
+                        ) : (
+                          moveDock
+                        )
                       }
                       editorBanner={
                         <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />

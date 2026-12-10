@@ -5,10 +5,25 @@ export { ActivityPage } from "./components/activity/activity-page";
 export { DashboardWindowSkeleton } from "./components/dashboard-window-skeleton";
 
 // Route preload — scope resolution, prefs snapshot, and warmed query options
-export { homeScopeForActiveWorkspace, type HomeScope } from "./lib/home-scope";
-export { homeWorkingNowSessionFilters } from "./lib/home-working-now-query";
+export {
+  homeScopeForActiveWorkspace,
+  type HomeScope,
+  type HomeSummaryWorkspaceScope,
+} from "./lib/home-scope";
+export {
+  homeNeedsYouSessionFilters,
+  homeWorkingNowLoopFilters,
+  homeWorkingNowSessionFilters,
+} from "./lib/home-working-now-query";
+export { homeOutcomesWindowStart, homeTodayStart, localTimeZone } from "./lib/home-summaries";
 export { homePrefsStore } from "./hooks/use-home-prefs-store";
-export { homeActivityOptions, homeOverviewOptions } from "./lib/query-options";
+export {
+  homeActivityOptions,
+  homeFinishedSessionsSummaryOptions,
+  homeLoopAttentionNodesOptions,
+  homeLoopExecutionsSummaryOptions,
+  homeOverviewOptions,
+} from "./lib/query-options";
 
 export { dashboardKeys } from "./lib/query-keys";
 export { HomePulseHeatmap } from "./components/home-pulse-heatmap";

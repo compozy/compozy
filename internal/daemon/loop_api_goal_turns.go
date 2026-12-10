@@ -20,6 +20,9 @@ func (s *daemonLoopAPIService) ListGoalTurns(
 	runID string,
 	query core.GoalTurnListQuery,
 ) (session.GoalTurnPage, error) {
+	if _, err := s.requireLoopRunScope(ctx, workspaceID, runID, query.ReadScope); err != nil {
+		return session.GoalTurnPage{}, err
+	}
 	if s == nil || s.goalPersistence == nil {
 		return session.GoalTurnPage{}, errors.New("daemon: Goal read persistence is unavailable")
 	}

@@ -248,20 +248,6 @@ export async function captureRouteState(page: Pick<Page, "evaluate">): Promise<B
       automationEditorEntity === "job" || automationEditorEntity === "trigger"
         ? automationEditorEntity
         : undefined;
-    const tasksActiveMode = (["dashboard", "inbox", "kanban", "list"] as const).find(
-      mode =>
-        document.querySelector(`[data-testid="tasks-mode-${mode}"][aria-current="page"]`) !== null
-    );
-    const tasksSelectedTask = readPathContainerId(/\/tasks\/([^/?#]+)/);
-    const tasksSelectedRun = readPathContainerId(/\/tasks\/[^/]+\/runs\/([^/?#]+)/);
-    const tasksViewVisible =
-      document.querySelector('[data-testid="tasks-dashboard-view"]') !== null ||
-      document.querySelector('[data-testid="tasks-inbox-view"]') !== null ||
-      document.querySelector('[data-testid="task-list-surface"]') !== null ||
-      document.querySelector('[data-testid="tasks-detail-content"]') !== null ||
-      document.querySelector('[data-testid="tasks-run-detail-content"]') !== null ||
-      document.querySelector('[data-testid="task-editor-surface"]') !== null;
-    const tasksReviewCount = countByPrefix("tasks-run-review-");
     const skillsDetailRouteItem = readPathContainerId(/\/marketplace\/skill\/([^/?#]+)/);
     const skillsSelectedItem = skillsDetailRouteItem;
     const skillsEnabledText = document
@@ -318,7 +304,7 @@ export async function captureRouteState(page: Pick<Page, "evaluate">): Promise<B
         document.querySelector('[data-testid="session-view-toggle"]') !== null,
       home_activity_count: document.querySelectorAll('[data-slot="home-activity-row"]').length,
       home_agent_count: document.querySelectorAll('[data-slot="home-agent-row"]').length,
-      home_completed_today_value: readHomeMetricValue("Completed today"),
+      home_finished_today_value: readHomeMetricValue("Finished today"),
       home_connection_status: document.querySelector<HTMLElement>(
         '[data-testid="home-connection-indicator"]'
       )?.dataset.status,
@@ -376,24 +362,6 @@ export async function captureRouteState(page: Pick<Page, "evaluate">): Promise<B
         document.querySelector('[data-testid="processing-indicator"]') !== null,
       session_name: readText("session-name"),
       stop_button_visible: document.querySelector('[data-testid="stop-button"]') !== null,
-      tasks_active_mode: tasksActiveMode,
-      tasks_children_count: countByPrefix("tasks-detail-subtask-"),
-      tasks_dependencies_count: countByPrefix("tasks-detail-dependency-"),
-      tasks_detail_cancel_visible:
-        document.querySelector('[data-testid="tasks-detail-cancel"]') !== null,
-      tasks_detail_delete_dialog_open:
-        document.querySelector('[data-testid="tasks-detail-delete-dialog"]') !== null,
-      tasks_detail_visible: document.querySelector('[data-testid="tasks-detail-content"]') !== null,
-      tasks_inbox_count: document.querySelectorAll('[data-testid^="tasks-inbox-item-"][data-lane]')
-        .length,
-      tasks_review_count: tasksReviewCount,
-      tasks_run_cancel_visible: document.querySelector('[data-testid="tasks-run-cancel"]') !== null,
-      tasks_run_detail_visible:
-        document.querySelector('[data-testid="tasks-run-detail-content"]') !== null,
-      tasks_selected_run: tasksSelectedRun,
-      tasks_selected_task: tasksSelectedTask,
-      tasks_task_count: countByPrefix("task-card-"),
-      tasks_view_visible: tasksViewVisible,
       tool_card_count: countByPrefix("tool-call-card"),
     };
   });

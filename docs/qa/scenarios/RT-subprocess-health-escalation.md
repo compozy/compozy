@@ -1,12 +1,12 @@
 ---
 id: RT-subprocess-health-escalation
 area: RT
-title: Escalate a task run after ACP subprocess health failure
+title: Escalate a Loop execution after ACP subprocess health failure
 persona: Ada
 journey: J-diagnose-task-session-health
-expected: Active failed ACP health verdicts produce the same bounded evidence through HTTP, UDS, compozy status, and runtime.subprocess_health doctor output; the configured threshold moves the exact linked nonterminal run to needs_attention once, an unexpected process exit escalates immediately, terminal runs remain terminal, and threshold 0 preserves diagnostics without task mutation.
-entry_points: daemon.subprocess_health_escalation_threshold; GET /api/status; GET /api/doctor; compozy status; compozy doctor --only runtime.subprocess_health; compozy task run recover
-qa_status: blocked-verify
+expected: Active failed ACP health verdicts produce the same bounded evidence through HTTP, UDS, compozy status, and runtime.subprocess_health doctor output; the configured threshold parks or quarantines the exact linked nonterminal Loop execution once, an unexpected process exit escalates immediately (with confirmed Loop worker crashes routed through the Loop lifecycle owner), terminal executions remain terminal, and threshold 0 preserves diagnostics without execution mutation.
+entry_points: daemon.subprocess_health_escalation_threshold; GET /api/status; GET /api/doctor; compozy status; compozy doctor --only runtime.subprocess_health; compozy loop executions; compozy loop node requeue
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -41,3 +41,5 @@ src: .compozy/tasks/hermes-comparison/_techspec.md#35-reliability-adr-010-fixes-
 QA impact 2026-08-20: a confirmed managed-session crash now leaves Loop worker recovery to the Loop lifecycle owner instead of also parking the linked task run through generic subprocess escalation. Reset for crash classification and single-owner recovery verification.
 
 QA 2026-08-20: blocked because no public surface injects a confirmed managed-session crash while preserving the Loop ownership link. Human rerun: start a checkpointing Loop node with a killable provider fixture, terminate that provider process, and compare `compozy loop status --run-id <run-id> -o json` with `compozy task run list -o json`; the Loop continuation must advance once and generic subprocess escalation must not park the task run.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Tasks and `compozy task run recover` were removed; subprocess health escalation targets owned `loop_executions`, and recovery uses `compozy loop executions` and `compozy loop node requeue`. Reset to `untested`.

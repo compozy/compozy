@@ -4,17 +4,17 @@ import (
 	"context"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	"github.com/compozy/compozy/internal/task"
 )
 
 var _ loop.GoalPauseStore = (*LoopRepo)(nil)
 
 // RequestGoalPause preserves terminal ownership while fencing every subsequent prompt claim.
 func (g *LoopRepo) RequestGoalPause(ctx context.Context, ws loop.WorkspaceID, runID loop.RunID,
-	actor task.ActorContext) ([]loop.GoalPromptLease, error) {
+	actor actorpkg.Context) ([]loop.GoalPromptLease, error) {
 	if err := g.checkReady(ctx, "pause session Goal"); err != nil {
 		return nil, err
 	}
@@ -22,7 +22,7 @@ func (g *LoopRepo) RequestGoalPause(ctx context.Context, ws loop.WorkspaceID, ru
 		return nil, err
 	}
 	var leases []loop.GoalPromptLease
-	err := g.withTaskImmediateTransaction(ctx, "pause session Goal", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "pause session Goal", func(exec globalSQLExecutor) error {
 		now := g.now()
 		state, err := sqlcgen.New(exec).GetLoopRunPauseState(ctx, sqlcgen.GetLoopRunPauseStateParams{
 			WorkspaceID: string(ws), ID: string(runID),
@@ -67,7 +67,7 @@ func (g *LoopRepo) RequestGoalPause(ctx context.Context, ws loop.WorkspaceID, ru
 				// receipt here so its waiting executor can settle the pause boundary.
 				if err := fencePreparedGoalPromptWithExecutor(ctx, exec, goal.FencePreparedPromptRequest{
 					Key: checkpoint.Key, ExpectedControlEpoch: checkpoint.ControlEpoch,
-					ExpectedBindingEpoch: checkpoint.BindingEpoch, TaskRunID: checkpoint.TaskRunID,
+					ExpectedBindingEpoch: checkpoint.BindingEpoch, ExecutionID: checkpoint.ExecutionID,
 					QueueEntryID: checkpoint.QueueEntryID, PromptID: checkpoint.PromptID,
 					Outcome: loop.ActionPromptOutcomeControlFenced, Disposition: loop.ActionDispositionPaused,
 					Cause: loop.ReasonCode(loop.TransitionCausePauseBoundary),

@@ -331,7 +331,8 @@
                 "web/src/components/assistant-ui/hooks/use-thread-scroll-controller.ts",
                 "web/src/systems/os/hooks/use-palette-grid-virtualizer.ts",
                 "web/src/systems/files/hooks/use-files-search-results.ts",
-                "packages/ui/src/components/files/hooks/use-table-virtualizer.ts"
+                "packages/ui/src/components/files/hooks/use-table-virtualizer.ts",
+                "packages/ui/src/components/custom/hooks/use-virtual-list.ts"
             ],
             "rules": {
                 "react/incompatible-library": "off"

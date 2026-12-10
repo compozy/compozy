@@ -1,0 +1,133 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+const turnEventPageSize = 16
+
+func catchUpTurnSpans(
+	ctx context.Context, c call, id string, m memberCheck, turn *contracts.ExtensionSessionTurn,
+) error {
+	if turn == nil {
+		return nil
+	}
+	var covered bool
+	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM turn_spans
+		WHERE swarm_id = ? AND member_name = ? AND turn_id = ?
+			AND started_at IS NOT NULL AND (? = 'running' OR ended_at IS NOT NULL))`,
+		id, m.name, turn.ID, turn.State).Scan(&covered)
+	if err != nil || covered {
+		return err
+	}
+	// Re-read the cursor under the lifecycle gate in case it advanced since
+	// this workspace check began.
+	var cursor int64
+	if err := c.db.QueryRowContext(ctx, "SELECT events_cursor FROM members WHERE swarm_id = ? AND name = ?",
+		id, m.name).Scan(&cursor); err != nil {
+		return err
+	}
+	params := contracts.SessionEventsParams{
+		WorkspaceID: c.workspace, SessionID: m.sessionID, Offset: cursor,
+		Limit: turnEventPageSize, Forward: true, TopLevelOnly: true,
+		Types: []string{
+			sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry, sdk.SessionEventDone, sdk.SessionEventError,
+		},
+	}
+	// Bound per-member work. A subsequent check resumes at the committed cursor.
+	for range 4 {
+		var events []contracts.SessionEvent
+		if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsEvents, params, &events); err != nil {
+			if isMissingWakeSession(err) {
+				return nil
+			}
+			return err
+		}
+		if len(events) == 0 {
+			return nil
+		}
+		if err := storeTurnEventPage(ctx, c.db, id, m.name, params.Offset, events); err != nil {
+			return err
+		}
+		params.Offset = events[len(events)-1].Sequence
+		if len(events) < params.Limit {
+			break
+		}
+	}
+	return nil
+}
+
+func storeTurnEventPage(
+	ctx context.Context, db *swarmStore, id, name string, cursor int64, events []contracts.SessionEvent,
+) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
+		for _, event := range events {
+			if event.Sequence <= cursor {
+				return fmt.Errorf("swarm events cursor did not advance past %d", cursor)
+			}
+			cursor = event.Sequence
+			if err := storeTurnEvent(ctx, tx, id, name, event); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE members SET events_cursor = ?
+			WHERE swarm_id = ? AND name = ?`, cursor, id, name)
+		return err
+	})
+}
+
+func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event contracts.SessionEvent) error {
+	if event.TurnID == "" {
+		return nil
+	}
+	at := event.Timestamp.UTC().Format(time.RFC3339Nano)
+	switch event.Type {
+	case sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry:
+		messageID := turnEventString(event.Data, "message_id")
+		notice := name == roleLead && strings.HasPrefix(messageID, "swarm:"+id+":wake-notice:")
+		_, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, provider_notice)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
+			DO UPDATE SET started_at = COALESCE(turn_spans.started_at, excluded.started_at),
+				provider_notice = MAX(turn_spans.provider_notice, excluded.provider_notice)`,
+			id,
+			name,
+			event.TurnID,
+			at,
+			notice,
+		)
+		if err == nil && !notice {
+			_, err = tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL,
+				last_stall_notice_at = NULL WHERE id = ? AND quiet_since_ms <= ?`, id, event.Timestamp.UnixMilli())
+		}
+		return err
+	case sdk.SessionEventDone, sdk.SessionEventError:
+		reason := turnEventString(event.Data, "prompt_stop_reason")
+		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, ended_at, end_reason)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
+			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason`,
+			id, name, event.TurnID, at, firstNonempty(reason, event.Type))
+		return err
+	default:
+		return nil
+	}
+}
+
+func turnEventString(data any, key string) string {
+	fields, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if value, ok := fields[key].(string); ok {
+		return value
+	}
+	return ""
+}

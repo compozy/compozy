@@ -23,6 +23,7 @@ type daemonRuntimeWorkers struct {
 	remote                *remotehost.Host
 	computers             *computers.Registry
 	proactiveChecks       *heartbeat.CheckService
+	loopMaintenance       *retention.PeriodicWorker
 	instanceMaintenance   *retention.PeriodicWorker
 	supervision           *retention.PeriodicWorker
 	replacementStops      *retention.PeriodicWorker
@@ -39,9 +40,15 @@ type daemonRuntimeWorkers struct {
 	mcpDeclarations       *ownedWorkerGroup
 	mcpAuthRenewal        *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
+	sessionMoves          *ownedWorkerGroup
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
+	appendWrappedError(
+		errs,
+		"daemon: stop session move recovery",
+		stopOwnedWorker(ctx, "session moves", w.sessionMoves),
+	)
 	appendWrappedError(errs, "daemon: stop sign-in recovery",
 		stopOwnedWorker(ctx, "sign-in recovery", w.signInRecovery))
 	if w.computers != nil {
@@ -59,6 +66,9 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 		stopOwnedWorker(ctx, mcpDeclarationWatcherLabel, w.mcpDeclarations))
 	if w.proactiveChecks != nil {
 		appendWrappedError(errs, "daemon: shutdown proactive checks", w.proactiveChecks.Shutdown(ctx))
+	}
+	if w.loopMaintenance != nil {
+		appendWrappedError(errs, "daemon: shutdown Loop maintenance", w.loopMaintenance.Shutdown(ctx))
 	}
 	appendWrappedError(errs, "daemon: stop managed delivery recovery",
 		stopOwnedWorker(ctx, managedDeliveryRecoveryLabel, w.managedDeliveries))

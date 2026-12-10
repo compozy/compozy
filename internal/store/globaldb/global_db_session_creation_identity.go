@@ -131,7 +131,7 @@ func (g *SessionRepo) GetSessionCreationIdentity(
 
 func readSessionCreationIdentity(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	sessionID string,
 ) (string, string, store.SessionCreationIdentity, bool, error) {
 	row, err := sqlcgen.New(exec).GetSessionCreationIdentity(ctx, sessionID)

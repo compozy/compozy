@@ -9,7 +9,7 @@ import (
 )
 
 // Suite: truthful cost wire contract
-// Invariant: session and task cost projections expose the same closed status/source enums.
+// Invariant: session cost projections expose the closed status/source enums.
 // Boundary IN: reflected API contract structs.
 // Boundary OUT: OpenAPI, generated SDK types, HTTP, and UDS consumers.
 func TestCostContractsExposeClosedProvenanceEnums(t *testing.T) {
@@ -26,14 +26,6 @@ func TestCostContractsExposeClosedProvenanceEnums(t *testing.T) {
 		http.StatusOK,
 	)
 	assertCostEnums(t, propertySchema(t, usageResponse, "usage"))
-
-	runResponse := jsonResponseSchema(
-		t,
-		operationFor(t, doc, "/api/task-runs/{id}", http.MethodGet),
-		http.StatusOK,
-	)
-	runDetail := propertySchema(t, runResponse, "run")
-	assertCostEnums(t, propertySchema(t, runDetail, "summary"))
 }
 
 func assertCostEnums(t *testing.T, schema *openapi3.Schema) {

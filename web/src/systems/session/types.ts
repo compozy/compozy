@@ -59,10 +59,6 @@ export type SessionQuietWarningPayload = NonNullable<SessionSupervisionPayload["
 export type AgentMePayload = OperationResponse<"getAgentMe", 200>["me"];
 export type AgentContextPayload = OperationResponse<"getAgentContext", 200>["context"];
 export type AgentSpawnPayload = OperationResponse<"spawnAgentSession", 201>["spawn"];
-export type CoordinatorConfigPayload = OperationResponse<
-  "getAgentCoordinatorConfig",
-  200
->["coordinator"];
 
 export type SessionEventsResponse = OperationResponse<"listSessionEvents", 200>;
 export type SessionEventPayload = SessionEventsResponse["events"][number];
@@ -93,6 +89,12 @@ export type SubagentsSnapshotPayload = components["schemas"]["SubagentsSnapshotE
 export type SubagentUpdatedPayload = components["schemas"]["SubagentUpdatedEvent"];
 /** A delegated row left the roster (deleted); its child session is gone with it. */
 export type SubagentRemovedPayload = components["schemas"]["SubagentRemovedEvent"];
+/** The latest move hop of a session (`_dx.md` §Computer move object); absent on sessions that never moved. */
+export type ComputerMovePayload = components["schemas"]["ComputerMovePayload"];
+export type ComputerMoveWriterPayload = components["schemas"]["ComputerMoveWriterPayload"];
+export type ComputerMoveWritersPayload = components["schemas"]["ComputerMoveWritersPayload"];
+/** The agent's open move proposal card (`_dx.md` §Computer move request object). */
+export type ComputerMoveRequestPayload = components["schemas"]["ComputerMoveRequestPayload"];
 export type SessionBadge = SessionPayload["badge"];
 /** Sanitized pending question / permission projection embedded on session payloads. */
 export type SessionPendingInteraction = SessionPayload["pending_interactions"][number];

@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // RemovePermanently removes a bundled built-in and records its tombstone, so boot and update never
@@ -14,7 +14,7 @@ import (
 func (s *daemonExtensionService) RemovePermanently(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ManagedExtensionRemovePayload{}, err
@@ -31,7 +31,7 @@ func (s *daemonExtensionService) RemovePermanently(
 func (s *daemonExtensionService) removeExtensionPackage(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	permanent bool,
 	reload, commit func(context.Context) error,
 ) (extensionpkg.ManagedRemoveResult, error) {

@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -205,15 +206,15 @@ type RespondInput struct {
 	Decision    string
 	Payload     json.RawMessage
 	Note        string
-	Actor       task.ActorContext
+	Actor       actorpkg.Context
 	RequestKind string
 	RejectRoute NodeID
 }
 
 type RespondResult struct {
-	Request     Request   `json:"request"`
-	Coordinator *task.Run `json:"-"`
-	Won         bool      `json:"won"`
+	Request     Request              `json:"request"`
+	Coordinator *execution.Execution `json:"-"`
+	Won         bool                 `json:"won"`
 }
 
 // ResponderPolicy is the daemon-owned trust boundary for self-operation rules.
@@ -222,7 +223,7 @@ type ResponderPolicy interface {
 		ctx context.Context,
 		workspaceID string,
 		runID string,
-		actor task.ActorContext,
+		actor actorpkg.Context,
 	) (bool, error)
 }
 

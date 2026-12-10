@@ -32,7 +32,7 @@ func (g *LoopRepo) escalateDueLoopWait(
 	now time.Time,
 	cell waitEscalationCell,
 ) error {
-	return g.withTaskImmediateTransaction(ctx, "escalate due Loop wait", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "escalate due Loop wait", func(exec globalSQLExecutor) error {
 		due, err := loadDueWaitEscalation(ctx, exec, cell, now)
 		if err != nil {
 			return err
@@ -50,7 +50,7 @@ func (g *LoopRepo) escalateDueLoopWait(
 
 func loadDueWaitEscalation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	cell waitEscalationCell,
 	now time.Time,
 ) (dueWaitEscalation, error) {
@@ -150,13 +150,13 @@ func waitEscalationExpiry(node dsl.Node, kind string, requestExpireAfter string)
 
 func loadWaitExecutedDefinition(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 ) (*looppkg.ResolvedDefinition, error) {
 	var raw string
 	err := exec.QueryRowContext(ctx, `SELECT definition_json FROM loop_definition_snapshots
 		WHERE workspace_id = ? AND profile_id = ? AND definition_digest = ?`,
-		run.WorkspaceID, loopStateProfileID(run.WorkspaceID, run.ProfileID), run.DefinitionDigest).Scan(&raw)
+		run.WorkspaceID, loopSnapshotProfileID(run.WorkspaceID, run.ProfileID), run.DefinitionDigest).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: executed definition snapshot is missing", looppkg.ErrValidation)
 	}
@@ -172,7 +172,7 @@ func loadWaitExecutedDefinition(
 
 func validateDueWaitEscalationCell(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	cell waitEscalationCell,
 	wait looppkg.NodeWait,
 ) error {
@@ -208,7 +208,7 @@ func validateDueWaitEscalationCell(
 
 func waitStartedEventID(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	cell waitEscalationCell,
 	issuedEpoch int64,
 ) (string, error) {
@@ -231,7 +231,7 @@ func waitStartedEventID(
 
 func advanceWaitEscalationEffect(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	due *dueWaitEscalation,
 	cursor int,
 	now time.Time,
@@ -264,7 +264,7 @@ func advanceWaitEscalationEffect(
 
 func expireWaitWithAttention(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	due *dueWaitEscalation,
 	now time.Time,
 ) error {

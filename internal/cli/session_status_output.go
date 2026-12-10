@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,12 @@ func renderSessionHuman(info *SessionRecord, now func() time.Time) (string, erro
 		{Label: "Age", Value: stringOrDash(formatAge(now, info.CreatedAt))},
 	}...))
 	blocks := []string{base}
+	if move := info.ComputerMove; move != nil && move.Role == "source" &&
+		(move.Phase == movePhaseMoved || move.Phase == "committed") {
+		blocks = append(blocks, fmt.Sprintf("Moved to %s (%s) on %s",
+			cmp.Or(move.Target.ComputerName, move.Target.ComputerID), move.Target.SessionID,
+			move.UpdatedAt.Local().Format("2006-01-02 15:04")))
+	}
 	blocks = append(blocks, sessionReplyWatchesHuman(info.ReplyWatches))
 	blocks = appendSessionCapsBlock(blocks, info)
 	return renderHumanBlocks(blocks...), nil
@@ -71,7 +78,7 @@ func renderSessionToon(info *SessionRecord) (string, error) {
 		"attached_to",
 		"attach_expires_at",
 		"stop_reason",
-		taskFailureKindKey,
+		cliFailureKindKey,
 		"failure_summary",
 		"crash_bundle_path",
 		"acp_session_id",
@@ -236,7 +243,7 @@ func sessionApprovalBundle(sessionID string, record SessionApprovalRecord) outpu
 		human: func() (string, error) {
 			return renderHumanSection("Session Approval", []keyValue{
 				{Label: sessionSessionValue, Value: stringOrDash(payload.SessionID)},
-				{Label: taskOutcomeValue, Value: stringOrDash(payload.Outcome)},
+				{Label: cliOutcomeValue, Value: stringOrDash(payload.Outcome)},
 				{Label: "Request", Value: stringOrDash(payload.RequestID)},
 				{Label: "Decision", Value: stringOrDash(payload.Decision)},
 				{Label: "Resolved Decision", Value: stringOrDash(payload.ResolvedDecision)},

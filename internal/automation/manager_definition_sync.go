@@ -90,6 +90,16 @@ func (m *Manager) syncJobsForSource(ctx context.Context, source JobSource, desir
 	desiredByID := make(map[string]Job, len(desired))
 	synced := 0
 	for _, job := range desired {
+		if job.IsRetiredTaskTarget() {
+			job.MarkRetiredTaskTarget(string(source) + ":" + job.ID)
+			if err := job.ValidateLoaded("job"); err != nil {
+				return 0, 0, err
+			}
+			// Legacy non-resource stores enforce strict write validation and reject retired
+			// job.task targets; preserve any existing row inert without calling CreateJob/UpdateJob.
+			desiredByID[job.ID] = job
+			continue
+		}
 		if err := m.validateJobLoopTarget(ctx, job); err != nil && !isUnavailableSavedLoopTarget(err) {
 			return 0, 0, err
 		}
@@ -232,6 +242,13 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 		Retry:       retry,
 		FireLimit:   fireLimit,
 		Source:      JobSourceConfig,
+	}
+	if job.IsRetiredTaskTarget() {
+		job.MarkRetiredTaskTarget("config:" + job.Name)
+		if err := job.ValidateLoaded("job"); err != nil {
+			return Job{}, fmt.Errorf("automation: resolve config job %q: %w", strings.TrimSpace(raw.Name), err)
+		}
+		return job, nil
 	}
 	if err := job.Validate("job"); err != nil {
 		return Job{}, fmt.Errorf("automation: resolve config job %q: %w", strings.TrimSpace(raw.Name), err)

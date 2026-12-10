@@ -4,6 +4,7 @@
         "index",
         "build",
         "commands",
+        "components",
         "dev",
         "disable",
         "enable",
@@ -24,6 +25,7 @@
         "status",
         "update",
         "validate",
+        "component",
         "secrets"
     ]
 }

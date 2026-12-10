@@ -12,7 +12,7 @@ import (
 
 func finalizeNodeCancellation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	run looppkg.Run,
 ) error {
@@ -30,18 +30,18 @@ func finalizeNodeCancellation(
 	) SELECT output.loop_run_id, output.generation, output.node_id, output.item_index,
 		CASE WHEN output.status = 'retrying' THEN output.attempt + 1 ELSE MAX(output.attempt, 1) END,
 		'cancellation', ?, ?, 'canceled',
-		COALESCE(task_run.started_at, task_run.claimed_at, task_run.queued_at, ?), ?
+		COALESCE(exec_row.started_at, exec_row.claimed_at, exec_row.queued_at, ?), ?
 	FROM loop_generation_outputs AS output
-	LEFT JOIN task_runs AS task_run ON task_run.id = output.task_run_id
+	LEFT JOIN loop_executions AS exec_row ON exec_row.id = output.execution_id
 	WHERE output.loop_run_id = ? AND output.node_id = ?
-	  AND output.status IN (`+liveCancelOutputStatuses+`)
+	  AND output.status IN (`+nodeCancelOutputStatuses+`)
 	ON CONFLICT(loop_run_id, generation, node_id, item_index, attempt) DO NOTHING`,
 		failureCode, cause, mutation.RequestedAt.UTC(), mutation.RequestedAt.UTC(),
 		mutation.RunID, mutation.NodeID); err != nil {
 		return fmt.Errorf("store: append canceled Loop node attempts: %w", err)
 	}
 	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'canceled', next_attempt_at = NULL
-		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+liveCancelOutputStatuses+`)`,
+		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+nodeCancelOutputStatuses+`)`,
 		mutation.RunID, mutation.NodeID); err != nil {
 		return fmt.Errorf("store: terminalize canceled Loop node outputs: %w", err)
 	}
@@ -73,7 +73,7 @@ func finalizeNodeCancellation(
 
 func claimCancellationWaits(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	run looppkg.Run,
 ) error {
@@ -113,7 +113,7 @@ type cancellationRequestRef struct {
 
 func listCancellationRequests(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) ([]cancellationRequestRef, error) {
 	requestQuery := `SELECT generation, node_id, item_index FROM loop_requests
@@ -162,7 +162,11 @@ func appendCancellationScope(
 	return query, args
 }
 
-func claimCanceledNodeWaits(ctx context.Context, exec taskSQLExecutor, mutation looppkg.CancellationMutation) error {
+func claimCanceledNodeWaits(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	mutation looppkg.CancellationMutation,
+) error {
 	query := `UPDATE loop_node_waits SET claim_state = 'claimed', claimed_by_kind = ?,
 		claimed_by_id = ?, claimed_at = ?
 		WHERE loop_run_id = ? AND claim_state IN ('waiting','intervention_required')`

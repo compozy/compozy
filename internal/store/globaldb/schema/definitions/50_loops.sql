@@ -87,7 +87,7 @@ CREATE TABLE loop_generation_outputs (
 				'control_pending','awaiting_goal','succeeded','partial','failed','canceled','quarantined'
 			)),
 			output_ref        TEXT,
-			task_run_id       TEXT,
+			execution_id      TEXT,
 			child_loop_run_id TEXT,
 			resolved_runtime_json TEXT CHECK (resolved_runtime_json IS NULL OR json_valid(resolved_runtime_json)),
 			attempt INTEGER NOT NULL DEFAULT 1 CHECK (attempt >= 1),
@@ -327,7 +327,7 @@ CREATE TABLE loop_goal_checkpoints (
 	turn_limit        INTEGER NOT NULL CHECK (turn_limit >= 1),
 	broken_streak     INTEGER NOT NULL DEFAULT 0 CHECK (broken_streak >= 0),
 	recovery_streak   INTEGER NOT NULL DEFAULT 0 CHECK (recovery_streak >= 0),
-	task_run_id       TEXT,
+	execution_id      TEXT,
 	queue_entry_id    TEXT,
 	prompt_id         TEXT,
 	prompt_kind       TEXT CHECK (prompt_kind IS NULL OR prompt_kind IN ('work','continuation','compact')),

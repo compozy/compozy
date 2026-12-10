@@ -641,8 +641,8 @@ func TestManagerSpawnStartsInternalRolesInputOnly(t *testing.T) {
 			Name:     "tool-coder",
 			Provider: "claude",
 			Prompt:   "Use the available tools.",
-			Tools:    []string{toolspkg.ToolIDTaskRead.String()},
-			Toolsets: []string{toolspkg.ToolsetIDTasks.String()},
+			Tools:    []string{toolspkg.ToolIDLoopStatus.String()},
+			Toolsets: []string{toolspkg.ToolsetIDLoops.String()},
 		})
 		parent := createSpawnParent(t, h, store.SessionPermissionPolicy{}, store.SessionSpawnBudget{
 			MaxChildren: 1, MaxDepth: 1, MaxActivePerWorkspace: 2,

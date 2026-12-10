@@ -8,6 +8,7 @@
         "mentions",
         "control-plane",
         "orchestration",
+        "safe-spawn",
         "side-chats",
         "subagents",
         "monitors",

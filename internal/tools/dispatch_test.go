@@ -441,7 +441,7 @@ func TestRuntimeRegistryComputerForwarding(t *testing.T) {
 	list.InputSchema = []byte(`{"type":"object","additionalProperties":false}`)
 	list.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
 	complete := validDispatchDescriptor()
-	complete.ID, complete.Backend.NativeName = ToolIDTaskRunComplete, "task_run_complete"
+	complete.ID, complete.Backend.NativeName = ToolIDGoalReport, "goal_report"
 	newRegistry := func(t *testing.T, descriptor Descriptor, opts ...RegistryOption) *RuntimeRegistry {
 		t.Helper()
 		provider, err := NewNativeProvider(descriptor.Source, NativeTool{
@@ -493,7 +493,7 @@ func TestRuntimeRegistryComputerForwarding(t *testing.T) {
 		if err != nil || result.ComputerID != computer || !bytes.Equal(result.Structured, returned) {
 			t.Fatalf("forwarded result = %+v, %v", result, err)
 		}
-		view, err = newRegistry(t, complete).Get(t.Context(), scope, ToolIDTaskRunComplete)
+		view, err = newRegistry(t, complete).Get(t.Context(), scope, ToolIDGoalReport)
 		if err != nil || bytes.Contains(view.Descriptor.InputSchema, []byte(`"computer"`)) {
 			t.Fatalf("lease tool projection advertises a computer: %s, %v", view.Descriptor.InputSchema, err)
 		}
@@ -520,7 +520,7 @@ func TestRuntimeRegistryComputerForwarding(t *testing.T) {
 					t.Fatalf("Call(%s) = %v, want %s", id, err, code)
 				}
 			}
-			assertDenial(newRegistry(t, complete, forwarder), ToolIDTaskRunComplete, "tool_not_forwardable")
+			assertDenial(newRegistry(t, complete, forwarder), ToolIDGoalReport, "tool_not_forwardable")
 			create := cloneDescriptor(list)
 			create.ID, create.Backend.NativeName = ToolIDSessionCreate, "session_create"
 			denied, err := ParseToolPattern(create.ID.String())

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
@@ -25,12 +26,71 @@ func (h *HostAPIHandler) handleSessionsUsage(ctx context.Context, raw json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	if h.observer == nil {
-		return nil, errors.New("extension: observer is not configured")
+	return h.sessionUsage(ctx, info.ID)
+}
+
+func (h *HostAPIHandler) handleSessionsUsageSummary(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params extensioncontract.SessionsUsageSummaryParams
+	if err := decodeHostAPIParams(raw, &params); err != nil {
+		return nil, err
 	}
-	stats, err := h.observer.QueryTokenStats(ctx, store.TokenStatsQuery{SessionID: info.ID})
+	if strings.TrimSpace(params.Annotation.Namespace) == "" || strings.TrimSpace(params.Annotation.Key) == "" {
+		return nil, invalidParamsRPCError(errors.New("annotation.namespace and annotation.key are required"))
+	}
+	if err := requireAnnotationNamespace(ctx, params.Annotation.Namespace); err != nil {
+		return nil, err
+	}
+	workspaceID, err := h.resolveRequiredWorkspaceID(ctx, params.WorkspaceID)
 	if err != nil {
-		return nil, fmt.Errorf("extension: query session token stats: %w", err)
+		return nil, err
+	}
+	if key, ok := hostAPIInstanceKeyFromContext(ctx); ok && key.WorkspaceID != "" && key.WorkspaceID != workspaceID {
+		return nil, invalidParamsRPCError(errors.New("workspace_id conflicts with the extension instance"))
+	}
+	if h.children.store == nil {
+		return nil, unavailableRPCError(errors.New("session annotation store is not configured"))
+	}
+	rows, err := h.children.store.ListSessions(ctx, store.SessionListQuery{
+		WorkspaceID: workspaceID,
+		ReadScope:   store.ReadScope{ProfileID: hostAPIProfileID(ctx)},
+		AnnotationFilter: &store.SessionAnnotationFilter{
+			Namespace: params.Annotation.Namespace,
+			Key:       params.Annotation.Key,
+		},
+		Archive: store.SessionArchiveInclude,
+		Limit:   math.MaxInt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return h.summarizeSessionUsage(ctx, rows)
+}
+
+func (h *HostAPIHandler) summarizeSessionUsage(ctx context.Context, rows []store.SessionInfo) (
+	extensioncontract.SessionsUsageSummaryResult, error,
+) {
+	result := extensioncontract.SessionsUsageSummaryResult{
+		Sessions: make([]extensioncontract.SessionUsageRow, 0, len(rows)), Complete: true,
+	}
+	for i := range rows {
+		id := rows[i].ID
+		usage, err := h.sessionUsage(ctx, id)
+		if err != nil {
+			return extensioncontract.SessionsUsageSummaryResult{}, err
+		}
+		result.Sessions = append(result.Sessions, extensioncontract.SessionUsageRow{SessionID: id, Usage: usage})
+		result.Complete = result.Complete && usage.TotalTokens != nil
+	}
+	return result, nil
+}
+
+func (h *HostAPIHandler) sessionUsage(ctx context.Context, id string) (extensioncontract.SessionUsage, error) {
+	if h.observer == nil {
+		return extensioncontract.SessionUsage{}, errors.New("extension: observer is not configured")
+	}
+	stats, err := h.observer.QueryTokenStats(ctx, store.TokenStatsQuery{SessionID: id})
+	if err != nil {
+		return extensioncontract.SessionUsage{}, fmt.Errorf("extension: query session token stats: %w", err)
 	}
 	usage := observe.AggregateSessionTokenUsage(stats)
 	return extensioncontract.SessionUsage{

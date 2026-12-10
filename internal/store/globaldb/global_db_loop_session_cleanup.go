@@ -106,7 +106,7 @@ func (g *GoalRepo) AcknowledgeLoopSessionCleanup(
 
 func enqueueGoalSessionCleanupWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	binding goal.SessionBinding,
 	cause looppkg.SessionCleanupCause,
 	createdAt time.Time,
@@ -134,7 +134,7 @@ func enqueueGoalSessionCleanupWithExecutor(
 
 func enqueueTaskRunSessionCleanupWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	loopRunID looppkg.RunID,
 	taskRunID string,
@@ -156,7 +156,7 @@ func enqueueTaskRunSessionCleanupWithExecutor(
 
 func enqueueLoopSessionCleanupWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	obligation looppkg.SessionCleanupObligation,
 ) error {
 	obligation.SourceID = strings.TrimSpace(obligation.SourceID)

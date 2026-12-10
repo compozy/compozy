@@ -15,7 +15,7 @@ import (
 
 var errTranscriptChanged = errors.New("store: transcript changed while preparing append")
 
-// transcriptWritePlan contains only ready-to-write rows. Event assignment,
+// transcriptWritePlan holds prepared rows and an optional related mutation. Event assignment,
 // reduction and JSON encoding run on a read snapshot, before BEGIN IMMEDIATE.
 type transcriptWritePlan struct {
 	before       transcript.ProjectionState
@@ -26,6 +26,7 @@ type transcriptWritePlan struct {
 	entries      []preparedTranscriptEntry
 	toolRoutes   map[string]string
 	existing     bool
+	mutate       func(context.Context, *sqlcgen.Queries) error
 }
 
 type preparedTranscriptEntry struct {
@@ -36,13 +37,22 @@ type preparedTranscriptEntry struct {
 func (s *SessionDB) writeProjectedEvents(
 	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
 ) ([]store.SessionEvent, bool, error) {
+	return s.writeProjectedEventsWithMutation(ctx, events, ifAbsent, nil, nil)
+}
+
+func (s *SessionDB) writeProjectedEventsWithMutation(
+	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
+	prepare func(context.Context, *sqlcgen.Queries, []store.SessionEvent) error,
+	mutate func(context.Context, *sqlcgen.Queries) error,
+) ([]store.SessionEvent, bool, error) {
 	for ctx.Err() == nil {
 		s.transcriptFolds.begin()
-		plan, err := s.prepareTranscriptWrite(ctx, events, ifAbsent)
+		plan, err := s.prepareTranscriptWrite(ctx, events, ifAbsent, prepare)
 		if err == nil && plan.existing {
 			return plan.events, false, nil
 		}
 		if err == nil {
+			plan.mutate = mutate
 			err = s.commitTranscriptWrite(ctx, plan)
 		}
 		if err == nil {
@@ -62,6 +72,7 @@ func (s *SessionDB) writeProjectedEvents(
 
 func (s *SessionDB) prepareTranscriptWrite(
 	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
+	prepare func(context.Context, *sqlcgen.Queries, []store.SessionEvent) error,
 ) (plan transcriptWritePlan, err error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -94,6 +105,11 @@ func (s *SessionDB) prepareTranscriptWrite(
 		return plan, err
 	}
 	plan.events = slices.Clone(events)
+	if prepare != nil {
+		if err := prepare(ctx, sqlcgen.New(tx), plan.events); err != nil {
+			return plan, err
+		}
+	}
 	plan.entryKeys = make([]string, len(events))
 	assigned := make(map[string][]store.SessionEvent)
 	assignedDecoded := make(map[string][]*transcript.DecodedEvent)
@@ -217,8 +233,8 @@ func (s *SessionDB) prepareAssignedEntry(
 	ctx context.Context, db projectionDB, generation int64, nextSequence int64,
 	identity transcript.EntryIdentity, added []store.SessionEvent, addedDecoded []*transcript.DecodedEvent,
 ) (preparedTranscriptEntry, error) {
-	if identity.Kind == transcript.EntryKindAssistant {
-		entry, count, parts, err := s.prepareAssistantEntry(
+	if identity.Kind == transcript.EntryKindAssistant || identity.Kind == transcript.EntryKindComponent {
+		entry, count, parts, err := s.prepareFoldedEntry(
 			ctx, db, generation, nextSequence, identity, added, addedDecoded,
 		)
 		if err != nil {
@@ -257,12 +273,17 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 			if state != plan.before || next != plan.nextSequence {
 				return errTranscriptChanged
 			}
+			queries := sqlcgen.New(tx)
+			if plan.mutate != nil {
+				if err := plan.mutate(ctx, queries); err != nil {
+					return err
+				}
+			}
 			for i, event := range plan.events {
 				if err := insertSessionEvent(ctx, tx, event, plan.entryKeys[i]); err != nil {
 					return err
 				}
 			}
-			queries := sqlcgen.New(tx)
 			for _, entry := range plan.entries {
 				if err := queries.UpsertTranscriptEntry(ctx, entry.row); err != nil {
 					return fmt.Errorf("store: upsert prepared transcript entry %q: %w", entry.row.EntryKey, err)

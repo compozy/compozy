@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"net/http"
+
 	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/api"
 	"github.com/compozy/compozy/internal/cloud/auth"
@@ -164,22 +166,48 @@ type Replica struct {
 
 func StartReplica(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *Replica {
 	t.Helper()
-	return startReplica(t, cfg, register, false, "")
+	return startReplica(t, cfg, register, false, "", nil)
 }
 
 // StartLocalReplica uses the actual test listener as the issuer and DPoP origin.
 func StartLocalReplica(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *Replica {
 	t.Helper()
-	return startReplica(t, cfg, register, true, "")
+	return startReplica(t, cfg, register, true, "", nil)
 }
 
 // StartLocalReplicaOn also makes the fixture reachable from a container on the test network.
 func StartLocalReplicaOn(t Fixture, host string, cfg cloud.Config, register func(*cloud.App)) *Replica {
 	t.Helper()
-	return startReplica(t, cfg, register, true, host)
+	return startReplica(t, cfg, register, true, host, nil)
 }
 
-func startReplica(t Fixture, cfg cloud.Config, register func(*cloud.App), localOrigin bool, host string) *Replica {
+// StartLocalReplicaWithHandler wraps selected endpoint responses while preserving the real issuer and DPoP checks.
+func StartLocalReplicaWithHandler(
+	t *testing.T,
+	cfg cloud.Config,
+	register func(*cloud.App),
+	wrap func(*cloud.App) http.Handler,
+) *Replica {
+	t.Helper()
+	return startReplica(t, cfg, register, true, "", wrap)
+}
+
+// StartLocalReplicaOnWithHandler wraps selected endpoint responses for a non-test fixture process.
+func StartLocalReplicaOnWithHandler(
+	t Fixture, host string, cfg cloud.Config, register func(*cloud.App), wrap func(*cloud.App) http.Handler,
+) *Replica {
+	t.Helper()
+	return startReplica(t, cfg, register, true, host, wrap)
+}
+
+func startReplica(
+	t Fixture,
+	cfg cloud.Config,
+	register func(*cloud.App),
+	localOrigin bool,
+	host string,
+	wrap func(*cloud.App) http.Handler,
+) *Replica {
 	t.Helper()
 	if cfg.Keys == nil {
 		var err error
@@ -212,6 +240,9 @@ func startReplica(t Fixture, cfg cloud.Config, register func(*cloud.App), localO
 		<-done
 	})
 	server.Config.Handler = app
+	if wrap != nil {
+		server.Config.Handler = wrap(app)
+	}
 	server.Start()
 	t.Cleanup(func() {
 		app.StartDrain()

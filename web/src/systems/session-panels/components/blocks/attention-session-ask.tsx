@@ -1,0 +1,115 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { AgentAvatar, Skeleton, Time } from "@compozy/ui";
+import { useQuery } from "@tanstack/react-query";
+
+// Deep imports: the session barrel reaches this system through the window, so a barrel edge
+// here would close a cycle.
+import { ClarificationDock } from "@/systems/session/components/clarification-dock";
+import { PermissionDock } from "@/systems/session/components/permission-dock";
+import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
+import { pendingInteractionPermission } from "@/systems/session/lib/session-pending-interactions";
+import type { SessionPendingInteraction } from "@/systems/session/types";
+
+import type { PanelAttentionAsk } from "../../lib/panel-attention";
+
+/** A question that the session read model lists before its clarification read has it. */
+const CLARIFICATION_CATCH_UP_MS = 2_000;
+
+interface AskControlProps {
+  ask: SessionPendingInteraction;
+  workspaceId: string;
+  countLabel: string | null;
+  onResolved: () => void;
+}
+
+/** Who asks and how long the ask waits: relative time, because it waits for the operator. */
+function AskOrigin({ name, since, first }: { name: string; since: string; first: boolean }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-micro text-subtle">
+      <AgentAvatar
+        appearance={{ avatar: "generated", seed: name }}
+        className="shrink-0"
+        label={name}
+        quietIdle
+        size={20}
+        state={first ? "needs-you" : "idle"}
+      />
+      <span className="min-w-0 truncate font-medium text-fg-2">{name}</span>
+      <span aria-hidden="true">·</span>
+      <Time className="shrink-0" iso={since} />
+    </span>
+  );
+}
+
+/** The session's own clarification dock, answered on the session that asked. */
+function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskControlProps) {
+  const computerId = useCurrentComputerId();
+  const requestId = ask.provider_request_id;
+  const { data } = useQuery({
+    ...sessionClarificationsOptions(workspaceId, ask.session_id, true, computerId),
+    refetchInterval: query =>
+      query.state.data?.some(row => row.request_id === requestId)
+        ? false
+        : CLARIFICATION_CATCH_UP_MS,
+  });
+  const clarification = data?.find(row => row.request_id === requestId);
+  if (!clarification) return <Skeleton className="h-24 w-full rounded-lg" />;
+  return (
+    <ClarificationDock
+      clarification={clarification}
+      countLabel={countLabel}
+      // Digit keys stay with the focused session's own dock; the panel answers by pointer.
+      enabled={false}
+      onResolved={onResolved}
+      sessionId={ask.session_id}
+      workspaceId={workspaceId}
+    />
+  );
+}
+
+/**
+ * One pending question or approval of a bound session (ADR-007 decision 10). The control is the
+ * session's native dock, so the answer goes to the session and request that asked, and a failed
+ * answer keeps the ask with its cause while the controls stay live for a retry.
+ */
+export function AttentionSessionAsk({
+  entry,
+  first,
+  countLabel,
+  onResolved,
+}: {
+  entry: PanelAttentionAsk;
+  first: boolean;
+  countLabel: string | null;
+  onResolved: () => void;
+}) {
+  const { ask, session } = entry;
+  const workspaceId = session.workspace_id ?? "";
+  const name = session.name?.trim() || session.agent_name;
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-1.5"
+      data-kind={ask.kind}
+      data-testid={`panel-attention-ask-${ask.interaction_id}`}
+    >
+      <AskOrigin first={first} name={name} since={ask.created_at} />
+      {ask.kind === "permission" ? (
+        <PermissionDock
+          countLabel={countLabel}
+          enabled={false}
+          onResolved={onResolved}
+          permission={pendingInteractionPermission(ask)}
+          sessionId={ask.session_id}
+          workspaceId={workspaceId}
+        />
+      ) : (
+        <AttentionQuestion
+          ask={ask}
+          countLabel={countLabel}
+          onResolved={onResolved}
+          workspaceId={workspaceId}
+        />
+      )}
+    </div>
+  );
+}

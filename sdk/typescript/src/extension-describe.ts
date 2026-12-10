@@ -4,6 +4,8 @@ import {
   SDK_NAME,
   type ExtensionDescribeProcess,
 } from "./extension-contract.js";
+import { validateTranscriptArgs } from "./extension-components.js";
+import { TRANSCRIPT_COMPONENTS_FLOOR } from "./generated/contracts.js";
 import { normalizeHostMethodList, normalizeStringList } from "./extension-runtime.js";
 import type {
   CmdPaletteConfig,
@@ -78,6 +80,21 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
   }
   const viewIDs = cmdPaletteViewIDs(input.definition.resources?.cmd_palette);
   const inputs = normalizeDescribeInputs(input.definition.inputs);
+  const transcript = input.definition.resources?.transcript;
+  validateTranscriptArgs(transcript);
+  const declaredFloor = input.definition.min_compozy_version?.trim();
+  if (declaredFloor && !semanticVersionPattern.test(declaredFloor)) {
+    throw new Error("min_compozy_version must be a semantic version");
+  }
+  const sdkFloor =
+    declaredFloor && !versionCoreLess(declaredFloor, SDK_MIN_COMPOZY_VERSION)
+      ? declaredFloor
+      : SDK_MIN_COMPOZY_VERSION;
+  const inputsFloor = describeInputsFloor(sdkFloor, inputs.length > 0);
+  const floor =
+    transcript !== undefined && versionCoreLess(inputsFloor, TRANSCRIPT_COMPONENTS_FLOOR)
+      ? TRANSCRIPT_COMPONENTS_FLOOR
+      : inputsFloor;
 
   return {
     name: input.definition.name.trim(),
@@ -96,6 +113,10 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
       agents: normalizeDescribeResourcePaths(input.definition.resources?.agents),
       automation: normalizeDescribeResourcePaths(input.definition.resources?.automation),
       layouts: normalizeDescribeResourcePaths(input.definition.resources?.layouts),
+      ...(input.definition.resources?.session_panels === undefined
+        ? {}
+        : { session_panels: structuredClone(input.definition.resources.session_panels) }),
+      ...(transcript === undefined ? {} : { transcript: structuredClone(transcript) }),
       ...(input.definition.resources?.cmd_palette === undefined
         ? {}
         : { cmd_palette: structuredClone(input.definition.resources.cmd_palette) }),
@@ -117,8 +138,7 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
       name: SDK_NAME,
       version: input.sdkVersion,
       protocol_version: "1",
-      // The TS definition declares no author floor, so the SDK floor is the one inputs may raise.
-      min_compozy_version: describeInputsFloor(SDK_MIN_COMPOZY_VERSION, inputs.length > 0),
+      min_compozy_version: floor,
     },
   };
 }
@@ -133,11 +153,16 @@ export function describeInputsFloor(floor: string, hasInputs: boolean): string {
     : floor;
 }
 
+const semanticVersionPattern =
+  /^[vV]?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/;
+
 // Orders versions by their numeric cores; under SemVer a prerelease of the same core precedes the
 // release, and build metadata never affects the order, as in the Go SDK.
 function versionCoreLess(left: string, right: string): boolean {
   const core = (version: string) =>
-    (version.split(/[-+]/, 1)[0] ?? "").split(".").map(part => Number.parseInt(part, 10) || 0);
+    (version.replace(/^[vV]/, "").split(/[-+]/, 1)[0] ?? "")
+      .split(".")
+      .map(part => Number.parseInt(part, 10) || 0);
   const prerelease = (version: string) => (version.split("+", 1)[0] ?? "").includes("-");
   const [a, b] = [core(left), core(right)];
   for (let index = 0; index < 3; index++) {

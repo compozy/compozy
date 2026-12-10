@@ -76,6 +76,8 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			'stopped',
 			NULL,
 			'acp-123',
+			'daemon',
+			3,
 			'timeout',
 			0,
 			0,
@@ -110,6 +112,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -123,6 +126,9 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		info, err := scanSessionInfo(row)
 		if err != nil {
 			t.Fatalf("scanSessionInfo() error = %v", err)
+		}
+		if info.StopActor != "daemon" || info.StopSeq != 3 {
+			t.Fatalf("stop facts = %q, %d", info.StopActor, info.StopSeq)
 		}
 		if got, want := info.StopReason, store.StopTimeout; got != want {
 			t.Fatalf("info.StopReason = %q, want %q", got, want)
@@ -344,6 +350,8 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			NULL,
 			NULL,
 			NULL,
+			0,
+			NULL,
 			false,
 			false,
 			NULL,
@@ -377,6 +385,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -473,6 +482,8 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			NULL,
 			NULL,
 			0,
+			NULL,
+			0,
 			0,
 			NULL,
 			NULL,
@@ -505,6 +516,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -1244,7 +1256,7 @@ func TestGlobalDBSessionCascadeMigration(t *testing.T) {
 				return time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 			},
 		}
-		prefixGlobalDB.initializeRepositories(openConfig{})
+		prefixGlobalDB.initializeRepositories(&openConfig{})
 		targetID := "sess-v2-upgrade-target"
 		survivorID := "sess-v2-upgrade-survivor"
 		seedSessionDeletePrefixRows(t, prefixGlobalDB, targetID)
@@ -1307,7 +1319,7 @@ func TestGlobalDBRuntimeMetadataHardCut(t *testing.T) {
 			t.Fatalf("WriteFile(pre-runtime metadata) error = %v", err)
 		}
 
-		if _, err := OpenGlobalDB(testutil.Context(t), path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
+		if _, err := openGlobalMigrationUpgrade(t, path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
 			t.Fatalf("OpenGlobalDB(pre-runtime metadata) error = %v, want ErrSessionMetadataSchemaBehind", err)
 		}
 

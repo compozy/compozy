@@ -8,6 +8,7 @@ import {
   AutomationApiError,
   automationListingSearch,
   automationWorkspaceAccessError,
+  isRetiredAutomationTarget,
   projectAutomationTarget,
   type AutomationDetailRouteSearch,
   type AutomationDetailStatus,
@@ -127,7 +128,8 @@ export function useLoopTargetPresence(entity: AutomationEntity | undefined, enab
   const loopQuery = useLoop(
     loopTarget?.workspaceId ?? "",
     loopTarget?.loopName ?? "",
-    enabled && loopTarget !== null
+    enabled && loopTarget !== null,
+    entity ? { profile: entity.profile_name } : undefined
   );
   const loopMissing = loopQuery.error instanceof LoopsApiError && loopQuery.error.status === 404;
   return { loopTarget, loopMissing };
@@ -214,7 +216,7 @@ export function useAutomationDetailActions({
   const { update, remove, runNow } = mutations;
 
   const toggleEnabled = async (enabled: boolean) => {
-    if (!entity || update.isPending) return;
+    if (!entity || isRetiredAutomationTarget(entity) || update.isPending) return;
     try {
       await update.mutateAsync({ data: { enabled }, id: entity.id, profile: entity.profile_name });
       toast.success(`${enabled ? "Turned on" : "Turned off"} ${entity.name}.`);
@@ -224,7 +226,15 @@ export function useAutomationDetailActions({
   };
 
   const startNow = async () => {
-    if (!entity || kind !== "job" || runtimeUnavailable || runNow.isPending) return;
+    if (
+      !entity ||
+      kind !== "job" ||
+      isRetiredAutomationTarget(entity) ||
+      runtimeUnavailable ||
+      runNow.isPending
+    ) {
+      return;
+    }
     try {
       const run = await runNow.mutateAsync({ id: entity.id, profile: entity.profile_name });
       onQueued(run);

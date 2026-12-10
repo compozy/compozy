@@ -68,7 +68,9 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 // returns the record to the user and is logged; one worktree must not fail
 // daemon startup.
 func (s *Service) recoverRemoval(ctx context.Context, item Worktree) error {
-	refusalResult, err := s.removeFenced(ctx, item, removalMode{keepBranch: item.RemovalKeepsBranch})
+	refusalResult, err := s.removeFenced(ctx, item, removalMode{
+		keepBranch: item.RemovalKeepsBranch, guarded: item.RemovalGuarded, landedIn: item.RemovalLandedIn,
+	})
 	if err == nil && refusalResult == nil {
 		return nil
 	}
@@ -121,23 +123,27 @@ func (s *Service) recoverPending(ctx context.Context, workspace Workspace, item 
 		case interruptedCheckoutForeign:
 			return s.recordCreateFailure(ctx, item, errCreationInterrupted, errCheckoutReplaced)
 		}
-		message := "setup interrupted by daemon restart"
-		if err := s.store.CompleteCreate(
-			ctx,
-			item.WorkspaceID,
-			item.ID,
-			SetupFailed,
-			message,
-			s.now().UTC(),
-		); err != nil {
-			return fmt.Errorf("worktree: recover usable checkout: %w", err)
-		}
-		item.State, item.SetupState, item.SetupError = StateReady, SetupFailed, message
-		s.emit(ctx, EventSetupFailed, item)
-		return nil
+		return s.completeInterruptedCheckout(ctx, item)
 	default:
 		return s.recoverInterruptedCreate(ctx, workspace, item, false)
 	}
+}
+
+func (s *Service) completeInterruptedCheckout(ctx context.Context, item Worktree) error {
+	message := "setup interrupted by daemon restart"
+	if err := s.store.CompleteCreate(
+		ctx,
+		item.WorkspaceID,
+		item.ID,
+		SetupFailed,
+		message,
+		s.now().UTC(),
+	); err != nil {
+		return fmt.Errorf("worktree: recover usable checkout: %w", err)
+	}
+	item.State, item.SetupState, item.SetupError = StateReady, SetupFailed, message
+	s.emit(ctx, EventSetupFailed, item)
+	return nil
 }
 
 // recoverInterruptedCreate rolls back an interrupted creation and records it

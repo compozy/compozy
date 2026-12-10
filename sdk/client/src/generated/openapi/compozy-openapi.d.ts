@@ -608,23 +608,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/agent/coordinator/config": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read resolved coordinator config for the calling agent workspace */
-    get: operations["getAgentCoordinatorConfig"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/agent/me": {
     parameters: {
       query?: never;
@@ -704,108 +687,6 @@ export interface paths {
     put?: never;
     /** Spawn a narrowed child session for the calling agent */
     post: operations["spawnAgentSession"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agent/tasks/claim-next": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Atomically claim the next matching task run for the calling agent */
-    post: operations["claimNextAgentTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agent/tasks/{run_id}/complete": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Complete a claimed task run for the calling agent */
-    post: operations["completeAgentTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agent/tasks/{run_id}/fail": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Fail a claimed task run for the calling agent */
-    post: operations["failAgentTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agent/tasks/{run_id}/heartbeat": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Extend a claimed task-run lease for the calling agent */
-    post: operations["heartbeatAgentTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agent/tasks/{run_id}/release": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Release a claimed task run for the calling agent */
-    post: operations["releaseAgentTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agent/tasks/{run_id}/start": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Start a claimed task run under the calling agent's lease */
-    post: operations["startAgentTaskRun"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2047,6 +1928,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/extensions/components": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List transcript component declarations and their status */
+    get: operations["listExtensionComponents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/extensions/components/render": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview a transcript component without saving it */
+    post: operations["renderExtensionComponent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/extensions/dev": {
     parameters: {
       query?: never;
@@ -2443,6 +2358,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/loop-executions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Loop executions */
+    get: operations["listLoopExecutionsAggregate"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/loop-executions/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Count finished worker and Goal executions by day */
+    get: operations["summarizeLoopExecutions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/loop-nodes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List workspace Loop node state */
+    get: operations["listLoopNodesAggregate"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/loop-requests": {
     parameters: {
       query?: never;
@@ -2828,40 +2794,6 @@ export interface paths {
     };
     /** Get the observer-backed home overview */
     get: operations["getObserveOverview"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/observe/tasks/dashboard": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get the observer-backed task dashboard */
-    get: operations["getTaskDashboard"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/observe/tasks/inbox": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get the observer-backed task inbox */
-    get: operations["getTaskInbox"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3475,125 +3407,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/runs/bulk/fail": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Force fail a bounded set of queued or claimed task runs */
-    post: operations["bulkForceFailTaskRuns"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/runs/bulk/release": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Force release a bounded set of claimed task runs */
-    post: operations["bulkForceReleaseTaskRuns"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/runs/{id}/fail": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Force fail one queued or claimed task run */
-    post: operations["forceFailTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/runs/{id}/inspect": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Inspect one task run with diagnostics */
-    get: operations["inspectRun"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/runs/{id}/recover": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Recover one needs_attention task run */
-    post: operations["recoverTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/runs/{id}/release": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Force release one claimed task run */
-    post: operations["forceReleaseTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/runs/{id}/retry": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Retry one failed task run */
-    post: operations["retryTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/scheduler": {
     parameters: {
       query?: never;
@@ -3601,25 +3414,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get scheduler pause state and queue pressure */
+    /** Get scheduler pause state and Loop execution queue pressure */
     get: operations["getScheduler"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/scheduler/backlog": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List queued scheduler backlog rows */
-    get: operations["getSchedulerBacklog"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3637,7 +3433,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Pause the scheduler and wait for active claims to drain */
+    /** Pause the scheduler and wait for active Loop execution claims to drain */
     post: operations["drainScheduler"];
     delete?: never;
     options?: never;
@@ -3654,7 +3450,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Pause scheduler dispatch and task-run claims */
+    /** Pause scheduler dispatch and Loop execution claims */
     post: operations["pauseScheduler"];
     delete?: never;
     options?: never;
@@ -3671,8 +3467,417 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Resume scheduler dispatch and task-run claims */
+    /** Resume scheduler dispatch and Loop execution claims */
     post: operations["resumeScheduler"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List session moves without driving them */
+    get: operations["listComputerMoves"];
+    put?: never;
+    /** Start a session move to another computer */
+    post: operations["startComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/add-project": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write */
+    post: operations["addPeerComputerMoveProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/check-target": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["checkComputerMoveTarget"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/inspect": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    post: operations["inspectComputerMoveSource"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/list-open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    get: operations["listPeerComputerMoves"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/requests/{request_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    post: operations["dismissPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    get: operations["getPeerComputerMove"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/abort": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["abortPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/activate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["activatePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/admit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
+    post: operations["admitPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/chain-location": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    get: operations["getPeerComputerMoveChainLocation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["completePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/decide": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
+    post: operations["decidePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["exportPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/payload": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate, files:read */
+    get: operations["getPeerComputerMovePayload"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/prepare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["preparePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/progress": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    post: operations["reportPeerComputerMoveProgress"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/reconfirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
+    post: operations["reconfirmPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/preflight": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Inspect a session and its move targets */
+    post: operations["preflightComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/requests/{request_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dismiss an agent move proposal */
+    post: operations["dismissComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resolve the current location of a moved session */
+    get: operations["resolveComputerMoveChain"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/{move_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a computer move without driving it */
+    get: operations["getComputerMove"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/{move_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel a session move before commitment */
+    post: operations["cancelComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/{move_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm a changed writer list */
+    post: operations["confirmComputerMove"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3765,6 +3970,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/finished-summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Count normally finished user sessions by day */
+    get: operations["summarizeFinishedSessions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/history-cleanup": {
     parameters: {
       query?: never;
@@ -3809,6 +4031,142 @@ export interface paths {
     };
     /** Get one session snapshot by id */
     get: operations["getSessionByID"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/library": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the OpenUI library for the session's workspace and profile */
+    get: operations["getSessionComponentLibrary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resolve and persist one OpenUI extension node */
+    post: operations["resolveSessionComponent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the snapshot action ids currently available to the operator */
+    get: operations["getSessionComponentActions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run an action by its persisted component reference */
+    post: operations["runSessionComponentAction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open a live transcript component */
+    post: operations["openSessionComponentLive"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live/{view_session}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Close a live transcript component */
+    delete: operations["closeSessionComponentLive"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dispatch a live component handler */
+    post: operations["admitSessionComponentLiveEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream live transcript component frames */
+    get: operations["streamSessionComponentLive"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3879,6 +4237,40 @@ export interface paths {
     put?: never;
     /** Refresh a session pull request */
     post: operations["refreshSessionPullRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/release-checkout": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Release a retained worktree after review */
+    post: operations["releaseCheckout"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/release-checkout/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview release of a retained worktree */
+    get: operations["previewReleaseCheckout"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4873,643 +5265,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/task-reviews/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one task-run review */
-    get: operations["getTaskRunReview"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-reviews/{id}/verdict": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Submit one task-run review verdict */
-    post: operations["submitTaskRunReviewVerdict"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one task run detail */
-    get: operations["getTaskRun"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/attach-session": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Attach an existing session to one task run */
-    post: operations["attachTaskRunSession"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/cancel": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Cancel one task run */
-    post: operations["cancelTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/complete": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Complete one running task run */
-    post: operations["completeTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/fail": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Fail one task run */
-    post: operations["failTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/result": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read one exact byte page from a task-run result */
-    get: operations["readTaskRunResult"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/reviews": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List reviews for one task run */
-    get: operations["listTaskRunReviews"];
-    put?: never;
-    /** Request review for one terminal task run */
-    post: operations["requestTaskRunReview"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/task-runs/{id}/start": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Start one claimed task run */
-    post: operations["startTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List a bounded task catalog page */
-    get: operations["listTasks"];
-    put?: never;
-    /** Create a task */
-    post: operations["createTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one task with detail */
-    get: operations["getTask"];
-    put?: never;
-    post?: never;
-    /** Delete one task */
-    delete: operations["deleteTask"];
-    options?: never;
-    head?: never;
-    /** Update one task */
-    patch: operations["updateTask"];
-    trace?: never;
-  };
-  "/api/tasks/{id}/approve": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Approve one approval-gated task and enqueue executable work */
-    post: operations["approveTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/blocks": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List typed task blocks */
-    get: operations["listTaskBlocks"];
-    put?: never;
-    /** Create one typed task block */
-    post: operations["blockTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/blocks/{block_id}/clear": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Clear one typed task block */
-    post: operations["clearTaskBlock"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/cancel": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Cancel one task tree */
-    post: operations["cancelTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/children": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Create one child task */
-    post: operations["createChildTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/dependencies": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Add one task dependency */
-    post: operations["addTaskDependency"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/dependencies/{depends_on_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** Remove one task dependency */
-    delete: operations["removeTaskDependency"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/execution-profile": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one task execution profile */
-    get: operations["getTaskExecutionProfile"];
-    /** Replace one task execution profile */
-    put: operations["setTaskExecutionProfile"];
-    post?: never;
-    /** Delete one task execution profile */
-    delete: operations["deleteTaskExecutionProfile"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/execution-profile/worktree": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    /** Set one task worktree policy */
-    patch: operations["setTaskWorktreePolicy"];
-    trace?: never;
-  };
-  "/api/tasks/{id}/inspect": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Inspect one task with diagnostics */
-    get: operations["inspectTask"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/pause": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Pause one task for future scheduler claims */
-    post: operations["pauseTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/publish": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Publish one draft task and enqueue executable work */
-    post: operations["publishTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/recover": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Recover one task from needs_attention */
-    post: operations["recoverTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/reject": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Reject one approval-gated task */
-    post: operations["rejectTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/resume": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Resume one paused task for future scheduler claims */
-    post: operations["resumeTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/reviews": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List task-run reviews for one task */
-    get: operations["listTaskReviews"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/runs": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List runs for one task */
-    get: operations["listTaskRuns"];
-    put?: never;
-    /** Enqueue one task run */
-    post: operations["enqueueTaskRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/runs/fan-out": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Enqueue designated sibling runs for one task */
-    post: operations["fanOutTaskRuns"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/start": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Start one task by enqueueing executable work */
-    post: operations["startTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/stream": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Stream task-native live events for one task */
-    get: operations["streamTask"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/timeline": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one task timeline */
-    get: operations["getTaskTimeline"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/tree": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one task tree live view */
-    get: operations["getTaskTree"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/triage/archive": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Archive one task inbox item */
-    post: operations["archiveTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/triage/dismiss": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Dismiss one task inbox item */
-    post: operations["dismissTask"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/tasks/{id}/triage/read": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Mark one task inbox item as read */
-    post: operations["markTaskRead"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/terminals": {
     parameters: {
       query?: never;
@@ -6062,6 +5817,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a registered extension image */
+    get: operations["readExtensionAsset"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/files/content": {
     parameters: {
       query?: never;
@@ -6317,6 +6089,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Loop executions */
+    get: operations["listLoopExecutions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Inspect one Loop execution */
+    get: operations["getLoopExecution"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one exact byte page of a Loop execution result */
+    get: operations["readLoopExecutionResult"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/loop-runs/{run_id}/fork": {
     parameters: {
       query?: never;
@@ -6345,6 +6168,57 @@ export interface paths {
     get: operations["getLoopRunNodes"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk amend quarantined Loop watch nodes by reason */
+    post: operations["bulkAmendLoopNodes"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk cancel quarantined Loop nodes by reason */
+    post: operations["bulkCancelLoopNodes"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk requeue quarantined Loop nodes by reason */
+    post: operations["bulkRequeueLoopNodes"];
     delete?: never;
     options?: never;
     head?: never;
@@ -7522,6 +7396,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List session panels */
+    get: operations["listSessionPanels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a session panel as data */
+    get: operations["readSessionPanel"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a session panel action */
+    post: operations["invokeSessionPanelAction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open a live session panel */
+    post: operations["openSessionPanel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/parent": {
     parameters: {
       query?: never;
@@ -7914,6 +7856,40 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List session tool grants */
+    get: operations["listSessionToolGrants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke a session tool grant */
+    delete: operations["revokeSessionToolGrant"];
     options?: never;
     head?: never;
     patch?: never;
@@ -9058,11 +9034,6 @@ export interface components {
       supports_load_session: boolean;
       supports_resume_session: boolean;
     };
-    ACPOptionSelection: {
-      bool_value?: boolean | null;
-      id: string;
-      value_id?: string;
-    };
     AccountApproval: {
       applied_result: string | null;
       can_decide: boolean;
@@ -9276,10 +9247,18 @@ export interface components {
       name?: string;
       ref: string;
     };
-    AddTaskDependencyRequest: {
-      depends_on_task_id: string;
-      /** @enum {string} */
-      kind?: "blocks";
+    AddProjectRequest: {
+      controller_computer_id: string;
+      origin_url: string;
+      profile_id?: string;
+      protocol: string;
+      repository_key: string;
+    };
+    AdmitRequest: {
+      admission: components["schemas"]["MoveAdmission"];
+      controller_computer_id: string;
+      protocol: string;
+      source: components["schemas"]["MoveIdentity"];
     };
     AdoptWorktreeRequest: {
       path: string;
@@ -9340,14 +9319,15 @@ export interface components {
       utc_offset: string;
     };
     AgentContextPayload: {
+      active_execution_leases?: components["schemas"]["ExecutionLeaseSummaryPayload"][];
       capabilities: components["schemas"]["AgentCapabilitySectionPayload"];
       clock?: components["schemas"]["AgentClockPayload"] | null;
       limits: components["schemas"]["AgentLimitsPayload"];
+      loop_execution: components["schemas"]["AgentLoopExecutionContextPayload"];
       provenance: components["schemas"]["AgentContextProvenancePayload"];
       self: components["schemas"]["AgentIdentityPayload"];
       session: components["schemas"]["AgentSessionPayload"];
       soul: components["schemas"]["AgentSoulSectionPayload"];
-      task: components["schemas"]["AgentTaskContextPayload"];
       workspace: components["schemas"]["AgentWorkspacePayload"];
     };
     AgentContextProvenancePayload: {
@@ -9362,9 +9342,6 @@ export interface components {
       limit: number;
       returned: number;
       truncated: boolean;
-    };
-    AgentCoordinatorConfigResponse: {
-      coordinator: components["schemas"]["CoordinatorConfigPayload"];
     };
     AgentDefinitionShadowPayload: {
       layer: string;
@@ -9674,11 +9651,43 @@ export interface components {
       can_spawn_children: boolean;
       context_section_limit: number;
       governed_spawn_depth: number;
+      max_active_execution_leases: number;
       max_active_per_workspace?: number;
-      max_active_task_leases: number;
       max_children: number;
       max_spawn_depth: number;
       spawn_blocked_reason?: string;
+    };
+    AgentLoopExecutionContextPayload: {
+      /** Format: int64 */
+      attempt?: number;
+      available: boolean;
+      execution_id?: string;
+      /** Format: int64 */
+      generation?: number | null;
+      handoff_error?: string;
+      /** Format: int64 */
+      item_index?: number | null;
+      /** @enum {string} */
+      kind?: "coordinator" | "worker" | "goal_segment";
+      lease?: components["schemas"]["ExecutionLeaseSummaryPayload"] | null;
+      limits?: components["schemas"]["ExecutionContextLimitsPayload"] | null;
+      loop_name?: string;
+      loop_run_id?: string;
+      /** Format: int64 */
+      max_attempts?: number;
+      node_id?: string;
+      prior_attempts?: components["schemas"]["ExecutionAttemptSummaryPayload"][];
+      /** @enum {string} */
+      status?:
+        | "queued"
+        | "claimed"
+        | "starting"
+        | "running"
+        | "completed"
+        | "failed"
+        | "canceled"
+        | "needs_attention";
+      worktree_id?: string;
     };
     AgentMCPServerInput: {
       args?: string[];
@@ -9726,9 +9735,8 @@ export interface components {
       url?: string;
     };
     AgentMePayload: {
-      active_task_leases: components["schemas"]["TaskRunLeaseSummaryPayload"][];
+      active_execution_leases: components["schemas"]["ExecutionLeaseSummaryPayload"][];
       capabilities: components["schemas"]["AgentCapabilityPayload"][];
-      coordinator: components["schemas"]["CoordinatorConfigPayload"];
       limits: components["schemas"]["AgentLimitsPayload"];
       self: components["schemas"]["AgentIdentityPayload"];
       session: components["schemas"]["AgentSessionPayload"];
@@ -10143,48 +10151,6 @@ export interface components {
     AgentSpawnResponse: {
       spawn: components["schemas"]["AgentSpawnPayload"];
     };
-    AgentTaskClaimNextRequest: {
-      idempotency_key?: string;
-      /** Format: int64 */
-      lease_seconds?: number;
-      priority_min?: number;
-      required_capabilities?: string[];
-      run_id?: string;
-      wait?: boolean;
-      workspace_id?: string;
-    };
-    AgentTaskClaimPayload: {
-      lease: components["schemas"]["TaskRunLeaseSummaryPayload"];
-      run: components["schemas"]["TaskRunPayload"];
-      task: components["schemas"]["TaskReferencePayload"];
-    };
-    AgentTaskClaimResponse: {
-      claim: components["schemas"]["AgentTaskClaimPayload"];
-    };
-    AgentTaskCompleteRequest: {
-      created_task_ids?: string[];
-      result?: unknown;
-    };
-    AgentTaskContextPayload: {
-      available: boolean;
-      bundle?: components["schemas"]["ContextBundle"] | null;
-      lease?: components["schemas"]["TaskRunLeaseSummaryPayload"] | null;
-      task?: components["schemas"]["TaskReferencePayload"] | null;
-    };
-    AgentTaskFailRequest: {
-      error: string;
-      metadata?: unknown;
-    };
-    AgentTaskHeartbeatRequest: {
-      /** Format: int64 */
-      lease_seconds?: number;
-    };
-    AgentTaskLeaseResponse: {
-      lease: components["schemas"]["TaskRunLeaseSummaryPayload"];
-    };
-    AgentTaskReleaseRequest: {
-      reason?: string;
-    };
     AgentWorkspacePayload: {
       id?: string;
       name?: string;
@@ -10281,9 +10247,6 @@ export interface components {
     AttachSessionRequest: {
       attached_to?: string;
       ttl_seconds?: number;
-    };
-    AttachTaskRunSessionRequest: {
-      session_id: string;
     };
     AttentionNotificationPayload: {
       agent_name?: string;
@@ -10442,14 +10405,10 @@ export interface components {
       bottom_center: string;
       top_center: string;
     };
-    BlockedReason: {
-      block_id?: string;
-      depends_on_task_ids?: string[];
-      /** @enum {string} */
-      kind?: "needs_input" | "capability" | "transient";
-      reason?: string;
-      /** @enum {string} */
-      source: "dependency" | "approval" | "paused" | "block";
+    Block: {
+      block: string;
+      footer?: string;
+      root: components["schemas"]["TranscriptblockNode"];
     };
     Blocker: {
       expired?: boolean;
@@ -10513,20 +10472,6 @@ export interface components {
       /** Format: int32 */
       wall_clock_sec: number;
     };
-    BulkForceTaskRunItemPayload: {
-      error?: components["schemas"]["ErrorPayload"] | null;
-      ok: boolean;
-      run?: components["schemas"]["TaskRunPayload"] | null;
-      run_id: string;
-    };
-    BulkForceTaskRunRequest: {
-      metadata?: unknown;
-      reason?: string;
-      run_ids: string[];
-    };
-    BulkForceTaskRunResponse: {
-      results: components["schemas"]["BulkForceTaskRunItemPayload"][];
-    };
     BusyInputState: {
       default_mode: string;
       /** @enum {string} */
@@ -10539,13 +10484,8 @@ export interface components {
         | "after_turn"
         | "interrupt_fallback";
     };
-    CancelTaskRequest: {
-      metadata?: unknown;
-      reason?: string;
-    };
-    CancelTaskRunRequest: {
-      metadata?: unknown;
-      reason?: string;
+    CancelComputerMoveResponse: {
+      phase: string;
     };
     CancelWorktreeExitActionRequest: {
       op_id: string;
@@ -10554,6 +10494,9 @@ export interface components {
       category?: string;
       keywords?: string[];
       use_when?: string;
+    };
+    ChainLocation: {
+      next?: components["schemas"]["ComputerMoveParty"] | null;
     };
     Change: {
       approval?: components["schemas"]["ApprovalResult"] | null;
@@ -10660,6 +10603,23 @@ export interface components {
       max_tool_calls?: number | null;
       max_write_calls?: number | null;
     };
+    CheckTargetRequest: {
+      account_id: string;
+      branch: string;
+      chain_root?: components["schemas"]["MoveIdentity"];
+      controller_computer_id: string;
+      head?: string;
+      known_candidates: string[];
+      move_id: string;
+      origin_url?: string;
+      profile_id: string;
+      protocol: string;
+      repository_key: string;
+      session: components["schemas"]["MoveSessionSummary"];
+      source: components["schemas"]["MoveIdentity"];
+      source_signing_kid: string;
+      target: components["schemas"]["MoveComputer"];
+    };
     Chip: {
       count?: number | null;
       fallback?: string;
@@ -10693,8 +10653,8 @@ export interface components {
       fallback: boolean;
       text: string;
     };
-    ClearTaskBlockRequest: {
-      note?: string;
+    CloseSessionComponentLiveResponse: {
+      closed: boolean;
     };
     CmdPaletteCatalogChangedEvent: {
       catalog_revision: string;
@@ -10822,6 +10782,7 @@ export interface components {
       args?: {
         [key: string]: unknown;
       };
+      capabilities?: string[];
       workspace: string;
     };
     CmdPaletteViewSessionOpenResponse: {
@@ -10844,9 +10805,15 @@ export interface components {
       required: boolean;
       type: string;
     };
-    CompleteTaskRunRequest: {
-      created_task_ids?: string[];
-      result?: unknown;
+    CompleteRequest: {
+      /** Format: int64 */
+      attempt: number;
+      computer_id: string;
+      controller_computer_id: string;
+      move_id: string;
+      prepared_receipt_digest: string;
+      protocol: string;
+      session_id: string;
     };
     Computer: {
       account_id: string;
@@ -10894,6 +10861,227 @@ export interface components {
     ComputerListResponse: {
       computers: components["schemas"]["Computer"][];
       local: components["schemas"]["LocalComputer"];
+    };
+    ComputerMoveBranch: {
+      name: string;
+      state: string;
+      target_name: string;
+    };
+    ComputerMoveCapture: {
+      branch: string;
+      /** Format: int64 */
+      estimated_bytes: number;
+      /** Format: int64 */
+      ignored_bytes: number;
+      ignored_bytes_partial: boolean;
+      ignored_entries: number;
+      ignored_regenerable_present: string[];
+      runs_in_workspace_root: boolean;
+      staged_files: number;
+      unpushed_commits: number;
+      unstaged_files: number;
+    };
+    ComputerMoveErrorPayload: {
+      code: string;
+      message: string;
+      stopped_writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+    };
+    ComputerMoveListResponse: {
+      moves: components["schemas"]["ComputerMoveStatusResponse"][];
+    };
+    ComputerMoveLocation: {
+      hops: number;
+      last_seen: boolean;
+      location: components["schemas"]["ComputerMoveParty"];
+    };
+    ComputerMoveLocationPayload: {
+      computer_id: string;
+      computer_name: string;
+      session_id: string;
+    };
+    ComputerMoveMonitor: {
+      id: string;
+      kind: string;
+      recreate_on_target: boolean;
+    };
+    ComputerMoveMonitorResult: {
+      cancelled: string[];
+      recreated: string[];
+    };
+    ComputerMoveParty: {
+      computer_id: string;
+      computer_name: string;
+      profile?: string;
+      session_id: string;
+    };
+    ComputerMovePayload: {
+      /** Format: date-time */
+      deadline_at?: string | null;
+      error?: components["schemas"]["ComputerMoveErrorPayload"] | null;
+      /** Format: int64 */
+      generation: number;
+      move_id: string;
+      pending_reason?: string;
+      phase: string;
+      prepare_step?: string;
+      /** Format: date-time */
+      retained_until?: string | null;
+      role: string;
+      source: components["schemas"]["ComputerMoveLocationPayload"];
+      target: components["schemas"]["ComputerMoveLocationPayload"];
+      /** Format: date-time */
+      updated_at: string;
+      worktree?: components["schemas"]["ComputerMoveWorktreePayload"] | null;
+      writers?: components["schemas"]["ComputerMoveWritersPayload"] | null;
+    };
+    ComputerMovePhaseEntry: {
+      /** Format: date-time */
+      at: string;
+      /** Format: int64 */
+      attempt: number;
+      error?: string;
+      phase: string;
+    };
+    ComputerMovePreflightResponse: {
+      capture?: components["schemas"]["ComputerMoveCapture"] | null;
+      eligible: boolean;
+      monitors: components["schemas"]["ComputerMoveMonitor"][];
+      refusal: components["schemas"]["ComputerMoveRefusal"] | null;
+      source_name?: string;
+      targets: components["schemas"]["ComputerMovePreflightTarget"][];
+      title?: string;
+      writers: components["schemas"]["ComputerMoveWriterPayload"][];
+    };
+    ComputerMovePreflightTarget: {
+      branch?: components["schemas"]["ComputerMoveBranch"] | null;
+      computer_id: string;
+      computer_name: string;
+      eligible: boolean;
+      fetch?: string;
+      profile?: components["schemas"]["ComputerMoveProfile"] | null;
+      project?: components["schemas"]["ComputerMoveProject"] | null;
+      refusal?: components["schemas"]["ComputerMoveRefusal"] | null;
+      release_preview?: components["schemas"]["ReleaseCheckoutPreview"] | null;
+      runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
+      setup_timeout?: string;
+      status: string;
+    };
+    ComputerMoveProfile: {
+      id: string;
+      name: string;
+    };
+    ComputerMoveProgress: {
+      /** Format: int64 */
+      attempt: number;
+      /** Format: int64 */
+      bytes_done: number;
+      /** Format: int64 */
+      bytes_total: number;
+      move_id: string;
+      phase: string;
+      prepare_step: string;
+    };
+    ComputerMoveProject: {
+      path: string;
+      workspace_id: string;
+    };
+    ComputerMoveRefusal: {
+      can_add_project?: boolean;
+      code: string;
+      computer?: string;
+      message: string;
+      origin_url?: string;
+      scope?: string;
+      status?: string;
+      superseded_by?: string;
+      writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      writers_revision?: number;
+    };
+    ComputerMoveReleaseInput: {
+      preview_digest: string;
+      worktree_id: string;
+    };
+    ComputerMoveRequestComputerPayload: {
+      id: string;
+      name: string;
+      status: string;
+    };
+    ComputerMoveRequestPayload: {
+      computer?: components["schemas"]["ComputerMoveRequestComputerPayload"] | null;
+      continuation_prompt: string;
+      /** Format: date-time */
+      created_at: string;
+      move_id?: string;
+      reason: string;
+      request_id: string;
+      status: string;
+    };
+    ComputerMoveRuntime: {
+      fallback: boolean;
+      model: string;
+      provider: string;
+    };
+    ComputerMoveSetup: {
+      state: string;
+    };
+    ComputerMoveSourceInput: {
+      computer: string;
+      session_id: string;
+    };
+    ComputerMoveStatusResponse: {
+      /** Format: int64 */
+      attempt: number;
+      branch?: string;
+      /** Format: int64 */
+      bytes: number;
+      controller: string;
+      /** Format: date-time */
+      deadline_at?: string;
+      error?: components["schemas"]["ComputerMoveRefusal"] | null;
+      /** Format: date-time */
+      last_attempt_at?: string;
+      monitors?: components["schemas"]["ComputerMoveMonitorResult"] | null;
+      move_id: string;
+      /** Format: date-time */
+      next_attempt_at?: string;
+      pending_reason?: string;
+      phase: string;
+      phase_history: components["schemas"]["ComputerMovePhaseEntry"][];
+      progress: components["schemas"]["ComputerMoveProgress"];
+      /** Format: date-time */
+      retained_until?: string;
+      runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
+      setup?: components["schemas"]["ComputerMoveSetup"] | null;
+      source: components["schemas"]["ComputerMoveParty"];
+      source_worktree?: components["schemas"]["ComputerMoveWorktreePayload"] | null;
+      staged_files: number;
+      stopped: components["schemas"]["ComputerMoveWriterPayload"][];
+      target: components["schemas"]["ComputerMoveParty"];
+      target_branch?: string;
+      unpushed_commits: number;
+      unstaged_files: number;
+      writers?: components["schemas"]["ComputerMoveWritersPayload"] | null;
+    };
+    ComputerMoveTargetInput: {
+      computer: string;
+      profile?: string;
+    };
+    ComputerMoveWorktreePayload: {
+      disposition: string;
+      reason?: string;
+    };
+    ComputerMoveWriterPayload: {
+      command?: string;
+      id: string;
+      kind: string;
+      name: string;
+    };
+    ComputerMoveWritersPayload: {
+      confirmed: components["schemas"]["ComputerMoveWriterPayload"][];
+      current: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      revision: number;
     };
     ComputerPlacementRequest: {
       project_computer_id?: string;
@@ -11021,6 +11209,11 @@ export interface components {
       validated: boolean;
       validation_error?: string;
     };
+    ConfirmComputerMoveRequest: {
+      confirmed_writers: string[];
+      /** Format: int64 */
+      writers_revision: number;
+    };
     Confirmation: {
       body?: string;
       confirm: string;
@@ -11034,19 +11227,6 @@ export interface components {
     ConsentArea: {
       access: string;
       area: string;
-    };
-    ContextBundle: {
-      current_run?: components["schemas"]["RunSummary"] | null;
-      execution_profile?: components["schemas"]["ExecutionProfile"] | null;
-      handoff_summary?: string;
-      /** Format: int64 */
-      latest_event_seq: number;
-      limits: components["schemas"]["RuntimeLimits"];
-      prior_attempts: components["schemas"]["RunSummary"][];
-      recent_events: components["schemas"]["TimelineItem"][];
-      review_continuation?: components["schemas"]["ReviewContinuation"] | null;
-      review_history: components["schemas"]["RunReviewSummary"][];
-      task: components["schemas"]["Reference"];
     };
     ContinueSessionRequest: {
       agent_name: string;
@@ -11308,27 +11488,6 @@ export interface components {
       pinned: boolean;
       root: components["schemas"]["WindowManagerLayoutNode"];
     };
-    CoordinatorConfigPayload: {
-      agent_name: string;
-      /** Format: int64 */
-      default_ttl_seconds: number;
-      enabled: boolean;
-      max_active_sessions_per_workspace: number;
-      max_children: number;
-      model?: string;
-      provider?: string;
-      /** @enum {string} */
-      source: "workspace" | "global" | "default";
-      workspace_id?: string;
-    };
-    CoordinatorProfile: {
-      agent_name?: string;
-      guidance?: string;
-      /** @enum {string} */
-      mode: "inherit" | "guided";
-      model?: string;
-      provider?: string;
-    };
     CopyEffect: {
       content: string;
     };
@@ -11440,53 +11599,6 @@ export interface components {
       include_status?: boolean | null;
       yes: boolean;
     };
-    CreateTaskBlockRequest: {
-      details?: unknown;
-      /** Format: date-time */
-      expires_at?: string | null;
-      /** @enum {string} */
-      kind: "needs_input" | "capability" | "transient";
-      reason: string;
-      run_id?: string;
-    };
-    CreateTaskChildRequest: {
-      /** @enum {string} */
-      approval_policy?: "none" | "manual";
-      auto_enqueue_on_ready?: boolean;
-      description?: string;
-      draft?: boolean;
-      id?: string;
-      identifier?: string;
-      max_attempts?: number | null;
-      metadata?: unknown;
-      owner?: components["schemas"]["Ownership"] | null;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      /** @enum {string} */
-      scope: "global" | "workspace" | "user" | "@user";
-      title: string;
-      wake_creator?: boolean | null;
-      workspace?: string;
-    };
-    CreateTaskRequest: {
-      /** @enum {string} */
-      approval_policy?: "none" | "manual";
-      auto_enqueue_on_ready?: boolean;
-      description?: string;
-      draft?: boolean;
-      id?: string;
-      identifier?: string;
-      max_attempts?: number | null;
-      metadata?: unknown;
-      owner?: components["schemas"]["Ownership"] | null;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      /** @enum {string} */
-      scope: "global" | "workspace" | "user" | "@user";
-      title: string;
-      wake_creator?: boolean | null;
-      workspace?: string;
-    };
     CreateTriggerRequest: {
       agent_name: string;
       enabled?: boolean | null;
@@ -11564,6 +11676,24 @@ export interface components {
       user_home_dir: string;
       version?: string;
     };
+    DecideRequest: {
+      controller_computer_id: string;
+      decision: string;
+      error_code?: string;
+      error_message?: string;
+      prepared_receipt?: components["schemas"]["MovePreparedReceipt"];
+      protocol: string;
+    };
+    DecisionDelivery: {
+      controller_computer_id: string;
+      protocol: string;
+      token: string;
+    };
+    DecisionResponse: {
+      decision: string;
+      kid: string;
+      token: string;
+    };
     DeleteAgentResponse: {
       name: string;
       /** @enum {string} */
@@ -11640,6 +11770,18 @@ export interface components {
       selectable: boolean;
       stale: boolean;
       unavailable: boolean;
+    };
+    DismissComputerMoveRequest: {
+      computer?: string;
+      session_id?: string;
+    };
+    DismissComputerMoveResponse: {
+      status: string;
+    };
+    DismissRequest: {
+      controller_computer_id: string;
+      protocol: string;
+      session_id?: string;
     };
     DoctorPayload: {
       /** Format: int64 */
@@ -11755,10 +11897,6 @@ export interface components {
       icon?: string;
       title: string;
     };
-    EnqueueTaskRunRequest: {
-      idempotency_key?: string;
-      metadata?: unknown;
-    };
     EntitlementStatus: {
       plan: string;
       /** Format: date-time */
@@ -11791,27 +11929,106 @@ export interface components {
       retryable?: boolean;
       unknown_keys?: string[];
     };
+    ErrorResponse: {
+      code: string;
+      computer?: string;
+      details?: {
+        [key: string]: string;
+      };
+      error: string;
+      preview?: components["schemas"]["ReleaseCheckoutPreview"] | null;
+      scope?: string;
+      status?: string;
+      superseded_by?: string;
+      writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      writers_revision?: number;
+    };
     Event: {
       data: components["schemas"]["Change"];
       event: string;
       id: string;
     };
+    ExecutionAttemptSummaryPayload: {
+      /** Format: int64 */
+      attempt: number;
+      /** Format: date-time */
+      ended_at?: string | null;
+      error?: string;
+      id: string;
+      /** @enum {string} */
+      kind: "coordinator" | "worker" | "goal_segment";
+      /** Format: int64 */
+      max_attempts?: number;
+      /** Format: date-time */
+      queued_at: string;
+      /** Format: int64 */
+      recovery_count: number;
+      session_id?: string;
+      /** Format: date-time */
+      started_at?: string | null;
+      /** @enum {string} */
+      status:
+        | "queued"
+        | "claimed"
+        | "starting"
+        | "running"
+        | "completed"
+        | "failed"
+        | "canceled"
+        | "needs_attention";
+      worktree_id?: string;
+    };
+    ExecutionContextLimitsPayload: {
+      context_max_bytes: number;
+      /** Format: int64 */
+      max_runtime_seconds: number;
+      summary_max_bytes: number;
+    };
+    ExecutionLeaseSummaryPayload: {
+      /** Format: int64 */
+      attempt: number;
+      claim_token_hash?: string;
+      claimed_by?: components["schemas"]["ActorIdentity"] | null;
+      execution_id: string;
+      /** Format: int64 */
+      generation?: number | null;
+      /** Format: date-time */
+      heartbeat_at?: string | null;
+      /** Format: int64 */
+      item_index?: number | null;
+      /** @enum {string} */
+      kind: "coordinator" | "worker" | "goal_segment";
+      /** Format: date-time */
+      lease_until?: string | null;
+      loop_name?: string;
+      loop_run_id: string;
+      /** Format: int64 */
+      max_attempts?: number;
+      node_id?: string;
+      session_id?: string;
+      /** @enum {string} */
+      status:
+        | "queued"
+        | "claimed"
+        | "starting"
+        | "running"
+        | "completed"
+        | "failed"
+        | "canceled"
+        | "needs_attention";
+      worktree_id?: string;
+    };
     ExecutionPolicy: {
       retry_safe: boolean;
       single_flight: boolean;
     };
-    ExecutionProfile: {
-      coordinator: components["schemas"]["CoordinatorProfile"];
-      /** Format: date-time */
-      created_at: string;
-      participants: components["schemas"]["ParticipantPolicy"];
-      review: components["schemas"]["ReviewProfile"];
-      runtime: components["schemas"]["RuntimePolicy"];
-      task_id: string;
-      /** Format: date-time */
-      updated_at: string;
-      worker: components["schemas"]["WorkerProfile"];
-      worktree: components["schemas"]["WorktreePolicy"];
+    ExportRequest: {
+      /** Format: int64 */
+      attempt: number;
+      controller_computer_id: string;
+      protocol: string;
+      self_contained: boolean;
     };
     ExtensionCommandGroupPayload: {
       extension: string;
@@ -11832,6 +12049,32 @@ export interface components {
     ExtensionCommandsResponse: {
       commands: components["schemas"]["ExtensionCommandPayload"][];
       groups: components["schemas"]["ExtensionCommandGroupPayload"][];
+    };
+    ExtensionComponent: {
+      args: string[];
+      description: string;
+      id: string;
+      live: boolean;
+      openui_name: string;
+      /** @enum {string} */
+      status: "ok" | "extension_inactive" | "name_conflict";
+      title: string;
+      tools: string[];
+    };
+    ExtensionComponentListItem: {
+      args: string[];
+      description: string;
+      extension: string;
+      id: string;
+      live: boolean;
+      openui_name: string;
+      /** @enum {string} */
+      status: "ok" | "extension_inactive" | "name_conflict";
+      title: string;
+      tools: string[];
+    };
+    ExtensionComponentsResponse: {
+      components: components["schemas"]["ExtensionComponentListItem"][];
     };
     ExtensionContentsPayload: {
       agents: number;
@@ -11974,6 +12217,7 @@ export interface components {
       name: string;
       permissions: string[];
       provides: string[];
+      transcript_components?: components["schemas"]["ExtensionComponentListItem"][];
       version: string;
     };
     ExtensionOperationErrorPayload: {
@@ -12042,6 +12286,7 @@ export interface components {
       restart_backoff_ms: number;
       source: string;
       state: string;
+      transcript_components?: components["schemas"]["ExtensionComponent"][];
       trust?: components["schemas"]["ExtensionTrustReportPayload"] | null;
       type: string;
       unmet_dependencies?: components["schemas"]["ExtensionDependencyPayload"][];
@@ -12175,19 +12420,6 @@ export interface components {
       name: string;
       path: string;
     };
-    FailTaskRunRequest: {
-      error: string;
-      metadata?: unknown;
-    };
-    FanOutTaskRunsRequest: {
-      designations: components["schemas"]["TaskFanOutRunDesignationRequest"][];
-      idempotency_key?: string;
-      worktree_per_run?: boolean;
-    };
-    FanOutTaskRunsResponse: {
-      designation_group_id: string;
-      runs: components["schemas"]["TaskRunPayload"][];
-    };
     FanoutRollup: {
       done: number;
       failed: number;
@@ -12294,17 +12526,16 @@ export interface components {
       files: number;
       matches: number;
     };
+    FinishedSessionDayPayload: {
+      date: string;
+      finished: number;
+    };
+    FinishedSessionsSummaryResponse: {
+      days: components["schemas"]["FinishedSessionDayPayload"][];
+    };
     FireLimitConfig: {
       max: number;
       window: string;
-    };
-    ForceFailTaskRunRequest: {
-      metadata?: unknown;
-      reason: string;
-    };
-    ForceReleaseTaskRunRequest: {
-      metadata?: unknown;
-      reason?: string;
     };
     ForkLoopRequest: {
       /** Format: int64 */
@@ -12760,21 +12991,12 @@ export interface components {
           filter?: string;
           /** @enum {string} */
           kind:
-            | "task.status_changed"
-            | "task.blocked"
-            | "task.unblocked"
-            | "task.needs_attention"
-            | "task.recovered"
-            | "task.run.completed"
-            | "task.run.failed"
             | "loop.terminal"
             | "loop.node.terminal"
+            | "loop.execution.completed"
+            | "loop.execution.failed"
             | "automation.run.completed"
             | "automation.run.failed"
-            | "coordinator.spawned"
-            | "coordinator.decision"
-            | "coordinator.stopped"
-            | "coordinator.failed"
             | "event.post_record";
         }[];
         expires?: {
@@ -13484,6 +13706,8 @@ export interface components {
       order: number;
       priority: number;
       required: boolean;
+      retired?: boolean;
+      retirement_replacement?: string;
       skill_source?: string;
       source: string;
       /** Format: int64 */
@@ -13603,6 +13827,15 @@ export interface components {
       /** @enum {string} */
       kind: "skill" | "loop" | "worktree" | "session" | "workspace" | "secret";
     };
+    InspectRequest: {
+      controller_computer_id: string;
+      protocol: string;
+      request_id?: string;
+      session_id: string;
+    };
+    Inspection: {
+      source_signing_kid: string;
+    };
     InstallExtensionRequest: {
       allow_unverified?: boolean;
       asset?: string;
@@ -13687,12 +13920,20 @@ export interface components {
     };
     JobTaskConfig: {
       description?: string;
-      owner?: components["schemas"]["Ownership"] | null;
+      owner?: components["schemas"]["JobTaskOwnership"] | null;
       title?: string;
+    };
+    JobTaskOwnership: {
+      kind?: string;
+      ref?: string;
     };
     JobsResponse: {
       jobs: components["schemas"]["JobPayload"][];
       page: components["schemas"]["CountedCursorPagePayload"];
+    };
+    Journal: {
+      facts: components["schemas"]["ComputerMoveStatusResponse"];
+      row: components["schemas"]["SessionMove"];
     };
     KindDescriptor: {
       description?: string;
@@ -13771,6 +14012,36 @@ export interface components {
       on_exceeded?: "halt" | "escalate";
       tokens: number;
       wall_clock_sec: number;
+    };
+    LoopBulkNodeAmendRequest: {
+      events: components["schemas"]["LoopWatchEventOverride"][];
+      limit?: number;
+      node_ids?: string[];
+      note?: string;
+      reason: string;
+    };
+    LoopBulkNodeReasonRequest: {
+      limit?: number;
+      node_ids?: string[];
+      note?: string;
+      reason: string;
+    };
+    LoopBulkNodeResponse: {
+      action?: string;
+      failed: number;
+      reason?: string;
+      results: components["schemas"]["LoopBulkNodeResultItem"][];
+      skipped: number;
+      succeeded: number;
+    };
+    LoopBulkNodeResultItem: {
+      code?: string;
+      item_index: number;
+      message?: string;
+      node_id: string;
+      outcome: string;
+      run_id?: string;
+      workspace_id?: string;
     };
     LoopCatalogAggregateEntryPayload: {
       aggregate_30d: components["schemas"]["LoopCatalogAggregatePayload"];
@@ -14080,6 +14351,141 @@ export interface components {
       mode: "root" | "worktree" | "per_run" | "directory";
       worktree_ref?: string;
     };
+    LoopExecution: {
+      /** Format: int64 */
+      attempt: number;
+      /** Format: date-time */
+      ended_at: string | null;
+      error: string | null;
+      failure_kind: string;
+      /** Format: int64 */
+      generation: number | null;
+      has_result: boolean;
+      id: string;
+      /** Format: int64 */
+      item_index: number | null;
+      /** @enum {string} */
+      kind: "coordinator" | "worker" | "goal_segment";
+      loop_run_id: string;
+      node_id: string | null;
+      previous_execution_id: string | null;
+      profile_id: string;
+      /** Format: date-time */
+      queued_at: string;
+      session_id: string | null;
+      /** Format: date-time */
+      started_at: string | null;
+      /** @enum {string} */
+      status:
+        | "queued"
+        | "claimed"
+        | "starting"
+        | "running"
+        | "completed"
+        | "failed"
+        | "canceled"
+        | "needs_attention";
+      /** Format: int64 */
+      tokens_used: number;
+      workspace_id: string;
+    };
+    LoopExecutionDay: {
+      /** Format: int64 */
+      canceled: number;
+      date: string;
+      /** Format: int64 */
+      failed: number;
+      /** Format: int64 */
+      finished: number;
+      /** Format: int64 */
+      replaced: number;
+    };
+    LoopExecutionDetail: {
+      /** Format: int64 */
+      attempt: number;
+      claim_token_hash: string | null;
+      /** Format: date-time */
+      ended_at: string | null;
+      error: string | null;
+      failure_kind: string;
+      /** Format: int64 */
+      generation: number | null;
+      has_result: boolean;
+      id: string;
+      /** Format: int64 */
+      item_index: number | null;
+      /** @enum {string} */
+      kind: "coordinator" | "worker" | "goal_segment";
+      /** Format: date-time */
+      lease_until: string | null;
+      loop_run_id: string;
+      node_id: string | null;
+      previous_execution_id: string | null;
+      profile_id: string;
+      /** Format: date-time */
+      queued_at: string;
+      /** Format: int64 */
+      recovery_count: number;
+      session_id: string | null;
+      /** Format: date-time */
+      started_at: string | null;
+      /** @enum {string} */
+      status:
+        | "queued"
+        | "claimed"
+        | "starting"
+        | "running"
+        | "completed"
+        | "failed"
+        | "canceled"
+        | "needs_attention";
+      /** Format: int64 */
+      tokens_used: number;
+      workspace_id: string;
+      worktree_id: string | null;
+    };
+    LoopExecutionError: {
+      code: string;
+      message: string;
+    };
+    LoopExecutionHealthPayload: {
+      active_executions: number;
+      active_orphan_executions: number;
+      by_status?: {
+        [key: string]: number;
+      };
+      /** Format: int64 */
+      oldest_queue_age_ms: number;
+      /** Format: date-time */
+      oldest_queued_at?: string | null;
+      queue_depth_total: number;
+      status: string;
+      stuck_executions?: components["schemas"]["StuckLoopExecutionPayload"][];
+    };
+    LoopExecutionList: {
+      executions: components["schemas"]["LoopExecution"][];
+      page: components["schemas"]["LoopExecutionPage"];
+    };
+    LoopExecutionPage: {
+      has_more: boolean;
+      limit: number;
+      next_cursor: string;
+      /** Format: int64 */
+      total: number;
+    };
+    LoopExecutionResultPage: {
+      data_base64: string;
+      eof: boolean;
+      /** Format: int64 */
+      next_offset: number;
+      /** Format: int64 */
+      offset: number;
+      /** Format: int64 */
+      total_bytes: number;
+    };
+    LoopExecutionSummary: {
+      days: components["schemas"]["LoopExecutionDay"][];
+    };
     LoopForkRef: {
       /** Format: int64 */
       generation: number;
@@ -14192,6 +14598,7 @@ export interface components {
       attempt?: number;
       child_loop_run_id?: string;
       disposition?: string;
+      execution_id?: string;
       failure_class?: string;
       /** Format: int64 */
       generation?: number;
@@ -14203,7 +14610,6 @@ export interface components {
       resolved_runtime?: components["schemas"]["LoopResolvedRuntime"] | null;
       session_id?: string;
       status: string;
-      task_run_id?: string;
     };
     LoopGenerationPayload: {
       /** Format: int64 */
@@ -14321,13 +14727,15 @@ export interface components {
       window: number;
     };
     LoopNodeAmendRequest: {
+      events?: components["schemas"]["LoopWatchEventOverride"][];
       generation?: number;
       item_index?: number;
-      payload: unknown;
+      payload?: unknown;
       reason?: string;
     };
     LoopNodeAmendResponse: {
       amendment: components["schemas"]["LoopNodeAmendmentPayload"];
+      control?: components["schemas"]["LoopNodeControlPayload"] | null;
       ok: boolean;
     };
     LoopNodeAmendmentPayload: {
@@ -14446,15 +14854,6 @@ export interface components {
       resolved_inputs: {
         [key: string]: unknown;
       };
-    };
-    LoopProvenance: {
-      generation?: number | null;
-      item_index?: number | null;
-      loop_name?: string;
-      node_id?: string;
-      /** @enum {string} */
-      role: "coordinator" | "cell";
-      run_id: string;
     };
     LoopRequestAggregates: {
       pending: number;
@@ -14585,7 +14984,9 @@ export interface components {
         | "request_canceled"
         | "node_amended"
         | "branch_pruned"
-        | "run_forked";
+        | "run_forked"
+        | "execution.completed"
+        | "execution.failed";
       loop_run_id: string;
       payload: unknown;
       /** Format: int64 */
@@ -14626,6 +15027,7 @@ export interface components {
       last_progress_at: string;
       loop_name: string;
       parent_loop_run_id?: string;
+      pause_reason?: string;
       pause_requested: boolean;
       profile_color?: string;
       profile_icon?: string;
@@ -14778,25 +15180,20 @@ export interface components {
       current_version: number;
       error: string;
     };
+    LoopWatchEventOverride: {
+      filter?: string;
+      kind: string;
+    };
     LoopWatchEventSubscription: {
       filter?: string;
       /** @enum {string} */
       kind:
-        | "task.status_changed"
-        | "task.blocked"
-        | "task.unblocked"
-        | "task.needs_attention"
-        | "task.recovered"
-        | "task.run.completed"
-        | "task.run.failed"
         | "loop.terminal"
         | "loop.node.terminal"
+        | "loop.execution.completed"
+        | "loop.execution.failed"
         | "automation.run.completed"
         | "automation.run.failed"
-        | "coordinator.spawned"
-        | "coordinator.decision"
-        | "coordinator.stopped"
-        | "coordinator.failed"
         | "event.post_record";
     };
     LoopWatchEventsState: {
@@ -15172,8 +15569,128 @@ export interface components {
       source_kind: string;
       stale: boolean;
     };
+    MoveActivationReceipt: {
+      /** Format: int64 */
+      attempt: number;
+      computer_id: string;
+      move_id: string;
+      prepared_receipt_digest: string;
+      session_id: string;
+    };
+    MoveAdmission: {
+      add_project?: boolean;
+      confirmed_writers: components["schemas"]["MoveWriter"][];
+      continuation_prompt: string;
+      known_commits: string[];
+      policy_digest: string;
+      prompt_origin: string;
+      protocol: string;
+      release_retained?: components["schemas"]["MoveReleaseRetained"] | null;
+      request_id?: string;
+      runtime: components["schemas"]["MoveRuntime"];
+      /** Format: int64 */
+      setup_allowance_ms: number;
+      target: components["schemas"]["MoveTarget"];
+      target_branch: string;
+    };
+    MoveComputer: {
+      computer_id: string;
+      computer_name?: string;
+    };
+    MoveGit: {
+      branch: string;
+      head: string;
+      index: string;
+      prerequisites: string[];
+      self_contained: boolean;
+      staged: number;
+      target_branch: string;
+      unpushed_commits: number;
+      unstaged: number;
+      worktree: string;
+    };
+    MoveIdentity: {
+      computer_id: string;
+      computer_name?: string;
+      session_id?: string;
+    };
+    MoveManifest: {
+      account_id: string;
+      /** Format: int64 */
+      attempt: number;
+      chain_root: components["schemas"]["MoveIdentity"];
+      continuation_prompt: string;
+      /** Format: int64 */
+      generation: number;
+      git: components["schemas"]["MoveGit"];
+      monitors: components["schemas"]["MoveMonitor"][];
+      move_id: string;
+      origin_url: string;
+      parts: components["schemas"]["MovePart"][];
+      policy_digest: string;
+      protocol: string;
+      release_retained?: components["schemas"]["MoveReleaseRetained"] | null;
+      repository_key: string;
+      session: components["schemas"]["MoveSessionSummary"];
+      /** Format: int64 */
+      setup_allowance_ms: number;
+      source: components["schemas"]["MoveIdentity"];
+      source_signing_kid: string;
+      stopped_writers: components["schemas"]["MoveWriter"][];
+      target: components["schemas"]["MoveTarget"];
+    };
+    MoveMonitor: {
+      branch?: string;
+      id?: string;
+      kind: string;
+      number?: number;
+      repository?: string;
+      summary?: string;
+      undelivered?: boolean;
+    };
+    MovePart: {
+      /** Format: int64 */
+      bytes: number;
+      file_name?: string;
+      items?: number;
+      name: string;
+      omitted_count?: number;
+      sha256: string;
+    };
+    MovePreparedReceipt: {
+      /** Format: int64 */
+      attempt: number;
+      computer_id: string;
+      manifest_digest: string;
+      move_id: string;
+      policy_digest: string;
+      profile_id: string;
+      session_id: string;
+      source_signing_kid: string;
+    };
+    MoveReleaseRetained: {
+      preview_digest: string;
+      worktree_id: string;
+    };
+    MoveRuntime: {
+      fallback?: boolean;
+      model: string;
+      provider: string;
+      reasoning_effort?: string;
+      requested_model?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
     MoveSessionRequest: {
       folder_id?: string;
+    };
+    MoveSessionSummary: {
+      agent_name: string;
+      folder?: string;
+      permission_mode?: string;
+      permission_policy: components["schemas"]["SessionPermissionPolicy"];
+      runtime: components["schemas"]["MoveRuntime"];
+      title: string;
     };
     MoveSessionToLaterRequest: {
       reason?: string;
@@ -15189,9 +15706,29 @@ export interface components {
       session: components["schemas"]["SessionPayload"];
       worktree_id?: string;
     };
+    MoveTarget: {
+      computer_id: string;
+      computer_name?: string;
+      profile_id: string;
+      workspace_id: string;
+      workspace_path: string;
+    };
+    MoveTargetInspection: {
+      missing_project?: boolean;
+      release_preview?: components["schemas"]["ReleasePreview"] | null;
+    };
     MoveWorkspaceRequest: {
       folder_id?: string;
       workspace_id: string;
+    };
+    MoveWriter: {
+      command?: string;
+      id: string;
+      kind: string;
+      name: string;
+      pid?: number;
+      /** Format: date-time */
+      started_at?: string;
     };
     NewSessionWorktreeRequest: {
       name?: string;
@@ -15280,11 +15817,12 @@ export interface components {
     };
     ObserveOverviewPayload: {
       attention: components["schemas"]["OverviewAttentionPayload"];
-      freshness: components["schemas"]["TaskDashboardFreshnessPayload"];
+      freshness: components["schemas"]["OverviewFreshnessPayload"];
       /** Format: date-time */
       generated_at: string;
       outcomes: components["schemas"]["OverviewOutcomesPayload"];
       pulse: components["schemas"]["OverviewPulsePayload"];
+      scheduler_pause: components["schemas"]["SchedulerPauseHealthPayload"];
       schema_version: string;
       system: components["schemas"]["OverviewSystemPayload"];
       today: components["schemas"]["OverviewTodayPayload"];
@@ -15373,6 +15911,12 @@ export interface components {
     OpenAppEffect: {
       app: string;
     };
+    OpenSessionComponentLiveResponse: {
+      first_frame: components["schemas"]["SessionComponentLiveFrame"];
+      live_token: string;
+      stream_token: string;
+      view_session: string;
+    };
     OpenSessionSideRequest: {
       idempotency_key: string;
       message: string;
@@ -15396,19 +15940,6 @@ export interface components {
       workspace_id: string;
     };
     OptionalStringList: string[];
-    Origin: {
-      /** @enum {string} */
-      kind:
-        | "cli"
-        | "web"
-        | "uds"
-        | "http"
-        | "automation"
-        | "extension"
-        | "agent_session"
-        | "daemon";
-      ref: string;
-    };
     OutlineEntry: {
       /** Format: date-time */
       at: string;
@@ -15431,13 +15962,13 @@ export interface components {
     OverviewAttentionItemPayload: {
       actions: string[];
       detail?: string;
+      execution_id?: string;
       kind: string;
+      loop_run_id?: string;
       notification_id?: string;
       /** Format: date-time */
       occurred_at: string;
-      run_id?: string;
       session_id?: string;
-      task_id?: string;
       title: string;
       workspace_id: string;
     };
@@ -15448,6 +15979,19 @@ export interface components {
       items: components["schemas"]["OverviewAttentionItemPayload"][];
       snapshot?: string;
       total: number;
+    };
+    OverviewFreshnessPayload: {
+      /** Format: int64 */
+      age_ms: number;
+      has_live_work: boolean;
+      /** Format: date-time */
+      latest_activity_at: string;
+      /** Format: date-time */
+      observed_at: string;
+      stale: boolean;
+      /** Format: int64 */
+      stale_after_ms: number;
+      status: string;
     };
     OverviewLongestSessionPayload: {
       agent_name: string;
@@ -15500,7 +16044,7 @@ export interface components {
     OverviewTodayPayload: {
       runs_completed: number;
       runs_failed: number;
-      tasks_closed: number;
+      sessions_finished: number;
     };
     OverviewUsageDayPayload: {
       date: string;
@@ -15521,20 +16065,304 @@ export interface components {
       truncated: boolean;
       window_days: number;
     };
-    Ownership: {
-      /** @enum {string} */
-      kind: "human" | "agent_session" | "automation" | "extension" | "pool";
-      ref: string;
-    };
     Pagination: {
       has_more: boolean;
       page_size?: number;
     };
-    ParticipantPolicy: {
-      allowed_agent_names?: string[];
-      preferred_agent_names?: string[];
-      preferred_capabilities?: string[];
-      required_capabilities?: string[];
+    Panel: {
+      blocks?: components["schemas"]["PanelBlock"][];
+      focus?: components["schemas"]["PanelFocus"] | null;
+      header?: components["schemas"]["PanelBlock"];
+      protocol_version?: number;
+      requires?: string[];
+      tabs?: components["schemas"]["PanelTab"][];
+    };
+    PanelAction: {
+      confirm?: components["schemas"]["PanelConfirmation"] | null;
+      fields?: string[];
+      id: string;
+      input: {
+        [key: string]: unknown;
+      };
+      label: string;
+      tone?: string;
+      tool: string;
+    };
+    PanelActionRequest: {
+      action_id: string;
+      confirmed?: boolean;
+      fields?: {
+        [key: string]: unknown;
+      };
+      idempotency_key: string;
+      revision: string;
+    };
+    PanelActionResponse: {
+      result: components["schemas"]["ToolResult"];
+    };
+    PanelAttention: {
+      pending?: components["schemas"]["PanelAttentionItem"][];
+      unavailable_sessions?: number;
+    };
+    PanelAttentionItem: {
+      choices?: string[];
+      interaction_id: string;
+      kind: string;
+      session_id: string;
+      text?: string;
+    };
+    PanelBadge: {
+      count: number;
+      open_once?: boolean;
+      tone: string;
+    };
+    PanelBlock: {
+      action?: components["schemas"]["PanelAction"] | null;
+      actions?: components["schemas"]["PanelAction"][];
+      after?: components["schemas"]["PanelMedia"] | null;
+      attention?: components["schemas"]["PanelAttention"] | null;
+      before?: components["schemas"]["PanelMedia"] | null;
+      blocks?: components["schemas"]["PanelBlock"][];
+      collapsed?: boolean;
+      confirm?: components["schemas"]["PanelConfirmation"] | null;
+      edges?: components["schemas"]["PanelEdge"][];
+      fallback?: components["schemas"]["PanelBlock"];
+      fields?: components["schemas"]["PanelField"][];
+      filters?: components["schemas"]["PanelFilter"][];
+      groups?: components["schemas"]["PanelRowGroup"][];
+      hint?: string;
+      id?: string;
+      input?: {
+        [key: string]: unknown;
+      };
+      items?: components["schemas"]["PanelItem"][];
+      label?: string;
+      lanes?: components["schemas"]["PanelNode"][];
+      marks?: components["schemas"]["PanelMark"][];
+      mentions?: string[];
+      menu?: components["schemas"]["PanelAction"][];
+      metrics?: components["schemas"]["PanelMetric"][];
+      nodes?: components["schemas"]["PanelNode"][];
+      placeholder?: string;
+      /** Format: int64 */
+      playhead?: number | null;
+      primary?: components["schemas"]["PanelBlock"][];
+      rail?: boolean;
+      range?: components["schemas"]["PanelRange"] | null;
+      replay?: boolean;
+      roster?: boolean;
+      search?: boolean;
+      secondary?: components["schemas"]["PanelBlock"][];
+      segments?: components["schemas"]["PanelSegment"][];
+      series?: components["schemas"]["PanelMediaSeries"][];
+      sessions?: string[];
+      spans?: components["schemas"]["PanelSpan"][];
+      state?: components["schemas"]["PanelState"] | null;
+      submit?: components["schemas"]["PanelSubmit"] | null;
+      subtitle?: string;
+      table_label?: string;
+      tabs?: components["schemas"]["PanelTab"][];
+      text?: string;
+      title?: string;
+      tone?: string;
+      tool?: string;
+      /** Format: double */
+      total?: number;
+      type?: string;
+      /** Format: int64 */
+      unread_from?: number | null;
+      window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelConfirmation: {
+      action_label: string;
+      body: string;
+      title: string;
+    };
+    PanelDescriptor: {
+      badge?: components["schemas"]["PanelBadge"] | null;
+      default_size?: string;
+      extension: string;
+      healthy: boolean;
+      icon: string;
+      id: string;
+      title: string;
+    };
+    PanelEdge: {
+      from: string;
+      to: string;
+      /** Format: double */
+      weight: number;
+    };
+    PanelError: {
+      code: string;
+      details?: {
+        [key: string]: unknown;
+      };
+      message: string;
+    };
+    PanelField: {
+      default?: unknown;
+      id: string;
+      label: string;
+      options?: string[];
+      required?: boolean;
+      type: string;
+    };
+    PanelFilter: {
+      id: string;
+      label: string;
+    };
+    PanelFocus: {
+      /** Format: int64 */
+      ref: number;
+      tab: string;
+    };
+    PanelHostCapabilities: {
+      blocks: string[];
+      capabilities: string[];
+      protocol_version: number;
+    };
+    PanelItem: {
+      actions?: components["schemas"]["PanelAction"][];
+      author?: string;
+      id?: string;
+      key?: string;
+      kind?: string;
+      media?: components["schemas"]["PanelMedia"][];
+      /** Format: int64 */
+      number?: number | null;
+      since?: string;
+      spans?: components["schemas"]["PanelSpan"][];
+      text?: string;
+      time?: string;
+    };
+    PanelListResponse: {
+      panels: components["schemas"]["PanelDescriptor"][];
+    };
+    PanelMark: {
+      /** Format: int64 */
+      at: number;
+      lane: string;
+      ref: string;
+    };
+    PanelMedia: {
+      asset: string;
+      caption?: string;
+      meta?: string;
+      ref?: string;
+      time?: string;
+    };
+    PanelMediaSeries: {
+      id: string;
+      items: components["schemas"]["PanelMedia"][];
+      originals?: string[];
+      title: string;
+    };
+    PanelMetric: {
+      hint?: string;
+      label: string;
+      value: unknown;
+    };
+    PanelNode: {
+      id: string;
+      session_id?: string;
+      title: string;
+    };
+    PanelOpenRequest: {
+      attachment_token: string;
+      blocks?: string[];
+      capabilities?: string[];
+      protocol_version?: number;
+    };
+    PanelOpenResponse: {
+      capabilities: components["schemas"]["PanelHostCapabilities"];
+      first_frame: components["schemas"]["ViewFrame"];
+      missing?: string[];
+      revision: string;
+      stream_token: string;
+      view_session: string;
+    };
+    PanelRange: {
+      /** Format: int64 */
+      from: number;
+      /** Format: int64 */
+      to: number;
+    };
+    PanelReadResponse: {
+      more: boolean;
+      panel: string;
+      revision: string;
+      text: string;
+      tree: components["schemas"]["Panel"];
+    };
+    PanelRow: {
+      actions?: components["schemas"]["PanelAction"][];
+      children?: components["schemas"]["PanelRow"][];
+      detail?: components["schemas"]["PanelBlock"][];
+      id: string;
+      secondary_state?: string;
+      session?: components["schemas"]["PanelRowSession"] | null;
+      session_id?: string;
+      subtitle?: string;
+      tags?: string[];
+      title: string;
+    };
+    PanelRowGroup: {
+      collapsed?: boolean;
+      count: number;
+      rows: components["schemas"]["PanelRow"][];
+      title: string;
+    };
+    PanelRowSession: {
+      available: boolean;
+      last_activity?: string;
+      model?: string;
+      provider?: string;
+      state?: string;
+      worktree_id?: string;
+    };
+    PanelSegment: {
+      label: string;
+      tone: string;
+      /** Format: double */
+      value: number;
+    };
+    PanelSpan: {
+      /** Format: int64 */
+      from?: number;
+      id?: string;
+      lane?: string;
+      name?: string;
+      ref?: string;
+      text?: string;
+      /** Format: int64 */
+      to?: number;
+      tone?: string;
+      type?: string;
+      url?: string;
+    };
+    PanelState: {
+      tone: string;
+      word: string;
+    };
+    PanelSubmit: {
+      action: components["schemas"]["PanelAction"];
+      field?: string;
+    };
+    PanelTab: {
+      badge?: number | null;
+      blocks: components["schemas"]["PanelBlock"][];
+      id: string;
+      title: string;
+    };
+    PanelWindow: {
+      /** Format: int64 */
+      first: number;
+      has_earlier: boolean;
+      /** Format: int64 */
+      last: number;
+      /** Format: int64 */
+      total: number;
     };
     PatchComputerRequest: {
       enabled?: boolean | null;
@@ -15554,10 +16382,6 @@ export interface components {
       op: string;
       path: string;
       value?: unknown;
-    };
-    PauseTaskRequest: {
-      metadata?: unknown;
-      reason: string;
     };
     PendingInteractionPayload: {
       choices?: string[];
@@ -15692,6 +16516,7 @@ export interface components {
       agent_instances: number;
       agent_memory_files: number;
       agents: number;
+      archived_task_records: number;
       config_keys: number;
       credential_overrides: number;
       desktop_partitions: number;
@@ -15715,6 +16540,13 @@ export interface components {
       scope: string;
       workspace_id?: string;
     };
+    ProgressRequest: {
+      /** Format: int64 */
+      attempt: number;
+      controller_computer_id: string;
+      protocol: string;
+      step: string;
+    };
     PromoteSessionInputRequest: {
       expected_turn_id?: string;
       idempotency_key: string;
@@ -15732,17 +16564,24 @@ export interface components {
       sha256: string;
       width: number;
     };
-    PromptOriginMeta: {
-      agent_name?: string;
-      hop: number;
-      in_reply_to?: string;
-      kind: string;
-      notify_on_complete?: boolean;
-      reply_watch_id?: string;
-      session_id: string;
-      title_at_send?: string;
-      workspace_id: string;
-    };
+    PromptOriginMeta:
+      | {
+          agent_name?: string;
+          hop: number;
+          in_reply_to?: string;
+          kind: string;
+          notify_on_complete?: boolean;
+          reply_watch_id?: string;
+          session_id: string;
+          title_at_send?: string;
+          workspace_id: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "component";
+          provenance: string;
+          title_at_send?: string;
+        };
     PromptRuntimeSelectionPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       model?: string;
@@ -16095,7 +16934,6 @@ export interface components {
       warned_at: string;
     };
     RecapPayload: {
-      active_run?: components["schemas"]["TaskRunPayload"] | null;
       pending_inputs: number;
       pending_markers: number;
       recent_markers: components["schemas"]["TranscriptMarkerPayload"][];
@@ -16114,12 +16952,12 @@ export interface components {
       /** Format: int64 */
       transcript_cursor: number;
     };
-    RecoverTaskRequest: {
-      note?: string;
-    };
-    RecoverTaskRunRequest: {
-      metadata?: unknown;
-      reason?: string;
+    ReconfirmRequest: {
+      confirmed_writers: string[];
+      controller_computer_id: string;
+      protocol: string;
+      /** Format: int64 */
+      writers_revision: number;
     };
     Redaction: {
       /** Format: int64 */
@@ -16218,33 +17056,43 @@ export interface components {
       script?: string;
       with?: unknown;
     };
-    Reference: {
-      effective_paused?: boolean;
-      id: string;
-      identifier?: string;
-      /** Format: int64 */
-      latest_event_seq: number;
-      owner?: components["schemas"]["Ownership"] | null;
-      paused?: boolean;
-      paused_by_task_id?: string;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      title: string;
-      workspace_id?: string;
+    ReleaseCheckoutDifference: {
+      change: string;
+      path: string;
     };
+    ReleaseCheckoutIgnored: {
+      /** Format: int64 */
+      bytes: number;
+      bytes_partial?: boolean;
+      count: number;
+      entries: components["schemas"]["ReleaseCheckoutIgnoredEntry"][];
+      regenerable_present: string[];
+    };
+    ReleaseCheckoutIgnoredEntry: {
+      /** Format: int64 */
+      bytes: number;
+      path: string;
+    };
+    ReleaseCheckoutPreview: {
+      /** Format: int64 */
+      bytes: number;
+      bytes_partial?: boolean;
+      differing_count: number;
+      differing_files: components["schemas"]["ReleaseCheckoutDifference"][];
+      ignored: components["schemas"]["ReleaseCheckoutIgnored"];
+      path: string;
+      preview_digest: string;
+      worktree_id: string;
+    };
+    ReleaseCheckoutRequest: {
+      preview_digest: string;
+    };
+    ReleaseCheckoutResponse: {
+      differing_files: string[];
+      path: string;
+      removed: boolean;
+    };
+    ReleasePreview: unknown;
     ReloadExtensionRequest: {
       generation_hash: string;
     };
@@ -16343,6 +17191,17 @@ export interface components {
     RenameWorkspaceFolderRequest: {
       name: string;
     };
+    RenderExtensionComponentRequest: {
+      component: string;
+      props: unknown;
+      workspace?: string;
+    };
+    RenderExtensionComponentResponse: {
+      block: components["schemas"]["Block"];
+      bytes: number;
+      component: string;
+      nodes: number;
+    };
     ReorderSessionFoldersRequest: {
       folder_ids: string[];
     };
@@ -16402,6 +17261,17 @@ export interface components {
       requested: "normal" | "fast";
       /** @enum {string} */
       status: "applied" | "unsupported" | "rejected";
+    };
+    ResolveSessionComponentRequest: {
+      component: string;
+      entry_key: string;
+      /** Format: int64 */
+      fence_index: number;
+      node_path: string;
+      props: unknown;
+    };
+    ResolveSessionComponentResponse: {
+      record: components["schemas"]["SessionComponentRecord"];
     };
     ResolveToolApprovalRequest: {
       /** @enum {string} */
@@ -16506,43 +17376,11 @@ export interface components {
     ResumeSessionFromLaterRequest: {
       with_children?: boolean;
     };
-    ResumeTaskRequest: {
-      metadata?: unknown;
-    };
     RetryConfig: {
       base_delay: string;
       max_retries: number;
       /** @enum {string} */
       strategy: "none" | "backoff";
-    };
-    RetryTaskRunRequest: {
-      metadata?: unknown;
-    };
-    RetryTaskRunResponse: {
-      previous_run: components["schemas"]["TaskRunPayload"];
-      run: components["schemas"]["TaskRunPayload"];
-    };
-    ReviewContinuation: {
-      missing_work: string[];
-      next_round_guidance: string;
-      outcome: string;
-      reason: string;
-      review_id: string;
-      review_round: number;
-      reviewed_run_id: string;
-    };
-    ReviewProfile: {
-      acp_options?: components["schemas"]["ACPOptionSelection"][];
-      agent_name?: string;
-      allowed_agent_names?: string[];
-      model?: string;
-      preferred_agent_names?: string[];
-      preferred_capabilities?: string[];
-      provider?: string;
-      reasoning_effort?: string;
-      required_capabilities?: string[];
-      /** @enum {string} */
-      speed?: "normal" | "fast";
     };
     RoleDiagnostic: {
       agent?: string;
@@ -16591,12 +17429,12 @@ export interface components {
       attempt: number;
       attempts: components["schemas"]["NodeAttemptView"][];
       cancellation?: components["schemas"]["NodeCancellation"] | null;
-      cell_task_id?: string;
       child_loop_run_id?: string;
       /** Format: date-time */
       ended_at?: string | null;
       generation: number;
       item_index: number;
+      latest_execution_id?: string;
       /** Format: date-time */
       next_retry_at?: string | null;
       node_id: string;
@@ -16657,10 +17495,6 @@ export interface components {
       output?: string;
       ref?: string;
     };
-    RunDesignationSummary: {
-      brief?: string;
-      index: number;
-    };
     RunLoopRequest: {
       config_overrides?: components["schemas"]["LoopConfig"] | null;
       inputs?: {
@@ -16719,84 +17553,13 @@ export interface components {
     RunResponse: {
       run: components["schemas"]["RunPayload"];
     };
-    RunReviewRequest: {
-      attempt?: number;
-      /** Format: date-time */
-      deadline_at: string;
-      parent_review_id?: string;
-      /** @enum {string} */
-      policy?: "none" | "always" | "on_success" | "on_failure";
-      reason?: string;
-      review_round?: number;
-      run_id: string;
-      task_id: string;
+    RunSessionComponentActionRequest: {
+      draft_variant?: string;
+      revision?: string;
+      view_session?: string;
     };
-    RunReviewSummary: {
-      attempt: number;
-      outcome?: string;
-      reason?: string;
-      review_id: string;
-      review_round: number;
-      reviewed_at?: string;
-      reviewer_label?: string;
-      run_id: string;
-      status: string;
-    };
-    RunReviewVerdict: {
-      /** Format: double */
-      confidence: number | null;
-      delivery_id: string;
-      missing_work?: unknown;
-      next_round_guidance?: string;
-      /** @enum {string} */
-      outcome: "approved" | "rejected" | "blocked" | "error" | "timeout" | "invalid_output";
-      reason: string;
-      review_text?: string;
-    };
-    RunSummary: {
-      attempt: number;
-      claim_token_hash?: string;
-      /** Format: date-time */
-      claimed_at: string;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
-      designation?: components["schemas"]["RunDesignationSummary"] | null;
-      designation_group_id?: string;
-      /** Format: date-time */
-      ended_at: string;
-      error?: string;
-      failure_kind?: string;
-      /** Format: date-time */
-      heartbeat_at: string;
-      id: string;
-      /** Format: date-time */
-      lease_until: string;
-      loop_run_id?: string;
-      max_attempts: number;
-      previous_run_id?: string;
-      /** Format: date-time */
-      queued_at: string;
-      recovery_count: number;
-      /** @enum {string} */
-      resolved_worktree_mode?: "inherit" | "none" | "ref" | "per_run";
-      resolved_worktree_ref?: string;
-      run_kind?: number;
-      session_id?: string;
-      /** Format: date-time */
-      started_at: string;
-      /** @enum {string} */
-      status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      task_id: string;
-      /** Format: int64 */
-      tokens_used?: number;
-      worktree_id?: string;
+    RunSessionComponentActionResponse: {
+      result: components["schemas"]["SessionComponentActionResult"];
     };
     RunUsage: {
       /** Format: double */
@@ -16852,14 +17615,9 @@ export interface components {
       worker?: components["schemas"]["RuntimeSpec"];
     };
     RuntimeIdentityPayload: {
+      capabilities?: string[];
       daemon: components["schemas"]["DaemonIdentityPayload"];
       schema_version: string;
-    };
-    RuntimeLimits: {
-      context_body_max_bytes: number;
-      /** Format: int64 */
-      max_runtime_seconds: number;
-      summary_max_bytes: number;
     };
     RuntimeMCPImportRequest: {
       name?: string;
@@ -16889,10 +17647,6 @@ export interface components {
     RuntimeMode: {
       can_disable: boolean;
       mode: string;
-    };
-    RuntimePolicy: {
-      /** @enum {string} */
-      mode: "default" | "evidence";
     };
     RuntimeRestartPayload: {
       installed_version?: string;
@@ -16929,17 +17683,6 @@ export interface components {
       mode: "cron" | "every" | "at";
       time?: string;
     };
-    SchedulerBacklogPayload: {
-      runs: components["schemas"]["SchedulerBacklogRunPayload"][];
-      total: number;
-    };
-    SchedulerBacklogResponse: {
-      backlog: components["schemas"]["SchedulerBacklogPayload"];
-    };
-    SchedulerBacklogRunPayload: {
-      run: components["schemas"]["TaskRunPayload"];
-      task: components["schemas"]["TaskSummaryPayload"];
-    };
     SchedulerCountersPayload: {
       capacity_waiting_runs: number;
       cycles: number;
@@ -16967,6 +17710,15 @@ export interface components {
       started_at: string;
       timed_out?: boolean;
     };
+    SchedulerPauseHealthPayload: {
+      paused: boolean;
+      /** Format: date-time */
+      paused_at?: string | null;
+      paused_by?: string;
+      reason?: string;
+      /** Format: date-time */
+      updated_at?: string | null;
+    };
     SchedulerPauseRequest: {
       reason?: string;
     };
@@ -16984,9 +17736,7 @@ export interface components {
       paused_at?: string | null;
       paused_by?: string;
       paused_reason?: string;
-      paused_task_count: number;
       queued_run_count: number;
-      starved_run_count: number;
     };
     SchedulerStatusResponse: {
       scheduler: components["schemas"]["SchedulerStatusPayload"];
@@ -17065,6 +17815,7 @@ export interface components {
         | "interrupt_fallback";
       target_session_id?: string;
       target_workspace_id?: string;
+      tool_grant?: components["schemas"]["SessionToolGrantResult"] | null;
       turn_id?: string;
     };
     SendPromptResultResponse: {
@@ -17125,6 +17876,19 @@ export interface components {
         [key: string]: number;
       };
       total: number;
+    };
+    SessionAnnotatedPayload: {
+      needs_you: number;
+      total: number;
+      waiting: number;
+      working: number;
+    };
+    SessionAnnotationPayload: {
+      fold: boolean;
+      key: string;
+      kind: string;
+      name: string;
+      namespace: string;
     };
     SessionApprovalResponse: {
       decision: string;
@@ -17385,6 +18149,76 @@ export interface components {
       trigger: string;
       turn_id: string;
     };
+    SessionComponentActionResult: {
+      app?: string;
+      approval_id?: string;
+      input_id?: string;
+      kind: string;
+      tool_call?: components["schemas"]["SessionComponentActionToolCall"] | null;
+    };
+    SessionComponentActionToolCall: {
+      status: string;
+    };
+    SessionComponentActionsResponse: {
+      available_action_ids: string[];
+    };
+    SessionComponentDescriptor: {
+      args: string[];
+      id: string;
+      live: boolean;
+      openui_name: string;
+      /** @enum {string} */
+      status: "ok" | "extension_inactive" | "name_conflict";
+      title: string;
+    };
+    SessionComponentLibraryResponse: {
+      components: components["schemas"]["SessionComponentDescriptor"][];
+      library_schema: unknown;
+      root: string;
+    };
+    SessionComponentLiveClosedEvent: {
+      reason: string;
+    };
+    SessionComponentLiveEventRequest: {
+      ack_effects?: string[];
+      args?: unknown[];
+      effect_result?: components["schemas"]["EffectResult"] | null;
+      handler: string;
+      revision: string;
+      /** Format: int64 */
+      seq: number;
+    };
+    SessionComponentLiveEventResponse: {
+      accepted: boolean;
+    };
+    SessionComponentLiveFrame: {
+      available_action_ids: string[];
+      block?: components["schemas"]["Block"] | null;
+      effects?: components["schemas"]["Effect"][];
+      /** Format: uint64 */
+      generation: number;
+      handlers: string[];
+      /** Format: int64 */
+      in_reply_to?: number;
+      patch?: components["schemas"]["ViewPatch"] | null;
+      revision: string;
+      view_session: string;
+    };
+    SessionComponentRecord: {
+      block?: components["schemas"]["Block"] | null;
+      block_id: string;
+      component_id: string;
+      error_code?: string;
+      extension: string;
+      /** Format: int64 */
+      fence_index: number;
+      live: boolean;
+      node_path: string;
+      openui_name: string;
+      origin: string;
+      status: string;
+      title: string;
+    };
     SessionConfigOptionPayload: {
       category?: string;
       current_bool?: boolean | null;
@@ -17508,10 +18342,12 @@ export interface components {
       session: components["schemas"]["SessionPayload"];
     };
     SessionDerivationPayload: {
+      copy_omitted_count?: number | null;
       first_prompt: string;
+      forked_from_moved?: boolean;
       inherited_message_count?: number | null;
       /** @enum {string} */
-      kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+      kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
       native_fork_error?: string;
       native_state?: string;
       replace_source?: boolean;
@@ -17543,8 +18379,12 @@ export interface components {
       unknown_keys?: string[];
     };
     SessionDerivePreviewResponse: {
+      branch?: string;
+      code_source?: string;
       cut?: components["schemas"]["SessionDeriveCutPayload"] | null;
+      forked_from_moved?: boolean;
       message_count: number;
+      move_note?: string;
       native_fork_possible: boolean;
       native_fork_refusal_reason?: string;
       omitted_count: number;
@@ -17553,6 +18393,7 @@ export interface components {
       source_turn_in_progress: boolean;
       transcript: components["schemas"]["SessionTranscriptFences"];
       truncated: boolean;
+      uncommitted_unavailable?: boolean | null;
     };
     SessionDeriveResponse: {
       derived: components["schemas"]["SessionDerivedPayload"];
@@ -17560,9 +18401,12 @@ export interface components {
     };
     SessionDerivedPayload: {
       acp_session_id?: string;
+      branch?: string;
       child_deleted?: boolean;
       child_session_id: string;
+      code_source?: string;
       first_prompt: string;
+      forked_from_moved?: boolean;
       kind: string;
       native_fork_error?: string;
       native_state?: string;
@@ -17577,6 +18421,7 @@ export interface components {
       source_turn_in_progress: boolean;
       through_turn_id: string;
       truncated: boolean;
+      uncommitted_unavailable?: boolean | null;
     };
     SessionEnvBindingPayload: {
       ref: string;
@@ -17622,7 +18467,8 @@ export interface components {
         | "error"
         | "agent_crashed"
         | "hook_stopped"
-        | "shutdown";
+        | "shutdown"
+        | "session_move";
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -17892,7 +18738,7 @@ export interface components {
     SessionLineagePayload: {
       auto_stop_on_parent: boolean;
       /** @enum {string} */
-      kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+      kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
       notify_creator: boolean;
       origin_agent_name?: string;
       origin_message_id?: string;
@@ -17979,14 +18825,20 @@ export interface components {
     SessionMonitorsResponse: {
       monitors: components["schemas"]["SessionMonitorPayload"][];
     };
+    SessionMove: unknown;
     SessionOwner: {
       session_id: string;
       workspace_id: string;
       workspace_name: string;
     };
+    SessionPanelErrorResponse: {
+      error: components["schemas"]["PanelError"];
+    };
     SessionPayload: {
       activity?: components["schemas"]["RuntimeActivityPayload"] | null;
       agent_name: string;
+      annotated?: components["schemas"]["SessionAnnotatedPayload"] | null;
+      annotation?: components["schemas"]["SessionAnnotationPayload"] | null;
       /** Format: date-time */
       archived_at: string | null;
       /** Format: date-time */
@@ -18017,6 +18869,8 @@ export interface components {
       branch?: string;
       busy_input?: components["schemas"]["BusyInputState"] | null;
       children?: components["schemas"]["SessionChildrenPayload"] | null;
+      computer_move?: components["schemas"]["ComputerMovePayload"] | null;
+      computer_move_request?: components["schemas"]["ComputerMoveRequestPayload"] | null;
       /** Format: date-time */
       created_at: string;
       derivation?: components["schemas"]["SessionDerivationPayload"] | null;
@@ -18072,7 +18926,11 @@ export interface components {
         | "error"
         | "agent_crashed"
         | "hook_stopped"
-        | "shutdown";
+        | "shutdown"
+        | "session_move";
+      /** Format: int64 */
+      stop_seq?: number | null;
+      stopped_by?: string;
       subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       supervision: components["schemas"]["SupervisionState"] | null;
       supports_source_replacement?: boolean;
@@ -18091,6 +18949,17 @@ export interface components {
       workspace_path?: string;
       worktree_binding?: components["schemas"]["WorktreeBindingAvailability"] | null;
       worktree_id?: string;
+    };
+    SessionPermissionPolicy: {
+      ancestor_mcp_ceiling?: string[] | null;
+      materialized_mcp_servers?: boolean;
+      materialized_tools?: boolean;
+      mcp_servers: string[];
+      mcp_servers_mode?: string;
+      skills: string[];
+      tools: string[];
+      tools_mode?: string;
+      workspace_paths: string[];
     };
     SessionPresenceRequest: {
       lease_id?: string;
@@ -18414,6 +19283,29 @@ export interface components {
       stopped_after?: string;
       verified: boolean;
     };
+    SessionToolGrant: {
+      /** Format: date-time */
+      created_at: string;
+      id: string;
+      pattern: string;
+      publisher: string;
+      /** Format: date-time */
+      revoked_at: string | null;
+      source: string;
+    };
+    SessionToolGrantListResponse: {
+      grants: components["schemas"]["SessionToolGrant"][];
+    };
+    SessionToolGrantResult: {
+      applied: boolean;
+      grant_id?: string;
+      reason?: string;
+    };
+    SessionToolGrantRevocation: {
+      id: string;
+      /** Format: date-time */
+      revoked_at: string;
+    };
     SessionTranscriptFences: {
       /** Format: int64 */
       epoch: number;
@@ -18730,20 +19622,6 @@ export interface components {
       home_dir: string;
       log_file: string;
     };
-    SettingsCoordinatorRoleConfigPayload: {
-      acp_options: components["schemas"]["AgentACPOptionSelection"][];
-      agent: string;
-      enabled: boolean;
-      fallback_chain: components["schemas"]["SettingsRoleFallbackPayload"][];
-      max_active_sessions_per_workspace: number;
-      max_children: number;
-      model: string;
-      provider: string;
-      reasoning_effort: string;
-      /** @enum {string|null} */
-      speed?: "normal" | "fast" | null;
-      ttl: string;
-    };
     SettingsDaemonPayload: {
       memory_report_interval: string;
       reload_timeouts: components["schemas"]["SettingsDaemonReloadTimeoutsPayload"];
@@ -18932,25 +19810,6 @@ export interface components {
         | "permission.denied"
         | "context.pre_compact"
         | "context.post_compact"
-        | "coordinator.pre_spawn"
-        | "coordinator.spawned"
-        | "coordinator.decision"
-        | "coordinator.stopped"
-        | "coordinator.failed"
-        | "task.blocked"
-        | "task.unblocked"
-        | "task.needs_attention"
-        | "task.recovered"
-        | "task.status_changed"
-        | "task.run.enqueued"
-        | "task.run.pre_claim"
-        | "task.run.post_claim"
-        | "task.run.lease_extended"
-        | "task.run.lease_expired"
-        | "task.run.lease_recovered"
-        | "task.run.released"
-        | "task.run.completed"
-        | "task.run.failed"
         | "loop.started"
         | "loop.generation.pre"
         | "loop.generation.post"
@@ -18991,7 +19850,16 @@ export interface components {
         | "terminal.recording_stopped"
         | "terminal.subscriber_evicted"
         | "terminal.limit_rejected"
-        | "agent.instance.proposal.picked";
+        | "agent.instance.proposal.picked"
+        | "loop.execution.enqueued"
+        | "loop.execution.pre_claim"
+        | "loop.execution.claimed"
+        | "loop.execution.lease_extended"
+        | "loop.execution.lease_expired"
+        | "loop.execution.lease_recovered"
+        | "loop.execution.released"
+        | "loop.execution.completed"
+        | "loop.execution.failed";
       /** @enum {string} */
       executor_kind?: "native" | "subprocess" | "wasm";
       matcher: components["schemas"]["HookMatcher"];
@@ -19600,7 +20468,6 @@ export interface components {
     };
     SettingsRolesConfigPayload: {
       auto_title: components["schemas"]["SettingsRoleConfigPayload"];
-      coordinator: components["schemas"]["SettingsCoordinatorRoleConfigPayload"];
     };
     SettingsRolesResponse: {
       available_scopes: ("user" | "workspace")[];
@@ -20515,8 +21382,20 @@ export interface components {
       };
       kind: string;
     };
-    StartTaskRunRequest: {
+    StartComputerMoveRequest: {
+      add_project?: boolean;
+      confirmed_writers?: string[];
       idempotency_key?: string;
+      message?: string;
+      release_retained?: components["schemas"]["ComputerMoveReleaseInput"] | null;
+      request_id?: string;
+      source: components["schemas"]["ComputerMoveSourceInput"];
+      target: components["schemas"]["ComputerMoveTargetInput"];
+    };
+    StartComputerMoveResponse: {
+      move_id: string;
+      phase: string;
+      status_url: string;
     };
     StatusPayload: {
       automation: components["schemas"]["AutomationHealthPayload"];
@@ -20526,14 +21405,15 @@ export interface components {
       generated_at: string;
       health: components["schemas"]["ObserveHealthPayload"];
       log_tail: components["schemas"]["LogTailStatusPayload"];
+      loop_executions: components["schemas"]["LoopExecutionHealthPayload"];
       mcp_servers?: components["schemas"]["MCPServerStatusPayload"][];
       otel?: components["schemas"]["OTelStatusPayload"] | null;
       providers?: components["schemas"]["ProviderStatusPayload"][];
+      scheduler_pause: components["schemas"]["SchedulerPauseHealthPayload"];
       schema_version: string;
       sessions: components["schemas"]["SessionAggregatePayload"];
       skills: components["schemas"]["SkillRuntimeStatusPayload"];
       subprocess_health: components["schemas"]["SubprocessHealthAggregatePayload"];
-      tasks: components["schemas"]["TaskHealthPayload"];
     };
     SteerPromptRequest: {
       attachments?: components["schemas"]["PromptAttachmentRef"][];
@@ -20559,14 +21439,16 @@ export interface components {
           /** @enum {string} */
           on_eval_error?: "fail" | "exit";
         };
-    StuckTaskRunPayload: {
+    StuckLoopExecutionPayload: {
       /** Format: int64 */
       age_ms: number;
-      origin_kind: string;
-      run_id: string;
+      execution_id: string;
+      kind: string;
+      loop_run_id: string;
+      node_id?: string;
+      origin_kind?: string;
       session_id?: string;
       status: string;
-      task_id: string;
     };
     SubagentCancelPayload: {
       status: string;
@@ -20673,10 +21555,6 @@ export interface components {
       session_id: string;
       subagents: components["schemas"]["SubagentPayload"][];
     };
-    SubmitTaskRunReviewVerdictRequest: {
-      run_id: string;
-      verdict: components["schemas"]["RunReviewVerdict"];
-    };
     SubprocessHealthAggregatePayload: {
       healthy: number;
       monitored: number;
@@ -20742,1060 +21620,6 @@ export interface components {
     };
     SupportBundleOperationResponse: {
       operation: components["schemas"]["SupportBundleOperationPayload"];
-    };
-    TaskBlockPayload: {
-      clear_note?: string;
-      /** Format: date-time */
-      cleared_at?: string | null;
-      cleared_by?: components["schemas"]["ActorIdentity"] | null;
-      /** Format: date-time */
-      created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
-      details?: unknown;
-      /** Format: date-time */
-      expires_at?: string | null;
-      id: string;
-      /** @enum {string} */
-      kind: "needs_input" | "capability" | "transient";
-      reason: string;
-      task_id: string;
-      workspace_id?: string;
-    };
-    TaskBlockResponse: {
-      block: components["schemas"]["TaskBlockPayload"];
-    };
-    TaskBlocksResponse: {
-      blocks: components["schemas"]["TaskBlockPayload"][];
-    };
-    TaskCatalogFacetsPayload: {
-      owners: components["schemas"]["TaskCatalogOwnerFacetPayload"][];
-      statuses: components["schemas"]["TaskCatalogStatusFacetPayload"][];
-    };
-    TaskCatalogItemPayload: {
-      active_run?: components["schemas"]["TaskCatalogRunPayload"] | null;
-      /** @enum {string} */
-      approval_policy?: "none" | "manual";
-      /** @enum {string} */
-      approval_state?: "not_required" | "pending" | "approved" | "rejected";
-      auto_enqueue_on_ready?: boolean;
-      child_count?: number;
-      /** Format: date-time */
-      closed_at?: string | null;
-      /** Format: date-time */
-      created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
-      current_run_id?: string;
-      dependency_count?: number;
-      draft?: boolean;
-      id: string;
-      identifier?: string;
-      /** Format: date-time */
-      last_activity_at?: string | null;
-      /** Format: int64 */
-      latest_event_seq: number;
-      loop?: components["schemas"]["LoopProvenance"] | null;
-      max_attempts?: number;
-      needs_attention?: boolean;
-      /** Format: date-time */
-      needs_attention_at?: string | null;
-      needs_attention_by?: components["schemas"]["ActorIdentity"] | null;
-      needs_attention_reason?: string;
-      origin: components["schemas"]["Origin"];
-      owner?: components["schemas"]["Ownership"] | null;
-      parent_task_id?: string;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      profile_color?: string;
-      profile_icon?: string;
-      profile_id: string;
-      profile_name: string;
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      title: string;
-      /** Format: date-time */
-      updated_at: string;
-      wake_creator: boolean;
-      workspace_id?: string;
-    };
-    TaskCatalogOwnerFacetPayload: {
-      count: number;
-      owner: components["schemas"]["Ownership"];
-    };
-    TaskCatalogRunPayload: {
-      attempt: number;
-      /** Format: date-time */
-      claimed_at?: string | null;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
-      /** Format: date-time */
-      ended_at?: string | null;
-      error?: string;
-      failure_kind?: string;
-      /** Format: date-time */
-      heartbeat_at?: string | null;
-      id: string;
-      /** Format: date-time */
-      lease_until?: string | null;
-      max_attempts: number;
-      previous_run_id?: string;
-      /** Format: date-time */
-      queued_at: string;
-      recovery_count: number;
-      /** @enum {string} */
-      resolved_worktree_mode: "none" | "ref" | "per_run";
-      resolved_worktree_ref?: string;
-      session_id?: string;
-      /** Format: date-time */
-      started_at?: string | null;
-      /** @enum {string} */
-      status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      task_id: string;
-      worktree_id?: string;
-    };
-    TaskCatalogStatusFacetPayload: {
-      count: number;
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-    };
-    TaskDashboardActiveRunPayload: {
-      /** Format: int64 */
-      age_ms: number;
-      attempt: number;
-      error?: string;
-      health_status: string;
-      /** Format: date-time */
-      last_activity_at: string;
-      /** Format: int64 */
-      latest_event_seq: number;
-      max_attempts: number;
-      run_id: string;
-      /** @enum {string} */
-      run_status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      session_id?: string;
-      stuck: boolean;
-      task_id: string;
-      task_identifier?: string;
-      task_owner?: components["schemas"]["Ownership"] | null;
-      /** @enum {string} */
-      task_priority?: "low" | "medium" | "high" | "urgent";
-      /** @enum {string} */
-      task_status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      task_title: string;
-      workspace_id?: string;
-    };
-    TaskDashboardActiveRunsPayload: {
-      claimed: number;
-      items?: components["schemas"]["TaskDashboardActiveRunPayload"][];
-      queued: number;
-      running: number;
-      starting: number;
-      total: number;
-    };
-    TaskDashboardBlockedCardPayload: {
-      awaiting_approval: number;
-      awaiting_dependencies: number;
-      health_status: string;
-      tasks: number;
-    };
-    TaskDashboardCardsPayload: {
-      blocked: components["schemas"]["TaskDashboardBlockedCardPayload"];
-      failed: components["schemas"]["TaskDashboardFailedCardPayload"];
-      in_progress: components["schemas"]["TaskDashboardInProgressCardPayload"];
-      latency: components["schemas"]["TaskDashboardLatencyCardPayload"];
-    };
-    TaskDashboardFailedCardPayload: {
-      failed_runs: number;
-      forced_stops: number;
-      health_status: string;
-      tasks: number;
-    };
-    TaskDashboardFreshnessPayload: {
-      /** Format: int64 */
-      age_ms: number;
-      has_live_work: boolean;
-      /** Format: date-time */
-      latest_activity_at: string;
-      /** Format: date-time */
-      observed_at: string;
-      stale: boolean;
-      /** Format: int64 */
-      stale_after_ms: number;
-      status: string;
-    };
-    TaskDashboardHealthPayload: {
-      active_orphan_runs: number;
-      queue_backlog: boolean;
-      status: string;
-      stuck_runs: number;
-    };
-    TaskDashboardInProgressCardPayload: {
-      active_runs: number;
-      claimed_runs: number;
-      health_status: string;
-      queued_runs: number;
-      running_runs: number;
-      starting_runs: number;
-      tasks: number;
-    };
-    TaskDashboardLatencyCardPayload: {
-      claim_latency_ms: components["schemas"]["TaskLatencyMetricPayload"];
-      start_latency_ms: components["schemas"]["TaskLatencyMetricPayload"];
-    };
-    TaskDashboardPayload: {
-      active_runs: components["schemas"]["TaskDashboardActiveRunsPayload"];
-      cards: components["schemas"]["TaskDashboardCardsPayload"];
-      freshness: components["schemas"]["TaskDashboardFreshnessPayload"];
-      health: components["schemas"]["TaskDashboardHealthPayload"];
-      queue: components["schemas"]["TaskDashboardQueuePayload"];
-      status_breakdown?: components["schemas"]["TaskDashboardStatusBreakdownPayload"][];
-      totals: components["schemas"]["TaskDashboardTotalsPayload"];
-    };
-    TaskDashboardQueueDepthPayload: {
-      count: number;
-      /** Format: int64 */
-      oldest_queue_age_ms: number;
-      /** Format: date-time */
-      oldest_queued_at: string;
-    };
-    TaskDashboardQueuePayload: {
-      backlog_status: string;
-      /** Format: int64 */
-      backlog_threshold_ms: number;
-      backlog_warning: boolean;
-      depth?: components["schemas"]["TaskDashboardQueueDepthPayload"][];
-      /** Format: int64 */
-      oldest_queue_age_ms: number;
-      /** Format: date-time */
-      oldest_queued_at: string;
-      total: number;
-    };
-    TaskDashboardResponse: {
-      dashboard: components["schemas"]["TaskDashboardPayload"];
-    };
-    TaskDashboardStatusBreakdownPayload: {
-      count: number;
-      share_percent: number;
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-    };
-    TaskDashboardTotalsPayload: {
-      active_runs: number;
-      awaiting_approval_tasks: number;
-      blocked_tasks: number;
-      canceled_runs: number;
-      canceled_tasks: number;
-      claimed_runs: number;
-      completed_runs: number;
-      completed_tasks: number;
-      dependency_blocked_tasks: number;
-      draft_tasks: number;
-      failed_runs: number;
-      failed_tasks: number;
-      in_progress_tasks: number;
-      pending_tasks: number;
-      queued_runs: number;
-      ready_tasks: number;
-      running_runs: number;
-      runs_total: number;
-      starting_runs: number;
-      tasks_total: number;
-    };
-    TaskDependencyPayload: {
-      /** Format: date-time */
-      created_at: string;
-      depends_on_task_id: string;
-      /** @enum {string} */
-      kind: "blocks";
-      task_id: string;
-    };
-    TaskDependencyReferencePayload: {
-      /** Format: date-time */
-      created_at: string;
-      depends_on: components["schemas"]["TaskReferencePayload"];
-      depends_on_task_id: string;
-      /** @enum {string} */
-      kind: "blocks";
-      task_id: string;
-    };
-    TaskDesignationRollupPayload: {
-      /** Format: date-time */
-      created_at: string;
-      designation_group_id: string;
-      summary: unknown;
-      task_id: string;
-    };
-    TaskDetailPayload: {
-      children?: components["schemas"]["TaskSummaryPayload"][];
-      dependencies?: components["schemas"]["TaskDependencyPayload"][];
-      dependency_references?: components["schemas"]["TaskDependencyReferencePayload"][];
-      designation_rollups?: components["schemas"]["TaskDesignationRollupPayload"][];
-      events?: components["schemas"]["TaskEventPayload"][];
-      runs?: components["schemas"]["TaskRunPayload"][];
-      summary: components["schemas"]["TaskSummaryPayload"];
-      task: components["schemas"]["TaskPayload"];
-    };
-    TaskDetailResponse: {
-      task: components["schemas"]["TaskDetailPayload"];
-    };
-    TaskEventPayload: {
-      actor: components["schemas"]["ActorIdentity"];
-      event_type: string;
-      id: string;
-      origin: components["schemas"]["Origin"];
-      payload?: unknown;
-      run_id?: string;
-      task_id: string;
-      /** Format: date-time */
-      timestamp: string;
-    };
-    TaskExecutionProfileResponse: {
-      profile: components["schemas"]["ExecutionProfile"];
-    };
-    TaskExecutionRequest: {
-      idempotency_key?: string;
-      metadata?: unknown;
-    };
-    TaskExecutionResponse: {
-      run: components["schemas"]["TaskRunPayload"];
-      task: components["schemas"]["TaskPayload"];
-    };
-    TaskFanOutRunDesignationRequest: {
-      brief: string;
-      idempotency_key?: string;
-      metadata?: unknown;
-    };
-    TaskHealthPayload: {
-      active_orphan_runs: number;
-      forced_stops_since_start: number;
-      /** Format: int64 */
-      oldest_queue_age_ms: number;
-      /** Format: date-time */
-      oldest_queued_at?: string | null;
-      owner_totals?: components["schemas"]["TaskOwnerTotalPayload"][];
-      queue_depth?: components["schemas"]["TaskQueueDepthPayload"][];
-      queue_depth_total: number;
-      recovery_since_start: components["schemas"]["TaskRecoveryTotalsPayload"];
-      run_totals?: components["schemas"]["TaskRunTotalPayload"][];
-      status: string;
-      stuck_runs?: components["schemas"]["StuckTaskRunPayload"][];
-      task_totals?: components["schemas"]["TaskStatusTotalPayload"][];
-    };
-    TaskInboxFacetsPayload: {
-      priorities: components["schemas"]["TaskInboxPriorityFacetPayload"][];
-      statuses: components["schemas"]["TaskInboxStatusFacetPayload"][];
-    };
-    TaskInboxItemPayload: {
-      /** @enum {string} */
-      approval_policy?: "none" | "manual";
-      /** @enum {string} */
-      approval_state?: "not_required" | "pending" | "approved" | "rejected";
-      blocking_reason?: string;
-      /** @enum {string} */
-      lane: "my_work" | "approvals" | "failed_runs" | "blocked" | "archived";
-      /** Format: date-time */
-      latest_activity_at: string;
-      run?: components["schemas"]["TaskCatalogRunPayload"] | null;
-      task: components["schemas"]["TaskInboxTaskPayload"];
-      triage: components["schemas"]["TaskTriageStatePayload"];
-    };
-    TaskInboxLaneGroupPayload: {
-      count: number;
-      items?: components["schemas"]["TaskInboxItemPayload"][];
-      /** @enum {string} */
-      lane: "my_work" | "approvals" | "failed_runs" | "blocked" | "archived";
-      unread_count: number;
-    };
-    TaskInboxPayload: {
-      archived_total: number;
-      facets: components["schemas"]["TaskInboxFacetsPayload"];
-      groups: components["schemas"]["TaskInboxLaneGroupPayload"][];
-      page: components["schemas"]["CountedCursorPagePayload"];
-      unread_total: number;
-    };
-    TaskInboxPriorityFacetPayload: {
-      count: number;
-      /** @enum {string} */
-      priority: "low" | "medium" | "high" | "urgent";
-    };
-    TaskInboxResponse: {
-      inbox: components["schemas"]["TaskInboxPayload"];
-    };
-    TaskInboxStatusFacetPayload: {
-      count: number;
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-    };
-    TaskInboxTaskPayload: {
-      id: string;
-      identifier?: string;
-      /** Format: int64 */
-      latest_event_seq: number;
-      owner?: components["schemas"]["Ownership"] | null;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      title: string;
-      workspace_id?: string;
-    };
-    TaskInspectEventPayload: {
-      id: string;
-      outcome?: string;
-      run_id?: string;
-      session_id?: string;
-      summary?: string;
-      task_id?: string;
-      /** Format: date-time */
-      timestamp: string;
-      type: string;
-    };
-    TaskInspectPayload: {
-      /** Format: date-time */
-      as_of: string;
-      bound_session?: components["schemas"]["TaskInspectSessionPayload"] | null;
-      current_run?: components["schemas"]["TaskInspectRunPayload"] | null;
-      diagnostics?: components["schemas"]["DiagnosticItem"][];
-      next_action: string;
-      recent_events?: components["schemas"]["TaskInspectEventPayload"][];
-      recent_runs?: components["schemas"]["TaskInspectRunPayload"][];
-      scheduler: components["schemas"]["TaskInspectSchedulerPayload"];
-      target: string;
-      task: components["schemas"]["TaskSummaryPayload"];
-    };
-    TaskInspectResponse: {
-      inspect: components["schemas"]["TaskInspectPayload"];
-    };
-    TaskInspectRunPayload: {
-      attempt: number;
-      bound_session_id?: string;
-      claim_token_hash_truncated?: string;
-      /** Format: date-time */
-      ended_at?: string | null;
-      failure_kind?: string;
-      /** Format: int64 */
-      heartbeat_age_seconds?: number | null;
-      /** Format: date-time */
-      heartbeat_at?: string | null;
-      last_error_summary?: string;
-      /** Format: date-time */
-      lease_until?: string | null;
-      previous_run_id?: string;
-      /** Format: date-time */
-      queued_at: string;
-      retries?: number;
-      run_id: string;
-      /** Format: date-time */
-      started_at?: string | null;
-      /** @enum {string} */
-      status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      task_id: string;
-    };
-    TaskInspectSchedulerPayload: {
-      paused: boolean;
-      /** Format: date-time */
-      paused_at?: string | null;
-      paused_by?: string;
-      reason?: string;
-      /** Format: date-time */
-      updated_at?: string | null;
-    };
-    TaskInspectSessionPayload: {
-      agent_name?: string;
-      failure_kind?: string;
-      /** Format: date-time */
-      last_activity_at?: string | null;
-      provider_name?: string;
-      session_id: string;
-      /** Format: date-time */
-      started_at?: string | null;
-      state?: string;
-      stop_reason?: string;
-      workspace_id?: string;
-    };
-    TaskLatencyMetricPayload: {
-      /** Format: int64 */
-      average_ms: number;
-      /** Format: int64 */
-      maximum_ms: number;
-      samples: number;
-    };
-    TaskOwnerTotalPayload: {
-      count: number;
-      owner_kind: string;
-      owner_ref: string;
-    };
-    TaskPayload: {
-      /** @enum {string} */
-      approval_policy?: "none" | "manual";
-      /** @enum {string} */
-      approval_state?: "not_required" | "pending" | "approved" | "rejected";
-      auto_enqueue_on_ready?: boolean;
-      /** @description Read projection of current blocking causes; mutation responses may omit it. */
-      blocked_reasons?: components["schemas"]["BlockedReason"][];
-      /** Format: date-time */
-      closed_at?: string | null;
-      /** Format: date-time */
-      created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
-      current_run_id?: string;
-      description?: string;
-      draft?: boolean;
-      effective_paused?: boolean;
-      id: string;
-      identifier?: string;
-      /** Format: int64 */
-      latest_event_seq: number;
-      loop?: components["schemas"]["LoopProvenance"] | null;
-      max_attempts?: number;
-      metadata?: unknown;
-      needs_attention?: boolean;
-      /** Format: date-time */
-      needs_attention_at?: string | null;
-      needs_attention_by?: components["schemas"]["ActorIdentity"] | null;
-      needs_attention_reason?: string;
-      origin: components["schemas"]["Origin"];
-      owner?: components["schemas"]["Ownership"] | null;
-      parent_task_id?: string;
-      paused?: boolean;
-      /** Format: date-time */
-      paused_at?: string | null;
-      paused_by?: string;
-      paused_by_task_id?: string;
-      paused_reason?: string;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      profile_color?: string;
-      profile_icon?: string;
-      profile_id: string;
-      profile_name: string;
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      title: string;
-      /** Format: date-time */
-      updated_at: string;
-      wake_creator: boolean;
-      workspace_id?: string;
-    };
-    TaskQueryErrorPayload: {
-      blockers?: components["schemas"]["WorkspaceArchiveBlocker"][];
-      client_message_id?: string;
-      code?: string;
-      config_path?: string;
-      current_revision?: string;
-      current_turn_id?: string;
-      details?: {
-        [key: string]: string;
-      };
-      diagnostic?: components["schemas"]["DiagnosticItem"] | null;
-      error: string;
-      field: string;
-      provider_error?: string;
-      retryable?: boolean;
-      unknown_keys?: string[];
-    };
-    TaskQueueDepthPayload: {
-      count: number;
-      /** Format: int64 */
-      oldest_queue_age_ms: number;
-      /** Format: date-time */
-      oldest_queued_at?: string | null;
-    };
-    TaskRecoveryTotalsPayload: {
-      failed: number;
-      marked_running: number;
-      requeued: number;
-    };
-    TaskReferencePayload: {
-      effective_paused?: boolean;
-      id: string;
-      identifier?: string;
-      /** Format: int64 */
-      latest_event_seq: number;
-      owner?: components["schemas"]["Ownership"] | null;
-      paused?: boolean;
-      paused_by_task_id?: string;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      title: string;
-      workspace_id?: string;
-    };
-    TaskResponse: {
-      task: components["schemas"]["TaskPayload"];
-    };
-    TaskRunDetailPayload: {
-      run: components["schemas"]["TaskRunPayload"];
-      session?: components["schemas"]["TaskRunSessionPayload"] | null;
-      summary: components["schemas"]["TaskRunOperationalSummaryPayload"];
-      task?: components["schemas"]["TaskReferencePayload"] | null;
-    };
-    TaskRunDetailResponse: {
-      run: components["schemas"]["TaskRunDetailPayload"];
-    };
-    TaskRunLeaseSummaryPayload: {
-      claim_token_hash?: string;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
-      /** Format: date-time */
-      heartbeat_at?: string | null;
-      /** Format: date-time */
-      lease_until?: string | null;
-      run_id: string;
-      session_id?: string;
-      /** @enum {string} */
-      status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      task_id: string;
-    };
-    TaskRunOperationalSummaryPayload: {
-      cost_currency?: string | null;
-      /** @enum {string} */
-      cost_source?: "agent_reported" | "catalog_config" | "models_dev" | "builtin" | "none";
-      /** @enum {string} */
-      cost_status?: "actual" | "estimated" | "included" | "unknown";
-      /** Format: int64 */
-      input_tokens?: number | null;
-      /** Format: date-time */
-      last_activity_at: string;
-      last_event_type?: string;
-      /** Format: int64 */
-      output_tokens?: number | null;
-      /** Format: int64 */
-      tool_call_count?: number | null;
-      /** Format: double */
-      total_cost?: number | null;
-      /** Format: int64 */
-      total_tokens?: number | null;
-      /** Format: int64 */
-      turn_count?: number | null;
-    };
-    TaskRunPayload: {
-      attempt: number;
-      claim_token_hash?: string;
-      /** Format: date-time */
-      claimed_at?: string | null;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
-      designation?: components["schemas"]["RunDesignationSummary"] | null;
-      designation_group_id?: string;
-      /** Format: date-time */
-      ended_at?: string | null;
-      error?: string;
-      failure_kind?: string;
-      /** Format: date-time */
-      heartbeat_at?: string | null;
-      id: string;
-      idempotency_key?: string;
-      /** Format: date-time */
-      lease_until?: string | null;
-      metadata?: unknown;
-      origin: components["schemas"]["Origin"];
-      previous_run_id?: string;
-      profile_color?: string;
-      profile_icon?: string;
-      profile_id?: string;
-      profile_name?: string;
-      /** Format: date-time */
-      queued_at: string;
-      recovery_count: number;
-      /** @enum {string} */
-      resolved_worktree_mode: "none" | "ref" | "per_run";
-      resolved_worktree_ref?: string;
-      result?: unknown;
-      /** Format: int64 */
-      result_bytes?: number;
-      result_ref?: string;
-      session_id?: string;
-      /** Format: date-time */
-      started_at?: string | null;
-      /** @enum {string} */
-      status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      task_id: string;
-      worktree_id?: string;
-    };
-    TaskRunResponse: {
-      run: components["schemas"]["TaskRunPayload"];
-    };
-    TaskRunResultPageResponse: {
-      /** Format: int64 */
-      bytes: number;
-      data_base64: string;
-      eof: boolean;
-      /** Format: int64 */
-      next_offset?: number | null;
-      /** Format: int64 */
-      offset: number;
-      result_ref?: string;
-      run_id: string;
-      /** Format: int64 */
-      total_bytes: number;
-    };
-    TaskRunReviewPayload: {
-      attempt: number;
-      /** Format: double */
-      confidence?: number | null;
-      /** Format: date-time */
-      created_at: string;
-      /** Format: date-time */
-      deadline_at: string;
-      delivery_id?: string;
-      missing_work?: unknown;
-      next_round_guidance?: string;
-      /** @enum {string} */
-      outcome?: "approved" | "rejected" | "blocked" | "error" | "timeout" | "invalid_output";
-      parent_review_id?: string;
-      /** @enum {string} */
-      policy: "none" | "always" | "on_success" | "on_failure";
-      profile_archived?: boolean;
-      profile_color?: string;
-      profile_emoji?: string;
-      profile_icon?: string;
-      profile_id: string;
-      profile_name: string;
-      reason?: string;
-      /** Format: date-time */
-      requested_at: string;
-      review_id: string;
-      review_round: number;
-      review_text?: string;
-      /** Format: date-time */
-      reviewed_at: string;
-      reviewed_by?: components["schemas"]["ActorIdentity"] | null;
-      reviewer_agent_name?: string;
-      reviewer_session_id?: string;
-      /** Format: date-time */
-      routed_at: string;
-      run_id: string;
-      /** Format: date-time */
-      started_at: string;
-      /** @enum {string} */
-      status: "requested" | "routed" | "in_review" | "recorded" | "circuit_opened" | "canceled";
-      task_id: string;
-      /** Format: date-time */
-      updated_at: string;
-    };
-    TaskRunReviewRequestResponse: {
-      created: boolean;
-      review: components["schemas"]["TaskRunReviewPayload"];
-    };
-    TaskRunReviewResponse: {
-      review: components["schemas"]["TaskRunReviewPayload"];
-    };
-    TaskRunReviewVerdictResponse: {
-      circuit_opened?: boolean;
-      continuation_run?: components["schemas"]["TaskRunPayload"] | null;
-      review: components["schemas"]["TaskRunReviewPayload"];
-    };
-    TaskRunReviewsResponse: {
-      reviews: components["schemas"]["TaskRunReviewPayload"][];
-    };
-    TaskRunSessionPayload: {
-      agent_name?: string;
-      /** Format: date-time */
-      created_at: string;
-      name?: string;
-      session_id: string;
-      state?: string;
-      /** Format: date-time */
-      updated_at: string;
-      workspace_id?: string;
-    };
-    TaskRunSummaryPayload: {
-      attempt: number;
-      claim_token_hash?: string;
-      /** Format: date-time */
-      claimed_at?: string | null;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
-      designation?: components["schemas"]["RunDesignationSummary"] | null;
-      designation_group_id?: string;
-      /** Format: date-time */
-      ended_at?: string | null;
-      error?: string;
-      failure_kind?: string;
-      /** Format: date-time */
-      heartbeat_at?: string | null;
-      id: string;
-      /** Format: date-time */
-      lease_until?: string | null;
-      max_attempts: number;
-      previous_run_id?: string;
-      /** Format: date-time */
-      queued_at: string;
-      recovery_count: number;
-      /** @enum {string} */
-      resolved_worktree_mode: "none" | "ref" | "per_run";
-      resolved_worktree_ref?: string;
-      session_id?: string;
-      /** Format: date-time */
-      started_at?: string | null;
-      /** @enum {string} */
-      status:
-        | "queued"
-        | "claimed"
-        | "starting"
-        | "running"
-        | "completed"
-        | "failed"
-        | "canceled"
-        | "needs_attention";
-      task_id: string;
-      worktree_id?: string;
-    };
-    TaskRunTotalPayload: {
-      count: number;
-      origin_kind: string;
-      status: string;
-    };
-    TaskRunsResponse: {
-      runs: components["schemas"]["TaskRunPayload"][];
-    };
-    TaskStatusTotalPayload: {
-      count: number;
-      scope: string;
-      status: string;
-    };
-    TaskStreamEventPayload: {
-      /** Format: int64 */
-      sequence: number;
-      timeline: components["schemas"]["TaskTimelineItemPayload"];
-      type: string;
-    };
-    TaskSummaryPayload: {
-      active_run?: components["schemas"]["TaskRunSummaryPayload"] | null;
-      /** @enum {string} */
-      approval_policy?: "none" | "manual";
-      /** @enum {string} */
-      approval_state?: "not_required" | "pending" | "approved" | "rejected";
-      auto_enqueue_on_ready?: boolean;
-      /** @description Read projection of current blocking causes; mutation responses may omit it. */
-      blocked_reasons?: components["schemas"]["BlockedReason"][];
-      child_count?: number;
-      /** Format: date-time */
-      closed_at?: string | null;
-      /** Format: date-time */
-      created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
-      current_run_id?: string;
-      dependencies?: components["schemas"]["TaskDependencyReferencePayload"][];
-      dependency_count?: number;
-      draft?: boolean;
-      effective_paused?: boolean;
-      id: string;
-      identifier?: string;
-      /** Format: date-time */
-      last_activity_at?: string | null;
-      /** Format: int64 */
-      latest_event_seq: number;
-      max_attempts?: number;
-      needs_attention?: boolean;
-      /** Format: date-time */
-      needs_attention_at?: string | null;
-      needs_attention_by?: components["schemas"]["ActorIdentity"] | null;
-      needs_attention_reason?: string;
-      origin: components["schemas"]["Origin"];
-      owner?: components["schemas"]["Ownership"] | null;
-      parent_task_id?: string;
-      paused?: boolean;
-      /** Format: date-time */
-      paused_at?: string | null;
-      paused_by?: string;
-      paused_by_task_id?: string;
-      paused_reason?: string;
-      /** @enum {string} */
-      priority?: "low" | "medium" | "high" | "urgent";
-      profile_color?: string;
-      profile_icon?: string;
-      profile_id: string;
-      profile_name: string;
-      /** @enum {string} */
-      scope: "global" | "workspace";
-      /** @enum {string} */
-      status:
-        | "draft"
-        | "pending"
-        | "blocked"
-        | "needs_attention"
-        | "ready"
-        | "in_progress"
-        | "completed"
-        | "failed"
-        | "canceled";
-      title: string;
-      /** Format: date-time */
-      updated_at: string;
-      wake_creator: boolean;
-      workspace_id?: string;
-    };
-    TaskTimelineItemPayload: {
-      actor: components["schemas"]["ActorIdentity"];
-      event_id: string;
-      event_type: string;
-      origin: components["schemas"]["Origin"];
-      payload?: unknown;
-      reason?: string;
-      run?: components["schemas"]["TaskRunSummaryPayload"] | null;
-      /** Format: int64 */
-      sequence: number;
-      task: components["schemas"]["TaskReferencePayload"];
-      /** Format: date-time */
-      timestamp: string;
-    };
-    TaskTimelineResponse: {
-      timeline: components["schemas"]["TaskTimelineItemPayload"][];
-    };
-    TaskTreeNodePayload: {
-      active_run?: components["schemas"]["TaskRunSummaryPayload"] | null;
-      child_count?: number;
-      depth: number;
-      /** Format: date-time */
-      last_activity_at: string;
-      parent_task_id?: string;
-      task: components["schemas"]["TaskReferencePayload"];
-    };
-    TaskTreePayload: {
-      descendants?: components["schemas"]["TaskTreeNodePayload"][];
-      root: components["schemas"]["TaskTreeNodePayload"];
-    };
-    TaskTreeResponse: {
-      tree: components["schemas"]["TaskTreePayload"];
-    };
-    TaskTriageStatePayload: {
-      actor: components["schemas"]["ActorIdentity"];
-      archived: boolean;
-      dismissed: boolean;
-      /** Format: date-time */
-      last_seen_activity_at?: string | null;
-      read: boolean;
-      task_id: string;
-      /** Format: date-time */
-      updated_at: string;
-    };
-    TaskTriageStateResponse: {
-      triage: components["schemas"]["TaskTriageStatePayload"];
-    };
-    TasksResponse: {
-      facets: components["schemas"]["TaskCatalogFacetsPayload"];
-      page: components["schemas"]["CountedCursorPagePayload"];
-      tasks: components["schemas"]["TaskCatalogItemPayload"][];
     };
     TerminalAnswerInputRequest: {
       input: string;
@@ -22124,25 +21948,13 @@ export interface components {
         | "request_canceled"
         | "node_amended"
         | "branch_pruned"
-        | "run_forked";
+        | "run_forked"
+        | "execution.completed"
+        | "execution.failed";
       node_id?: string;
       /** Format: int64 */
       seq: number;
       title: string;
-    };
-    TimelineItem: {
-      actor: components["schemas"]["ActorIdentity"];
-      event_id: string;
-      event_type: string;
-      origin: components["schemas"]["Origin"];
-      payload?: unknown;
-      reason?: string;
-      run?: components["schemas"]["RunSummary"] | null;
-      /** Format: int64 */
-      sequence: number;
-      task: components["schemas"]["Reference"];
-      /** Format: date-time */
-      timestamp: string;
     };
     TimelinePage: {
       entries: components["schemas"]["TimelineEntry"][];
@@ -23077,6 +22889,12 @@ export interface components {
       workspace_id?: string;
       workspace_path?: string;
     };
+    TranscriptblockNode: {
+      children?: components["schemas"]["TranscriptblockNode"][];
+      id?: string;
+      props: unknown;
+      type: string;
+    };
     TriggerPayload: {
       agent_name: string;
       /** Format: date-time */
@@ -23284,19 +23102,6 @@ export interface components {
         [key: string]: string | string[];
       } | null;
     };
-    UpdateTaskRequest: {
-      /** @enum {string|null} */
-      approval_policy?: "none" | "manual" | null;
-      auto_enqueue_on_ready?: boolean | null;
-      clear_owner?: boolean;
-      description?: string | null;
-      max_attempts?: number | null;
-      metadata?: unknown;
-      owner?: components["schemas"]["Ownership"] | null;
-      /** @enum {string|null} */
-      priority?: "low" | "medium" | "high" | "urgent" | null;
-      title?: string | null;
-    };
     UpdateTriggerRequest: {
       enabled?: boolean | null;
       endpoint_slug?: string | null;
@@ -23384,7 +23189,19 @@ export interface components {
       search_text?: string | null;
       throttle_ms?: number;
     };
+    ViewCollection: {
+      block: string;
+      /** Format: int64 */
+      first_seq?: number | null;
+      from: string;
+      items: unknown[];
+      /** Format: int64 */
+      last_seq?: number | null;
+      op: string;
+    };
     ViewFrame: {
+      block?: components["schemas"]["Block"] | null;
+      collection?: components["schemas"]["ViewCollection"] | null;
       effects?: components["schemas"]["Effect"][];
       /** Format: uint64 */
       generation: number;
@@ -23393,6 +23210,7 @@ export interface components {
       in_reply_to?: number;
       patch?: components["schemas"]["ViewPatch"] | null;
       payload?: components["schemas"]["ViewPayload"] | null;
+      resync?: boolean;
       revision: string;
       view_session: string;
     };
@@ -23409,6 +23227,7 @@ export interface components {
       empty?: components["schemas"]["EmptyState"] | null;
       form?: components["schemas"]["FormBody"] | null;
       grid?: components["schemas"]["GridBody"] | null;
+      panel?: components["schemas"]["Panel"];
       sections?: components["schemas"]["Section"][];
       view: string;
     };
@@ -24289,21 +24108,6 @@ export interface components {
       /** Format: date-time */
       since: string;
     };
-    WorkerProfile: {
-      acp_options?: components["schemas"]["ACPOptionSelection"][];
-      agent_name?: string;
-      allowed_agent_names?: string[];
-      /** @enum {string} */
-      mode: "inherit" | "select";
-      model?: string;
-      preferred_agent_names?: string[];
-      preferred_capabilities?: string[];
-      provider?: string;
-      reasoning_effort?: string;
-      required_capabilities?: string[];
-      /** @enum {string} */
-      speed?: "normal" | "fast";
-    };
     WorkspaceArchiveBlocker: {
       id: string;
       kind: string;
@@ -24550,11 +24354,6 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
       workspace_id: string;
-    };
-    WorktreePolicy: {
-      /** @enum {string} */
-      mode: "inherit" | "none" | "ref" | "per_run";
-      worktree_ref?: string;
     };
     WorktreeRemovalRefusalPayload: {
       code: string;
@@ -28772,79 +28571,6 @@ export interface operations {
       };
     };
   };
-  getAgentCoordinatorConfig: {
-    parameters: {
-      query?: {
-        /** @description Workspace id or path */
-        workspace?: string;
-      };
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentCoordinatorConfigResponse"];
-        };
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Workspace not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Service unavailable - dependent service missing */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
   getAgentMe: {
     parameters: {
       query?: never;
@@ -29191,577 +28917,6 @@ export interface operations {
         };
       };
       /** @description Invalid spawn request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Service unavailable - dependent service missing */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  claimNextAgentTask: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AgentTaskClaimNextRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentTaskClaimResponse"];
-        };
-      };
-      /** @description No matching task run is currently claimable */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run claim conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid claim criteria */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is unavailable or daemon is draining */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  completeAgentTaskRun: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path: {
-        /** @description Task run id */
-        run_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AgentTaskCompleteRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentTaskLeaseResponse"];
-        };
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run completion conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid completion request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Service unavailable - dependent service missing */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  failAgentTaskRun: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path: {
-        /** @description Task run id */
-        run_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AgentTaskFailRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentTaskLeaseResponse"];
-        };
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run failure conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid failure request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Service unavailable - dependent service missing */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  heartbeatAgentTaskRun: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path: {
-        /** @description Task run id */
-        run_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AgentTaskHeartbeatRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentTaskLeaseResponse"];
-        };
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run lease conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid heartbeat request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Service unavailable - dependent service missing */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  releaseAgentTaskRun: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path: {
-        /** @description Task run id */
-        run_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AgentTaskReleaseRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentTaskLeaseResponse"];
-        };
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run release conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid release request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Service unavailable - dependent service missing */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  startAgentTaskRun: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Daemon-issued active session id */
-        "X-Compozy-Session-ID": string;
-        /** @description Daemon-issued session agent name */
-        "X-Compozy-Agent": string;
-      };
-      path: {
-        /** @description Task run id */
-        run_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["StartTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Agent caller identity is missing */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Forbidden - workspace or permission mismatch */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run start conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid start request */
       422: {
         headers: {
           [name: string]: unknown;
@@ -37261,6 +36416,142 @@ export interface operations {
       };
     };
   };
+  listExtensionComponents: {
+    parameters: {
+      query?: {
+        /** @description Filter by exact extension name */
+        extension?: string;
+        /** @description Operator workspace reference; omit for the global instance */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExtensionComponentsResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Extension service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  renderExtensionComponent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenderExtensionComponentRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RenderExtensionComponentResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component extension is inactive */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown component, invalid props, or invalid block */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component extension is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component render timed out */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   devExtension: {
     parameters: {
       query?: {
@@ -38688,25 +37979,6 @@ export interface operations {
           | "permission.denied"
           | "context.pre_compact"
           | "context.post_compact"
-          | "coordinator.pre_spawn"
-          | "coordinator.spawned"
-          | "coordinator.decision"
-          | "coordinator.stopped"
-          | "coordinator.failed"
-          | "task.blocked"
-          | "task.unblocked"
-          | "task.needs_attention"
-          | "task.recovered"
-          | "task.status_changed"
-          | "task.run.enqueued"
-          | "task.run.pre_claim"
-          | "task.run.post_claim"
-          | "task.run.lease_extended"
-          | "task.run.lease_expired"
-          | "task.run.lease_recovered"
-          | "task.run.released"
-          | "task.run.completed"
-          | "task.run.failed"
           | "loop.started"
           | "loop.generation.pre"
           | "loop.generation.post"
@@ -38747,7 +38019,16 @@ export interface operations {
           | "terminal.recording_stopped"
           | "terminal.subscriber_evicted"
           | "terminal.limit_rejected"
-          | "agent.instance.proposal.picked";
+          | "agent.instance.proposal.picked"
+          | "loop.execution.enqueued"
+          | "loop.execution.pre_claim"
+          | "loop.execution.claimed"
+          | "loop.execution.lease_extended"
+          | "loop.execution.lease_expired"
+          | "loop.execution.lease_recovered"
+          | "loop.execution.released"
+          | "loop.execution.completed"
+          | "loop.execution.failed";
         /** @description Hook source */
         source?: "native" | "config" | "agent_definition" | "skill";
         /** @description Hook mode */
@@ -39160,6 +38441,232 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listLoopExecutionsAggregate: {
+    parameters: {
+      query?: {
+        /** @description Read all registered projects and User scope */
+        all_workspaces?: boolean;
+        /** @description Repeatable project IDs or @user */
+        workspace_id?: string[];
+        /** @description Filter by Loop run */
+        run_id?: string;
+        /** @description Filter by node */
+        node_id?: string;
+        /** @description Repeatable execution kind: coordinator, worker, or goal_segment */
+        kind?: string[];
+        /** @description Filter by execution status */
+        status?:
+          | "queued"
+          | "claimed"
+          | "starting"
+          | "running"
+          | "completed"
+          | "failed"
+          | "canceled"
+          | "needs_attention";
+        /** @description Include executions ended at or after this time */
+        ended_since?: string;
+        /** @description Opaque cursor bound to this profile, workspace, and filter selection */
+        cursor?: string;
+        /** @description Maximum executions to return; zero uses the default */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionList"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop run not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  summarizeLoopExecutions: {
+    parameters: {
+      query?: {
+        /** @description Read all registered projects and User scope */
+        all_workspaces?: boolean;
+        /** @description Repeatable project IDs or @user */
+        workspace_id?: string[];
+        /** @description Include executions ended at or after this time */
+        ended_since?: string;
+        /** @description Group counts by day */
+        group_by?: "day";
+        /** @description Client IANA time zone name (for example, America/New_York); defaults to daemon local time */
+        tz?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionSummary"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listLoopNodesAggregate: {
+    parameters: {
+      query?: {
+        /** @description Read all registered projects and User rows */
+        all_workspaces?: boolean;
+        /** @description Repeatable project IDs or @user; requires all_workspaces=true */
+        workspace_ids?: string[];
+        /** @description Filter to nodes requiring operator action, including quarantined nodes */
+        attention?: boolean;
+        /** @description Node inventory state */
+        state?: string;
+        /** @description Filter by Loop name */
+        loop?: string;
+        /** @description Filter by Loop run id */
+        run_id?: string;
+        /** @description Opaque continuation cursor */
+        cursor?: string;
+        /** @description Maximum number of records to return */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopNodeInventoryResponse"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -40936,216 +40443,6 @@ export interface operations {
       };
       /** @description Invalid overview query */
       422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Observe service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTaskDashboard: {
-    parameters: {
-      query?: {
-        /** @description Read every project and User within the profile lens; conflicts with workspace */
-        all_workspaces?: boolean;
-        /** @description Repeatable project IDs; @user selects User; requires all_workspaces=true */
-        workspace_ids?: string[];
-        /** @description Filter by task scope */
-        scope?: "global" | "workspace" | "user" | "@user";
-        /** @description Filter by workspace path, name, or ID */
-        workspace?: string;
-        /** @description Filter by active run worktree ID */
-        worktree?: string;
-        /** @description Filter by owner kind */
-        owner_kind?: "human" | "agent_session" | "automation" | "extension" | "pool";
-        /** @description Filter by owner reference */
-        owner_ref?: string;
-        /** @description Filter by task origin kind */
-        origin_kind?:
-          | "cli"
-          | "web"
-          | "uds"
-          | "http"
-          | "automation"
-          | "extension"
-          | "agent_session"
-          | "daemon";
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskDashboardResponse"];
-        };
-      };
-      /** @description Invalid workspace breadth */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Agent aggregate access denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Workspace not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task dashboard query */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Observe service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTaskInbox: {
-    parameters: {
-      query?: {
-        /** @description Filter by task scope */
-        scope?: "global" | "workspace" | "user" | "@user";
-        /** @description Filter by workspace path, name, or ID */
-        workspace?: string;
-        /** @description Read all projects and User rows */
-        all_workspaces?: boolean;
-        /** @description Repeatable project IDs or @user; requires all_workspaces=true */
-        workspace_ids?: string[];
-        /** @description Filter by active run worktree ID */
-        worktree?: string;
-        /** @description Filter by owner kind */
-        owner_kind?: "human" | "agent_session" | "automation" | "extension" | "pool";
-        /** @description Filter by owner reference */
-        owner_ref?: string;
-        /** @description Filter by inbox lane */
-        lane?: "my_work" | "approvals" | "failed_runs" | "blocked" | "archived";
-        /** @description Filter by canonical task status */
-        status?:
-          | "draft"
-          | "pending"
-          | "blocked"
-          | "needs_attention"
-          | "ready"
-          | "in_progress"
-          | "completed"
-          | "failed"
-          | "canceled";
-        /** @description Filter by task priority */
-        priority?: "low" | "medium" | "high" | "urgent";
-        /** @description Filter by unread state; false selects read items */
-        unread?: boolean;
-        /** @description Filter by task title or identifier */
-        query?: string;
-        /** @description Opaque actor- and query-bound continuation cursor */
-        cursor?: string;
-        /** @description Page size from 1 to 200 (default 50) */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskInboxResponse"];
-        };
-      };
-      /** @description Invalid task inbox query or cursor */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Workspace not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Workspace root is missing */
-      410: {
         headers: {
           [name: string]: unknown;
         };
@@ -44266,592 +43563,6 @@ export interface operations {
       };
     };
   };
-  bulkForceFailTaskRuns: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["BulkForceTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BulkForceTaskRunResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid bulk forced-failure request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  bulkForceReleaseTaskRuns: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["BulkForceTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BulkForceTaskRunResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid bulk force-release request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  forceFailTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ForceFailTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run forced-failure conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid forced-failure request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  inspectRun: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskInspectResponse"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  recoverTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["RecoverTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RetryTaskRunResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run recovery conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid recovery request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  forceReleaseTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ForceReleaseTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run force-release conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid force-release request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  retryTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["RetryTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RetryTaskRunResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run retry conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid retry request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
   getScheduler: {
     parameters: {
       query?: never;
@@ -44888,72 +43599,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getSchedulerBacklog: {
-    parameters: {
-      query?: {
-        /** @description Maximum number of queued runs to return */
-        limit?: number;
-        /** @description Filter by catalog visibility */
-        scope?: "all" | "global" | "workspace" | "user" | "@user";
-        /** @description Filter by workspace path, name, or ID */
-        workspace?: string;
-        /** @description Include runs blocked by task pause state */
-        include_paused?: boolean;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["SchedulerBacklogResponse"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid scheduler backlog query */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
+      /** @description Scheduler service is not configured */
       503: {
         headers: {
           [name: string]: unknown;
@@ -45023,7 +43669,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Task service is not configured */
+      /** @description Scheduler service is not configured */
       503: {
         headers: {
           [name: string]: unknown;
@@ -45084,7 +43730,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Task service is not configured */
+      /** @description Scheduler service is not configured */
       503: {
         headers: {
           [name: string]: unknown;
@@ -45145,13 +43791,2913 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Task service is not configured */
+      /** @description Scheduler service is not configured */
       503: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listComputerMoves: {
+    parameters: {
+      query?: {
+        /** @description Restrict the list to open moves */
+        state?: "open";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveListResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  startComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  addPeerComputerMoveProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveProject"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  checkComputerMoveTarget: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CheckTargetRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoveTargetInspection"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  inspectComputerMoveSource: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InspectRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Inspection"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listPeerComputerMoves: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  dismissPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move proposal id */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DismissRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DismissComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  abortPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionDelivery"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  activatePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionDelivery"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoveActivationReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  admitPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdmitRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getPeerComputerMoveChainLocation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChainLocation"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  completePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  decidePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecideRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DecisionResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  exportPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoveManifest"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getPeerComputerMovePayload: {
+    parameters: {
+      query: {
+        /** @description Exported transfer attempt */
+        attempt: number;
+      };
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "multipart/mixed": string;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  preparePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Controller computer id */
+        "X-Compozy-Move-Controller": string;
+      };
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Ordered multipart stream containing the manifest and its payload parts */
+    requestBody: {
+      content: {
+        "multipart/mixed": string;
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MovePreparedReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reportPeerComputerMoveProgress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProgressRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reconfirmPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReconfirmRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  preflightComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMovePreflightResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  dismissComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move proposal id */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DismissComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DismissComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  resolveComputerMoveChain: {
+    parameters: {
+      query: {
+        /** @description Holding computer name or id */
+        computer?: string;
+        /** @description Session id at the start of the chain */
+        session_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveLocation"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveStatusResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  cancelComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CancelComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  confirmComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveStatusResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };
@@ -45183,6 +46729,10 @@ export interface operations {
         type?: "user" | "system" | "coordinator" | "spawned";
         /** @description Filter by exact agent definition name */
         agent?: string;
+        /** @description Filter by exact session annotation namespace */
+        annotation_namespace?: string;
+        /** @description Filter by exact session annotation group key */
+        annotation_key?: string;
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -45572,6 +47122,10 @@ export interface operations {
         worktree?: string;
         /** @description Filter by exact agent name */
         agent?: string;
+        /** @description Filter by exact session annotation namespace */
+        annotation_namespace?: string;
+        /** @description Filter by exact session annotation group key */
+        annotation_key?: string;
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -45651,6 +47205,77 @@ export interface operations {
         };
       };
       /** @description Session catalog facets are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  summarizeFinishedSessions: {
+    parameters: {
+      query?: {
+        /** @description Read all registered projects and User scope */
+        all_workspaces?: boolean;
+        /** @description Repeatable project IDs or @user */
+        workspace_id?: string[];
+        /** @description Include sessions ended at or after this time */
+        ended_since?: string;
+        /** @description Group counts by day */
+        group_by?: "day";
+        /** @description Client IANA time zone name (for example, America/New_York); defaults to daemon local time */
+        tz?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinishedSessionsSummaryResponse"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Observe service is not configured */
       503: {
         headers: {
           [name: string]: unknown;
@@ -45902,6 +47527,502 @@ export interface operations {
       };
     };
   };
+  getSessionComponentLibrary: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionComponentLibraryResponse"];
+        };
+      };
+      /** @description Workspace access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  resolveSessionComponent: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveSessionComponentRequest"];
+      };
+    };
+    responses: {
+      /** @description Finalized snapshot */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResolveSessionComponentResponse"];
+        };
+      };
+      /** @description Aggregate or invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Workspace access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_extension_inactive */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_unknown, component_props_invalid or component_resolve_limit */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionComponentActions: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Available action ids */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionComponentActionsResponse"];
+        };
+      };
+      /** @description component_action_forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or component block not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  runSessionComponentAction: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Action id in the component */
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RunSessionComponentActionRequest"];
+      };
+    };
+    responses: {
+      /** @description Action completed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunSessionComponentActionResponse"];
+        };
+      };
+      /** @description Tool approval pending */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunSessionComponentActionResponse"];
+        };
+      };
+      /** @description component_action_forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_block_not_found, component_action_not_found or component_live_not_found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_extension_inactive or component_action_stale */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_action_invalid_input */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  openSessionComponentLive: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Live session and first frame */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenSessionComponentLiveResponse"];
+        };
+      };
+      /** @description Component block or agent session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component does not support live updates or its extension is inactive */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session limit reached */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  closeSessionComponentLive: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header: {
+        /** @description Opaque live control token */
+        "X-Compozy-Live-Token": string;
+      };
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Opaque view session id */
+        view_session: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Live session closed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CloseSessionComponentLiveResponse"];
+        };
+      };
+      /** @description Invalid live control token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  admitSessionComponentLiveEvent: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header: {
+        /** @description Opaque live control token */
+        "X-Compozy-Live-Token": string;
+      };
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Opaque view session id */
+        view_session: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionComponentLiveEventRequest"];
+      };
+    };
+    responses: {
+      /** @description Event accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionComponentLiveEventResponse"];
+        };
+      };
+      /** @description Invalid event request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid live control token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale frame revision or handler already running */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session has closed */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  streamSessionComponentLive: {
+    parameters: {
+      query: {
+        /** @description Profile owning the session */
+        profile?: string;
+        /** @description Opaque stream token */
+        token: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Opaque view session id */
+        view_session: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description component.live.frame and component.live.closed events */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream":
+            | components["schemas"]["SessionComponentLiveFrame"]
+            | components["schemas"]["SessionComponentLiveClosedEvent"];
+        };
+      };
+      /** @description Invalid stream token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session has closed */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listGlobalSessionEvents: {
     parameters: {
       query?: {
@@ -46135,6 +48256,237 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionPullRequestErrorPayload"];
+        };
+      };
+    };
+  };
+  releaseCheckout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Moved session id on the holding computer */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReleaseCheckoutRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReleaseCheckoutResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  previewReleaseCheckout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Moved session id on the holding computer */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReleaseCheckoutPreview"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };
@@ -50656,3336 +53008,6 @@ export interface operations {
       };
     };
   };
-  getTaskRunReview: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Review id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunReviewResponse"];
-        };
-      };
-      /** @description Review not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  submitTaskRunReviewVerdict: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Review id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SubmitTaskRunReviewVerdictRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunReviewVerdictResponse"];
-        };
-      };
-      /** @description Invalid review verdict */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Review or task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Review verdict conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunDetailResponse"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  attachTaskRunSession: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AttachTaskRunSessionRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Task run or session not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Attach-session conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid attach-session request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  cancelTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CancelTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run cancel conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run cancel request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  completeTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CompleteTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run completion conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run completion request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  failTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["FailTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run failure conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run failure request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  readTaskRunResult: {
-    parameters: {
-      query?: {
-        /** @description Zero-based byte offset */
-        offset?: number;
-        /** @description Page size in bytes; defaults to and is capped at 65536 */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResultPageResponse"];
-        };
-      };
-      /** @description Invalid task-run result byte range */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run result not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run result is corrupt or unreadable */
-      502: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listTaskRunReviews: {
-    parameters: {
-      query?: {
-        /** @description Filter by review status */
-        status?: "requested" | "routed" | "in_review" | "recorded" | "circuit_opened" | "canceled";
-        /** @description Filter by reviewer session id */
-        reviewer_session_id?: string;
-        /** @description Maximum number of records to return */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunReviewsResponse"];
-        };
-      };
-      /** @description Invalid review filter */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  requestTaskRunReview: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["RunReviewRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunReviewRequestResponse"];
-        };
-      };
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunReviewRequestResponse"];
-        };
-      };
-      /** @description Invalid review request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Review request conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  startTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task run id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["StartTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Task run not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run start conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run start request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listTasks: {
-    parameters: {
-      query?: {
-        /** @description Read every project and User within the profile lens; conflicts with workspace */
-        all_workspaces?: boolean;
-        /** @description Repeatable project IDs; @user selects User; requires all_workspaces=true */
-        workspace_ids?: string[];
-        /** @description Filter by catalog visibility */
-        scope?: "all" | "global" | "workspace" | "user" | "@user";
-        /** @description Filter by workspace path, name, or ID */
-        workspace?: string;
-        /** @description Filter by task status */
-        status?:
-          | "draft"
-          | "pending"
-          | "blocked"
-          | "needs_attention"
-          | "ready"
-          | "in_progress"
-          | "completed"
-          | "failed"
-          | "canceled";
-        /** @description Filter by task priority */
-        priority?: "low" | "medium" | "high" | "urgent";
-        /** @description Include draft tasks in list results */
-        include_drafts?: boolean;
-        /** @description Include Loop execution records; omitted means false */
-        include_loop?: boolean;
-        /** @description Filter by Loop run ID; also includes Loop execution records */
-        loop_run_id?: string;
-        /** @description Filter by task approval state */
-        approval_state?: "not_required" | "pending" | "approved" | "rejected";
-        /** @description Filter by owner kind */
-        owner_kind?: "human" | "agent_session" | "automation" | "extension" | "pool";
-        /** @description Filter by owner reference */
-        owner_ref?: string;
-        /** @description Filter by parent task ID */
-        parent_task_id?: string;
-        /** @description Filter by active run worktree ID */
-        worktree?: string;
-        /** @description Filter by task title or identifier */
-        query?: string;
-        /** @description Order by recent activity or priority */
-        sort?: "recent" | "priority";
-        /** @description Opaque query-bound continuation cursor */
-        cursor?: string;
-        /** @description Page size from 1 to 200 (default 50) */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TasksResponse"];
-        };
-      };
-      /** @description Invalid task filter or cursor */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskQueryErrorPayload"];
-        };
-      };
-      /** @description Agent aggregate access denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Workspace not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Workspace root is missing */
-      410: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  createTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateTaskRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Workspace not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Payload too large */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTask: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskDetailResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  deleteTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description No Content */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Invalid task delete */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  updateTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UpdateTaskRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task update conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task update */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  approveTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["TaskExecutionRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskExecutionResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task approval conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task approval request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listTaskBlocks: {
-    parameters: {
-      query?: {
-        /** @description Include cleared task blocks */
-        include_cleared?: boolean;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskBlocksResponse"];
-        };
-      };
-      /** @description Invalid task block query */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  blockTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateTaskBlockRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskBlockResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task block conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task block request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  clearTaskBlock: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-        /** @description Task block id */
-        block_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ClearTaskBlockRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskBlockResponse"];
-        };
-      };
-      /** @description Task or block not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task block conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task block clear request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  cancelTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CancelTaskRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task cancel conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task cancel request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  createChildTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Parent task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateTaskChildRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Task or workspace not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Child task conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Payload too large */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid child task request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  addTaskDependency: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AddTaskDependencyRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskDetailResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Dependency conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid dependency request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  removeTaskDependency: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-        /** @description Dependency task id */
-        depends_on_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskDetailResponse"];
-        };
-      };
-      /** @description Task or dependency not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid dependency request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTaskExecutionProfile: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskExecutionProfileResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  setTaskExecutionProfile: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ExecutionProfile"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskExecutionProfileResponse"];
-        };
-      };
-      /** @description Invalid task execution profile */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task execution profile conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  deleteTaskExecutionProfile: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description No Content */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Task or execution profile not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task execution profile conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  setTaskWorktreePolicy: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WorktreePolicy"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskExecutionProfileResponse"];
-        };
-      };
-      /** @description Invalid task worktree policy */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task execution profile conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  inspectTask: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskInspectResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  pauseTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["PauseTaskRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task pause conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task pause request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  publishTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["TaskExecutionRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskExecutionResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task publish conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task publish request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  recoverTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["RecoverTaskRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task recover conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task recover request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  rejectTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task rejection conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task rejection request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  resumeTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["ResumeTaskRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskResponse"];
-        };
-      };
-      /** @description Force operation forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task resume conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task resume request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Force-operation rate limit exceeded */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listTaskReviews: {
-    parameters: {
-      query?: {
-        /** @description Filter by review status */
-        status?: "requested" | "routed" | "in_review" | "recorded" | "circuit_opened" | "canceled";
-        /** @description Filter by reviewer session id */
-        reviewer_session_id?: string;
-        /** @description Maximum number of records to return */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunReviewsResponse"];
-        };
-      };
-      /** @description Invalid review filter */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listTaskRuns: {
-    parameters: {
-      query?: {
-        /** @description Filter by run status */
-        status?:
-          | "queued"
-          | "claimed"
-          | "starting"
-          | "running"
-          | "completed"
-          | "failed"
-          | "canceled"
-          | "needs_attention";
-        /** @description Filter by attached session id */
-        session_id?: string;
-        /** @description Maximum number of records to return */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunsResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run filter */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  enqueueTaskRun: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["EnqueueTaskRunRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskRunResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task-run enqueue conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task-run enqueue request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is unavailable or daemon is draining */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  fanOutTaskRuns: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["FanOutTaskRunsRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["FanOutTaskRunsResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task fan-out conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid fan-out request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  startTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["TaskExecutionRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskExecutionResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task start conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task start request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  streamTask: {
-    parameters: {
-      query?: {
-        /** @description Replay events after the supplied task stream sequence */
-        after_sequence?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Standard SSE message stream; the payload type identifies each task event */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "text/event-stream": components["schemas"]["TaskStreamEventPayload"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task stream query */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTaskTimeline: {
-    parameters: {
-      query?: {
-        /** @description Return only events after the supplied sequence */
-        after_sequence?: number;
-        /** @description Maximum number of timeline items to return */
-        limit?: number;
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskTimelineResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid timeline query */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  getTaskTree: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskTreeResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task id */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  archiveTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskTriageStateResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task triage request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  dismissTask: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskTriageStateResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task triage request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  markTaskRead: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Task id */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TaskTriageStateResponse"];
-        };
-      };
-      /** @description Task not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Invalid task triage request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Task service is not configured */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
   listTerminalsAggregate: {
     parameters: {
       query?: {
@@ -56862,6 +55884,97 @@ export interface operations {
       };
     };
   };
+  readExtensionAsset: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Extension name */
+        extension: string;
+        /** @description Registered asset ID */
+        asset: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Registered image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Asset read failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Asset read failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Asset read failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Asset read failed */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Asset read failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
   readFileContent: {
     parameters: {
       query: {
@@ -57367,25 +56480,6 @@ export interface operations {
           | "permission.denied"
           | "context.pre_compact"
           | "context.post_compact"
-          | "coordinator.pre_spawn"
-          | "coordinator.spawned"
-          | "coordinator.decision"
-          | "coordinator.stopped"
-          | "coordinator.failed"
-          | "task.blocked"
-          | "task.unblocked"
-          | "task.needs_attention"
-          | "task.recovered"
-          | "task.status_changed"
-          | "task.run.enqueued"
-          | "task.run.pre_claim"
-          | "task.run.post_claim"
-          | "task.run.lease_extended"
-          | "task.run.lease_expired"
-          | "task.run.lease_recovered"
-          | "task.run.released"
-          | "task.run.completed"
-          | "task.run.failed"
           | "loop.started"
           | "loop.generation.pre"
           | "loop.generation.post"
@@ -57426,7 +56520,16 @@ export interface operations {
           | "terminal.recording_stopped"
           | "terminal.subscriber_evicted"
           | "terminal.limit_rejected"
-          | "agent.instance.proposal.picked";
+          | "agent.instance.proposal.picked"
+          | "loop.execution.enqueued"
+          | "loop.execution.pre_claim"
+          | "loop.execution.claimed"
+          | "loop.execution.lease_extended"
+          | "loop.execution.lease_expired"
+          | "loop.execution.lease_recovered"
+          | "loop.execution.released"
+          | "loop.execution.completed"
+          | "loop.execution.failed";
         /** @description Hook execution outcome */
         outcome?: "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
         /** @description Only runs recorded since this timestamp */
@@ -57483,9 +56586,11 @@ export interface operations {
   };
   listLoopNodes: {
     parameters: {
-      query: {
+      query?: {
+        /** @description Filter to nodes requiring operator action, including quarantined nodes */
+        attention?: boolean;
         /** @description Node inventory state */
-        state: string;
+        state?: string;
         /** @description Filter by Loop name */
         loop?: string;
         /** @description Filter by Loop run id */
@@ -58134,6 +57239,232 @@ export interface operations {
       };
     };
   };
+  listLoopExecutions: {
+    parameters: {
+      query?: {
+        /** @description Filter by node */
+        node_id?: string;
+        /** @description Repeatable execution kind: coordinator, worker, or goal_segment */
+        kind?: string[];
+        /** @description Filter by execution status */
+        status?:
+          | "queued"
+          | "claimed"
+          | "starting"
+          | "running"
+          | "completed"
+          | "failed"
+          | "canceled"
+          | "needs_attention";
+        /** @description Include executions ended at or after this time */
+        ended_since?: string;
+        /** @description Opaque cursor bound to this profile, workspace, and filter selection */
+        cursor?: string;
+        /** @description Maximum executions to return; zero uses the default */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Loop run id */
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionList"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop run not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getLoopExecution: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Loop run id */
+        run_id: string;
+        /** @description Execution ID */
+        execution_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionDetail"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop execution not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionError"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readLoopExecutionResult: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+        /** @description Byte offset, including the end of the result */
+        offset?: number;
+        /** @description Maximum bytes to return; zero uses 64 KiB */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Loop run id */
+        run_id: string;
+        /** @description Execution ID */
+        execution_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionResultPage"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop execution not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopExecutionError"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   forkLoopRun: {
     parameters: {
       query?: {
@@ -58288,6 +57619,240 @@ export interface operations {
       };
       /** @description Loop run not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  bulkAmendLoopNodes: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Loop run id */
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoopBulkNodeAmendRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopBulkNodeResponse"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop run not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop operation rejected */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  bulkCancelLoopNodes: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Loop run id */
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoopBulkNodeReasonRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopBulkNodeResponse"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop run not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop operation rejected */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  bulkRequeueLoopNodes: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Loop run id */
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoopBulkNodeReasonRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoopBulkNodeResponse"];
+        };
+      };
+      /** @description Invalid Loop request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop run not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Loop operation rejected */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -61108,6 +60673,10 @@ export interface operations {
         type?: "user" | "system" | "coordinator" | "spawned";
         /** @description Filter by exact agent definition name */
         agent?: string;
+        /** @description Filter by exact session annotation namespace */
+        annotation_namespace?: string;
+        /** @description Filter by exact session annotation group key */
+        annotation_key?: string;
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -64881,6 +64450,284 @@ export interface operations {
       };
     };
   };
+  listSessionPanels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelListResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
+  readSessionPanel: {
+    parameters: {
+      query?: {
+        /** @description Select one panel tab */
+        tab?: string;
+        /** @description Collection sequence cursor */
+        after?: number;
+        /** @description Maximum collection items */
+        limit?: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Canonical panel ID */
+        panel: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelReadResponse"];
+        };
+      };
+      /** @description Session panel error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
+  invokeSessionPanelAction: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Canonical panel ID */
+        panel: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PanelActionRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelActionResponse"];
+        };
+      };
+      /** @description Session panel error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
+  openSessionPanel: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Canonical panel ID */
+        panel: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PanelOpenRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelOpenResponse"];
+        };
+      };
+      /** @description Session panel error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
   setSessionParent: {
     parameters: {
       query?: {
@@ -67002,6 +66849,136 @@ export interface operations {
         };
       };
       /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionToolGrants: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionToolGrantListResponse"];
+        };
+      };
+      /** @description Operator access required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or grant not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session tool grants are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  revokeSessionToolGrant: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Grant ID */
+        grant: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionToolGrantRevocation"];
+        };
+      };
+      /** @description Operator access required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or grant not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session tool grants are unavailable */
       503: {
         headers: {
           [name: string]: unknown;

@@ -71,6 +71,15 @@ func buildRequestBody(schemas openapi3.Schemas, spec OperationSpec) (*openapi3.R
 		body.Required = !spec.RequestBodyOptional
 		return &openapi3.RequestBodyRef{Value: body}, nil
 	}
+	if spec.RequestContentType == requestMultipartStream {
+		body := openapi3.NewRequestBody().
+			WithContent(openapi3.Content{requestMultipartStream: &openapi3.MediaType{
+				Schema: &openapi3.SchemaRef{Value: openapi3.NewStringSchema().WithFormat(schemaFormatBinary)},
+			}}).
+			WithDescription("Ordered multipart stream containing the manifest and its payload parts")
+		body.Required = !spec.RequestBodyOptional
+		return &openapi3.RequestBodyRef{Value: body}, nil
+	}
 	if spec.RequestContentType != "" && spec.RequestContentType != "application/json" {
 		return nil, fmt.Errorf(
 			"operation %s: unsupported request content type %q",

@@ -37,6 +37,11 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 	if m.isPending(target) {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, target)
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, target, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, target)
 	if err != nil {
 		return nil, err

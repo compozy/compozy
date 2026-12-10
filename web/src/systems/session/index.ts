@@ -292,7 +292,6 @@ export {
 } from "./lib/session-query-invalidation";
 // Busy-input surface — default mode, steer delivery, refusals, send outcome (./busy-input).
 export * from "./busy-input";
-
 export type {
   SessionGoalFeedback,
   SessionStoreContext,
@@ -474,6 +473,7 @@ export {
 export * from "./environment";
 // Derive surface — continue (and fork) plus origin display (./derive).
 export * from "./derive";
+export * from "./computer-move";
 // Board surface — Sessions board plus its pull-request facts (./board).
 export * from "./board";
 export { sendFirstPrompt, FIRST_PROMPT_SEND_FAILED } from "./lib/session-first-prompt";
@@ -497,3 +497,4 @@ export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
+export * from "./transcript-components";

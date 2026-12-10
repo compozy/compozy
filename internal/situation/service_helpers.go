@@ -2,16 +2,12 @@ package situation
 
 import (
 	"context"
-
 	"errors"
-
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func sectionMeta(total int, limit int) contract.AgentContextSectionMetaPayload {
@@ -39,18 +35,13 @@ func boundedCapabilities(
 	return values[:limit]
 }
 
-func cloneActorIdentity(value *taskpkg.ActorIdentity) *taskpkg.ActorIdentity {
-	if value == nil {
+func actorIdentityFromRef(value actor.Ref) *actor.Identity {
+	kind := value.Kind.Normalize()
+	ref := strings.TrimSpace(value.Ref)
+	if kind == "" && ref == "" {
 		return nil
 	}
-	return new(*value)
-}
-
-func cloneOwnership(value *taskpkg.Ownership) *taskpkg.Ownership {
-	if value == nil {
-		return nil
-	}
-	return new(*value)
+	return &actor.Identity{Kind: kind, Ref: ref}
 }
 
 func latestTime(values ...time.Time) time.Time {
@@ -97,24 +88,4 @@ func isContextError(err error) bool {
 func singleLine(value string) string {
 	fields := strings.Fields(strings.TrimSpace(value))
 	return strings.Join(fields, " ")
-}
-
-func truncateRunes(value string, limit int) string {
-	if limit <= 0 || value == "" || utf8.RuneCountInString(value) <= limit {
-		return value
-	}
-	if limit <= len("...") {
-		return strings.Repeat(".", limit)
-	}
-	var builder strings.Builder
-	builder.Grow(len(value))
-	count := 0
-	for _, r := range value {
-		if count == limit-len("...") {
-			break
-		}
-		builder.WriteRune(r)
-		count++
-	}
-	return strings.TrimSpace(builder.String()) + "..."
 }

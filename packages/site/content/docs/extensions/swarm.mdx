@@ -1,0 +1,180 @@
+---
+title: Swarm
+description: Start a swarm, assign work to member sessions, and inspect it from the CLI.
+---
+
+In a session you started, send `/swarm` followed by the objective. You can also use `/swarm:swarm`. The lead session records a plan and gives each member an assignment. Members run in child sessions that you can open independently.
+
+A member can use a separate working copy from the caller's current commit. The add result tells you how many uncommitted files were left in the caller's checkout. Use a shared checkout for read-only assignments or for workspaces without Git.
+
+## Follow the transcript
+
+For example, send `/swarm Migrate the billing pages to the new table`. A lead
+can plan an assignment group, brief the `invoices` and `receipts` members, and
+send each one to its own working copy. The transcript records the tool calls
+and their results, including each member's session ID, branch and brief number.
+
+Members post progress and report completion with their branch and summary.
+The lead opens the feed with `ext__swarm__read`, lands the changes, retires the
+members, and finishes the swarm. Refer to an earlier message with its number,
+such as `#7`. Use `@invoices` to wake that member with a new request. A
+`blocked` report with a mention records who the member is waiting on.
+
+An operator-authored `/swarm` command grants that session access to Swarm tools
+when the agent's own tool list omits them. Start in a session you created.
+A session with tool restrictions imposed by a parent keeps those restrictions.
+
+## Open the Swarm panel
+
+Select **Swarm** in the header of a lead or member session. The panel opens
+automatically on the first swarm in the lead session when its right side is
+free. After you close it, the toggle keeps the count of items that need you.
+
+**Overview** starts with pending questions and approvals. Answer them in place.
+Failed starts, failed member turns, a stalled swarm and a reached spend limit
+also appear here. Below that, review who is waiting on another member and
+expand the assignment groups to see progress. The header shows usage and
+reports how many wakes were lost or refused.
+
+Use **Pause swarm** to hold new wakes while current turns finish, or **Resume
+swarm** to deliver held wakes. In the menu, **Stop swarm** also stops running
+member turns. **Finish swarm** asks for a final summary and confirmation
+before retiring the remaining members. Use **Limits** to change the live-member
+limit, set or remove a token limit, or allow members to add helpers.
+
+When the lead starts another swarm, select an earlier swarm from the title
+menu to review its summary and assignments. Finished swarms are read-only.
+
+Open **Messages** to read the numbered feed. Filter by member or kind, or
+search the text. Select **Mark read** at the unread divider. Write in the
+composer to post as the operator. Type `@` to mention a member, a group or
+`@all`. A mention wakes the members it names. While the swarm is paused, the
+composer tells you that wakes are held until you resume.
+
+Open **Members** to see the lead and the members by state: **Needs you**,
+**Failed**, **Working**, **Waiting**, **Standing by** and the folded
+**Previous members** group. Select a state in the legend to show only that
+group, or switch between the list view and the grid view. Select a member to
+see its brief, branch, usage and last messages. Use the row menu to send a
+message, change the model, stop the running turn with **Stop turn**, or
+**Retire** the member. Stop turn and Retire ask for confirmation.
+
+Open **Activity** to see working turns and message markers for each member.
+Move the replay cursor or press **Play** to review an earlier point.
+Switch among **Lanes**, **Graph**, and **Table** at the top of Activity. Graph
+and Table count directed mentions through the replay position. Select a
+member or a link to read related messages below the current view. The
+**Messages** button opens the matching conversation in its own tab.
+
+Open **Progress** to browse captures by series, with the newest last. A series
+with two or more captures offers **Compare**. Drag the divider or use the
+arrow keys to reveal each image. Choose **Full size** to step through the
+originals, or select a capture's message number to jump to it.
+
+Read the same panel as data through the experimental panel interface:
+
+```bash
+compozy session panel read <session-id> ext.swarm.swarm -o json
+compozy tool invoke ext__swarm__panel_read --input '{"session_id":"<session-id>","swarm_id":"<earlier-swarm-id>"}' -o json
+```
+
+## Inspect a swarm
+
+```bash
+compozy tool invoke ext__swarm__list -o json
+compozy tool invoke ext__swarm__status --input '{"swarm_id":"<swarm-id>"}' -o json
+```
+
+Read or post a numbered message from the same CLI:
+
+```bash
+compozy tool invoke ext__swarm__read --session <lead-id> --input '{"after":0,"limit":20}' -o json
+compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invoices use the v2 endpoint","request_id":"op-1"}' -o json
+```
+
+Status includes member activity, assignment counts, stalled state, outstanding
+and lost wakes, and kept working copies. A lost wake leaves its message in the
+feed. Send a new mention when the member should act on it.
+
+Use the workspace and profile where the swarm started. Select a lead or member with `--session` to read its swarm without entering the swarm ID.
+
+Compare `usage.total_tokens` with `limits.spend_tokens` in the status result.
+Usage includes reported tokens from the lead and members, including archived
+members. When a session has no reported total, `usage.complete` is false and
+`usage.missing_members` names the affected roster entries.
+
+## Control an active swarm
+
+```bash
+compozy tool invoke ext__swarm__pause --session <lead-id> -o json
+compozy tool invoke ext__swarm__resume --session <lead-id> -o json
+compozy tool invoke ext__swarm__retire --session <lead-id> --input '{"name":"invoices"}' -o json
+compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"Invoices migration landed."}' -o json
+```
+
+Pause holds new wakes and takes back queued swarm wakes. Running turns can
+finish and other queued inputs stay in place. Resume delivers the held wakes.
+Use `ext__swarm__stop` to pause and stop running member turns, or
+`ext__swarm__stop_member` with a member name to stop one turn.
+
+Retire stops and archives the member and its helpers. It removes a clean
+working copy when its commits are in the lead's checkout, or in the member's
+checkout for a helper. The result includes the path and reason for a kept
+copy. Finish retires the remaining members and leaves the feed readable.
+
+Use `ext__swarm__set_runtime` with the member's name and runtime selection to
+save its runtime for upcoming turns. Use `ext__swarm__limits` to change the
+live-member limit, spend limit, or whether members can add helpers in the current swarm.
+Set `spend_tokens` to a positive integer to cap known usage. At or above the
+limit, the swarm pauses with cause `spend_limit` and records a system message
+in the feed. Swarm checks usage every 30 seconds and when you change the spend
+limit. Running turns can finish. Raise the limit above current usage or set it
+to `null`, then resume.
+
+## Recover a swarm
+
+Stopping the lead session pauses the swarm and holds queued Swarm wakes.
+Prompting the lead again lets it work. Use `ext__swarm__resume` to reopen the
+swarm. Archiving or deleting the lead finishes the swarm and retires the
+members. A session archived outside Swarm stays retired in its swarm even
+if you later unarchive it.
+
+When CompozyOS restarts or Swarm is re-enabled, Swarm restores the roster,
+feed and read cursors. It recovers prompts the daemon already admitted and
+reports unsent reservations as lost to the lead. Disabling Swarm leaves its
+sessions and saved state available. Swarm wakes and notices resume after
+you enable the extension.
+
+When an open swarm stands by without queued wakes or operator questions for
+the configured stall interval, the lead receives one notice. If it remains
+quiet for another interval, status shows `stalled: true`. Participant work
+clears the flag.
+
+## Set defaults
+
+```bash
+compozy tool invoke ext__swarm__settings --input '{"get":true}' -o json
+compozy tool invoke ext__swarm__settings --input '{"set":{"default_live_members":4,"helpers":false}}' -o json
+```
+
+| Setting                | Default | Accepted values                     |
+| ---------------------- | ------- | ----------------------------------- |
+| `default_live_members` | 8       | 1–64, including members being added |
+| `default_spend_tokens` | None    | Positive integer or `null` to clear |
+| `helpers`              | On      | `true` or `false`                   |
+| `stall_minutes`        | 5       | 1–60 minutes                        |
+
+Settings apply to new swarms in this workspace and profile. Swarm state lives in CompozyOS user data. Restoring the built-in extension preserves that data.
+
+## Attach evidence
+
+Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
+`ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
+keeps a copy and a thumbnail with the message, so removing the working copy
+does not remove the capture. Use the same series name for successive captures
+of the same screen.
+
+Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
+up to 1 GiB of captures and thumbnails. If the tool returns
+`capture_rejected`, see `details.reason` for the cause. Fix the capture or
+remove it from the request and post the message again.

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	automation "github.com/compozy/compozy/internal/automation/model"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func normalizeAutomationJob(job automation.Job) automation.Job {
@@ -35,7 +34,7 @@ func normalizeAutomationJob(job automation.Job) automation.Job {
 		taskConfig.Description = strings.TrimSpace(taskConfig.Description)
 		if taskConfig.Owner != nil {
 			owner := *taskConfig.Owner
-			owner.Kind = taskpkg.OwnerKind(strings.TrimSpace(string(owner.Kind)))
+			owner.Kind = trimStringLike(owner.Kind)
 			owner.Ref = strings.TrimSpace(owner.Ref)
 			taskConfig.Owner = &owner
 		}
@@ -96,6 +95,10 @@ func normalizeJobOverlay(overlay automation.JobEnabledOverlay, now time.Time) (a
 		overlay.UpdatedAt = now
 	}
 	return overlay, nil
+}
+
+func trimStringLike[T ~string](value T) T {
+	return T(strings.TrimSpace(string(value)))
 }
 
 func normalizeTriggerOverlay(

@@ -50,6 +50,7 @@ func (d *Daemon) bootExtensions(ctx context.Context, state *bootState, cleanup *
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	state.setExtensionRuntime(manager)
 	if state.runtimeWorkers.account.AdmitNewWork() != nil {
 		state.signInDeferred = append(state.signInDeferred, func(ctx context.Context) error {
 			if err := startBootExtensionManager(ctx, state, extRegistry, manager); err != nil {
@@ -60,7 +61,6 @@ func (d *Daemon) bootExtensions(ctx context.Context, state *bootState, cleanup *
 	} else if err := startBootExtensionManager(ctx, state, extRegistry, manager); err != nil {
 		return err
 	}
-	state.setExtensionRuntime(manager)
 	return d.attachExtensionRuntime(ctx, state, extRegistry, manager)
 }
 

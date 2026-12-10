@@ -48,6 +48,10 @@ const (
 
 // SessionDerivationOutcome is the immutable answer recorded for one derive request.
 type SessionDerivationOutcome struct {
+	Branch                  string `json:"branch,omitempty"`
+	CodeSource              string `json:"code_source,omitempty"`
+	ForkedFromMoved         bool   `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable  bool   `json:"uncommitted_unavailable,omitzero"`
 	ReplaceSource           bool   `json:"replace_source,omitempty"`
 	Seed                    string `json:"seed"`
 	NativeState             string `json:"native_state,omitempty"`

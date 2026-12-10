@@ -69,14 +69,14 @@ func (s *Service) skillRegistryValue() SkillRegistry {
 	return s.skillRegistry
 }
 
-func (s *Service) taskStoreValue() TaskStore {
+func (s *Service) executionStoreValue() ExecutionStore {
 	if s == nil {
 		return nil
 	}
-	if s.taskStoreFunc != nil {
-		return s.taskStoreFunc()
+	if s.executionStoreFunc != nil {
+		return s.executionStoreFunc()
 	}
-	return s.taskStore
+	return s.executionStore
 }
 
 func (s *Service) soulSnapshotsValue() SoulSnapshotStore {

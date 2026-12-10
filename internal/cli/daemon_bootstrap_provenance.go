@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -72,17 +73,8 @@ func provisionBootstrapRuntime(cmd *cobra.Command, request *bootstrapProvisionRe
 	}
 	// The running binary may retain its backup on Windows until coordinated restart completes.
 	if request.restart != nil {
-		if err := request.restart(); err != nil {
-			return writeBootstrapFailure(
-				cmd,
-				bootstrapPhaseStart,
-				bootstrapProbeListeningUnhealthy,
-				fmt.Errorf(
-					"cli: coordinated restart failed; runtime recovery copy retained at %q: %w",
-					install.backupPath,
-					err,
-				),
-			)
+		if err := runBootstrapProvisionRestart(cmd, request, install.backupPath); err != nil {
+			return err
 		}
 	}
 	if err := removeBootstrapBackup(install.backupPath); err != nil {
@@ -92,6 +84,46 @@ func provisionBootstrapRuntime(cmd *cobra.Command, request *bootstrapProvisionRe
 		Type: bootstrapEventType, Phase: bootstrapPhaseProvision, Status: bootstrapStatusCompleted,
 		Resolution: request.resolution, Message: "Provisioned the bundled CompozyOS runtime.",
 	})
+}
+
+func runBootstrapProvisionRestart(
+	cmd *cobra.Command,
+	request *bootstrapProvisionRequest,
+	backupPath string,
+) error {
+	if strings.TrimSpace(request.homePaths.DatabaseFile) != "" {
+		if pending, _, probeErr := probeBootstrapUpgradePending(
+			cmd.Context(),
+			request.homePaths.DatabaseFile,
+		); probeErr == nil && pending {
+			if err := writeBootstrapEvent(cmd, bootstrapEvent{
+				Type:       bootstrapEventType,
+				Phase:      bootstrapPhaseUpgrade,
+				Status:     bootstrapStatusStarted,
+				Resolution: request.resolution,
+				Message:    bootstrapUpgradeMessage,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	if err := request.restart(); err != nil {
+		wrapped := fmt.Errorf(
+			"cli: coordinated restart failed; runtime recovery copy retained at %q: %w",
+			backupPath,
+			err,
+		)
+		if upgradeErr := readBootstrapUpgradeFailure(request.homePaths, wrapped); upgradeErr != nil {
+			return writeBootstrapFailure(
+				cmd,
+				bootstrapPhaseStart,
+				bootstrapUpgradeProbeClass(upgradeErr.Code),
+				upgradeErr,
+			)
+		}
+		return writeBootstrapFailure(cmd, bootstrapPhaseStart, bootstrapProbeListeningUnhealthy, wrapped)
+	}
+	return nil
 }
 
 func installBootstrapRuntime(request *bootstrapProvisionRequest) (bootstrapRuntimeInstall, error) {

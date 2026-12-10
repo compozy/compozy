@@ -2,25 +2,32 @@ package udsapi
 
 func (s *Server) handlerConfig() *handlerConfig {
 	config := s.handlerDependencies()
+	s.configureSessionHandlers(config)
 	config.sessionChanges = s.sessionChanges
+	config.sessionPanels = s.sessionPanels
 	config.telemetryStatus = s.telemetryStatus
 	config.ingress = s.ingress
+	config.moveCoordinator = s.moveCoordinator
 	config.migrationNotices = s.migrationNotices
 	return config
 }
 
+func (s *Server) configureSessionHandlers(config *handlerConfig) {
+	config.sessions = s.sessions
+	config.drainController = s.drainController
+	config.sessionMonitors = s.sessionMonitors
+	config.sessionProcesses = s.sessionProcesses
+	config.sessionComponents = s.sessionComponents
+	config.sessionCatalog = s.sessionCatalog
+}
+
 func (s *Server) handlerDependencies() *handlerConfig {
 	return &handlerConfig{
-		sessions:              s.sessions,
-		drainController:       s.drainController,
 		subagents:             s.subagents,
-		sessionMonitors:       s.sessionMonitors,
-		sessionProcesses:      s.sessionProcesses,
-		sessionCatalog:        s.sessionCatalog,
-		taskDesignations:      s.taskDesignations,
 		skillExposureStore:    s.skillExposureStore,
 		skillExposureEvents:   s.skillExposureEvents,
-		tasks:                 s.tasks,
+		scheduler:             s.scheduler,
+		finishedSessions:      s.finishedSessions,
 		observer:              s.observer,
 		schemaStreams:         s.schemaStreams,
 		resources:             s.resources,
@@ -68,7 +75,6 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		agentInstances:        s.agentInstances,
 		sessionHealth:         s.sessionHealth,
 		wakeEvents:            s.wakeEvents,
-		coordinatorRole:       s.coordinatorRole,
 		roles:                 s.roles,
 		skillsRegistry:        s.skillsRegistry,
 		skillResources:        s.skillResources,

@@ -3,7 +3,11 @@ import { Bell, Check, CircleAlert } from "@compozy/ui/icons";
 
 import { Button, cn, Empty, Eyebrow, Icon, SkeletonRegion } from "@compozy/ui";
 
-import type { OsAttentionRow, OsAttentionSections } from "../lib/attention-model";
+import {
+  hasBulkClearableNotifications,
+  type OsAttentionRow,
+  type OsAttentionSections,
+} from "../lib/attention-model";
 import { AttentionBellRow, AttentionBellRowSkeleton } from "./attention-bell-row";
 
 function BellSection({
@@ -62,8 +66,9 @@ export interface AttentionBellProps extends Omit<ComponentProps<"div">, "onSelec
   pending?: boolean;
   error?: string | null;
   onAcknowledge?: (row?: OsAttentionRow) => void;
+  /** False when no row can be cleared in one go: Clear all hides instead of doing nothing. */
+  clearable?: boolean;
   sessionsDisconnected: boolean;
-  tasksDisconnected: boolean;
   loopRequestsDisconnected?: boolean;
   loading: boolean;
   onSelect: (row: OsAttentionRow) => void;
@@ -81,8 +86,8 @@ export function AttentionBell({
   pending = false,
   error,
   onAcknowledge,
+  clearable,
   sessionsDisconnected,
-  tasksDisconnected,
   loopRequestsDisconnected = false,
   loading,
   onSelect,
@@ -92,10 +97,11 @@ export function AttentionBell({
   className,
   ...props
 }: AttentionBellProps) {
-  const disconnected = sessionsDisconnected || tasksDisconnected || loopRequestsDisconnected;
+  const disconnected = sessionsDisconnected || loopRequestsDisconnected;
   const shown = sections.needsYou.length + sections.finished.length;
   const empty = shown === 0;
   const quiet = empty && scriptCount === 0 && !scriptsUnavailable;
+  const showClearAll = clearable ?? (empty || hasBulkClearableNotifications(sections));
 
   return (
     <div
@@ -103,22 +109,23 @@ export function AttentionBell({
       data-testid="os-attention-bell"
       {...props}
     >
-      <div className="flex items-center justify-end gap-2 border-b border-line px-1 pb-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={pending || disconnected || empty || !onAcknowledge}
-          onClick={() => onAcknowledge?.()}
-        >
-          {pending ? "Clearing…" : "Clear all"}
-        </Button>
-      </div>
+      {showClearAll ? (
+        <div className="flex items-center justify-end gap-2 border-b border-line px-1 pb-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending || disconnected || empty || !onAcknowledge}
+            onClick={() => onAcknowledge?.()}
+          >
+            {pending ? "Clearing…" : "Clear all"}
+          </Button>
+        </div>
+      ) : null}
       <BellNotices
         error={error}
         total={total}
         shown={shown}
         sessionsDisconnected={sessionsDisconnected}
-        tasksDisconnected={tasksDisconnected}
         loopRequestsDisconnected={loopRequestsDisconnected}
         scriptsUnavailable={scriptsUnavailable}
       />
@@ -167,20 +174,14 @@ function BellNotices({
   total,
   shown,
   sessionsDisconnected,
-  tasksDisconnected,
   loopRequestsDisconnected,
   scriptsUnavailable,
 }: Pick<
   AttentionBellProps,
-  | "error"
-  | "total"
-  | "sessionsDisconnected"
-  | "tasksDisconnected"
-  | "loopRequestsDisconnected"
-  | "scriptsUnavailable"
+  "error" | "total" | "sessionsDisconnected" | "loopRequestsDisconnected" | "scriptsUnavailable"
 > & { shown: number }) {
   const disconnected = Boolean(
-    sessionsDisconnected || tasksDisconnected || loopRequestsDisconnected || scriptsUnavailable
+    sessionsDisconnected || loopRequestsDisconnected || scriptsUnavailable
   );
   return (
     <>

@@ -16,7 +16,7 @@ import (
 
 func goalSettlementEvidenceRef(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	req goal.CompleteTurnRequest,
 ) (string, error) {
@@ -42,7 +42,7 @@ func goalSettlementEvidenceRef(
 // resolveGoalTurnSettlement derives the durable result and control boundary from the settled turn.
 func resolveGoalTurnSettlement(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	req goal.CompleteTurnRequest,
 ) (goalTurnSettlement, error) {
@@ -112,7 +112,7 @@ func resolveGoalTurnSettlement(
 
 func pendingGoalPauseActor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 ) (bool, string, string, time.Time, error) {
 	row, err := sqlcgen.New(exec).GetPendingGoalPauseActor(ctx, string(runID))
@@ -147,7 +147,7 @@ func pendingGoalPauseActor(
 // updateGoalCheckpointAfterTurn atomically retains recovery intent and clears the completed prompt owner.
 func updateGoalCheckpointAfterTurn(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	settlement goalTurnSettlement,
 	now time.Time,
@@ -178,7 +178,7 @@ func updateGoalCheckpointAfterTurn(
 		ItemIndex:          int64(checkpoint.Key.ItemIndex),
 		ControlEpoch:       checkpoint.ControlEpoch,
 		BindingEpoch:       goalNullableInt64(&checkpoint.BindingEpoch),
-		TaskRunID:          goalNullableString(checkpoint.TaskRunID),
+		ExecutionID:        goalNullableString(checkpoint.ExecutionID),
 		QueueEntryID:       goalNullableString(checkpoint.QueueEntryID),
 		PromptID:           goalNullableString(checkpoint.PromptID),
 	})
@@ -190,7 +190,7 @@ func updateGoalCheckpointAfterTurn(
 
 func appendGoalTurnCompletedEvent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	promptID string,
 	at time.Time,

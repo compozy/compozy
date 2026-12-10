@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // Invariant: restore clears a built-in's tombstone and enrolls it at its bundled version under the package
@@ -65,9 +65,9 @@ func restoreTestRemovePermanently(
 	}
 }
 
-func restoreTestOperator(t *testing.T) taskpkg.ActorContext {
+func restoreTestOperator(t *testing.T) actorpkg.Context {
 	t.Helper()
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "extension restore")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "extension restore")
 	if err != nil {
 		t.Fatalf("DeriveHumanActorContext() error = %v", err)
 	}
@@ -332,10 +332,10 @@ func TestDaemonExtensionBuiltinRestore(t *testing.T) {
 		service, registry := restoreTestService(t)
 		restoreTestRemovePermanently(t, service, registry, "spec-cycle")
 		reader := restoreTestOperator(t)
-		reader.Authority = taskpkg.Authority{Read: true}
+		reader.Authority = actorpkg.Authority{Read: true}
 
 		_, err := service.RestoreBuiltin(t.Context(), "spec-cycle", reader)
-		if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+		if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("RestoreBuiltin(read-only) error = %v, want ErrPermissionDenied", err)
 		}
 		restoreTestRequireTombstone(t, registry, "spec-cycle", true)

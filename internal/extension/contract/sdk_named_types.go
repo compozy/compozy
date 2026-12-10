@@ -264,51 +264,51 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 	},
 	sdkCoordinatorSpawnPatchValue: {Name: sdkCoordinatorSpawnPatchValue, Value: hooks.CoordinatorSpawnPatch{}},
 	"CoordinatorObservationPatch": {Name: "CoordinatorObservationPatch", Value: hooks.CoordinatorObservationPatch{}},
-	sdkTaskRunClaimCriteriaValue:  {Name: sdkTaskRunClaimCriteriaValue, Value: hooks.TaskRunClaimCriteria{}},
-	sdkTaskRunContextValue:        {Name: sdkTaskRunContextValue, Value: hooks.TaskRunContext{}},
-	sdkTaskRunEnqueuedPayloadValue: {
-		Name:  sdkTaskRunEnqueuedPayloadValue,
-		Value: hooks.TaskRunEnqueuedPayload{},
+	sdkLoopContextValue:           {Name: sdkLoopContextValue, Value: hooks.LoopContext{}},
+	sdkLoopExecutionClaimContextValue: {
+		Name:  sdkLoopExecutionClaimContextValue,
+		Value: hooks.LoopExecutionClaimContext{},
 	},
-	sdkTaskRunPreClaimPayloadValue: {
-		Name:  sdkTaskRunPreClaimPayloadValue,
-		Value: hooks.TaskRunPreClaimPayload{},
+	sdkLoopExecutionClaimCriteriaValue: {
+		Name:  sdkLoopExecutionClaimCriteriaValue,
+		Value: hooks.LoopExecutionClaimCriteria{},
 	},
-	sdkTaskRunPostClaimPayloadValue: {
-		Name:  sdkTaskRunPostClaimPayloadValue,
-		Value: hooks.TaskRunPostClaimPayload{},
+	sdkLoopExecutionEnqueuedPayloadValue: {
+		Name:  sdkLoopExecutionEnqueuedPayloadValue,
+		Value: hooks.LoopExecutionEnqueuedPayload{},
 	},
-	sdkTaskRunLeasePayloadValue: {
-		Name:  sdkTaskRunLeasePayloadValue,
-		Value: hooks.TaskRunLeasePayload{},
+	sdkLoopExecutionPreClaimPayloadValue: {
+		Name:  sdkLoopExecutionPreClaimPayloadValue,
+		Value: hooks.LoopExecutionPreClaimPayload{},
 	},
-	"TaskRunLeaseExtendedPayload": {
-		Name:  "TaskRunLeaseExtendedPayload",
-		Value: hooks.TaskRunLeaseExtendedPayload{},
+	sdkLoopExecutionPreClaimPatchValue: {
+		Name:  sdkLoopExecutionPreClaimPatchValue,
+		Value: hooks.LoopExecutionPreClaimPatch{},
 	},
-	"TaskRunLeaseExpiredPayload": {
-		Name:  "TaskRunLeaseExpiredPayload",
-		Value: hooks.TaskRunLeaseExpiredPayload{},
+	sdkLoopExecutionClaimedPayloadValue: {
+		Name:  sdkLoopExecutionClaimedPayloadValue,
+		Value: hooks.LoopExecutionClaimedPayload{},
 	},
-	"TaskRunLeaseRecoveredPayload": {
-		Name:  "TaskRunLeaseRecoveredPayload",
-		Value: hooks.TaskRunLeaseRecoveredPayload{},
+	sdkLoopExecutionLeaseExtendedPayloadValue: {
+		Name:  sdkLoopExecutionLeaseExtendedPayloadValue,
+		Value: hooks.LoopExecutionLeaseExtendedPayload{},
 	},
-	"TaskRunReleasedPayload": {
-		Name:  "TaskRunReleasedPayload",
-		Value: hooks.TaskRunReleasedPayload{},
+	sdkLoopExecutionLeaseExpiredPayloadValue: {
+		Name:  sdkLoopExecutionLeaseExpiredPayloadValue,
+		Value: hooks.LoopExecutionLeaseExpiredPayload{},
 	},
-	"TaskRunCompletedPayload": {
-		Name:  "TaskRunCompletedPayload",
-		Value: hooks.TaskRunCompletedPayload{},
+	sdkLoopExecutionLeaseRecoveredPayloadValue: {
+		Name:  sdkLoopExecutionLeaseRecoveredPayloadValue,
+		Value: hooks.LoopExecutionLeaseRecoveredPayload{},
 	},
-	"TaskRunFailedPayload": {
-		Name:  "TaskRunFailedPayload",
-		Value: hooks.TaskRunFailedPayload{},
+	sdkLoopExecutionReleasedPayloadValue: {
+		Name:  sdkLoopExecutionReleasedPayloadValue,
+		Value: hooks.LoopExecutionReleasedPayload{},
 	},
-	sdkTaskRunPreClaimPatchValue: {Name: sdkTaskRunPreClaimPatchValue, Value: hooks.TaskRunPreClaimPatch{}},
-	"TaskRunObservationPatch":    {Name: "TaskRunObservationPatch", Value: hooks.TaskRunObservationPatch{}},
-	sdkLoopContextValue:          {Name: sdkLoopContextValue, Value: hooks.LoopContext{}},
+	sdkLoopExecutionTerminalPayloadValue: {
+		Name:  sdkLoopExecutionTerminalPayloadValue,
+		Value: hooks.LoopExecutionTerminalPayload{},
+	},
 	sdkLoopLifecyclePayloadValue: {Name: sdkLoopLifecyclePayloadValue, Value: hooks.LoopLifecyclePayload{}},
 	sdkLoopStartedPayloadValue:   {Name: sdkLoopStartedPayloadValue, Value: hooks.LoopStartedPayload{}},
 	sdkLoopTerminalPayloadValue:  {Name: sdkLoopTerminalPayloadValue, Value: hooks.LoopTerminalPayload{}},

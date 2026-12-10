@@ -21,10 +21,10 @@ func (g *GoalRepo) GrantAndReactivate(ctx context.Context, req goal.GrantRequest
 		return err
 	}
 	now := g.now()
-	return g.withTaskImmediateTransaction(
+	return g.withImmediateTransaction(
 		ctx,
 		"grant and reactivate goal checkpoint",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			return grantAndReactivateWithExecutor(ctx, exec, req, now)
 		},
 	)
@@ -32,7 +32,7 @@ func (g *GoalRepo) GrantAndReactivate(ctx context.Context, req goal.GrantRequest
 
 func grantAndReactivateWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.GrantRequest,
 	now time.Time,
 ) error {
@@ -80,7 +80,7 @@ func grantAndReactivateWithExecutor(
 
 func persistGoalGrantCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.GrantRequest,
 	grantID int64,
 	consumed bool,
@@ -104,7 +104,7 @@ func persistGoalGrantCheckpoint(
 
 func projectGoalGrantOutput(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.GrantRequest,
 	checkpoint goal.Checkpoint,
 	turnLimit int,
@@ -130,7 +130,7 @@ func (g *GoalRepo) CheckpointControl(ctx context.Context, req goal.ControlCheckp
 		return err
 	}
 	now := g.now()
-	return g.withTaskImmediateTransaction(ctx, "checkpoint goal control", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "checkpoint goal control", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
 		}
@@ -149,7 +149,7 @@ func (g *GoalRepo) CheckpointControl(ctx context.Context, req goal.ControlCheckp
 			LoopRunID: string(req.Key.LoopRunID), Generation: int64(req.Key.Generation),
 			NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 			ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.ExpectedBindingEpoch),
-			ExpectedPhase: strings.TrimSpace(req.ExpectedPhase), TaskRunID: goalRequiredSQLString(req.TaskRunID),
+			ExpectedPhase: strings.TrimSpace(req.ExpectedPhase), ExecutionID: goalRequiredSQLString(req.ExecutionID),
 			QueueEntryID: goalRequiredSQLString(req.QueueEntryID), PromptID: goalRequiredSQLString(req.PromptID),
 		})
 		if err != nil {
@@ -218,7 +218,7 @@ func goalGrantKindScopeValid(kind goal.ControlGrantKind, scope goal.ControlGrant
 	}
 }
 
-func incrementGoalBudgetVersion(ctx context.Context, exec taskSQLExecutor, runID looppkg.RunID) error {
+func incrementGoalBudgetVersion(ctx context.Context, exec globalSQLExecutor, runID looppkg.RunID) error {
 	affected, err := sqlcgen.New(exec).IncrementGoalBudgetVersion(ctx, string(runID))
 	if err != nil {
 		return fmt.Errorf("store: increment goal budget version: %w", err)

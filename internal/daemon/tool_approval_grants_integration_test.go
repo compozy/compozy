@@ -159,12 +159,12 @@ func testDaemonE2EToolApprovalGrantsPersistAcrossRestartAndMatchSurfaces(t *test
 		Scope:    toolspkg.ApprovalGrantScopeTool,
 	})
 	udsSet := setApprovalGrantUDS(t, ctx, first, workspaceID, compozycontract.ToolApprovalGrantSetRequest{
-		ToolID:   toolspkg.ToolIDTaskList,
+		ToolID:   toolspkg.ToolIDLoopList,
 		Decision: toolspkg.ApprovalGrantAllow,
 		Scope:    toolspkg.ApprovalGrantScopeTool,
 	})
 	cliSet := setApprovalGrantCLI(t, ctx, first, workspaceID, compozycontract.ToolApprovalGrantSetRequest{
-		ToolID:    toolspkg.ToolIDTaskList,
+		ToolID:    toolspkg.ToolIDLoopList,
 		Decision:  toolspkg.ApprovalGrantAllow,
 		Scope:     toolspkg.ApprovalGrantScopeAgent,
 		AgentName: mockSpec.AgentName,

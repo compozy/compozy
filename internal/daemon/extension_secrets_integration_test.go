@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/httpapi"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
@@ -28,7 +29,6 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -172,7 +172,7 @@ type extensionSecretIntegrationHarnessOptions struct {
 }
 
 type extensionSecretIntegrationHarness struct {
-	actor         taskpkg.ActorContext
+	actor         actorpkg.Context
 	db            *globaldb.GlobalDB
 	failingVault  *extensionSecretFailingVault
 	service       *daemonExtensionService
@@ -288,20 +288,20 @@ func newExtensionSecretIntegrationActor(
 	t *testing.T,
 	workspaceID string,
 	reason string,
-) taskpkg.ActorContext {
+) actorpkg.Context {
 	t.Helper()
 	if workspaceID == "" {
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, reason)
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindHTTP, reason)
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
 		actor.ReadScope = store.ReadScope{ProfileID: store.DefaultProfileID}
 		return actor
 	}
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		workspaceID,
-		taskpkg.OriginKindHTTP,
+		actorpkg.OriginKindHTTP,
 		reason,
 	)
 	if err != nil {
@@ -1227,7 +1227,7 @@ binding = { type = "env", name = "BOUND_SECRET" }
 	}
 	_, err = service.Enable(ctx, name, contract.EnableExtensionRequest{}, actor)
 	assertMissing(err)
-	agent, err := taskpkg.DeriveAgentSessionActorContext("session-enable", workspace)
+	agent, err := actorpkg.DeriveAgentSessionContext("session-enable", workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1908,7 +1908,7 @@ func newExtensionVaultProductionEngine(
 		options := httpServerOptions(&deps)
 		options = append(options, httpapi.WithEngine(engine), httpapi.WithTerminalProvider(nil),
 			httpapi.WithSessionManager(authoredContextSessionManager()),
-			httpapi.WithTaskService(&apitest.StubTaskManager{}), httpapi.WithObserver(apitest.StubObserver{}),
+			httpapi.WithObserver(apitest.StubObserver{}),
 			httpapi.WithWorkspaceResolver(apitest.StubWorkspaceService{}))
 		if _, err := httpapi.New(options...); err != nil {
 			t.Fatal(err)
@@ -1921,7 +1921,6 @@ func newExtensionVaultProductionEngine(
 			udsapi.WithTerminalProvider(nil),
 			udsapi.WithSocketPath(shortSocketPath(t)),
 			udsapi.WithSessionManager(authoredContextSessionManager()),
-			udsapi.WithTaskService(&apitest.StubTaskManager{}),
 			udsapi.WithObserver(apitest.StubObserver{}),
 			udsapi.WithWorkspaceResolver(apitest.StubWorkspaceService{}),
 		)

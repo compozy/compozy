@@ -62,7 +62,6 @@ func TestCLIToolCommandsMatchUDSContractsIntegration(t *testing.T) {
 		udsapi.WithSocketPath(cfg.Daemon.Socket),
 		udsapi.WithLogger(discardLogger()),
 		udsapi.WithSessionManager(&testutil.StubSessionManager{}),
-		udsapi.WithTaskService(&testutil.StubTaskManager{}),
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(testutil.StubWorkspaceService{
 			ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {

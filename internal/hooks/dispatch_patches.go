@@ -174,26 +174,6 @@ func applyCoordinatorSpawnPatch(
 	return payload
 }
 
-func applyTaskRunPreClaimPatch(
-	payload TaskRunPreClaimPayload,
-	patch TaskRunPreClaimPatch,
-) TaskRunPreClaimPayload {
-	if patch.Deny {
-		payload.Denied = true
-		payload.DenyReason = patch.DenyReason
-	}
-	if patch.AddRequiredCapabilities != nil {
-		payload.Criteria.RequiredCapabilities = unionStringSet(
-			payload.Criteria.RequiredCapabilities,
-			patch.AddRequiredCapabilities,
-		)
-	}
-	if patch.PriorityMin != nil && *patch.PriorityMin > payload.Criteria.PriorityMin {
-		payload.Criteria.PriorityMin = *patch.PriorityMin
-	}
-	return payload
-}
-
 func applyLoopGenerationPrePatch(
 	payload LoopGenerationPrePayload,
 	patch LoopGenerationPrePatch,

@@ -1386,6 +1386,31 @@ func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestLoadSessionComponentCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"Should enable the startup component catalog by default [UT-019]", "", true},
+		{"Should honor an explicit false component catalog overlay [UT-019]", "[session]\ncomponent_catalog = false\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("COMPOZY_HOME", home)
+			writeFile(t, filepath.Join(home, ConfigName), tc.body)
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Session.ComponentCatalog; got != tc.want {
+				t.Fatalf("Session.ComponentCatalog = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadSessionDeriveConfig(t *testing.T) {
 	load := func(t *testing.T, workspaceTOML string) (Config, error) {
 		t.Helper()
@@ -1905,55 +1930,55 @@ allow_unverified = true
 func TestLoadRejectsTimeoutOnSessionBackedRoles(t *testing.T) {
 	t.Parallel()
 
-	for _, role := range []RoleName{
-		RoleCoordinator,
-		RoleAutoTitle,
-	} {
-		t.Run("Should reject timeout on "+string(role), func(t *testing.T) {
-			t.Parallel()
+	t.Run("Should reject timeout on "+string(RoleAutoTitle), func(t *testing.T) {
+		t.Parallel()
 
-			contents := []byte("[roles." + string(role) + "]\ntimeout = \"1s\"\n")
-			_, err := loadConfigOverlayBytes(contents, "roles.toml")
-			if err == nil {
-				t.Fatal("loadConfigOverlayBytes() error = nil, want unknown-key rejection")
-			}
-			path := "roles." + string(role) + ".timeout"
-			if !strings.Contains(err.Error(), path) {
-				t.Fatalf("loadConfigOverlayBytes() error = %v, want %s", err, path)
-			}
-		})
-	}
+		contents := []byte("[roles." + string(RoleAutoTitle) + "]\ntimeout = \"1s\"\n")
+		_, err := loadConfigOverlayBytes(contents, "roles.toml")
+		if err == nil {
+			t.Fatal("loadConfigOverlayBytes() error = nil, want unknown-key rejection")
+		}
+		path := "roles." + string(RoleAutoTitle) + ".timeout"
+		if !strings.Contains(err.Error(), path) {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want %s", err, path)
+		}
+	})
+
+	t.Run("Should ignore retired coordinator role keys", func(t *testing.T) {
+		t.Parallel()
+
+		contents := []byte("[roles.coordinator]\ntimeout = \"1s\"\n")
+		if _, err := loadConfigOverlayBytes(contents, "roles.toml"); err != nil {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want retired coordinator key ignored", err)
+		}
+	})
 }
 
 func TestLoadRejectsRemovedConfigKeys(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name    string
-		config  string
-		wantKey string
-	}{
-		{
-			name:    "Should reject the autonomy coordinator table",
-			config:  "[autonomy.coordinator]\nenabled = true\n",
-			wantKey: "autonomy.coordinator",
-		},
+	t.Run("Should ignore the retired autonomy coordinator table", func(t *testing.T) {
+		t.Parallel()
 
-		{
-			name:    "Should reject the session auto title flag",
-			config:  "[session]\nauto_title_enabled = false\n",
-			wantKey: "session.auto_title_enabled",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		if _, err := loadConfigOverlayBytes(
+			[]byte("[autonomy.coordinator]\nenabled = true\n"),
+			"removed-role-key.toml",
+		); err != nil {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want retired autonomy table ignored", err)
+		}
+	})
 
-			_, err := loadConfigOverlayBytes([]byte(tc.config), "removed-role-key.toml")
-			if err == nil || !strings.Contains(err.Error(), tc.wantKey) {
-				t.Fatalf("loadConfigOverlayBytes() error = %v, want removed key %s", err, tc.wantKey)
-			}
-		})
-	}
+	t.Run("Should reject the session auto title flag", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := loadConfigOverlayBytes(
+			[]byte("[session]\nauto_title_enabled = false\n"),
+			"removed-role-key.toml",
+		)
+		if err == nil || !strings.Contains(err.Error(), "session.auto_title_enabled") {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want removed key session.auto_title_enabled", err)
+		}
+	})
 }
 
 func TestLoadRejectsUnknownSkillsConfigKeys(t *testing.T) {

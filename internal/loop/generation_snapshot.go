@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
-// GenerationSnapshotPayload is the loop-owned payload carried by task.GenerationSnapshot.
+// GenerationSnapshotPayload is the loop-owned payload carried by GenerationSnapshot.
 type GenerationSnapshotPayload struct {
 	Outputs               []GenerationOutput                `json:"outputs,omitempty"`
 	Attempts              []NodeAttempt                     `json:"attempts,omitempty"`
@@ -38,22 +38,22 @@ type GenerationOutput struct {
 	ArtifactName     string           `json:"artifact_name,omitempty"`
 	Status           string           `json:"status"`
 	OutputRef        string           `json:"output_ref,omitempty"`
-	TaskRunID        string           `json:"task_run_id,omitempty"`
+	ExecutionID      string           `json:"execution_id,omitempty"`
 	ChildLoopRunID   string           `json:"child_loop_run_id,omitempty"`
 	ResolvedRuntime  *ResolvedRuntime `json:"resolved_runtime,omitzero"`
 	Attempt          int              `json:"attempt,omitzero"`
 	NextAttemptAt    *time.Time       `json:"next_attempt_at,omitempty"`
 	FirstScheduledAt *time.Time       `json:"first_scheduled_at,omitempty"`
 	Epoch            int64            `json:"epoch,omitzero"`
-	// SessionID is the ACP session bound to the cell's task run; it is a
+	// SessionID is the ACP session bound to the cell's execution; it is a
 	// read-model join and never part of snapshot state.
 	SessionID string `json:"-"`
-	// TaskRunStatus is the current task-run lifecycle state joined by the
+	// ExecutionStatus is the current execution lifecycle state joined by the
 	// roster read model; it is never part of snapshot state.
-	TaskRunStatus task.RunStatus `json:"-"`
-	// TaskRunTokensUsed is the task run's retained cumulative usage joined by
+	ExecutionStatus execution.Status `json:"-"`
+	// ExecutionTokensUsed is the execution's retained cumulative usage joined by
 	// the roster read model; it is never part of snapshot state.
-	TaskRunTokensUsed int64 `json:"-"`
+	ExecutionTokensUsed int64 `json:"-"`
 	// ExpectedEpoch is the cell epoch observed by the planner. It is used only
 	// for compare-and-swap and is never stored as domain state.
 	ExpectedEpoch *int64 `json:"expected_epoch,omitzero"`
@@ -69,10 +69,10 @@ type GenerationOutputBlob struct {
 	At        time.Time       `json:"at"`
 }
 
-// StoreFinalizer writes loop-owned generation snapshots inside task transactions.
+// StoreFinalizer writes loop-owned generation snapshots inside coordinator transactions.
 type StoreFinalizer struct{}
 
-var _ task.GenerationStateFinalizer = (*StoreFinalizer)(nil)
+var _ GenerationStateFinalizer = (*StoreFinalizer)(nil)
 
 // NewStoreFinalizer constructs a loop generation snapshot writer.
 func NewStoreFinalizer() *StoreFinalizer {
@@ -82,8 +82,8 @@ func NewStoreFinalizer() *StoreFinalizer {
 // WriteGenerationSnapshot upserts loop_generation_outputs rows in the caller-owned transaction.
 func (f *StoreFinalizer) WriteGenerationSnapshot(
 	ctx context.Context,
-	tx task.Tx,
-	snap task.GenerationSnapshot,
+	tx Tx,
+	snap GenerationSnapshot,
 ) error {
 	if tx == nil {
 		return fmt.Errorf("%w: transaction is required", ErrValidation)
@@ -110,7 +110,7 @@ func (f *StoreFinalizer) WriteGenerationSnapshot(
 
 func writeSnapshotOutputs(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	generation int,
 	payload GenerationSnapshotPayload,
@@ -147,7 +147,7 @@ func writeSnapshotOutputs(
 
 func writeSnapshotControls(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	payload GenerationSnapshotPayload,
 ) error {
@@ -161,7 +161,7 @@ func writeSnapshotControls(
 
 func writeSnapshotWaitsAndRequests(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	generation int,
 	payload GenerationSnapshotPayload,
@@ -181,7 +181,7 @@ func writeSnapshotWaitsAndRequests(
 
 func writeRequestIntent(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	generation int,
 	intent RequestIntent,
@@ -220,7 +220,7 @@ func writeRequestIntent(
 
 func writeNodeWaitIntent(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	generation int,
 	intent NodeWaitIntent,
@@ -306,7 +306,7 @@ func (b GenerationOutputBlob) validate() error {
 	return nil
 }
 
-func writeGenerationOutputBlob(ctx context.Context, tx task.Tx, blob GenerationOutputBlob) error {
+func writeGenerationOutputBlob(ctx context.Context, tx Tx, blob GenerationOutputBlob) error {
 	if err := store.UpsertLoopOutputBlob(ctx, tx, blob.OutputRef, blob.Payload, blob.At); err != nil {
 		return fmt.Errorf("loop: write generation output blob %q: %w", blob.OutputRef, err)
 	}

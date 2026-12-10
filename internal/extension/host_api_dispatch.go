@@ -8,6 +8,7 @@ import (
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
@@ -26,6 +27,12 @@ func (h *HostAPIHandler) Handle(
 	}
 
 	method = strings.TrimSpace(method)
+	if replacement, isRetired := retired.Lookup(retired.HostMethod, method); isRetired {
+		return nil, hostAPIRetiredRPCError(&ErrHostAPIRetiredError{
+			Method:      method,
+			Replacement: replacement,
+		})
+	}
 	handler, ok := h.methods[method]
 	if !ok {
 		return nil, methodNotFoundRPCError(method)
@@ -66,11 +73,18 @@ func (h *HostAPIHandler) HandleMethod(method string) subprocess.HandlerFunc {
 	}
 }
 
-// MethodHandlers returns the subprocess-compatible handler set for every Host API method.
+// MethodHandlers returns the subprocess-compatible handler set for every Host API method,
+// including retired Task Host API methods so they return host_api_retired over real transport.
 func (h *HostAPIHandler) MethodHandlers() map[string]subprocess.HandlerFunc {
-	out := make(map[string]subprocess.HandlerFunc, len(h.methods))
+	retiredMethods := retired.Names(retired.HostMethod)
+	out := make(map[string]subprocess.HandlerFunc, len(h.methods)+len(retiredMethods))
 	for method := range h.methods {
 		out[method] = h.HandleMethod(method)
+	}
+	for _, method := range retiredMethods {
+		if _, exists := out[method]; !exists {
+			out[method] = h.HandleMethod(method)
+		}
 	}
 	return out
 }

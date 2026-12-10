@@ -37,6 +37,8 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (filters.state !== undefined) normalized.state = filters.state;
   if (filters.type !== undefined) normalized.type = filters.type;
   if (agent) normalized.agent = agent;
+  if (filters.annotation_namespace) normalized.annotation_namespace = filters.annotation_namespace;
+  if (filters.annotation_key) normalized.annotation_key = filters.annotation_key;
   const parent = normalizedText(filters.parent);
   const root = normalizedText(filters.root);
   if (parent) normalized.parent = parent;

@@ -26,7 +26,7 @@ func (g *GoalRepo) RejectPreparedGoalPrompt(
 		return err
 	}
 	now := g.now().UTC()
-	return g.withTaskImmediateTransaction(ctx, "reject prepared Goal prompt", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "reject prepared Goal prompt", func(exec globalSQLExecutor) error {
 		checkpoint, err := loadGoalCheckpointWithExecutor(ctx, exec, req.Key)
 		if err != nil {
 			return err
@@ -40,7 +40,7 @@ func (g *GoalRepo) RejectPreparedGoalPrompt(
 		}
 		if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
 			checkpoint.BindingEpoch != req.ExpectedBindingEpoch || checkpoint.Phase != goalCheckpointPhaseQueued ||
-			checkpoint.TaskRunID != strings.TrimSpace(req.TaskRunID) ||
+			checkpoint.ExecutionID != strings.TrimSpace(req.ExecutionID) ||
 			checkpoint.QueueEntryID != strings.TrimSpace(req.QueueEntryID) ||
 			checkpoint.PromptID != strings.TrimSpace(req.PromptID) {
 			return goalControlStaleError("rejected Goal prompt checkpoint owner changed")
@@ -48,7 +48,7 @@ func (g *GoalRepo) RejectPreparedGoalPrompt(
 		if err := requireGoalPromptOwner(
 			&row,
 			req.Key,
-			req.TaskRunID,
+			req.ExecutionID,
 			req.QueueEntryID,
 			req.ExpectedBindingEpoch,
 		); err != nil {
@@ -67,7 +67,7 @@ func (g *GoalRepo) RejectPreparedGoalPrompt(
 
 func persistRejectedGoalQueueRow(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.RejectPreparedPromptRequest,
 	now time.Time,
 ) error {
@@ -82,7 +82,7 @@ func persistRejectedGoalQueueRow(
 		ID:             strings.TrimSpace(req.QueueEntryID),
 		LoopRunID:      goalNullableString(string(req.Key.LoopRunID)),
 		PromptID:       goalNullableString(req.PromptID),
-		TaskRunID:      strings.TrimSpace(req.TaskRunID),
+		ExecutionID:    strings.TrimSpace(req.ExecutionID),
 		OwnerEpoch: goalNullableInt64(
 			&req.ExpectedControlEpoch,
 		),
@@ -97,7 +97,7 @@ func persistRejectedGoalQueueRow(
 // advanceRejectedGoalCheckpoint advances ticket identity while accounting separately for daemon wait deferrals.
 func advanceRejectedGoalCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.RejectPreparedPromptRequest,
 	nextAttempt int,
 	now time.Time,
@@ -108,7 +108,7 @@ func advanceRejectedGoalCheckpoint(
 		LoopRunID: string(req.Key.LoopRunID), Generation: int64(req.Key.Generation),
 		NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 		ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.ExpectedBindingEpoch),
-		TaskRunID: goalNullableString(req.TaskRunID), QueueEntryID: goalNullableString(req.QueueEntryID),
+		ExecutionID: goalNullableString(req.ExecutionID), QueueEntryID: goalNullableString(req.QueueEntryID),
 		PromptID: goalNullableString(req.PromptID),
 	})
 	if err != nil {
@@ -135,7 +135,7 @@ func validateRejectedGoalPromptRequest(req goal.RejectPreparedPromptRequest) err
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(string(req.ReasonCode)) == "" {
 		return fmt.Errorf("%w: rejected Goal prompt identity is incomplete", looppkg.ErrValidation)
 	}

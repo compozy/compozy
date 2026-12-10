@@ -16,7 +16,7 @@ var mcpTools = []toolspkg.Descriptor{
 		false,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDMCP},
-		[]string{mcpKey, "session"},
+		[]string{mcpKey, descriptorKeywordSession},
 		[]string{"session mcp servers"},
 	),
 	nativeDescriptor(

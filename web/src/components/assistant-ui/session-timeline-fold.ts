@@ -19,6 +19,7 @@ import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { aggregateChangedFiles } from "./session-timeline-changed-files";
+import { componentRowsFor, withoutComponents } from "./session-timeline-components";
 import { summarizeToolGroup } from "./session-timeline-summary";
 import {
   type DeriveSessionRowsOptions,
@@ -155,21 +156,27 @@ function foldTurnGroup(
     // The fold's own sentence already carries the counts: inside it the settled
     // tool-only calls read as their ToolCallRows. Mixed work retains its ordered disclosure
     // (task_07 VC-05 open body).
-    rows: rowsInsideFold.map(row =>
-      row.kind === "work" && row.summary && !row.entries.some(entry => entry.kind === "reasoning")
-        ? { ...row, summary: null, expanded: false }
-        : row
-    ),
+    // Cards of folded calls stand below the fold line (D1), so the fold body never repeats them.
+    rows: rowsInsideFold.map(row => {
+      if (row.kind !== "work") return row;
+      const bare = withoutComponents(row);
+      return bare.summary && !bare.entries.some(entry => entry.kind === "reasoning")
+        ? { ...bare, summary: null, expanded: false }
+        : bare;
+    }),
   };
   const visibleRows: SessionRow[] = [];
   let foldInserted = false;
   for (const row of rowsBeforeTerminal) {
     if (isPersistentTurnRow(row)) {
       visibleRows.push(row);
-    } else if (!foldInserted) {
+      continue;
+    }
+    if (!foldInserted) {
       visibleRows.push(foldRow);
       foldInserted = true;
     }
+    if (row.kind === "work") visibleRows.push(...componentRowsFor(row));
   }
   if (hasTerminalText) visibleRows.push(terminal);
   return visibleRows;
@@ -187,6 +194,8 @@ function isPersistentTurnRow(row: SessionRow): boolean {
   if (row.kind === "subagents") return row.live;
   // A message to another session is said, not worked: its "Sent to" card stays (S3).
   if (row.kind === "session-message") return true;
+  // A component card shows a tool result to the operator: a fold never hides it (D1).
+  if (row.kind === "component") return true;
   if (row.kind === "work") {
     return (
       row.summary === null &&

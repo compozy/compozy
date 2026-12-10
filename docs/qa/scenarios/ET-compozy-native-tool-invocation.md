@@ -16,11 +16,12 @@ last_report: docs/qa/reports/2026-09-10-beta24-daemon-cpu.md
 overlaps: ET-native-tool-approval-grants; ET-workspace-host-api-mcp
 ---
 
-Passed in the 2026-07-30 final rerun: a real Codex-managed task-role session bound nine hosted
-native descriptors in 4 ms, claimed run `run-d24b7bddfc76b2d4`, maintained its lease with two
-heartbeats, and completed it through `compozy__task_run_complete`. The resulting Go canary service
-passed three tests; Python and shell verification also passed. This directly exercises managed
-session calls through `compozy-hosted-tools` without a CLI lease substitute.
+Passed in the 2026-07-30 final rerun: a real Codex-managed session bound nine hosted native
+descriptors in 4 ms, claimed run `run-d24b7bddfc76b2d4`, maintained its lease with two heartbeats,
+and completed it through the pre-v0.9.0 run-completion tool (retired in v0.9.0; Loop execution
+inspection now uses `compozy__loop_executions` and `compozy__loop_execution_result`). The resulting
+Go canary service passed three tests; Python and shell verification also passed. This directly
+exercises managed session calls through `compozy-hosted-tools` without a CLI lease substitute.
 
 QA impact 2026-07-26: native ToolIDs, ToolsetIDs, and the hosted MCP façade now
 use the Compozy namespaces. Planning flag only; the next QA cycle owns real
@@ -148,14 +149,15 @@ verdict: the operator forbids local verification on the saturated machine, so CI
 owns automated validation and the live profile remains unmeasured. Historical
 scenario verdicts above are unchanged.
 
-QA impact #1545 (CI-only verification; no local runtime walk): tool info/search must describe
-`compozy__task_recover` as operator-only before approval. A bound-session refusal names
-`compozy task recover`. Native terminal exec/open reject a whitespace-only `worktree` before
-approval/root resolution. Heartbeat wake accepts omitted `source` as manual and exact documented
-enum members; explicit empty/padded native values fail schema validation. For legacy scheduler
-and harness wakes, edit policy A→B→A and then remove it: each wake follows the current policy,
-reuses A's immutable snapshot, and stops policy dispatch after deletion. Dry run reuses an existing
-matching snapshot ID without writing any snapshot or revision.
+QA impact #1545 (CI-only verification; no local runtime walk; updated for v0.9.0 loop-substrate
+cutover): retired `compozy__task_*` tools (formerly including the operator-only task recover tool)
+no longer appear in tool info/search; surviving operator-gated native tools still declare
+operator-only requirements before approval. Native terminal exec/open reject a whitespace-only
+`worktree` before approval/root resolution. Heartbeat wake accepts omitted `source` as manual and
+exact documented enum members; explicit empty/padded native values fail schema validation. For
+legacy scheduler and harness wakes, edit policy A→B→A and then remove it: each wake follows the
+current policy, reuses A's immutable snapshot, and stops policy dispatch after deletion. Dry run
+reuses an existing matching snapshot ID without writing any snapshot or revision.
 Scheduler batches with mixed resolved limits use one shared sent count: a lower target limit
 blocks excess wakes, and a higher target limit cannot exceed the daemon cap. Rate-limited
 requests retain their ordered decision and persisted audit state without dispatching a prompt.

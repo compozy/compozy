@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func dependenciesSucceededForOutput(
@@ -148,7 +148,7 @@ func fanOutMaxParallel(outputs []GenerationOutput, fanOutID dsl.NodeID) int {
 }
 
 func appendReadyNodeRunsControlAware(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -176,6 +176,8 @@ func appendReadyNodeRunsControlAware(
 		if err != nil {
 			return err
 		}
+		kind := execution.KindWorker
+		var goalControlEpoch *int64
 		runID := NodeCellAttemptRunID(
 			run.ID, generation, string(node.ID), output.ItemIndex, output.Attempt,
 		)
@@ -183,6 +185,8 @@ func appendReadyNodeRunsControlAware(
 			run.ID, generation, string(node.ID), output.ItemIndex, output.Attempt,
 		)
 		if dsl.ActionKind(node.Kind) == dsl.ActionGoal {
+			kind = execution.KindGoalSegment
+			goalControlEpoch = new(initialGoalSegmentEpoch)
 			runID = GoalSegmentRunID(run.ID, generation, node.ID, output.ItemIndex, initialGoalSegmentEpoch)
 			idempotencyKey = GoalSegmentIdempotencyKey(
 				run.ID,
@@ -193,7 +197,7 @@ func appendReadyNodeRunsControlAware(
 			)
 		}
 		output.Status = generationOutputEnqueued
-		output.TaskRunID = runID
+		output.ExecutionID = runID
 		if output.FirstScheduledAt == nil {
 			output.FirstScheduledAt = new(scheduledAt.UTC())
 		}
@@ -201,13 +205,18 @@ func appendReadyNodeRunsControlAware(
 		if idx, exists := indexes[key]; exists {
 			outputs[idx] = output
 		}
-		plan.NodeRuns = append(plan.NodeRuns, task.EnqueueSpec{
-			TaskID:         coordinatorNodeTaskID(run.ID, generation, node.ID, output.ItemIndex),
-			RunID:          runID,
-			RunKind:        task.RunKindWorker,
-			LoopRunID:      string(run.ID),
-			IdempotencyKey: idempotencyKey,
-			Metadata:       metadata,
+		plan.NodeExecutions = append(plan.NodeExecutions, CoordinatorEnqueueSpec{
+			ExecutionID:      runID,
+			Kind:             kind,
+			LoopRunID:        string(run.ID),
+			Generation:       new(generation),
+			NodeID:           string(node.ID),
+			ItemIndex:        new(output.ItemIndex),
+			Attempt:          output.Attempt,
+			CellEpoch:        output.Epoch,
+			GoalControlEpoch: goalControlEpoch,
+			IdempotencyKey:   idempotencyKey,
+			Metadata:         metadata,
 		})
 	}
 	return nil

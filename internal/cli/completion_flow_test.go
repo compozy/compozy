@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
@@ -29,6 +30,44 @@ func assertCompletionStderrClean(t *testing.T, stderr string) {
 
 func TestCompletionIntegration(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should complete renderable component IDs from the selected workspace", func(t *testing.T) {
+		t.Parallel()
+		stub := &completionStubClient{
+			stubClient: &stubClient{
+				getWorkspaceRegistrationFn: func(_ context.Context, ref string) (WorkspaceRecord, error) {
+					if ref != "checkout-api" {
+						t.Fatalf("workspace ref = %q, want checkout-api", ref)
+					}
+					return WorkspaceRecord{ID: "ws_checkout"}, nil
+				},
+			},
+			listExtensionComponentsFn: func(
+				_ context.Context, extension, workspace string,
+			) (contract.ExtensionComponentsResponse, error) {
+				if extension != "" || workspace != "ws_checkout" {
+					t.Fatalf("catalog scope = (%q, %q), want all extensions in ws_checkout", extension, workspace)
+				}
+				component := contract.ExtensionComponentListItem{
+					ID: "ext.linear.issue", Title: "Issue", Status: contract.ExtensionComponentOK,
+				}
+				inactive := component
+				inactive.ID, inactive.Status = "ext.linear.disabled", contract.ExtensionComponentInactive
+				return contract.ExtensionComponentsResponse{
+					Components: []contract.ExtensionComponentListItem{component, inactive},
+				}, nil
+			},
+		}
+		code, stdout, stderr := executeRootCommandWithExit(
+			t,
+			newTestDeps(t, stub),
+			"__complete", "extension", "component", "render", "--workspace", "checkout-api", "ext.linear.",
+		)
+		assertCompletionStderrClean(t, stderr)
+		if code != 0 || stdout != "ext.linear.issue\tIssue\n:4\n" {
+			t.Fatalf("component completion exit = %d, stdout = %q", code, stdout)
+		}
+	})
 
 	t.Run("Should complete session inspect IDs with NoFileComp directive and exit 0", func(t *testing.T) {
 		t.Parallel()

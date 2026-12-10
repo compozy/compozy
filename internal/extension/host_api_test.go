@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -21,14 +20,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
-	eventspkg "github.com/compozy/compozy/internal/events"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
@@ -39,23 +39,272 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/subprocess"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	transcriptpkg "github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
-func hostAPITestTaskCatalogFilterMapper(query *taskpkg.CatalogQuery, includeLoop bool, loopRunID string) {
-	if query == nil {
-		return
-	}
-	query.LoopRunID = strings.TrimSpace(loopRunID)
-	if includeLoop || query.LoopRunID != "" || strings.TrimSpace(query.ParentTaskID) != "" {
-		query.ExcludeCreatedBy = nil
-		return
-	}
-	query.ExcludeCreatedBy = []taskpkg.ActorRef{{Kind: taskpkg.ActorKindDaemon, Ref: "loop-coordinator"}}
+func TestHostAPIHandlerLoopExecutions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should inspect only the bound owner through the runtime dispatcher", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		foreignWorkspace := env.addForeignWorkspace(t)
+		own := env.seedLoopExecution(t, "own-a", env.workspace.ID, env.marketingID)
+		env.seedLoopExecution(t, "own-b", env.workspace.ID, env.marketingID)
+		foreignProfile := env.seedLoopExecution(t, "default", env.workspace.ID, store.DefaultProfileID)
+		foreignProject := env.seedLoopExecution(t, "foreign-project", foreignWorkspace.ID, env.marketingID)
+		const name = "ext-loop-reader"
+		methods := []string{"loops/executions/list", "loops/executions/get", "loops/executions/result"}
+		key := ProfileInstanceKey(name, env.marketingID, env.workspace.ID)
+		env.grant(key.runtimeID(), methods, nil)
+		manager := &Manager{capChecker: env.checker}
+		resourceSession := &hostAPIResourceSession{Actor: resources.MutationActor{
+			Kind: resources.MutationActorKindExtension, ID: key.runtimeID(),
+			MaxScope: resources.ResourceScope{
+				Kind: resources.ResourceScopeKindWorkspaceProfile,
+				ID:   profileWorkspaceScopeID(env.workspace.ID, "marketing"),
+			},
+		}}
+		call := func(t *testing.T, method string, params any) (any, error) {
+			t.Helper()
+			raw, err := marshalParams(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return manager.wrapHostHandler(
+				key,
+				method,
+				resourceSession,
+				env.handler.HandleMethod(method),
+			)(
+				t.Context(),
+				raw,
+			)
+		}
+		result, err := call(t, methods[0], map[string]any{"limit": 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first execution.List
+		decodeResult(t, result, &first)
+		if first.Page.Total != 2 || !first.Page.HasMore || first.Page.NextCursor == "" || len(first.Executions) != 1 ||
+			first.Executions[0].ID != "own-b" || first.Executions[0].ProfileID != env.marketingID ||
+			first.Executions[0].WorkspaceID != env.workspace.ID {
+			t.Fatalf("first execution page = %+v", first)
+		}
+		result, err = call(t, methods[0], map[string]any{"limit": 1, "cursor": first.Page.NextCursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var next execution.List
+		decodeResult(t, result, &next)
+		if next.Page.Total != 2 || next.Page.HasMore || len(next.Executions) != 1 ||
+			next.Executions[0].ID != own.ExecutionID {
+			t.Fatalf("next execution page = %+v", next)
+		}
+		result, err = call(t, methods[0], map[string]any{
+			"run_id": own.RunID, "node_id": "work", "kind": []string{"worker"}, "status": "completed",
+			"ended_since": env.currentTime().Add(-time.Minute),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var filtered execution.List
+		decodeResult(t, result, &filtered)
+		if filtered.Page.Total != 1 || len(filtered.Executions) != 1 || filtered.Executions[0].ID != own.ExecutionID {
+			t.Fatalf("filtered execution page = %+v", filtered)
+		}
+		result, err = call(t, methods[1], map[string]any{"run_id": own.RunID, "execution_id": own.ExecutionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var detail execution.Detail
+		decodeResult(t, result, &detail)
+		if detail.ID != own.ExecutionID || detail.ProfileID != env.marketingID || !detail.HasResult {
+			t.Fatalf("execution detail = %+v", detail)
+		}
+		result, err = call(t, methods[2], map[string]any{
+			"run_id": own.RunID, "execution_id": own.ExecutionID, "offset": 2, "limit": 5,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page execution.ResultPage
+		decodeResult(t, result, &page)
+		payload := []byte(`{"message":"Olá世界"}`)
+		got, err := base64.StdEncoding.DecodeString(page.DataBase64)
+		if err != nil || !bytes.Equal(got, payload[2:7]) || page.Offset != 2 || page.NextOffset != 7 || page.EOF ||
+			page.TotalBytes != int64(len(payload)) {
+			t.Fatalf("execution result page = %+v (%q), %v", page, got, err)
+		}
+		for _, target := range []execution.Key{foreignProfile, foreignProject} {
+			for _, method := range methods[1:] {
+				_, err := call(t, method, map[string]any{"run_id": target.RunID, "execution_id": target.ExecutionID})
+				assertRPCErrorCode(t, err, HostAPINotFoundCode)
+				assertErrorContains(t, err, "Not found")
+			}
+		}
+		for _, workspace := range []string{foreignWorkspace.ID, "@user"} {
+			for _, method := range methods {
+				_, err := call(t, method, map[string]any{
+					"workspace_id": workspace, "run_id": own.RunID, "execution_id": own.ExecutionID,
+				})
+				assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+			}
+		}
+		for _, field := range []string{"profile", "profile_id", "all_profiles", "all_workspaces"} {
+			for _, method := range methods {
+				_, err := call(t, method, map[string]any{field: "foreign"})
+				assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+				assertErrorContains(t, err, "unknown field")
+			}
+		}
+		_, err = call(t, methods[2], map[string]any{
+			"run_id": own.RunID, "execution_id": own.ExecutionID, "offset": -1,
+		})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		assertErrorContains(t, err, "invalid result range")
+		defaultKey := ProfileInstanceKey(name, store.DefaultProfileID, env.workspace.ID)
+		env.grant(defaultKey.runtimeID(), methods, nil)
+		raw, err := marshalParams(map[string]any{"cursor": first.Page.NextCursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = manager.wrapHostHandler(
+			defaultKey,
+			methods[0],
+			nil,
+			env.handler.HandleMethod(methods[0]),
+		)(
+			t.Context(),
+			raw,
+		)
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		assertErrorContains(t, err, "cursor does not match filters")
+		raw, err = marshalParams(map[string]any{"workspace_id": foreignWorkspace.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = manager.wrapHostHandler(key, methods[0], nil, env.handler.HandleMethod(methods[0]))(t.Context(), raw)
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		assertErrorContains(t, err, "conflicts with the bound workspace")
+	})
+
+	t.Run("Should keep global instances and User reads in one concrete profile", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		const name = "ext-global-loop-reader"
+		env.grant(name, []string{"loops/executions/list", "loops/executions/get", "loops/executions/result"}, nil)
+		for _, profile := range []string{store.DefaultProfileID, env.marketingID} {
+			env.seedLoopExecution(t, "user-"+profile, "", profile)
+			env.seedLoopExecution(t, "project-"+profile, env.workspace.ID, profile)
+		}
+		for _, profile := range []string{store.DefaultProfileID, env.marketingID} {
+			ctx := withHostAPIInstanceKey(t.Context(), ProfileInstanceKey(name, profile, ""))
+			for _, workspace := range []string{"@user", env.workspace.ID} {
+				result, err := env.callWithContext(
+					ctx,
+					t,
+					name,
+					"loops/executions/list",
+					map[string]any{"workspace_id": workspace},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var list execution.List
+				decodeResult(t, result, &list)
+				if list.Page.Total != 1 || len(list.Executions) != 1 || list.Executions[0].ProfileID != profile {
+					t.Fatalf("global instance %s/%s = %+v", profile, workspace, list)
+				}
+				for _, method := range []string{"loops/executions/get", "loops/executions/result"} {
+					_, err := env.callWithContext(ctx, t, name, method, map[string]any{
+						"workspace_id": workspace,
+						"run_id":       list.Executions[0].LoopRunID,
+						"execution_id": list.Executions[0].ID,
+					})
+					if err != nil {
+						t.Fatalf("%s %s/%s: %v", method, profile, workspace, err)
+					}
+				}
+			}
+			_, err := env.callWithContext(ctx, t, name, "loops/executions/list", nil)
+			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+			assertErrorContains(t, err, "workspace_id is required")
+			foreignProfile := store.DefaultProfileID
+			if profile == store.DefaultProfileID {
+				foreignProfile = env.marketingID
+			}
+			for _, method := range []string{"loops/executions/get", "loops/executions/result"} {
+				_, err := env.callWithContext(ctx, t, name, method, map[string]any{
+					"workspace_id": "@user",
+					"run_id":       "loop-user-" + foreignProfile,
+					"execution_id": "user-" + foreignProfile,
+				})
+				assertRPCErrorCode(t, err, HostAPINotFoundCode)
+				assertErrorContains(t, err, "Not found")
+			}
+		}
+	})
+
+	t.Run("Should require declared permissions trusted identity and a configured reader", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		const name = "ext-loop-boundary"
+		methods := []string{"loops/executions/list", "loops/executions/get", "loops/executions/result"}
+		ctx := withHostAPIInstanceKey(t.Context(), ProfileInstanceKey(name, env.marketingID, env.workspace.ID))
+		for _, method := range methods {
+			_, err := env.callWithContext(ctx, t, name, method, nil)
+			assertRPCErrorCode(t, err, CapabilityDeniedCode)
+			assertErrorContains(t, err, "Capability denied")
+		}
+		env.grant(name, methods[:1], nil)
+		for _, method := range methods[1:] {
+			_, err := env.callWithContext(ctx, t, name, method, nil)
+			assertRPCErrorCode(t, err, CapabilityDeniedCode)
+			assertErrorContains(t, err, "Capability denied")
+		}
+		env.grant(name, methods, nil)
+		for _, method := range methods {
+			_, err := env.call(t, name, method, map[string]any{"workspace_id": env.workspace.ID})
+			assertRPCErrorCode(t, err, HostAPIUnavailableCode)
+			assertErrorContains(t, err, "instance identity is required")
+		}
+		WithHostAPILoopExecutions(nil)(env.handler)
+		for _, method := range methods {
+			_, err := env.callWithContext(ctx, t, name, method, nil)
+			assertRPCErrorCode(t, err, HostAPIUnavailableCode)
+			assertErrorContains(t, err, "reader is not configured")
+		}
+	})
+
+	t.Run("Should report host_api_retired for removed task methods", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		for _, method := range []string{"tasks", "tasks/get", "tasks/create", "tasks/runs"} {
+			err := env.checker.CheckHostAPI("ext-retired-task", method)
+			if _, ok := errors.AsType[*ErrHostAPIRetiredError](err); !ok {
+				t.Fatalf("CheckHostAPI(%q) = %v, want ErrHostAPIRetiredError", method, err)
+			}
+			_, callErr := env.call(t, "ext-retired-task", method, map[string]any{"id": "task-1"})
+			assertRPCErrorCode(t, callErr, HostAPIRetiredCode)
+			rpcErr, ok := errors.AsType[*subprocess.RPCError](callErr)
+			if !ok {
+				t.Fatalf("Handle(%q) error = %T, want *subprocess.RPCError", method, callErr)
+			}
+			var data map[string]string
+			if err := json.Unmarshal(rpcErr.Data, &data); err != nil {
+				t.Fatalf("Handle(%q) unmarshal data %s: %v", method, string(rpcErr.Data), err)
+			}
+			if data["code"] != ErrCodeHostAPIRetired || data["method"] != method {
+				t.Fatalf("Handle(%q) data = %#v, want code=%q method=%q",
+					method, data, ErrCodeHostAPIRetired, method)
+			}
+		}
+	})
 }
 
 func TestHostAPIHandlerSessionsRead(t *testing.T) {
@@ -248,6 +497,7 @@ func TestVerdictAndUsageWorkspaceBindings(t *testing.T) {
 	}{
 		{protocol.HostAPIMethodSessionsVerdict, HostAPIWorkspaceBindingPath, "workspace"},
 		{protocol.HostAPIMethodSessionsUsage, HostAPIWorkspaceBindingID, "workspace_id"},
+		{protocol.HostAPIMethodSessionsUsageSummary, HostAPIWorkspaceBindingID, "workspace_id"},
 	} {
 		t.Run(string(tc.method), func(t *testing.T) {
 			t.Parallel()
@@ -269,70 +519,6 @@ func TestVerdictAndUsageWorkspaceBindings(t *testing.T) {
 
 func TestHostAPIHandlerBindsWorkspaceScopedExtensionCalls(t *testing.T) {
 	t.Parallel()
-
-	// Invariant: workspace-profile calls retain both owners and reject scope widening.
-	// Owner: Host API workspace binding; canonical suite: Host API handler integration.
-	t.Run("Should bind task creation to the extension workspace and profile", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		const extensionName = "ext-profile-workspace"
-		env.grant(extensionName, []string{"tasks/create"}, []string{"task.write"})
-		key := ProfileInstanceKey(extensionName, env.marketingID, env.workspace.ID)
-		ctx := withHostAPIInstanceKey(t.Context(), key)
-		ctx = withHostAPIResourceSession(ctx, &hostAPIResourceSession{
-			Actor: resources.MutationActor{
-				Kind: resources.MutationActorKindExtension,
-				ID:   key.runtimeID(),
-				MaxScope: resources.ResourceScope{
-					Kind: resources.ResourceScopeKindWorkspaceProfile,
-					ID:   profileWorkspaceScopeID(env.workspace.ID, "marketing"),
-				},
-			},
-		})
-		result, err := env.callWithContext(ctx, t, extensionName, "tasks/create", map[string]any{
-			"title": "Profile workspace task",
-			"draft": true,
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/create omitted scope) error = %v", err)
-		}
-		var created apicontract.TaskPayload
-		decodeResult(t, result, &created)
-		stored, err := env.registry.GetTask(t.Context(), created.ID)
-		if err != nil {
-			t.Fatalf("GetTask(%q) error = %v", created.ID, err)
-		}
-		if stored.Scope != taskpkg.ScopeWorkspace || stored.WorkspaceID != env.workspace.ID ||
-			stored.ProfileID != env.marketingID {
-			t.Fatalf("stored task ownership = %#v, want bound workspace and marketing profile", stored)
-		}
-
-		foreignWorkspace := env.addForeignWorkspace(t)
-		for _, tc := range []struct {
-			name   string
-			params map[string]any
-		}{
-			{
-				name: "Should reject a foreign workspace",
-				params: map[string]any{
-					"title": "Foreign task", "scope": "workspace", "workspace": foreignWorkspace.ID,
-				},
-			},
-			{
-				name:   "Should reject global scope",
-				params: map[string]any{"title": "Global task", "scope": "global"},
-			},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
-				_, err := env.callWithContext(ctx, t, extensionName, "tasks/create", tc.params)
-				assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-				assertErrorContains(t, err, "conflicts with the bound workspace")
-			})
-		}
-	})
 
 	t.Run("Should bind workspace-scoped extension calls", func(t *testing.T) {
 		t.Parallel()
@@ -1715,6 +1901,82 @@ func TestHostAPIHandlerRetiredMethodReturnsMethodNotFound(t *testing.T) {
 			t.Fatalf("Statuses() = %#v, want a running extension", statuses)
 		}
 	})
+
+	t.Run("Should return host_api_retired with replacement over transport", func(t *testing.T) {
+		t.Parallel()
+
+		env := newRegistryTestEnv(t)
+		marker := filepath.Join(t.TempDir(), "retired-task-host-api.json")
+		fixture := createManagerTestExtension(t, managerTestManifest("ext-retired-task", managerManifestOptions{
+			command:      helperCommand(t),
+			args:         helperArgs(),
+			withEnv:      helperEnv("retired_task_host_call", marker),
+			capabilities: []string{"tool.provider"},
+			permissions:  []string{"logs/list"},
+		}), nil)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		hostAPI := NewHostAPIHandler(nil, nil, nil)
+		opts := make([]Option, 0, len(hostAPI.MethodHandlers()))
+		for method, handler := range hostAPI.MethodHandlers() {
+			opts = append(opts, WithHostMethodHandler(method, handler))
+		}
+		manager := NewManager(env.registry, opts...)
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(testutil.Context(t)); err != nil {
+				t.Errorf("Stop() error = %v", err)
+			}
+		})
+		manager.mu.RLock()
+		var process processHandle
+		for _, ext := range manager.extensions {
+			process = ext.process
+		}
+		manager.mu.RUnlock()
+		if process == nil {
+			t.Fatal("running extension process is missing")
+		}
+		if err := process.Call(t.Context(), "health_check", nil, nil); err != nil {
+			t.Fatalf("Call(health_check) error = %v", err)
+		}
+		waitForManagerCondition(t, time.Second, func() bool {
+			_, err := os.Stat(marker)
+			return err == nil
+		})
+		response, err := os.ReadFile(marker)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		var rpcError struct {
+			Code    int            `json:"code"`
+			Message string         `json:"message"`
+			Data    map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(response, &rpcError); err != nil {
+			t.Fatalf("Unmarshal() error = %v", err)
+		}
+		if rpcError.Code != HostAPIRetiredCode {
+			t.Fatalf("Host API error = %s, want code %d", response, HostAPIRetiredCode)
+		}
+		if rpcError.Data["code"] != ErrCodeHostAPIRetired {
+			t.Fatalf("Host API error data.code = %v, want %q", rpcError.Data["code"], ErrCodeHostAPIRetired)
+		}
+		if rpcError.Data["method"] != "tasks/get" {
+			t.Fatalf("Host API error data.method = %v, want tasks/get", rpcError.Data["method"])
+		}
+		if rpcError.Data["replacement"] != "loops/executions/get" {
+			t.Fatalf("Host API error data.replacement = %v, want loops/executions/get", rpcError.Data["replacement"])
+		}
+		if rpcError.Data["removed_in"] != "v0.9.0" {
+			t.Fatalf("Host API error data.removed_in = %v, want v0.9.0", rpcError.Data["removed_in"])
+		}
+		statuses := manager.Statuses()
+		if len(statuses) != 1 || !statuses[0].Active {
+			t.Fatalf("Statuses() = %#v, want a running extension", statuses)
+		}
+	})
 }
 
 func TestHostAPIHandlerObserveHealthReturnsSnapshot(t *testing.T) {
@@ -2555,7 +2817,7 @@ func TestHostAPIHandlerAutomationCreateTargetParity(t *testing.T) {
 		[]string{"automation.write"},
 	)
 
-	jobResult, err := env.call(t, "ext-automation-targets", "automation/jobs/create", map[string]any{
+	_, err := env.call(t, "ext-automation-targets", "automation/jobs/create", map[string]any{
 		"name":         "host-api-task-job",
 		"scope":        "workspace",
 		"workspace_id": env.workspace.RootDir,
@@ -2568,14 +2830,7 @@ func TestHostAPIHandlerAutomationCreateTargetParity(t *testing.T) {
 			"title": "Scheduled task",
 		},
 	})
-	if err != nil {
-		t.Fatalf("Handle(automation/jobs/create task target) error = %v", err)
-	}
-	var job automationpkg.Job
-	decodeResult(t, jobResult, &job)
-	if job.TargetKind != automationpkg.TargetKindAgent || job.Task == nil || job.Task.Title != "Scheduled task" {
-		t.Fatalf("created task job = %#v, want preserved target kind and task config", job)
-	}
+	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
 
 	triggerResult, err := env.call(
 		t,
@@ -3128,11 +3383,9 @@ func TestHostAPIHandlerAutomationGetterAndMethodHandlers(t *testing.T) {
 		t.Fatal("MethodHandlers() missing automation/jobs handler")
 	}
 	for _, method := range []protocol.HostAPIMethod{
-		protocol.HostAPIMethodTasksTimeline,
-		protocol.HostAPIMethodTasksTree,
-		protocol.HostAPIMethodTasksDashboard,
-		protocol.HostAPIMethodTasksInbox,
-		protocol.HostAPIMethodTasksRunsGet,
+		protocol.HostAPIMethodLoopExecutionsList,
+		protocol.HostAPIMethodLoopExecutionsGet,
+		protocol.HostAPIMethodLoopExecutionsResult,
 	} {
 		if _, ok := handlers[string(method)]; !ok {
 			t.Fatalf("MethodHandlers() missing %s handler", method)
@@ -3161,1999 +3414,6 @@ func TestHostAPIHandlerAutomationGetterAndMethodHandlers(t *testing.T) {
 	}
 }
 
-func TestHostAPIHandlerTaskOperationsRequireCapabilities(t *testing.T) {
-	t.Parallel()
-
-	checker := &CapabilityChecker{}
-	checker.Register("ext-denied", SourceUser, &Manifest{})
-	handler := NewHostAPIHandler(nil, nil, nil, WithHostAPICapabilityChecker(checker))
-
-	tests := []struct {
-		name   string
-		method string
-		params map[string]any
-	}{
-		{
-			name:   "ShouldDenyCreate",
-			method: "tasks/create",
-			params: map[string]any{"scope": taskpkg.ScopeGlobal, "title": "Denied create"},
-		},
-		{
-			name:   "ShouldDenyUpdate",
-			method: "tasks/update",
-			params: map[string]any{"id": "task-denied", "title": "Denied update"},
-		},
-		{
-			name:   "ShouldDenyRunStart",
-			method: "tasks/runs/start",
-			params: map[string]any{"id": "run-denied", "idempotency_key": "idem-denied"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := handler.Handle(t.Context(), "ext-denied", tt.method, mustMarshalRawMessage(t, tt.params))
-			assertCapabilityDenied(t, err, tt.method)
-		})
-	}
-}
-
-func TestHostAPIHandlerTasksCreateUsesTrustedExtensionIdentity(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should preserve draft and creator notification state across create and read", func(t *testing.T) {
-		t.Parallel()
-
-		wakeDisabled := false
-		for _, tc := range []struct {
-			name        string
-			draft       bool
-			wakeCreator *bool
-			wantWake    bool
-		}{
-			{name: "Should report a draft with the default creator notification", draft: true, wantWake: true},
-			{name: "Should report a ready task with creator notification disabled", wakeCreator: &wakeDisabled},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
-				env := newHostAPITestEnv(t)
-				const extensionName = "ext-task-state"
-				env.grant(extensionName, []string{"tasks/create", "tasks/get"}, []string{"task.read", "task.write"})
-				result, err := env.callFromWorkspace(t, extensionName, "tasks/create", apicontract.CreateTaskRequest{
-					Scope: taskpkg.ScopeWorkspace, Workspace: env.workspace.ID,
-					Title: "Task response state", Draft: tc.draft, WakeCreator: tc.wakeCreator,
-				})
-				if err != nil {
-					t.Fatalf("Handle(tasks/create) error = %v", err)
-				}
-				var created apicontract.TaskPayload
-				decodeResult(t, result, &created)
-				stored, err := env.registry.GetTask(t.Context(), created.ID)
-				if err != nil {
-					t.Fatalf("GetTask(%q) error = %v", created.ID, err)
-				}
-				if gotDraft := stored.Status == taskpkg.TaskStatusDraft; gotDraft != tc.draft ||
-					stored.WakeCreator != tc.wantWake {
-					t.Fatalf("stored task state = draft:%t wake:%t, want draft:%t wake:%t",
-						gotDraft, stored.WakeCreator, tc.draft, tc.wantWake)
-				}
-				if created.Draft != tc.draft || created.WakeCreator != tc.wantWake {
-					t.Errorf("create response state = draft:%t wake:%t, want draft:%t wake:%t",
-						created.Draft, created.WakeCreator, tc.draft, tc.wantWake)
-				}
-				result, err = env.callFromWorkspace(t, extensionName, "tasks/get", map[string]string{"id": created.ID})
-				if err != nil {
-					t.Fatalf("Handle(tasks/get) error = %v", err)
-				}
-				var detail apicontract.TaskDetailPayload
-				decodeResult(t, result, &detail)
-				if stored.LatestEventSeq == 0 || detail.Task.LatestEventSeq != stored.LatestEventSeq ||
-					detail.Summary.LatestEventSeq != stored.LatestEventSeq {
-					t.Errorf("detail event cursors = task:%d summary:%d, want persisted sequence %d > 0",
-						detail.Task.LatestEventSeq, detail.Summary.LatestEventSeq, stored.LatestEventSeq)
-				}
-				if detail.Task.Draft != tc.draft || detail.Task.WakeCreator != tc.wantWake ||
-					detail.Summary.Draft != tc.draft || detail.Summary.WakeCreator != tc.wantWake {
-					t.Fatalf("detail response state = task:%t/%t summary:%t/%t, want draft:%t wake:%t",
-						detail.Task.Draft, detail.Task.WakeCreator, detail.Summary.Draft, detail.Summary.WakeCreator,
-						tc.draft, tc.wantWake)
-				}
-			})
-		}
-	})
-
-	t.Run("Should reject client-supplied identity fields under strict decode", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name  string
-			field string
-			value map[string]any
-		}{
-			{
-				name:  "Should reject created_by independently",
-				field: "created_by",
-				value: map[string]any{"kind": "human", "ref": "spoofed-user"},
-			},
-			{
-				name:  "Should reject origin independently",
-				field: "origin",
-				value: map[string]any{"kind": "cli", "ref": "spoofed-origin"},
-			},
-		}
-		for _, testCase := range tests {
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-
-				env := newHostAPITestEnv(t)
-				env.grant("ext-tasks", []string{"tasks/create"}, []string{"task.write"})
-				params := map[string]any{
-					"scope": taskpkg.ScopeGlobal,
-					"title": "Spoofed extension task",
-				}
-				params[testCase.field] = testCase.value
-				_, err := env.call(t, "ext-tasks", "tasks/create", params)
-				if err == nil {
-					t.Fatalf("Handle(tasks/create with %s) error = nil, want invalid params", testCase.field)
-				}
-				assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-				assertErrorContains(t, err, testCase.field)
-			})
-		}
-	})
-
-	t.Run("Should stamp trusted extension identity on create", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		env.grant("ext-tasks", []string{"tasks/create"}, []string{"task.write"})
-		result, err := env.call(t, "ext-tasks", "tasks/create", map[string]any{
-			"scope": taskpkg.ScopeGlobal,
-			"title": "Trusted extension task",
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/create) error = %v", err)
-		}
-
-		var created apicontract.TaskPayload
-		decodeResult(t, result, &created)
-		stored, err := env.registry.GetTask(testutil.Context(t), created.ID)
-		if err != nil {
-			t.Fatalf("registry.GetTask(%q) error = %v", created.ID, err)
-		}
-		if got, want := stored.CreatedBy.Kind, taskpkg.ActorKindExtension; got != want {
-			t.Fatalf("stored.CreatedBy.Kind = %q, want %q", got, want)
-		}
-		if got, want := stored.CreatedBy.Ref, "ext-tasks"; got != want {
-			t.Fatalf("stored.CreatedBy.Ref = %q, want %q", got, want)
-		}
-		if got, want := stored.Origin.Kind, taskpkg.OriginKindExtension; got != want {
-			t.Fatalf("stored.Origin.Kind = %q, want %q", got, want)
-		}
-		if got, want := stored.Origin.Ref, "ext-tasks"; got != want {
-			t.Fatalf("stored.Origin.Ref = %q, want %q", got, want)
-		}
-	})
-
-	// Invariant: a Host API task response carries the identity of the profile
-	// bound to the calling extension. Owner: extension Host API task responses.
-	// Canonical suite: extension Host API integration tests.
-	t.Run("Should return the extension-bound profile identity", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		env.grant("ext-profile-task", []string{"tasks/create"}, []string{"task.write"})
-		ctx := withHostAPIInstanceKey(t.Context(), InstanceKey{Name: "ext-profile-task", ProfileID: env.marketingID})
-		result, err := env.callWithContext(ctx, t, "ext-profile-task", "tasks/create", map[string]any{
-			"scope": taskpkg.ScopeGlobal,
-			"title": "Marketing task",
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/create profile) error = %v", err)
-		}
-
-		var created apicontract.TaskPayload
-		decodeResult(t, result, &created)
-		if created.ProfileID != env.marketingID || created.ProfileName != "marketing" ||
-			created.ProfileColor != "#e8572a" || created.ProfileIcon != "megaphone" {
-			t.Fatalf("tasks/create profile owner = %#v, want marketing identity", created)
-		}
-	})
-}
-
-func TestHostAPIHandlerTaskRunStartAdmitsDirectExecutionWithoutClaimToken(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should return the current run after direct execution starts", func(t *testing.T) {
-		t.Parallel()
-		env := newHostAPITestEnv(t)
-		env.grant(
-			"ext-tasks",
-			[]string{"tasks/create", "tasks/get", "tasks/runs/enqueue", "tasks/runs/start"},
-			[]string{"task.read", "task.write"},
-		)
-
-		createResult, err := env.callFromWorkspace(t, "ext-tasks", "tasks/create", map[string]any{
-			"scope":     taskpkg.ScopeWorkspace,
-			"title":     "Lifecycle guard task",
-			"workspace": env.workspaceID,
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/create) error = %v", err)
-		}
-
-		var created apicontract.TaskPayload
-		decodeResult(t, createResult, &created)
-
-		enqueueResult, err := env.callFromWorkspace(t, "ext-tasks", "tasks/runs/enqueue", map[string]any{
-			"task_id":         created.ID,
-			"idempotency_key": "enqueue-guard",
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/runs/enqueue) error = %v", err)
-		}
-
-		var run apicontract.TaskRunPayload
-		decodeResult(t, enqueueResult, &run)
-
-		startResult, err := env.callFromWorkspace(t, "ext-tasks", "tasks/runs/start", map[string]any{
-			"id":              run.ID,
-			"idempotency_key": "start-guard",
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/runs/start) error = %v", err)
-		}
-
-		var started apicontract.TaskRunPayload
-		decodeResult(t, startResult, &started)
-		if got, want := started.Status, taskpkg.TaskRunStatusRunning; got != want {
-			t.Fatalf("tasks/runs/start status = %q, want %q", got, want)
-		}
-		if strings.TrimSpace(started.SessionID) == "" {
-			t.Fatal("tasks/runs/start session_id = empty, want direct execution session")
-		}
-		env.assertDirectExecutionAdmission(t, created.ID, run.ID)
-		getResult, err := env.callFromWorkspace(t, "ext-tasks", "tasks/get", map[string]any{"id": created.ID})
-		if err != nil {
-			t.Fatalf("Handle(tasks/get running task) error = %v", err)
-		}
-		var detail apicontract.TaskDetailPayload
-		decodeResult(t, getResult, &detail)
-		if detail.Task.CurrentRunID != run.ID || detail.Summary.CurrentRunID != run.ID {
-			t.Errorf("tasks/get current run = task:%q summary:%q, want %q",
-				detail.Task.CurrentRunID, detail.Summary.CurrentRunID, run.ID)
-		}
-	})
-}
-
-func TestHostAPIHandlerTasksListAndGetReturnFilteredDetail(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should preserve filtered task detail including direct and inherited pauses", func(t *testing.T) {
-		t.Parallel()
-		env := newHostAPITestEnv(t)
-		env.grant("ext-reader", []string{"tasks", "tasks/get"}, []string{"task.read"})
-
-		actor := mustExtensionTaskActorContext(t, "seed-writer", env.workspaceID)
-		maxAttempts := 3
-		parent, err := env.tasks.CreateTask(testutil.Context(t), taskpkg.CreateTask{
-			ProfileID:   store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: env.workspaceID,
-			Title:       "Parent task",
-			Owner: &taskpkg.Ownership{
-				Kind: taskpkg.OwnerKindExtension,
-				Ref:  "ops",
-			},
-		}, actor)
-		if err != nil {
-			t.Fatalf("tasks.CreateTask(parent) error = %v", err)
-		}
-
-		child, err := env.tasks.CreateChildTask(testutil.Context(t), parent.ID, taskpkg.CreateTask{
-			ProfileID:      store.DefaultProfileID,
-			Scope:          taskpkg.ScopeWorkspace,
-			WorkspaceID:    env.workspaceID,
-			Title:          "Filtered child",
-			Priority:       taskpkg.PriorityHigh,
-			MaxAttempts:    &maxAttempts,
-			ApprovalPolicy: taskpkg.ApprovalPolicyManual,
-			Owner: &taskpkg.Ownership{
-				Kind: taskpkg.OwnerKindExtension,
-				Ref:  "ops",
-			},
-		}, actor)
-		if err != nil {
-			t.Fatalf("tasks.CreateChildTask(filtered) error = %v", err)
-		}
-
-		if _, err := env.tasks.CreateChildTask(testutil.Context(t), parent.ID, taskpkg.CreateTask{
-			ProfileID:   store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: env.workspaceID,
-			Title:       "Draft child",
-			Draft:       true,
-			Owner: &taskpkg.Ownership{
-				Kind: taskpkg.OwnerKindExtension,
-				Ref:  "ops",
-			},
-		}, actor); err != nil {
-			t.Fatalf("tasks.CreateChildTask(draft) error = %v", err)
-		}
-
-		if _, err := env.tasks.CreateChildTask(testutil.Context(t), parent.ID, taskpkg.CreateTask{
-			ProfileID:   store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: env.workspaceID,
-			Title:       "Other child",
-			Owner: &taskpkg.Ownership{
-				Kind: taskpkg.OwnerKindPool,
-				Ref:  "backlog",
-			},
-		}, actor); err != nil {
-			t.Fatalf("tasks.CreateChildTask(other) error = %v", err)
-		}
-
-		blocker, err := env.tasks.CreateTask(testutil.Context(t), taskpkg.CreateTask{
-			ProfileID:   store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: env.workspaceID,
-			Title:       "Blocking task",
-		}, actor)
-		if err != nil {
-			t.Fatalf("tasks.CreateTask(blocker) error = %v", err)
-		}
-		if err := env.tasks.AddDependency(testutil.Context(t), taskpkg.AddDependency{
-			TaskID:          child.ID,
-			DependsOnTaskID: blocker.ID,
-			Kind:            taskpkg.DependencyKindBlocks,
-		}, actor); err != nil {
-			t.Fatalf("tasks.AddDependency() error = %v", err)
-		}
-
-		run, err := env.tasks.EnqueueRun(testutil.Context(t), taskpkg.EnqueueRun{
-			TaskID:         child.ID,
-			IdempotencyKey: "seed-list-detail",
-		}, actor)
-		if err != nil {
-			t.Fatalf("tasks.EnqueueRun() error = %v", err)
-		}
-
-		listResult, err := env.callFromWorkspace(t, "ext-reader", "tasks", map[string]any{
-			"scope":          taskpkg.ScopeWorkspace,
-			"workspace":      env.workspaceID,
-			"priority":       taskpkg.PriorityHigh,
-			"approval_state": taskpkg.ApprovalStatePending,
-			"owner_kind":     taskpkg.OwnerKindExtension,
-			"owner_ref":      "ops",
-			"parent_task_id": parent.ID,
-			"query":          "Filtered",
-			"limit":          10,
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks) error = %v", err)
-		}
-
-		var listedPage apicontract.TasksResponse
-		decodeResult(t, listResult, &listedPage)
-		listed := listedPage.Tasks
-		if got, want := len(listed), 1; got != want {
-			t.Fatalf("len(tasks) = %d, want %d", got, want)
-		}
-		if got, want := listedPage.Page.Total, 1; got != want {
-			t.Fatalf("tasks.page.total = %d, want %d", got, want)
-		}
-		if got, want := listedPage.Page.Limit, 10; got != want {
-			t.Fatalf("tasks.page.limit = %d, want %d", got, want)
-		}
-		if listedPage.Page.HasMore {
-			t.Fatal("tasks.page.has_more = true, want false")
-		}
-		if got, want := listed[0].ID, child.ID; got != want {
-			t.Fatalf("tasks[0].ID = %q, want %q", got, want)
-		}
-		if listed[0].Owner == nil {
-			t.Fatal("tasks[0].Owner = nil, want extension owner")
-		}
-		if got, want := listed[0].Owner.Ref, "ops"; got != want {
-			t.Fatalf("tasks[0].Owner.Ref = %q, want %q", got, want)
-		}
-		if got, want := listed[0].Priority, taskpkg.PriorityHigh; got != want {
-			t.Fatalf("tasks[0].Priority = %q, want %q", got, want)
-		}
-		if got, want := listed[0].MaxAttempts, maxAttempts; got != want {
-			t.Fatalf("tasks[0].MaxAttempts = %d, want %d", got, want)
-		}
-		if got, want := listed[0].ApprovalPolicy, taskpkg.ApprovalPolicyManual; got != want {
-			t.Fatalf("tasks[0].ApprovalPolicy = %q, want %q", got, want)
-		}
-		if got, want := listed[0].ApprovalState, taskpkg.ApprovalStatePending; got != want {
-			t.Fatalf("tasks[0].ApprovalState = %q, want %q", got, want)
-		}
-		if listed[0].Draft {
-			t.Fatal("tasks[0].Draft = true, want filtered non-draft task")
-		}
-		if got, want := listed[0].DependencyCount, 1; got != want {
-			t.Fatalf("tasks[0].DependencyCount = %d, want %d", got, want)
-		}
-		if listed[0].ActiveRun == nil {
-			t.Fatal("tasks[0].ActiveRun = nil, want active run summary")
-		}
-		if listed[0].LastActivityAt == nil {
-			t.Fatal("tasks[0].LastActivityAt = nil, want latest activity timestamp")
-		}
-
-		withDraftsResult, err := env.callFromWorkspace(t, "ext-reader", "tasks", map[string]any{
-			"scope":          taskpkg.ScopeWorkspace,
-			"workspace":      env.workspaceID,
-			"owner_kind":     taskpkg.OwnerKindExtension,
-			"owner_ref":      "ops",
-			"parent_task_id": parent.ID,
-			"include_drafts": true,
-			"limit":          10,
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks include_drafts) error = %v", err)
-		}
-
-		var withDraftsPage apicontract.TasksResponse
-		decodeResult(t, withDraftsResult, &withDraftsPage)
-		withDrafts := withDraftsPage.Tasks
-		if got, want := len(withDrafts), 2; got != want {
-			t.Fatalf("len(tasks include_drafts) = %d, want %d", got, want)
-		}
-		if got, want := withDraftsPage.Page.Total, 2; got != want {
-			t.Fatalf("tasks include_drafts page.total = %d, want %d", got, want)
-		}
-		if !slices.ContainsFunc(withDrafts, func(item apicontract.TaskCatalogItemPayload) bool {
-			return item.Draft && item.Status == taskpkg.TaskStatusDraft
-		}) {
-			t.Fatal("tasks include_drafts missing draft payload")
-		}
-
-		getResult, err := env.callFromWorkspace(t, "ext-reader", "tasks/get", map[string]any{"id": child.ID})
-		if err != nil {
-			t.Fatalf("Handle(tasks/get) error = %v", err)
-		}
-
-		var detail apicontract.TaskDetailPayload
-		decodeResult(t, getResult, &detail)
-		if got, want := detail.Summary.ID, child.ID; got != want {
-			t.Fatalf("tasks/get.summary.id = %q, want %q", got, want)
-		}
-		if got, want := detail.Task.ID, child.ID; got != want {
-			t.Fatalf("tasks/get.task.id = %q, want %q", got, want)
-		}
-		if got, want := detail.Task.Priority, taskpkg.PriorityHigh; got != want {
-			t.Fatalf("tasks/get.task.priority = %q, want %q", got, want)
-		}
-		if got, want := detail.Task.MaxAttempts, maxAttempts; got != want {
-			t.Fatalf("tasks/get.task.max_attempts = %d, want %d", got, want)
-		}
-		if got, want := detail.Task.ApprovalPolicy, taskpkg.ApprovalPolicyManual; got != want {
-			t.Fatalf("tasks/get.task.approval_policy = %q, want %q", got, want)
-		}
-		if got, want := detail.Task.ApprovalState, taskpkg.ApprovalStatePending; got != want {
-			t.Fatalf("tasks/get.task.approval_state = %q, want %q", got, want)
-		}
-		if got, want := len(detail.Dependencies), 1; got != want {
-			t.Fatalf("len(tasks/get.dependencies) = %d, want %d", got, want)
-		}
-		if got, want := detail.Dependencies[0].DependsOnTaskID, blocker.ID; got != want {
-			t.Fatalf("tasks/get.dependencies[0].depends_on_task_id = %q, want %q", got, want)
-		}
-		if got, want := len(detail.DependencyReferences), 1; got != want {
-			t.Fatalf("len(tasks/get.dependency_references) = %d, want %d", got, want)
-		}
-		if got, want := detail.DependencyReferences[0].DependsOn.ID, blocker.ID; got != want {
-			t.Fatalf("tasks/get.dependency_references[0].depends_on.id = %q, want %q", got, want)
-		}
-		if got, want := len(detail.Runs), 1; got != want {
-			t.Fatalf("len(tasks/get.runs) = %d, want %d", got, want)
-		}
-		if got, want := detail.Runs[0].ID, run.ID; got != want {
-			t.Fatalf("tasks/get.runs[0].id = %q, want %q", got, want)
-		}
-		if detail.Summary.ActiveRun == nil {
-			t.Fatal("tasks/get.summary.active_run = nil, want run summary")
-		}
-		if len(detail.Events) == 0 {
-			t.Fatal("tasks/get.events = 0, want audit events")
-		}
-
-		operator, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "compozy")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := env.tasks.PauseTask(t.Context(), parent.ID, taskpkg.PauseTaskRequest{
-			Reason: "Awaiting review",
-		}, operator); err != nil {
-			t.Fatalf("PauseTask(parent) error = %v", err)
-		}
-		block, err := env.tasks.BlockTask(t.Context(), taskpkg.BlockRequest{
-			TaskID: child.ID, Kind: taskpkg.BlockKindNeedsInput, Reason: "Missing approval",
-		}, operator)
-		if err != nil {
-			t.Fatalf("BlockTask(child) error = %v", err)
-		}
-		getResult, err = env.callFromWorkspace(t, "ext-reader", "tasks/get", map[string]any{"id": child.ID})
-		if err != nil {
-			t.Fatalf("Handle(tasks/get paused child) error = %v", err)
-		}
-		detail = apicontract.TaskDetailPayload{}
-		decodeResult(t, getResult, &detail)
-		if detail.Task.Paused || detail.Summary.Paused || !detail.Task.EffectivePaused ||
-			!detail.Summary.EffectivePaused ||
-			detail.Task.PausedByTaskID != parent.ID ||
-			detail.Summary.PausedByTaskID != parent.ID {
-			t.Errorf("tasks/get lost inherited pause: task:%+v summary:%+v", detail.Task, detail.Summary)
-		}
-		for _, reasons := range [][]taskpkg.BlockedReason{detail.Task.BlockedReasons, detail.Summary.BlockedReasons} {
-			if !slices.ContainsFunc(reasons, func(reason taskpkg.BlockedReason) bool {
-				return reason.BlockID == block.ID && reason.Reason == "Missing approval"
-			}) {
-				t.Errorf("tasks/get blocked reasons = %+v, want block %q", reasons, block.ID)
-			}
-		}
-		getResult, err = env.callFromWorkspace(t, "ext-reader", "tasks/get", map[string]any{"id": parent.ID})
-		if err != nil {
-			t.Fatalf("Handle(tasks/get paused parent) error = %v", err)
-		}
-		detail = apicontract.TaskDetailPayload{}
-		decodeResult(t, getResult, &detail)
-		if !detail.Task.Paused ||
-			!detail.Summary.Paused ||
-			detail.Task.PausedAt == nil ||
-			detail.Summary.PausedAt == nil ||
-			detail.Task.PausedBy == "" ||
-			detail.Summary.PausedBy == "" ||
-			detail.Task.PausedReason != "Awaiting review" ||
-			detail.Summary.PausedReason != "Awaiting review" {
-			t.Errorf("tasks/get lost direct pause: task:%+v summary:%+v", detail.Task, detail.Summary)
-		}
-	})
-}
-
-func TestHostAPIHandlerTaskReadAndAggregateMethodsReturnParityPayloads(t *testing.T) {
-	t.Parallel()
-
-	env := newHostAPITestEnv(t)
-	env.grant(
-		"ext-reader",
-		[]string{
-			"tasks",
-			"tasks/runs/get",
-			"tasks/runs/result",
-			"tasks/timeline",
-			"tasks/tree",
-			"tasks/dashboard",
-			"tasks/inbox",
-		},
-		[]string{"task.read"},
-	)
-
-	actor := mustExtensionTaskActorContext(t, "seed-writer", env.workspaceID)
-	root, err := env.tasks.CreateTask(testutil.Context(t), taskpkg.CreateTask{
-		ProfileID:   store.DefaultProfileID,
-		Scope:       taskpkg.ScopeWorkspace,
-		WorkspaceID: env.workspaceID,
-		Title:       "Root task",
-	}, actor)
-	if err != nil {
-		t.Fatalf("tasks.CreateTask(root) error = %v", err)
-	}
-
-	child, err := env.tasks.CreateChildTask(testutil.Context(t), root.ID, taskpkg.CreateTask{
-		ProfileID:   store.DefaultProfileID,
-		Scope:       taskpkg.ScopeWorkspace,
-		WorkspaceID: env.workspaceID,
-		Title:       "Child task",
-		Priority:    taskpkg.PriorityUrgent,
-		Owner: &taskpkg.Ownership{
-			Kind: taskpkg.OwnerKindExtension,
-			Ref:  "ext-reader",
-		},
-	}, actor)
-	if err != nil {
-		t.Fatalf("tasks.CreateChildTask(child) error = %v", err)
-	}
-
-	approvalTask, err := env.tasks.CreateTask(testutil.Context(t), taskpkg.CreateTask{
-		ProfileID:      store.DefaultProfileID,
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    env.workspaceID,
-		Title:          "Approval needed",
-		ApprovalPolicy: taskpkg.ApprovalPolicyManual,
-		Owner: &taskpkg.Ownership{
-			Kind: taskpkg.OwnerKindExtension,
-			Ref:  "ext-reader",
-		},
-	}, actor)
-	if err != nil {
-		t.Fatalf("tasks.CreateTask(approval) error = %v", err)
-	}
-
-	queued, err := env.tasks.EnqueueRun(testutil.Context(t), taskpkg.EnqueueRun{
-		TaskID:         child.ID,
-		IdempotencyKey: "host-api-read-run",
-	}, actor)
-	if err != nil {
-		t.Fatalf("tasks.EnqueueRun() error = %v", err)
-	}
-	started, err := env.tasks.StartRun(testutil.Context(t), queued.ID, taskpkg.StartRun{
-		IdempotencyKey: "host-api-read-start",
-	}, actor)
-	if err != nil {
-		t.Fatalf("tasks.StartRun() error = %v", err)
-	}
-	runDetailResult, err := env.callFromWorkspace(
-		t,
-		"ext-reader",
-		"tasks/runs/get",
-		map[string]any{"id": started.ID},
-	)
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/get) error = %v", err)
-	}
-
-	var runDetail apicontract.TaskRunDetailPayload
-	decodeResult(t, runDetailResult, &runDetail)
-	if got, want := runDetail.Run.ID, started.ID; got != want {
-		t.Fatalf("tasks/runs/get.run.id = %q, want %q", got, want)
-	}
-	if runDetail.Task == nil {
-		t.Fatal("tasks/runs/get.task = nil, want child task")
-	}
-	if got, want := runDetail.Task.ID, child.ID; got != want {
-		t.Fatalf("tasks/runs/get.task.id = %q, want %q", got, want)
-	}
-	if runDetail.Session == nil {
-		t.Fatal("tasks/runs/get.session = nil, want attached session")
-	}
-	if got, want := runDetail.Session.SessionID, started.SessionID; got != want {
-		t.Fatalf("tasks/runs/get.session.session_id = %q, want %q", got, want)
-	}
-
-	timelineResult, err := env.callFromWorkspace(t, "ext-reader", "tasks/timeline", map[string]any{
-		"id":    child.ID,
-		"limit": 10,
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/timeline) error = %v", err)
-	}
-
-	var timeline []apicontract.TaskTimelineItemPayload
-	decodeResult(t, timelineResult, &timeline)
-	if len(timeline) == 0 {
-		t.Fatal("tasks/timeline len = 0, want task events")
-	}
-	var timelineRun *apicontract.TaskRunSummaryPayload
-	for i := range timeline {
-		if timeline[i].Task.ID == child.ID && timeline[i].Run != nil && timeline[i].Run.ID == started.ID {
-			timelineRun = timeline[i].Run
-			break
-		}
-	}
-	if timelineRun == nil {
-		t.Fatal("tasks/timeline missing run-linked event for started run")
-	}
-
-	treeResult, err := env.callFromWorkspace(t, "ext-reader", "tasks/tree", map[string]any{"id": root.ID})
-	if err != nil {
-		t.Fatalf("Handle(tasks/tree) error = %v", err)
-	}
-
-	var tree apicontract.TaskTreePayload
-	decodeResult(t, treeResult, &tree)
-	if got, want := tree.Root.Task.ID, root.ID; got != want {
-		t.Fatalf("tasks/tree.root.task.id = %q, want %q", got, want)
-	}
-	var treeRun *apicontract.TaskRunSummaryPayload
-	for i := range tree.Descendants {
-		if tree.Descendants[i].Task.ID == child.ID && tree.Descendants[i].ActiveRun != nil &&
-			tree.Descendants[i].ActiveRun.ID == started.ID {
-			treeRun = tree.Descendants[i].ActiveRun
-			break
-		}
-	}
-	if treeRun == nil {
-		t.Fatal("tasks/tree missing child node with active run")
-	}
-
-	dashboardResult, err := env.callFromWorkspace(t, "ext-reader", "tasks/dashboard", map[string]any{
-		"scope":     taskpkg.ScopeWorkspace,
-		"workspace": env.workspaceID,
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/dashboard) error = %v", err)
-	}
-
-	var dashboard apicontract.TaskDashboardPayload
-	decodeResult(t, dashboardResult, &dashboard)
-	if dashboard.Totals.ActiveRuns < 1 {
-		t.Fatalf("tasks/dashboard active_runs = %d, want >= 1", dashboard.Totals.ActiveRuns)
-	}
-	var dashboardRun *apicontract.TaskDashboardActiveRunPayload
-	for i := range dashboard.ActiveRuns.Items {
-		if dashboard.ActiveRuns.Items[i].RunID == started.ID &&
-			dashboard.ActiveRuns.Items[i].TaskID == child.ID {
-			dashboardRun = &dashboard.ActiveRuns.Items[i]
-			break
-		}
-	}
-	if dashboardRun == nil {
-		t.Fatal("tasks/dashboard active runs missing started run")
-	}
-
-	if dashboardRun.LatestEventSeq == 0 {
-		t.Fatal("tasks/dashboard active run latest_event_seq = 0, want durable stream fence")
-	}
-
-	inboxResult, err := env.callFromWorkspace(t, "ext-reader", "tasks/inbox", map[string]any{
-		"scope":     taskpkg.ScopeWorkspace,
-		"workspace": env.workspaceID,
-		"lane":      apicontract.TaskInboxLaneApprovals,
-		"limit":     10,
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/inbox) error = %v", err)
-	}
-
-	var inbox apicontract.TaskInboxPayload
-	decodeResult(t, inboxResult, &inbox)
-	if inbox.Page.Total < 1 || len(inbox.Groups) == 0 {
-		t.Fatalf("tasks/inbox = %#v, want approval group", inbox)
-	}
-	if got, want := inbox.Groups[0].Lane, apicontract.TaskInboxLaneApprovals; got != want {
-		t.Fatalf("tasks/inbox.groups[0].lane = %q, want %q", got, want)
-	}
-	if !slices.ContainsFunc(inbox.Groups[0].Items, func(item apicontract.TaskInboxItemPayload) bool {
-		return item.Task.ID == approvalTask.ID && item.ApprovalState == taskpkg.ApprovalStatePending
-	}) {
-		t.Fatal("tasks/inbox approvals lane missing approval task")
-	}
-
-	t.Run("Should return an exact task-run result page", func(t *testing.T) {
-		resultPayload := json.RawMessage(`{"message":"olá, mundo"}`)
-		if _, err := env.tasks.CompleteRun(
-			testutil.Context(t),
-			started.ID,
-			taskpkg.RunResult{Value: resultPayload},
-			actor,
-		); err != nil {
-			t.Fatalf("tasks.CompleteRun(read result) error = %v", err)
-		}
-		const resultOffset int64 = 14
-		const resultLimit int64 = 1
-		resultPageValue, err := env.callFromWorkspace(t, "ext-reader", "tasks/runs/result", map[string]any{
-			"id":     started.ID,
-			"offset": resultOffset,
-			"limit":  resultLimit,
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/runs/result) error = %v", err)
-		}
-		var resultPage apicontract.TaskRunResultPageResponse
-		decodeResult(t, resultPageValue, &resultPage)
-		decodedPage, err := base64.StdEncoding.DecodeString(resultPage.DataBase64)
-		if err != nil {
-			t.Fatalf("DecodeString(tasks/runs/result) error = %v", err)
-		}
-		if got, want := string(decodedPage), string(resultPayload[resultOffset:resultOffset+resultLimit]); got != want {
-			t.Fatalf("tasks/runs/result bytes = %q, want %q", got, want)
-		}
-		if resultPage.Offset != resultOffset || resultPage.Bytes != resultLimit ||
-			resultPage.TotalBytes != int64(len(resultPayload)) {
-			t.Fatalf("tasks/runs/result page = %#v, want exact page descriptor", resultPage)
-		}
-	})
-}
-
-func TestHostAPIHandlerTasksUpdateAndCancelMutateTask(t *testing.T) {
-	t.Parallel()
-
-	env := newHostAPITestEnv(t)
-	env.grant("ext-writer", []string{"tasks/create", "tasks/update", "tasks/cancel"}, []string{"task.write"})
-
-	createResult, err := env.callFromWorkspace(t, "ext-writer", "tasks/create", map[string]any{
-		"scope":           taskpkg.ScopeWorkspace,
-		"workspace":       env.workspaceID,
-		"title":           "Original title",
-		"description":     "Original description",
-		"priority":        taskpkg.PriorityLow,
-		"max_attempts":    2,
-		"approval_policy": taskpkg.ApprovalPolicyManual,
-		"owner": map[string]any{
-			"kind": taskpkg.OwnerKindPool,
-			"ref":  "triage",
-		},
-		"metadata": map[string]any{"phase": "initial"},
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/create) error = %v", err)
-	}
-
-	var created apicontract.TaskPayload
-	decodeResult(t, createResult, &created)
-
-	updateResult, err := env.callFromWorkspace(t, "ext-writer", "tasks/update", map[string]any{
-		"id":              created.ID,
-		"title":           " Updated title ",
-		"description":     " Updated description ",
-		"priority":        taskpkg.PriorityHigh,
-		"max_attempts":    5,
-		"approval_policy": taskpkg.ApprovalPolicyNone,
-		"owner": map[string]any{
-			"kind": taskpkg.OwnerKindExtension,
-			"ref":  "ext-writer",
-		},
-		"metadata": map[string]any{"phase": "updated"},
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/update) error = %v", err)
-	}
-
-	var updated apicontract.TaskPayload
-	decodeResult(t, updateResult, &updated)
-	if got, want := updated.Title, "Updated title"; got != want {
-		t.Fatalf("tasks/update title = %q, want %q", got, want)
-	}
-	if got, want := updated.Description, "Updated description"; got != want {
-		t.Fatalf("tasks/update description = %q, want %q", got, want)
-	}
-	if got, want := updated.Priority, taskpkg.PriorityHigh; got != want {
-		t.Fatalf("tasks/update priority = %q, want %q", got, want)
-	}
-	if got, want := updated.MaxAttempts, 5; got != want {
-		t.Fatalf("tasks/update max_attempts = %d, want %d", got, want)
-	}
-	if got, want := updated.ApprovalPolicy, taskpkg.ApprovalPolicyNone; got != want {
-		t.Fatalf("tasks/update approval_policy = %q, want %q", got, want)
-	}
-	if updated.Owner == nil {
-		t.Fatal("tasks/update owner = nil, want extension owner")
-	}
-	if got, want := updated.Owner.Ref, "ext-writer"; got != want {
-		t.Fatalf("tasks/update owner.ref = %q, want %q", got, want)
-	}
-	if !strings.Contains(string(updated.Metadata), `"updated"`) {
-		t.Fatalf("tasks/update metadata = %s, want updated marker", string(updated.Metadata))
-	}
-
-	clearOwnerResult, err := env.callFromWorkspace(t, "ext-writer", "tasks/update", map[string]any{
-		"id":          created.ID,
-		"clear_owner": true,
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/update clear_owner) error = %v", err)
-	}
-
-	var cleared apicontract.TaskPayload
-	decodeResult(t, clearOwnerResult, &cleared)
-	if cleared.Owner != nil {
-		t.Fatalf("tasks/update clear_owner owner = %#v, want nil", cleared.Owner)
-	}
-
-	cancelResult, err := env.callFromWorkspace(t, "ext-writer", "tasks/cancel", map[string]any{
-		"id":     created.ID,
-		"reason": " user requested ",
-		"metadata": map[string]any{
-			"source": "host-api",
-		},
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/cancel) error = %v", err)
-	}
-
-	var canceled apicontract.TaskPayload
-	decodeResult(t, cancelResult, &canceled)
-	if got, want := canceled.Status, taskpkg.TaskStatusCanceled; got != want {
-		t.Fatalf("tasks/cancel status = %q, want %q", got, want)
-	}
-	if canceled.ClosedAt.IsZero() {
-		t.Fatal("tasks/cancel closed_at = zero, want terminal timestamp")
-	}
-
-	stored, err := env.registry.GetTask(testutil.Context(t), created.ID)
-	if err != nil {
-		t.Fatalf("registry.GetTask(%q) error = %v", created.ID, err)
-	}
-	if got, want := stored.Status, taskpkg.TaskStatusCanceled; got != want {
-		t.Fatalf("stored.Status = %q, want %q", got, want)
-	}
-	if stored.Owner != nil {
-		t.Fatalf("stored.Owner = %#v, want nil after clear_owner", stored.Owner)
-	}
-}
-
-func TestHostAPIHandlerTaskRunLifecycleOperationsAndFiltering(t *testing.T) {
-	t.Parallel()
-
-	env := newHostAPITestEnv(t)
-	env.grant(
-		"ext-runs",
-		[]string{
-			"tasks/create",
-			"tasks/runs",
-			"tasks/runs/enqueue",
-			"tasks/runs/attach_session",
-			"tasks/runs/start",
-			"tasks/runs/complete",
-			"tasks/runs/fail",
-			"tasks/runs/cancel",
-		},
-		[]string{"task.read", "task.write"},
-	)
-
-	createTask := func(title string) apicontract.TaskPayload {
-		t.Helper()
-
-		result, err := env.callFromWorkspace(t, "ext-runs", "tasks/create", map[string]any{
-			"scope":     taskpkg.ScopeWorkspace,
-			"workspace": env.workspaceID,
-			"title":     title,
-		})
-		if err != nil {
-			t.Fatalf("Handle(tasks/create %q) error = %v", title, err)
-		}
-		var task apicontract.TaskPayload
-		decodeResult(t, result, &task)
-		return task
-	}
-
-	enqueueRun := func(taskID string, idempotencyKey string, metadata map[string]any) apicontract.TaskRunPayload {
-		t.Helper()
-
-		params := map[string]any{
-			"task_id":         taskID,
-			"idempotency_key": idempotencyKey,
-		}
-		if metadata != nil {
-			params["metadata"] = metadata
-		}
-		result, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs/enqueue", params)
-		if err != nil {
-			t.Fatalf("Handle(tasks/runs/enqueue %q) error = %v", taskID, err)
-		}
-		var run apicontract.TaskRunPayload
-		decodeResult(t, result, &run)
-		return run
-	}
-
-	assertMetadataPhase := func(label string, raw json.RawMessage, want string) {
-		t.Helper()
-
-		var decoded map[string]any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
-			t.Fatalf("%s metadata unmarshal error = %v", label, err)
-		}
-		got, ok := decoded["phase"].(string)
-		if !ok || got != want {
-			t.Fatalf("%s metadata phase = %v, want %q", label, decoded["phase"], want)
-		}
-	}
-
-	completedTask := createTask("Completed run task")
-	completedQueued := enqueueRun(completedTask.ID, "enqueue-complete", map[string]any{
-		"phase": "extension",
-	})
-	assertMetadataPhase("tasks/runs/enqueue", completedQueued.Metadata, "extension")
-	boundSession := env.createSession(t)
-	attachResult, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs/attach_session", map[string]any{
-		"id":         completedQueued.ID,
-		"session_id": boundSession.ID,
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/attach_session) error = %v", err)
-	}
-
-	var attached apicontract.TaskRunPayload
-	decodeResult(t, attachResult, &attached)
-	if got, want := attached.SessionID, boundSession.ID; got != want {
-		t.Fatalf("tasks/runs/attach_session session_id = %q, want %q", got, want)
-	}
-
-	startResult, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs/start", map[string]any{
-		"id":              completedQueued.ID,
-		"idempotency_key": "start-complete",
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/start) error = %v", err)
-	}
-
-	var started apicontract.TaskRunPayload
-	decodeResult(t, startResult, &started)
-	if got, want := started.Status, taskpkg.TaskRunStatusRunning; got != want {
-		t.Fatalf("tasks/runs/start status = %q, want %q", got, want)
-	}
-
-	completeResult, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs/complete", map[string]any{
-		"id":     completedQueued.ID,
-		"result": map[string]any{"ok": true},
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/complete) error = %v", err)
-	}
-
-	var completed apicontract.TaskRunPayload
-	decodeResult(t, completeResult, &completed)
-	if got, want := completed.Status, taskpkg.TaskRunStatusCompleted; got != want {
-		t.Fatalf("tasks/runs/complete status = %q, want %q", got, want)
-	}
-	if !strings.Contains(string(completed.Result), `"ok":true`) {
-		t.Fatalf("tasks/runs/complete result = %s, want ok marker", string(completed.Result))
-	}
-	env.assertDirectExecutionAdmission(t, completedTask.ID, completedQueued.ID)
-
-	failedTask := createTask("Failed run task")
-	failedQueued := enqueueRun(failedTask.ID, "enqueue-fail", nil)
-	_, err = env.callFromWorkspace(t, "ext-runs", "tasks/runs/start", map[string]any{
-		"id":              failedQueued.ID,
-		"idempotency_key": "start-fail",
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/start fail path) error = %v", err)
-	}
-	failResult, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs/fail", map[string]any{
-		"id":    failedQueued.ID,
-		"error": " execution failed ",
-		"metadata": map[string]any{
-			"retryable": false,
-		},
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/fail) error = %v", err)
-	}
-
-	var failed apicontract.TaskRunPayload
-	decodeResult(t, failResult, &failed)
-	if got, want := failed.Status, taskpkg.TaskRunStatusFailed; got != want {
-		t.Fatalf("tasks/runs/fail status = %q, want %q", got, want)
-	}
-	if got, want := failed.Error, "execution failed"; got != want {
-		t.Fatalf("tasks/runs/fail error = %q, want %q", got, want)
-	}
-	env.assertDirectExecutionAdmission(t, failedTask.ID, failedQueued.ID)
-
-	cancelledTask := createTask("Canceled run task")
-	cancelledQueued := enqueueRun(cancelledTask.ID, "enqueue-cancel", nil)
-	cancelRunResult, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs/cancel", map[string]any{
-		"id":     cancelledQueued.ID,
-		"reason": " no longer needed ",
-		"metadata": map[string]any{
-			"source": "extension",
-		},
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs/cancel) error = %v", err)
-	}
-
-	var canceled apicontract.TaskRunPayload
-	decodeResult(t, cancelRunResult, &canceled)
-	if got, want := canceled.Status, taskpkg.TaskRunStatusCanceled; got != want {
-		t.Fatalf("tasks/runs/cancel status = %q, want %q", got, want)
-	}
-
-	runsResult, err := env.callFromWorkspace(t, "ext-runs", "tasks/runs", map[string]any{
-		"id":         completedTask.ID,
-		"status":     taskpkg.TaskRunStatusCompleted,
-		"session_id": boundSession.ID,
-		"limit":      1,
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/runs) error = %v", err)
-	}
-
-	var filtered []apicontract.TaskRunPayload
-	decodeResult(t, runsResult, &filtered)
-	if got, want := len(filtered), 1; got != want {
-		t.Fatalf("len(tasks/runs) = %d, want %d", got, want)
-	}
-	if got, want := filtered[0].ID, completedQueued.ID; got != want {
-		t.Fatalf("tasks/runs[0].id = %q, want %q", got, want)
-	}
-	if got, want := filtered[0].SessionID, boundSession.ID; got != want {
-		t.Fatalf("tasks/runs[0].session_id = %q, want %q", got, want)
-	}
-
-	assertMetadataPhase("tasks/runs list", filtered[0].Metadata, "extension")
-}
-
-func TestHostAPIHandlerTaskMethodsValidateInputsAndConfiguration(t *testing.T) {
-	t.Parallel()
-
-	t.Run("ShouldRejectWhenTaskManagerIsMissing", func(t *testing.T) {
-		t.Parallel()
-
-		checker := &CapabilityChecker{}
-		checker.Register("ext-tasks", SourceUser, &Manifest{
-			Permissions: PermissionsConfig{Requires: []string{
-				"tasks",
-				"tasks/get",
-				"tasks/timeline",
-				"tasks/tree",
-				"tasks/runs",
-				"tasks/runs/get",
-			}},
-		})
-
-		handler := NewHostAPIHandler(
-			nil,
-			nil,
-			nil,
-			WithHostAPICapabilityChecker(checker),
-			WithHostAPIRateLimit(1000, 1000),
-		)
-
-		tests := []struct {
-			name   string
-			method string
-			params map[string]any
-		}{
-			{name: "ShouldRejectList", method: "tasks", params: map[string]any{}},
-			{name: "ShouldRejectGet", method: "tasks/get", params: map[string]any{"id": "task-1"}},
-			{name: "ShouldRejectTimeline", method: "tasks/timeline", params: map[string]any{"id": "task-1"}},
-			{name: "ShouldRejectTree", method: "tasks/tree", params: map[string]any{"id": "task-1"}},
-			{name: "ShouldRejectRuns", method: "tasks/runs", params: map[string]any{"id": "task-1"}},
-			{name: "ShouldRejectRunGet", method: "tasks/runs/get", params: map[string]any{"id": "run-1"}},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				params, err := marshalParams(tt.params)
-				if err != nil {
-					t.Fatalf("marshalParams() error = %v", err)
-				}
-
-				_, err = handler.Handle(testutil.Context(t), "ext-tasks", tt.method, params)
-				assertErrorContains(t, err, "task manager is not configured")
-			})
-		}
-	})
-
-	t.Run("ShouldRejectWhenTaskObserverIsMissing", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		env.useSessionsWithoutObserver(t)
-		env.grant("ext-tasks", []string{"tasks/dashboard", "tasks/inbox"}, []string{"task.read"})
-
-		tests := []struct {
-			name   string
-			method string
-			params map[string]any
-		}{
-			{name: "ShouldRejectDashboard", method: "tasks/dashboard", params: map[string]any{}},
-			{name: "ShouldRejectInbox", method: "tasks/inbox", params: map[string]any{}},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				_, err := env.call(t, "ext-tasks", tt.method, tt.params)
-				assertErrorContains(t, err, "task observer is not configured")
-			})
-		}
-	})
-
-	t.Run("ShouldRejectInvalidTaskMethodInputs", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		env.grant(
-			"ext-tasks",
-			[]string{
-				"tasks",
-				"tasks/timeline",
-				"tasks/dashboard",
-				"tasks/inbox",
-				"tasks/create",
-				"tasks/update",
-				"tasks/runs/attach_session",
-			},
-			[]string{"task.read", "task.write"},
-		)
-
-		tests := []struct {
-			name     string
-			method   string
-			params   map[string]any
-			wantCode int
-			wantText string
-		}{
-			{
-				name:   "ShouldRejectUnknownWorkspace",
-				method: "tasks/create",
-				params: map[string]any{
-					"scope":     taskpkg.ScopeWorkspace,
-					"workspace": "ws-missing",
-					"title":     "Missing workspace task",
-				},
-				wantCode: HostAPINotFoundCode,
-				wantText: "workspace",
-			},
-			{
-				name:   "ShouldRejectInvalidQueryScopeBeforeWorkspaceLookup",
-				method: "tasks",
-				params: map[string]any{
-					"scope":     "invalid",
-					"workspace": "ws-missing",
-				},
-				wantCode: HostAPIInvalidParamsCode,
-				wantText: "task_query.scope",
-			},
-			{
-				name:   "ShouldRejectGlobalCreateWorkspaceBindingBeforeWorkspaceLookup",
-				method: "tasks/create",
-				params: map[string]any{
-					"scope":     taskpkg.ScopeGlobal,
-					"workspace": "ws-missing",
-					"title":     "Global task",
-				},
-				wantCode: HostAPIInvalidParamsCode,
-				wantText: "create_task.workspace",
-			},
-
-			{
-				name:     "ShouldRequireUpdateChanges",
-				method:   "tasks/update",
-				params:   map[string]any{"id": "task-1"},
-				wantCode: HostAPIInvalidParamsCode,
-				wantText: "at least one mutable field",
-			},
-			{
-				name:     "ShouldRequireAttachSessionID",
-				method:   "tasks/runs/attach_session",
-				params:   map[string]any{"id": "run-1"},
-				wantCode: HostAPIInvalidParamsCode,
-				wantText: "session_id is required",
-			},
-			{
-				name:     "ShouldRejectInvalidTimelineAfterSequence",
-				method:   "tasks/timeline",
-				params:   map[string]any{"id": "task-1", "after_sequence": -1},
-				wantCode: HostAPIInvalidParamsCode,
-				wantText: "task_timeline_query.after_sequence",
-			},
-
-			{
-				name:     "ShouldRejectInvalidInboxLane",
-				method:   "tasks/inbox",
-				params:   map[string]any{"lane": "bogus"},
-				wantCode: HostAPIInvalidParamsCode,
-				wantText: "task_inbox_query.lane",
-			},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				_, err := env.call(t, "ext-tasks", tt.method, tt.params)
-				assertRPCErrorCode(t, err, tt.wantCode)
-				assertErrorContains(t, err, tt.wantText)
-			})
-		}
-	})
-}
-
-func TestHostAPIHandlerTaskMethodsRequireIdentifiers(t *testing.T) {
-	t.Parallel()
-
-	env := newHostAPITestEnv(t)
-	env.grant(
-		"ext-ids",
-		[]string{
-			"tasks/get",
-			"tasks/timeline",
-			"tasks/tree",
-			"tasks/update",
-			"tasks/cancel",
-			"tasks/runs",
-			"tasks/runs/get",
-			"tasks/runs/enqueue",
-			"tasks/runs/start",
-			"tasks/runs/complete",
-			"tasks/runs/fail",
-			"tasks/runs/cancel",
-		},
-		[]string{"task.read", "task.write"},
-	)
-
-	tests := []struct {
-		name     string
-		method   string
-		params   map[string]any
-		wantText string
-	}{
-		{name: "ShouldRequireTaskIDForGet", method: "tasks/get", params: map[string]any{}, wantText: "id is required"},
-		{
-			name:     "ShouldRequireTaskIDForTimeline",
-			method:   "tasks/timeline",
-			params:   map[string]any{},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForTree",
-			method:   "tasks/tree",
-			params:   map[string]any{},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForUpdate",
-			method:   "tasks/update",
-			params:   map[string]any{"title": "rename"},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForCancel",
-			method:   "tasks/cancel",
-			params:   map[string]any{"reason": "stop"},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForRunsList",
-			method:   "tasks/runs",
-			params:   map[string]any{},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireRunIDForRunGet",
-			method:   "tasks/runs/get",
-			params:   map[string]any{},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForRunEnqueue",
-			method:   "tasks/runs/enqueue",
-			params:   map[string]any{"idempotency_key": "idem"},
-			wantText: "task_id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForRunStart",
-			method:   "tasks/runs/start",
-			params:   map[string]any{"idempotency_key": "idem"},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForRunComplete",
-			method:   "tasks/runs/complete",
-			params:   map[string]any{"result": map[string]any{"ok": true}},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForRunFail",
-			method:   "tasks/runs/fail",
-			params:   map[string]any{"error": "boom"},
-			wantText: "id is required",
-		},
-		{
-			name:     "ShouldRequireTaskIDForRunCancel",
-			method:   "tasks/runs/cancel",
-			params:   map[string]any{"reason": "cancel"},
-			wantText: "id is required",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := env.call(t, "ext-ids", tt.method, tt.params)
-			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-			assertErrorContains(t, err, tt.wantText)
-		})
-	}
-}
-
-func TestHostAPIHandlerTaskMethodsReturnNotFoundForMissingRecords(t *testing.T) {
-	t.Parallel()
-
-	env := newHostAPITestEnv(t)
-	env.grant(
-		"ext-missing",
-		[]string{
-			"tasks/get",
-			"tasks/timeline",
-			"tasks/tree",
-			"tasks/update",
-			"tasks/cancel",
-			"tasks/runs",
-			"tasks/runs/get",
-			"tasks/runs/start",
-			"tasks/runs/attach_session",
-			"tasks/runs/complete",
-			"tasks/runs/fail",
-			"tasks/runs/cancel",
-		},
-		[]string{"task.read", "task.write"},
-	)
-
-	tests := []struct {
-		name     string
-		method   string
-		params   map[string]any
-		wantText string
-	}{
-		{
-			name:     "ShouldReturnTaskNotFoundForGet",
-			method:   "tasks/get",
-			params:   map[string]any{"id": "task-missing"},
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldReturnTaskNotFoundForTimeline",
-			method:   "tasks/timeline",
-			params:   map[string]any{"id": "task-missing"},
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldReturnTaskNotFoundForTree",
-			method:   "tasks/tree",
-			params:   map[string]any{"id": "task-missing"},
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldReturnTaskNotFoundForUpdate",
-			method:   "tasks/update",
-			params:   map[string]any{"id": "task-missing", "title": "rename"},
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldReturnTaskNotFoundForCancel",
-			method:   "tasks/cancel",
-			params:   map[string]any{"id": "task-missing"},
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldReturnTaskNotFoundForListRuns",
-			method:   "tasks/runs",
-			params:   map[string]any{"id": "task-missing"},
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldReturnRunNotFoundForGetRun",
-			method:   "tasks/runs/get",
-			params:   map[string]any{"id": "run-missing"},
-			wantText: "task run not found",
-		},
-		{
-			name:     "ShouldReturnRunNotFoundForStart",
-			method:   "tasks/runs/start",
-			params:   map[string]any{"id": "run-missing", "idempotency_key": "idem"},
-			wantText: "task run not found",
-		},
-		{
-			name:     "ShouldReturnRunNotFoundForAttach",
-			method:   "tasks/runs/attach_session",
-			params:   map[string]any{"id": "run-missing", "session_id": "sess-missing"},
-			wantText: "task run not found",
-		},
-		{
-			name:     "ShouldReturnRunNotFoundForComplete",
-			method:   "tasks/runs/complete",
-			params:   map[string]any{"id": "run-missing", "result": map[string]any{"ok": true}},
-			wantText: "task run not found",
-		},
-		{
-			name:     "ShouldReturnRunNotFoundForFail",
-			method:   "tasks/runs/fail",
-			params:   map[string]any{"id": "run-missing", "error": "boom"},
-			wantText: "task run not found",
-		},
-		{
-			name:     "ShouldReturnRunNotFoundForCancel",
-			method:   "tasks/runs/cancel",
-			params:   map[string]any{"id": "run-missing"},
-			wantText: "task run not found",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := env.call(t, "ext-missing", tt.method, tt.params)
-			assertRPCErrorCode(t, err, HostAPINotFoundCode)
-			assertErrorContains(t, err, tt.wantText)
-		})
-	}
-}
-
-func TestMapTaskRPCErrorTranslatesKnownErrors(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		resource string
-		id       string
-		err      error
-		wantCode int
-		wantText string
-		wantNil  bool
-		wantSame bool
-	}{
-		{name: "ShouldReturnNilForNilError", err: nil, wantNil: true},
-		{
-			name:     "ShouldMapWorkspaceNotFound",
-			resource: "workspace",
-			id:       "ws-1",
-			err:      workspacepkg.ErrWorkspaceNotFound,
-			wantCode: HostAPINotFoundCode,
-			wantText: "workspace not found",
-		},
-		{
-			name:     "ShouldMapTaskNotFound",
-			resource: "task",
-			id:       "task-1",
-			err:      taskpkg.ErrTaskNotFound,
-			wantCode: HostAPINotFoundCode,
-			wantText: "task not found",
-		},
-		{
-			name:     "ShouldMapRunNotFound",
-			resource: "task_run",
-			id:       "run-1",
-			err:      taskpkg.ErrTaskRunNotFound,
-			wantCode: HostAPINotFoundCode,
-			wantText: "task run not found",
-		},
-		{
-			name:     "ShouldMapDependencyNotFound",
-			resource: "task_dependency",
-			id:       "dep-1",
-			err:      taskpkg.ErrTaskDependencyNotFound,
-			wantCode: HostAPINotFoundCode,
-			wantText: "task dependency not found",
-		},
-		{
-			name:     "ShouldMapPermissionDenied",
-			resource: "task",
-			id:       "task-1",
-			err:      taskpkg.ErrPermissionDenied,
-			wantCode: HostAPIInvalidParamsCode,
-			wantText: "permission denied",
-		},
-		{
-			name:     "ShouldPassThroughUnknownErrors",
-			resource: "task",
-			id:       "task-1",
-			err:      errors.New("boom"),
-			wantSame: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			mapped := mapTaskRPCError(tt.id, tt.err)
-			if tt.wantNil {
-				if mapped != nil {
-					t.Fatalf("mapTaskRPCError() = %v, want nil", mapped)
-				}
-				return
-			}
-			if tt.wantSame {
-				if !errors.Is(mapped, tt.err) {
-					t.Fatalf("mapTaskRPCError() = %v, want same error %v", mapped, tt.err)
-				}
-				return
-			}
-
-			assertRPCErrorCode(t, mapped, tt.wantCode)
-			assertErrorContains(t, mapped, tt.wantText)
-		})
-	}
-}
-
-func TestHostAPITaskHelpersHandleZeroAndUnavailableCases(t *testing.T) {
-	t.Parallel()
-
-	var nilHandler *HostAPIHandler
-	_, err := nilHandler.taskManager()
-	assertErrorContains(t, err, "host api handler is required")
-
-	_, err = (&HostAPIHandler{}).taskManager()
-	assertErrorContains(t, err, "task manager is not configured")
-
-	_, err = (&HostAPIHandler{}).taskObserver()
-	assertErrorContains(t, err, "task observer is not configured")
-
-	t.Run("ShouldWrapTaskManagerResolutionError", func(t *testing.T) {
-		t.Parallel()
-
-		_, _, err := (&HostAPIHandler{}).taskManagerAndActor(testutil.Context(t))
-		assertErrorContains(t, err, "resolve task manager")
-		assertErrorContains(t, err, "task manager is not configured")
-	})
-
-	t.Run("ShouldWrapTaskActorContextErrorWhenExtensionNameMissing", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		_, _, err := env.handler.taskManagerAndActor(testutil.Context(t))
-		assertErrorContains(t, err, "derive task actor context")
-		assertErrorContains(t, err, "extension name is not available")
-	})
-
-	env := newHostAPITestEnv(t)
-
-	t.Run("Should keep registered and stable workspace identities domain-specific", func(t *testing.T) {
-		t.Parallel()
-
-		const stableWorkspaceID = "01JSTABLEWORKSPACEIDENTITY0"
-		resolved := env.workspace
-		resolved.WorkspaceID = stableWorkspaceID
-		env.workspaces.upsert(&resolved)
-
-		workspaceID, err := env.handler.resolveTaskWorkspaceID(testutil.Context(t), stableWorkspaceID)
-		if err != nil {
-			t.Fatalf("resolveTaskWorkspaceID() error = %v", err)
-		}
-		if got, want := workspaceID, resolved.ID; got != want {
-			t.Fatalf("resolveTaskWorkspaceID() = %q, want registered identity %q", got, want)
-		}
-		memoryWorkspaceID, err := env.handler.resolveStableWorkspaceID(testutil.Context(t), resolved.ID)
-		if err != nil {
-			t.Fatalf("resolveStableWorkspaceID() error = %v", err)
-		}
-		if got, want := memoryWorkspaceID, stableWorkspaceID; got != want {
-			t.Fatalf("resolveStableWorkspaceID() = %q, want durable identity %q", got, want)
-		}
-	})
-
-	raw, err := marshalParams(map[string]any{
-		"scope": taskpkg.ScopeGlobal,
-		"title": "No context task",
-	})
-	if err != nil {
-		t.Fatalf("marshalParams() error = %v", err)
-	}
-
-	_, err = env.handler.handleTasksCreate(testutil.Context(t), raw)
-	assertRPCErrorCode(t, err, HostAPIUnavailableCode)
-	assertErrorContains(t, err, "extension name is not available")
-
-	zeroTask := taskPayloadFromTask(nil)
-	if zeroTask.ID != "" {
-		t.Fatalf("taskPayloadFromTask(nil).ID = %q, want empty", zeroTask.ID)
-	}
-
-	zeroRun := taskRunPayloadFromRun(nil)
-	if zeroRun.ID != "" {
-		t.Fatalf("taskRunPayloadFromRun(nil).ID = %q, want empty", zeroRun.ID)
-	}
-
-	zeroDetail := taskDetailPayloadFromView(nil)
-	if zeroDetail.Task.ID != "" {
-		t.Fatalf("taskDetailPayloadFromView(nil).Task.ID = %q, want empty", zeroDetail.Task.ID)
-	}
-
-	zeroRunDetail, err := env.handler.taskRunDetailPayloadFromView(testutil.Context(t), nil)
-	if err != nil {
-		t.Fatalf("taskRunDetailPayloadFromView(nil) error = %v", err)
-	}
-	if zeroRunDetail.Run.ID != "" {
-		t.Fatalf("taskRunDetailPayloadFromView(nil).Run.ID = %q, want empty", zeroRunDetail.Run.ID)
-	}
-
-	zeroTree := taskTreePayloadFromView(nil)
-	if zeroTree.Root.Task.ID != "" {
-		t.Fatalf("taskTreePayloadFromView(nil).Root.Task.ID = %q, want empty", zeroTree.Root.Task.ID)
-	}
-
-	zeroDashboard := taskDashboardPayloadFromView(nil)
-	if zeroDashboard.Totals.TasksTotal != 0 {
-		t.Fatalf("taskDashboardPayloadFromView(zero).Totals.TasksTotal = %d, want 0", zeroDashboard.Totals.TasksTotal)
-	}
-
-	zeroInbox := taskInboxPayloadFromView(observepkg.TaskInboxView{})
-	if zeroInbox.Page.Total != 0 || len(zeroInbox.Groups) != 0 {
-		t.Fatalf("taskInboxPayloadFromView(zero) = %#v, want zero payload", zeroInbox)
-	}
-
-	filtered := filterTaskRuns([]taskpkg.Run{
-		{ID: "run-1", Status: taskpkg.TaskRunStatusRunning, SessionID: "sess-1"},
-		{ID: "run-2", Status: taskpkg.TaskRunStatusCompleted, SessionID: "sess-2"},
-		{ID: "run-3", Status: taskpkg.TaskRunStatusCompleted, SessionID: "sess-1"},
-	}, taskpkg.RunQuery{
-		Status:    taskpkg.TaskRunStatusCompleted,
-		SessionID: "sess-1",
-		Limit:     1,
-	})
-	if got, want := len(filtered), 1; got != want {
-		t.Fatalf("len(filterTaskRuns) = %d, want %d", got, want)
-	}
-	if got, want := filtered[0].ID, "run-3"; got != want {
-		t.Fatalf("filterTaskRuns()[0].ID = %q, want %q", got, want)
-	}
-}
-
-func TestHostAPITaskPayloadsRedactRawClaimTokens(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should retain operational state while redacting raw claim tokens", func(t *testing.T) {
-		t.Parallel()
-		run := taskpkg.Run{
-			Error:    "run failed with compozy_claim_error-secret",
-			Metadata: json.RawMessage(`{"claim_token":"compozy_claim_run-field","keep":"run-safe"}`),
-		}
-		run.SetResult(json.RawMessage(`{"note":"compozy_claim_result-secret"}`))
-		attention := &taskpkg.NeedsAttention{
-			Reason: "Review compozy_claim_attention-secret",
-			At:     time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC),
-			By:     taskpkg.ActorIdentity{Kind: taskpkg.ActorKindHuman, Ref: "operator"},
-		}
-		blockedReasons := []taskpkg.BlockedReason{{Reason: "Input compozy_claim_block-secret"}}
-		view := taskpkg.View{
-			Summary: taskpkg.Summary{
-				Title:          "summary compozy_claim_summary-secret",
-				NeedsAttention: attention, BlockedReasons: &blockedReasons,
-				PausedReason: "Wait compozy_claim_pause-secret",
-			},
-			Task: taskpkg.Task{
-				NeedsAttention: attention, PausedReason: "Wait compozy_claim_pause-secret",
-				Title:       "task compozy_claim_title-secret",
-				Description: "description compozy_claim_description-secret",
-				Metadata: json.RawMessage(
-					`{"keep":"safe","claim_token":"compozy_claim_task-field","note":"compozy_claim_task-value"}`,
-				),
-			},
-			Runs: []taskpkg.Run{run},
-			Events: []taskpkg.Event{{
-				Payload: json.RawMessage(`{"note":"compozy_claim_event-secret"}`),
-			}},
-		}
-		timeline := taskTimelineItemPayloadFromItem(taskpkg.TimelineItem{
-			Task:    taskpkg.Reference{Title: "timeline compozy_claim_reference-secret"},
-			Run:     &taskpkg.RunSummary{Error: "summary compozy_claim_run-summary-secret"},
-			Payload: json.RawMessage(`{"note":"compozy_claim_timeline-secret"}`),
-		})
-		payload := struct {
-			Detail   apicontract.TaskDetailPayload       `json:"detail"`
-			Timeline apicontract.TaskTimelineItemPayload `json:"timeline"`
-		}{
-			Detail:   taskDetailPayloadFromView(&view),
-			Timeline: timeline,
-		}
-		if !payload.Detail.Task.NeedsAttention || !payload.Detail.Summary.NeedsAttention ||
-			payload.Detail.Task.NeedsAttentionAt == nil || payload.Detail.Summary.NeedsAttentionAt == nil ||
-			payload.Detail.Task.NeedsAttentionBy == nil || payload.Detail.Summary.NeedsAttentionBy == nil ||
-			payload.Detail.Task.NeedsAttentionReason == "" || payload.Detail.Summary.NeedsAttentionReason == "" ||
-			len(payload.Detail.Task.BlockedReasons) != 1 || len(payload.Detail.Summary.BlockedReasons) != 1 {
-			t.Fatalf("Host task payloads lost attention or blocking state: %+v", payload.Detail)
-		}
-		content, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatalf("json.Marshal(task payloads) error = %v", err)
-		}
-		for _, secret := range []string{
-			"compozy_claim_attention-secret",
-			"compozy_claim_block-secret",
-			"compozy_claim_pause-secret",
-			"compozy_claim_summary-secret",
-			"compozy_claim_title-secret",
-			"compozy_claim_description-secret",
-			"compozy_claim_task-field",
-			"compozy_claim_task-value",
-			"compozy_claim_error-secret",
-			"compozy_claim_run-field",
-			"compozy_claim_result-secret",
-			"compozy_claim_event-secret",
-			"compozy_claim_reference-secret",
-			"compozy_claim_run-summary-secret",
-			"compozy_claim_timeline-secret",
-		} {
-			if strings.Contains(string(content), secret) {
-				t.Fatalf("Host task payloads exposed raw claim token %q: %s", secret, content)
-			}
-		}
-		if strings.Contains(string(content), `"claim_token"`) {
-			t.Fatalf("Host task payloads exposed raw claim token material: %s", content)
-		}
-		for _, want := range []string{`"keep":"safe"`, `"keep":"run-safe"`} {
-			if !strings.Contains(string(content), want) {
-				t.Fatalf("Host task payloads missing safe metadata %s: %s", want, content)
-			}
-		}
-	})
-}
-
-func TestHostAPIHandlerTaskMethodsRejectInvalidPayloadCombinations(t *testing.T) {
-	t.Parallel()
-
-	env := newHostAPITestEnv(t)
-	env.grant(
-		"ext-invalid",
-		[]string{"tasks/create", "tasks/update", "tasks/runs/enqueue"},
-		[]string{"task.write"},
-	)
-
-	_, err := env.call(t, "ext-invalid", "tasks/create", map[string]any{
-		"scope":         taskpkg.ScopeGlobal,
-		"title":         "Invalid channel task",
-		"unknown_field": "not valid",
-	})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "unknown_field")
-
-	createResult, err := env.callFromWorkspace(t, "ext-invalid", "tasks/create", map[string]any{
-		"scope":     taskpkg.ScopeWorkspace,
-		"workspace": env.workspaceID,
-		"title":     "Mutable task",
-	})
-	if err != nil {
-		t.Fatalf("Handle(tasks/create mutable task) error = %v", err)
-	}
-
-	var created apicontract.TaskPayload
-	decodeResult(t, createResult, &created)
-
-	_, err = env.callFromWorkspace(t, "ext-invalid", "tasks/update", map[string]any{
-		"id":          created.ID,
-		"owner":       map[string]any{"kind": taskpkg.OwnerKindPool, "ref": "triage"},
-		"clear_owner": true,
-	})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "cannot both be set")
-
-	_, err = env.callFromWorkspace(t, "ext-invalid", "tasks/runs/enqueue", map[string]any{
-		"task_id":         created.ID,
-		"idempotency_key": "idem-invalid-channel",
-		"unknown_field":   "not valid",
-	})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "unknown_field")
-}
-
-func TestHostAPITaskRequestHelpersRejectInvalidPayloads(t *testing.T) {
-	t.Parallel()
-
-	oversizedMetadata := json.RawMessage(fmt.Sprintf("%q", strings.Repeat("m", taskpkg.MaxPayloadBytes+1)))
-	oversizedResult := json.RawMessage(fmt.Sprintf("%q", strings.Repeat("r", taskpkg.MaxResultBytes+1)))
-
-	_, err := cancelTaskFromRequest(apicontract.CancelTaskRequest{Metadata: oversizedMetadata})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "cancel_task.metadata")
-
-	_, err = completeTaskRunFromRequest(apicontract.CompleteTaskRunRequest{Result: oversizedResult})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "run_result.value")
-
-	_, err = failTaskRunFromRequest(apicontract.FailTaskRunRequest{})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "run_failure.error")
-
-	_, err = cancelTaskRunFromRequest(apicontract.CancelTaskRunRequest{Metadata: oversizedMetadata})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "cancel_run.metadata")
-
-	query, err := taskRunQueryFromParams(apicontract.TaskRunListQuery{
-		Limit: 2,
-	})
-	if err != nil {
-		t.Fatalf("taskRunQueryFromParams(valid) error = %v", err)
-	}
-	if query.Limit != 2 {
-		t.Fatalf("taskRunQueryFromParams(valid) = %#v, want shared run filters", query)
-	}
-
-	_, err = taskRunQueryFromParams(apicontract.TaskRunListQuery{Limit: -1})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "task_run_query.limit")
-
-	t.Run("Should preserve a workspace-bound worktree catalog filter", func(t *testing.T) {
-		t.Parallel()
-		env := newHostAPITestEnv(t)
-		taskQuery, queryErr := env.handler.taskQueryFromParams(testutil.Context(t), hostAPITasksParams{
-			Scope:     taskpkg.CatalogScopeWorkspace,
-			Workspace: env.workspaceID,
-			Worktree:  " wt-alpha ",
-		})
-		if queryErr != nil {
-			t.Fatalf("taskQueryFromParams(worktree) error = %v", queryErr)
-		}
-		if taskQuery.WorkspaceID != env.workspaceID || taskQuery.WorktreeID != "wt-alpha" {
-			t.Fatalf("taskQueryFromParams(worktree) = %#v, want workspace-bound worktree", taskQuery)
-		}
-	})
-
-	t.Run("Should map Loop filters and calm aggregate defaults", func(t *testing.T) {
-		t.Parallel()
-
-		env := newHostAPITestEnv(t)
-		ctx := testutil.Context(t)
-		defaultQuery, queryErr := env.handler.taskQueryFromParams(ctx, hostAPITasksParams{})
-		if queryErr != nil {
-			t.Fatalf("taskQueryFromParams(default) error = %v", queryErr)
-		}
-		got := defaultQuery.ExcludeCreatedBy
-		want := []taskpkg.ActorRef{{Kind: taskpkg.ActorKindDaemon, Ref: "loop-coordinator"}}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("default ExcludeCreatedBy = %#v, want %#v", got, want)
-		}
-
-		for _, testCase := range []struct {
-			name   string
-			params hostAPITasksParams
-		}{
-			{name: "Should include Loop records", params: hostAPITasksParams{IncludeLoop: true}},
-			{name: "Should select a Loop run", params: hostAPITasksParams{LoopRunID: " looprun-host "}},
-			{name: "Should select a parent task", params: hostAPITasksParams{ParentTaskID: " task-parent "}},
-		} {
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-				mapped, mapErr := env.handler.taskQueryFromParams(ctx, testCase.params)
-				if mapErr != nil {
-					t.Fatalf("taskQueryFromParams(%#v) error = %v", testCase.params, mapErr)
-				}
-				if len(mapped.ExcludeCreatedBy) != 0 {
-					t.Fatalf(
-						"taskQueryFromParams(%#v).ExcludeCreatedBy = %#v, want empty",
-						testCase.params,
-						mapped.ExcludeCreatedBy,
-					)
-				}
-			})
-		}
-		runQuery, queryErr := env.handler.taskQueryFromParams(ctx, hostAPITasksParams{
-			LoopRunID: " looprun-host ",
-		})
-		if queryErr != nil {
-			t.Fatalf("taskQueryFromParams(loop run) error = %v", queryErr)
-		}
-		if runQuery.LoopRunID != "looprun-host" {
-			t.Fatalf("taskQueryFromParams(loop run).LoopRunID = %q, want trimmed id", runQuery.LoopRunID)
-		}
-
-		dashboardQuery, queryErr := env.handler.taskDashboardQueryFromParams(ctx, apicontract.TaskDashboardQuery{})
-		if queryErr != nil {
-			t.Fatalf("taskDashboardQueryFromParams(default) error = %v", queryErr)
-		}
-		inboxQuery, queryErr := env.handler.taskInboxQueryFromParams(ctx, apicontract.TaskInboxQuery{})
-		if queryErr != nil {
-			t.Fatalf("taskInboxQueryFromParams(default) error = %v", queryErr)
-		}
-		wantExclusions := []taskpkg.ActorRef{{Kind: taskpkg.ActorKindDaemon, Ref: "loop-coordinator"}}
-		if !reflect.DeepEqual(dashboardQuery.ExcludeCreatedBy, wantExclusions) ||
-			!reflect.DeepEqual(inboxQuery.ExcludeCreatedBy, wantExclusions) {
-			t.Fatalf(
-				"dashboard/inbox exclusions = %#v/%#v, want %#v",
-				dashboardQuery.ExcludeCreatedBy, inboxQuery.ExcludeCreatedBy, wantExclusions,
-			)
-		}
-
-		metadata := json.RawMessage(
-			`{"loop_run_id":"looprun-host","loop_name":"host","generation":2,"node_id":"review","item_index":0}`,
-		)
-		view := taskpkg.View{
-			Task: taskpkg.Task{ID: "task-loop-host", Metadata: metadata},
-			Runs: []taskpkg.Run{{
-				ID: "run-loop-host", TaskID: "task-loop-host", Attempt: 1,
-				RunKind: taskpkg.RunKindWorker, LoopRunID: "looprun-host",
-			}},
-		}
-		payload := taskDetailPayloadFromView(&view)
-		if payload.Task.Loop == nil || payload.Task.Loop.RunID != "looprun-host" ||
-			payload.Task.Loop.Role != apicontract.LoopProvenanceRoleCell ||
-			payload.Task.Loop.NodeID != "review" {
-			t.Fatalf("taskDetailPayloadFromView().Task.Loop = %#v, want structured cell provenance", payload.Task.Loop)
-		}
-	})
-
-	env := newHostAPITestEnv(t)
-	_, err = env.handler.taskQueryFromParams(testutil.Context(t), hostAPITasksParams{Limit: -1})
-	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
-	assertErrorContains(t, err, "task_query.limit")
-}
-
 type hostAPITestEnv struct {
 	nowMu          sync.RWMutex
 	now            time.Time
@@ -5164,7 +3424,6 @@ type hostAPITestEnv struct {
 	registry       *globaldb.GlobalDB
 	sessions       *session.Manager
 	automation     HostAPIAutomationManager
-	tasks          taskpkg.Manager
 	observer       *observepkg.Observer
 	skills         *skillspkg.Registry
 	workspaces     *hostAPIFakeWorkspaceResolver
@@ -5180,6 +3439,8 @@ type hostAPITestEnvConfig struct {
 	hooks       *hookspkg.Hooks
 	loopStarter automationpkg.LoopStarter
 	hostedMCP   session.HostedMCPLauncher
+	sessionOpts []session.Option
+	promptQueue bool
 }
 
 type hostAPITestEnvOption func(*hostAPITestEnvConfig)
@@ -5204,135 +3465,6 @@ func (*hostAPITestLoopStarter) StartLoop(
 	automationpkg.LoopStartRequest,
 ) (automationpkg.LoopStartResult, error) {
 	return automationpkg.LoopStartResult{RunID: "looprun-host-api"}, nil
-}
-
-type hostAPITestTaskSessionExecutor struct {
-	sessions *session.Manager
-}
-
-func mustExtensionTaskActorContext(
-	t testing.TB,
-	extensionName string,
-	workspaceID string,
-) taskpkg.ActorContext {
-	t.Helper()
-
-	actor, err := taskpkg.DeriveExtensionActorContextForWorkspace(extensionName, workspaceID, "")
-	if err != nil {
-		t.Fatalf(
-			"DeriveExtensionActorContextForWorkspace(%q, %q) error = %v",
-			extensionName,
-			workspaceID,
-			err,
-		)
-	}
-	return actor
-}
-
-func (e *hostAPITestTaskSessionExecutor) StartTaskSession(
-	ctx context.Context,
-	spec *taskpkg.StartTaskSession,
-) (*taskpkg.SessionRef, error) {
-	if ctx == nil {
-		return nil, errors.New("extension: host api test task start context is required")
-	}
-	if spec == nil {
-		return nil, fmt.Errorf("%w: start task session spec is required", taskpkg.ErrValidation)
-	}
-
-	opts := session.CreateOpts{
-		AgentName: "coder",
-		Name:      "task:" + strings.TrimSpace(spec.Task.Title),
-
-		Type: session.SessionTypeSystem,
-	}
-	switch spec.Task.Scope.Normalize() {
-	case taskpkg.ScopeWorkspace:
-		opts.Workspace = strings.TrimSpace(spec.Task.WorkspaceID)
-	case taskpkg.ScopeGlobal:
-		opts.Scope = "user"
-	default:
-		return nil, fmt.Errorf("%w: unsupported task scope %q", taskpkg.ErrValidation, spec.Task.Scope)
-	}
-
-	created, err := e.sessions.Create(ctx, &(opts))
-	if err != nil {
-		return nil, fmt.Errorf("start task session: create session: %w", err)
-	}
-	info := created.Info()
-	if info == nil {
-		return nil, fmt.Errorf("%w: task session create returned nil session info", taskpkg.ErrValidation)
-	}
-	return &taskpkg.SessionRef{
-		SessionID:   info.ID,
-		WorkspaceID: info.WorkspaceID,
-		StartedAt:   info.CreatedAt,
-	}, nil
-}
-
-func (e *hostAPITestTaskSessionExecutor) AttachTaskSession(
-	ctx context.Context,
-	_ string,
-	sessionID string,
-) (*taskpkg.SessionRef, error) {
-	if ctx == nil {
-		return nil, errors.New("extension: host api test task attach context is required")
-	}
-
-	info, err := e.sessions.Status(ctx, strings.TrimSpace(sessionID))
-	if err != nil {
-		return nil, fmt.Errorf("attach task session: read session status: %w", err)
-	}
-	if info == nil || info.State != session.StateActive {
-		return nil, fmt.Errorf(
-			"%w: session %q is not active",
-			taskpkg.ErrSessionAttachNotAllowed,
-			strings.TrimSpace(sessionID),
-		)
-	}
-	return &taskpkg.SessionRef{
-		SessionID:   info.ID,
-		WorkspaceID: info.WorkspaceID,
-		StartedAt:   info.CreatedAt,
-	}, nil
-}
-
-func (e *hostAPITestTaskSessionExecutor) RequestTaskStop(
-	ctx context.Context,
-	sessionID string,
-	_ taskpkg.StopReason,
-) error {
-	if ctx == nil {
-		return errors.New("extension: host api test task request stop context is required")
-	}
-	if err := e.sessions.RequestStopWithCause(
-		ctx,
-		strings.TrimSpace(sessionID),
-		session.CauseUserRequested,
-		"task cancellation",
-	); err != nil {
-		return fmt.Errorf("request task stop: %w", err)
-	}
-	return nil
-}
-
-func (e *hostAPITestTaskSessionExecutor) ForceTaskStop(
-	ctx context.Context,
-	sessionID string,
-	_ taskpkg.StopReason,
-) error {
-	if ctx == nil {
-		return errors.New("extension: host api test task force stop context is required")
-	}
-	if err := e.sessions.StopWithCause(
-		ctx,
-		strings.TrimSpace(sessionID),
-		session.CauseUserRequested,
-		"task cancellation",
-	); err != nil {
-		return fmt.Errorf("force task stop: %w", err)
-	}
-	return nil
 }
 
 func newHostAPITestEnv(t *testing.T, opts ...hostAPITestEnvOption) *hostAPITestEnv {
@@ -5470,6 +3602,7 @@ Review the workspace changes carefully.
 
 	sessionOptions := []session.Option{
 		session.WithHomePaths(homePaths),
+		session.WithProfileNameResolver(profileManager),
 		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
 		session.WithDriver(driver),
 		session.WithHostedMCPLauncher(cfg.hostedMCP),
@@ -5483,7 +3616,10 @@ Review the workspace changes carefully.
 		session.WithSessionIDGenerator(sequentialSessionIDGenerator("sess")),
 		session.WithTurnIDGenerator(sequentialSessionIDGenerator("turn")),
 	}
-	sessions, err := session.NewManager(sessionOptions...)
+	if cfg.promptQueue {
+		sessionOptions = append(sessionOptions, session.WithSessionInputQueueStore(registry))
+	}
+	sessions, err := session.NewManager(append(sessionOptions, cfg.sessionOpts...)...)
 	if err != nil {
 		t.Fatalf("session.NewManager() error = %v", err)
 	}
@@ -5525,24 +3661,12 @@ Review the workspace changes carefully.
 		}
 	})
 
-	taskOptions := []taskpkg.Option{
-		taskpkg.WithStore(registry),
-		taskpkg.WithSessionExecutor(&hostAPITestTaskSessionExecutor{
-			sessions: sessions,
-		}),
-		taskpkg.WithManagerNow(func() time.Time { return env.currentTime() }),
-	}
-	taskManager, err := taskpkg.NewManager(taskOptions...)
-	if err != nil {
-		t.Fatalf("task.NewManager() error = %v", err)
-	}
 	handler := NewHostAPIHandler(
 		sessions,
 		observer,
 		skillsRegistry,
 		WithHostAPIAutomationManager(automationManager),
-		WithHostAPITaskManager(taskManager),
-		WithHostAPITaskCatalogFilterMapper(hostAPITestTaskCatalogFilterMapper),
+		WithHostAPILoopExecutions(registry),
 		WithHostAPIProfileReader(profileManager),
 		WithHostAPICapabilityChecker(checker),
 		WithHostAPIWorkspaceResolver(workspaces),
@@ -5557,7 +3681,6 @@ Review the workspace changes carefully.
 	env.registry = registry
 	env.sessions = sessions
 	env.automation = automationManager
-	env.tasks = taskManager
 	env.observer = observer
 	env.skills = skillsRegistry
 	env.workspaces = workspaces
@@ -5890,92 +4013,29 @@ func (e *hostAPITestEnv) createSession(t *testing.T) *session.Session {
 	return sess
 }
 
-func (e *hostAPITestEnv) assertDirectExecutionAdmission(t testing.TB, taskID string, runID string) {
+func (e *hostAPITestEnv) seedLoopExecution(t *testing.T, id, workspaceID, profileID string) execution.Key {
 	t.Helper()
-
-	ctx := testutil.Context(t)
-	stored, err := e.registry.GetTaskRun(ctx, runID)
-	if err != nil {
-		t.Fatalf("registry.GetTaskRun(%q) error = %v", runID, err)
+	ctx, now := t.Context(), e.currentTime()
+	runID := "loop-" + id
+	if _, err := e.registry.DB().ExecContext(ctx, `INSERT INTO loop_runs
+		(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json, created_at)
+		VALUES (?, ?, ?, 'delivery', 'done', ?, '{}', ?)`, runID, profileID, workspaceID, now, now); err != nil {
+		t.Fatal(err)
 	}
-	if strings.TrimSpace(stored.ClaimTokenHash) != "" ||
-		!stored.LeaseUntil.IsZero() ||
-		!stored.HeartbeatAt.IsZero() {
-		t.Fatalf(
-			"direct run claim fence = hash:%q lease:%s heartbeat:%s, want tokenless claim",
-			stored.ClaimTokenHash,
-			stored.LeaseUntil,
-			stored.HeartbeatAt,
-		)
+	if _, err := e.registry.DB().ExecContext(ctx, `INSERT INTO loop_executions
+		(id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
+		status, attempt, origin_kind, origin_ref, queued_at, ended_at, metadata_json, result_json)
+		VALUES (?, ?, ?, ?, 'worker', 1, 'work', 0, 'completed', 1, 'daemon', 'loop-coordinator', ?, ?, '{}', ?)`,
+		id, profileID, workspaceID, runID, store.FormatTimestamp(now), store.FormatTimestamp(now),
+		`{"message":"Olá世界"}`); err != nil {
+		t.Fatal(err)
 	}
-
-	events, err := e.registry.ListTaskEvents(ctx, taskpkg.EventQuery{TaskID: taskID, RunID: runID})
-	if err != nil {
-		t.Fatalf("registry.ListTaskEvents(%q) error = %v", runID, err)
+	return execution.Key{
+		ReadScope:   actorpkg.ReadScope{ProfileID: profileID},
+		WorkspaceID: workspaceID,
+		RunID:       runID,
+		ExecutionID: id,
 	}
-	claimedCount := 0
-	for _, event := range events {
-		if event.EventType != eventspkg.TaskRunClaimed {
-			continue
-		}
-		claimedCount++
-		if strings.Contains(string(event.Payload), "claim_token") {
-			t.Fatalf("direct claim event payload exposes claim-token material: %s", event.Payload)
-		}
-	}
-	if claimedCount != 1 {
-		t.Fatalf("direct claim event count = %d, want 1", claimedCount)
-	}
-}
-
-func (e *hostAPITestEnv) useSessionsWithoutObserver(t *testing.T) {
-	t.Helper()
-
-	sessions, err := session.NewManager(
-		session.WithHomePaths(e.homePaths),
-		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
-		session.WithDriver(e.driver),
-		session.WithWorkspaceResolver(e.workspaces),
-		session.WithStore(storeSessionDB),
-		session.WithSessionCatalog(e.registry),
-		session.WithSessionPromptAdmissionStore(e.registry),
-		session.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		session.WithNow(func() time.Time { return e.currentTime() }),
-		session.WithSessionIDGenerator(sequentialSessionIDGenerator("sess")),
-		session.WithTurnIDGenerator(sequentialSessionIDGenerator("turn")),
-	)
-	if err != nil {
-		t.Fatalf("session.NewManager(without observer) error = %v", err)
-	}
-
-	sessions.SetMCPAuthorityResolver(hostAPITestMCPAuthority{sessions: sessions})
-
-	taskManager, err := taskpkg.NewManager(
-		taskpkg.WithStore(e.registry),
-		taskpkg.WithSessionExecutor(&hostAPITestTaskSessionExecutor{
-			sessions: sessions,
-		}),
-		taskpkg.WithManagerNow(func() time.Time { return e.currentTime() }),
-	)
-	if err != nil {
-		t.Fatalf("task.NewManager(without observer) error = %v", err)
-	}
-
-	e.sessions = sessions
-	e.tasks = taskManager
-	e.handler = NewHostAPIHandler(
-		e.sessions,
-		nil,
-		e.skills,
-		WithHostAPITaskManager(e.tasks),
-		WithHostAPITaskCatalogFilterMapper(hostAPITestTaskCatalogFilterMapper),
-		WithHostAPIProfileReader(e.profiles),
-		WithHostAPICapabilityChecker(e.checker),
-		WithHostAPIWorkspaceResolver(e.workspaces),
-		WithHostAPIResourceStore(e.resources),
-		WithHostAPINow(func() time.Time { return e.currentTime() }),
-		WithHostAPIRateLimit(1000, 1000),
-	)
 }
 
 type hostAPISessionSource struct {
@@ -6169,13 +4229,15 @@ func normalizeHostAPIPath(path string) string {
 }
 
 type hostAPIFakeDriver struct {
-	mu        sync.Mutex
-	now       time.Time
-	processes map[*session.AgentProcess]*hostAPIFakeProcess
-	usage     *acp.TokenUsage
-	promptLog []acp.PromptRequest
-	prompts   []acp.PromptRequest
-	startSeq  atomic.Int64
+	mu         sync.Mutex
+	now        time.Time
+	processes  map[*session.AgentProcess]*hostAPIFakeProcess
+	usage      *acp.TokenUsage
+	promptLog  []acp.PromptRequest
+	promptHook func(context.Context, acp.PromptRequest) (<-chan acp.AgentEvent, error)
+	canLoad    bool
+	prompts    []acp.PromptRequest
+	startSeq   atomic.Int64
 }
 
 type hostAPIFakeProcess struct {
@@ -6192,6 +4254,10 @@ func newHostAPIFakeDriver(now time.Time) *hostAPIFakeDriver {
 
 func (d *hostAPIFakeDriver) Start(_ context.Context, opts acp.StartOpts) (*session.AgentProcess, error) {
 	seq := d.startSeq.Add(1)
+	acpSessionID := fmt.Sprintf("acp-%d", seq)
+	if d.canLoad && opts.ResumeSessionID != "" {
+		acpSessionID = opts.ResumeSessionID
+	}
 	procState := &hostAPIFakeProcess{ch: make(chan struct{})}
 	proc := session.NewAgentProcess(session.AgentProcessOptions{
 		PID:       int(seq),
@@ -6199,7 +4265,8 @@ func (d *hostAPIFakeDriver) Start(_ context.Context, opts acp.StartOpts) (*sessi
 		Command:   opts.Command,
 		Cwd:       opts.Cwd,
 		ToolHost:  opts.ToolHost,
-		SessionID: fmt.Sprintf("acp-%d", seq),
+		SessionID: acpSessionID,
+		Caps:      acp.Caps{SupportsLoadSession: d.canLoad},
 		StartedAt: d.now.Add(time.Duration(seq) * time.Millisecond),
 		Done:      procState.ch,
 		Wait: func() error {
@@ -6215,7 +4282,7 @@ func (d *hostAPIFakeDriver) Start(_ context.Context, opts acp.StartOpts) (*sessi
 }
 
 func (d *hostAPIFakeDriver) Prompt(
-	_ context.Context,
+	ctx context.Context,
 	_ *session.AgentProcess,
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
@@ -6227,6 +4294,9 @@ func (d *hostAPIFakeDriver) Prompt(
 	d.prompts = append(d.prompts, req)
 	d.mu.Unlock()
 
+	if d.promptHook != nil {
+		return d.promptHook(ctx, req)
+	}
 	events := make(chan acp.AgentEvent, 3)
 	go func() {
 		defer close(events)
