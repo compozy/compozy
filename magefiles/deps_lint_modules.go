@@ -123,6 +123,37 @@ func vxlintArgs(root, cacheDir, workers, tags, scope string) []string {
 	return append(args, vxlintScope(scope))
 }
 
+// goLintFmtRoots returns the formatter roots of every lint target. The
+// integration pass reads the same files as the default pass, so it adds none.
+func goLintFmtRoots(targets []goLintTarget) ([]string, error) {
+	var roots []string
+	for _, target := range targets {
+		if target.tags == "integration" {
+			continue
+		}
+		for _, scope := range target.scopes {
+			dirRoots, err := goFmtRoots(filepath.Join(target.dir, vxfmtScope(scope)))
+			if err != nil {
+				return nil, err
+			}
+			for _, root := range dirRoots {
+				if !slices.Contains(roots, root) {
+					roots = append(roots, root)
+				}
+			}
+		}
+	}
+	return roots, nil
+}
+
+// vxfmtScope maps a Go package pattern to the directory tree vxfmt reads.
+func vxfmtScope(scope string) string {
+	if scope == "./..." || scope == "..." {
+		return "."
+	}
+	return vxlintScope(scope)
+}
+
 // vxlintScope maps a Go package pattern to the directory tree vxlint reads:
 // `./x/...` and `./x` both lint the tree rooted at ./x.
 func vxlintScope(scope string) string {

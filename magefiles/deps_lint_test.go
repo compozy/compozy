@@ -146,6 +146,62 @@ func TestGoLintTargets(t *testing.T) {
 	}
 }
 
+func TestGoLintFmtRoots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should add every testdata tree that vxfmt skips under a root", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		for _, dir := range []string{
+			"pkg/testdata/nested/testdata",
+			"vendor/testdata",
+			"web/node_modules/testdata",
+			".hidden/testdata",
+		} {
+			if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+				t.Fatalf("create %s: %v", dir, err)
+			}
+		}
+		got, err := goFmtRoots(root)
+		if err != nil {
+			t.Fatalf("goFmtRoots() error = %v", err)
+		}
+		want := []string{
+			root,
+			filepath.Join(root, "pkg", "testdata"),
+			filepath.Join(root, "pkg", "testdata", "nested", "testdata"),
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("goFmtRoots() = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should check extension fixtures once per root and skip the integration pass", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := goLintFmtRoots(goLintTargets("./internal/extension/..."))
+		if err != nil {
+			t.Fatalf("goLintFmtRoots() error = %v", err)
+		}
+		for _, want := range []string{
+			"internal/extension",
+			"internal/extension/testdata",
+			"internal/extension/testdata/command-fixture-go",
+			"internal/extension/testdata/palette-fixture-go",
+		} {
+			if !slices.Contains(got, filepath.FromSlash(want)) {
+				t.Fatalf("goLintFmtRoots() = %#v, missing %q", got, want)
+			}
+		}
+		for i, root := range got {
+			if slices.Contains(got[i+1:], root) {
+				t.Fatalf("goLintFmtRoots() = %#v, duplicate %q", got, root)
+			}
+		}
+	})
+}
+
 func TestVXLintArgs(t *testing.T) {
 	t.Parallel()
 

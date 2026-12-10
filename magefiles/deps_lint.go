@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,15 +54,58 @@ func DepsCheck() error {
 
 // Fmt applies the vxc.yml formatters (gofmt, goimports, golines) to every Go file.
 func Fmt() error {
-	return runVXC(".", nil, vxfmtTool, "-w", ".")
+	roots, err := goFmtRoots(".")
+	if err != nil {
+		return err
+	}
+	return runVXC(".", nil, vxfmtTool, vxfmtArgs("-w", roots)...)
 }
 
 // FmtCheck verifies that every Go source file is formatted without mutating the worktree.
 func FmtCheck() error {
-	if err := runVXC(".", nil, vxfmtTool, "-check", "."); err != nil {
+	roots, err := goFmtRoots(".")
+	if err != nil {
+		return err
+	}
+	return goFmtCheck(".", roots)
+}
+
+func goFmtCheck(dir string, roots []string) error {
+	if err := runVXC(dir, nil, vxfmtTool, vxfmtArgs("-check", roots)...); err != nil {
 		return fmt.Errorf("go formatter drift in the files listed above; apply with `make fmt`: %w", err)
 	}
 	return nil
+}
+
+func vxfmtArgs(mode string, roots []string) []string {
+	return append([]string{"-config", vxcConfigPath, mode}, roots...)
+}
+
+// goFmtRoots returns dir and every testdata directory below it. vxfmt skips
+// testdata, vendor, node_modules and dot directories under a root, so each
+// testdata tree must be a root of its own to keep its fixtures formatted.
+func goFmtRoots(dir string) ([]string, error) {
+	roots := []string{dir}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() || path == dir {
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" {
+			return filepath.SkipDir
+		}
+		if name == "testdata" {
+			roots = append(roots, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list go formatter roots under %s: %w", dir, err)
+	}
+	return roots, nil
 }
 
 func Lint() error {
@@ -91,7 +135,15 @@ func runGoLint() error {
 	if err != nil {
 		return err
 	}
-	for _, target := range goLintTargets(os.Getenv(goLintScopesEnvVar)) {
+	targets := goLintTargets(os.Getenv(goLintScopesEnvVar))
+	roots, err := goLintFmtRoots(targets)
+	if err != nil {
+		return err
+	}
+	if err := goFmtCheck(projectRoot, roots); err != nil {
+		return err
+	}
+	for _, target := range targets {
 		if err := runGoLintTarget(projectRoot, cacheDir, target); err != nil {
 			return err
 		}

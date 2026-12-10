@@ -54,11 +54,13 @@ when their root scopes are selected; default `./...` covers them in CI.
 Nested modules and Mage retain their existing tag sets (no integration-only
 source files exist there). The first failing pass returns a nonzero exit status.
 
-`COMPOZY_GO_LINT_CONCURRENCY` applies to each sequential invocation. The existing
-cache override remains supported, including relative paths resolved from the
-repository root. `COMPOZY_GO_LINT_FORMATTERS=run` checks formatters with each
-module; `split` checks changed Go files across module boundaries before analysis.
-The default is `run` in CI and `split` locally.
+`COMPOZY_GO_LINT_CONCURRENCY` sets the vxlint workers of each sequential invocation.
+`COMPOZY_GO_LINT_CACHE` sets an isolated vxlint cache directory. Relative paths
+resolve from the repository root. When it is unset, vxlint uses its shared user
+cache. Before analysis, `make go-lint` runs one `vxfmt -check` on the trees of
+the selected scopes. vxfmt skips `testdata` directories below a root, so each
+`testdata` tree is an explicit root. `make fmt` and `make fmt-check` use the
+repository root and every `testdata` tree.
 
 `bash scripts/gate.sh plan` reports the selected commands. SDK Go changes select
 module lint and race tests. Go source, `go.mod`, and `go.sum` changes under SDK
