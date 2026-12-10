@@ -22,7 +22,10 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-const recoveryWake = "@api Check the recovered invoice."
+const (
+	recoveryWake     = "@api Check the recovered invoice."
+	retryStartPrompt = "Retry the interrupted start"
+)
 
 type swarmRecoveryStatus struct {
 	SwarmID    string `json:"swarm_id"`
@@ -58,6 +61,9 @@ func testSwarmLeadRecovery(t *testing.T) {
 		request_id, limit_live_members, helpers_enabled, stall_minutes)
 		VALUES ('sw_repair', ?, ?, 'Repair', 'Repair', 'starting', 'repair', 8, 1, 5)`, h.WorkspaceID, repairLead.ID)
 	runSwarmCLI(t, ctx, h, "extension", "enable", swarm.Name)
+	// Background repair cannot annotate a session that the operator started (Safety Invariant 8).
+	// The lead retries start with the journaled request ID, and that invocation finishes the start.
+	sendSwarmFixturePrompt(t, ctx, h, repairLead.ID, retryStartPrompt)
 	awaitSwarmState(t, h, repairLead.ID, "open")
 	current, err := h.GetSession(ctx, repairLead.ID)
 	if err != nil || current.ArchivedAt != nil || current.State == session.StateStopped ||

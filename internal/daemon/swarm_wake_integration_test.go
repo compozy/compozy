@@ -213,6 +213,10 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 			Steps: []acpmock.Step{post("next", nextWakeMessage)},
 		},
 		{
+			Name: "retry-start", Match: acpmock.TurnMatch{UserText: retryStartPrompt},
+			Steps: []acpmock.Step{native("start", "retry-start", `{"objective":"Repair","request_id":"repair"}`)},
+		},
+		{
 			Name: "operator-input", Match: acpmock.TurnMatch{UserText: "Keep this operator input"},
 			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Operator input delivered."}},
 		},
