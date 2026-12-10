@@ -210,6 +210,7 @@ function annotatedVisibleOrder(
     const folded = sessionBranchFolded(collapsedThreads, childKey, {
       foldsByDefault: foldsByDefault(below),
       revealed: threadRevealed(thread, collapsedThreads),
+      context: child.listContext === true,
     });
     return [childKey, ...(folded ? [] : below.map(row => sessionRowKeyFor(row)))];
   });

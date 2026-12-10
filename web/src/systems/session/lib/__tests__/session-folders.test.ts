@@ -643,6 +643,31 @@ describe("archive and Filter thread folds", () => {
     expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
   });
 
+  it("Should open a nested context branch to its match while a Filter applies", () => {
+    const helper = {
+      ...session("helper", undefined, "member"),
+      annotation: { namespace: "swarm", key: "sw_1", kind: "helper", name: "helper", fold: true },
+    } as SessionPayload;
+    const threads = buildSessionListThreads(
+      [
+        { ...session("root"), listContext: true as const },
+        { ...session("member", undefined, "root"), listContext: true as const },
+        helper,
+      ],
+      ""
+    );
+
+    expect(threadVisibleOrder(threads, folds({ contextOpen: true }))).toEqual([
+      "root",
+      "member",
+      "helper",
+    ]);
+    // A fold by hand still closes the nested branch.
+    expect(
+      threadVisibleOrder(threads, folds({ contextOpen: true, collapsed: ["member"] }))
+    ).toEqual(["root", "member"]);
+  });
+
   it("Should keep the subagent on screen in a folded thread's visible order", () => {
     const plain = buildSessionListThreads(
       [session("root"), session("child", undefined, "root"), subagent("sub", "root")],

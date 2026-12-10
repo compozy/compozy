@@ -118,11 +118,12 @@ function SessionListThreadView({
   // An annotated thread nests each row's descendants under it: a helper under its member.
   const branches = foldsByDefault ? annotatedThreadBranches(foldable) : null;
   const topRows = branches?.top ?? foldable;
-  const nestedCollapsed = (childKey: string, below: readonly SessionPayload[]) =>
+  const nestedCollapsed = (child: SessionPayload, below: readonly SessionPayload[]) =>
     below.length === 0 ||
-    sessionBranchFolded(folds, childKey, {
+    sessionBranchFolded(folds, sessionRowKeyFor(child), {
       foldsByDefault: branchFoldsByDefault(below),
       revealed: searchRevealed,
+      context: child.listContext === true,
     });
   const childRowView = (
     child: SessionPayload,
@@ -190,7 +191,7 @@ function SessionListThreadView({
               selection={selection}
               session={child}
               childSessions={below}
-              collapsed={nestedCollapsed(childKey, below)}
+              collapsed={nestedCollapsed(child, below)}
               subagentThreads={subagentThreads}
               onThreadBranchChange={onThreadBranchChange}
               currentSessionId={currentSessionId}
@@ -200,7 +201,7 @@ function SessionListThreadView({
               row={trailing =>
                 childRowView(child, trailing, {
                   descendantsRunning: hasRunningDescendant(child, below),
-                  descendantsEscalation: nestedCollapsed(childKey, below)
+                  descendantsEscalation: nestedCollapsed(child, below)
                     ? branchEscalation(below)
                     : null,
                 })
