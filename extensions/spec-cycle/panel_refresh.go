@@ -212,11 +212,7 @@ func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key run
 	if ctx.Err() != nil {
 		return
 	}
-	var next time.Time
-	if data.PR.State == forgeOpen {
-		next = data.ForgeUntil
-	}
-	p.scheduleBadgeRefresh(host, key, next)
+	p.scheduleBadgeRefresh(host, key, nextBadgeRefresh(&data))
 	if previous, exists := p.badges[key]; exists && previous == count {
 		return
 	}
@@ -230,7 +226,7 @@ func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key run
 	}
 	err = host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &contracts.EmptyResult{})
 	if err != nil {
-		if next.IsZero() {
+		if nextBadgeRefresh(&data).IsZero() {
 			p.scheduleBadgeRefresh(host, key, time.Now().Add(localRefresh))
 		}
 		slog.DebugContext(ctx, "Could not publish Spec Cycle badge", "session_id", key.session, "error", err)
@@ -240,6 +236,22 @@ func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key run
 		p.badges = make(map[runKey]int)
 	}
 	p.badges[key] = count
+}
+
+// nextBadgeRefresh returns when the badge must read the forge again. An open pull request and a
+// failed forge read both retry when the cached entry expires. Only a terminal state stops polling.
+func nextBadgeRefresh(data *snapshot) time.Time {
+	switch {
+	case data.PR.State == forgeOpen:
+		return data.ForgeUntil
+	case data.PR.State == "" && data.Run.Delivery == forgeDeliveryReady && data.Run.PR > 0:
+		if data.ForgeUntil.IsZero() {
+			return time.Now().Add(localRefresh)
+		}
+		return data.ForgeUntil
+	default:
+		return time.Time{}
+	}
 }
 
 type badgeRefresh struct {

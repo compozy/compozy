@@ -171,6 +171,14 @@ export interface BudgetMeterModel {
 /** Segment id of the usage the breakdown does not name. */
 const BUDGET_OTHER_SEGMENT_ID = "budget-other";
 
+/** `base`, or `base-2`, `base-3`… when a supplied segment already uses it. */
+function unusedSegmentId(segments: readonly TickMeterSegment[], base: string): string {
+  const used = new Set(segments.map(segment => segment.id));
+  let id = base;
+  for (let n = 2; used.has(id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
 /**
  * A complete block can report a `total` above its breakdown. The meter then draws the remainder
  * as a neutral "Other" part, so the bar and its label show the same total.
@@ -187,7 +195,7 @@ function withBudgetRemainder(
   return [
     ...segments,
     {
-      id: BUDGET_OTHER_SEGMENT_ID,
+      id: unusedSegmentId(segments, BUDGET_OTHER_SEGMENT_ID),
       label: "Other",
       value: remainder,
       formatted: formatBudgetValue(remainder, unit),

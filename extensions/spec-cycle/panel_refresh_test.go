@@ -252,6 +252,30 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		if !slices.Equal(host.badges, []int{0, 1, 0, 1, 0}) {
 			t.Fatalf("badge after forge became unavailable = %v", host.badges)
 		}
+		if got := <-updates; got != 0 {
+			t.Fatalf("badge update after forge became unavailable = %d, want zero", got)
+		}
+
+		writeForgeReply(t, bin, forgeOpen)
+		p.badgeMu.Lock()
+		pending = p.badgeTimers[refreshKey]
+		if pending == nil {
+			p.badgeMu.Unlock()
+			t.Fatal("a failed forge read did not arm a badge retry")
+		}
+		entry = p.forge.last(key)
+		entry.until = time.Time{}
+		p.forge.entries[key] = entry
+		pending.timer.Reset(0)
+		p.badgeMu.Unlock()
+		select {
+		case got := <-updates:
+			if got != 1 {
+				t.Fatalf("badge after the forge recovered = %d, want one", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the merge badge did not recover after the forge came back")
+		}
 	})
 }
 

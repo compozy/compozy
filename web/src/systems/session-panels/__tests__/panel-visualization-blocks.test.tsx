@@ -174,6 +174,14 @@ describe("visualization block adapters", () => {
     ]);
   });
 
+  it("Should give the budget remainder an id no supplied part uses", () => {
+    const ids = budgetMeterModel({
+      ...SHORT_BUDGET_BLOCK,
+      segments: [{ id: "budget-other", label: "Building", value: 20, tone: "strong" }],
+    }).segments.map(part => part.id);
+    expect(ids).toEqual(["budget-other", "budget-other-2"]);
+  });
+
   it("Should drop stage loops to unknown stages or without a positive count", () => {
     const { loops } = stageTrackModel({
       ...STAGE_TRACK_BLOCK,
