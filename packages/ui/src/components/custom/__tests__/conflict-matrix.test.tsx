@@ -7,7 +7,12 @@ import {
   type ConflictMatrixColumn,
   type ConflictMatrixFile,
 } from "../conflict-matrix";
-import { buildConflictRows, detectOverlap, pickFocusedRow } from "../conflict-matrix-model";
+import {
+  buildConflictRows,
+  countConflicts,
+  detectOverlap,
+  pickFocusedRow,
+} from "../conflict-matrix-model";
 
 const COLUMNS: readonly ConflictMatrixColumn[] = [
   { id: "api", label: "API", subtitle: "Export endpoints" },
@@ -37,6 +42,11 @@ const QUEUE: ConflictMatrixFile = {
   ],
   resolvedBy: "jobs",
 };
+const RECORDED: ConflictMatrixFile = {
+  path: "internal/export/export.go",
+  edits: [{ columnId: "api", lines: [4, 8] }],
+  recorded: true,
+};
 
 describe("conflict matrix model", () => {
   it("Should detect intersecting line spans in either order and return their union", () => {
@@ -54,6 +64,20 @@ describe("conflict matrix model", () => {
     expect(rows.map(row => row.state)).toEqual(["open", "settled", "open"]);
     expect(rows[1]!.keptColumnId).toBe("jobs");
     expect(rows[2]!.keptColumnId).toBeUndefined();
+  });
+
+  it("Should keep a recorded overlap open even when its known edits do not intersect", () => {
+    const rows = buildConflictRows([
+      RECORDED,
+      { ...TYPES, recorded: true },
+      TYPES,
+      { ...QUEUE, recorded: true },
+    ]);
+
+    expect(rows.map(row => row.state)).toEqual(["open", "open", "clean", "open"]);
+    expect(rows.map(row => row.recordedOnly)).toEqual([true, true, false, false]);
+    expect(rows[3]!.keptColumnId).toBeUndefined();
+    expect(countConflicts(rows)).toEqual({ open: 3, overlapping: 3 });
   });
 
   it("Should focus the selected overlap, else the first open one, else the last settled one", () => {
@@ -80,6 +104,15 @@ describe("ConflictMatrix", () => {
 
     await user.click(screen.getByRole("button", { name: "Hide files" }));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("Should show a recorded conflict with one known edit as open instead of calm", () => {
+    render(<ConflictMatrix columns={COLUMNS} files={[RECORDED, TYPES]} />);
+
+    expect(screen.queryByText(/0 conflicts across/)).not.toBeInTheDocument();
+    expect(screen.getByText("1 conflict open")).toBeInTheDocument();
+    expect(screen.getAllByText("Recorded conflict · other edit unknown")).toHaveLength(1);
+    expect(screen.getByRole("table")).toHaveTextContent("API: lines 4 to 8");
   });
 
   it("Should render a real table with one header per column and one row per file", () => {

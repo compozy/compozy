@@ -45,7 +45,7 @@ const meta: Meta<typeof ConflictMatrix> = {
     docs: {
       description: {
         component:
-          "Read-only table of files (rows) by edit source (columns). Overlapping line spans are detected automatically; `resolvedBy` on a file marks the kept column. With no overlap the matrix folds into a one-line calm summary that can show the files on request.",
+          "Read-only table of files (rows) by edit source (columns). Overlapping line spans are detected automatically; `resolvedBy` on a file marks the kept column, and `recorded` keeps a producer-recorded overlap open when only one edit is known. With no overlap the matrix folds into a one-line calm summary that can show the files on request.",
       },
     },
   },
@@ -75,6 +75,20 @@ export const OpenOverlap: Story = {};
 
 export const Resolved: Story = {
   args: { files: [{ ...ROUTES, resolvedBy: "jobs" }, ...CLEAN_FILES] },
+};
+
+/** The producer recorded an open overlap but knows only one of its edits. */
+export const RecordedConflict: Story = {
+  args: {
+    files: [
+      {
+        path: "internal/export/export.go",
+        edits: [{ columnId: "api", lines: [4, 8] }],
+        recorded: true,
+      },
+      ...CLEAN_FILES,
+    ],
+  },
 };
 
 export const WithoutDetailCard: Story = {

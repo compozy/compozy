@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import {
   editSpanText,
   fileName,
+  RECORDED_CONFLICT_NOTE,
   type ConflictMatrixColumn,
   type ConflictRow,
 } from "./conflict-matrix-model";
@@ -16,7 +17,7 @@ const EDIT_COLUMN_PX = 56;
 function editBarClass(row: ConflictRow, columnId: string): string {
   const inOverlap = row.overlap?.columnIds.includes(columnId) ?? false;
   if (row.keptColumnId === columnId) return "bg-fg-strong";
-  if (row.state === "open" && inOverlap) return "bg-attn";
+  if (row.state === "open" && (inOverlap || row.recordedOnly)) return "bg-attn";
   if (row.state === "settled" && inOverlap) return "bg-line";
   return "bg-line-strong";
 }
@@ -44,6 +45,20 @@ function FileCell({
     </>
   );
 
+  if (row.recordedOnly) {
+    return (
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5">{content}</span>
+        <span
+          className="truncate text-micro text-subtle"
+          data-slot="conflict-matrix-recorded"
+          title={RECORDED_CONFLICT_NOTE}
+        >
+          {RECORDED_CONFLICT_NOTE}
+        </span>
+      </span>
+    );
+  }
   if (!row.overlap) {
     return <span className="flex min-w-0 items-center gap-1.5">{content}</span>;
   }

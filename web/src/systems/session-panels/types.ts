@@ -19,6 +19,7 @@ export type PanelRow = Schemas["PanelRow"];
 export type PanelNode = Schemas["PanelNode"];
 export type PanelLink = Schemas["PanelLink"];
 export type PanelFileEdit = Schemas["PanelFileEdit"];
+export type PanelFileEdits = Schemas["PanelFileEdits"];
 export type PanelEdge = Schemas["PanelEdge"];
 export type PanelMark = Schemas["PanelMark"];
 export type PanelMedia = Schemas["PanelMedia"];

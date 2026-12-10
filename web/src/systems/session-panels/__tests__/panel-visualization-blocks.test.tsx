@@ -21,6 +21,7 @@ import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-bl
 import { panelDagModel, panelDagNodeWidth } from "../lib/panel-dag-layout";
 import {
   branchGraphModel,
+  budgetMeterModel,
   criticalPathModel,
   formatBudgetValue,
   panelVizLink,
@@ -40,7 +41,7 @@ import {
   VIZ_FIXTURE_NOW,
 } from "../mocks/panel-fixtures";
 import { createPanelActionStore } from "../stores/panel-action-store";
-import type { PanelBlock } from "../types";
+import type { PanelBlock, PanelFileEdits } from "../types";
 
 vi.mock("@xyflow/react", async importOriginal => ({
   ...(await importOriginal<typeof import("@xyflow/react")>()),
@@ -67,6 +68,19 @@ function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> =
     </UIProvider>
   );
 }
+
+const SHORT_BUDGET_BLOCK: PanelBlock = {
+  ...VISUALIZATION_FIXTURES.budget_meter,
+  total: 80,
+  limit: 100,
+  segments: [{ id: "build", label: "Building", value: 20 }],
+};
+
+const RECORDED_FILE: PanelFileEdits = {
+  path: "internal/billing/export.go",
+  edits: [{ column_id: "S5", lines: { from: 4, to: 8 } }],
+  recorded: true,
+};
 
 function kindSlot(container: HTMLElement, kind: string): HTMLElement {
   const slot = container.querySelector<HTMLElement>(
@@ -145,6 +159,19 @@ describe("visualization block adapters", () => {
     expect(formatBudgetValue(13.8, "usd")).toBe("$13.80");
     expect(formatBudgetValue(1_140_000, "tokens")).toBe("1.14M");
     expect(formatBudgetValue(840_000, "tokens")).toBe("840k");
+  });
+
+  it("Should draw a budget remainder as Other only when complete parts fall short of the total", () => {
+    expect(budgetMeterModel(SHORT_BUDGET_BLOCK).segments).toEqual([
+      expect.objectContaining({ id: "build", value: 20 }),
+      expect.objectContaining({ label: "Other", value: 60, formatted: "60", tone: "soft" }),
+    ]);
+    expect(
+      budgetMeterModel(VISUALIZATION_FIXTURES.budget_meter).segments.map(part => part.label)
+    ).toEqual(["Building", "Reviewing", "Coordinating"]);
+    expect(budgetMeterModel({ ...SHORT_BUDGET_BLOCK, complete: false }).segments).toEqual([
+      expect.objectContaining({ id: "build", value: 20 }),
+    ]);
   });
 
   it("Should drop stage loops to unknown stages or without a positive count", () => {
@@ -231,6 +258,13 @@ describe("visualization block renderers", () => {
     expect(within(slot).getByRole("list", { name: "Usage parts" })).toHaveTextContent("Building");
   });
 
+  it("Should fill the budget meter to the reported total when the parts fall short", () => {
+    const { container } = renderBlocks([SHORT_BUDGET_BLOCK]);
+    const slot = kindSlot(container, "budget_meter");
+    expect(within(slot).getByRole("list", { name: "Usage parts" })).toHaveTextContent("Other");
+    expect(slot.querySelector("meter")).toHaveProperty("value", 80);
+  });
+
   it("Should draw the dependency map", async () => {
     const { container } = renderBlocks([DAG_BLOCK]);
     expect(await screen.findByTestId("dag-canvas")).toBeInTheDocument();
@@ -258,6 +292,15 @@ describe("visualization block renderers", () => {
   it("Should draw the conflict matrix with the open overlap", () => {
     const { container } = renderBlocks([VISUALIZATION_FIXTURES.conflict_matrix]);
     expect(kindSlot(container, "conflict_matrix")).toHaveTextContent("1 conflict open");
+  });
+
+  it("Should keep a recorded conflict open when only one of its edits is known", () => {
+    const { container } = renderBlocks([
+      { ...VISUALIZATION_FIXTURES.conflict_matrix, files: [RECORDED_FILE] },
+    ]);
+    const slot = kindSlot(container, "conflict_matrix");
+    expect(slot).toHaveTextContent("1 conflict open");
+    expect(slot).toHaveTextContent("Recorded conflict · other edit unknown");
   });
 
   it("Should draw the findings", () => {

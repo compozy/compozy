@@ -21,6 +21,11 @@ export interface ConflictMatrixFile {
   edits: readonly ConflictMatrixEdit[];
   /** Column whose edit was kept when the overlap was settled. Ignored when it took no part. */
   resolvedBy?: string;
+  /**
+   * The producer recorded an open overlap on this file. The row stays open even when the known
+   * edits do not intersect, for example when only one part of the overlap is known.
+   */
+  recorded?: boolean;
 }
 
 export interface DetectedOverlap {
@@ -37,6 +42,8 @@ export interface ConflictRow {
   /** Kept column when the overlap is settled. */
   keptColumnId?: string;
   state: ConflictRowState;
+  /** An open overlap the producer recorded while the known edits show no intersection. */
+  recordedOnly: boolean;
 }
 
 function normalizedSpan(edit: ConflictMatrixEdit): [number, number] {
@@ -66,15 +73,26 @@ export function detectOverlap(file: ConflictMatrixFile): DetectedOverlap | null 
 export function buildConflictRows(files: readonly ConflictMatrixFile[]): ConflictRow[] {
   return files.map(file => {
     const overlap = detectOverlap(file);
-    if (!overlap) return { file, overlap, state: "clean" };
+    const recorded = file.recorded === true;
+    if (!overlap) {
+      return { file, overlap, state: recorded ? "open" : "clean", recordedOnly: recorded };
+    }
+    if (recorded) return { file, overlap, state: "open", recordedOnly: false };
     const kept =
       file.resolvedBy && overlap.columnIds.includes(file.resolvedBy) ? file.resolvedBy : undefined;
-    return { file, overlap, keptColumnId: kept, state: kept ? "settled" : "open" };
+    return {
+      file,
+      overlap,
+      keptColumnId: kept,
+      state: kept ? "settled" : "open",
+      recordedOnly: false,
+    };
   });
 }
 
 export interface ConflictCounts {
   open: number;
+  /** Files with an inferred or a recorded overlap. */
   overlapping: number;
 }
 
@@ -82,7 +100,7 @@ export function countConflicts(rows: readonly ConflictRow[]): ConflictCounts {
   let open = 0;
   let overlapping = 0;
   for (const row of rows) {
-    if (row.overlap) overlapping += 1;
+    if (row.overlap || row.recordedOnly) overlapping += 1;
     if (row.state === "open") open += 1;
   }
   return { open, overlapping };
@@ -112,6 +130,9 @@ export function conflictStatusText({ open, overlapping }: ConflictCounts): strin
   if (overlapping > 0) return `${overlapping} resolved`;
   return "0 conflicts";
 }
+
+/** Row note for a recorded overlap whose other edit is unknown. */
+export const RECORDED_CONFLICT_NOTE = "Recorded conflict · other edit unknown";
 
 export function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);

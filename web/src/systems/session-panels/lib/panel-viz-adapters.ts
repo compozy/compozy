@@ -20,7 +20,7 @@ import type {
   TickMeterSegment,
 } from "@compozy/ui";
 
-import type { PanelBlock, PanelFileEdit, PanelLink } from "../types";
+import type { PanelBlock, PanelFileEdit, PanelFileEdits, PanelLink } from "../types";
 import { panelSafeHref } from "./panel-format";
 import {
   activityStatus,
@@ -168,10 +168,39 @@ export interface BudgetMeterModel {
   live: boolean;
 }
 
+/** Segment id of the usage the breakdown does not name. */
+const BUDGET_OTHER_SEGMENT_ID = "budget-other";
+
+/**
+ * A complete block can report a `total` above its breakdown. The meter then draws the remainder
+ * as a neutral "Other" part, so the bar and its label show the same total.
+ */
+function withBudgetRemainder(
+  segments: TickMeterSegment[],
+  total: number | undefined,
+  unit: string | undefined
+): TickMeterSegment[] {
+  if (total === undefined || total <= 0) return segments;
+  const parts = segments.reduce((sum, segment) => sum + segment.value, 0);
+  const remainder = total - parts;
+  if (remainder <= total * 1e-9) return segments;
+  return [
+    ...segments,
+    {
+      id: BUDGET_OTHER_SEGMENT_ID,
+      label: "Other",
+      value: remainder,
+      formatted: formatBudgetValue(remainder, unit),
+      tone: "soft",
+    },
+  ];
+}
+
 export function budgetMeterModel(block: PanelBlock): BudgetMeterModel {
   const unit = block.unit;
   const limit = finite(block.limit);
-  const segments = (block.segments ?? []).map((segment, index) =>
+  const complete = block.complete !== false;
+  const parts = (block.segments ?? []).map((segment, index) =>
     defined<TickMeterSegment>({
       id: segment.id ?? `${segment.label}-${index}`,
       label: segment.label,
@@ -182,12 +211,12 @@ export function budgetMeterModel(block: PanelBlock): BudgetMeterModel {
     })
   );
   return defined<BudgetMeterModel>({
-    segments,
+    segments: complete ? withBudgetRemainder(parts, finite(block.total), unit) : parts,
     totalLabel: block.formatted_total || formatBudgetValue(block.total ?? 0, unit),
     limit,
     limitLabel:
       limit === undefined ? undefined : block.formatted_limit || formatBudgetValue(limit, unit),
-    complete: block.complete !== false,
+    complete,
     missingSources: block.missing_sources?.length ? block.missing_sources : undefined,
     live: block.live === true,
   });
@@ -318,11 +347,12 @@ export function conflictMatrixModel(block: PanelBlock): {
     })
   );
   const known = new Set(columns.map(column => column.id));
-  const files = (block.files ?? []).map(file =>
+  const files = (block.files ?? []).map((file: PanelFileEdits) =>
     defined<ConflictMatrixFile>({
       path: file.path,
       edits: fileEdits(file.edits, known),
       resolvedBy: file.resolved_by,
+      recorded: file.recorded === true ? true : undefined,
     })
   );
   return { columns, files };
