@@ -136,14 +136,32 @@ func goLintFmtRoots(targets []goLintTarget) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			for _, root := range dirRoots {
-				if !slices.Contains(roots, root) {
-					roots = append(roots, root)
-				}
-			}
+			roots = append(roots, dirRoots...)
 		}
 	}
-	return roots, nil
+	// One vxfmt run checks each file once: drop a root that another root walks.
+	var unique []string
+	for i, root := range roots {
+		if !slices.Contains(roots[:i], root) && !goFmtRootCovered(roots, root) {
+			unique = append(unique, root)
+		}
+	}
+	return unique, nil
+}
+
+// goFmtRootCovered reports whether vxfmt reaches root from another root: root is
+// below it and no directory on the way is one that vxfmt skips.
+func goFmtRootCovered(roots []string, root string) bool {
+	for _, other := range roots {
+		rel, err := filepath.Rel(other, root)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if !slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), vxfmtSkipsDir) {
+			return true
+		}
+	}
+	return false
 }
 
 // vxfmtScope maps a Go package pattern to the directory tree vxfmt reads.

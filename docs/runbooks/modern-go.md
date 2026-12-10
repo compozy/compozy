@@ -60,7 +60,10 @@ resolve from the repository root. When it is unset, vxlint uses its shared user
 cache. Before analysis, `make go-lint` runs one `vxfmt -check` on the trees of
 the selected scopes. vxfmt skips `testdata` directories below a root, so each
 `testdata` tree is an explicit root. `make fmt` and `make fmt-check` use the
-repository root and every `testdata` tree.
+repository root and every `testdata` tree. All three formatters (gofmt, goimports,
+golines) apply to `testdata` Go files. A fixture that needs exact bytes must be a
+generated file or use a different file extension.
+A root is checked once: `make go-lint` drops a root that another root reaches.
 
 `bash scripts/gate.sh plan` reports the selected commands. SDK Go changes select
 module lint and race tests. Go source, `go.mod`, and `go.sum` changes under SDK

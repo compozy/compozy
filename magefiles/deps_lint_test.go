@@ -177,27 +177,16 @@ func TestGoLintFmtRoots(t *testing.T) {
 		}
 	})
 
-	t.Run("Should check extension fixtures once per root and skip the integration pass", func(t *testing.T) {
+	t.Run("Should reach extension fixtures through one root each", func(t *testing.T) {
 		t.Parallel()
 
 		got, err := goLintFmtRoots(goLintTargets("./internal/extension/..."))
 		if err != nil {
 			t.Fatalf("goLintFmtRoots() error = %v", err)
 		}
-		for _, want := range []string{
-			"internal/extension",
-			"internal/extension/testdata",
-			"internal/extension/testdata/command-fixture-go",
-			"internal/extension/testdata/palette-fixture-go",
-		} {
-			if !slices.Contains(got, filepath.FromSlash(want)) {
-				t.Fatalf("goLintFmtRoots() = %#v, missing %q", got, want)
-			}
-		}
-		for i, root := range got {
-			if slices.Contains(got[i+1:], root) {
-				t.Fatalf("goLintFmtRoots() = %#v, duplicate %q", got, root)
-			}
+		want := []string{filepath.FromSlash("internal/extension"), filepath.FromSlash("internal/extension/testdata")}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("goLintFmtRoots() = %#v, want %#v", got, want)
 		}
 	})
 }
@@ -270,6 +259,10 @@ func TestReportsVersion(t *testing.T) {
 		{name: "Should accept a vxc tool banner", output: "vxlint v0.4.0\n", tool: "vxlint", want: "v0.4.0", match: true},
 		{
 			name: "Should accept a version-prefixed banner", output: "gotestsum version v1.13.0\n",
+			tool: "gotestsum", want: "v1.13.0", match: true,
+		},
+		{
+			name: "Should accept the build metadata of the mise release binary", output: "gotestsum version v1.13.0+dirty\n",
 			tool: "gotestsum", want: "v1.13.0", match: true,
 		},
 		{name: "Should reject another release", output: "vxlint v0.4.1\n", tool: "vxlint", want: "v0.4.0"},

@@ -72,13 +72,18 @@ func FmtCheck() error {
 
 func goFmtCheck(dir string, roots []string) error {
 	if err := runVXC(dir, nil, vxfmtTool, vxfmtArgs("-check", roots)...); err != nil {
-		return fmt.Errorf("go formatter drift in the files listed above; apply with `make fmt`: %w", err)
+		return fmt.Errorf("vxfmt check failed; if it listed files, apply with `make fmt`: %w", err)
 	}
 	return nil
 }
 
 func vxfmtArgs(mode string, roots []string) []string {
 	return append([]string{"-config", vxcConfigPath, mode}, roots...)
+}
+
+// vxfmtSkipsDir reports whether the vxfmt walker skips a directory below a root.
+func vxfmtSkipsDir(name string) bool {
+	return strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" || name == "testdata"
 }
 
 // goFmtRoots returns dir and every testdata directory below it. vxfmt skips
@@ -93,12 +98,12 @@ func goFmtRoots(dir string) ([]string, error) {
 		if !d.IsDir() || path == dir {
 			return nil
 		}
-		name := d.Name()
-		if strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" {
-			return filepath.SkipDir
-		}
-		if name == "testdata" {
+		if d.Name() == "testdata" {
 			roots = append(roots, path)
+			return nil
+		}
+		if vxfmtSkipsDir(d.Name()) {
+			return filepath.SkipDir
 		}
 		return nil
 	})
@@ -229,7 +234,8 @@ func reportsVersion(output []byte, name string, wantVersion string) bool {
 	version := strings.TrimPrefix(wantVersion, "v")
 	fields := bytes.Fields(output)
 	for i := 1; i < len(fields); i++ {
-		token := strings.TrimPrefix(string(fields[i]), "v")
+		// Build metadata (`+dirty` on a goreleaser build) does not change the release.
+		token, _, _ := strings.Cut(strings.TrimPrefix(string(fields[i]), "v"), "+")
 		if token != version {
 			continue
 		}
