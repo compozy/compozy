@@ -5,7 +5,9 @@ import (
 
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -31,17 +33,17 @@ func WithHostAPIAutomationManager(manager HostAPIAutomationManager) HostAPIOptio
 	}
 }
 
-// WithHostAPITaskManager injects the task manager used for task Host API methods.
-func WithHostAPITaskManager(manager hostAPITaskManager) HostAPIOption {
+// WithHostAPILoopExecutions injects the scoped execution reader.
+func WithHostAPILoopExecutions(reader execution.Reader) HostAPIOption {
 	return func(handler *HostAPIHandler) {
-		handler.tasks = manager
+		handler.loopExecutions = reader
 	}
 }
 
-// WithHostAPITaskCatalogFilterMapper injects the API-owned task catalog filter semantics.
-func WithHostAPITaskCatalogFilterMapper(mapper HostAPITaskCatalogFilterMapper) HostAPIOption {
+// WithHostAPILoopRunReader injects workspace-scoped loop usage reads.
+func WithHostAPILoopRunReader(reader hostAPILoopRunReader) HostAPIOption {
 	return func(handler *HostAPIHandler) {
-		handler.taskFilters = mapper
+		handler.loopRuns = reader
 	}
 }
 
@@ -146,6 +148,16 @@ func WithHostAPIRateLimit(limit int, burst int) HostAPIOption {
 func WithHostAPINow(now func() time.Time) HostAPIOption {
 	return func(handler *HostAPIHandler) {
 		handler.now = now
+	}
+}
+
+// WithHostAPIVerdictRuntimePolicy injects the composition-root policy gate that
+// validates a verdict's requested runtime against the agent and workspace rules.
+func WithHostAPIVerdictRuntimePolicy(
+	policy func(context.Context, *session.CreateOpts, string) error,
+) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		handler.verdictPolicy = policy
 	}
 }
 

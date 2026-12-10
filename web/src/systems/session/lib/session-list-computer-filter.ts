@@ -20,7 +20,7 @@ export function buildComputerPopulationFilters(options: {
 }): SessionListFilters {
   const search = options.search?.trim() ?? "";
   return {
-    subagents: sessionListSubagentsParam(search),
+    subagents: sessionListSubagentsParam(search, options.shelf),
     ...(search ? { q: search, search_fields: "title_agent" as const } : {}),
     ...sessionListShelfFilters(options.shelf, options.showAutomation),
     ...(options.excludePinned && options.shelf === "active" ? { pinned: "exclude" as const } : {}),

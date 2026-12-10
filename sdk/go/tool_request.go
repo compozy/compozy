@@ -15,10 +15,14 @@ type ToolRequest[TInput any] struct {
 	Session  ExtensionSession
 	ToolID   ToolID
 	Handler  string
+	// SessionID is the caller session, or empty for calls without a session.
+	SessionID string
+	// InvocationID is the host-assigned invocation, if present.
+	InvocationID     string
+	Caller           ToolCaller
+	SubjectSessionID string
 	// TrustedWorkspace is the daemon-authenticated workspace scope for this invocation.
 	TrustedWorkspace *ExtensionToolWorkspaceScope
-
-	invocationID string
 }
 
 // ToolHandlerFunc handles one typed tool request.
@@ -29,7 +33,10 @@ type rawToolRequest struct {
 	context          ExtensionContext
 	toolID           ToolID
 	handler          string
+	sessionID        string
 	invocationID     string
+	caller           ToolCaller
+	subjectSessionID string
 	trustedWorkspace *ExtensionToolWorkspaceScope
 }
 
@@ -47,12 +54,12 @@ func (r ToolRequest[TInput]) AskClarification(
 	if r.Host == nil {
 		return ClarifyAnswer{}, NewNotInitializedError()
 	}
-	if strings.TrimSpace(r.invocationID) == "" {
+	if strings.TrimSpace(r.InvocationID) == "" {
 		return ClarifyAnswer{}, NewInvalidParamsError("tool invocation context is required", nil)
 	}
 	var answer ClarifyAnswer
 	err := r.Host.Request(ctx, HostAPIMethodClarifyAsk, clarifyAskWireParams{
-		InvocationID: r.invocationID,
+		InvocationID: r.InvocationID,
 		Question:     question.Question,
 		Choices:      append([]string(nil), question.Choices...),
 	}, &answer)

@@ -7,9 +7,10 @@ HTTP, UDS, and CLI reads. Resolve it by id, name, or contained path. A ready wor
 session through `compozy session new --worktree <ref>`; create and bind one atomically with
 `--new-worktree [name]`. These selectors are mutually exclusive with `--cwd`.
 
-ACP file requests use the session `cwd` and the workspace's registered additional directories.
-The session permission level applies to those roots. CompozyOS agent terminals require a working
-directory inside the bound checkout.
+ACP client file operations use the session `cwd` and the workspace's registered additional
+directories. Under `approve-all`, native Antigravity can request read and edit approval outside
+those roots for its own file tools. CompozyOS agent terminals require a working directory inside
+the bound checkout.
 
 A governed child gets the same binding: `compozy spawn --worktree <ref>` or
 `--new-worktree[=name] [--base <ref>] [--branch <name>]`, native `compozy__session_spawn`
@@ -234,8 +235,8 @@ discovery freshness. Defaults are empty `root` (resolved under `$COMPOZY_HOME/wo
 empty `copy_list`, `setup_command` and `teardown_command`, `10m` setup and teardown timeouts,
 and `30s` discovery TTL. All apply live to
 later operations; existing paths and accepted decisions do not move. Read
-`references/configuration.md` in full before changing them. Task and Loop policies remain in
-`references/tasks-and-orchestration.md` and `references/loops.md`.
+`references/configuration.md` in full before changing them. Loop and orchestration policies remain in
+`references/loops.md` and `references/tasks-and-orchestration.md`.
 
 Branch on the deterministic API/CLI code before free-form text. The worktree vocabulary is:
 `worktree_git_unavailable`, `worktree_git_version_unsupported`, `workspace_not_git_backed`,
@@ -341,7 +342,7 @@ row. They do not fork. The target must be ready in the same workspace/profile. B
 set the execution directory to the destination root; files remain in their original checkout.
 
 Only idle ordinary project user sessions are eligible. Busy sessions (including self-calls during
-a turn), pending input, task/Loop/review/subagent ownership, archived sessions, and User scope
+a turn), pending input, Loop/subagent ownership, archived sessions, and User scope
 are refused. `session_busy` is immediate; no deferred change is queued. A stale expected binding
 returns `session_worktree_conflict`. An explicit empty expected ID means workspace root.
 

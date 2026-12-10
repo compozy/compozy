@@ -79,7 +79,7 @@ const LOOP_ROSTER_STATE_LABELS = {
   partial: "partial",
   failed: "failed",
   canceled: "canceled",
-  quarantined: "quarantined",
+  quarantined: "needs a decision",
   not_taken: "not taken",
 } as const satisfies Record<LoopRosterState, string>;
 
@@ -101,9 +101,9 @@ const LOOP_ROSTER_STATE_TONES = {
   awaiting_goal: "warning",
   partial: "warning",
   succeeded: "success",
-  // Danger is reserved for these two on the page; the bell owns the rest.
+  // Danger is reserved for failure on the page; a step needing a decision uses warning.
   failed: "destructive",
-  quarantined: "destructive",
+  quarantined: "warning",
 } as const satisfies Record<LoopRosterState, PillTone>;
 
 /**
@@ -127,7 +127,7 @@ const LOOP_ROSTER_STATE_GLYPHS = {
   partial: "failed",
   failed: "failed",
   canceled: "stopped",
-  quarantined: "failed",
+  quarantined: "attention",
   not_taken: "idle",
 } as const satisfies Record<LoopRosterState, StateGlyphState>;
 

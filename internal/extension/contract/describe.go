@@ -81,12 +81,14 @@ type DescribeHookEvent struct {
 
 // DescribeResources declares source-relative static resource paths copied into a generation.
 type DescribeResources struct {
-	Skills     []DescribeResourcePath `json:"skills,omitempty"`
-	Loops      []DescribeResourcePath `json:"loops,omitempty"`
-	Agents     []DescribeResourcePath `json:"agents,omitempty"`
-	Automation []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts    []DescribeResourcePath `json:"layouts,omitempty"`
-	CmdPalette CmdPaletteConfig       `json:"cmd_palette,omitzero"`
+	Skills        []DescribeResourcePath                   `json:"skills,omitempty"`
+	Loops         []DescribeResourcePath                   `json:"loops,omitempty"`
+	Agents        []DescribeResourcePath                   `json:"agents,omitempty"`
+	Automation    []DescribeResourcePath                   `json:"automation,omitempty"`
+	Layouts       []DescribeResourcePath                   `json:"layouts,omitempty"`
+	SessionPanels []extensionprotocol.SessionPanelManifest `json:"session_panels,omitempty"`
+	CmdPalette    CmdPaletteConfig                         `json:"cmd_palette,omitzero"`
+	Transcript    *TranscriptConfig                        `json:"transcript,omitempty"`
 }
 
 // DescribeSubprocess declares the generated manifest's extension process entrypoint.

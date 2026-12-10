@@ -1,4 +1,5 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { useAui } from "@assistant-ui/react";
 import { createStoreLogic } from "@xstate/store";
@@ -63,7 +64,8 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
       if (store.getSnapshot().context.pending) return;
       store.trigger.selected({ messageId, idempotencyKey: createClientId() });
       void aui.composer.clearAttachments();
-      discardSessionTerminalQuote(runtime?.sessionId ?? "");
+      if (runtime)
+        discardSessionTerminalQuote(sessionRowKey({ sessionId: runtime.sessionId, computerId }));
       composer.replaceComposer(text);
     },
     cancel: () => {

@@ -209,9 +209,7 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	if state.profiles != nil {
 		workspaceResolver.trashProfiles = state.profiles.ListIdentities
 	}
-	service := worktree.NewService(
-		registry.WorktreeStore(),
-		runner,
+	options := []worktree.Option{
 		worktree.WithWorkspaceResolver(workspaceResolver),
 		worktree.WithPullRequests(pulls),
 		worktree.WithConfig(state.cfg.Worktrees, root),
@@ -224,7 +222,8 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 		worktree.WithForge(daemonExtensionForgeProvider{runtime: state.currentExtensionRuntime}),
 		worktree.WithLogger(state.logger),
 		worktree.WithClock(d.now),
-	)
+	}
+	service := worktree.NewService(registry.WorktreeStore(), runner, append(options, d.worktreeOptions...)...)
 	if err := service.RecoverCreations(ctx); err != nil {
 		return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
 	}

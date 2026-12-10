@@ -7,7 +7,7 @@ One machine, one daemon, and several kinds of work that have nothing to do with 
 development in the morning, launch copy in the afternoon, invoices on Friday. Without profiles every
 list mixes all of it.
 
-A **profile** is a named context you work in. Each piece of work — a session, a task, a loop run, an
+A **profile** is a named context you work in. Each piece of work — a session, a Loop run, an
 automation and the runs it produces — is filed under exactly one profile the moment it is created,
 and it stays there. Switch profile and the owned-work lists, counters, and badges show only that
 context. The daemon does the filtering, so nothing depends on remembering which window you are in.
@@ -22,7 +22,7 @@ New to profiles? [Create your first one](/docs/profiles/quickstart). It takes ab
 
 | Follows the active profile                                    | Stays shared across every profile                             |
 | ------------------------------------------------------------- | ------------------------------------------------------------- |
-| Sessions, tasks, loop runs, automations, and automation runs  | Workspaces — the project folders you registered               |
+| Sessions, Loop runs, automations, and automation runs         | Workspaces — the project folders you registered               |
 | Usage and spend attribution                                   | Installed extensions — each profile chooses which ones are on |
 | Config, MCP, agent, and skill layers under `profiles/<name>/` | Published extension resources — per-profile enablement        |
 | Provider and extension credential overrides in the Vault      | Your user credentials, used until a profile overrides them    |
@@ -54,10 +54,9 @@ control for more than one person is a separate program and is not part of this f
 Unqualified **Profile** in CompozyOS names only the concept on this page. Several older compound
 names keep their own meaning and are unrelated to it:
 
-| Name                                                        | What it actually means                                                                         |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [Task execution profile](/docs/autonomy/execution-profiles) | A typed overlay on one task that selects coordinator, worker, reviewer, and worktree behavior. |
-| [Layout profile](/docs/workspaces/window-management)        | A saved window arrangement in the desktop shell.                                               |
+| Name                                                 | What it actually means                           |
+| ---------------------------------------------------- | ------------------------------------------------ |
+| [Layout profile](/docs/workspaces/window-management) | A saved window arrangement in the desktop shell. |
 
 ## Naming rules
 

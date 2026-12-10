@@ -25,7 +25,7 @@ func (g *GoalRepo) PrepareGoalPrompt(
 		return goal.PromptTicket{}, err
 	}
 	var ticket goal.PromptTicket
-	err := g.withTaskImmediateTransaction(ctx, "prepare Goal prompt", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "prepare Goal prompt", func(exec globalSQLExecutor) error {
 		var err error
 		ticket, err = prepareGoalPromptWithExecutor(ctx, exec, req)
 		return err
@@ -38,7 +38,7 @@ func (g *GoalRepo) PrepareGoalPrompt(
 
 func prepareGoalPromptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.PreparePromptRequest,
 ) (goal.PromptTicket, error) {
 	if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -114,7 +114,7 @@ func existingPreparedGoalPromptTicket(
 		row.dispatchable == 0 &&
 		row.id == strings.TrimSpace(req.QueueEntryID) &&
 		row.sessionID == strings.TrimSpace(req.SessionID) &&
-		row.taskRunID == strings.TrimSpace(req.TaskRunID) &&
+		row.executionID == strings.TrimSpace(req.ExecutionID) &&
 		row.text == req.Message &&
 		row.bindingEpoch.Valid && row.bindingEpoch.Int64 == req.BindingEpoch &&
 		row.ownerEpoch.Valid && row.ownerEpoch.Int64 == req.ExpectedControlEpoch &&
@@ -142,7 +142,7 @@ func preparedGoalRuntimeMatches(row *goalPromptRow, req goal.PreparePromptReques
 
 func insertPreparedGoalPrompt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.PreparePromptRequest,
 	preparedAt time.Time,
 ) error {
@@ -153,7 +153,7 @@ func insertPreparedGoalPrompt(
 	generation := int64(req.Key.Generation)
 	err = sqlcgen.New(exec).InsertPreparedGoalPromptQueue(ctx, sqlcgen.InsertPreparedGoalPromptQueueParams{
 		ID: strings.TrimSpace(req.QueueEntryID), SessionID: strings.TrimSpace(req.SessionID),
-		Mode: store.SessionInputQueueModeQueue, Text: req.Message, TaskRunID: strings.TrimSpace(req.TaskRunID),
+		Mode: store.SessionInputQueueModeQueue, Text: req.Message, ExecutionID: strings.TrimSpace(req.ExecutionID),
 		RunGeneration: goalNullableInt64(&generation), EnqueuedAt: store.FormatTimestamp(preparedAt),
 		UpdatedAt: store.FormatTimestamp(preparedAt), LoopRunID: goalNullableString(string(req.Key.LoopRunID)),
 		OwnerKind: goalNullableString(goalPromptOwnerKind), OwnerEpoch: goalNullableInt64(&req.ExpectedControlEpoch),
@@ -173,7 +173,7 @@ func insertPreparedGoalPrompt(
 
 func checkpointPreparedGoalPrompt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.PreparePromptRequest,
 	preparedAt time.Time,
 ) error {
@@ -182,7 +182,7 @@ func checkpointPreparedGoalPrompt(
 		return err
 	}
 	affected, err := sqlcgen.New(exec).CheckpointPreparedGoalPrompt(ctx, sqlcgen.CheckpointPreparedGoalPromptParams{
-		TaskRunID: goalNullableString(req.TaskRunID), QueueEntryID: goalNullableString(req.QueueEntryID),
+		ExecutionID: goalNullableString(req.ExecutionID), QueueEntryID: goalNullableString(req.QueueEntryID),
 		PromptID: goalNullableString(req.PromptID), PromptKind: goalNullableString(req.PromptKind),
 		PromptAttempt: int64(req.PromptAttempt), SessionID: goalNullableString(req.SessionID),
 		BindingHandle: goalNullableString(req.BindingHandle), BindingEpoch: goalNullableInt64(&req.BindingEpoch),
@@ -201,7 +201,7 @@ func validatePrepareGoalPromptRequest(req goal.PreparePromptRequest) error {
 		return err
 	}
 	kind := strings.TrimSpace(req.PromptKind)
-	if req.ExpectedControlEpoch < 1 || strings.TrimSpace(req.TaskRunID) == "" ||
+	if req.ExpectedControlEpoch < 1 || strings.TrimSpace(req.ExecutionID) == "" ||
 		strings.TrimSpace(req.QueueEntryID) == "" || strings.TrimSpace(req.PromptID) == "" ||
 		(kind != goalPromptKindWork && kind != goalPromptKindContinuation && kind != goalPromptKindCompact) ||
 		req.PromptAttempt < 0 || strings.TrimSpace(req.SessionID) == "" ||
@@ -231,11 +231,11 @@ func preparedGoalUsageBaseMatches(base sql.NullInt64, req goal.PreparePromptRequ
 
 func validateGoalPromptReferences(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.PreparePromptRequest,
 ) error {
-	if _, err := sqlcgen.New(exec).ValidateGoalPromptTaskRun(ctx, sqlcgen.ValidateGoalPromptTaskRunParams{
-		ID: strings.TrimSpace(req.TaskRunID), LoopRunID: goalNullableString(string(req.Key.LoopRunID)),
+	if _, err := sqlcgen.New(exec).ValidateGoalPromptExecution(ctx, sqlcgen.ValidateGoalPromptExecutionParams{
+		ID: strings.TrimSpace(req.ExecutionID), LoopRunID: string(req.Key.LoopRunID),
 	}); err != nil {
 		return fmt.Errorf("store: validate Goal prompt task owner: %w", err)
 	}

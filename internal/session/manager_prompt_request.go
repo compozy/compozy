@@ -85,6 +85,9 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 			}
 			return m.lookupPromptSession(ctx, target)
 		}
+		if err := session.checkPromptStopActor(ctx); err != nil {
+			return nil, err
+		}
 		if state == StateActive {
 			return session, nil
 		}
@@ -108,6 +111,9 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 			return nil, err
 		}
 		return nil, metaErr
+	}
+	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
+		return nil, err
 	}
 	if State(meta.State) != StateStopped {
 		return nil, fmt.Errorf("%w: %s (%s)", ErrSessionNotActive, target, meta.State)
@@ -231,7 +237,7 @@ func (m *Manager) lookupPromptSession(ctx context.Context, target string) (*Sess
 // operatorAuthored reports whether the operator typed this prompt, as opposed
 // to an agent message, a daemon wake, or a synthetic continuation.
 func (req promptRequest) operatorAuthored() bool {
-	return req.humanIngress && req.meta.Origin == nil && req.turnSource != TurnSourceSynthetic
+	return req.humanIngress && !req.meta.Origin.IsSessionMessage() && req.turnSource != TurnSourceSynthetic
 }
 
 func (m *Manager) augmentPromptMessage(ctx context.Context, session *Session, message string) (string, error) {

@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { SessionFolderPayload, SessionListFilters, SessionPayload } from "../types";
+import { sessionCatalogPagesRows } from "./session-catalog-ancestors";
 import { sessionCatalogOptions, sessionFoldersOptions } from "./session-catalog-options";
 import {
   pendingSessionLayoutEdit,
@@ -16,7 +17,7 @@ import { SESSION_LIST_PINNED_FOLD_KEY } from "./session-list-pinned";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import type { SessionListSort } from "./session-list-preferences";
 import type { SessionListShelf } from "./session-list-shelf";
-import type { SessionFoldSet } from "./session-sidebar-scope";
+import type { SessionFoldSet, SessionThreadFoldSet } from "./session-sidebar-scope";
 
 /** What the list renders right now, as the session view model reports it. */
 export interface SessionListOrderSource {
@@ -46,7 +47,7 @@ export function sessionListVisibleOrder(
     queryClient: QueryClient;
     /** The page the flat list shows (falls back to the attention modal's page). */
     sessions: readonly SessionPayload[];
-    collapsedThreadIds: SessionFoldSet;
+    collapsedThreadIds: SessionThreadFoldSet;
     collapsedFolderIds: SessionFoldSet;
   }
 ): SessionPayload[] {
@@ -102,8 +103,8 @@ function readGroupPages(
     group.lens
   );
   if (!readFolders?.length) {
-    const page = input.queryClient.getQueryData(sessionCatalogOptions(filters).queryKey)?.pages[0];
-    return { key: group.key, folders, sessions: page?.sessions ?? [] };
+    const pages = input.queryClient.getQueryData(sessionCatalogOptions(filters).queryKey)?.pages;
+    return { key: group.key, folders, sessions: sessionCatalogPagesRows(pages) };
   }
   const filtering = Boolean(filters.q?.trim());
   const folderIds = readFolders.flatMap(folder =>
@@ -111,8 +112,8 @@ function readGroupPages(
   );
   const entries = [SESSION_LIST_ROOT_FOLDER, ...folderIds].map(folder => {
     const options = sessionListPartitionOptions(filters, folder, false);
-    const page = input.queryClient.getQueryData(options.queryKey)?.pages[0];
-    return [folder, { sessions: page?.sessions ?? [] }] as const;
+    const pages = input.queryClient.getQueryData(options.queryKey)?.pages;
+    return [folder, { sessions: sessionCatalogPagesRows(pages) }] as const;
   });
   return {
     key: group.key,

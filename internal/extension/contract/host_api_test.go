@@ -170,9 +170,9 @@ func TestHostAPIMethodSpecsPagedCollectionResults(t *testing.T) {
 				Name:  "AutomationTriggersResult",
 				Value: AutomationTriggersResult{},
 			},
-			HostAPIMethodTasks: {
-				Name:  "TasksResponse",
-				Value: apicontract.TasksResponse{},
+			HostAPIMethodLoopExecutionsList: {
+				Name:  "LoopExecutionsResponse",
+				Value: apicontract.LoopExecutionsResponse{},
 			},
 		}
 

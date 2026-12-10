@@ -26,7 +26,9 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 		}
 		return session.NewManager(
 			session.WithHomePaths(deps.HomePaths),
+			session.WithNow(d.now),
 			session.WithLifecycleContext(ctx),
+			session.WithComponentLifetimeID(deps.ComponentLifetimeID),
 			session.WithLogger(deps.Logger),
 			session.WithNotifier(deps.Notifier),
 			session.WithSpawnWakeNotifier(deps.SpawnWakeNotifier),
@@ -68,6 +70,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			session.WithHostedMCPToolListThreshold(deps.HostedMCPListThreshold),
 			session.WithRuntimeMCPInventory(deps.RuntimeMCPInventory),
 			session.WithProviderSecretResolver(deps.ProviderSecrets),
+			session.WithProviderAuthVerdicts(d.providerAuthVerdicts),
 			session.WithProviderTelemetryEnv(deps.ProviderTelemetryEnv),
 			session.WithProfileNameResolver(deps.ProfileNames),
 			session.WithModelCatalog(deps.ModelCatalog),

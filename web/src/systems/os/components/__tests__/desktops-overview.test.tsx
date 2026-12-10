@@ -45,7 +45,7 @@ function tab(id: string, ...members: OsWindow[]): DesktopOverviewTab {
 
 const DASHBOARD = osWindow("dashboard", "dashboard");
 const AGENTS = osWindow("agents", "agents");
-const TASKS = osWindow("tasks", "tasks");
+const LOOPS = osWindow("loops", "loops");
 // v6 never leaves a desktop without a tab: an emptied desktop holds one blank New Tab.
 const NEW_TAB = osWindow("blank", "new-tab");
 
@@ -61,7 +61,7 @@ const DESKTOPS: DesktopOverviewItem[] = [
   {
     id: "build",
     name: "Build",
-    tabs: [tab("tab-agents", AGENTS, TASKS)],
+    tabs: [tab("tab-agents", AGENTS, LOOPS)],
     movableTabCount: 1,
     activeTabId: "tab-agents",
     activeRoot: null,
@@ -553,7 +553,7 @@ describe("DesktopsOverview", () => {
 
 describe("DesktopLayoutThumbnail", () => {
   it("Should draw each window of the active tab's tree once, sized by its weight", () => {
-    const apps: Record<string, OsWindow["app"]> = { tasks: "tasks", s1: "session", s2: "terminal" };
+    const apps: Record<string, OsWindow["app"]> = { loops: "loops", s1: "session", s2: "terminal" };
     const { container } = render(
       <DesktopLayoutThumbnail
         activeTabId="tab-main"
@@ -564,7 +564,7 @@ describe("DesktopLayoutThumbnail", () => {
           axis: "horizontal",
           weights: [0.6, 0.4],
           children: [
-            { id: "n-tasks", kind: "leaf", windowId: "tasks" },
+            { id: "n-loops", kind: "leaf", windowId: "loops" },
             {
               id: "side",
               kind: "split",
@@ -584,7 +584,7 @@ describe("DesktopLayoutThumbnail", () => {
     const tiles = [
       ...container.querySelectorAll<HTMLElement>('[data-slot="desktop-thumbnail-window"]'),
     ];
-    expect(tiles.map(tile => tile.dataset.windowId)).toEqual(["tasks", "s1", "s2"]);
+    expect(tiles.map(tile => tile.dataset.windowId)).toEqual(["loops", "s1", "s2"]);
     expect(tiles[0]!.parentElement).toHaveStyle({ flex: "0.6 1 0" });
   });
 

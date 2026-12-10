@@ -50,6 +50,43 @@ describe("boot preload contract", () => {
     expect(validResponse("copy_diagnostics", { copied: true })).toBe(true);
     expect(validResponse("open_logs", { opened: true })).toBe(true);
     expect(validResponse("open_config", { opened: true })).toBe(true);
+    expect(validResponse("open_issues", { opened: true })).toBe(true);
+    expect(validParams("open_issues", {})).toBe(true);
+    expect(validParams("open_issues", { url: "https://evil.example" })).toBe(false);
+    expect(
+      validState({
+        state: "error",
+        error: {
+          code: "database_upgrade_disk_space",
+          safe_message: "Needs space.",
+          log_path: "log",
+          required_bytes: 1024,
+          path: "/tmp/home",
+          step: "disk_preflight",
+        },
+      })
+    ).toBe(true);
+    expect(
+      validState({
+        state: "error",
+        error: {
+          code: "database_upgrade_disk_space",
+          safe_message: "Needs space.",
+          log_path: "log",
+          required_bytes: -1,
+        },
+      })
+    ).toBe(false);
+    expect(
+      validResponse("diagnose", {
+        ...report,
+        current_error: {
+          code: "database_upgrade_failed",
+          safe_message: "Failed.",
+          step: "step_4_convert",
+        },
+      })
+    ).toBe(true);
     expect(validResponse("quit", { quitting: true })).toBe(true);
     expect(validResponse("export_diagnostics", { bundle_path: "/tmp/x.tar.gz", bytes: 1 })).toBe(
       true

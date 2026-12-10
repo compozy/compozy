@@ -27,6 +27,10 @@ func (n *daemonNativeTools) subagentToolBindings() map[toolspkg.ToolID]nativeToo
 		toolspkg.ToolIDSubagentDelegate:     {call: n.subagentDelegate, availability: available},
 		toolspkg.ToolIDSubagentStatus:       {call: n.subagentStatus, availability: available},
 		toolspkg.ToolIDSubagentCancel:       {call: n.subagentCancel, availability: available},
+		toolspkg.ToolIDSubagentDelete:       {call: n.subagentMutation, availability: available},
+		toolspkg.ToolIDSubagentArchive:      {call: n.subagentMutation, availability: available},
+		toolspkg.ToolIDSubagentUnarchive:    {call: n.subagentMutation, availability: available},
+		toolspkg.ToolIDSubagentRename:       {call: n.subagentMutation, availability: available},
 	}
 }
 
@@ -193,5 +197,8 @@ func (n *daemonNativeTools) subagentCancel(
 	if err != nil {
 		return subagentFailure(err, input.SubagentID)
 	}
-	return structuredResult(map[string]any{"subagent_id": result.ID, "status": result.Status}, result.Status)
+	return structuredResult(
+		map[string]any{nativeSubagentIDKey: result.ID, daemonStatusField: result.Status},
+		result.Status,
+	)
 }

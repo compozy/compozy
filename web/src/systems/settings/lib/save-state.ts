@@ -3,6 +3,7 @@ export type SettingsSaveBarState =
   | { kind: "dirty"; warnings: string[] }
   | { kind: "invalid"; warnings: string[] }
   | { kind: "saving" }
+  | { kind: "conflict"; message: string; canReload?: boolean; canReapply?: boolean }
   | { kind: "error"; message: string; canRetry?: boolean; canDiscard?: boolean }
   | { kind: "saved"; message: string }
   | { kind: "warning"; message: string; warnings: string[] };
@@ -11,6 +12,7 @@ export interface SettingsSaveStateInput {
   isDirty: boolean;
   isInvalid?: boolean;
   isSaving: boolean;
+  isConflict?: boolean;
   error?: string | null;
   warnings?: string[];
   lastAppliedLabel?: string | null;
@@ -22,12 +24,21 @@ export function deriveSettingsSaveBarState({
   isDirty,
   isInvalid = false,
   isSaving,
+  isConflict = false,
   error,
   warnings = [],
   lastAppliedLabel,
   showSaved,
 }: SettingsSaveStateInput): SettingsSaveBarState {
   if (isSaving) return { kind: "saving" };
+  if (error && isConflict) {
+    return {
+      kind: "conflict",
+      message: error,
+      canReload: true,
+      canReapply: isDirty && !isInvalid,
+    };
+  }
   if (error)
     return { kind: "error", message: error, canRetry: isDirty && !isInvalid, canDiscard: isDirty };
   if (isInvalid) return { kind: "invalid", warnings };

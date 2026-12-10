@@ -3,7 +3,11 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -63,11 +67,19 @@ func (m *Manager) dispatchGoalCommand(
 	if err := m.RequireGoalSupported(ctx, req.target); err != nil {
 		return GoalDispatchDecision{}, true, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, req.target, moveWrite)
+	if err != nil {
+		return GoalDispatchDecision{}, true, err
+	}
+	defer releaseMove()
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, req.target)
 	if err != nil {
 		return GoalDispatchDecision{}, true, err
 	}
 	defer unlockConversation()
+	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
+		return GoalDispatchDecision{}, true, err
+	}
 	workspaceID, lookupErr := m.goalCommandWorkspaceID(ctx, req.target)
 	if lookupErr != nil {
 		return GoalDispatchDecision{}, true, lookupErr
@@ -83,7 +95,7 @@ func (m *Manager) dispatchGoalCommand(
 		if !ok {
 			return GoalDispatchDecision{}, true, parseErr
 		}
-		return goalErrorDecision(commandErr.Code), true, nil
+		return goalErrorDecision(commandErr.Code), true, m.recordGoalCommandCompletion(ctx, req)
 	}
 	handler := m.currentGoalCommandHandler()
 	if handler == nil {
@@ -97,7 +109,37 @@ func (m *Manager) dispatchGoalCommand(
 	if err := validateGoalDispatchDecision(decision); err != nil {
 		return GoalDispatchDecision{}, true, err
 	}
+	if decision.Kind == GoalDispatchRespond {
+		return decision, true, m.recordGoalCommandCompletion(ctx, req)
+	}
 	return decision, true, nil
+}
+
+// A Goal response completes its transcript turn without starting a provider prompt.
+func (m *Manager) recordGoalCommandCompletion(ctx context.Context, req *promptRequest) error {
+	meta, err := m.readSessionMetaReadOnly(ctx, req.target)
+	if err != nil {
+		return err
+	}
+	event := acp.AgentEvent{
+		Type: acp.EventTypeDone, SessionID: req.target, TurnID: req.turnID,
+		Timestamp: m.now(), PromptStopReason: acp.PromptStopReasonEndTurn,
+	}
+	payload, err := marshalAgentEvent(event)
+	if err != nil {
+		return fmt.Errorf("session: encode Goal command completion: %w", err)
+	}
+	persisted, inserted, err := m.appendDurableSessionEvent(ctx, req.target, store.SessionEvent{
+		ID: "goal-command-completed:" + req.turnID, SessionID: req.target, TurnID: req.turnID,
+		Type: event.Type, AgentName: meta.AgentName, Content: payload, Timestamp: event.Timestamp,
+	})
+	if err != nil {
+		return fmt.Errorf("session: record Goal command completion: %w", err)
+	}
+	if inserted {
+		m.publishSessionEventByID(ctx, req.target, persisted)
+	}
+	return nil
 }
 
 func (m *Manager) applyGoalCommand(

@@ -14,6 +14,7 @@ reload semantics, logs, install trust, publish credentials — live in
 - Permissions and consent
 - Provide surfaces
 - Contributed commands
+- Transcript components
 - Command palette contributions
 - Generated manifest
 - Structured workflows
@@ -51,13 +52,15 @@ inputs and fails on a secret default or an unlisted binding name.
 `compozy extension init <name> --template <template> [--dir <path>]` writes source plus
 `package.json` or `go.mod` and nothing else.
 
-| Template               | Use for                                                            |
-| ---------------------- | ------------------------------------------------------------------ |
-| `tool-provider-ts`     | Agent-callable tools in TypeScript (default).                      |
-| `tool-provider-go`     | Agent-callable tools in Go.                                        |
-| `view-provider-ts`     | A programmable palette view with React.                            |
-| `loop-watch-source-go` | The `loop.watch_source` provide surface.                           |
-| `heartbeat-source-go`  | Check-in source polling with bounded keyed items and opaque state. |
+| Template                  | Use for                                                            |
+| ------------------------- | ------------------------------------------------------------------ |
+| `tool-provider-ts`        | Agent-callable tools in TypeScript (default).                      |
+| `tool-provider-go`        | Agent-callable tools in Go.                                        |
+| `transcript-component-ts` | A static transcript component and a bound tool in TypeScript.      |
+| `transcript-component-go` | A static transcript component and a bound tool in Go.              |
+| `view-provider-ts`        | A programmable palette view with React.                            |
+| `loop-watch-source-go`    | The `loop.watch_source` provide surface.                           |
+| `heartbeat-source-go`     | Check-in source polling with bounded keyed items and opaque state. |
 
 ## Declaration Shape
 
@@ -143,11 +146,50 @@ promote also require fresh `text`, `message_id`, and `idempotency_key`; promote 
 `expected_turn_id`. Read the list again after an action instead of maintaining a private queue or
 assuming an input was delivered from its position alone.
 
-### Task-run result pages
+### Prompt a session from a tool
 
-Declare `tasks/runs/result` with `task.read` when an extension needs the exact bytes behind a run's
-`result_ref`. Send workspace ID, run ID, byte offset, and page limit. Continue from `next_offset`
-until `eof`; join the base64-decoded bytes before decoding UTF-8 text.
+Declare `sessions/prompt` with `session.write` and `sessions/prompt/status` with
+`session.read` when an extension submits a prompt and tracks its admission. Pass the current
+tool request's `invocation_id` to have the daemon stamp the origin. Agent session origins
+carry a sender header and follow the daemon's hop and pair limits. A session-less invocation
+carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
+`subject_session_id` to identify a session the human selected.
+
+Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: "queue"` to
+deliver after the current turn. Send this field without `mode`. Read
+`sessions/prompt/status` with the workspace, session, and idempotency key after an uncertain
+delivery. Reuse the message identity and idempotency key when repeating the same admission.
+Pass `refuse_if_stopped_by: ["human"]` when a wake must respect an operator stop. The host
+returns `session_stopped` before starting a turn if the last stop actor matches.
+
+Declare `session.subscriber` and implement `sessions/changed` to receive the latest snapshot
+for sessions annotated with your extension’s namespace. Compare `stop_seq` and `stopped_by`
+even after a session resumes. Repair missed notices with `sessions/list` and include archives.
+
+Declare `sessions/usage/summary` with `session.read` to read usage for a group.
+Pass `workspace_id` and `annotation: { namespace, key }` with your extension's
+namespace and the exact group key. Each matching session in the acting profile
+returns `{ session_id, usage }` with the existing `sessions/usage` shape, including
+archived sessions. Check `complete` before treating the sum as final. It is false
+when any session has no reported total tokens.
+
+Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
+Use `worktrees/remove` with `session.write` for guarded removal, and pass
+`landed_in: { "session_id": "sess-…" }` when removal requires the commits to be present in
+another session’s checkout.
+
+### Loop execution inspection and result pages
+
+Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` with
+`loop:read` when an extension needs to inspect daemon-owned Loop execution attempts or read the
+exact bytes behind a `result_ref`. Every call is bound to the extension's trusted profile and
+workspace; cross-workspace reads are rejected. For `loops/executions/result`, send `run_id`,
+`execution_id`, byte `offset`, and page `limit`. Continue from `next_offset` until `eof`; join the
+base64-decoded bytes before decoding UTF-8 text.
+
+The retired `tasks/*` Host API methods and `task.read`/`task.write` permissions were removed in
+CompozyOS v0.9.0. Existing extension manifests declaring them still load with a diagnostic warning
+and receive `host_api_retired` if they invoke a retired method.
 
 ### Durable session runtime
 
@@ -164,18 +206,44 @@ without deleting history. Only stopped sessions can be archived. `sessions/list`
 rows by default and accepts `archive` as `exclude`, `only`, or `include`. Archived sessions remain
 available through direct read methods, but must be unarchived before a prompt or resume operation.
 
+### Extension-owned child sessions
+
+Declare `sessions/children/create` and call it with the active tool invocation ID. The host uses
+the invocation's session as the child parent. Supply your extension name as the annotation
+namespace and reuse the same annotation tuple and creation intent on retries. A parent with an
+enforced session policy, spawn budget, or instance ceiling cannot use this method. For a separate
+checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the caller's commit.
+
+Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
+Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
+Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
+in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
+if the reader needs archived sessions.
+
+### Session conversation excerpt
+
+Declare `sessions/read` and pass one explicit `session_id` with `workspace_id`. An extension
+bound to the workspace can omit `workspace_id`. The method requires `session.read` and checks
+profile and workspace ownership. The result gives the redacted title, creation and last-update
+timestamps, the count of retained user and assistant messages with visible text, and excerpts
+from the latest 12 such messages in transcript order. `has_older` marks older messages. The title is
+capped at 256 UTF-8 bytes and each excerpt at 1,024 UTF-8 bytes after redaction. Tool payloads,
+reasoning and text nested under tool calls are excluded. Choose the session IDs and build the
+digest in the extension.
+
 ## Provide Surfaces
 
 Closed set, validated at build, install, and load.
 
-| Provide             | Extension must implement                                | Public |
-| ------------------- | ------------------------------------------------------- | ------ |
-| `tool.provider`     | `provide_tools`, `tools/call`                           | yes    |
-| `model.source`      | `models/list`                                           | yes    |
-| `loop.watch_source` | `watch/poll`                                            | yes    |
-| `heartbeat.source`  | `heartbeat/source_poll`                                 | yes    |
-| `view.provider`     | `view/open`, `view/event`, `view/close`                 | yes    |
-| `forge.provider`    | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes    |
+| Provide                         | Extension must implement                                | Public       |
+| ------------------------------- | ------------------------------------------------------- | ------------ |
+| `tool.provider`                 | `provide_tools`, `tools/call`                           | yes          |
+| `model.source`                  | `models/list`                                           | yes          |
+| `loop.watch_source`             | `watch/poll`                                            | yes          |
+| `heartbeat.source`              | `heartbeat/source_poll`                                 | yes          |
+| `view.provider`                 | `view/open`, `view/event`, `view/close`                 | yes          |
+| `transcript.component_provider` | `component/render`                                      | experimental |
+| `forge.provider`                | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes          |
 
 Missing a required service method fails the build.
 
@@ -221,6 +289,56 @@ Objects, nested arrays, tuples, `oneOf`/`anyOf`/`allOf`/`not`, conditional schem
 `POST /api/tools/ext__<ext>__<tool>/invoke`, so policy, approvals, risk gates, and
 `trusted_workspace` apply unchanged. Agents do not need `exec` — call the tool ID directly.
 
+## Transcript Components
+
+Use `transcript-component-ts` or `transcript-component-go` with the exact SDK version that
+matches the daemon. This authoring surface is experimental. Declare the component in
+`resources.transcript.components` with a local `id`, PascalCase `name`, `title`, and an object
+`props_schema`. Set `args` explicitly in positional order and include every required schema
+property. Leave `args` absent or empty to expose it only through tool binding.
+
+Register the matching renderer with `extension.component(id, handler)` in TypeScript or
+`ext.Component(id, handler)` in Go. It provides `transcript.component_provider` and implements
+`component/render`. Use builders from `@compozy/extension-sdk/transcript` or
+`github.com/compozy/compozy/sdk/go/transcript` to return a v1 block. Bind a tool with
+`resultComponent` (TypeScript) or `ResultComponent` (Go), then populate its structured result
+with props that satisfy the component's schema. Describe raises the compatibility floor to
+0.8.5 for transcript declarations. Live components additionally require `view.provider` and
+a TypeScript extension.
+
+After a bound hosted tool succeeds, CompozyOS passes its structured result to the renderer.
+A text-only result supplies `{}`. Rendering has a three-second limit. The session retains the
+validated snapshot, or a render error, when the extension updates or is no longer available.
+The tool response follows the ordinary hosted call path.
+
+Run `compozy extension components <extension> --json` to get component IDs, OpenUI names,
+bound tools, argument order, and status. Run `compozy extension component render <component-id>
+--props @props.json --json` or pass inline JSON to preview the validated block without saving it.
+If the CLI reports `component_props_invalid`, fix the property named by the JSON pointer.
+
+In agent messages, use an `openui` fence with positional arguments and a `root` assignment.
+For example, `root = Card("Issue", [Ext_Linear_IssueCard("ENG-142")])`. The startup component
+catalog lists available extension signatures. Use `Link(title, url)` and `Copy(title, text)`
+for actions written directly in a fence. The session retains resolved snapshots across reopen,
+including after an extension update or disable. Set `session.component_catalog = false` to
+omit the startup catalog from new sessions.
+
+Extension-rendered blocks can add `tool`, `navigate`, and `prompt_session` actions. Reference a
+tool by its local name or its canonical ID under the rendering extension. Tool actions run under the
+session policy with operator attribution. For `prompt_session`, request `sessions/prompt` in
+`permissions.requires` and supply the exact message the operator sees before confirming. Use
+`"$active_draft"` to send the currently selected draft body. The message carries
+`component:<component_id>` provenance. Availability follows the current extension and session state.
+
+For a live transcript component, set `live = true` and register the React component with
+`registerReactComponents` from `@compozy/extension-react/transcript`. It registers both the
+snapshot renderer and the live renderer, so do not call `extension.component` for the same ID.
+Read stored props with `useComponentProps`. The `view/open` request identifies the surface as
+`transcript` and includes the local component ID, agent session ID, and block ID. Return a block
+on open, then send blocks or revision-fenced patches. Declare `view/patch` in
+`permissions.requires` for updates pushed between handler replies. The host accepts the
+`toast`, `copy`, and `open_url` effects.
+
 ## Command Palette Contributions
 
 Set `resources.cmd_palette` in the SDK definition to add commands, default shortcut suggestions, and
@@ -231,11 +349,17 @@ the live catalog.
 
 For a programmable view, start with `view-provider-ts`, declare `program: true`, and map view IDs to
 React components with `registerReactViews` from `@compozy/extension-react`. This registers the
-TypeScript-only `view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
-to `permissions.requires` only when the provider pushes frames between user events. Each attached
-client owns an isolated session; handler `AbortSignal`s are canceled when work is superseded or the
-session closes. Go builds reject programs with `views[<index>].program: view programs require a
-TypeScript extension this release`.
+`view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
+to `permissions.requires` when the provider pushes frames. Each attached client owns an isolated
+session. The SDK cancels handler `AbortSignal`s when work is superseded or the session closes.
+Go extensions can implement the same service methods. For the dedicated Go and TypeScript panel
+APIs, see [Session Panels](session-panels.md).
+
+The shared view-session transport forwards optional client capabilities to `view/open`. A custom
+client declaring `resync` can request a full payload after a marked SSE frame and send
+`visibility` with a boolean argument. A client declaring `collection` can receive revision-fenced
+collection frames. The [transport reference](https://compozy.com/docs/extensions/cmd-palette)
+describes the fields and limits.
 
 Default shortcuts never override core or operator bindings. A conflict stays dormant and Settings
 reports the owner. Enabled unhealthy extensions keep their palette entries visible but unavailable

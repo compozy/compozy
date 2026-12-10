@@ -268,6 +268,7 @@ func SettingsApplyResponseFromResult(result settingspkg.ApplyResult) contract.Se
 	return contract.SettingsApplyResponse{
 		Section:          contract.SettingsApplyTargetName(strings.TrimSpace(string(result.Section))),
 		Scope:            contract.SettingsScopeKind(strings.TrimSpace(string(result.Scope))),
+		Revision:         strings.TrimSpace(result.Revision),
 		WriteTarget:      contract.SettingsWriteTargetKind(result.WriteTarget),
 		WorkspaceID:      strings.TrimSpace(result.WorkspaceID),
 		Profile:          strings.TrimSpace(result.ProfileName),

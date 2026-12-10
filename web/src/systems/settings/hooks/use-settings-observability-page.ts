@@ -1,5 +1,12 @@
-import { useState, type SetStateAction } from "react";
+import type { SetStateAction } from "react";
 
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
@@ -18,32 +25,37 @@ export function useSettingsObservabilityPage() {
   const page = useSettingsPage({ currentSlug: "observability" });
 
   const envelope = query.data ?? null;
-
-  const [draftOverride, setDraftOverride] = useState<ObservabilityConfig | null>();
-  const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
-  const draft = draftOverride === undefined ? (envelope?.config ?? null) : draftOverride;
+  const draftStore = useSettingsDraftStore<ObservabilityConfig>(
+    "settings-observability",
+    envelope?.config ?? null,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
   const setDraft = (update: SetStateAction<ObservabilityConfig | null>) => {
-    setDraftOverride(current => {
-      const resolved = current === undefined ? (envelope?.config ?? null) : current;
-      return typeof update === "function" ? update(resolved) : update;
-    });
+    draftStore.setDraft(update);
   };
 
   const isDirty =
     envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
 
   const handleReset = () => {
-    if (envelope) {
-      setDraft(envelope.config);
-    }
+    draftStore.resetDraft();
+    mutation.reset();
   };
 
-  const handleSave = () => {
-    if (!draft) return;
-    const body: SettingsUpdateObservabilityRequest = { config: draft };
+  const submitSave = (
+    submittedDraft: ObservabilityConfig,
+    expectedRevision: string | undefined
+  ) => {
+    const body: SettingsUpdateObservabilityRequest = withExpectedRevision(
+      { config: submittedDraft },
+      expectedRevision
+    );
     mutation.mutate(body, {
       onSuccess: result => {
-        setLastAppliedLabel(
+        draftStore.markSaved(
+          submittedDraft,
+          result.revision,
           result.restart_required
             ? "Saved · restart required to apply"
             : "Saved · applied immediately"
@@ -52,6 +64,34 @@ export function useSettingsObservabilityPage() {
     });
   };
 
+  const handleSave = () => {
+    const currentDraft = draftStore.readDraft();
+    if (!currentDraft) return;
+    submitSave(currentDraft, draftStore.readBaseRevision());
+  };
+
+  const handleReloadLatest = () => {
+    draftStore.resetDraft();
+    mutation.reset();
+    void query.refetch();
+  };
+
+  const handleReapply = () => {
+    const clickedDraft = draftStore.readDirtyDraft();
+    if (!clickedDraft) return;
+    const clickedVersion = draftStore.readDraftVersion();
+    const fallbackRevision = staleErrorCurrentRevision(mutation.error);
+    void query.refetch().then(result => {
+      if (!draftStore.isScopeActive()) return;
+      const latestDraft = draftStore.readDirtyDraft();
+      if (latestDraft !== clickedDraft || draftStore.readDraftVersion() !== clickedVersion) return;
+      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+      draftStore.pinBaseRevision(nextRevision);
+      submitSave(latestDraft, nextRevision);
+    });
+  };
+
+  const isSaveConflict = isSettingsStaleError(mutation.error);
   const saveError =
     mutation.error instanceof SettingsApiError
       ? mutation.error.message
@@ -72,10 +112,13 @@ export function useSettingsObservabilityPage() {
     isDirty,
     handleReset,
     handleSave,
+    handleReloadLatest,
+    handleReapply,
     isSaving: mutation.isPending,
+    isSaveConflict,
     saveError,
     warnings: mutation.data?.warnings,
-    lastAppliedLabel,
+    lastAppliedLabel: draftStore.lastAppliedLabel,
     handleRetry,
     restart: page.restart,
   };

@@ -271,16 +271,22 @@ func (t *transport) nextRequestID() rpcID {
 	return rpcID{raw: raw, key: "n:" + strconv.FormatInt(id, 10)}
 }
 
-func (t *transport) writeJSON(message any) error {
+func (t *transport) encodeJSONFrame(message any) ([]byte, error) {
 	encoded, err := json.Marshal(message)
 	if err != nil {
-		return fmt.Errorf("subprocess: encode message: %w", err)
+		return nil, fmt.Errorf("subprocess: encode message: %w", err)
 	}
 	if len(encoded) > t.maxMessageBytes {
-		return fmt.Errorf("subprocess: message exceeds %d bytes", t.maxMessageBytes)
+		return nil, fmt.Errorf("subprocess: message exceeds %d bytes", t.maxMessageBytes)
 	}
-	encoded = append(encoded, '\n')
+	return append(encoded, '\n'), nil
+}
 
+func (t *transport) writeJSON(message any) error {
+	encoded, err := t.encodeJSONFrame(message)
+	if err != nil {
+		return err
+	}
 	t.writeMu.Lock()
 	defer t.writeMu.Unlock()
 	if _, err := t.process.stdin.Write(encoded); err != nil {

@@ -149,29 +149,16 @@ func TestValidateHookDeclAllowsAutonomyMatcherFields(t *testing.T) {
 
 	for _, decl := range []HookDecl{
 		{
-			Name:    "coordinator",
-			Event:   HookCoordinatorPreSpawn,
+			Name:    "loop-execution",
+			Event:   HookLoopExecutionPreClaim,
 			Source:  HookSourceConfig,
 			Command: "./hook.sh",
 			Matcher: HookMatcher{
 				WorkspaceID: "ws-1",
 				Autonomy: &AutonomyMatcher{
-					TaskID:               "task-*",
-					RunID:                "run-1",
-					CoordinatorSessionID: "coord-sess-1",
-				},
-			},
-		},
-		{
-			Name:    "task-run",
-			Event:   HookTaskRunPreClaim,
-			Source:  HookSourceConfig,
-			Command: "./hook.sh",
-			Matcher: HookMatcher{
-				WorkspaceID: "ws-1",
-				Autonomy: &AutonomyMatcher{
-					TaskID: "task-1",
-					RunID:  "run-*",
+					LoopRunID: "lr-1",
+					LoopName:  "nightly",
+					NodeID:    "build",
 				},
 			},
 		},
@@ -201,8 +188,8 @@ func TestValidateHookDeclRejectsIllegalAutonomyMatcherField(t *testing.T) {
 	t.Parallel()
 
 	err := ValidateHookDecl(HookDecl{
-		Name:    "bad-task-run-matcher",
-		Event:   HookTaskRunPreClaim,
+		Name:    "bad-loop-matcher",
+		Event:   HookLoopExecutionPreClaim,
 		Source:  HookSourceConfig,
 		Command: "./hook.sh",
 		Matcher: HookMatcher{
@@ -213,7 +200,7 @@ func TestValidateHookDeclRejectsIllegalAutonomyMatcherField(t *testing.T) {
 		t.Fatal("ValidateHookDecl() error = nil, want non-nil")
 	}
 	if !strings.Contains(err.Error(), "parent_session_id") ||
-		!strings.Contains(err.Error(), string(HookTaskRunPreClaim)) {
+		!strings.Contains(err.Error(), string(HookLoopExecutionPreClaim)) {
 		t.Fatalf("ValidateHookDecl() error = %q, want autonomy matcher field detail", err)
 	}
 }

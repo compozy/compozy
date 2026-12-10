@@ -27,7 +27,7 @@ func (g *GoalRepo) RevokeGoalPrompt(
 	}
 
 	var revoked goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "revoke Goal prompt", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "revoke Goal prompt", func(exec globalSQLExecutor) error {
 		var err error
 		revoked, err = revokeGoalPromptWithExecutor(ctx, exec, request)
 		return err
@@ -40,7 +40,7 @@ func (g *GoalRepo) RevokeGoalPrompt(
 
 func revokeGoalPromptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goal.RevokePromptRequest,
 ) (goal.Checkpoint, error) {
 	return revokeGoalPromptWithExecutorOptions(ctx, exec, request, true)
@@ -48,7 +48,7 @@ func revokeGoalPromptWithExecutor(
 
 func revokeGoalPromptWithExecutorOptions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goal.RevokePromptRequest,
 	enqueueProjection bool,
 ) (goal.Checkpoint, error) {
@@ -116,7 +116,7 @@ func validateRevokeGoalPromptRequest(request goal.RevokePromptRequest) error {
 		return err
 	}
 	if request.ExpectedControlEpoch < 1 || request.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(request.TaskRunID) == "" || strings.TrimSpace(request.QueueEntryID) == "" ||
+		strings.TrimSpace(request.ExecutionID) == "" || strings.TrimSpace(request.QueueEntryID) == "" ||
 		strings.TrimSpace(request.PromptID) == "" || !request.Disposition.Valid() ||
 		!goalStatusValid(request.Status) || strings.TrimSpace(string(request.Cause)) == "" ||
 		strings.TrimSpace(request.ActorKind) == "" || strings.TrimSpace(request.ActorID) == "" ||
@@ -129,7 +129,7 @@ func validateRevokeGoalPromptRequest(request goal.RevokePromptRequest) error {
 
 func loadRevokeGoalPromptOwner(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goal.RevokePromptRequest,
 ) (goal.Checkpoint, goalPromptRow, error) {
 	if err := validateGoalRunWorkspace(ctx, exec, request.Key); err != nil {
@@ -141,7 +141,7 @@ func loadRevokeGoalPromptOwner(
 	}
 	if checkpoint.ControlEpoch != request.ExpectedControlEpoch ||
 		checkpoint.BindingEpoch != request.ExpectedBindingEpoch ||
-		checkpoint.Status != goalStatusActive || checkpoint.TaskRunID != strings.TrimSpace(request.TaskRunID) ||
+		checkpoint.Status != goalStatusActive || checkpoint.ExecutionID != strings.TrimSpace(request.ExecutionID) ||
 		checkpoint.QueueEntryID != strings.TrimSpace(request.QueueEntryID) ||
 		checkpoint.PromptID != strings.TrimSpace(request.PromptID) ||
 		!revocableGoalCheckpointPhase(checkpoint.Phase) {
@@ -154,7 +154,7 @@ func loadRevokeGoalPromptOwner(
 	if err := requireGoalPromptOwner(
 		&row,
 		request.Key,
-		request.TaskRunID,
+		request.ExecutionID,
 		request.QueueEntryID,
 		request.ExpectedBindingEpoch,
 	); err != nil {
@@ -193,7 +193,7 @@ func revocableGoalCheckpointPhase(phase string) bool {
 
 func closeRevokedGoalBinding(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	request goal.RevokePromptRequest,
 ) error {

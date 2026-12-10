@@ -281,7 +281,6 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 		assertRequired(
 			t,
 			rolesConfig,
-			"coordinator",
 			"auto_title",
 		)
 

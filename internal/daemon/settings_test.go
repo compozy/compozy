@@ -33,6 +33,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
@@ -313,6 +314,11 @@ func TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback(t *testing.T) {
 	t.Run("Should renew OAuth after a native status read", func(t *testing.T) {
 		t.Parallel()
 		testMCPBackgroundRenewal(t, "native")
+	})
+	// Invariant: the background renewal owns one live occurrence without a session or replay.
+	t.Run("Should publish one live notice when background renewal ends a grant", func(t *testing.T) {
+		t.Parallel()
+		testMCPBackgroundGrantRejection(t)
 	})
 	// Invariant: a stored grant never renews while its source is unapproved or off.
 	// Owner: daemon OAuth composition. Canonical suite: operator-loopback auth, real SQLite/HTTP.
@@ -658,6 +664,100 @@ func testMCPBackgroundRenewal(t *testing.T, trigger string) {
 	if len(requests.Token) != 1 || requests.Token[0].Get("grant_type") != "refresh_token" ||
 		len(requests.Authorization) != 0 {
 		t.Fatal("expected one refresh grant and no browser authorization")
+	}
+}
+
+func testMCPBackgroundGrantRejection(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	var requests atomic.Int32
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			base := "http://" + r.Host
+			if _, err := fmt.Fprintf(
+				w,
+				`{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"code_challenge_methods_supported":["S256"]}`,
+				base,
+				base+"/authorize",
+				base+"/token",
+			); err != nil {
+				t.Error(err)
+			}
+		case "/token":
+			requests.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+			if _, err := io.WriteString(
+				w,
+				`{"error":"invalid_grant","error_description":"private provider text"}`,
+			); err != nil {
+				t.Error(err)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(issuer.Close)
+	db := openDaemonTestGlobalDB(t)
+	target := globalMCPTestTarget("renewal-fixture")
+	server := compozyconfig.MCPServer{
+		Name: target.ServerName, Transport: compozyconfig.MCPServerTransportHTTP, URL: issuer.URL + "/mcp",
+		Auth: compozyconfig.MCPAuthConfig{
+			Registration: compozyconfig.MCPAuthRegistrationPreRegistered,
+			IssuerURL:    issuer.URL,
+			ClientID:     "fixture-client",
+		},
+	}
+	manager := &session.Manager{}
+	state := &bootState{
+		cfg: compozyconfig.Config{MCPServers: []compozyconfig.MCPServer{server}}, registry: db, sessions: manager,
+		mcpDigestKeys: vault.NewMCPDigestKeyProvider(t.TempDir()), mcpAuthGeneration: mcpauth.NewMutationGeneration(),
+	}
+	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
+	surface, err := newSettingsRuntimeSurface(nil, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveExpiredMCPGrant(t, surface, target, server)
+	scope := session.CatalogScope{ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, AllWorkspaces: true}
+	events, cancel, err := manager.SubscribeSessionCatalogEvents(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+
+	surface.renewMCPAuthAtBoot(ctx)
+	surface.renewMCPAuthAtBoot(ctx)
+	status, err := surface.MCPAuthStatus(ctx, target, server)
+	if err != nil || status.Status != mcpauth.StatusNeedsLogin || requests.Load() != 1 {
+		t.Fatalf("background rejection status = %+v, err = %v, refresh attempts = %d", status, err, requests.Load())
+	}
+	select {
+	case event := <-events:
+		notice := event.MCPAuthGrantRejection
+		if event.Name != session.CatalogEventNameMCPAuthGrantRejected || event.SessionID != "" ||
+			notice == nil || notice.Target != target.Normalize() || notice.Failure.OAuthError != "invalid_grant" {
+			t.Fatalf("unexpected rejection event: %+v", event)
+		}
+	default:
+		t.Fatal("background renewal emitted no live notice")
+	}
+	select {
+	case event := <-events:
+		t.Fatalf("repeated renewal emitted another notice: %+v", event)
+	default:
+	}
+	scope.Replay = true
+	replayed, cancelReplay, err := manager.SubscribeSessionCatalogEvents(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancelReplay()
+	select {
+	case event := <-replayed:
+		t.Fatalf("reconnect replayed the desktop notice: %+v", event)
+	default:
 	}
 }
 
@@ -1467,12 +1567,12 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 			t.Fatalf("failed retry = %+v, %v", failed, err)
 		}
 		scope := toolspkg.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: target.WorkspaceID}
-		if reason := provider.CatalogDiscoveryReason(
+		if code, reason := provider.CatalogDiscoveryStatus(
 			ctx,
 			scope,
 			definition.Name,
-		); reason != "Server unavailable during tool discovery" {
-			t.Fatalf("failed retry catalog reason = %q", reason)
+		); code != toolspkg.ReasonMCPUnreachable || reason != "Server unavailable during tool discovery" {
+			t.Fatalf("failed retry catalog status = (%q, %q)", code, reason)
 		}
 		recovered.Store(true)
 		status, err := surface.CheckMCPServerRuntime(ctx, target, definition)

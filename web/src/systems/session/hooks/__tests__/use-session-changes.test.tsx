@@ -19,12 +19,10 @@ import { useSessionChanges } from "../use-session-changes";
 import { useSessionChangesLiveRefresh } from "../use-session-changes-live-refresh";
 import { useSessionChangeSelection } from "../use-session-change-selection";
 import { useSessionChangesView } from "../use-session-changes-view";
-import { rehydrateStore } from "@xstate/store/persist";
+import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 
 import {
   requestSessionReviewChanges,
-  SESSION_REVIEW_PANEL_STORAGE_KEY,
-  sessionReviewPanelStore,
   useSessionReviewPanelState,
 } from "../use-session-review-panel-state";
 
@@ -161,7 +159,7 @@ function renderChangesTab(sessionId: string, wrap?: (children: ReactNode) => Rea
 }
 
 function reviewPreference(sessionId: string) {
-  return sessionReviewPanelStore.getSnapshot().context.bySession[sessionId];
+  return sessionRightRegion(sessionId).review;
 }
 
 function expandControls(path: string): number {
@@ -316,32 +314,6 @@ describe("useSessionChanges", () => {
   });
 });
 
-describe("Review panel preference", () => {
-  // Invariant: a preference stored while the panel still had a Files tab (`tab: "files"`) reads
-  // back as the Changes-only panel with its other choices intact.
-  it("Should read a stored Files tab preference as the Changes panel", async () => {
-    const sessionId = "sess-stored-files-tab";
-    localStorage.setItem(
-      SESSION_REVIEW_PANEL_STORAGE_KEY,
-      JSON.stringify({
-        context: {
-          bySession: { [sessionId]: { open: true, tab: "files", size: "40%", diffMode: "split" } },
-        },
-        version: 0,
-      })
-    );
-    await rehydrateStore(sessionReviewPanelStore);
-    expect(sessionReviewPanelStore.getSnapshot().context.bySession[sessionId]).toEqual({
-      open: true,
-      size: "40%",
-      diffMode: "split",
-    });
-    const { result } = renderHook(() => useSessionReviewPanelState(sessionId));
-    expect(result.current).toMatchObject({ open: true, size: "40%", diffMode: "split" });
-    localStorage.removeItem(SESSION_REVIEW_PANEL_STORAGE_KEY);
-  });
-});
-
 describe("changed-file routing", () => {
   // UT-053. Invariant: a turn's changed-file row opens Changes focused on a listed file, and
   // falls back to the project's Files window at the path when the summary doesn't list it.
@@ -371,8 +343,7 @@ describe("changed-file routing", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Review changes in b.go" }));
 
-    const preference = () => sessionReviewPanelStore.getSnapshot().context.bySession[sessionId];
-    expect(preference()).toMatchObject({ open: true });
+    expect(sessionRightRegion(sessionId).kind).toBe("review");
     const userOpen = vi.fn(async () => undefined);
     const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
     const queryClient = newQueryClient();
@@ -529,7 +500,7 @@ describe("SessionChangesTab", () => {
   // default base with a notice, so later reads stop asking for it.
   it("Should fall back to the default base when the persisted base is gone", async () => {
     const sessionId = "sess-missing-base";
-    sessionReviewPanelStore.trigger.changesPreferenceChanged({
+    sessionRightRegionStore.trigger.reviewPreferenceChanged({
       sessionId,
       patch: { scope: "branch", base: "origin/release-1" },
     });

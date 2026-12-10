@@ -19,7 +19,7 @@ const (
 
 func closeGoalBindingWithCleanup(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.BindingKey,
 	bindingEpoch int64,
 	sessionID string,
@@ -58,7 +58,7 @@ func closeGoalBindingWithCleanup(
 
 func closeTerminalGoalCheckpointBinding(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	at time.Time,
 ) error {
@@ -96,10 +96,10 @@ func (g *GoalRepo) SettleStoppedSessionBindingCreation(
 		return false, fmt.Errorf("%w: stopped Goal binding settlement identity is incomplete", looppkg.ErrValidation)
 	}
 	stopped := false
-	err := g.withTaskImmediateTransaction(
+	err := g.withImmediateTransaction(
 		ctx,
 		"settle stopped Goal binding creation",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			binding, err := getSessionBindingAttemptWithExecutor(ctx, exec, req.Key, req.ExpectedBindingEpoch)
 			if err != nil {
 				return err

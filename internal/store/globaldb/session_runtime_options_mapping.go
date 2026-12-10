@@ -27,11 +27,12 @@ func encodeSessionACPOptions(
 }
 
 func decodeSessionACPOptions(raw string, label string) ([]store.SessionACPOptionSelection, error) {
-	if strings.TrimSpace(raw) == "" {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" {
 		return nil, nil
 	}
 	var selections []store.SessionACPOptionSelection
-	if err := json.Unmarshal([]byte(raw), &selections); err != nil {
+	if err := json.Unmarshal([]byte(trimmed), &selections); err != nil {
 		return nil, fmt.Errorf("store: decode %s: %w", label, err)
 	}
 	normalized := store.NormalizeSessionACPOptionSelections(selections)

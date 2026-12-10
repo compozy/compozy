@@ -54,6 +54,12 @@ type SubagentActor struct {
 	Caller *SubagentCaller // set when Kind == "agent"
 }
 
+// Subagent runtime policies.
+const (
+	RuntimePolicyInherit = "inherit"
+	RuntimePolicyPinned  = "pinned"
+)
+
 // SubagentTarget is the requested (or resolved) runtime of a subagent.
 type SubagentTarget struct {
 	Agent           string
@@ -62,6 +68,10 @@ type SubagentTarget struct {
 	ReasoningEffort string
 	Speed           string
 	ACPOptions      []acp.SessionConfigOptionSelection
+	// RuntimePolicy selects how the target runtime is resolved.
+	// Empty and "inherit" keep the caller-inheritance behavior; "pinned"
+	// requires the named agent's configured runtime.
+	RuntimePolicy string `json:",omitzero"`
 }
 
 // SubagentPermissionNarrowing narrows the caller's permission atoms. A nil list
@@ -102,10 +112,13 @@ type SubagentRequest struct {
 
 // SubagentAgentOption is one delegable agent in the capabilities payload.
 type SubagentAgentOption struct {
-	Name        string
-	Provider    string
-	CanDelegate bool
-	Constraints []string
+	Name            string
+	Provider        string
+	Model           string
+	ReasoningEffort string
+	Speed           string
+	CanDelegate     bool
+	Constraints     []string
 }
 
 // SubagentModelOption advertises model-specific runtime choices.
@@ -161,6 +174,7 @@ type SubagentCapabilities struct {
 // Subagent is a store row plus call-scoped presentation fields.
 type Subagent struct {
 	store.SessionSubagent
+	store.SubagentChildFields
 	WaitTimedOut  bool   // mode=wait only
 	Hint          string // set when ResultTruncated
 	ResultPreview string // first line of Result, ≤ 280
@@ -215,6 +229,15 @@ type NativeSubagentTask struct {
 	Usage *acp.NativeTaskUsage
 }
 
+// SubagentDeleteOptions controls the child session deletion.
+type SubagentDeleteOptions struct {
+	WithChildren bool
+	// BeforeDelete runs after a session stops and before its history is removed.
+	BeforeDelete func(context.Context, *Info) error
+	// ContinueCleanup runs for sessions whose accepted stop outlived the request.
+	ContinueCleanup func(string, error)
+}
+
 // SubagentService owns subagent records, delivery, and lifecycle. Transition
 // owners are called from the session manager call sites listed in the spec.
 type SubagentService interface {
@@ -226,7 +249,9 @@ type SubagentService interface {
 	// Delete permanently removes a delegated subagent and its child session history.
 	// Provider-native rows are refused with ErrSubagentNotDeletable. An agent actor may
 	// only delete a subagent delegated by its own session.
-	Delete(ctx context.Context, actor SubagentActor, workspaceID, id string) error
+	Delete(ctx context.Context, actor SubagentActor, workspaceID, id string, opts SubagentDeleteOptions) error
+	SetArchived(ctx context.Context, actor SubagentActor, workspaceID, id string, archived bool) (Subagent, error)
+	Rename(ctx context.Context, actor SubagentActor, workspaceID, id, title string) (Subagent, error)
 	Get(ctx context.Context, workspaceID, id string) (Subagent, error)
 	List(ctx context.Context, q store.SubagentListQuery) (store.SubagentPage, error)
 	Summaries(ctx context.Context, parentIDs []string) (map[string]store.SubagentSummary, error)

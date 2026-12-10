@@ -63,7 +63,7 @@ func (m *Manager) nextPromptPumpEventWithPendingChunk(
 	if ok {
 		return event, runtimeEvent, true, false
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || !loop.active() || loop.turnEnded {
 		return acp.AgentEvent{}, false, false, false
 	}
 	return acp.AgentEvent{}, false, false, true

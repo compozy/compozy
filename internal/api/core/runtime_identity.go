@@ -2,9 +2,11 @@ package core
 
 import (
 	"net/http"
+	"runtime"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/version"
 	"github.com/gin-gonic/gin"
 )
@@ -19,14 +21,20 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 	if reader, ok := h.DrainController.(DaemonReadinessReporter); ok {
 		readiness = reader.DaemonReadiness()
 	}
+	var capabilities []string
+	if h.MoveCoordinator != nil {
+		capabilities = append(capabilities, remoteproto.SessionMoveProtocol)
+	}
 	c.JSON(http.StatusOK, contract.RuntimeIdentityPayload{
 		SchemaVersion: contract.StatusSchemaVersion,
+		Capabilities:  capabilities,
 		Daemon: contract.DaemonIdentityPayload{
 			PID:         h.PID(),
 			StartedAt:   h.StartedAt,
 			HTTPHost:    strings.TrimSpace(h.Config.HTTP.Host),
 			HTTPPort:    httpPort,
 			UserHomeDir: h.daemonUserHomeDir(),
+			OS:          runtime.GOOS,
 			Version:     strings.TrimSpace(version.Current().Version),
 			Readiness:   readiness,
 		},

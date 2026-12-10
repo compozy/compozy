@@ -4,7 +4,9 @@ import { SessionMessageEditContext } from "./session-message-edit-context";
 import { ArrowUp } from "@compozy/ui/icons";
 
 import { InputGroupButton } from "@compozy/ui";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { SessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 
 import {
   discardSessionTerminalQuote,
@@ -38,6 +40,7 @@ export function SessionComposerSendButton({
   promptImageCapability: SessionPromptCapability;
 }) {
   const aui = useAui();
+  const sessionKey = sessionRowKey({ sessionId, computerId: useCurrentComputerId() });
   const edit = use(SessionMessageEditContext);
   const attachments = useAuiState(state => state.composer.attachments);
   const text = useAuiState(state => state.composer.text);
@@ -110,8 +113,8 @@ export function SessionComposerSendButton({
         data-testid="composer-send-button"
         disabled={disabled}
         onClick={() => {
-          aui.thread.append(composeQuotedPrompt("", peekSessionTerminalQuote(sessionId)));
-          discardSessionTerminalQuote(sessionId);
+          aui.thread.append(composeQuotedPrompt("", peekSessionTerminalQuote(sessionKey)));
+          discardSessionTerminalQuote(sessionKey);
         }}
         size="send"
         title={blocker ?? undefined}

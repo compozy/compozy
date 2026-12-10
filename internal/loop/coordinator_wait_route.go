@@ -3,8 +3,8 @@ package loop
 import (
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const waitExpiryRouteOutputRefPrefix = "wait_expired_route:"
@@ -15,8 +15,8 @@ func WaitExpiryRouteOutputRef(route string) string {
 }
 
 // WaitExpiryOrigin identifies a coordinator wake caused by authored wait expiry.
-func WaitExpiryOrigin(route string) task.Origin {
-	return task.Origin{Kind: task.OriginKindDaemon, Ref: "loop.wait-expiry:" + strings.TrimSpace(route)}
+func WaitExpiryOrigin(route string) actor.Origin {
+	return actor.Origin{Kind: actor.OriginKindDaemon, Ref: "loop.wait-expiry:" + strings.TrimSpace(route)}
 }
 
 func applyWaitExpiryRoutes(

@@ -28,6 +28,9 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session runtime adapter failed", err)
 	}
+	session.mu.Lock()
+	session.commandsHandler = m.sessionStateHandler(session)
+	session.mu.Unlock()
 	startOpts.StartupManifest = runtime.startupManifest
 	startOpts, err = m.prepareProviderForStart(ctx, session, runtime.agent, startOpts)
 	if err != nil {
@@ -72,7 +75,7 @@ func (m *Manager) prepareSessionLaunch(
 	startOpts.MCPServers = m.hostedMCPBudgetedServers(runtime.agent.Harness, startOpts)
 
 	if spec.resumeReplay || spec.resumeReplayBlock != "" {
-		if err := m.prepareSessionReplay(ctx, spec, session, runtime); err != nil {
+		if err := m.prepareSessionReplay(ctx, spec, session, runtime, startOpts.Command); err != nil {
 			return acp.StartOpts{}, err
 		}
 	}
@@ -170,8 +173,13 @@ func (m *Manager) prepareHostedMCPStartup(
 func (m *Manager) hostedMCPBudgetedServers(
 	harness compozyconfig.ProviderHarness, opts acp.StartOpts,
 ) []compozyconfig.MCPServer {
-	if m.hostedMCPToolListThreshold <= 0 || m.hostedMCP == nil ||
-		harness == compozyconfig.ProviderHarnessPiACP || !providerexec.IsClaudeAgentBridge(opts.Command) {
+	if m.hostedMCP == nil || harness == compozyconfig.ProviderHarnessPiACP {
+		return opts.MCPServers
+	}
+	isClaude := providerexec.IsClaudeAgentBridge(opts.Command)
+	isAgy := compozyconfig.CanonicalProviderName(opts.ProviderName) == "agy" ||
+		compozyconfig.IsNativeAgyACPCommand(opts.Command)
+	if !isAgy && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
 		return opts.MCPServers
 	}
 	index := slices.IndexFunc(opts.MCPServers, func(server compozyconfig.MCPServer) bool {
@@ -181,8 +189,14 @@ func (m *Manager) hostedMCPBudgetedServers(
 		return opts.MCPServers
 	}
 	servers := slices.Clone(opts.MCPServers)
-	servers[index].Args = append(slices.Clone(servers[index].Args),
-		toolmeta.HostedToolListThresholdFlag, strconv.Itoa(m.hostedMCPToolListThreshold))
+	args := slices.Clone(servers[index].Args)
+	if m.hostedMCPToolListThreshold > 0 {
+		args = append(args, toolmeta.HostedToolListThresholdFlag, strconv.Itoa(m.hostedMCPToolListThreshold))
+	}
+	if isAgy {
+		args = append(args, toolmeta.HostedDeferBuiltinsFlag)
+	}
+	servers[index].Args = args
 	return servers
 }
 
@@ -191,6 +205,7 @@ func (m *Manager) prepareSessionReplay(
 	spec *sessionStartSpec,
 	session *Session,
 	runtime *sessionStartRuntime,
+	command string,
 ) error {
 	tools, err := concreteDelegationTools(runtime.agent, m.toolsetCatalog, m.toolUniverse)
 	if err != nil {
@@ -205,6 +220,7 @@ func (m *Manager) prepareSessionReplay(
 	}
 	options := rebuildReplayContext{
 		workspace: &spec.workspace, historyAvailable: historyAvailable, reason: spec.resumeReplayReason,
+		command: command,
 	}
 	if spec.resumeReplayBlock != "" {
 		spec.resumeReplayBlock, spec.resumeReplayMessageCount, err = m.reboundResumeReplay(

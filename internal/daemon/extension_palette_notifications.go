@@ -87,10 +87,11 @@ func (n *extensionPaletteNotifier) notifyExtensionChanged(
 	if err != nil {
 		return err
 	}
-	return errors.Join(
-		n.notifyCatalogs(ctx, profileLens, workspaces),
-		n.invalidateViewSessions(ctx, profileLens, workspaces, extension),
-	)
+	catalogErr := n.notifyCatalogs(ctx, profileLens, workspaces)
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaces = append(workspaces, "")
+	}
+	return errors.Join(catalogErr, n.invalidateViewSessions(ctx, profileLens, workspaces, extension))
 }
 
 func (n *extensionPaletteNotifier) targetWorkspaces(

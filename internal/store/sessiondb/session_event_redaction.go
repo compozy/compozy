@@ -1,7 +1,7 @@
 package sessiondb
 
 import (
-	"encoding/json"
+	"slices"
 
 	"github.com/compozy/compozy/internal/redact"
 )
@@ -12,6 +12,12 @@ var persistedEventContentFields = []string{
 	"result", "stderr", "stdout", "summary", sessionEventPayloadTextKey, sessionEventPayloadTitleKey, "tool_input",
 	sessionEventPayloadToolResultKey,
 }
+
+var persistedEventContentFieldSet = redact.NewJSONFieldSet(persistedEventContentFields)
+
+var componentEventContentFields = redact.NewJSONFieldSet(
+	append(slices.Clone(persistedEventContentFields), "props", "input", "url"),
+)
 
 const sessionEventPayloadTitleKey = "title"
 
@@ -24,16 +30,15 @@ var persistedDirectiveTokenParents = map[string]struct{}{
 }
 
 func redactSessionEventContent(content string) string {
-	if !json.Valid([]byte(content)) {
-		return redact.String(content)
-	}
-	engine := redact.New(redact.Options{Disabled: !redact.Enabled()})
-	return string(engine.RedactJSONWithProtection(
-		json.RawMessage(content),
-		persistedEventContentFields,
+	if redacted, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(
+		content,
+		persistedEventContentFieldSet,
 		nil,
 		persistedDirectiveToken,
-	))
+	); ok {
+		return redacted
+	}
+	return redact.String(content)
 }
 
 // persistedDirectiveToken exempts a top-level directive list's `token` string from the key rule that

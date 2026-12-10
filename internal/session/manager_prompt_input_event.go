@@ -32,12 +32,14 @@ type promptRequest struct {
 	prepareDelivery        PromptDeliveryPreparer
 	inputRecorded          bool
 	releaseSlotBeforeHooks bool
-	// rejectIfBusy refuses a busy target instead of steering or queueing. The
-	// host command path sets it so a slash command never merges with a human turn.
-	rejectIfBusy     bool
-	resumeStopped    bool
-	commitDispatch   func(context.Context) error
-	skillInvocations []commandpkg.Invocation
+	// rejectIfBusy refuses a busy target instead of steering or queueing.
+	rejectIfBusy        bool
+	resumeStopped       bool
+	refuseIfStoppedBy   []string
+	commitDispatch      func(context.Context) error
+	commitGrantDispatch func(context.Context, []commandpkg.Invocation) error
+	toolGrantPlan       *store.PromptToolGrantPlan
+	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
 	mentions []mention.Mention
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the

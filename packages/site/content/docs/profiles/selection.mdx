@@ -17,7 +17,7 @@ Web profile switcher reads and writes the same choice:
 ```bash
 COMPOZY_WORKSPACE=my-saas compozy profile use marketing
 COMPOZY_PROFILE=marketing compozy session list
-compozy task list --profile dev
+compozy loop runs --profile dev
 ```
 
 Use `compozy profile current -o json` when automation needs provenance. Its `source` is `flag`, `env`,

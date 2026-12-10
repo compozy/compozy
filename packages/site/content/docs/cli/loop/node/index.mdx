@@ -1,11 +1,11 @@
 ---
 title: "compozy loop node"
-description: "Manage one authored Loop node"
+description: "Manage one authored Loop node or bulk quarantined nodes"
 ---
 
 ## compozy loop node
 
-Manage one authored Loop node
+Manage one authored Loop node or bulk quarantined nodes
 
 ```
 compozy loop node [flags]
@@ -45,10 +45,10 @@ compozy loop node -o json
 
 ## Subcommands
 
-| Command                                                  | Description                         |
-| -------------------------------------------------------- | ----------------------------------- |
-| [compozy loop node amend](/docs/cli/loop/node/amend)     | Amend one parked Loop node output   |
-| [compozy loop node cancel](/docs/cli/loop/node/cancel)   | Cancel one Loop node                |
-| [compozy loop node pause](/docs/cli/loop/node/pause)     | Pause one Loop node                 |
-| [compozy loop node requeue](/docs/cli/loop/node/requeue) | Requeue one quarantined Loop node   |
-| [compozy loop node resume](/docs/cli/loop/node/resume)   | Resume one Loop node or manual wait |
+| Command                                                  | Description                                                |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| [compozy loop node amend](/docs/cli/loop/node/amend)     | Amend a Loop node output or quarantined watch subscription |
+| [compozy loop node cancel](/docs/cli/loop/node/cancel)   | Cancel one Loop node or bulk by quarantine reason          |
+| [compozy loop node pause](/docs/cli/loop/node/pause)     | Pause one Loop node                                        |
+| [compozy loop node requeue](/docs/cli/loop/node/requeue) | Requeue quarantined Loop nodes                             |
+| [compozy loop node resume](/docs/cli/loop/node/resume)   | Resume one Loop node or manual wait                        |

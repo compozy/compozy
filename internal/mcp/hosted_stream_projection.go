@@ -66,15 +66,25 @@ func (s *HostedService) StreamSnapshot(
 	bindID string,
 	peer PeerInfo,
 ) (HostedProjectionResponse, error) {
-	record, err := s.recordForBind(ctx, bindID, peer)
-	if err != nil {
-		return HostedProjectionResponse{}, err
-	}
-	response, err := s.streamProjection(ctx, record)
+	response, err := s.StreamSnapshotReadOnly(ctx, bindID, peer)
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
 	return cloneHostedProjectionResponse(response), nil
+}
+
+// StreamSnapshotReadOnly returns the shared immutable stream snapshot without cloning it.
+// Callers must treat the returned slices and maps as read-only.
+func (s *HostedService) StreamSnapshotReadOnly(
+	ctx context.Context,
+	bindID string,
+	peer PeerInfo,
+) (HostedProjectionResponse, error) {
+	record, err := s.recordForBind(ctx, bindID, peer)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	return s.streamProjection(ctx, record)
 }
 
 // StreamProjection omits unchanged tools and isolates changed views from the shared cache.

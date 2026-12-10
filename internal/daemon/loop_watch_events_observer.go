@@ -9,11 +9,12 @@ import (
 	"sync"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -34,18 +35,28 @@ const (
 	loopWatchEventsContentWakeRunIDField   = "wake_run_id"
 	loopWatchEventsContentEventRunIDField  = "event_run_id"
 	// #nosec G101 -- event-summary field name, not credential material.
-	loopWatchEventsContentEventTaskIDField = "event_task_id"
-	loopWatchEventsContentHookEventField   = daemonHookEventKey
-	loopWatchEventsContentAddedField       = "added"
+	loopWatchEventsContentEventExecutionIDField = "event_execution_id"
+	loopWatchEventsContentHookEventField        = daemonHookEventKey
+	loopWatchEventsContentAddedField            = "added"
 )
 
 type loopWatchEventsStore interface {
-	ListParkedWatchEventSubscriptions(context.Context) ([]looppkg.ParkedWatchEventSubscription, error)
+	ListParkedWatchEventSubscriptions(
+		context.Context,
+		looppkg.ParkedWatchEventScanCursor,
+		int,
+	) ([]looppkg.ParkedWatchEventSubscription, error)
 	ListParkedWatchEventSubscriptionsForLoopRun(
 		context.Context,
 		string,
 	) ([]looppkg.ParkedWatchEventSubscription, error)
-	EnqueueLoopCoordinatorWake(context.Context, string, string, taskpkg.Origin, time.Time) (taskpkg.Run, bool, error)
+	EnqueueLoopCoordinatorWake(
+		context.Context,
+		string,
+		string,
+		actorpkg.Origin,
+		time.Time,
+	) (execution.Execution, bool, error)
 	WriteEventSummary(context.Context, store.EventSummary) error
 }
 
@@ -61,7 +72,7 @@ type loopWaitEventStore interface {
 type loopWatchEventsObserver struct {
 	store    loopWatchEventsStore
 	backstop loopCoordinatorBackstopRunner
-	actor    taskpkg.ActorContext
+	actor    actorpkg.Context
 	now      func() time.Time
 	compiler watchEventsDoorbellMatcher
 
@@ -70,13 +81,9 @@ type loopWatchEventsObserver struct {
 	byLoopRun map[string]map[hookspkg.HookEvent]struct{}
 }
 
-var _ taskStatusChangedObserver = (*loopWatchEventsObserver)(nil)
-var _ taskLifecycleWatchObserver = (*loopWatchEventsObserver)(nil)
-var _ taskRunTerminalObserver = (*loopWatchEventsObserver)(nil)
 var _ loopTerminalObserver = (*loopWatchEventsObserver)(nil)
 var _ loopNodeTerminalObserver = (*loopWatchEventsObserver)(nil)
 var _ automationRunWatchObserver = (*loopWatchEventsObserver)(nil)
-var _ coordinatorWatchObserver = (*loopWatchEventsObserver)(nil)
 var _ eventRecordWatchObserver = (*loopWatchEventsObserver)(nil)
 
 func newLoopWatchEventsObserver(
@@ -93,7 +100,7 @@ func newLoopWatchEventsObserver(
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext(loopWatchEventsObserverActorID, "loop.watch_events")
+	actor, err := actorpkg.DeriveDaemonContext(loopWatchEventsObserverActorID, "loop.watch_events")
 	if err != nil {
 		return nil, fmt.Errorf("daemon: derive loop watch-events actor: %w", err)
 	}
@@ -112,47 +119,8 @@ func newLoopWatchEventsObserver(
 	}, nil
 }
 
-func (o *loopWatchEventsObserver) OnTaskStatusChanged(
-	ctx context.Context,
-	payload hookspkg.TaskStatusChangedPayload,
-) error {
-	return o.matchAndWake(ctx, watchEventsTaskStatusChangedEvent(payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnTaskBlocked(ctx context.Context, payload hookspkg.TaskBlockedPayload) error {
-	return o.matchAndWake(ctx, watchEventsTaskBlockEvent(hookspkg.HookTaskBlocked, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnTaskUnblocked(ctx context.Context, payload hookspkg.TaskUnblockedPayload) error {
-	return o.matchAndWake(ctx, watchEventsTaskBlockEvent(hookspkg.HookTaskUnblocked, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnTaskNeedsAttention(
-	ctx context.Context,
-	payload hookspkg.TaskNeedsAttentionPayload,
-) error {
-	return o.matchAndWake(ctx, watchEventsTaskAttentionEvent(hookspkg.HookTaskNeedsAttention, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnTaskRecovered(ctx context.Context, payload hookspkg.TaskRecoveredPayload) error {
-	return o.matchAndWake(ctx, watchEventsTaskAttentionEvent(hookspkg.HookTaskRecovered, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnTaskRunTerminal(
-	ctx context.Context,
-	payload hookspkg.TaskRunLeasePayload,
-) error {
-	matchErr := o.matchAndWake(ctx, watchEventsTaskRunTerminalEvent(payload, o.now))
-	if payload.RunKind == nil ||
-		taskpkg.ParseRunKind(*payload.RunKind) != taskpkg.RunKindCoordinator ||
-		strings.TrimSpace(payload.LoopRunID) == "" {
-		return matchErr
-	}
-	return errors.Join(matchErr, o.refreshLoopRun(ctx, payload.LoopRunID))
-}
-
 func (o *loopWatchEventsObserver) OnLoopTerminal(ctx context.Context, payload hookspkg.LoopTerminalPayload) error {
-	err := o.matchAndWake(ctx, watchEventsLoopTerminalEvent(payload, o.now))
+	err := o.matchAndWake(ctx, watchEventsLoopTerminalEvent(&payload, o.now))
 	o.removeLoopRun(payload.LoopRunID)
 	return err
 }
@@ -161,56 +129,28 @@ func (o *loopWatchEventsObserver) OnLoopNodeTerminal(
 	ctx context.Context,
 	payload hookspkg.LoopNodeTerminalPayload,
 ) error {
-	return o.matchAndWake(ctx, watchEventsLoopNodeTerminalEvent(payload, o.now))
+	return o.matchAndWake(ctx, watchEventsLoopNodeTerminalEvent(&payload, o.now))
 }
 
 func (o *loopWatchEventsObserver) OnAutomationRunCompleted(
 	ctx context.Context,
 	payload hookspkg.AutomationRunCompletedPayload,
 ) error {
-	return o.matchAndWake(ctx, watchEventsAutomationRunCompletedEvent(payload, o.now))
+	return o.matchAndWake(ctx, watchEventsAutomationRunCompletedEvent(&payload, o.now))
 }
 
 func (o *loopWatchEventsObserver) OnAutomationRunFailed(
 	ctx context.Context,
 	payload hookspkg.AutomationRunFailedPayload,
 ) error {
-	return o.matchAndWake(ctx, watchEventsAutomationRunFailedEvent(payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnCoordinatorSpawned(
-	ctx context.Context,
-	payload hookspkg.CoordinatorSpawnedPayload,
-) error {
-	return o.matchAndWake(ctx, watchEventsCoordinatorLifecycleEvent(hookspkg.HookCoordinatorSpawned, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnCoordinatorDecision(
-	ctx context.Context,
-	payload hookspkg.CoordinatorDecisionPayload,
-) error {
-	return o.matchAndWake(ctx, watchEventsCoordinatorLifecycleEvent(hookspkg.HookCoordinatorDecision, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnCoordinatorStopped(
-	ctx context.Context,
-	payload hookspkg.CoordinatorStoppedPayload,
-) error {
-	return o.matchAndWake(ctx, watchEventsCoordinatorLifecycleEvent(hookspkg.HookCoordinatorStopped, payload, o.now))
-}
-
-func (o *loopWatchEventsObserver) OnCoordinatorFailed(
-	ctx context.Context,
-	payload hookspkg.CoordinatorFailedPayload,
-) error {
-	return o.matchAndWake(ctx, watchEventsCoordinatorLifecycleEvent(hookspkg.HookCoordinatorFailed, payload, o.now))
+	return o.matchAndWake(ctx, watchEventsAutomationRunFailedEvent(&payload, o.now))
 }
 
 func (o *loopWatchEventsObserver) OnEventPostRecord(
 	ctx context.Context,
 	payload hookspkg.EventPostRecordPayload,
 ) error {
-	return o.matchAndWake(ctx, watchEventsEventPostRecordEvent(payload, o.now))
+	return o.matchAndWake(ctx, watchEventsEventPostRecordEvent(&payload, o.now))
 }
 
 func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppkg.WatchEvent) error {
@@ -219,27 +159,28 @@ func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppk
 		return nil
 	}
 	var errs []error
-	for _, subscription := range subscriptions {
-		if !watchEventsScopeMayMatch(subscription, event) ||
-			!o.subscriptionMatchesEvent(subscription, event) {
+	for idx := range subscriptions {
+		subscription := &subscriptions[idx]
+		if !watchEventsScopeMayMatch(subscription, &event) ||
+			!o.subscriptionMatchesEvent(subscription, &event) {
 			continue
 		}
 		if err := o.writeObserverEvent(
 			ctx,
 			loopWatchEventsMatchedEvent,
 			subscription,
-			event,
-			taskpkg.Run{},
+			&event,
+			"",
 			false,
 			nil,
 		); err != nil {
 			errs = append(errs, err)
 		}
 		if subscription.Wait != nil {
-			errs = append(errs, o.resumeEventWait(ctx, subscription, event))
+			errs = append(errs, o.resumeEventWait(ctx, subscription, &event))
 			continue
 		}
-		run, added, err := o.store.EnqueueLoopCoordinatorWake(
+		wake, added, err := o.store.EnqueueLoopCoordinatorWake(
 			ctx,
 			subscription.LoopRunID,
 			loopWatchEventsWakeKey(subscription.LoopRunID, subscription.NodeID),
@@ -251,8 +192,8 @@ func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppk
 				ctx,
 				loopWatchEventsWakeErrorEvent,
 				subscription,
-				event,
-				taskpkg.Run{},
+				&event,
+				"",
 				false,
 				err,
 			); writeErr != nil {
@@ -265,8 +206,8 @@ func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppk
 			ctx,
 			loopWatchEventsWakeEnqueuedEvent,
 			subscription,
-			event,
-			run,
+			&event,
+			wake.ID,
 			added,
 			nil,
 		); err != nil {
@@ -281,11 +222,11 @@ func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppk
 
 func (o *loopWatchEventsObserver) resumeEventWait(
 	ctx context.Context,
-	subscription looppkg.ParkedWatchEventSubscription,
-	event looppkg.WatchEvent,
+	subscription *looppkg.ParkedWatchEventSubscription,
+	event *looppkg.WatchEvent,
 ) error {
 	store, ok := o.store.(loopWaitEventStore)
-	if !ok || subscription.Wait == nil {
+	if !ok || subscription == nil || subscription.Wait == nil || event == nil {
 		return errors.New("daemon: loop watch-events store must support event wait admission")
 	}
 	payload, err := json.Marshal(event.EventMap())
@@ -316,9 +257,12 @@ func (o *loopWatchEventsObserver) resumeEventWait(
 }
 
 func (o *loopWatchEventsObserver) subscriptionMatchesEvent(
-	subscription looppkg.ParkedWatchEventSubscription,
-	event looppkg.WatchEvent,
+	subscription *looppkg.ParkedWatchEventSubscription,
+	event *looppkg.WatchEvent,
 ) bool {
+	if subscription == nil || event == nil {
+		return false
+	}
 	cursor, found := subscription.Cursors[strings.TrimSpace(event.Stream)]
 	if subscription.Wait != nil && found && event.Seq <= cursor {
 		return false
@@ -327,7 +271,7 @@ func (o *loopWatchEventsObserver) subscriptionMatchesEvent(
 		if strings.TrimSpace(ref.Kind) != strings.TrimSpace(event.Kind) {
 			continue
 		}
-		if o.compiler.Match(ref.Filter, subscription.Inputs, event) {
+		if o.compiler.Match(ref.Filter, subscription.Inputs, *event) {
 			return true
 		}
 	}
@@ -337,24 +281,25 @@ func (o *loopWatchEventsObserver) subscriptionMatchesEvent(
 func (o *loopWatchEventsObserver) writeObserverEvent(
 	ctx context.Context,
 	eventType string,
-	subscription looppkg.ParkedWatchEventSubscription,
-	event looppkg.WatchEvent,
-	run taskpkg.Run,
+	subscription *looppkg.ParkedWatchEventSubscription,
+	event *looppkg.WatchEvent,
+	wakeExecutionID string,
 	added bool,
 	cause error,
 ) error {
+	wakeKey := loopWatchEventsWakeKey(subscription.LoopRunID, subscription.NodeID)
 	content, err := json.Marshal(map[string]any{
-		loopWatchEventsContentLoopRunIDField:   strings.TrimSpace(subscription.LoopRunID),
-		loopWatchEventsContentLoopNameField:    strings.TrimSpace(subscription.LoopName),
-		watchEventsPayloadNodeIDKey:            strings.TrimSpace(subscription.NodeID),
-		loopWatchEventsContentWorkspaceIDField: strings.TrimSpace(subscription.WorkspaceID),
-		loopWatchEventsContentHookEventField:   strings.TrimSpace(event.Kind),
-		loopWatchEventsContentEventTaskIDField: strings.TrimSpace(event.TaskID),
-		loopWatchEventsContentEventRunIDField:  strings.TrimSpace(event.RunID),
-		loopWatchEventsContentWakeRunIDField:   strings.TrimSpace(run.ID),
-		loopWatchEventsContentIdempotencyField: loopWatchEventsWakeKey(subscription.LoopRunID, subscription.NodeID),
-		loopWatchEventsContentAddedField:       added,
-		watchEventsPayloadErrorKey:             loopWatchEventsErrorString(cause),
+		loopWatchEventsContentLoopRunIDField:        strings.TrimSpace(subscription.LoopRunID),
+		loopWatchEventsContentLoopNameField:         strings.TrimSpace(subscription.LoopName),
+		watchEventsPayloadNodeIDKey:                 strings.TrimSpace(subscription.NodeID),
+		loopWatchEventsContentWorkspaceIDField:      strings.TrimSpace(subscription.WorkspaceID),
+		loopWatchEventsContentHookEventField:        strings.TrimSpace(event.Kind),
+		loopWatchEventsContentEventExecutionIDField: strings.TrimSpace(event.ExecutionID),
+		loopWatchEventsContentEventRunIDField:       strings.TrimSpace(event.RunID),
+		loopWatchEventsContentWakeRunIDField:        strings.TrimSpace(wakeExecutionID),
+		loopWatchEventsContentIdempotencyField:      wakeKey,
+		loopWatchEventsContentAddedField:            added,
+		watchEventsPayloadErrorKey:                  loopWatchEventsErrorString(cause),
 	})
 	if err != nil {
 		return fmt.Errorf("daemon: marshal loop watch-events observer event: %w", err)
@@ -366,12 +311,11 @@ func (o *loopWatchEventsObserver) writeObserverEvent(
 		Type:                 eventType,
 		AgentName:            loopWatchEventsDaemonAgentName,
 		Outcome:              loopWatchEventsOutcome(eventType),
-		TaskID:               strings.TrimSpace(event.TaskID),
-		RunID:                firstNonEmptyWatchEventsValue(run.ID, event.RunID),
+		RunID:                firstNonEmptyWatchEventsValue(wakeExecutionID, event.ExecutionID, event.RunID),
 		CoordinatorSessionID: strings.TrimSpace(event.SessionID),
 		SchedulerReason:      loopWatchEventsDoorbellReason,
 		HookEvent:            strings.TrimSpace(event.Kind),
-		ActorKind:            string(taskpkg.ActorKindDaemon),
+		ActorKind:            string(actorpkg.KindDaemon),
 		ActorID:              loopWatchEventsObserverActorID,
 		Summary:              loopWatchEventsSummary(eventType, event, subscription),
 		Timestamp:            o.now().UTC(),
@@ -394,7 +338,13 @@ func loopWatchEventsWakeKey(loopRunID string, nodeID string) string {
 // watchEventsScopeMayMatch admits an event only from the subscription's own scope. An empty
 // workspace is the User scope of one profile, so User subscriptions also require the event's
 // profile (USW BR-8); an event without a profile never reaches a User subscription.
-func watchEventsScopeMayMatch(subscription looppkg.ParkedWatchEventSubscription, event looppkg.WatchEvent) bool {
+func watchEventsScopeMayMatch(
+	subscription *looppkg.ParkedWatchEventSubscription,
+	event *looppkg.WatchEvent,
+) bool {
+	if subscription == nil || event == nil {
+		return false
+	}
 	workspaceID := strings.TrimSpace(subscription.WorkspaceID)
 	if workspaceID != strings.TrimSpace(event.WorkspaceID) {
 		return false
@@ -415,8 +365,8 @@ func loopWatchEventsOutcome(eventType string) string {
 
 func loopWatchEventsSummary(
 	eventType string,
-	event looppkg.WatchEvent,
-	subscription looppkg.ParkedWatchEventSubscription,
+	event *looppkg.WatchEvent,
+	subscription *looppkg.ParkedWatchEventSubscription,
 ) string {
 	switch eventType {
 	case loopWatchEventsMatchedEvent:

@@ -39,6 +39,8 @@ func buildToolResult(toolName string, failed bool, contentText string, rawOutput
 
 	switch strings.ToLower(strings.TrimSpace(toolName)) {
 	case "bash":
+		result.Stdout = firstNonEmpty(result.Stdout, nestedString(mapped, "output"),
+			nestedString(mapped, "combinedOutput"), nestedString(mapped, "combined_output"))
 		if failed {
 			result.Stderr = firstNonEmpty(result.Stderr, displayText)
 		} else {
@@ -203,4 +205,36 @@ func rawMessageFromValue(value any) json.RawMessage {
 
 func rawMessageIsEmptyObject(value json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(value), []byte("{}"))
+}
+
+func projectEditToolResult(payload *canonicalEventPayload, raw map[string]any) {
+	if payload.ToolName != "Edit" && payload.ToolName != "Write" {
+		return
+	}
+	var input map[string]any
+	if json.Unmarshal(payload.ToolInput, &input) != nil {
+		input = nil
+	}
+	result := payload.ToolResult
+	result.FilePath = firstNonEmpty(result.FilePath, nestedString(input, "file_path"))
+	result.Content = firstNonEmpty(result.Content, nestedString(input, "content"))
+	content, ok := raw["content"].([]any)
+	if !ok {
+		content = nil
+	}
+	var diffs []map[string]any
+	for _, value := range content {
+		if diff, ok := value.(map[string]any); ok && diff["type"] == "diff" {
+			diffs = append(diffs, diff)
+		}
+	}
+	if len(diffs) > 0 {
+		first := diffs[0]
+		result.FilePath = firstNonEmpty(nestedString(first, "path"), result.FilePath)
+		result.StructuredPatch = rawMessageFromValue(diffs)
+	} else if next, ok := input["new_string"].(string); ok && len(result.StructuredPatch) == 0 {
+		result.StructuredPatch = rawMessageFromValue([]map[string]any{{
+			"path": result.FilePath, "oldText": input["old_string"], "newText": next,
+		}})
+	}
 }

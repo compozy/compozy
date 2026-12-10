@@ -1,10 +1,10 @@
 package contract
 
 import (
-	apicontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 // SDKEnumContract binds one daemon enum type to its closed public wire vocabulary.
@@ -16,6 +16,10 @@ type SDKEnumContract struct {
 // SDKEnumContracts returns the enums whose Go SDK declarations require generated constants.
 func SDKEnumContracts() []SDKEnumContract {
 	return []SDKEnumContract{
+		{Value: transcriptblock.NodeType(""), Values: transcriptblock.NodeTypeValues()},
+		{Value: transcriptblock.ActionKind(""), Values: transcriptblock.ActionKindValues()},
+		{Value: transcriptblock.Origin(""), Values: transcriptblock.OriginValues()},
+
 		{Value: session.Disposition(""), Values: session.DispositionValues()},
 		{Value: store.SteerDeliveryMode(""), Values: store.SteerDeliveryModeValues()},
 		{Value: IssueSeverity(""), Values: IssueSeverityValues()},
@@ -23,6 +27,5 @@ func SDKEnumContracts() []SDKEnumContract {
 		{Value: ModelSourceOptionKind(""), Values: ModelSourceOptionKindValues()},
 		{Value: hooks.LoopGenerationOrigin(""), Values: hooks.LoopGenerationOriginValues()},
 		{Value: hooks.InputMentionKind(""), Values: hooks.InputMentionKindValues()},
-		{Value: apicontract.LoopProvenanceRole(""), Values: apicontract.LoopProvenanceRoleValues()},
 	}
 }

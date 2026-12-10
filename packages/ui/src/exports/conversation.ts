@@ -99,3 +99,47 @@ export {
   type OwnerColors,
   type OwnerKind,
 } from "../lib/owner-palette";
+export {
+  ComponentBlock,
+  type ComponentBlockProps,
+} from "../components/custom/component-block/component-block";
+export {
+  ComponentBlockLimitNotice,
+  ComponentBlockNotice,
+  ComponentBlockLoading,
+  type ComponentBlockNoticeProps,
+  type ComponentBlockLoadingProps,
+} from "../components/custom/component-block/component-block-states";
+export type {
+  ActionKind as ComponentBlockActionKind,
+  BlockAction as ComponentBlockAction,
+  BlockActionContext as ComponentBlockActionContext,
+  BlockNode as ComponentBlockNode,
+  BlockTone as ComponentBlockTone,
+  ChoiceOption as ComponentBlockChoiceOption,
+  ComponentActionFeedback,
+  ComponentBlockActionProps,
+  ComponentBlockErrorCode,
+  ComponentLiveState,
+  ComponentProvenance,
+  TranscriptBlock,
+} from "../components/custom/component-block/types";
+export {
+  OpenUIFence,
+  type OpenUIFenceProps,
+} from "../components/custom/component-block/openui-fence";
+export { scanOpenUIFences } from "../components/custom/component-block/openui/fences";
+export type {
+  OpenUIActionScopeProps,
+  OpenUIBlockView,
+  OpenUIComponentDescriptor,
+  OpenUIComponentStatus,
+  OpenUIFenceHost,
+  OpenUILibrary,
+  OpenUILibrarySchema,
+  OpenUIProvenanceResolver,
+  OpenUIResolveExtensionNode,
+  OpenUIResolveRequest,
+  OpenUIResolveResult,
+  OpenUISnapshot,
+} from "../components/custom/component-block/openui/types";

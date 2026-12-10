@@ -529,7 +529,7 @@ func TestRunHostedProxyProviderProtocolCompatibility(t *testing.T) {
 	t.Run("Should expose the claim tool to the managed provider protocol", func(t *testing.T) {
 		t.Parallel()
 
-		claim := hostedToolView(tools.ToolIDTaskRunClaimNext)
+		claim := hostedToolView(tools.ToolIDLoopRun)
 		proxyClient := newHostedProxyClientStub(HostedBindResponse{
 			BindID: "bind-provider",
 			Scope: tools.Scope{
@@ -644,7 +644,7 @@ func TestRunHostedProxyProviderProtocolCompatibility(t *testing.T) {
 		}
 		if got, want := listed.Result.Tools, []struct {
 			Name string `json:"name"`
-		}{{Name: tools.ToolIDTaskRunClaimNext.String()}}; !reflect.DeepEqual(got, want) {
+		}{{Name: tools.ToolIDLoopRun.String()}}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("tools/list tools = %#v, want %#v", got, want)
 		}
 
@@ -2098,6 +2098,64 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 	})
 }
 
+// Invariant: a call for a tool that the daemon projects after the last applied snapshot reaches the daemon.
+// Owner: bind-scoped hosted proxy; canonical suite: hosted proxy tests.
+func TestHostedProxyCallRefreshesUnservedTool(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T) (*hostedProxyClientStub, *sdkmcp.ClientSession) {
+		t.Helper()
+		client := newHostedProxyClientStub(HostedBindResponse{
+			BindID: "bind-grant",
+			Tools:  []tools.ToolView{hostedToolView("compozy__hosted_echo")},
+			Digest: "initial",
+		})
+		client.callResult = HostedCallResponse{
+			Result: tools.ToolResult{Content: []tools.ToolContent{{Type: "text", Text: "called"}}},
+		}
+		server := newHostedProxyTestServer()
+		catalog := newHostedProxyCatalog(HostedProxyOptions{})
+		server.AddReceivingMiddleware(catalog.callMiddleware(server, client, "bind-grant"))
+		catalog.apply(server, client, "bind-grant", HostedProjectionResponse{
+			Tools: client.bind.Tools, Digest: client.bind.Digest,
+		})
+		return client, connectHostedProxyClient(t, server)
+	}
+	// CallTool writes request metadata into its params, so each parallel subtest builds its own.
+	params := func() *sdkmcp.CallToolParams {
+		return &sdkmcp.CallToolParams{Name: "ext__swarm__start", Arguments: map[string]any{"message": "start"}}
+	}
+
+	t.Run("Should serve a tool granted after the applied projection", func(t *testing.T) {
+		t.Parallel()
+		client, session := start(t)
+		client.mu.Lock()
+		client.bind.Tools = append(client.bind.Tools, hostedToolView("ext__swarm__start"))
+		client.bind.Digest = "granted"
+		client.mu.Unlock()
+		result, err := session.CallTool(t.Context(), params())
+		if err != nil || result == nil || result.IsError {
+			t.Fatalf("CallTool() = %#v, %v; want the granted tool served", result, err)
+		}
+		if call := client.lastCall(t); call.BindID != "bind-grant" || call.ToolName != "ext__swarm__start" {
+			t.Fatalf("hosted call = %#v, want the granted tool on the bind", call)
+		}
+	})
+
+	t.Run("Should refuse a tool that the daemon does not project", func(t *testing.T) {
+		t.Parallel()
+		client, session := start(t)
+		_, err := session.CallTool(t.Context(), params())
+		if err == nil || !strings.Contains(err.Error(), `unknown tool "ext__swarm__start"`) {
+			t.Fatalf("CallTool() error = %v, want unknown tool", err)
+		}
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		if len(client.calls) != 0 {
+			t.Fatalf("hosted calls = %#v, want none", client.calls)
+		}
+	})
+}
+
 func TestHostedProxyBudgetedToolList(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve the complete default list payload", func(t *testing.T) {
@@ -2401,6 +2459,14 @@ func hostedBudgetTestView(server, name string) tools.ToolView {
 		RawToolName:   name,
 	}
 	view.Descriptor.Backend = tools.BackendRef{Kind: tools.BackendMCP, MCPServer: server, MCPTool: name}
+	view.Decision = tools.EffectiveToolDecision{Callable: true, VisibleToSession: true}
+	return view
+}
+
+func hostedBuiltinTestView(id tools.ToolID) tools.ToolView {
+	view := hostedToolView(id)
+	view.Descriptor.Source = tools.SourceRef{Kind: tools.SourceBuiltin}
+	view.Descriptor.Backend = tools.BackendRef{Kind: tools.BackendNativeGo, NativeName: id.String()}
 	view.Decision = tools.EffectiveToolDecision{Callable: true, VisibleToSession: true}
 	return view
 }
@@ -2785,6 +2851,80 @@ func TestHostedProxyBudgetedListDelivery(t *testing.T) {
 			}
 		case <-time.After(time.Second):
 			t.Fatal("untracked stdout write waited for the catalog")
+		}
+	})
+
+	t.Run("Should expose core builtins eagerly and activate deferred builtins on search", func(t *testing.T) {
+		t.Parallel()
+		delegateID := tools.ToolID("compozy__subagent_delegate")
+		vaultID := tools.ToolID("compozy__vault_list")
+		searchView := hostedBuiltinTestView(tools.ToolIDToolSearch)
+		infoView := hostedBuiltinTestView(tools.ToolIDToolInfo)
+		delegateView := hostedBuiltinTestView(delegateID)
+		vaultView := hostedBuiltinTestView(vaultID)
+		full := []tools.ToolView{searchView, infoView, delegateView, vaultView}
+		for _, threshold := range []int{0, 1} {
+			t.Run(fmt.Sprintf("threshold=%d", threshold), func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				proxy := newHostedProxyClientStub(HostedBindResponse{
+					BindID: "bind-agy",
+					Tools:  full,
+					Digest: "initial",
+				})
+				proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
+					if req.ToolName == tools.ToolIDToolSearch.String() {
+						return HostedCallResponse{DiscoveredToolIDs: []tools.ToolID{vaultID}}, nil
+					}
+					return HostedCallResponse{Result: tools.ToolResult{Content: []tools.ToolContent{
+						{Type: "text", Text: req.ToolName},
+					}}}, nil
+				}
+				updates, options := hostedListUpdates()
+				session := startHostedBudgetProxy(
+					t,
+					proxy,
+					HostedProxyOptions{ToolListThreshold: threshold, DeferBuiltins: true},
+					options,
+				)
+				list, err := session.ListTools(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := sdkToolNames(list.Tools)
+				wantInitial := []string{
+					delegateID.String(),
+					tools.ToolIDToolInfo.String(),
+					tools.ToolIDToolSearch.String(),
+				}
+				if !slices.Equal(got, wantInitial) {
+					t.Fatalf("initial DeferBuiltins list = %v, want %v", got, wantInitial)
+				}
+				if _, err := session.CallTool(
+					ctx,
+					&sdkmcp.CallToolParams{Name: tools.ToolIDToolSearch.String()},
+				); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case update := <-updates:
+					if update.err != nil {
+						t.Fatal(update.err)
+					}
+					wantAfter := append(slices.Clone(wantInitial), vaultID.String())
+					slices.Sort(wantAfter)
+					if gotAfter := sdkToolNames(update.result.Tools); !slices.Equal(gotAfter, wantAfter) {
+						t.Fatalf("activated DeferBuiltins list = %v, want %v", gotAfter, wantAfter)
+					}
+				case <-ctx.Done():
+					t.Fatal("timed out waiting for deferred builtin list_changed notification")
+				}
+				res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: vaultID.String()})
+				if err != nil || res.IsError || proxy.lastCall(t).ToolName != vaultID.String() {
+					t.Fatalf("deferred builtin call = %#v, %v", res, err)
+				}
+			})
 		}
 	})
 }

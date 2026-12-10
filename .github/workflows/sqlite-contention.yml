@@ -17,6 +17,14 @@ on:
       - "go.sum"
   workflow_dispatch:
     inputs:
+      workspace_baseline:
+        description: "Base SHA for the paired workspace and hosted MCP profile. Leave empty for the thirty-session exercise."
+        type: string
+        default: ""
+      board_profile:
+        description: "Also compare both web builds on a 100-card board with live catalog updates"
+        type: boolean
+        default: false
       mutex_profile:
         description: "Capture a daemon mutex profile during the thirty-session exercise (#1630)"
         type: boolean
@@ -26,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sqlite-contention-${{ github.ref }}-${{ inputs.mutex_profile && 'profile' || 'acceptance' }}
+  group: sqlite-contention-${{ github.ref }}-${{ inputs.workspace_baseline || inputs.mutex_profile && 'profile' || 'acceptance' }}
   cancel-in-progress: true
 
 env:
@@ -35,6 +43,7 @@ env:
 
 jobs:
   daemon-load:
+    if: inputs.workspace_baseline == ''
     name: ${{ inputs.mutex_profile && 'SQLite profiled daemon thirty-session exercise' || 'SQLite real daemon thirty-session exercise' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -86,3 +95,194 @@ jobs:
             ${{ runner.temp }}/sqlite-daemon-qa/labs/**/qa-artifacts/**
           retention-days: 14
           if-no-files-found: error
+
+  workspace-profile:
+    if: inputs.workspace_baseline != ''
+    name: Paired daemon CPU profiles with 2,000 historical sessions
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.workspace_baseline }}
+          path: baseline
+          persist-credentials: false
+      - name: Build both daemons and one common workload
+        run: |
+          go build -p 2 -o "$RUNNER_TEMP/compozy-head" ./cmd/compozy
+          (cd baseline && go build -p 2 -o "$RUNNER_TEMP/compozy-base" ./cmd/compozy)
+          go build -p 2 -o "$RUNNER_TEMP/acpmock-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
+          go test -c -p 2 -tags contentionload -o "$RUNNER_TEMP/workspace-load" ./internal/testutil/e2e
+      - name: Verify workspace CLI and session MCP integration
+        env:
+          COMPOZY_TEST_DAEMON_BIN: ${{ runner.temp }}/compozy-head
+          COMPOZY_TEST_ACPMOCK_DRIVER_BIN: ${{ runner.temp }}/acpmock-driver
+        run: |
+          go test -p 2 -tags integration ./internal/cli ./internal/daemon \
+            -run '^(TestWorkspaceCommandsIntegration|TestDaemonSessionMCPReadSurfaces)$' -count=1
+      - name: Measure scoped catalogs, MCP status, credential rotation, and hosted projections
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/workspace-profiles"
+          cp internal/tools/perf_bench_test.go baseline/internal/tools/perf_bench_test.go
+          cp internal/daemon/perf_bench_test.go baseline/internal/daemon/perf_bench_test.go
+          cp internal/store/globaldb/perf_bench_test.go baseline/internal/store/globaldb/perf_bench_test.go
+          for version in base head; do
+            dir=.
+            if test "$version" = base; then dir=baseline; fi
+            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/redact ./internal/transcript ./internal/workspace -run '^$' \
+              -bench '^Benchmark(MCPDiscoverySecretRotation|CachedMCPExternalProjectionObservation|RuntimeRegistryNativeSessionProjection|RegistryDispatchSingleTool|HostedProjectionGenerationCache|HostedStreamProjectionIdleTick|HostedStreamProjectionUnchanged|SessionMCPServerCounts|BoundSessionMCPSummaryIdleTick|SessionMCPSummaryIdleTick|ScopedCatalogReads|SessionCatalogBoard|SessionCatalogLocalBoard|SessionWorkFamily|GlobalDBTaskCatalogHistory|DisplayedLinkedWork|EngineRedactString|DynamicSecretReferences|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript|ResolverWorkspaceIdentity|ResolverList|ResolveAgentConfigHit)$' \
+              -benchmem -benchtime=500ms -count=3) | tee "$RUNNER_TEMP/workspace-profiles/$version-bench.txt"
+          done
+      - name: Measure both versions in alternating order
+        run: |
+          set -euo pipefail
+          export COMPOZY_TEST_ACPMOCK_DRIVER_BIN="$RUNNER_TEMP/acpmock-driver"
+          root="$RUNNER_TEMP/workspace-profiles"
+          mkdir -p "$root"
+          echo "Base $(git -C baseline rev-parse HEAD), head $(git rev-parse HEAD), GOMAXPROCS=$GOMAXPROCS" >> "$GITHUB_STEP_SUMMARY"
+          for trial in base-1 head-1 head-2 base-2; do
+            export COMPOZY_TEST_DAEMON_BIN="$RUNNER_TEMP/compozy-${trial%-*}"
+            export COMPOZY_WORKSPACE_PROFILE_DIR="$root/$trial"
+            mkdir "$COMPOZY_WORKSPACE_PROFILE_DIR"
+            "$RUNNER_TEMP/workspace-load" -test.v -test.run '^TestWorkspaceDaemonCPUProfile$' -test.timeout=5m
+            for mode in binds-before idle lookups agent-lookups binds-after; do
+              prefix="$COMPOZY_WORKSPACE_PROFILE_DIR/$mode"
+              go tool pprof -top -cum -nodefraction=0 -nodecount=0 "$COMPOZY_TEST_DAEMON_BIN" "$prefix.pprof" > "$prefix.txt"
+            done
+            for stage in before after; do
+              awk '$6 ~ /\.streamHostedMCPProjection$/ && $4 == 20 { ok=1 } END { exit !ok }' "$COMPOZY_WORKSPACE_PROFILE_DIR/binds-$stage.txt"
+            done
+            for mode in idle lookups agent-lookups; do
+              echo "### $trial / $mode" >> "$GITHUB_STEP_SUMMARY"
+              head -25 "$COMPOZY_WORKSPACE_PROFILE_DIR/$mode.txt" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: workspace-profiles-${{ github.sha }}
+          path: ${{ runner.temp }}/workspace-profiles
+          if-no-files-found: warn
+          retention-days: 14
+
+  board-profile:
+    if: inputs.workspace_baseline != '' && inputs.board_profile
+    name: Paired Chromium profiles of the Sessions board
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "true"
+      - name: Build the PR web bundle and the shared daemon
+        run: |
+          bunx turbo run build --filter=./web
+          go build -p 2 -o "$RUNNER_TEMP/board-daemon" ./cmd/compozy
+          go build -p 2 -o "$RUNNER_TEMP/board-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.workspace_baseline }}
+          path: baseline
+          persist-credentials: false
+      - name: Build the baseline web bundle
+        working-directory: baseline
+        run: |
+          bun install --frozen-lockfile
+          bunx turbo run build --filter=./web
+      - name: Measure board pagination and live updates in alternating order
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/board-profiles"
+          mkdir -p "$root"
+          export COMPOZY_TEST_DAEMON_BIN="$RUNNER_TEMP/board-daemon"
+          export COMPOZY_TEST_ACPMOCK_DRIVER_BIN="$RUNNER_TEMP/board-driver"
+          spec=e2e/__tests__/sessions-board.spec.ts
+          mv web/dist "$RUNNER_TEMP/board-head-dist"
+          for trial in base-1 head-1 head-2 base-2; do
+            dist="$RUNNER_TEMP/board-head-dist"
+            if [[ "$trial" == base-* ]]; then dist="$PWD/baseline/web/dist"; fi
+            ln -sfnT "$dist" web/dist
+            (cd web && COMPOZY_BOARD_PROFILE_OUTPUT="$root/$trial.json" bunx --no-install playwright test "$spec" --grep 'profile a board' --retries=0)
+          done
+          python3 - "$root" "$PWD/baseline/web/dist" "$RUNNER_TEMP/board-head-dist" <<'PYTHON'
+          import gzip
+          import json
+          import pathlib
+          import statistics
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          def measure_dist(dist_dir: pathlib.Path) -> dict:
+              assets = dist_dir / "assets"
+              files = {}
+              raw_total = 0
+              gz_total = 0
+              js_raw = 0
+              js_gz = 0
+              for p in sorted(assets.rglob("*")):
+                  if not p.is_file() or p.suffix not in {".js", ".css"}:
+                      continue
+                  data = p.read_bytes()
+                  gz = len(gzip.compress(data, compresslevel=6))
+                  raw = len(data)
+                  raw_total += raw
+                  gz_total += gz
+                  if p.suffix == ".js":
+                      js_raw += raw
+                      js_gz += gz
+                  files[p.name] = {"raw": raw, "gzip": gz}
+              index_html = (dist_dir / "index.html").read_text() if (dist_dir / "index.html").exists() else ""
+              entry_raw = 0
+              entry_gz = 0
+              entry_files = []
+              for name, sizes in files.items():
+                  if name in index_html:
+                      entry_files.append(name)
+                      entry_raw += sizes["raw"]
+                      entry_gz += sizes["gzip"]
+              return {
+                  "total_raw": raw_total,
+                  "total_gzip": gz_total,
+                  "js_raw": js_raw,
+                  "js_gzip": js_gz,
+                  "entry_files": entry_files,
+                  "entry_raw": entry_raw,
+                  "entry_gzip": entry_gz,
+                  "chunk_count": len(files),
+              }
+          bundles = {
+              "base": measure_dist(pathlib.Path(sys.argv[2])),
+              "head": measure_dist(pathlib.Path(sys.argv[3])),
+          }
+          (root / "bundle-sizes.json").write_text(json.dumps(bundles, indent=2))
+          print(f"bundle entry gzip: base={bundles['base']['entry_gzip']}B head={bundles['head']['entry_gzip']}B")
+          for report in sorted(root.glob("*.json")):
+              if report.name == "bundle-sizes.json":
+                  continue
+              result = json.loads(report.read_text())
+              median_ms = statistics.median(result["updateMs"])
+              reads = sum(result["catalogReads"].values())
+              print(f"{report.stem}: median rename {median_ms:.0f} ms, {reads} catalog reads in 35 seconds")
+              if report.stem.startswith("head-") and median_ms >= 2500:
+                  sys.exit(f"{report.stem}: visible renames took at least half the full catalog interval")
+          PYTHON
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: board-profiles-${{ github.sha }}
+          path: ${{ runner.temp }}/board-profiles
+          if-no-files-found: warn
+          retention-days: 14

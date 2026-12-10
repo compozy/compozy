@@ -27,6 +27,7 @@ type nativeSubagentTargetInput struct {
 	ReasoningEffort string                             `json:"reasoning_effort"`
 	Speed           string                             `json:"speed"`
 	ACPOptions      []contract.AgentACPOptionSelection `json:"acp_options"`
+	RuntimePolicy   string                             `json:"runtime_policy"`
 }
 
 type nativeSubagentHandoffInput struct {
@@ -109,6 +110,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 			ReasoningEffort: in.Target.ReasoningEffort,
 			Speed:           in.Target.Speed,
 			ACPOptions:      contract.ACPOptionSelectionsFromPayload(in.Target.ACPOptions),
+			RuntimePolicy:   in.Target.RuntimePolicy,
 		},
 	}, nil
 }
@@ -154,6 +156,25 @@ func (in nativeSubagentDelegateInput) validate() error {
 	}
 	if !slices.Contains([]string{"", "normal", "fast"}, in.Target.Speed) {
 		return invalid("target.speed must be normal or fast.")
+	}
+	if !slices.Contains(
+		[]string{"", session.RuntimePolicyInherit, session.RuntimePolicyPinned},
+		in.Target.RuntimePolicy,
+	) {
+		return invalid("target.runtime_policy must be inherit or pinned.")
+	}
+	if in.Target.RuntimePolicy == session.RuntimePolicyPinned {
+		if strings.TrimSpace(in.Target.Agent) == "" {
+			return invalid("target.agent is required when target.runtime_policy is pinned.")
+		}
+		if strings.TrimSpace(in.Target.Provider) != "" ||
+			strings.TrimSpace(in.Target.Model) != "" ||
+			strings.TrimSpace(in.Target.ReasoningEffort) != "" ||
+			strings.TrimSpace(in.Target.Speed) != "" {
+			return invalid(
+				"target.runtime_policy pinned cannot be combined with explicit provider, model, reasoning_effort, or speed.",
+			)
+		}
 	}
 	return nil
 }

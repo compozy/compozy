@@ -93,5 +93,6 @@ const (
 	nodeFlagStale        = "flag_stale"
 	partnerEvidenceTgt   = "http:partner-evidence"
 	partnerTimeoutCause  = "partner evidence endpoint timed out"
+	evidenceSchemaCause  = "evidence payload failed its declared schema"
 	quarantineLaneReason = "three consecutive failures on the same lane"
 )

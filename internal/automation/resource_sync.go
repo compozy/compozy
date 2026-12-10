@@ -78,7 +78,12 @@ func (m *Manager) syncJobResourcesForSource(
 		if strings.TrimSpace(next.ID) == "" {
 			return 0, 0, errors.New("automation: managed job id is required")
 		}
-		if err := next.Validate("job"); err != nil {
+		if next.IsRetiredTaskTarget() {
+			next.MarkRetiredTaskTarget("resource:" + next.ID)
+			if err := next.ValidateLoaded("job"); err != nil {
+				return 0, 0, err
+			}
+		} else if err := next.Validate("job"); err != nil {
 			return 0, 0, err
 		}
 		if err := m.validateJobLoopTarget(ctx, next); err != nil && !isUnavailableSavedLoopTarget(err) {

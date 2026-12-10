@@ -28,7 +28,8 @@ type AuthVerdicts struct {
 	entries map[string]authVerdictEntry
 	// signedIn is the newest sign-in another source verified per provider; a needs_login probe that
 	// started before it is outdated and cannot record.
-	signedIn map[string]time.Time
+	signedIn      map[string]time.Time
+	routeSignedIn map[string]map[[32]byte]time.Time
 }
 
 type authVerdictEntry struct {
@@ -41,9 +42,10 @@ type authVerdictEntry struct {
 // NewAuthVerdicts constructs an empty daemon-scoped verdict store.
 func NewAuthVerdicts() *AuthVerdicts {
 	return &AuthVerdicts{
-		now:      time.Now,
-		entries:  make(map[string]authVerdictEntry),
-		signedIn: make(map[string]time.Time),
+		now:           time.Now,
+		entries:       make(map[string]authVerdictEntry),
+		signedIn:      make(map[string]time.Time),
+		routeSignedIn: make(map[string]map[[32]byte]time.Time),
 	}
 }
 
@@ -74,11 +76,13 @@ func (v *AuthVerdicts) Record(
 	if previous, ok := v.entries[name]; ok && previous.startedAt.After(startedAt) {
 		return
 	}
-	if result.State == ProviderAuthStateNeedsLogin && v.signedIn[name].After(startedAt) {
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
+	if result.State == ProviderAuthStateNeedsLogin &&
+		(v.signedIn[name].After(startedAt) || v.routeSignedIn[name][fingerprint].After(startedAt)) {
 		return
 	}
 	v.entries[name] = authVerdictEntry{
-		fingerprint: authVerdictFingerprint(provider, env),
+		fingerprint: fingerprint,
 		startedAt:   startedAt,
 		verdict:     AuthVerdict{Classification: result, CheckedAt: v.now().UTC()},
 	}
@@ -94,6 +98,7 @@ func (v *AuthVerdicts) Forget(providerNames ...string) {
 	for _, name := range providerNames {
 		delete(v.entries, strings.TrimSpace(name))
 		delete(v.signedIn, strings.TrimSpace(name))
+		delete(v.routeSignedIn, strings.TrimSpace(name))
 	}
 }
 
@@ -124,6 +129,39 @@ func (v *AuthVerdicts) DropNeedsLogin(providerName string, observedAt time.Time)
 	return true
 }
 
+// RecordSignIn prevents older probes for the same launch identity from restoring a sign-in failure.
+func (v *AuthVerdicts) RecordSignIn(
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+	env []string,
+	observedAt time.Time,
+) {
+	if v == nil || provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
+		return
+	}
+	name := strings.TrimSpace(providerName)
+	if name == "" {
+		return
+	}
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	proofs := v.routeSignedIn[name]
+	if proofs == nil {
+		proofs = make(map[[32]byte]time.Time)
+		v.routeSignedIn[name] = proofs
+	}
+	if observedAt.After(proofs[fingerprint]) {
+		proofs[fingerprint] = observedAt
+	}
+	entry, found := v.entries[name]
+	if found && entry.fingerprint == fingerprint && !entry.dropped &&
+		entry.verdict.Classification.State == ProviderAuthStateNeedsLogin && entry.startedAt.Before(observedAt) {
+		entry.dropped = true
+		v.entries[name] = entry
+	}
+}
+
 // Lookup returns the provider's last verdict while its sign-in identity and the auth home it was
 // checked against match the reader's env. A mismatched verdict is dropped; its probe start time
 // stays so a probe that started earlier cannot record a verdict afterwards.
@@ -136,7 +174,7 @@ func (v *AuthVerdicts) Lookup(
 		return AuthVerdict{}, false
 	}
 	name := strings.TrimSpace(providerName)
-	fingerprint := authVerdictFingerprint(provider, env)
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	entry, found := v.entries[name]
@@ -156,7 +194,7 @@ func (v *AuthVerdicts) Known(providerName string, provider compozyconfig.Provide
 	if v == nil || provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
 		return false
 	}
-	fingerprint := authVerdictFingerprint(provider, env)
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	entry, found := v.entries[strings.TrimSpace(providerName)]
@@ -187,7 +225,7 @@ func (v *AuthVerdicts) Apply(
 func AuthenticationRouteFingerprint(providerName string, provider compozyconfig.ProviderConfig) string {
 	provider.RuntimeProvider = provider.RuntimeProviderName(providerName)
 	provider.Command = strings.TrimSpace(provider.Command)
-	identity := authVerdictFingerprint(provider, nil)
+	identity := authVerdictFingerprint(providerName, provider, nil)
 	return compozyconfig.CommandFingerprint(strings.Join([]string{
 		provider.Command,
 		string(identity[:]),
@@ -209,13 +247,17 @@ var authVerdictHomeKeys = []string{
 // and carries only runtime fields, so the identity uses the executable's base name and the
 // auth-relevant fields that both the configured and the prepared provider share. Only the hash is
 // stored.
-func authVerdictFingerprint(provider compozyconfig.ProviderConfig, env []string) [32]byte {
+func authVerdictFingerprint(
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+	env []string,
+) [32]byte {
 	parts := []string{
 		string(provider.EffectiveAuthMode()),
 		string(provider.EffectiveEnvPolicy()),
 		string(provider.EffectiveHomePolicy()),
 		string(provider.EffectiveHarness()),
-		strings.TrimSpace(provider.RuntimeProvider),
+		provider.RuntimeProviderName(providerName),
 		strings.TrimSpace(provider.AuthStatusCmd),
 		strings.TrimSpace(provider.AuthACPMethod),
 	}

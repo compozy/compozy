@@ -9,7 +9,7 @@ import {
   listProviderModels,
   refreshAllModels,
 } from "../adapters/model-catalog-api";
-import type { AllModelsQuery, ProviderModelsQuery } from "../types";
+import type { AllModelsQuery, ModelCatalogScope, ProviderModelsQuery } from "../types";
 import { modelCatalogKeys } from "./query-keys";
 
 const STALE_TIME = 30_000;
@@ -56,14 +56,17 @@ export interface AllModelsListOptionsArgs extends Omit<AllModelsQuery, "refresh"
 export function initialModelCatalogReadinessOptions(
   queryClient: QueryClient,
   enabled: boolean,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  scope?: ModelCatalogScope
 ) {
   return queryOptions({
-    queryKey: modelCatalogKeys.forComputer(computerId).initialReadiness,
+    queryKey: modelCatalogKeys.forComputer(computerId, scope?.profile, scope?.workspaceId)
+      .initialReadiness,
     queryFn: async ({ signal }) => {
+      const input = scope ?? {};
       try {
-        if (isRemoteComputerId(computerId)) await refreshAllModels({}, signal, computerId);
-        else await refreshAllModels({}, signal);
+        if (isRemoteComputerId(computerId)) await refreshAllModels(input, signal, computerId);
+        else await refreshAllModels(input, signal);
       } finally {
         await queryClient.invalidateQueries({
           queryKey: modelCatalogKeys.forComputer(computerId).all,
@@ -85,7 +88,7 @@ export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
   const providerId = args.providerId?.trim();
   return queryOptions({
     queryKey: modelCatalogKeys
-      .forComputer(args.computerId)
+      .forComputer(args.computerId, args.profile, args.workspaceId)
       .allModels(args.view, providerId, args.sourceId, args.includeStale),
     queryFn: ({ signal }) =>
       listAllModels(
@@ -94,6 +97,8 @@ export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
           sourceId: args.sourceId,
           includeStale: args.includeStale,
           view: args.view,
+          ...(args.profile ? { profile: args.profile } : {}),
+          ...(args.workspaceId ? { workspaceId: args.workspaceId } : {}),
         },
         signal,
         args.computerId
@@ -122,10 +127,18 @@ export function providerModelStatusOptions(args: ProviderModelStatusOptionsArgs)
   });
 }
 
-export function modelSourceStatusOptions(enabled = true, computerId?: ComputerId) {
+export function modelSourceStatusOptions(
+  enabled = true,
+  computerId?: ComputerId,
+  scope?: ModelCatalogScope
+) {
   return queryOptions({
-    queryKey: modelCatalogKeys.forComputer(computerId).sourceStatus,
-    queryFn: ({ signal }) => getModelSourceStatus(signal, computerId),
+    queryKey: modelCatalogKeys.forComputer(computerId, scope?.profile, scope?.workspaceId)
+      .sourceStatus,
+    queryFn: ({ signal }) =>
+      scope
+        ? getModelSourceStatus(signal, computerId, scope)
+        : getModelSourceStatus(signal, computerId),
     enabled,
     staleTime: STALE_TIME,
     refetchInterval: REFETCH_INTERVAL,

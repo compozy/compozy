@@ -66,6 +66,13 @@ func (s *subagentService) SubscribeSubagentUpdates(
 				if !found {
 					break
 				}
+				fields, err := s.readSubagentChildFields(ctx, &update.Subagent.SessionSubagent)
+				if err != nil {
+					s.logError(ctx, "read_child_fields", err)
+					// Reconnect reads a fresh roster snapshot before it sends any updates.
+					return
+				}
+				update.Subagent.SubagentChildFields = fields
 				select {
 				case <-ctx.Done():
 					return

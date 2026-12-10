@@ -74,6 +74,7 @@ func (m *Manager) submitProfiledPromptRequest(
 	req promptRequest,
 	session *Session,
 ) (_ <-chan acp.AgentEvent, err error) {
+	req.refuseIfStoppedBy = promptStopActors(ctx)
 	promptExecutionCtx, cancelPromptExecution := m.promptExecutionContext(withActivationAdmission(ctx), false)
 	proc, err := session.beginExclusivePromptSetupForRequest(req, cancelPromptExecution)
 	if err != nil {
@@ -158,7 +159,7 @@ func (m *Manager) dispatchReservedPromptRequest(
 	}
 	turnState := newPromptRequestDispatchState(session, req, message)
 	turnState.turnTrace = turnTrace
-	if err := m.dispatchTurnStart(ctx, turnState); err != nil {
+	if err := m.dispatchTurnStartWithToolGrants(ctx, turnState, &req); err != nil {
 		return nil, err
 	}
 	return m.submitPromptInReservedSlot(

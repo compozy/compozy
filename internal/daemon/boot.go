@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/components"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/deadentity"
@@ -95,21 +97,22 @@ type bootState struct {
 	sessions              SessionManager
 	sessionWakeBridge     *sessionWakeBridge
 	sessionMonitors       *monitorpkg.Service
+	sessionMoves          *session.MoveService
+	moveCoordinator       *sessionmove.Coordinator
 	monitorPullRequests   *sessionMonitorPullRequests
 	sessionWatchGate      chan struct{}
 	sessionProcesses      *sessionprocess.Service
 	hostedMCP             *mcppkg.HostedService
+	transcriptComponents  *components.Service
+	componentLifetimeID   string
 	providerVault         *vault.Service
 	modelCatalog          *modelCatalogRuntime
 	providerUsage         *providerUsageRuntime
 	marketplace           *marketplaceRuntime
 	marketplaceNotifier   marketplacepkg.Notifier
-	tasks                 *taskRuntime
+	loops                 *loopRuntime
 	subprocessHealth      *subprocessHealthEscalator
-	reviewRequests        *runReviewRequestedForwarder
 	spawnReaper           *spawnReaper
-	scheduler             *schedulerRuntime
-	coordinator           *coordinatorRuntime
 	accessPolicy          workspaceaccess.Policy
 	accessConsent         *workspaceAccessConsentCache
 	toolRegistry          toolspkg.Registry
@@ -204,6 +207,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
 		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
 	}
+	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
 	cleanup := &bootCleanup{}
 	defer cleanup.run(ctx, &err)
 	defer func() {
@@ -241,6 +245,9 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 
 	d.finishServiceRestartBoot(ctx, nil)
 	d.publishBootState(state)
+	if !d.IsDraining() {
+		resumeQueuedInputDispatch(state.sessions)
+	}
 	// The discovery record names ready only once boot has committed; until then it carries the phase
 	// that was current when it was written. A failed rewrite leaves the conservative earlier phase.
 	readyInfo := state.info
@@ -357,7 +364,11 @@ func (d *Daemon) bootHarnessPromptRuntime(
 	)
 	state.harnessRecorder = newHarnessLifecycleRecorder(state.logger, d.now)
 	state.agentMemory = agentmemory.NewStore(d.homePaths.HomeDir)
+	if state.agentProbeConfig == nil {
+		state.agentProbeConfig = newAgentProbeConfigState(&state.cfg)
+	}
 	state.promptAssembler = NewComposedAssembler(
+		WithPromptSectionDescriptors(startupComponentCatalogDescriptor(state)),
 		WithSectionSelector(NewSectionSelector(state.harnessResolver, state.harnessRecorder)),
 		WithPromptSectionDescriptors(lateAgentMemoryPromptDescriptor(
 			state.agentMemory,
@@ -430,7 +441,8 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			}
 			return provider
 		},
-		Now: d.now,
+		Now:      d.now,
+		Timezone: d.userTimezone(state),
 		WorkspaceResolverFunc: func() situation.WorkspaceResolver {
 			return state.workspaceResolver
 		},
@@ -446,11 +458,11 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			}
 			return state.skillsRegistry
 		},
-		TaskStoreFunc: func() situation.TaskStore {
-			if state.tasks == nil {
-				return nil
+		ExecutionStoreFunc: func() situation.ExecutionStore {
+			if store, ok := state.registry.(situation.ExecutionStore); ok {
+				return store
 			}
-			return state.tasks.store
+			return nil
 		},
 		SoulSnapshotsFunc: func() situation.SoulSnapshotStore {
 			return soulSnapshotStoreDependency(state.registry)

@@ -15,5 +15,7 @@ type AccountComputer struct {
 	Online         bool       `json:"online"`
 	Endpoints      []string   `json:"endpoints"`
 	LinkedAt       time.Time  `json:"linked_at"`
+	SigningJWK     *JWK       `json:"signing_jwk,omitempty"`
+	SigningKID     string     `json:"signing_kid,omitempty"`
 	HostedHostname string     `json:"hosted_hostname,omitempty"`
 }

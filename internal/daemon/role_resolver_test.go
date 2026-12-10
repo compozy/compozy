@@ -34,22 +34,10 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = false
 		resolver := newRoleResolver(&cfg, nil, nil)
 
-		coordinator, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
-		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
-		}
-		if coordinator.Enabled || !coordinator.Builtin ||
-			coordinator.AgentName != compozyconfig.BuiltinCoordinatorAgentName ||
-			strings.TrimSpace(coordinator.AgentDef.Prompt) == "" {
-			t.Fatalf("Resolve(coordinator) = %#v, want disabled builtin coordinator", coordinator)
-		}
-
-		if coordinator.Provenance["agent"] != compozyconfig.RoleFieldSourceDefault ||
-			coordinator.Provenance["model"] != compozyconfig.RoleFieldSourceDefault {
-			t.Fatalf("Resolve(coordinator) provenance = %#v, want default fields", coordinator.Provenance)
+		if _, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleName("coordinator")); err == nil {
+			t.Fatal("Resolve(coordinator) error = nil, want role_unknown for retired coordinator role")
 		}
 
 		for _, role := range []compozyconfig.RoleName{compozyconfig.RoleAutoTitle} {
@@ -61,6 +49,10 @@ func TestRoleResolver(t *testing.T) {
 				resolved.AgentDef.Prompt != "" {
 				t.Fatalf("Resolve(%s) = %#v, want invocation-time inheritance", role, resolved)
 			}
+			if resolved.Provenance["agent"] != compozyconfig.RoleFieldSourceDefault ||
+				resolved.Provenance["model"] != compozyconfig.RoleFieldSourceDefault {
+				t.Fatalf("Resolve(%s) provenance = %#v, want default fields", role, resolved.Provenance)
+			}
 		}
 	})
 
@@ -68,34 +60,20 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
-		cfg.Roles.Coordinator.Agent = "my-curator"
 		agent := compozyconfig.AgentDef{Name: "my-curator", Prompt: "curate exactly", Tools: []string{"read"}}
-		resolver := newRoleResolver(&cfg, nil, roleAgentResolverStub{
-			agents: map[string]compozyconfig.AgentDef{"my-curator": agent},
-		})
-
-		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
-		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
-		}
-		if resolved.Builtin || resolved.Inherit || resolved.AgentName != "my-curator" {
-			t.Fatalf("Resolve(coordinator) = %#v, want custom catalog identity", resolved)
-		}
-		if resolved.AgentDef.Prompt != agent.Prompt || len(resolved.AgentDef.Tools) != 1 ||
-			resolved.AgentDef.Tools[0] != "read" {
-			t.Fatalf("Resolve(coordinator) AgentDef = %#v, want untouched catalog definition", resolved.AgentDef)
-		}
-
 		cfg.Roles.AutoTitle.Agent = "my-curator"
-		resolved, err = newRoleResolver(&cfg, nil, roleAgentResolverStub{
+		resolved, err := newRoleResolver(&cfg, nil, roleAgentResolverStub{
 			agents: map[string]compozyconfig.AgentDef{"my-curator": agent},
 		}).Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err != nil {
 			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
-		if resolved.Inherit || resolved.AgentName != "my-curator" {
+		if resolved.Builtin || resolved.Inherit || resolved.AgentName != "my-curator" {
 			t.Fatalf("Resolve(auto_title) = %#v, want explicit catalog identity", resolved)
+		}
+		if resolved.AgentDef.Prompt != agent.Prompt || len(resolved.AgentDef.Tools) != 1 ||
+			resolved.AgentDef.Tools[0] != "read" {
+			t.Fatalf("Resolve(auto_title) AgentDef = %#v, want untouched catalog definition", resolved.AgentDef)
 		}
 	})
 
@@ -124,7 +102,6 @@ func TestRoleResolver(t *testing.T) {
 				t.Parallel()
 
 				cfg := roleResolverConfig()
-				cfg.Roles.Coordinator.Enabled = true
 				cfg.Defaults.Provider = "default-provider"
 				cfg.Providers["agent-provider"] = compozyconfig.ProviderConfig{Command: "agent-acp"}
 				cfg.Providers["default-provider"] = compozyconfig.ProviderConfig{Command: "default-acp"}
@@ -161,11 +138,11 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
-		cfg.Roles.Coordinator.Agent = "ghost"
+		cfg.Roles.AutoTitle.Enabled = true
+		cfg.Roles.AutoTitle.Agent = "ghost"
 		resolver := newRoleResolver(&cfg, nil, roleAgentResolverStub{})
 
-		_, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		_, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		resolutionErr, resolutionErrMatched := errors.AsType[*RoleResolutionError](err)
 		if !resolutionErrMatched || resolutionErr.Code != roleErrorAgentNotFound ||
 			resolutionErr.Agent != "ghost" {
@@ -190,9 +167,19 @@ func TestRoleResolver(t *testing.T) {
 			providerModel string
 			want          string
 		}{
-			{name: "role model", roleModel: "role-model", agentModel: "agent-model", providerModel: "provider-model", want: "role-model"},
-			{name: "role model over the operator override", roleModel: "role-model", overrideModel: "override-model", agentModel: "agent-model", want: "role-model"},
-			{name: "operator override model", overrideModel: "override-model", agentModel: "agent-model", providerModel: "provider-model", want: "override-model"},
+			{
+				name: "role model", roleModel: "role-model", agentModel: "agent-model",
+				providerModel: "provider-model", want: "role-model",
+			},
+			{
+				name: "role model over the operator override", roleModel: "role-model",
+				overrideModel: "override-model", agentModel: "agent-model",
+				providerModel: "provider-model", want: "role-model",
+			},
+			{
+				name: "operator override model", overrideModel: "override-model",
+				agentModel: "agent-model", providerModel: "provider-model", want: "override-model",
+			},
 			{name: "agent model", agentModel: "agent-model", providerModel: "provider-model", want: "agent-model"},
 			{name: "provider default", providerModel: "provider-model", want: "provider-model"},
 		} {
@@ -200,13 +187,13 @@ func TestRoleResolver(t *testing.T) {
 				t.Parallel()
 
 				cfg := roleResolverConfig()
-				cfg.Roles.Coordinator.Enabled = true
+				cfg.Roles.AutoTitle.Enabled = true
 				cfg.Providers["mock"] = compozyconfig.ProviderConfig{
 					Command: "mock-acp",
 					Models:  compozyconfig.ProviderModelsConfig{Default: testCase.providerModel},
 				}
-				cfg.Roles.Coordinator.Agent = "my-curator"
-				cfg.Roles.Coordinator.Model = testCase.roleModel
+				cfg.Roles.AutoTitle.Agent = "my-curator"
+				cfg.Roles.AutoTitle.Model = testCase.roleModel
 				if testCase.overrideModel != "" {
 					cfg.Agents.Overrides = map[string]compozyconfig.AgentOverride{
 						"my-curator": {Model: testCase.overrideModel},
@@ -218,17 +205,17 @@ func TestRoleResolver(t *testing.T) {
 							Name:     "my-curator",
 							Provider: "mock",
 							Model:    testCase.agentModel,
-							Prompt:   "Coordinate work.",
+							Prompt:   "Title work.",
 						},
 					},
 				})
 
-				resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+				resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 				if err != nil {
-					t.Fatalf("Resolve(coordinator) error = %v", err)
+					t.Fatalf("Resolve(auto_title) error = %v", err)
 				}
 				if resolved.Model != testCase.want {
-					t.Fatalf("Resolve(coordinator) model = %q, want %q", resolved.Model, testCase.want)
+					t.Fatalf("Resolve(auto_title) model = %q, want %q", resolved.Model, testCase.want)
 				}
 			})
 		}
@@ -238,29 +225,29 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
+		cfg.Roles.AutoTitle.Enabled = true
 		cfg.Providers["mock"] = compozyconfig.ProviderConfig{Command: "mock-acp"}
 		cfg.Providers["other"] = compozyconfig.ProviderConfig{
 			Command: "other-acp",
 			Models:  compozyconfig.ProviderModelsConfig{Default: "other-default"},
 		}
-		cfg.Roles.Coordinator.Agent = "my-curator"
-		cfg.Roles.Coordinator.Provider = "other"
+		cfg.Roles.AutoTitle.Agent = "my-curator"
+		cfg.Roles.AutoTitle.Provider = "other"
 		cfg.Agents.Overrides = map[string]compozyconfig.AgentOverride{
 			"my-curator": {Provider: "mock", Model: "override-model"},
 		}
 		resolver := newRoleResolver(&cfg, nil, roleAgentResolverStub{
 			agents: map[string]compozyconfig.AgentDef{
-				"my-curator": {Name: "my-curator", Prompt: "Coordinate work."},
+				"my-curator": {Name: "my-curator", Prompt: "Title work."},
 			},
 		})
 
-		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
+			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
 		if resolved.Provider != "other" || resolved.Model != "other-default" {
-			t.Fatalf("Resolve(coordinator) = %q/%q, want other/other-default", resolved.Provider, resolved.Model)
+			t.Fatalf("Resolve(auto_title) = %q/%q, want other/other-default", resolved.Provider, resolved.Model)
 		}
 	})
 
@@ -268,25 +255,25 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
+		cfg.Roles.AutoTitle.Enabled = true
 		cfg.Providers["mock"] = compozyconfig.ProviderConfig{Command: "mock-acp"}
-		cfg.Roles.Coordinator.Agent = "my-curator"
-		cfg.Roles.Coordinator.Model = "role-model"
+		cfg.Roles.AutoTitle.Agent = "my-curator"
+		cfg.Roles.AutoTitle.Model = "role-model"
 		cfg.Agents.Overrides = map[string]compozyconfig.AgentOverride{
 			"my-curator": {Model: "override-model", ReasoningEffort: "high"},
 		}
 		resolver := newRoleResolver(&cfg, nil, roleAgentResolverStub{
 			agents: map[string]compozyconfig.AgentDef{
-				"my-curator": {Name: "my-curator", Provider: "mock", Prompt: "Coordinate work."},
+				"my-curator": {Name: "my-curator", Provider: "mock", Prompt: "Title work."},
 			},
 		})
 
-		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
+			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
 		if resolved.Model != "role-model" || resolved.ReasoningEffort != "" {
-			t.Fatalf("Resolve(coordinator) = %q/%q, want role-model with no reasoning effort",
+			t.Fatalf("Resolve(auto_title) = %q/%q, want role-model with no reasoning effort",
 				resolved.Model, resolved.ReasoningEffort)
 		}
 	})
@@ -295,7 +282,7 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
+		cfg.Roles.AutoTitle.Enabled = true
 		cfg.Providers["mock"] = compozyconfig.ProviderConfig{
 			Command: "mock-acp",
 			Models: compozyconfig.ProviderModelsConfig{
@@ -303,23 +290,23 @@ func TestRoleResolver(t *testing.T) {
 				Reasoning: compozyconfig.ProviderReasoningConfig{Apply: compozyconfig.ReasoningApplyACPOption},
 			},
 		}
-		cfg.Roles.Coordinator.Agent = "my-curator"
-		cfg.Roles.Coordinator.Model = "provider-model"
+		cfg.Roles.AutoTitle.Agent = "my-curator"
+		cfg.Roles.AutoTitle.Model = "provider-model"
 		cfg.Agents.Overrides = map[string]compozyconfig.AgentOverride{
 			"my-curator": {ReasoningEffort: "high"},
 		}
 		resolver := newRoleResolver(&cfg, nil, roleAgentResolverStub{
 			agents: map[string]compozyconfig.AgentDef{
-				"my-curator": {Name: "my-curator", Provider: "mock", Prompt: "Coordinate work."},
+				"my-curator": {Name: "my-curator", Provider: "mock", Prompt: "Title work."},
 			},
 		})
 
-		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		resolved, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
+			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
 		if resolved.Model != "provider-model" || resolved.ReasoningEffort != "high" {
-			t.Fatalf("Resolve(coordinator) = %q/%q, want provider-model/high", resolved.Model, resolved.ReasoningEffort)
+			t.Fatalf("Resolve(auto_title) = %q/%q, want provider-model/high", resolved.Model, resolved.ReasoningEffort)
 		}
 	})
 
@@ -327,17 +314,22 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
+		cfg.Roles.AutoTitle.Enabled = true
+		cfg.Roles.AutoTitle.Agent = "my-curator"
 		const providerName = "model-required"
 		cfg.Providers[providerName] = compozyconfig.ProviderConfig{
 			Command: "pi-acp", Harness: compozyconfig.ProviderHarnessPiACP,
 		}
-		cfg.Roles.Coordinator.Provider = providerName
-		resolver := newRoleResolver(&cfg, nil, nil)
+		cfg.Roles.AutoTitle.Provider = providerName
+		resolver := newRoleResolver(&cfg, nil, roleAgentResolverStub{
+			agents: map[string]compozyconfig.AgentDef{
+				"my-curator": {Name: "my-curator", Prompt: "Title work."},
+			},
+		})
 
-		_, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		_, err := resolver.Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err == nil || !errors.Is(err, compozyconfig.ErrRuntimeModelRequired) {
-			t.Fatalf("Resolve(coordinator) error = %v, want missing runtime model", err)
+			t.Fatalf("Resolve(auto_title) error = %v, want missing runtime model", err)
 		}
 	})
 
@@ -345,27 +337,30 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		global := roleResolverConfig()
-		global.Roles.Coordinator.Enabled = true
+		global.Roles.AutoTitle.Enabled = true
 		global.Providers["mock"] = compozyconfig.ProviderConfig{Command: "mock-acp"}
-		global.Roles.Coordinator.Provider = "mock"
-		global.Roles.Coordinator.Model = "global-model"
-		global.RoleSources[compozyconfig.RoleCoordinator][compozyconfig.RoleFieldProvider] = compozyconfig.RoleFieldSourceGlobal
-		global.RoleSources[compozyconfig.RoleCoordinator][compozyconfig.RoleFieldModel] = compozyconfig.RoleFieldSourceGlobal
+		global.Roles.AutoTitle.Provider = "mock"
+		global.Roles.AutoTitle.Model = "global-model"
+		global.RoleSources[compozyconfig.RoleAutoTitle][compozyconfig.RoleFieldProvider] =
+			compozyconfig.RoleFieldSourceGlobal
+		global.RoleSources[compozyconfig.RoleAutoTitle][compozyconfig.RoleFieldModel] =
+			compozyconfig.RoleFieldSourceGlobal
 		workspaceA := global
-		workspaceA.Roles.Coordinator.Model = "workspace-model"
+		workspaceA.Roles.AutoTitle.Model = "workspace-model"
 		workspaceA.RoleSources = compozyconfig.CloneRoleFieldSources(global.RoleSources)
-		workspaceA.RoleSources[compozyconfig.RoleCoordinator][compozyconfig.RoleFieldModel] = compozyconfig.RoleFieldSourceWorkspace
+		workspaceA.RoleSources[compozyconfig.RoleAutoTitle][compozyconfig.RoleFieldModel] =
+			compozyconfig.RoleFieldSourceWorkspace
 		workspaceB := global
 		resolver := newRoleResolver(&global, roleWorkspaceResolverStub{configs: map[string]compozyconfig.Config{
 			"ws-a": workspaceA,
 			"ws-b": workspaceB,
 		}}, nil)
 
-		resolvedA, err := resolver.Resolve(t.Context(), "ws-a", compozyconfig.RoleCoordinator)
+		resolvedA, err := resolver.Resolve(t.Context(), "ws-a", compozyconfig.RoleAutoTitle)
 		if err != nil {
 			t.Fatalf("Resolve(ws-a) error = %v", err)
 		}
-		resolvedB, err := resolver.Resolve(t.Context(), "ws-b", compozyconfig.RoleCoordinator)
+		resolvedB, err := resolver.Resolve(t.Context(), "ws-b", compozyconfig.RoleAutoTitle)
 		if err != nil {
 			t.Fatalf("Resolve(ws-b) error = %v", err)
 		}
@@ -388,21 +383,21 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = false
-		cfg.Roles.Coordinator.Agent = "missing-curator"
-		cfg.Roles.Coordinator.Provider = "model-required"
+		cfg.Roles.AutoTitle.Enabled = false
+		cfg.Roles.AutoTitle.Agent = "missing-curator"
+		cfg.Roles.AutoTitle.Provider = "model-required"
 		cfg.Providers["model-required"] = compozyconfig.ProviderConfig{
 			Command: "pi-acp", Harness: compozyconfig.ProviderHarnessPiACP,
 		}
-		resolved, err := newRoleResolver(&cfg, nil, nil).Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		resolved, err := newRoleResolver(&cfg, nil, nil).Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
+			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
 		if resolved.Enabled {
-			t.Fatalf("Resolve(coordinator) Enabled = true, want false")
+			t.Fatalf("Resolve(auto_title) Enabled = true, want false")
 		}
 		if resolved.AgentName != "" || resolved.Model != "" {
-			t.Fatalf("Resolve(coordinator) = %#v, want no resolved route for disabled role", resolved)
+			t.Fatalf("Resolve(auto_title) = %#v, want no resolved route for disabled role", resolved)
 		}
 	})
 
@@ -410,17 +405,22 @@ func TestRoleResolver(t *testing.T) {
 		t.Parallel()
 
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
+		cfg.Roles.AutoTitle.Enabled = true
+		cfg.Roles.AutoTitle.Agent = "my-curator"
 		cfg.Providers["direct-acp"] = compozyconfig.ProviderConfig{
 			Command: "direct-agent acp", Harness: compozyconfig.ProviderHarnessACP,
 		}
-		cfg.Roles.Coordinator.Provider = "direct-acp"
-		resolved, err := newRoleResolver(&cfg, nil, nil).Resolve(t.Context(), "", compozyconfig.RoleCoordinator)
+		cfg.Roles.AutoTitle.Provider = "direct-acp"
+		resolved, err := newRoleResolver(&cfg, nil, roleAgentResolverStub{
+			agents: map[string]compozyconfig.AgentDef{
+				"my-curator": {Name: "my-curator", Prompt: "Title work."},
+			},
+		}).Resolve(t.Context(), "", compozyconfig.RoleAutoTitle)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
+			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
 		if resolved.Provider != "direct-acp" || resolved.Model != "" {
-			t.Fatalf("Resolve(coordinator) = %#v, want direct ACP provider without a model", resolved)
+			t.Fatalf("Resolve(auto_title) = %#v, want direct ACP provider without a model", resolved)
 		}
 	})
 }
@@ -474,7 +474,6 @@ func TestRoleResolverProfile(t *testing.T) {
 	t.Run("Should inherit the Agent from the source Profile", func(t *testing.T) {
 		t.Parallel()
 		cfg := roleResolverConfig()
-		cfg.Roles.Coordinator.Enabled = true
 		scoped := loopActionBinderWorkspace(
 			t,
 			[]compozyconfig.AgentDef{{Name: "profile-worker", Provider: "mock", Model: "scoped-model", Prompt: "Work"}},

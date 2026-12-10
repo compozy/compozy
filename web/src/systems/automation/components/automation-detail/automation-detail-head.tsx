@@ -64,24 +64,26 @@ export function AutomationDetailHead({
               )
             )}
           </h1>
-          {view.enabled ? null : (
+          {view.enabled && !view.retiredNote ? null : (
             <p
               className="mt-1.5 flex max-w-[54ch] items-center gap-1.5 text-small-body text-muted-foreground"
               data-testid="automation-pause-line"
             >
               <Pause aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-              {automationPauseLine(view.start)}
+              {view.retiredNote ?? automationPauseLine(view.start)}
             </p>
           )}
         </div>
-        <AutomationEnableSwitch
-          enabled={view.enabled}
-          labelTestId="automation-enable-label"
-          name={view.name}
-          onEnabledChange={onToggleEnabled}
-          pending={isTogglePending}
-          switchTestId="automation-enable-switch"
-        />
+        {view.retiredNote ? null : (
+          <AutomationEnableSwitch
+            enabled={view.enabled}
+            labelTestId="automation-enable-label"
+            name={view.name}
+            onEnabledChange={onToggleEnabled}
+            pending={isTogglePending}
+            switchTestId="automation-enable-switch"
+          />
+        )}
       </div>
       <div
         className="mt-3 flex flex-wrap items-center gap-y-1 text-eyebrow text-subtle"

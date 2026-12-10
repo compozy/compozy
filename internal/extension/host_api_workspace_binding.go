@@ -20,16 +20,23 @@ const (
 	HostAPIWorkspaceBindingActor
 	HostAPIWorkspaceBindingPath
 	HostAPIWorkspaceBindingID
-	HostAPIWorkspaceBindingTask
 	HostAPIWorkspaceBindingAutomation
 	HostAPIWorkspaceBindingResource
 )
 
 // Every Host API method must have an explicit workspace-binding decision.
 var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorkspaceBinding{
+	extensionprotocol.HostAPIMethodWorktreesGet:             HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodWorktreesRemove:          HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsList:             HostAPIWorkspaceBindingPath,
+	extensionprotocol.HostAPIMethodSessionsVerdict:          HostAPIWorkspaceBindingPath,
+	extensionprotocol.HostAPIMethodSessionsUsage:            HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsUsageSummary:     HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsChildCreate:      HostAPIWorkspaceBindingActor,
+	extensionprotocol.HostAPIMethodSessionsAnnotate:         HostAPIWorkspaceBindingActor,
 	extensionprotocol.HostAPIMethodSessionsCreate:           HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsPrompt:           HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsPromptStatus:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsRuntimeSet:       HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsRuntimeClear:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsInputsList:       HostAPIWorkspaceBindingID,
@@ -41,11 +48,13 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	extensionprotocol.HostAPIMethodSessionsUnarchive:        HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsStatus:           HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsEvents:           HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsRead:             HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsSoulRefresh:      HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsHealthGet:        HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsStatusGet:        HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodObserveHealth:            HostAPIWorkspaceBindingNone,
 	extensionprotocol.HostAPIMethodListLogs:                 HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodLoopsUsage:               HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSkillsList:               HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodModelsList:               HostAPIWorkspaceBindingNone,
 	extensionprotocol.HostAPIMethodModelsRefresh:            HostAPIWorkspaceBindingNone,
@@ -79,28 +88,15 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	extensionprotocol.HostAPIMethodAutomationTriggersRuns:   HostAPIWorkspaceBindingNone,
 	extensionprotocol.HostAPIMethodAutomationTriggersFire:   HostAPIWorkspaceBindingAutomation,
 	extensionprotocol.HostAPIMethodAutomationRuns:           HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasks:                    HostAPIWorkspaceBindingTask,
-	extensionprotocol.HostAPIMethodTasksGet:                 HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksTimeline:            HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksTree:                HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksDashboard:           HostAPIWorkspaceBindingTask,
-	extensionprotocol.HostAPIMethodTasksInbox:               HostAPIWorkspaceBindingTask,
-	extensionprotocol.HostAPIMethodTasksCreate:              HostAPIWorkspaceBindingTask,
-	extensionprotocol.HostAPIMethodTasksUpdate:              HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksCancel:              HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRuns:                HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsGet:             HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsResult:          HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsEnqueue:         HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsStart:           HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsAttachSession:   HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsComplete:        HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsFail:            HostAPIWorkspaceBindingNone,
-	extensionprotocol.HostAPIMethodTasksRunsCancel:          HostAPIWorkspaceBindingNone,
+	extensionprotocol.HostAPIMethodLoopExecutionsList:       HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodLoopExecutionsGet:        HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodLoopExecutionsResult:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodResourcesList:            HostAPIWorkspaceBindingResource,
 	extensionprotocol.HostAPIMethodResourcesGet:             HostAPIWorkspaceBindingActor,
 	extensionprotocol.HostAPIMethodResourcesSnapshot:        HostAPIWorkspaceBindingResource,
 	extensionprotocol.HostAPIMethodClarifyAsk:               HostAPIWorkspaceBindingNone,
+	extensionprotocol.HostAPIMethodAssetsRegister:           HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodPanelsBadge:              HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodViewPatch:                HostAPIWorkspaceBindingNone,
 }
 
@@ -210,11 +206,6 @@ func BindHostAPIWorkspaceParams(
 		err = bindWorkspaceReference(ctx, params, "workspace", workspaceID, workspaceRoot, workspaces)
 	case HostAPIWorkspaceBindingID:
 		err = bindWorkspaceReference(ctx, params, "workspace_id", workspaceID, workspaceID, workspaces)
-	case HostAPIWorkspaceBindingTask:
-		err = errors.Join(
-			bindWorkspaceScopeLiteral(params),
-			bindWorkspaceReference(ctx, params, "workspace", workspaceID, workspaceRoot, workspaces),
-		)
 	case HostAPIWorkspaceBindingAutomation:
 		err = errors.Join(
 			bindWorkspaceScopeLiteral(params),

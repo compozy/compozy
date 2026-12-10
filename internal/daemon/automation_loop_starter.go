@@ -7,12 +7,11 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -32,7 +31,7 @@ type automationLoopService interface {
 		ws looppkg.WorkspaceID,
 		name string,
 		inputs looppkg.Inputs,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (*looppkg.Run, error)
 }
 

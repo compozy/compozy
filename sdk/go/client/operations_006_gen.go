@@ -9,51 +9,6 @@ import (
 	"strings"
 )
 
-// DeleteAgent Durably delete one effective authored agent definition
-func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*DeleteAgentResponse, error) {
-	path := "/api/agents/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DeleteAgentResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAgentHeartbeatParams carries the path, query, and header parameters.
-type DeleteAgentHeartbeatParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAgentHeartbeat Delete HEARTBEAT.md through managed authoring
-func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHeartbeatParams, body HeartbeatDeleteByPathRequest) (*HeartbeatMutationResponse, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // DeleteAgentSoulParams carries the path, query, and header parameters.
 type DeleteAgentSoulParams struct {
 	Name    string  `url:"name"`
@@ -420,9 +375,11 @@ func (c *Client) DeleteSettingsProvider(ctx context.Context, params DeleteSettin
 
 // DeleteSubagentParams carries the path, query, and header parameters.
 type DeleteSubagentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SubagentID  string  `url:"subagent_id"`
-	Profile     *string `url:"profile"`
+	WorkspaceID  string  `url:"workspace_id"`
+	SubagentID   string  `url:"subagent_id"`
+	Processes    *string `url:"processes"`
+	WithChildren *bool   `url:"with_children"`
+	Profile      *string `url:"profile"`
 }
 
 // DeleteSubagent Delete a delegated subagent and its child session
@@ -431,6 +388,12 @@ func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
 	query := url.Values{}
+	if params.Processes != nil {
+		query.Set("processes", *params.Processes)
+	}
+	if params.WithChildren != nil {
+		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -440,8 +403,44 @@ func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
 }
 
-// DeleteTaskParams carries the path, query, and header parameters.
-type DeleteTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
+// DeleteTerminalParams carries the path, query, and header parameters.
+type DeleteTerminalParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// DeleteTerminal Terminate one terminal
+func (c *Client) DeleteTerminal(ctx context.Context, params DeleteTerminalParams, body TerminalCloseRequest) (*TerminalExitResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalExitResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteVaultSecretParams carries the path, query, and header parameters.
+type DeleteVaultSecretParams struct {
+	Ref string `url:"ref"`
+}
+
+// DeleteVaultSecret Delete one vault secret
+func (c *Client) DeleteVaultSecret(ctx context.Context, params DeleteVaultSecretParams) error {
+	path := "/api/vault/secrets"
+	query := url.Values{}
+	query.Set("ref", params.Ref)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
 }

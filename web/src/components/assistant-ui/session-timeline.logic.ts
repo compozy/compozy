@@ -32,6 +32,12 @@ import { foldSettledTurns } from "./session-timeline-fold";
 import type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
 import { markerClusterKey } from "./session-timeline-markers";
 import { attachApprovals, partitionAllowedPermissions } from "./session-timeline-permissions";
+import {
+  attachComponents,
+  componentRow,
+  partitionComponentParts,
+  toolComponentOf,
+} from "./session-timeline-components";
 import { workRowsFromCluster } from "./session-timeline-work";
 import {
   isSubagentPart,
@@ -78,6 +84,8 @@ export type {
   ChangedFileEntry,
   SessionChangedFilesRow,
   SessionSentMessageRow,
+  SessionComponentRow,
+  SessionWorkComponents,
 } from "./session-timeline-rows";
 import type {
   SessionRow,
@@ -129,14 +137,18 @@ export function deriveSessionRows(
   );
   const sent = partitionSessionMessageParts(owned.flow);
   const allowed = partitionAllowedPermissions(sent.flow);
+  const cards = partitionComponentParts(allowed.flow);
   const separated = new Set([...owned.boundaries, ...sent.boundaries, ...allowed.boundaries]);
-  const rows = attachApprovals(
-    deriveBaseRows(
-      allowed.flow,
-      { nested: owned.nested, boundaries: separated, sentTools: sent.tools },
-      options
+  const rows = attachComponents(
+    attachApprovals(
+      deriveBaseRows(
+        cards.flow,
+        { nested: owned.nested, boundaries: separated, sentTools: sent.tools },
+        options
+      ),
+      allowed.approvals
     ),
-    allowed.approvals
+    cards.components
   );
   return options.foldSettledTurns
     ? foldSettledTurns(rows, options, turnRecordedTimes(parts, options.turnEndedAtMs))
@@ -270,6 +282,14 @@ function deriveBaseRows(
         // It draws nothing, so a removed call's separation carries to the next drawn part.
         separated = true;
       }
+      continue;
+    }
+
+    if (part.kind === "data" && toolComponentOf(part)) {
+      // No tool call in this flow carries the card: it stands as its own row (S2).
+      flushWorkCluster();
+      flushMarkerCluster();
+      rows.push(componentRow(part));
       continue;
     }
 

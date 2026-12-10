@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -93,6 +94,64 @@ export const FocusOpens: Story = {
       () =>
         expect(
           within(document.body).queryByText("Focus reveals the tooltip")
+        ).not.toBeInTheDocument(),
+      { timeout: 2000 }
+    );
+  },
+};
+
+function AnchoredTooltipDemo() {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+
+  return (
+    <TooltipProvider delay={0}>
+      <Button
+        variant="outline"
+        onMouseEnter={event => setAnchor(event.currentTarget)}
+        onMouseLeave={() => setAnchor(null)}
+        onFocus={event => setAnchor(event.currentTarget)}
+        onBlur={() => setAnchor(null)}
+      >
+        External anchor
+      </Button>
+      {anchor !== null ? (
+        <Tooltip
+          open
+          onOpenChange={next => {
+            if (!next) setAnchor(null);
+          }}
+        >
+          <TooltipContent anchor={anchor}>Positioned from an explicit anchor</TooltipContent>
+        </Tooltip>
+      ) : null}
+    </TooltipProvider>
+  );
+}
+
+export const AnchoredWithoutTrigger: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A controlled tooltip positioned from an explicit `anchor` without `TooltipTrigger`, for dense lists and cards that mount the tooltip lazily on hover or focus.",
+      },
+    },
+  },
+  render: () => <AnchoredTooltipDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const target = await canvas.findByRole("button", { name: "External anchor" });
+    target.focus();
+    const content = await waitFor(() =>
+      within(document.body).getByText("Positioned from an explicit anchor")
+    );
+    await expect(content).toBeInTheDocument();
+    await userEvent.tab();
+    await waitFor(
+      () =>
+        expect(
+          within(document.body).queryByText("Positioned from an explicit anchor")
         ).not.toBeInTheDocument(),
       { timeout: 2000 }
     );

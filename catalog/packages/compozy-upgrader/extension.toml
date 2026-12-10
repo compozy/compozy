@@ -1,0 +1,23 @@
+[extension]
+name = "compozy-upgrader"
+version = "0.1.3"
+description = "Zero-token CompozyOS release monitor and approval-gated safe upgrade agent."
+min_compozy_version = "0.8.2"
+
+[capabilities]
+provides = ["heartbeat.source"]
+
+[permissions]
+requires = []
+
+[subprocess]
+command = "python3"
+args = ["-I", "{{config_dir}}/server.py"]
+health_check_interval = "30s"
+shutdown_timeout = "10s"
+
+[subprocess.env]
+COMPOZY_BIN = "{{compozy_executable}}"
+
+[[resources.agents]]
+path = "agents"

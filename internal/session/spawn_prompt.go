@@ -64,7 +64,7 @@ func (m *Manager) SendSpawnPrompt(ctx context.Context, req SpawnPromptRequest) (
 		MessageID:        messageID,
 		IdempotencyKey:   messageID,
 		DeliveryContext:  deliveryCtx,
-		Caller:           PromptCaller{Kind: "agent", ID: callerID, Source: strings.TrimSpace(req.Source)},
+		Caller:           PromptCaller{Kind: LinkProvenanceAgent, ID: callerID, Source: strings.TrimSpace(req.Source)},
 	})
 }
 

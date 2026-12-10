@@ -4,6 +4,9 @@ import type { SettingsRolesConfig } from "../types";
 
 type RolesDraftFlow = {
   baseline: SettingsRolesConfig | null;
+  baselineRevision: string | undefined;
+  draftBaseRevision: string | undefined;
+  hasDraftBaseRevision: boolean;
   draft: SettingsRolesConfig | null;
   lastAppliedLabel: string | null;
   nextAttempt: number;
@@ -12,7 +15,14 @@ type RolesDraftFlow = {
 
 interface RolesDraftInput {
   baseline: SettingsRolesConfig | null;
+  baselineRevision?: string;
   lastAppliedLabel: string | null;
+}
+
+function readResultRevision(result: unknown): string | undefined {
+  if (result == null || typeof result !== "object") return undefined;
+  const rev = Reflect.get(result, "revision");
+  return typeof rev === "string" && rev.trim() !== "" ? rev.trim() : undefined;
 }
 
 /** Per-settings-page draft workflow seeded from the current Query baseline. */
@@ -20,16 +30,19 @@ export const settingsRolesDraftLogic = createStoreLogic<
   RolesDraftFlow,
   {
     draftChanged: { draft: SettingsRolesConfig | null };
-    draftReset: { baseline: SettingsRolesConfig | null };
+    draftReset: { baseline: SettingsRolesConfig | null; baselineRevision?: string };
     saveFailed: { attempt: number };
     saveRequested: { execute: () => Promise<unknown> };
-    saveSucceeded: { attempt: number };
+    saveSucceeded: { attempt: number; nextRevision?: string };
   },
   never,
   RolesDraftInput
 >({
   context: input => ({
     baseline: input.baseline,
+    baselineRevision: input.baselineRevision,
+    draftBaseRevision: undefined,
+    hasDraftBaseRevision: false,
     draft: input.baseline,
     lastAppliedLabel: input.lastAppliedLabel,
     nextAttempt: 0,
@@ -39,10 +52,17 @@ export const settingsRolesDraftLogic = createStoreLogic<
     draftChanged: (context, event: { draft: SettingsRolesConfig | null }) => ({
       ...context,
       draft: event.draft,
+      draftBaseRevision: context.hasDraftBaseRevision
+        ? context.draftBaseRevision
+        : context.baselineRevision,
+      hasDraftBaseRevision: true,
     }),
     draftReset: (context, event) => ({
       ...context,
       baseline: event.baseline,
+      baselineRevision: event.baselineRevision ?? context.baselineRevision,
+      draftBaseRevision: undefined,
+      hasDraftBaseRevision: false,
       draft: event.baseline,
       pendingSaveAttempt: null,
     }),
@@ -55,19 +75,22 @@ export const settingsRolesDraftLogic = createStoreLogic<
       const attempt = context.nextAttempt + 1;
       enqueue.effect(async ({ trigger }) => {
         try {
-          await event.execute();
-          trigger.saveSucceeded({ attempt });
+          const result = await event.execute();
+          trigger.saveSucceeded({ attempt, nextRevision: readResultRevision(result) });
         } catch {
           trigger.saveFailed({ attempt });
         }
       });
       return { ...context, nextAttempt: attempt, pendingSaveAttempt: attempt };
     },
-    saveSucceeded: (context, event: { attempt: number }) =>
+    saveSucceeded: (context, event: { attempt: number; nextRevision?: string }) =>
       context.pendingSaveAttempt === event.attempt
         ? {
             ...context,
             baseline: context.draft,
+            baselineRevision: event.nextRevision ?? context.baselineRevision,
+            draftBaseRevision: undefined,
+            hasDraftBaseRevision: false,
             lastAppliedLabel: "Saved · applied immediately",
             pendingSaveAttempt: null,
           }
@@ -77,9 +100,13 @@ export const settingsRolesDraftLogic = createStoreLogic<
 
 export function shouldAdoptRolesBaseline(
   context: RolesDraftFlow,
-  baseline: SettingsRolesConfig | null
+  baseline: SettingsRolesConfig | null,
+  baselineRevision?: string
 ): boolean {
-  if (sameConfig(context.baseline, baseline) || context.pendingSaveAttempt !== null) return false;
+  if (context.pendingSaveAttempt !== null) return false;
+  if (sameConfig(context.baseline, baseline) && context.baselineRevision === baselineRevision) {
+    return false;
+  }
   return sameConfig(context.draft, context.baseline);
 }
 

@@ -135,17 +135,20 @@ Inventories are cursor-paginated, default to 50 rows, cap at 200, and can be nar
 or `--run-id`. Use the node's `generation`, `node_id`, and `item_index` from that result before a
 mutation.
 
-| Intent                 | CLI verb                                      | Notes                                                         |
-| ---------------------- | --------------------------------------------- | ------------------------------------------------------------- |
-| Pause at a safe point  | `compozy loop node pause --mode drain`        | `--mode cancel` requests cancellation of current work first.  |
-| Resume parked work     | `compozy loop node resume --mode plain`       | `reset_attempts` and `immediate` are explicit alternatives.   |
-| Supply a manual wait   | `compozy loop node resume --payload '<json>'` | The payload must satisfy the wait's `expect` schema.          |
-| Cancel immediately     | `compozy loop node cancel`                    | Destructive and idempotent; stale work cannot commit.         |
-| Retry quarantined work | `compozy loop node requeue`                   | Creates a bounded successor generation with origin `requeue`. |
+| Intent                 | CLI verb                                      | Notes                                                               |
+| ---------------------- | --------------------------------------------- | ------------------------------------------------------------------- |
+| Pause at a safe point  | `compozy loop node pause --mode drain`        | `--mode cancel` requests cancellation of current work first.        |
+| Resume parked work     | `compozy loop node resume --mode plain`       | `reset_attempts` and `immediate` are explicit alternatives.         |
+| Supply a manual wait   | `compozy loop node resume --payload '<json>'` | The payload must satisfy the wait's `expect` schema.                |
+| Cancel immediately     | `compozy loop node cancel`                    | Destructive and idempotent; supports bulk `--reason` recovery.      |
+| Retry quarantined work | `compozy loop node requeue`                   | Reserves a new execution; supports bulk `--reason` recovery.        |
+| Amend quarantined wait | `compozy loop node amend`                     | Replaces output or quarantined watch events (`--event`/`--filter`). |
 
-Quarantine does not terminate a run. If another node requires a quarantined producer, the run
-surfaces attention instead of inventing an output. Requeue is the explicit repair path and remains
-subject to the Loop's budgets and stop limits.
+Quarantine (**Needs a decision** in the Web UI) does not terminate a run. If another node requires
+a quarantined producer, the run surfaces attention instead of inventing an output. Requeue is the
+explicit repair path and remains subject to the Loop's budgets and stop limits. For bulk quarantine
+recovery by reason (`upgrade_unclassified`, `retired_task_gate`, `retired_watch_event`, or
+`retired_watch_field`), see [Loop Executions and Recovery](/docs/loops/executions#recover-quarantined-nodes).
 
 ## Liveness is evidence, not elapsed time
 
@@ -155,11 +158,11 @@ flag; it does not pause, cancel, or fail the node. Confirmed process or transpor
 the daemon resumes from recorded progress through one atomic authority, bounded by the configured
 death streak. Any post-resume evidence resets that streak, and parked nodes are never death-resumed.
 
-If another failure parks the worker task run as `needs_attention`, fix the cause and run
-`compozy task run recover <run-id> --reason <reason> -o json`. Recovery fails the parked source run,
-queues a linked child, and rebinds that child to the same Loop node and item with the next attempt and
-epoch. The Loop's workspace, runtime selection, worktree, capabilities, and event history remain
-attached to that cell.
+If an execution lease exhausts its recovery attempts or a node enters quarantine, fix the underlying
+cause, inspect attempts with `compozy loop executions --run-id <run-id>`, and recover the node with
+`compozy loop node requeue --run-id <run-id> --node <node-id>` (or bulk `--reason <reason>`).
+Requeue reserves a fresh execution bound to the same Loop node and item with the next epoch while
+preserving workspace, runtime selection, worktree, and event history.
 
 At run scope, **Cancel** immediately fences new work, commits `canceled` with cause
 `operator_cancel`, and starts stopping every session owned by the run. Failed session stops remain

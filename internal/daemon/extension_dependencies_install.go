@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 // stops the loop, keeping what it completed.
 func (s *daemonExtensionService) installDependencies(
 	ctx context.Context, prepared preparedDaemonExtensionInstall, req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (installed []string, resultErr error) {
 	if prepared.manifest == nil || len(prepared.manifest.Requires.Extensions) == 0 {
 		return nil, nil
@@ -95,7 +95,7 @@ func precheckDependencyConsent(node *dependencyNode, consent contract.ExtensionD
 // precheckDependencyConsent already settled. committed reports a package left installed even when its enable or
 // post-commit notification failed (the retained-package contract).
 func (s *daemonExtensionService) installDependencyNode(
-	ctx context.Context, node *dependencyNode, consent contract.ExtensionDependencyConsent, actor taskpkg.ActorContext,
+	ctx context.Context, node *dependencyNode, consent contract.ExtensionDependencyConsent, actor actorpkg.Context,
 ) (committed bool, _ error) {
 	if node.candidate == nil {
 		return false, fmt.Errorf("daemon: dependency %q has no acquired package", node.payload.Name)
@@ -207,7 +207,7 @@ func dependencyReplacementRefused(
 // enableDependency enables a disabled dependency for the dependent's profile through the enable paths.
 func (s *daemonExtensionService) enableDependency(
 	ctx context.Context, name string, target extensionMutationTarget,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	err := s.lifecycle.withName(ctx, name, func() error {
 		if target.profile.ID == extensionDefaultProfileLens().ID {

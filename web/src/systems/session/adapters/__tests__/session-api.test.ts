@@ -30,7 +30,15 @@ import {
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
 import { markSessionSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
-import { fetchSessionSubagents, cancelSubagent, deleteSubagent } from "../subagent-api";
+import {
+  archiveSubagent,
+  cancelSubagent,
+  deleteSubagent,
+  deleteSubagentOfChildSession,
+  fetchSessionSubagents,
+  renameSubagent,
+  unarchiveSubagent,
+} from "../subagent-api";
 import {
   createWorkspaceFolder,
   deleteWorkspaceFolder,
@@ -95,6 +103,27 @@ import {
   sessionContextUsageFixture,
 } from "../../mocks/context-fixtures";
 import { fetchSessionUsage, fetchSessionUsageTurns } from "../session-history-api";
+import {
+  fetchComponentToolApproval,
+  fetchSessionComponentActions,
+  fetchSessionComponentLibrary,
+  resolveComponentToolApproval,
+  resolveSessionComponent,
+  runSessionComponentAction,
+} from "../session-component-api";
+import {
+  admitSessionComponentLiveEvent,
+  closeSessionComponentLive,
+  openSessionComponentLive,
+  openSessionComponentLiveStream,
+  type SessionComponentLiveTarget,
+} from "../session-component-live-api";
+import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
+
+vi.mock("@/lib/ticketed-event-source", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/ticketed-event-source")>()),
+  createStreamEventSource: vi.fn(),
+}));
 
 const mockSession = {
   id: "sess-001",
@@ -677,6 +706,31 @@ describe("session runtime selection", () => {
       },
       method: "PUT",
       path: "/api/workspaces/ws_alpha/sessions/sess-001/runtime",
+    });
+  });
+
+  it.each([
+    { profile: undefined, suffix: "" },
+    { profile: "studio", suffix: "?profile=studio" },
+  ])("routes an empty workspace id to @user with profile $profile", async ({ profile, suffix }) => {
+    mockJsonResponse({ session: mockSession });
+
+    await setSessionRuntime(
+      "",
+      "sess-user-001",
+      { expected_revision: 0, runtime: { provider: "claude", model: "claude-sonnet-5-5" } },
+      undefined,
+      undefined,
+      profile
+    );
+
+    await expectFetchRequest({
+      body: {
+        expected_revision: 0,
+        runtime: { provider: "claude", model: "claude-sonnet-5-5" },
+      },
+      method: "PUT",
+      path: `/api/workspaces/%40user/sessions/sess-user-001/runtime${suffix}`,
     });
   });
 
@@ -1791,6 +1845,137 @@ describe("profile-bound subagents", () => {
     expect(failure).toBeInstanceOf(SessionApiError);
     expect(failure).toMatchObject({ status: 409, code: "subagent_not_deletable" });
   });
+
+  it("archives, unarchives, and renames a subagent in its owner's profile", async () => {
+    mockJsonResponse({});
+    await archiveSubagent(WORKSPACE_ID, "sub-1", "design");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1/archive?profile=design",
+    });
+    mockJsonResponse({});
+    await unarchiveSubagent(WORKSPACE_ID, "sub-1", "design");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1/unarchive?profile=design",
+      callIndex: 1,
+    });
+    mockJsonResponse({});
+    await renameSubagent(WORKSPACE_ID, "sub-1", "design", "Audit the rail");
+    await expectFetchRequest({
+      method: "PATCH",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1?profile=design",
+      callIndex: 2,
+      body: { title: "Audit the rail" },
+    });
+
+    mockJsonResponse(
+      { code: "subagent_archive_requires_settled", message: "Subagent is still running" },
+      { status: 409 }
+    );
+    const failure = await archiveSubagent(WORKSPACE_ID, "sub-2", "design").catch(error => error);
+    expect(failure).toMatchObject({ status: 409, code: "subagent_archive_requires_settled" });
+  });
+
+  it("deletes a subagent session through the roster row that names it", async () => {
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            subagents: [
+              { subagent_id: "sub-1", child_session_id: "child-1" },
+              { subagent_id: "sub-2", child_session_id: "child-2" },
+            ],
+            next_cursor: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    // The confirmed tree and process answers ride the row delete: one request, one commit.
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-2", "design", undefined, {
+        withChildren: true,
+        processes: "terminate",
+      })
+    ).resolves.toBe(true);
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/subagents?all_profiles=true&origin=delegated&archived=include&limit=200",
+    });
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/subagents/sub-2?profile=design&with_children=true&processes=terminate",
+      callIndex: 1,
+    });
+
+    mockJsonResponse({ subagents: [], next_cursor: null });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-9", "design")
+    ).resolves.toBe(false);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  // Invariant: a retry after a failed row delete reuses the row it resolved, without a roster
+  // read, so the retry does not depend on the roster still naming the child.
+  it("retries a failed subagent session delete on the row it resolved", async () => {
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        json({ subagents: [{ subagent_id: "sub-7", child_session_id: "child-7" }] })
+      )
+      .mockResolvedValueOnce(
+        json({ code: "process_termination_unverified", message: "Not verified" }, 409)
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const remove = () =>
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-7", "design", undefined, {
+        processes: "terminate",
+      });
+    await expect(remove()).rejects.toMatchObject({ status: 409 });
+    await expect(remove()).resolves.toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/subagents/sub-7?profile=design&processes=terminate",
+      callIndex: 2,
+    });
+  });
+
+  // Invariant: a subagent child session whose parent is gone still deletes: a 404 on the parent's
+  // roster read answers `false`, so the caller falls back to the plain session delete. Other
+  // roster failures (403) and a failed row delete stay errors.
+  it("falls back to a plain session delete only when the parent is gone", async () => {
+    mockJsonResponse({ code: "session_not_found", message: "Session not found" }, { status: 404 });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-gone", "child-1", "design")
+    ).resolves.toBe(false);
+
+    mockJsonResponse({ code: "forbidden", message: "Forbidden" }, { status: 403 });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
+    ).rejects.toMatchObject({ status: 403 });
+
+    // One response per request: the roster read finds the row, the row delete answers 404.
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        json({ subagents: [{ subagent_id: "sub-1", child_session_id: "child-1" }] })
+      )
+      .mockResolvedValueOnce(
+        json({ code: "subagent_not_found", message: "Subagent not found" }, 404)
+      );
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
+    ).rejects.toMatchObject({ status: 404, code: "subagent_not_found" });
+  });
 });
 
 describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () => {
@@ -2033,6 +2218,87 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
           searchSessionTranscript("", "sess-001", { q: "needle" }, undefined, computerId),
       },
       {
+        // UT-051: the component library and resolve routes of `openui` fences.
+        name: "fetchSessionComponentLibrary",
+        method: "GET",
+        path: "/api/sessions/sess-001/components/library?profile=default",
+        response: { root: "Card", library_schema: { $defs: {} }, components: [] },
+        call: computerId =>
+          fetchSessionComponentLibrary("sess-001", "default", undefined, computerId),
+      },
+      {
+        name: "resolveSessionComponent",
+        method: "POST",
+        path: "/api/sessions/sess-001/components/resolve?profile=default",
+        response: {
+          record: {
+            block_id: "cb_1",
+            origin: "agent",
+            component_id: "ext.linear.issue_card",
+            title: "Linear issue",
+            extension: "linear",
+            openui_name: "Ext_Linear_IssueCard",
+            fence_index: 0,
+            node_path: "root/1",
+            status: "ok",
+            live: false,
+          },
+        },
+        call: computerId =>
+          resolveSessionComponent(
+            "sess-001",
+            "default",
+            {
+              entry_key: "msg-1",
+              fence_index: 0,
+              node_path: "root/1",
+              component: "ext.linear.issue_card",
+              props: { id: "ENG-142" },
+            },
+            undefined,
+            computerId
+          ),
+      },
+      {
+        // UT-052: the component action routes and the approvals an action opens.
+        name: "fetchSessionComponentActions",
+        method: "GET",
+        path: "/api/sessions/sess-001/components/cb_1/actions?profile=default",
+        response: { available_action_ids: ["assign", "fix"] },
+        call: computerId =>
+          fetchSessionComponentActions("sess-001", "cb_1", "default", undefined, computerId),
+      },
+      {
+        name: "runSessionComponentAction",
+        method: "POST",
+        path: "/api/sessions/sess-001/components/cb_1/actions/fix?profile=default",
+        response: { result: { kind: "prompt_session", input_id: "in_1" } },
+        call: computerId =>
+          runSessionComponentAction(
+            "sess-001",
+            "cb_1",
+            "fix",
+            "default",
+            { draft_variant: "warm" },
+            computerId
+          ),
+      },
+      {
+        name: "fetchComponentToolApproval",
+        method: "GET",
+        path: "/api/tools/approvals/appr_1?profile=default",
+        response: { approval_status: "pending" },
+        call: computerId => fetchComponentToolApproval("appr_1", "default", undefined, computerId),
+      },
+      {
+        name: "resolveComponentToolApproval",
+        method: "POST",
+        path: "/api/tools/approvals/appr_1/resolve?profile=default",
+        response: { approval_status: "approved", execution_status: "dispatching" },
+        call: computerId =>
+          resolveComponentToolApproval("appr_1", "default", "approved", computerId),
+      },
+      {
         name: "stopSession",
         method: "POST",
         path: `/api/workspaces/${WORKSPACE_ID}/sessions/sess-001/stop?profile=default`,
@@ -2114,6 +2380,70 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
         path: entry.path,
         callIndex: index * 2 + 1,
       });
+    }
+  });
+});
+
+describe("session component live adapter", () => {
+  // UT-054
+  it("builds the live routes under the session for local and remote sessions", async () => {
+    const local: SessionComponentLiveTarget = {
+      sessionId: "sess-001",
+      blockId: "cb_1",
+      profile: "default",
+    };
+    const remote: SessionComponentLiveTarget = { ...local, computerId: "cmp_devbox" };
+    const source = { close: vi.fn() } as unknown as StreamEventSource;
+    vi.mocked(createStreamEventSource).mockReturnValue(source);
+    let callIndex = 0;
+
+    for (const [target, prefix] of [
+      [local, ""],
+      [remote, "/c/cmp_devbox"],
+    ] as const) {
+      const base = `${prefix}/api/sessions/sess-001/components/cb_1/live`;
+      mockJsonResponse({
+        view_session: "vs_1",
+        stream_token: "vst_1",
+        live_token: "vlt_1",
+        first_frame: { view_session: "vs_1", revision: "vr_1", generation: 0, handlers: [] },
+      });
+      await expect(openSessionComponentLive(target)).resolves.toMatchObject({
+        view_session: "vs_1",
+      });
+      await expectFetchRequest({ method: "POST", path: `${base}?profile=default`, callIndex });
+      callIndex += 1;
+
+      expect(openSessionComponentLiveStream(target, "vs_1", "vst_1")).toBe(source);
+      expect(createStreamEventSource).toHaveBeenLastCalledWith(
+        `${base}/vs_1/stream?token=vst_1&profile=default`
+      );
+
+      mockJsonResponse({ accepted: true }, { status: 202 });
+      await admitSessionComponentLiveEvent(target, "vs_1", "vlt_1", {
+        handler: "handler_1",
+        args: [],
+        revision: "vr_1",
+        seq: 1,
+      });
+      const event = await expectFetchRequest({
+        method: "POST",
+        path: `${base}/vs_1/events?profile=default`,
+        body: { handler: "handler_1", args: [], revision: "vr_1", seq: 1 },
+        callIndex,
+      });
+      expect(event.headers.get("X-Compozy-Live-Token")).toBe("vlt_1");
+      callIndex += 1;
+
+      mockJsonResponse({ closed: true });
+      await closeSessionComponentLive(target, "vs_1", "vlt_1");
+      const close = await expectFetchRequest({
+        method: "DELETE",
+        path: `${base}/vs_1?profile=default`,
+        callIndex,
+      });
+      expect(close.headers.get("X-Compozy-Live-Token")).toBe("vlt_1");
+      callIndex += 1;
     }
   });
 });

@@ -18,6 +18,7 @@ import {
   type SessionBoardPayload,
 } from "../../lib/session-board-contract";
 import { AlwaysOnListTop } from "../always-on/always-on-list-top";
+import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionListComputerStateNotice } from "../session-list/session-list-computer-note";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 import { SessionsBoardColumnsRow } from "./sessions-board-columns-row";
@@ -76,15 +77,17 @@ function BandColumnsRow({
     band.source.read === "offline" && !band.emptyRemoteMatch
   );
   return (
-    <SessionsBoardColumnsRow
-      {...row}
-      columns={columns}
-      layout="lane"
-      regionPrefix={band.source.name}
-      selectionRow={{ key: `band:${band.source.key}`, rank }}
-      testIdPrefix={`sessions-board-band-${band.source.key}`}
-      workspaceNameOf={band.workspaceNameOf}
-    />
+    <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
+      <SessionsBoardColumnsRow
+        {...row}
+        columns={columns}
+        layout="lane"
+        regionPrefix={band.source.name}
+        selectionRow={{ key: `band:${band.source.key}`, rank }}
+        testIdPrefix={`sessions-board-band-${band.source.key}`}
+        workspaceNameOf={band.workspaceNameOf}
+      />
+    </SessionCatalogMetadataProvider>
   );
 }
 

@@ -3,15 +3,15 @@ package testutil
 import (
 	"context"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // StubExtensionService is the shared transport fake for extension route suites.
 type StubExtensionService struct {
 	ListFn        func(context.Context) ([]contract.ExtensionPayload, error)
-	RestoreFn     func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionRestorePayload, error)
+	RestoreFn     func(context.Context, string, actorpkg.Context) (contract.ExtensionRestorePayload, error)
 	ListRemovedFn func(context.Context) ([]contract.ExtensionRemovedBuiltinPayload, error)
 	SearchFn      func(
 		context.Context,
@@ -24,72 +24,72 @@ type StubExtensionService struct {
 	InstallFn func(
 		context.Context,
 		contract.InstallExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionPayload, error)
 	PreviewInstallFn func(
 		context.Context,
 		contract.InstallExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionInstallPreviewPayload, error)
 	ListEnablementFn func(context.Context, string) ([]contract.ExtensionEnablementPayload, error)
 	SetEnablementFn  func(
 		context.Context,
 		string,
 		contract.SetExtensionEnablementRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionEnablementPayload, error)
 	UpdateFn func(
 		context.Context,
 		string,
 		contract.UpdateExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ManagedExtensionUpdatePayload, error)
 	UpdateBatchFn func(
 		context.Context,
 		contract.UpdateExtensionsRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) ([]contract.ManagedExtensionUpdatePayload, error)
 	RemoveFn func(
 		context.Context,
 		string,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ManagedExtensionRemovePayload, error)
 	EnableFn func(
 		context.Context,
 		string,
 		contract.EnableExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionEnableResult, error)
-	DisableFn     func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionPayload, error)
+	DisableFn     func(context.Context, string, actorpkg.Context) (contract.ExtensionPayload, error)
 	StatusFn      func(context.Context, string) (contract.ExtensionPayload, error)
 	ProvenanceFn  func(context.Context, string) (contract.ExtensionProvenancePayload, error)
 	InventoryFn   func(context.Context, string) (contract.ExtensionInventoryPayload, error)
 	PreviewFn     func(context.Context, string) (contract.ExtensionEnablePreviewPayload, error)
-	ListSecretsFn func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionSecretsPayload, error)
+	ListSecretsFn func(context.Context, string, actorpkg.Context) (contract.ExtensionSecretsPayload, error)
 	SetSecretsFn  func(
 		context.Context,
 		string,
 		contract.SetExtensionSecretsRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionSecretsPayload, error)
-	DeleteSecretFn func(context.Context, string, string, taskpkg.ActorContext) error
+	DeleteSecretFn func(context.Context, string, string, actorpkg.Context) error
 	DevFn          func(
 		context.Context,
 		contract.DevLinkExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionPayload, error)
 	ReloadDevFn func(
 		context.Context,
 		string,
 		contract.ReloadExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionPayload, error)
 	ExtensionLogsFn func(
 		context.Context,
 		string,
 		int64,
 		string,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionLogsResponse, error)
 }
 
@@ -123,7 +123,7 @@ func (s StubExtensionService) MarketplaceTrust(
 func (s StubExtensionService) Install(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.InstallFn == nil {
 		return contract.ExtensionPayload{}, nil
@@ -134,7 +134,7 @@ func (s StubExtensionService) Install(
 func (s StubExtensionService) PreviewInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInstallPreviewPayload, error) {
 	if s.PreviewInstallFn == nil {
 		return contract.ExtensionInstallPreviewPayload{}, nil
@@ -156,7 +156,7 @@ func (s StubExtensionService) SetEnablement(
 	ctx context.Context,
 	name string,
 	req contract.SetExtensionEnablementRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionEnablementPayload, error) {
 	if s.SetEnablementFn == nil {
 		return contract.ExtensionEnablementPayload{}, nil
@@ -168,7 +168,7 @@ func (s StubExtensionService) Update(
 	ctx context.Context,
 	name string,
 	req contract.UpdateExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionUpdatePayload, error) {
 	if s.UpdateFn == nil {
 		return contract.ManagedExtensionUpdatePayload{}, nil
@@ -179,7 +179,7 @@ func (s StubExtensionService) Update(
 func (s StubExtensionService) UpdateBatch(
 	ctx context.Context,
 	req contract.UpdateExtensionsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	if s.UpdateBatchFn == nil {
 		return nil, nil
@@ -190,7 +190,7 @@ func (s StubExtensionService) UpdateBatch(
 func (s StubExtensionService) Remove(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if s.RemoveFn == nil {
 		return contract.ManagedExtensionRemovePayload{}, nil
@@ -202,7 +202,7 @@ func (s StubExtensionService) Enable(
 	ctx context.Context,
 	name string,
 	req contract.EnableExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionEnableResult, error) {
 	if s.EnableFn == nil {
 		return contract.ExtensionEnableResult{}, nil
@@ -213,7 +213,7 @@ func (s StubExtensionService) Enable(
 func (s StubExtensionService) Disable(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.DisableFn == nil {
 		return contract.ExtensionPayload{}, nil
@@ -241,7 +241,7 @@ func (s StubExtensionService) Provenance(
 func (s StubExtensionService) InventoryScoped(
 	ctx context.Context,
 	name string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.ExtensionInventoryPayload, error) {
 	if s.InventoryFn == nil {
 		return contract.ExtensionInventoryPayload{}, nil
@@ -262,7 +262,7 @@ func (s StubExtensionService) Preview(
 func (s StubExtensionService) ListExtensionSecrets(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	if s.ListSecretsFn == nil {
 		return contract.ExtensionSecretsPayload{}, nil
@@ -274,7 +274,7 @@ func (s StubExtensionService) SetExtensionSecrets(
 	ctx context.Context,
 	name string,
 	req contract.SetExtensionSecretsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	if s.SetSecretsFn == nil {
 		return contract.ExtensionSecretsPayload{}, nil
@@ -286,7 +286,7 @@ func (s StubExtensionService) DeleteExtensionSecret(
 	ctx context.Context,
 	name string,
 	envName string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	if s.DeleteSecretFn == nil {
 		return nil
@@ -297,7 +297,7 @@ func (s StubExtensionService) DeleteExtensionSecret(
 func (s StubExtensionService) Dev(
 	ctx context.Context,
 	req contract.DevLinkExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.DevFn == nil {
 		return contract.ExtensionPayload{}, nil
@@ -309,7 +309,7 @@ func (s StubExtensionService) ReloadDev(
 	ctx context.Context,
 	name string,
 	req contract.ReloadExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.ReloadDevFn == nil {
 		return contract.ExtensionPayload{}, nil
@@ -322,7 +322,7 @@ func (s StubExtensionService) ExtensionLogs(
 	name string,
 	after int64,
 	streamEpoch string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionLogsResponse, error) {
 	if s.ExtensionLogsFn == nil {
 		return contract.ExtensionLogsResponse{}, nil
@@ -334,7 +334,7 @@ func (s StubExtensionService) ExtensionLogs(
 func (s StubExtensionService) RestoreBuiltin(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionRestorePayload, error) {
 	if s.RestoreFn == nil {
 		return contract.ExtensionRestorePayload{}, nil

@@ -15,15 +15,14 @@ const DOCK_DEFS = [
   { id: "sessions", name: "Sessions", icon: "sessions" },
   { id: "terminal", name: "Terminal", icon: "terminal" },
   { id: "agents", name: "Agents", icon: "agents" },
-  { id: "tasks", name: "Tasks", icon: "tasks" },
   { id: "loops", name: "Loops", icon: "loops" },
   { id: "automations", name: "Automations", icon: "automations" },
   { id: "marketplace", name: "Marketplace", icon: "marketplace" },
   { id: "vault", name: "Vault", icon: "vault" },
 ] as const;
 
-/** Runtime attention badges (OpenDesign DOCK_BADGES): sessions waiting, tasks needing you. */
-const DEFAULT_BADGES: Record<string, number> = { sessions: 1, tasks: 1 };
+/** Runtime attention badges (OpenDesign DOCK_BADGES): sessions waiting, loops needing you. */
+const DEFAULT_BADGES: Record<string, number> = { sessions: 1, loops: 1 };
 
 /**
  * Build the full rail order, applying running/active/badge fixtures

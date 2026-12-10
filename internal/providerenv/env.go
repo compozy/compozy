@@ -65,6 +65,39 @@ func ResolveHomeEnv(
 	return setProviderHomeEnvValues(trimmedProvider, providerHome, env), nil
 }
 
+// ValidateHomePolicy checks that existing isolated provider home directories remain
+// non-symlink directories beneath Compozy's managed home without creating them.
+func ValidateHomePolicy(
+	homePaths compozyconfig.HomePaths,
+	providerName string,
+	homePolicy compozyconfig.ProviderHomePolicy,
+) error {
+	if homePolicy != compozyconfig.ProviderHomePolicyIsolated {
+		return nil
+	}
+	trimmedProvider, providerHome, err := isolatedProviderHome(homePaths, providerName)
+	if err != nil {
+		return err
+	}
+	managedRoot := filepath.Clean(homePaths.HomeDir)
+	for _, dir := range []string{
+		providerHome,
+		filepath.Join(providerHome, ".config"),
+		filepath.Join(providerHome, ".local", "share"),
+		filepath.Join(providerHome, ".cache"),
+	} {
+		if err := validatePrivateDirUnder(managedRoot, dir); err != nil {
+			return err
+		}
+	}
+	for _, dir := range knownProviderHomeDirs(trimmedProvider, providerHome) {
+		if err := validatePrivateDirUnder(managedRoot, dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ApplyPiAgentDirPolicy points native Pi auth at the same isolated home used by
 // both session launch and provider auth commands.
 func ApplyPiAgentDirPolicy(
@@ -103,6 +136,42 @@ func ResolvePiAgentDirEnv(
 		return nil, err
 	}
 	return SetEnvValue(env, "PI_CODING_AGENT_DIR", filepath.Join(providerHome, ".pi", "agent")), nil
+}
+
+// ValidatePiAgentDirPolicy checks that an existing isolated Pi agent directory remains
+// a non-symlink directory beneath Compozy's managed home without creating it.
+func ValidatePiAgentDirPolicy(
+	homePaths compozyconfig.HomePaths,
+	providerName string,
+	homePolicy compozyconfig.ProviderHomePolicy,
+) error {
+	if homePolicy != compozyconfig.ProviderHomePolicyIsolated {
+		return nil
+	}
+	_, providerHome, err := isolatedProviderHome(homePaths, providerName)
+	if err != nil {
+		return err
+	}
+	agentDir := filepath.Join(providerHome, ".pi", "agent")
+	return validatePrivateDirUnder(filepath.Clean(homePaths.HomeDir), agentDir)
+}
+
+func validatePrivateDirUnder(root string, path string) error {
+	cleanRoot := filepath.Clean(root)
+	cleanPath := filepath.Clean(path)
+	if err := ensurePathUnder(cleanRoot, cleanPath); err != nil {
+		return err
+	}
+	if err := rejectSymlinkComponents(cleanRoot, cleanPath); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(cleanPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("inspect isolated provider directory %q: %w", cleanPath, err)
+	}
+	return verifyResolvedUnder(cleanRoot, cleanPath)
 }
 
 // EnsurePrivateDir creates or tightens an Compozy-owned provider state directory.

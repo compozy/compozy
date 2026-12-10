@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func TestRunHistoryImport(t *testing.T) {
@@ -59,8 +59,8 @@ func TestRunHistoryImport(t *testing.T) {
 		t.Parallel()
 
 		snapshot := validRunHistorySnapshot(t)
-		snapshot.Actor.Authority = task.Authority{Read: true}
-		if _, err := loop.NewRunHistoryImport(&snapshot); !errors.Is(err, task.ErrPermissionDenied) {
+		snapshot.Actor.Authority = actorpkg.Authority{Read: true}
+		if _, err := loop.NewRunHistoryImport(&snapshot); !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("NewRunHistoryImport(read-only actor) error = %v, want ErrPermissionDenied", err)
 		}
 	})

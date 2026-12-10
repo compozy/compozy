@@ -45,7 +45,7 @@ const meta: Meta<typeof SessionContinueDialog> = {
     docs: {
       description: {
         component:
-          "Continue with another agent (dialogs board §01). The context line is the daemon's preview, measured on open; Continue stays disabled until it is measured and after a failed measurement. The source session is never changed.",
+          "Continue with another agent (dialogs board §01). The context line is the daemon's preview, measured on open; Continue becomes available after the preview settles. The new agent continues in the source window.",
       },
     },
   },
@@ -89,7 +89,7 @@ export const TurnInProgress: Story = {
 
 /**
  * VC-10: submitted and waiting on the daemon — fields disabled, Cancel and close
- * still available, `Starting the new session…` announced.
+ * still available, `Switching agents…` announced.
  */
 export const Pending: Story = {
   parameters: deriveParameters({ result: "pending" }),

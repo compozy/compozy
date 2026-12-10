@@ -15,6 +15,11 @@ import (
 // ErrRuntimeModelRequired identifies providers that cannot resolve a model.
 var ErrRuntimeModelRequired = errors.New("runtime model required")
 
+// ErrAgentProviderRequired identifies agent definitions that resolve without a provider.
+var ErrAgentProviderRequired = errors.New(
+	"agent provider is required; run `compozy install` or set agent.provider/defaults.provider",
+)
+
 type runtimeModelRequiredError struct {
 	provider string
 }
@@ -173,9 +178,7 @@ func (c *Config) resolveAgentProvider(
 		providerSource = RuntimeValueSourceProjectDefault
 	}
 	if providerName == "" {
-		return "", ProviderConfig{}, RuntimeValueSourceUnspecified, errors.New(
-			"agent provider is required; run `compozy install` or set agent.provider/defaults.provider",
-		)
+		return "", ProviderConfig{}, RuntimeValueSourceUnspecified, ErrAgentProviderRequired
 	}
 
 	provider, err := c.ResolveProvider(providerName)

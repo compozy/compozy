@@ -4,6 +4,7 @@ import { sessionListGroupFilters, type SessionListGroupSpec } from "../lib/sessi
 
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { sessionListPartitionFolders } from "../lib/session-list-partitions";
+import { SESSION_LIST_MIN_THREADS } from "../lib/session-list-view-helpers";
 import { folderComputerFoldKey, type SessionFoldSet } from "../lib/session-sidebar-scope";
 import type { SessionFoldersState } from "./use-session-folders";
 import { useSessionListPartitions } from "./use-session-list-partitions";
@@ -52,20 +53,23 @@ export function useSessionListContainerCatalog(
     ? { has: id => folderFolds.has(folderComputerFoldKey(computerId, id)) }
     : folderFolds;
   const filters = sessionListGroupFilters(view, group, folders.layout !== undefined);
+  const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
   const partitions = useSessionListPartitions(
     sessionCatalogScopedFilters(group.scope, filters, group.lens),
     sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
     scopedFolds,
     enabled,
-    search.trim() !== (filters.q ?? "").trim(),
+    searchUnsettled,
     folders.pendingEdits,
-    computerId
+    computerId,
+    SESSION_LIST_MIN_THREADS
   );
   const read = useSessionCatalog(group.scope, filters, enabled && !partitions && !folders.loading, {
     facets: false,
     lens: group.lens,
     computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds,
+    minThreads: searchUnsettled ? undefined : SESSION_LIST_MIN_THREADS,
   });
   const catalog = partitions?.catalog ?? {
     ...read,
@@ -81,9 +85,10 @@ function settledEmptyCatalog(catalog: GroupCatalog): GroupCatalog {
     sessions: [],
     loading: false,
     placeholder: false,
+    loadingMore: false,
     failed: false,
-    next: false,
-    previous: false,
+    loadMoreFailed: false,
+    hasMore: false,
     paging: false,
   };
 }

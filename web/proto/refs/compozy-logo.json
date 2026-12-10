@@ -1,0 +1,3203 @@
+{
+    "version": 1,
+    "board": "compozy-logo",
+    "title": "Logo e símbolo",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-0add99cf73a3",
+            "sha256": "0add99cf73a3f7176a042d996cbebb0dddb93c4b49a2b33b7e5bdc2dda1ac6a2",
+            "type": "image/jpeg",
+            "width": 1000,
+            "height": 1000,
+            "bytes": 170804,
+            "origin": "found",
+            "title": "Wordmark em relevo sobre azul ultramarino",
+            "credit": "Lebara / Verve",
+            "via": "Savee",
+            "source": "https://savee.com/i/qitbOPa/",
+            "family": "Logo · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "wordmark",
+                "azul-eletrico",
+                "tom-sobre-tom",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-44c04ce047b7",
+            "sha256": "44c04ce047b7d43728b65937ef4668713ba7f872ebb1bffe04dd2bd6f93e0492",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 114558,
+            "origin": "found",
+            "title": "Lettering P.SH ultra-bold sobre azul cobalto",
+            "credit": "The Brand Identity (TI)",
+            "via": "Savee",
+            "source": "https://savee.com/i/cfT1FL-/",
+            "family": "Logo · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "wordmark",
+                "cobalto",
+                "bold",
+                "contraste",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9e65619f2544",
+            "sha256": "9e65619f2544c4da30eb6cb2385128a5c000c8bc91d9df0f746baaada2d246c4",
+            "type": "image/jpeg",
+            "width": 1000,
+            "height": 1500,
+            "bytes": 37542,
+            "origin": "found",
+            "title": "Logotipo Apiligo (empresa de software)",
+            "credit": "Apiligo / Jeu Pereira (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/472244710951638038/",
+            "family": "Logo · Azul elétrico",
+            "tags": ["Ultramarino + violeta", "logo", "wordmark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9ab589249dc6",
+            "sha256": "9ab589249dc61e5345878bead147edd5d800db40768b3cc7de5ea8f45042691d",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 229255,
+            "origin": "found",
+            "title": "AS4: logo em tecla azul + UI",
+            "credit": "AS4 Agency (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/743094007314159725/",
+            "family": "Logo · Azul elétrico",
+            "tags": ["Azul elétrico técnico", "logo", "wordmark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-df2904779983",
+            "sha256": "df2904779983b6f39290d681d1caf5ba2bbbe06112e198939a665452e5e8bc08",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1350,
+            "bytes": 143940,
+            "origin": "found",
+            "title": "Wordmark em caixa de luz azul",
+            "credit": "The Branding People (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/450782243975692630/",
+            "family": "Logo · Azul elétrico",
+            "tags": ["Azul elétrico técnico", "logo", "wordmark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ff8344127d39",
+            "sha256": "ff8344127d39fa967e0f8e2915a15b866161c7fac56bf195a374d4cfddcf0667",
+            "type": "image/jpeg",
+            "width": 1372,
+            "height": 1372,
+            "bytes": 52294,
+            "origin": "found",
+            "title": "Heliora: logo geométrico sobre azul",
+            "credit": "Heliora (via listicle de fontes)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1140747780649406968/",
+            "family": "Logo · Azul elétrico",
+            "tags": ["Azul elétrico técnico", "logo", "wordmark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c508da9a7cc2",
+            "sha256": "c508da9a7cc24a0547c0e3171d97af17c9cfe0bc5c1648265e094c3b42eeb87e",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 141719,
+            "origin": "found",
+            "title": "Wordmark Montrio em ambiente navy com faixa cyan",
+            "credit": "Montrio (Behance)",
+            "via": "Savee",
+            "source": "https://savee.com/i/oVuuRTh/",
+            "family": "Logo · Navy + cyan",
+            "tags": ["Navy profundo + cyan", "wordmark", "navy", "cyan", "ambiente", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-329249cfefe0",
+            "sha256": "329249cfefe0ac976c2f06c1fb5b959776021f4e1082f56365edf9ee58d9df4b",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 1156,
+            "bytes": 192502,
+            "origin": "found",
+            "title": "Wordmark Revidia com papelaria preto + teal",
+            "credit": "Revidia (Behance)",
+            "via": "Savee",
+            "source": "https://savee.com/i/xG9idRe/",
+            "family": "Logo · Navy + cyan",
+            "tags": [
+                "Teal/cyan técnico em fundo escuro",
+                "wordmark",
+                "teal",
+                "stationery",
+                "dark",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a38b6d3efc6f",
+            "sha256": "a38b6d3efc6f14fc3c57baacc3e9415da4eeff7f5dd41c4a0dd7cdfd5fe9b52b",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 316871,
+            "origin": "found",
+            "title": "Wordmark Seeker com página de guideline de logo",
+            "credit": "Seeker (Solana Mobile)",
+            "via": "Savee",
+            "source": "https://savee.com/i/vOm_Vsm/",
+            "family": "Logo · Navy + cyan",
+            "tags": [
+                "Teal/cyan técnico em fundo escuro",
+                "wordmark",
+                "teal",
+                "dark",
+                "guidelines",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a84bcd2eb79b",
+            "sha256": "a84bcd2eb79b0268bf48d961c5a5519d83bb50fe48896c1d8914228aaa24d682",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2500,
+            "bytes": 4493747,
+            "origin": "found",
+            "title": "Neuron AI: logo sobre navy com halo cyan",
+            "credit": "Seysey Studios",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/730990583311461825/",
+            "family": "Logo · Navy + cyan",
+            "tags": ["Navy + cyan", "logo", "wordmark", "blue", "dark", "cyan", "ai", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-677e23aa3d3d",
+            "sha256": "677e23aa3d3d2fe604793450820f0d288bc5716b0b70aa0e6525659f6576ae46",
+            "type": "image/jpeg",
+            "width": 1620,
+            "height": 1080,
+            "bytes": 70754,
+            "origin": "found",
+            "title": "Coder: cursor piscante como mascote/sinal",
+            "credit": "Coder / Together",
+            "via": "Savee",
+            "source": "https://savee.com/i/ZOqu2xX/",
+            "family": "Logo · Gradiente azul→cyan",
+            "tags": [
+                "Escuro com gradiente frio",
+                "symbol",
+                "cursor",
+                "dev-tool",
+                "terminal",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-28857e1a59a8",
+            "sha256": "28857e1a59a8ee52778ec5f8d3de635ba67c6b213c836bc087a6e19c874d1736",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 676,
+            "bytes": 65265,
+            "origin": "found",
+            "title": "Wordmark Gemini com fios que convergem e se separam",
+            "credit": "Google Gemini",
+            "via": "Savee",
+            "source": "https://savee.com/i/Zkezm4J/",
+            "family": "Logo · Gradiente azul→cyan",
+            "tags": [
+                "Gradiente azul→cyan sutil",
+                "wordmark",
+                "gradient",
+                "orquestração",
+                "ai",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b4206744ba60",
+            "sha256": "b4206744ba604d0c8f807bdc63dc566100c21fb64099a2387c3b60fa8a6de081",
+            "type": "image/jpeg",
+            "width": 808,
+            "height": 632,
+            "bytes": 193991,
+            "origin": "found",
+            "title": "Wordmark Neo sobre gradiente cobalto→cyan",
+            "credit": "Neo (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/321374123422469265/",
+            "family": "Logo · Gradiente azul→cyan",
+            "tags": ["Azul→cyan em gradiente", "logo", "wordmark", "blue", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-de05f5accbf6",
+            "sha256": "de05f5accbf6b9d6ca7a16221a01cd265e3c9fec4d1ea7eacdeadbd9a684e227",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 38777,
+            "origin": "found",
+            "title": "Wordmark AOTO com formas pill e linhas de texto",
+            "credit": "AOTO / Gärde Design",
+            "via": "Savee",
+            "source": "https://savee.com/i/n1KgZ64/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "wordmark",
+                "custom-type",
+                "container",
+                "brand-new",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bd53438f4601",
+            "sha256": "bd53438f460151cc62dae7771aa15ade9cde07381809ef035156356cbf095d05",
+            "type": "image/jpeg",
+            "width": 720,
+            "height": 960,
+            "bytes": 14227,
+            "origin": "found",
+            "title": "Lockup Cursor: cubo + Cursor Gothic (Kimera)",
+            "credit": "Cursor / Kimera",
+            "via": "Savee",
+            "source": "https://savee.com/i/hLQ3PNA/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "wordmark",
+                "symbol",
+                "ai-dev-tool",
+                "custom-type",
+                "benchmark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-80d75f419128",
+            "sha256": "80d75f419128100caf11d16beffd06d84923396c10d794c4fbb116c80f324dc3",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 138947,
+            "origin": "found",
+            "title": "Sistema de logo pixel do Mistral AI aplicado em formatos",
+            "credit": "Mistral AI / Sylvain Boyer Studio",
+            "via": "Savee",
+            "source": "https://savee.com/i/FbSMbks/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Pixel/bitmap com acento quente",
+                "symbol",
+                "pixel",
+                "ai",
+                "formats",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-beccfb1a6c31",
+            "sha256": "beccfb1a6c31d5d846352f2c9844d579a4174702ea156f8e4e10216051d626fe",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 1800,
+            "bytes": 130126,
+            "origin": "found",
+            "title": "Wordmarks mono em caixas de grade com traço cortando o O",
+            "credit": "newkid",
+            "via": "Savee",
+            "source": "https://savee.com/i/3lEUXuJ/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": ["Monocromático mono", "wordmark", "mono", "grid", "terminal", "alternativa"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6b0d95d4ebb0",
+            "sha256": "6b0d95d4ebb06144d6439c112ab9a09208f68628665ed5bed3abad3a8dccc5db",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 235956,
+            "origin": "found",
+            "title": "Wordmark Overmind com 'O' bitmap sobre grade",
+            "credit": "Overmind / New Genre",
+            "via": "Savee",
+            "source": "https://savee.com/i/Ew_-cg8/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "wordmark",
+                "bitmap",
+                "grid",
+                "dev-tool",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-22e0d3028a3a",
+            "sha256": "22e0d3028a3a1826edaac4d7e922bb508b8c3b2d533815d3cbe7b35f53f3ce6b",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 32617,
+            "origin": "found",
+            "title": "Wordmark rerun (infra de dados p/ physical AI)",
+            "credit": "Rerun / Studio Gruhl",
+            "via": "Savee",
+            "source": "https://savee.com/i/it_0msr/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "wordmark",
+                "custom-type",
+                "dev-tool",
+                "ligature",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-edbbf26b1996",
+            "sha256": "edbbf26b19962b9ae80f7e468c04da240f09641d9123a49e0df26844bc00bb80",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2000,
+            "bytes": 1051881,
+            "origin": "found",
+            "title": "Agentic UI: wordmark em preto com grão",
+            "credit": "Agentic UI",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/245798092158980898/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "logo",
+                "wordmark",
+                "alternative",
+                "dark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-03d46fa103a7",
+            "sha256": "03d46fa103a7779f96c072ee3eb70e381b46566d57700b8122204957b9c7848e",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1500,
+            "bytes": 89314,
+            "origin": "found",
+            "title": "Modular (MetaLab): wordmark com grade de construção",
+            "credit": "Modular / MetaLab",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/67061481944532557/",
+            "family": "Logo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "logo",
+                "wordmark",
+                "alternative",
+                "dark",
+                "ai",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ffcce6fc0623",
+            "sha256": "ffcce6fc062373dc5de4dee1beb14144379141cd1f050b6626a29bae72052c24",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 129532,
+            "origin": "found",
+            "title": "Sistema de wordmark + símbolo pixel do Mozilla",
+            "credit": "Mozilla / Jones Knowles Ritchie",
+            "via": "Savee",
+            "source": "https://savee.com/i/LqvoxCa/",
+            "family": "Logo · Alternativa · Verde-ácido",
+            "tags": [
+                "Monocromático com acento verde",
+                "wordmark",
+                "pixel",
+                "system",
+                "software",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3f275101aab9",
+            "sha256": "3f275101aab9ce3fb08a6939c21aaa5280ab0bc1956fa5585dc7ce93df27bc87",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 874,
+            "bytes": 100131,
+            "origin": "found",
+            "title": "Construção geométrica de wordmark com feixe de luz em gradiente",
+            "credit": "Behance (AI identity)",
+            "via": "Savee",
+            "source": "https://savee.com/i/lXwQDmE/",
+            "family": "Logo · Alternativa · Violeta",
+            "tags": [
+                "Gradiente azul→violeta",
+                "wordmark",
+                "construção",
+                "gradient",
+                "ai",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-872d74df1b0c",
+            "sha256": "872d74df1b0c4fdf71a123a054ae3cef7c46781dd5f29f6f03d5d48dd130a44b",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1358,
+            "bytes": 259493,
+            "origin": "found",
+            "title": "Bright Blue Box: símbolo em cubo e capacete",
+            "credit": "Bright Blue Box (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/729231364718826990/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": ["Azul elétrico técnico", "symbol", "mark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-26ad490d4e68",
+            "sha256": "26ad490d4e68a44990a49db164c4058ec4c1d0620c6db7502be6f47bf0e54115",
+            "type": "image/jpeg",
+            "width": 1037,
+            "height": 1200,
+            "bytes": 70424,
+            "origin": "found",
+            "title": "Símbolo Globex em outdoor escuro",
+            "credit": "Globex / Obraz (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/942378290782746142/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": ["Azul elétrico técnico", "symbol", "mark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-57ab5ff220ae",
+            "sha256": "57ab5ff220aeef8180c0f5bff9e061b73d107cbdc94eb1e80daaca71fc09db3a",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2620,
+            "bytes": 960378,
+            "origin": "found",
+            "title": "Marca geométrica em azul com motion blur",
+            "credit": "r79 (Behance, 20 Logos & Marks)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/923237992380793413/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": ["Azul elétrico técnico", "symbol", "mark", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-499689393f95",
+            "sha256": "499689393f957b33b49c807bd47d4f7065af4afca177107c8294e714bdd9fab8",
+            "type": "image/jpeg",
+            "width": 1152,
+            "height": 1152,
+            "bytes": 149403,
+            "origin": "found",
+            "title": "Anéis concêntricos azuis transitando de círculo a quadrado",
+            "credit": "Estudo 3D",
+            "via": "Savee",
+            "source": "https://savee.com/i/W_lWNhO/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": ["Azul elétrico em camadas", "symbol", "camadas", "azul", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f7985f3c8697",
+            "sha256": "f7985f3c86973b0381b518cb65af6c349f3c7e89d125bd5690d8168b4c12f5d9",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 1200,
+            "bytes": 63026,
+            "origin": "found",
+            "title": "Signos de conexão em livro azul/branco",
+            "credit": "Aino / Noos Digital",
+            "via": "Savee",
+            "source": "https://savee.com/i/24uAhfb/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": [
+                "Azul elétrico + mono",
+                "symbol",
+                "conexão",
+                "azul-eletrico",
+                "glyphs",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-efe5ad7ccf92",
+            "sha256": "efe5ad7ccf921f8a36e420773f8d51d3cf7b4b40af10849a9723a38df28bcbd2",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 55376,
+            "origin": "found",
+            "title": "Símbolo Quantum (cluster de módulos) sobre azul",
+            "credit": "Quantum (Behance)",
+            "via": "Savee",
+            "source": "https://savee.com/i/eTYDOzq/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "symbol",
+                "azul-eletrico",
+                "modular",
+                "cluster",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b35a49386b82",
+            "sha256": "b35a49386b829ee06d137675ee5b846dfad2ac9a97e10bacacdfc49dd4b1af8b",
+            "type": "image/jpeg",
+            "width": 716,
+            "height": 950,
+            "bytes": 23013,
+            "origin": "found",
+            "title": "Formas que se encaixam por entalhes (Yandex Music)",
+            "credit": "Yandex Music / Combine",
+            "via": "Savee",
+            "source": "https://savee.com/i/eTvbaC4/",
+            "family": "Símbolo · Azul elétrico",
+            "tags": [
+                "Azul elétrico com brilho",
+                "symbol",
+                "encaixe",
+                "azul",
+                "system",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fb0ae17c9cf6",
+            "sha256": "fb0ae17c9cf64c2c305f84e16221bb39b29f47c93796a4e458315f647965a867",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1500,
+            "bytes": 59048,
+            "origin": "found",
+            "title": "Símbolo A dobrado do Audinate",
+            "credit": "Audinate / Bedow",
+            "via": "Savee",
+            "source": "https://savee.com/i/m492-yI/",
+            "family": "Símbolo · Navy + cyan",
+            "tags": ["Navy profundo + branco", "symbol", "fold", "navy", "monogram", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c0053af587e8",
+            "sha256": "c0053af587e8d97fb4c9c50af5d3b6cdb841f21858dd2381e5496bf30b3653c6",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1334,
+            "bytes": 551915,
+            "origin": "found",
+            "title": "Construção do símbolo C do Calendly em navy",
+            "credit": "Calendly / Smith & Diction",
+            "via": "Savee",
+            "source": "https://savee.com/i/XeWMyBC/",
+            "family": "Símbolo · Navy + cyan",
+            "tags": [
+                "Navy profundo + azul",
+                "monogram-c",
+                "construção",
+                "navy",
+                "camadas",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-90d685bae781",
+            "sha256": "90d685bae781449740b5059e4a9bb941be89868712dc4551538bf7ccf0fcd360",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 3000,
+            "bytes": 163754,
+            "origin": "found",
+            "title": "Ícone de app Layers: placas translúcidas empilhadas",
+            "credit": "Layers / Syncrely Studio",
+            "via": "Savee",
+            "source": "https://savee.com/i/AZ3E1nj/",
+            "family": "Símbolo · Navy + cyan",
+            "tags": [
+                "Escuro com vidro frio",
+                "symbol",
+                "app-icon",
+                "camadas",
+                "glass",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-cc461b569d2a",
+            "sha256": "cc461b569d2ab8ab74ed4946d16225a60227d356548ad3bac93b80cc3d0b8875",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 75258,
+            "origin": "found",
+            "title": "Set de ícones geométricos com gradiente azul/cyan",
+            "credit": "Estudo de ícones",
+            "via": "Savee",
+            "source": "https://savee.com/i/sP_J79M/",
+            "family": "Símbolo · Gradiente azul→cyan",
+            "tags": ["Gradiente azul→cyan sutil", "icons", "gradient", "azul", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e4a39772fee1",
+            "sha256": "e4a39772fee163ce78828804d424e2b8007d78c866d74f7c91032930257e1a57",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 968,
+            "bytes": 189539,
+            "origin": "found",
+            "title": "Diagrama isométrico de camadas com módulo azul",
+            "credit": "Estudo de sistema (vídeo)",
+            "via": "Savee",
+            "source": "https://savee.com/i/xmx9sgj/",
+            "family": "Símbolo · Azul sobre claro",
+            "tags": [
+                "Azul técnico sobre claro",
+                "symbol",
+                "isométrico",
+                "camadas",
+                "azul",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-4a8e8ed42536",
+            "sha256": "4a8e8ed4253669c486aec1f966dd8101c20c35476445088e541f5896f18e5679",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1500,
+            "bytes": 72255,
+            "origin": "found",
+            "title": "Símbolo A com recorte pixel",
+            "credit": "Logofolio (marks)",
+            "via": "Savee",
+            "source": "https://savee.com/i/CE0c6px/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "monogram",
+                "pixel",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a9e46a388cca",
+            "sha256": "a9e46a388cca639c27c6a499aa86a6d7744d2422c15c0d40bffc51999e8023e1",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 1440,
+            "bytes": 45609,
+            "origin": "found",
+            "title": "Símbolo Arclume: três peças convergindo",
+            "credit": "Arclume / Typefool",
+            "via": "Savee",
+            "source": "https://savee.com/i/EMv-HXz/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "triad",
+                "convergência",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-0a794fd214d3",
+            "sha256": "0a794fd214d397bb7231cb578041c9d55480e116f8c9e3bd69db1fd175317574",
+            "type": "image/jpeg",
+            "width": 1081,
+            "height": 1352,
+            "bytes": 46693,
+            "origin": "found",
+            "title": "Monograma CC em pílula",
+            "credit": "Culte Commun",
+            "via": "Savee",
+            "source": "https://savee.com/i/5buvaV-/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "monogram-c",
+                "pílula",
+                "encaixe",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fdf977465290",
+            "sha256": "fdf97746529007266844d7197d1bb900ec43dba826cfe26a346a9ff72c08fc9d",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 106949,
+            "origin": "found",
+            "title": "Logo grid do Covo: símbolo de 4 círculos + wordmark",
+            "credit": "Covo (estudo)",
+            "via": "Savee",
+            "source": "https://savee.com/i/ANmm_zr/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "wordmark",
+                "grid",
+                "círculos",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-db10244bca5e",
+            "sha256": "db10244bca5e065bd9c59b5a35960277bf49781d7748d9ebd1df87787cfdbc79",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 86140,
+            "origin": "found",
+            "title": "Grid de construção de símbolo com quatro círculos interligados",
+            "credit": "Symbol Grid (estudo)",
+            "via": "Savee",
+            "source": "https://savee.com/i/CVqMLv3/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "construção",
+                "círculos",
+                "compor",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a58c42e230b8",
+            "sha256": "a58c42e230b8ce1f26e1fc493edae5c58e9162268faa7c908fba4957dae3c18e",
+            "type": "image/jpeg",
+            "width": 1280,
+            "height": 720,
+            "bytes": 26650,
+            "origin": "found",
+            "title": "Símbolo em traço isométrico sobre grid",
+            "credit": "Estudo de símbolo (X)",
+            "via": "Savee",
+            "source": "https://savee.com/i/UoCAIJ3/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "isométrico",
+                "linha",
+                "grid",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a59cdb866f09",
+            "sha256": "a59cdb866f09ae6e113d0345507f53080585164fcc969808a84453db8aec4f41",
+            "type": "image/jpeg",
+            "width": 404,
+            "height": 316,
+            "bytes": 14935,
+            "origin": "found",
+            "title": "Sistema de logo dinâmico MN (variações do mesmo glifo)",
+            "credit": "MN Dynamic Logo System",
+            "via": "Savee",
+            "source": "https://savee.com/i/eosxSxO/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "dinâmico",
+                "variações",
+                "monogram",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8c811d34385f",
+            "sha256": "8c811d34385ff9619b3978dd832f440a85b0aac182c846ef2a12fd3a52d8e729",
+            "type": "image/jpeg",
+            "width": 843,
+            "height": 632,
+            "bytes": 20041,
+            "origin": "found",
+            "title": "Símbolo de três nós ligados a um anel central",
+            "credit": "Logofolio",
+            "via": "Savee",
+            "source": "https://savee.com/i/OvI78m0/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "nós",
+                "anel",
+                "evolução",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-078a422a4214",
+            "sha256": "078a422a42140a8f28820e038fbf401b626dbcfa19353847db1da9cd99ee70b5",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2500,
+            "bytes": 176728,
+            "origin": "found",
+            "title": "Estrutura de símbolo com seis círculos em órbita",
+            "credit": "ObrazurBrands",
+            "via": "Savee",
+            "source": "https://savee.com/i/77dw5rQ/",
+            "family": "Símbolo · Forma neutra",
+            "tags": [
+                "Forma neutra (aplicável ao azul/cyan)",
+                "symbol",
+                "órbita",
+                "construção",
+                "dark",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c4132528be72",
+            "sha256": "c4132528be724da9b9c6f8b964bda14664cf28f869e08e9bfc2990150eb069e3",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1350,
+            "bytes": 33670,
+            "origin": "found",
+            "title": "Símbolo asterisco BASED/FOLIO",
+            "credit": "THUGGERMADE (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1054897912736342623/",
+            "family": "Símbolo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "symbol",
+                "mark",
+                "alternative",
+                "dark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-52f36e019330",
+            "sha256": "52f36e019330edd115728e9dd63a40a2d44f3c3aab79b537d8c16e4d533756e6",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2500,
+            "bytes": 270269,
+            "origin": "found",
+            "title": "Grade de 12 símbolos tech",
+            "credit": "Kitlim Designs",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/723672233914520924/",
+            "family": "Símbolo · Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "symbol",
+                "mark",
+                "alternative",
+                "dark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-280992be0c1e",
+            "sha256": "280992be0c1e5fa8e87def9993daf101db3dc6b81c38aee4efbef4ab43a96369",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 1050,
+            "bytes": 1083754,
+            "origin": "found",
+            "title": "Símbolo hyperx de 4 blocos encaixados + wordmark",
+            "credit": "hyperx (Behance)",
+            "via": "Savee",
+            "source": "https://savee.com/i/1HH6uWw/",
+            "family": "Símbolo · Alternativa · Outra",
+            "tags": [
+                "Gradiente pastel frio",
+                "symbol",
+                "modular",
+                "encaixe",
+                "wordmark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-cbc2f77c482c",
+            "sha256": "cbc2f77c482ccca627de0e77b20a986c2568796467371eac740d18858b8da570",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1080,
+            "bytes": 155294,
+            "origin": "found",
+            "title": "Rebrand Stack Overflow: símbolo de empilhamento e sistema",
+            "credit": "Stack Overflow / Koto",
+            "via": "Savee",
+            "source": "https://savee.com/i/X2m2Elr/",
+            "family": "Símbolo · Alternativa · Outra",
+            "tags": [
+                "Cor vibrante (alternativa)",
+                "symbol",
+                "camadas",
+                "dev",
+                "system",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Qual destes caminhos de logo ou símbolo você levaria para o novo Compozy?",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-0add99cf73a3",
+                    "rationale": "Wordmark tom-sobre-tom em azul elétrico com luz rasante. Bom para testar o azul cobalto como cor de fundo inteira, com o logo em relevo em vez de contraste.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-lebara-blue",
+                            "image": "/references/compozy-logo/lg-lebara-blue.jpg",
+                            "label": "Wordmark em relevo sobre azul ultramarino",
+                            "app": "Lebara / Verve",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/qitbOPa/",
+                            "direction": "Logo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "wordmark",
+                                "azul-eletrico",
+                                "tom-sobre-tom",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a1d9f903c9caf388360c7b9.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-44c04ce047b7",
+                    "rationale": "Preto sobre azul cobalto/periwinkle com tipografia gigante cortada. Teste de contraste para azul como cor de marca sem branco.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-psh-cobalt",
+                            "image": "/references/compozy-logo/lg-psh-cobalt.jpg",
+                            "label": "Lettering P.SH ultra-bold sobre azul cobalto",
+                            "app": "The Brand Identity (TI)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/cfT1FL-/",
+                            "direction": "Logo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "wordmark",
+                                "cobalto",
+                                "bold",
+                                "contraste",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/68ab9b043c9caf2750634160.avif",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-9e65619f2544",
+                    "rationale": "Wordmark para software com A ligado e campo ultramarino→violeta; mostra azul puxando pro violeta sem cair no roxo genérico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-apiligo-logo",
+                            "image": "/references/compozy-logo/pn-apiligo-logo.jpg",
+                            "label": "Logotipo Apiligo (empresa de software)",
+                            "app": "Apiligo / Jeu Pereira (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/472244710951638038/",
+                            "direction": "Logo · Azul elétrico",
+                            "tags": [
+                                "Ultramarino + violeta",
+                                "logo",
+                                "wordmark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/c6/33/6d/c6336d5ba50909f30703042354829289.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-9ab589249dc6",
+                    "rationale": "Marca aplicada em tecla de teclado azul e janela de browser; metáfora de ferramenta de dev sem cair em clichê de código.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-as4-keycap",
+                            "image": "/references/compozy-logo/pn-as4-keycap.jpg",
+                            "label": "AS4: logo em tecla azul + UI",
+                            "app": "AS4 Agency (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/743094007314159725/",
+                            "direction": "Logo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "logo",
+                                "wordmark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/ce/09/c5/ce09c51941d251764014d5fad72fdd7d.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-df2904779983",
+                    "rationale": "Caixa de luz azul saturado com wordmark branco; referência de azul elétrico como \"cor de assinatura\" em aplicação física.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-branding-people-sign",
+                            "image": "/references/compozy-logo/pn-branding-people-sign.jpg",
+                            "label": "Wordmark em caixa de luz azul",
+                            "app": "The Branding People (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/450782243975692630/",
+                            "direction": "Logo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "logo",
+                                "wordmark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/c3/52/ab/c352ab233e5d9b19b7ab64213ac230db.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-ff8344127d39",
+                    "rationale": "Wordmark geométrico com símbolo pixelado sobre azul profundo; tipografia técnica limpa que contrasta com o serif atual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-heliora-logo",
+                            "image": "/references/compozy-logo/pn-heliora-logo.jpg",
+                            "label": "Heliora: logo geométrico sobre azul",
+                            "app": "Heliora (via listicle de fontes)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1140747780649406968/",
+                            "direction": "Logo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "logo",
+                                "wordmark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/71/e6/2a/71e62add7e80be44ae09606e4250ad79.jpg",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-c508da9a7cc2",
+                    "rationale": "Grotesca neutra em escala de arquitetura com navy e uma fita cyan/teal. Referência de atmosfera navy+cyan para wordmark simples.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-montrio-blue",
+                            "image": "/references/compozy-logo/lg-montrio-blue.jpg",
+                            "label": "Wordmark Montrio em ambiente navy com faixa cyan",
+                            "app": "Montrio (Behance)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/oVuuRTh/",
+                            "direction": "Logo · Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "wordmark",
+                                "navy",
+                                "cyan",
+                                "ambiente",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66676fc1bf044c0fe03ab869.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-329249cfefe0",
+                    "rationale": "Wordmark grotesco com e estilizado e gradiente teal em degraus sobre preto. Mostra como teal frio funciona em aplicações sóbrias.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-revidia-teal",
+                            "image": "/references/compozy-logo/lg-revidia-teal.jpg",
+                            "label": "Wordmark Revidia com papelaria preto + teal",
+                            "app": "Revidia (Behance)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/xG9idRe/",
+                            "direction": "Logo · Navy + cyan",
+                            "tags": [
+                                "Teal/cyan técnico em fundo escuro",
+                                "wordmark",
+                                "teal",
+                                "stationery",
+                                "dark",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/675c95c03c9caf17e5783493.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-a38b6d3efc6f",
+                    "rationale": "Grotesca larga com brilho teal sobre quase-preto, apresentada como sistema de guidelines. Mostra como um wordmark frio ganha presença com gradiente cyan sem virar neon.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-seeker-teal",
+                            "image": "/references/compozy-logo/lg-seeker-teal.jpg",
+                            "label": "Wordmark Seeker com página de guideline de logo",
+                            "app": "Seeker (Solana Mobile)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/vOm_Vsm/",
+                            "direction": "Logo · Navy + cyan",
+                            "tags": [
+                                "Teal/cyan técnico em fundo escuro",
+                                "wordmark",
+                                "teal",
+                                "dark",
+                                "guidelines",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66fa8e483c9caf2f07319761.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-a84bcd2eb79b",
+                    "rationale": "Wordmark + estrela dupla sobre navy com halo cyan; temperatura de cor certa, mas atenção ao risco de \"glow de IA\" genérico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-neuron-ai-logo",
+                            "image": "/references/compozy-logo/pn-neuron-ai-logo.jpg",
+                            "label": "Neuron AI: logo sobre navy com halo cyan",
+                            "app": "Seysey Studios",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/730990583311461825/",
+                            "direction": "Logo · Navy + cyan",
+                            "tags": [
+                                "Navy + cyan",
+                                "logo",
+                                "wordmark",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "ai",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/92/0a/d9/920ad94d83d7204ff4e20887e03d5398.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-677e23aa3d3d",
+                    "rationale": "Bloco de cursor ao lado do texto vira o símbolo da marca de dev tool. Ideia simples e nativa de terminal para o Compozy (cursor = agente trabalhando).",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-coder-cursor",
+                            "image": "/references/compozy-logo/lg-coder-cursor.jpg",
+                            "label": "Coder: cursor piscante como mascote/sinal",
+                            "app": "Coder / Together",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/ZOqu2xX/",
+                            "direction": "Logo · Gradiente azul→cyan",
+                            "tags": [
+                                "Escuro com gradiente frio",
+                                "symbol",
+                                "cursor",
+                                "dev-tool",
+                                "terminal",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/68a445bc3c9caf26f917eb23.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-28857e1a59a8",
+                    "rationale": "Cinco fios convergem numa hélice e se separam de novo: metáfora visual direta para orquestrar vários agentes num só plano. Gradiente azul/cyan contido sobre preto.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-gemini-threads",
+                            "image": "/references/compozy-logo/lg-gemini-threads.jpg",
+                            "label": "Wordmark Gemini com fios que convergem e se separam",
+                            "app": "Google Gemini",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Zkezm4J/",
+                            "direction": "Logo · Gradiente azul→cyan",
+                            "tags": [
+                                "Gradiente azul→cyan sutil",
+                                "wordmark",
+                                "gradient",
+                                "orquestração",
+                                "ai",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6570b285b246ac1a25136e8e.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-b4206744ba60",
+                    "rationale": "Wordmark geométrico minúsculo sobre gradiente navy→cobalto→cyan; mostra como um gradiente sutil de fundo pode carregar a marca sem glow genérico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-neo-gradient",
+                            "image": "/references/compozy-logo/pn-neo-gradient.jpg",
+                            "label": "Wordmark Neo sobre gradiente cobalto→cyan",
+                            "app": "Neo (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/321374123422469265/",
+                            "direction": "Logo · Gradiente azul→cyan",
+                            "tags": [
+                                "Azul→cyan em gradiente",
+                                "logo",
+                                "wordmark",
+                                "blue",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/53/bb/a5/53bba57fcb64c79582f30c913c2eb7f4.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-de05f5accbf6",
+                    "rationale": "Wordmark ultra-bold onde letras viram pílulas que carregam texto. Ideia de wordmark que vira container de interface (status, labels).",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-aoto",
+                            "image": "/references/compozy-logo/lg-aoto.jpg",
+                            "label": "Wordmark AOTO com formas pill e linhas de texto",
+                            "app": "AOTO / Gärde Design",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/n1KgZ64/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "wordmark",
+                                "custom-type",
+                                "container",
+                                "brand-new",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6a2c29ae3c9caf38e407ea38.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-bd53438f4601",
+                    "rationale": "Concorrente direto no espaço de agentes de código: cubo isométrico + tipografia própria com ligaduras. Benchmark de quão sóbria é a marca de referência do setor.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-cursor-gothic",
+                            "image": "/references/compozy-logo/lg-cursor-gothic.jpg",
+                            "label": "Lockup Cursor: cubo + Cursor Gothic (Kimera)",
+                            "app": "Cursor / Kimera",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/hLQ3PNA/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "wordmark",
+                                "symbol",
+                                "ai-dev-tool",
+                                "custom-type",
+                                "benchmark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6aaab4d73c9caf3fc105a7a7.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-80d75f419128",
+                    "rationale": "Marca pixelada de AI com grade de formatos e laranja. Alternativa: como um símbolo bitmap modular escala em vários formatos; comparar com a direção azul.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-mistral-pixel",
+                            "image": "/references/compozy-logo/lg-mistral-pixel.jpg",
+                            "label": "Sistema de logo pixel do Mistral AI aplicado em formatos",
+                            "app": "Mistral AI / Sylvain Boyer Studio",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/FbSMbks/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Pixel/bitmap com acento quente",
+                                "symbol",
+                                "pixel",
+                                "ai",
+                                "formats",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67acc3da3c9caf1bb492513e.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-beccfb1a6c31",
+                    "rationale": "Wordmarks monospace dentro de células de grade, com barra atravessando o glifo. Linguagem de terminal/tabela para a tipografia da marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-newkid-mono-grid",
+                            "image": "/references/compozy-logo/lg-newkid-mono-grid.jpg",
+                            "label": "Wordmarks mono em caixas de grade com traço cortando o O",
+                            "app": "newkid",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/3lEUXuJ/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático mono",
+                                "wordmark",
+                                "mono",
+                                "grid",
+                                "terminal",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6798052b3c9caf1abc6bd7f2.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-6b0d95d4ebb0",
+                    "rationale": "Wordmark com letra-ícone bitmap desenhada em grade de pixels, com paleta de UI ao lado. Ideia: o 'o' ou 'z' do compozy como glifo de terminal.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-overmind-pixel",
+                            "image": "/references/compozy-logo/lg-overmind-pixel.jpg",
+                            "label": "Wordmark Overmind com 'O' bitmap sobre grade",
+                            "app": "Overmind / New Genre",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Ew_-cg8/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "wordmark",
+                                "bitmap",
+                                "grid",
+                                "dev-tool",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a6950cb3c9caf3d45bb8b19.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-22e0d3028a3a",
+                    "rationale": "Wordmark custom de infra de dados com ligaduras geométricas (r-e-r-u-n se encaixam). Referência de como 'compozy' pode ter letras que compõem umas com as outras.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-rerun",
+                            "image": "/references/compozy-logo/lg-rerun.jpg",
+                            "label": "Wordmark rerun (infra de dados p/ physical AI)",
+                            "app": "Rerun / Studio Gruhl",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/it_0msr/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "wordmark",
+                                "custom-type",
+                                "dev-tool",
+                                "ligature",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6a4e69b53c9caf3ace1e3f3e.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-edbbf26b1996",
+                    "rationale": "Wordmark serif-mono com glifo de agente sobre gradiente granulado preto; território \"agentic\" mais sóbrio.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-agentic-ui",
+                            "image": "/references/compozy-logo/pn-agentic-ui.jpg",
+                            "label": "Agentic UI: wordmark em preto com grão",
+                            "app": "Agentic UI",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/245798092158980898/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "logo",
+                                "wordmark",
+                                "alternative",
+                                "dark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/dd/7c/8c/dd7c8c71d1bb47ca80a8b04e44a2a272.jpg",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-03d46fa103a7",
+                    "rationale": "Wordmark de empresa de IA (Modular) com linhas de construção sobre preto; prova de que um monocromático técnico pode ser caloroso e preciso.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-metalab-modular",
+                            "image": "/references/compozy-logo/pn-metalab-modular.jpg",
+                            "label": "Modular (MetaLab): wordmark com grade de construção",
+                            "app": "Modular / MetaLab",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/67061481944532557/",
+                            "direction": "Logo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "logo",
+                                "wordmark",
+                                "alternative",
+                                "dark",
+                                "ai",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/69/ec/bf/69ecbf70187c046fc5350e48383c84b6.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-ffcce6fc0623",
+                    "rationale": "Wordmark slab com símbolo em traço pixelado e barras de UI verdes. Mostra a lógica wordmark + tipografia própria + símbolo-glifo para marca de software.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-mozilla",
+                            "image": "/references/compozy-logo/lg-mozilla.jpg",
+                            "label": "Sistema de wordmark + símbolo pixel do Mozilla",
+                            "app": "Mozilla / Jones Knowles Ritchie",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/LqvoxCa/",
+                            "direction": "Logo · Alternativa · Verde-ácido",
+                            "tags": [
+                                "Monocromático com acento verde",
+                                "wordmark",
+                                "pixel",
+                                "system",
+                                "software",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66f3fc5d3c9caf16ce1a1b4f.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-3f275101aab9",
+                    "rationale": "Wordmark desenhado em grade de construção com pontos e um feixe azul→violeta. Útil como referência de apresentação técnica do logo (blueprint).",
+                    "extra": {
+                        "legacy": {
+                            "id": "lg-wordmark-construction-gradient",
+                            "image": "/references/compozy-logo/lg-wordmark-construction-gradient.jpg",
+                            "label": "Construção geométrica de wordmark com feixe de luz em gradiente",
+                            "app": "Behance (AI identity)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/lXwQDmE/",
+                            "direction": "Logo · Alternativa · Violeta",
+                            "tags": [
+                                "Gradiente azul→violeta",
+                                "wordmark",
+                                "construção",
+                                "gradient",
+                                "ai",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66e19bd20ac818c019675430.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-872d74df1b0c",
+                    "rationale": "Símbolo em bloco aplicado em volume azul puro; mostra força de um azul cobalto chapado como cor proprietária.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-bright-blue-box",
+                            "image": "/references/compozy-logo/pn-bright-blue-box.jpg",
+                            "label": "Bright Blue Box: símbolo em cubo e capacete",
+                            "app": "Bright Blue Box (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/729231364718826990/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "symbol",
+                                "mark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/90/04/9e/90049ed120cb7fe77b32f61c9763a20f.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-26ad490d4e68",
+                    "rationale": "Símbolo de traço único em azul elétrico sobre fundo quase preto; monolinha técnica que lembra loop/nó, ponte direta para redesenhar o símbolo atual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-globex-symbol",
+                            "image": "/references/compozy-logo/pn-globex-symbol.jpg",
+                            "label": "Símbolo Globex em outdoor escuro",
+                            "app": "Globex / Obraz (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/942378290782746142/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "symbol",
+                                "mark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/50/ed/de/50edde8955034e1f9039d579531b6fb6.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-57ab5ff220ae",
+                    "rationale": "Símbolo branco recortado sobre azul com faixas de velocidade; sugere movimento/orquestração com geometria simples.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-r79-blue-mark",
+                            "image": "/references/compozy-logo/pn-r79-blue-mark.jpg",
+                            "label": "Marca geométrica em azul com motion blur",
+                            "app": "r79 (Behance, 20 Logos & Marks)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/923237992380793413/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "symbol",
+                                "mark",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/ae/48/76/ae48764a4bf9241588d3fab65162f056.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-499689393f95",
+                    "rationale": "Camadas concêntricas azul/cyan que vão do círculo ao quadrado. Ideia de símbolo-em-camadas com profundidade fria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-circle-to-square-blue",
+                            "image": "/references/compozy-logo/sy-circle-to-square-blue.jpg",
+                            "label": "Anéis concêntricos azuis transitando de círculo a quadrado",
+                            "app": "Estudo 3D",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/W_lWNhO/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico em camadas",
+                                "symbol",
+                                "camadas",
+                                "azul",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67af1d7d3c9caf1bca038053.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-f7985f3c8697",
+                    "rationale": "Signos de nós conectados (cruz, X) em preto sobre branco e azul elétrico. Mostra glifos de conexão sem cair em rede neural.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-noos-signs-blue",
+                            "image": "/references/compozy-logo/sy-noos-signs-blue.jpg",
+                            "label": "Signos de conexão em livro azul/branco",
+                            "app": "Aino / Noos Digital",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/24uAhfb/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico + mono",
+                                "symbol",
+                                "conexão",
+                                "azul-eletrico",
+                                "glyphs",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/63fe7325496313b22ef510d0.avif",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-efe5ad7ccf92",
+                    "rationale": "Cluster de pétalas/módulos agrupados em branco sobre azul elétrico com grotesca arredondada. Mostra o azul puro como fundo de marca com símbolo modular.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-quantum-cluster-blue",
+                            "image": "/references/compozy-logo/sy-quantum-cluster-blue.jpg",
+                            "label": "Símbolo Quantum (cluster de módulos) sobre azul",
+                            "app": "Quantum (Behance)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/eTYDOzq/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "symbol",
+                                "azul-eletrico",
+                                "modular",
+                                "cluster",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6755f08d3c9caf1682b16aeb.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-b35a49386b82",
+                    "rationale": "Cada forma se conecta à próxima por um entalhe, como peça de quebra-cabeça, com luz azul interna. Metáfora forte de composição para o símbolo do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-yandex-notch-blue",
+                            "image": "/references/compozy-logo/sy-yandex-notch-blue.jpg",
+                            "label": "Formas que se encaixam por entalhes (Yandex Music)",
+                            "app": "Yandex Music / Combine",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/eTvbaC4/",
+                            "direction": "Símbolo · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico com brilho",
+                                "symbol",
+                                "encaixe",
+                                "azul",
+                                "system",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6aba16a53c9caf40d265a398.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-fb0ae17c9cf6",
+                    "rationale": "Letra formada por um plano dobrado sobre navy: um único módulo que se encaixa em si mesmo. Ideia para 'compor' com uma peça só.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-audinate-fold",
+                            "image": "/references/compozy-logo/sy-audinate-fold.jpg",
+                            "label": "Símbolo A dobrado do Audinate",
+                            "app": "Audinate / Bedow",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/m492-yI/",
+                            "direction": "Símbolo · Navy + cyan",
+                            "tags": [
+                                "Navy profundo + branco",
+                                "symbol",
+                                "fold",
+                                "navy",
+                                "monogram",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6736612f3c9caf10bf44e0c5.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 32,
+                    "ref": "r-c0053af587e8",
+                    "rationale": "Monograma C em anéis concêntricos com grid de construção sobre navy. Referência direta para um monograma 'C' de Compozy feito de camadas.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-calendly-c",
+                            "image": "/references/compozy-logo/sy-calendly-c.jpg",
+                            "label": "Construção do símbolo C do Calendly em navy",
+                            "app": "Calendly / Smith & Diction",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/XeWMyBC/",
+                            "direction": "Símbolo · Navy + cyan",
+                            "tags": [
+                                "Navy profundo + azul",
+                                "monogram-c",
+                                "construção",
+                                "navy",
+                                "camadas",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a918c173c9caf3ee00144ae.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 33,
+                    "ref": "r-90d685bae781",
+                    "rationale": "Três placas de vidro sobrepostas formando um ícone. Referência para app icon do Compozy (camadas de agentes) em material frio.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-layers-icon",
+                            "image": "/references/compozy-logo/sy-layers-icon.jpg",
+                            "label": "Ícone de app Layers: placas translúcidas empilhadas",
+                            "app": "Layers / Syncrely Studio",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/AZ3E1nj/",
+                            "direction": "Símbolo · Navy + cyan",
+                            "tags": [
+                                "Escuro com vidro frio",
+                                "symbol",
+                                "app-icon",
+                                "camadas",
+                                "glass",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/680aafc23c9caf21472811f0.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 34,
+                    "ref": "r-cc461b569d2a",
+                    "rationale": "Primitivas geométricas em azul→cyan sobre preto, cada uma num frame. Referência para família de ícones (tasks, loops, worktrees) derivada do símbolo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-icon-set-gradient",
+                            "image": "/references/compozy-logo/sy-icon-set-gradient.jpg",
+                            "label": "Set de ícones geométricos com gradiente azul/cyan",
+                            "app": "Estudo de ícones",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/sP_J79M/",
+                            "direction": "Símbolo · Gradiente azul→cyan",
+                            "tags": [
+                                "Gradiente azul→cyan sutil",
+                                "icons",
+                                "gradient",
+                                "azul",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/69b947ec3c9caf36106068d2.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 35,
+                    "ref": "r-e4a39772fee1",
+                    "rationale": "Placas isométricas empilhadas com a camada ativa em azul e rótulos mono. Base para um símbolo/ilustração de 'stack' do control plane.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-iso-layers-blue",
+                            "image": "/references/compozy-logo/sy-iso-layers-blue.jpg",
+                            "label": "Diagrama isométrico de camadas com módulo azul",
+                            "app": "Estudo de sistema (vídeo)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/xmx9sgj/",
+                            "direction": "Símbolo · Azul sobre claro",
+                            "tags": [
+                                "Azul técnico sobre claro",
+                                "symbol",
+                                "isométrico",
+                                "camadas",
+                                "azul",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/692576963c9caf32a9a61db4.mp4",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 36,
+                    "ref": "r-4a8e8ed42536",
+                    "rationale": "Letra recortada por blocos de pixel, preto sobre branco. Ponte entre monograma e linguagem de software.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-a-pixel-cut",
+                            "image": "/references/compozy-logo/sy-a-pixel-cut.jpg",
+                            "label": "Símbolo A com recorte pixel",
+                            "app": "Logofolio (marks)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/CE0c6px/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "monogram",
+                                "pixel",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/69ef82d43c9caf374cd17256.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 37,
+                    "ref": "r-a9e46a388cca",
+                    "rationale": "Três módulos que apontam para um centro sem se tocar formam uma figura. Leitura de coordenação entre partes independentes (agentes) sem clichê de rede.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-arclume-triad",
+                            "image": "/references/compozy-logo/sy-arclume-triad.jpg",
+                            "label": "Símbolo Arclume: três peças convergindo",
+                            "app": "Arclume / Typefool",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/EMv-HXz/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "triad",
+                                "convergência",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6808b5363c9caf213a6c23ee.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 38,
+                    "ref": "r-0a794fd214d3",
+                    "rationale": "Dois C em forma de trilho/pílula encaixados. Referência de monograma C geométrico e horizontal.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-cc-monogram",
+                            "image": "/references/compozy-logo/sy-cc-monogram.jpg",
+                            "label": "Monograma CC em pílula",
+                            "app": "Culte Commun",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/5buvaV-/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "monogram-c",
+                                "pílula",
+                                "encaixe",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67f856213c9caf1fa2ef6dd3.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 39,
+                    "ref": "r-fdf977465290",
+                    "rationale": "Símbolo de quatro círculos e wordmark construídos com o mesmo módulo, mostrando a relação geométrica entre ambos. Útil para pensar sistema símbolo+wordmark coerentes.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-covo-logo-grid",
+                            "image": "/references/compozy-logo/sy-covo-logo-grid.jpg",
+                            "label": "Logo grid do Covo: símbolo de 4 círculos + wordmark",
+                            "app": "Covo (estudo)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/ANmm_zr/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "wordmark",
+                                "grid",
+                                "círculos",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6ac660223c9caf41fbcc420e.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 40,
+                    "ref": "r-db10244bca5e",
+                    "rationale": "Quatro círculos sobrepostos com pontos de ancoragem num losango: símbolo de partes que se compõem. Mais racional que o nó de 4 lóbulos atual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-four-circle-grid",
+                            "image": "/references/compozy-logo/sy-four-circle-grid.jpg",
+                            "label": "Grid de construção de símbolo com quatro círculos interligados",
+                            "app": "Symbol Grid (estudo)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/CVqMLv3/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "construção",
+                                "círculos",
+                                "compor",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6ac65e1c3c9caf41fbb2064e.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 41,
+                    "ref": "r-a58c42e230b8",
+                    "rationale": "Linha contínua dobrando em volumes isométricos, apresentada em grade. Símbolo-blueprint que sugere estrutura/caixas sendo montadas.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-iso-line-mark",
+                            "image": "/references/compozy-logo/sy-iso-line-mark.jpg",
+                            "label": "Símbolo em traço isométrico sobre grid",
+                            "app": "Estudo de símbolo (X)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/UoCAIJ3/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "isométrico",
+                                "linha",
+                                "grid",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/690acb333c9caf3235bef5bd.mp4",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 42,
+                    "ref": "r-a59cdb866f09",
+                    "rationale": "Um mesmo monograma gera 12 variações com regras fixas. Ideia de símbolo que muda conforme o estado do agente/loop. Imagem pequena.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-mn-dynamic",
+                            "image": "/references/compozy-logo/sy-mn-dynamic.jpg",
+                            "label": "Sistema de logo dinâmico MN (variações do mesmo glifo)",
+                            "app": "MN Dynamic Logo System",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/eosxSxO/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "dinâmico",
+                                "variações",
+                                "monogram",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/685ed4e63c9caf2500624403.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 43,
+                    "ref": "r-8c811d34385f",
+                    "rationale": "Três nós orgânicos conectados a um anel. Próximo do símbolo de lóbulos atual; útil como contraponto do que evitar ou de como evoluir sem romper.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-node-blob",
+                            "image": "/references/compozy-logo/sy-node-blob.jpg",
+                            "label": "Símbolo de três nós ligados a um anel central",
+                            "app": "Logofolio",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/OvI78m0/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "nós",
+                                "anel",
+                                "evolução",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/69eaccef3c9caf3736b95bfb.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 44,
+                    "ref": "r-078a422a4214",
+                    "rationale": "Seis círculos dispostos em anel conectados ao centro, em traço fino sobre preto. Diagrama de control plane: um núcleo coordenando nós.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-orbit-structure",
+                            "image": "/references/compozy-logo/sy-orbit-structure.jpg",
+                            "label": "Estrutura de símbolo com seis círculos em órbita",
+                            "app": "ObrazurBrands",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/77dw5rQ/",
+                            "direction": "Símbolo · Forma neutra",
+                            "tags": [
+                                "Forma neutra (aplicável ao azul/cyan)",
+                                "symbol",
+                                "órbita",
+                                "construção",
+                                "dark",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67b913983c9caf1c207c7bb0.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 45,
+                    "ref": "r-c4132528be72",
+                    "rationale": "Asterisco de traços grossos em branco sobre preto; símbolo de nó/hub radical que poderia substituir o loop de 4 lóbulos.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-basedfolio-asterisk",
+                            "image": "/references/compozy-logo/pn-basedfolio-asterisk.jpg",
+                            "label": "Símbolo asterisco BASED/FOLIO",
+                            "app": "THUGGERMADE (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1054897912736342623/",
+                            "direction": "Símbolo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "symbol",
+                                "mark",
+                                "alternative",
+                                "dark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/49/9e/7a/499e7a7b1f5839ba30576c96c48f21a7.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 46,
+                    "ref": "r-52f36e019330",
+                    "rationale": "Folha com 12 símbolos geométricos mono; bom mapa de abordagens (estrela, grade, hélice) para explorar o novo símbolo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-kitlim-tech-marks",
+                            "image": "/references/compozy-logo/pn-kitlim-tech-marks.jpg",
+                            "label": "Grade de 12 símbolos tech",
+                            "app": "Kitlim Designs",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/723672233914520924/",
+                            "direction": "Símbolo · Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "symbol",
+                                "mark",
+                                "alternative",
+                                "dark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/ea/c7/19/eac719ebbe9a6bcda86f67ae4b09ba12.jpg",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 47,
+                    "ref": "r-280992be0c1e",
+                    "rationale": "Quatro módulos em L que se encaixam em volta de um vazio, com grotesca. Símbolo de encaixe/composição que lembra o nó atual mas em versão geométrica.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-hyperx-modular",
+                            "image": "/references/compozy-logo/sy-hyperx-modular.jpg",
+                            "label": "Símbolo hyperx de 4 blocos encaixados + wordmark",
+                            "app": "hyperx (Behance)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/1HH6uWw/",
+                            "direction": "Símbolo · Alternativa · Outra",
+                            "tags": [
+                                "Gradiente pastel frio",
+                                "symbol",
+                                "modular",
+                                "encaixe",
+                                "wordmark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6718cfac3c9caf1afaaebfe0.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 48,
+                    "ref": "r-cbc2f77c482c",
+                    "rationale": "Marca de dev empilhando camadas como linguagem gráfica. Mostra a ideia de 'camadas' virando sistema inteiro; paleta quente é só contraste.",
+                    "extra": {
+                        "legacy": {
+                            "id": "sy-stackoverflow-koto",
+                            "image": "/references/compozy-logo/sy-stackoverflow-koto.jpg",
+                            "label": "Rebrand Stack Overflow: símbolo de empilhamento e sistema",
+                            "app": "Stack Overflow / Koto",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/X2m2Elr/",
+                            "direction": "Símbolo · Alternativa · Outra",
+                            "tags": [
+                                "Cor vibrante (alternativa)",
+                                "symbol",
+                                "camadas",
+                                "dev",
+                                "system",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6a5fa22b3c9caf3b60f8dfb8.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "e5c3f791d7adb7ea9dea4a859e4fa86b98bbbde1cc23ae6fc6a294e51c2a08c2",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "08c49cc7-b92f-4ea1-91bb-a732c6832c50",
+            "round": 1,
+            "ref": "r-0add99cf73a3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:25.492Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1d266f47-2f8b-4932-ac65-0c44c0bb254d",
+            "round": 1,
+            "ref": "r-44c04ce047b7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:27.775Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3f9da9e1-6a67-4ef3-849a-e892e2082522",
+            "round": 1,
+            "ref": "r-9e65619f2544",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:33.617Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "eeec32ce-4d8d-40b6-80de-9e5f6caed973",
+            "round": 1,
+            "ref": "r-9ab589249dc6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:37.226Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e9e5e8a7-0461-40f1-b174-0771fcabd9d0",
+            "round": 1,
+            "ref": "r-df2904779983",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:40.375Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8f6a431d-c1ff-436e-bd22-d4e61a7dad1f",
+            "round": 1,
+            "ref": "r-ff8344127d39",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:46.333Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "04ae8a7e-4fe2-43ec-afb7-be7b533e5f42",
+            "round": 1,
+            "ref": "r-c508da9a7cc2",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:48.350Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bb5c9dd3-d359-4908-bf4f-93d7980bf587",
+            "round": 1,
+            "ref": "r-329249cfefe0",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:50.217Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "aa0c2883-0a29-4444-ade8-d8e517493898",
+            "round": 1,
+            "ref": "r-a38b6d3efc6f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:51.275Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f4266e90-1f0c-4697-9dd9-9a77dfd6852e",
+            "round": 1,
+            "ref": "r-a84bcd2eb79b",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:52.700Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "80e64dfc-336d-45dd-a5a0-8d10bb1cb554",
+            "round": 1,
+            "ref": "r-677e23aa3d3d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:54.409Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b081baa6-8cea-421c-a698-84ddf0498715",
+            "round": 1,
+            "ref": "r-28857e1a59a8",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:55.942Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f5bb5875-a844-4195-a7c6-de6938e1c2a6",
+            "round": 1,
+            "ref": "r-b4206744ba60",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:58.234Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "82c3fc7d-7e7a-4afc-8056-3eb0492cd8d2",
+            "round": 1,
+            "ref": "r-de05f5accbf6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:22:59.559Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d67f45d5-a8b9-4414-8677-f382e75e22d0",
+            "round": 1,
+            "ref": "r-bd53438f4601",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:00.817Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "52fef1ea-5e26-40f2-aab8-76b0002a20a6",
+            "round": 1,
+            "ref": "r-80d75f419128",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:02.359Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "75ac6250-16b4-4802-8479-8ee28e03835f",
+            "round": 1,
+            "ref": "r-beccfb1a6c31",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:03.900Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "22cadbb7-18cb-4942-87fb-8197de43bee8",
+            "round": 1,
+            "ref": "r-6b0d95d4ebb0",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:05.351Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "84463cea-0367-40f0-a056-f6c27d655d64",
+            "round": 1,
+            "ref": "r-22e0d3028a3a",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:07.192Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fa7baecf-cc7a-4706-9235-a7282f4b85ce",
+            "round": 1,
+            "ref": "r-edbbf26b1996",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:08.842Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "94c8d7e3-0df6-4cdd-91ba-f40243a6a748",
+            "round": 1,
+            "ref": "r-03d46fa103a7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:11.192Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2e4bf4c8-4370-486d-a521-bb77d88a3711",
+            "round": 1,
+            "ref": "r-ffcce6fc0623",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:12.425Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "335c5628-5156-4cd2-9080-63550625b4cd",
+            "round": 1,
+            "ref": "r-3f275101aab9",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:15.308Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "18dfbd7e-cd8f-4a16-9227-541b443bdaca",
+            "round": 1,
+            "ref": "r-872d74df1b0c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:16.559Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1326f45a-bb63-4f2b-9bd0-62a74b9ada01",
+            "round": 1,
+            "ref": "r-26ad490d4e68",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:17.734Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c92ac013-66f6-4984-9788-684b5309c516",
+            "round": 1,
+            "ref": "r-57ab5ff220ae",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:18.758Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3bdf1882-37d5-4031-9316-f7c7459a19e4",
+            "round": 1,
+            "ref": "r-499689393f95",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:20.033Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5a8d12ad-7c07-4436-b429-e6adb542ba37",
+            "round": 1,
+            "ref": "r-f7985f3c8697",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:21.342Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "75831933-7524-4450-b3e8-2377e5c21b9c",
+            "round": 1,
+            "ref": "r-efe5ad7ccf92",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:22.392Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "002d782c-7ef9-4c5a-87cd-dc4d1f6fe410",
+            "round": 1,
+            "ref": "r-b35a49386b82",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:26.125Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7abdb168-81c1-4ee6-a5cd-29d2bf6361aa",
+            "round": 1,
+            "ref": "r-fb0ae17c9cf6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:27.125Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "558d22f0-e87f-46d4-a883-139e20d36d0b",
+            "round": 1,
+            "ref": "r-c0053af587e8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:29.250Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0ecd7e0a-8b61-45ac-966b-49009a5242c6",
+            "round": 1,
+            "ref": "r-90d685bae781",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:32.259Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "978679b2-c61c-408c-9b36-032bc5960291",
+            "round": 1,
+            "ref": "r-cc461b569d2a",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:34.658Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2e951947-97a5-4215-b363-b0440b203bbb",
+            "round": 1,
+            "ref": "r-e4a39772fee1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:35.576Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "75d47890-f46c-4f07-84ac-dd56cd8cbb8e",
+            "round": 1,
+            "ref": "r-4a8e8ed42536",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:36.425Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6269500a-f058-4ff3-9cd2-266d0735a755",
+            "round": 1,
+            "ref": "r-a9e46a388cca",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:37.675Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "10571139-1216-4c1e-8340-b6ea810553ea",
+            "round": 1,
+            "ref": "r-0a794fd214d3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:38.775Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "97822afa-b6d0-472e-9739-c4270ad6288e",
+            "round": 1,
+            "ref": "r-fdf977465290",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:41.575Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5e970d0a-2d82-4bc2-ad8d-a3dc65fa160d",
+            "round": 1,
+            "ref": "r-db10244bca5e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:44.425Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "970595df-a626-438f-8aab-51285900a4b6",
+            "round": 1,
+            "ref": "r-a58c42e230b8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:48.151Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9d233d84-2b45-4712-b906-2d487f16da08",
+            "round": 1,
+            "ref": "r-a59cdb866f09",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:52.325Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "4d987206-5e60-42b7-a120-715f0f57cf79",
+            "round": 1,
+            "ref": "r-8c811d34385f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:53.434Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f35f16ab-31a9-49f6-a766-cb0ada2317a5",
+            "round": 1,
+            "ref": "r-078a422a4214",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:23:58.568Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "48032eaf-7fd7-4a1e-94db-1c1bdb1c2362",
+            "round": 1,
+            "ref": "r-c4132528be72",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:01.892Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0ab4f33e-1f53-4d06-80ef-7a733b16495e",
+            "round": 1,
+            "ref": "r-52f36e019330",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:05.609Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a705ccdb-c2e4-45e8-b179-f898f98c1b10",
+            "round": 1,
+            "ref": "r-280992be0c1e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:06.742Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "82b62bce-4b9d-46b7-bc17-e5a264d1c527",
+            "round": 1,
+            "ref": "r-cbc2f77c482c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:10.083Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Referências · rodada 1",
+            "order": 101,
+            "description": "Wordmarks e símbolos de marcas de tecnologia para o rebranding do Compozy, saindo do nó laranja e do wordmark editorial.",
+            "collection": "compozy-logo",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}

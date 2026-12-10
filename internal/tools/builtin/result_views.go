@@ -59,7 +59,6 @@ var singleResultFamilies = []map[toolspkg.ToolID]SingleResultReason{
 	singleResultAutomation,
 	singleResultLoop,
 	singleResultGoal,
-	singleResultTask,
 	singleResultWorkspace,
 	singleResultWorktree,
 	singleResultProfile,

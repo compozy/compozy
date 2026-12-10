@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,23 @@ type parsedHookMatcher struct {
 	ChildSessionID    string `yaml:"child_session_id,omitempty"       toml:"child_session_id,omitempty"`
 	SpawnRole         string `yaml:"spawn_role,omitempty"             toml:"spawn_role,omitempty"`
 	ReleaseReason     string `yaml:"release_reason,omitempty"         toml:"release_reason,omitempty"`
+
+	Autonomy *parsedAutonomyMatcher `yaml:"autonomy,omitempty" toml:"autonomy,omitempty"`
+}
+
+type parsedAutonomyMatcher struct {
+	TaskID          string `yaml:"task_id,omitempty"                toml:"task_id,omitempty"`
+	RunID           string `yaml:"run_id,omitempty"                 toml:"run_id,omitempty"`
+	LoopRunID       string `yaml:"loop_run_id,omitempty"            toml:"loop_run_id,omitempty"`
+	LoopName        string `yaml:"loop_name,omitempty"              toml:"loop_name,omitempty"`
+	NodeID          string `yaml:"node_id,omitempty"                toml:"node_id,omitempty"`
+	WorkflowID      string `yaml:"workflow_id,omitempty"            toml:"workflow_id,omitempty"`
+	CoordinatorID   string `yaml:"coordinator_session_id,omitempty" toml:"coordinator_session_id,omitempty"`
+	ParentSessionID string `yaml:"parent_session_id,omitempty"      toml:"parent_session_id,omitempty"`
+	RootSessionID   string `yaml:"root_session_id,omitempty"        toml:"root_session_id,omitempty"`
+	ChildSessionID  string `yaml:"child_session_id,omitempty"       toml:"child_session_id,omitempty"`
+	SpawnRole       string `yaml:"spawn_role,omitempty"             toml:"spawn_role,omitempty"`
+	ReleaseReason   string `yaml:"release_reason,omitempty"         toml:"release_reason,omitempty"`
 }
 
 type hookValidationExecutor struct {
@@ -119,6 +137,17 @@ func appendNormalizedHookDecl(dst []hookspkg.HookDecl, idx int, decl hookspkg.Ho
 	if !decl.EnabledValue() {
 		return dst, nil
 	}
+	if isRetired, _ := hookspkg.IsRetiredHookDecl(decl); isRetired {
+		if err := hookspkg.ValidateLoadedHookDecl(decl); err != nil {
+			return nil, fmt.Errorf(
+				"config: validate retired hook declaration %d (%q): %w",
+				idx,
+				strings.TrimSpace(decl.Name),
+				err,
+			)
+		}
+		return append(dst, decl), nil
+	}
 	resolved, err := hookspkg.NormalizeHookDecl(decl, hookDeclarationResolver)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -136,7 +165,7 @@ func (c HooksConfig) Validate() error {
 	if len(c.Declarations) == 0 {
 		return nil
 	}
-	if err := hookspkg.ValidateHookDecls(c.Declarations); err != nil {
+	if err := hookspkg.ValidateLoadedHookDecls(c.Declarations); err != nil {
 		return fmt.Errorf("hooks.declarations: %w", err)
 	}
 	return nil
@@ -245,6 +274,23 @@ func (m *parsedHookMatcher) toHookMatcher(scopeAgentName string) (hookspkg.HookM
 		ChildSessionID:       strings.TrimSpace(m.ChildSessionID),
 		SpawnRole:            strings.TrimSpace(m.SpawnRole),
 		ReleaseReason:        strings.TrimSpace(m.ReleaseReason),
+	}
+	if m.Autonomy != nil {
+		autonomy.TaskID = cmp.Or(autonomy.TaskID, strings.TrimSpace(m.Autonomy.TaskID))
+		autonomy.RunID = cmp.Or(autonomy.RunID, strings.TrimSpace(m.Autonomy.RunID))
+		autonomy.LoopRunID = strings.TrimSpace(m.Autonomy.LoopRunID)
+		autonomy.LoopName = strings.TrimSpace(m.Autonomy.LoopName)
+		autonomy.NodeID = strings.TrimSpace(m.Autonomy.NodeID)
+		autonomy.WorkflowID = cmp.Or(autonomy.WorkflowID, strings.TrimSpace(m.Autonomy.WorkflowID))
+		autonomy.CoordinatorSessionID = cmp.Or(
+			autonomy.CoordinatorSessionID,
+			strings.TrimSpace(m.Autonomy.CoordinatorID),
+		)
+		autonomy.ParentSessionID = cmp.Or(autonomy.ParentSessionID, strings.TrimSpace(m.Autonomy.ParentSessionID))
+		autonomy.RootSessionID = cmp.Or(autonomy.RootSessionID, strings.TrimSpace(m.Autonomy.RootSessionID))
+		autonomy.ChildSessionID = cmp.Or(autonomy.ChildSessionID, strings.TrimSpace(m.Autonomy.ChildSessionID))
+		autonomy.SpawnRole = cmp.Or(autonomy.SpawnRole, strings.TrimSpace(m.Autonomy.SpawnRole))
+		autonomy.ReleaseReason = cmp.Or(autonomy.ReleaseReason, strings.TrimSpace(m.Autonomy.ReleaseReason))
 	}
 	if !emptyParsedAutonomyMatcher(autonomy) {
 		matcher.Autonomy = &autonomy
@@ -374,6 +420,9 @@ func parsedHookMatcherFromHookMatcher(
 func emptyParsedAutonomyMatcher(matcher hookspkg.AutonomyMatcher) bool {
 	return matcher.TaskID == "" &&
 		matcher.RunID == "" &&
+		matcher.LoopRunID == "" &&
+		matcher.LoopName == "" &&
+		matcher.NodeID == "" &&
 		matcher.WorkflowID == "" &&
 		matcher.CoordinatorSessionID == "" &&
 		matcher.ParentSessionID == "" &&

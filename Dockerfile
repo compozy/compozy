@@ -12,6 +12,7 @@ COPY cmd/compozy-cloud ./cmd/compozy-cloud
 COPY internal/cloud ./internal/cloud
 COPY internal/remoteproto ./internal/remoteproto
 COPY internal/redact ./internal/redact
+COPY internal/actor ./internal/actor
 COPY packages/brand/cloud_assets.go ./packages/brand/cloud_assets.go
 COPY packages/brand/public/brand/visuals/swarm-1280.jpg packages/brand/public/brand/visuals/swarm-portrait-1280.jpg ./packages/brand/public/brand/visuals/
 COPY packages/brand/public/brand/visuals/cone-1280.jpg packages/brand/public/brand/visuals/cone-portrait-1280.jpg ./packages/brand/public/brand/visuals/

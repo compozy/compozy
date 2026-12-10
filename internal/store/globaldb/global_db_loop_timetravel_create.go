@@ -9,7 +9,7 @@ import (
 
 func (g *LoopRepo) createRerunWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request looppkg.RerunStoreRequest,
 	result *looppkg.RerunResult,
 	replayed *bool,
@@ -61,7 +61,7 @@ func (g *LoopRepo) createRerunWithExecutor(
 
 func insertRerunGeneration(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	current looppkg.Run,
 	request looppkg.RerunStoreRequest,
 ) error {
@@ -93,20 +93,15 @@ func insertRerunGeneration(
 
 func (g *LoopRepo) restartRerunCoordinator(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	current *looppkg.Run,
 	request looppkg.RerunStoreRequest,
 ) error {
 	current.Status = looppkg.StatusRunning
 	current.Generation = int(request.Intent.Generation)
 	current.PauseRequested = false
-	if err := g.repairLoopCoordinatorTaskWithExecutor(
-		ctx, exec, *current, loopCoordinatorTaskID(current.ID), request.At,
-	); err != nil && !errorsIsTaskNotFound(err) {
-		return err
-	}
 	generation := int(request.Intent.Generation)
-	_, _, err := g.reserveLoopCoordinatorRunWithExecutor(
+	_, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(
 		ctx, exec, *current, loopCoordinatorStartOrigin(), request.At,
 		loopCoordinatorRunID(current.ID, generation), loopCoordinatorIdempotencyKey(current.ID, generation),
 	)
@@ -119,7 +114,7 @@ func rerunBusyError() error {
 
 func (g *LoopRepo) createForkWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request looppkg.ForkStoreRequest,
 	created *looppkg.Run,
 	replayed *bool,
@@ -154,7 +149,7 @@ func (g *LoopRepo) createForkWithExecutor(
 
 func replayFork(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request looppkg.ForkStoreRequest,
 	prior storedTimeTravelReplay,
 	created *looppkg.Run,
@@ -173,7 +168,7 @@ func replayFork(
 
 func (g *LoopRepo) insertForkCandidate(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request looppkg.ForkStoreRequest,
 ) (looppkg.Run, error) {
 	candidate, err := applyLoopStartConcurrencyPolicy(ctx, exec, *request.Child, request.Concurrency)
@@ -202,7 +197,7 @@ func (g *LoopRepo) insertForkCandidate(
 
 func (g *LoopRepo) initializeForkGenerations(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	candidate looppkg.Run,
 	request looppkg.ForkStoreRequest,
 ) error {
@@ -224,13 +219,13 @@ func (g *LoopRepo) initializeForkGenerations(
 
 func (g *LoopRepo) finishFork(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	source looppkg.Run,
 	candidate looppkg.Run,
 	request looppkg.ForkStoreRequest,
 ) error {
 	if candidate.Status == looppkg.StatusRunning {
-		if _, _, err := g.reserveLoopCoordinatorRunWithExecutor(
+		if _, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(
 			ctx, exec, candidate, loopCoordinatorStartOrigin(), request.At,
 			loopCoordinatorRunID(candidate.ID, 2), loopCoordinatorIdempotencyKey(candidate.ID, 2),
 		); err != nil {

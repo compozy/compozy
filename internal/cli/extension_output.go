@@ -279,7 +279,7 @@ func extensionRuntimeSummary(item *ExtensionRecord) string {
 		if skipped := extensionSkippedComponentCount(item.Diagnostics); skipped > 0 {
 			component := "components"
 			if skipped == 1 {
-				component = "component"
+				component = cliComponentKey
 			}
 			return fmt.Sprintf("running (%d %s skipped)", skipped, component)
 		}

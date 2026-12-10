@@ -5,13 +5,11 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"os/exec"
 	"testing"
 	"time"
 
-	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,22 +52,6 @@ func TestDaemonE2EMCPServeProjectsWorkspaceBoundHostAPI(t *testing.T) {
 		}](t, ctx, clientA, "compozy_host__sessions__list", map[string]any{})
 		if !mcpServeSessionListContains(listedSessions, createdSession.SessionID) {
 			t.Fatalf("sessions/list = %#v, want %q", listedSessions, createdSession.SessionID)
-		}
-
-		createdTask := callMCPServeToolJSON[struct {
-			ID string `json:"id"`
-		}](t, ctx, clientA, "compozy_host__tasks__create", map[string]any{
-			"title": "MCP-created task",
-		})
-		if createdTask.ID == "" {
-			t.Fatal("tasks/create returned an empty task ID")
-		}
-		var nativeTask compozycontract.TaskDetailResponse
-		if err := harness.HTTPJSON(ctx, http.MethodGet, "/api/tasks/"+createdTask.ID, nil, &nativeTask); err != nil {
-			t.Fatalf("native HTTP GetTask(%q) error = %v", createdTask.ID, err)
-		}
-		if nativeTask.Task.Task.ID != createdTask.ID || nativeTask.Task.Task.WorkspaceID != harness.WorkspaceID {
-			t.Fatalf("native task = %#v, want MCP task in workspace A", nativeTask.Task)
 		}
 
 		workspaceB := t.TempDir()

@@ -213,7 +213,7 @@ func pauseFatiguedInstance(
 			return err
 		}
 		req.Report = &agentinstance.ReportInput{
-			Kind: "failure",
+			Kind: instanceReportKindFailure,
 			Payload: []byte(
 				`{"reason":"fatigue","detail":"Proactive checks paused after consecutive failures."}`,
 			),
@@ -323,8 +323,8 @@ func finalizeCheckInActivity(
 	if req.Report == nil && summary.WritesDone+summary.WritesMaybe > 0 {
 		payload, err := json.Marshal(
 			map[string]any{
-				"reason": "check_in_activity",
-				"detail": checkInActivityDetail(summary.WritesDone, summary.WritesMaybe),
+				loopRunEventPayloadKeyReason: "check_in_activity",
+				"detail":                     checkInActivityDetail(summary.WritesDone, summary.WritesMaybe),
 			},
 		)
 		if err != nil {

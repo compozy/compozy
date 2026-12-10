@@ -224,7 +224,7 @@ describe("useCmdPaletteStream (UT-104)", () => {
       backgroundStreamsWithinConnectionBudget({
         activeDesktopId: "desktop-1",
         connectionStatus: "connected",
-        windows: { first: { ...window, app: "tasks" } },
+        windows: { first: { ...window, app: "loops" } },
       })
     ).toBe(false);
     expect(

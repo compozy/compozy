@@ -46,13 +46,12 @@ func (h *BaseHandlers) enrichAgentMePayload(
 			payload.Workspace = contextPayload.Workspace
 			payload.Capabilities = contextPayload.Capabilities.Capabilities
 			payload.Limits = contextPayload.Limits
-			if contextPayload.Task.Lease != nil {
-				payload.ActiveTaskLeases = []contract.TaskRunLeaseSummaryPayload{*contextPayload.Task.Lease}
+			if contextPayload.LoopExecution.Lease != nil {
+				payload.ActiveExecutionLeases = []contract.ExecutionLeaseSummaryPayload{
+					*contextPayload.LoopExecution.Lease,
+				}
 			}
 		}
-	}
-	if coordinatorPayload, err := h.agentCoordinatorConfigPayload(ctx, caller.Session.WorkspaceID); err == nil {
-		payload.Coordinator = coordinatorPayload
 	}
 }
 

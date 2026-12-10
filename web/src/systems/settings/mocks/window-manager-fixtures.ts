@@ -159,7 +159,7 @@ export const settingsWindowManagerSnapshotFixture: WindowManagerSnapshotWire = {
             axis: "horizontal",
             weights: [0.62, 0.38],
             children: [
-              { id: "leaf-tasks", kind: "leaf", window_id: "app:tasks" },
+              { id: "leaf-sessions", kind: "leaf", window_id: "app:sessions" },
               {
                 id: "split-main-side",
                 kind: "split",
@@ -237,7 +237,7 @@ export const settingsWindowManagerSnapshotFixture: WindowManagerSnapshotWire = {
   ],
   windows: {
     "app:dashboard": shown("app:dashboard", "dashboard", "/", "build", "tab-dashboard"),
-    "app:tasks": shown("app:tasks", "tasks", "/tasks", "build", "tab-main"),
+    "app:sessions": shown("app:sessions", "session", "/sessions", "build", "tab-main"),
     "session:ses_8f2a": {
       ...shown("session:ses_8f2a", "session", "/sessions/ses_8f2a", "build", "tab-main"),
       instance_key: "ses_8f2a",
@@ -333,7 +333,7 @@ export const windowManagerEarlierLayoutResourceFixture: WindowManagerEarlierLayo
       id: "classic-grid",
       display_name: "Classic grid",
       aspect_variant: "any",
-      participant_slots: ["app:tasks", "app:terminal"],
+      participant_slots: ["app:loops", "app:terminal"],
       overflow_policy: "stack",
       document: {
         version: 5,
@@ -353,7 +353,7 @@ export const windowManagerEarlierLayoutResourceFixture: WindowManagerEarlierLayo
                   axis: "horizontal",
                   weights: [0.5, 0.5],
                   children: [
-                    { id: "leaf-tasks", kind: "leaf", window_id: "app:tasks" },
+                    { id: "leaf-loops", kind: "leaf", window_id: "app:loops" },
                     { id: "leaf-terminal", kind: "leaf", window_id: "app:terminal" },
                   ],
                 },

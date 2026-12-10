@@ -493,7 +493,6 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			maps.Keys(roleTables),
 		), []string{
 			"auto_title",
-			"coordinator",
 		}; !slices.Equal(
 			got,
 			want,
@@ -652,7 +651,6 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 
 		current := compozyconfig.DefaultRolesConfig()
 		desired := compozyconfig.CloneRolesConfig(&current)
-		desired.Coordinator.FallbackChain = make([]compozyconfig.RoleFallback, 0)
 		desired.AutoTitle.FallbackChain = make([]compozyconfig.RoleFallback, 0)
 		if changed := diffRolesSettings(&current, &desired); len(changed) != 0 {
 			t.Fatalf("diffRolesSettings() = %#v, want no changes", changed)
@@ -1750,6 +1748,46 @@ func TestReloadChangedPaths(t *testing.T) {
 		got := reloadChangedPaths(current, desired)
 		if !slices.Contains(got, "client.request_timeout") || !slices.Contains(got, "log.*") {
 			t.Fatalf("reloadChangedPaths() = %#v, want both the client and log changes", got)
+		}
+		if lifecycleGot := classifyReloadLifecycle(current, desired); lifecycleGot != lifecycle.RestartRequired {
+			t.Fatalf("classifyReloadLifecycle() = %q, want %q", lifecycleGot, lifecycle.RestartRequired)
+		}
+	})
+
+	// #2126: reload compares the stored automation.timezone, not the effective zone Settings reports.
+	t.Run("Should keep a stored automation zone with whitespace unchanged beside a live change", func(t *testing.T) {
+		t.Parallel()
+
+		current := &compozyconfig.Config{
+			Client:     compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
+			Automation: compozyconfig.AutomationConfig{Timezone: " Europe/Paris "},
+		}
+		desired := &compozyconfig.Config{
+			Client:     compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
+			Automation: compozyconfig.AutomationConfig{Timezone: " Europe/Paris "},
+		}
+		want := []string{"client.request_timeout"}
+		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
+			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
+		}
+		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
+			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
+		}
+	})
+
+	t.Run("Should report an explicit automation zone equal to the inherited one", func(t *testing.T) {
+		t.Parallel()
+
+		current := &compozyconfig.Config{
+			Client: compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
+		}
+		desired := &compozyconfig.Config{
+			Client:     compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
+			Automation: compozyconfig.AutomationConfig{Timezone: "UTC"},
+		}
+		got := reloadChangedPaths(current, desired)
+		if !slices.Contains(got, "automation.timezone") || !slices.Contains(got, "client.request_timeout") {
+			t.Fatalf("reloadChangedPaths() = %#v, want the automation.timezone and client changes", got)
 		}
 		if lifecycleGot := classifyReloadLifecycle(current, desired); lifecycleGot != lifecycle.RestartRequired {
 			t.Fatalf("classifyReloadLifecycle() = %q, want %q", lifecycleGot, lifecycle.RestartRequired)

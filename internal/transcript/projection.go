@@ -28,6 +28,7 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 	}
 
 	groups := make(map[string][]store.SessionEvent)
+	decodedGroups := make(map[string][]*DecodedEvent)
 	order := make([]string, 0, len(events))
 	eventKeys := make(map[string]string, len(events))
 	ctx := context.Background()
@@ -40,6 +41,9 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 			order = append(order, assignment.Entry.Key)
 		}
 		groups[assignment.Entry.Key] = append(groups[assignment.Entry.Key], stored)
+		if assignment.Decoded != nil {
+			decodedGroups[assignment.Entry.Key] = append(decodedGroups[assignment.Entry.Key], assignment.Decoded)
+		}
 		eventKeys[stored.ID] = assignment.Entry.Key
 	}
 
@@ -51,16 +55,19 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 			return Projection{}, fmt.Errorf("%w: missing identity for %q", ErrProjectionCorrupt, key)
 		}
 		identity.MessageID = strings.TrimSpace(identity.BaseMessageID)
-		entry, projectErr := ProjectAssignedEntry(groups[key], identity)
+		entry, projectErr := projectAssignedDecodedOrRaw(groups[key], decodedGroups[key], identity)
 		if projectErr != nil {
 			return Projection{}, projectErr
 		}
 		if entry != nil {
-			identity.MessageID = uniqueUIMessageID(identity.BaseMessageID, usedMessageIDs)
-			usedMessageIDs[identity.MessageID] = struct{}{}
-			entry, projectErr = ProjectAssignedEntry(groups[key], identity)
-			if projectErr != nil {
-				return Projection{}, projectErr
+			uniqueID := uniqueUIMessageID(identity.BaseMessageID, usedMessageIDs)
+			usedMessageIDs[uniqueID] = struct{}{}
+			if uniqueID != identity.MessageID {
+				identity.MessageID = uniqueID
+				entry, projectErr = projectAssignedDecodedOrRaw(groups[key], decodedGroups[key], identity)
+				if projectErr != nil {
+					return Projection{}, projectErr
+				}
 			}
 		}
 		segments = append(segments, ProjectionSegment{
@@ -112,7 +119,7 @@ func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity) (
 			EventType:     decoded.parsed.Type,
 			Marker:        &marker,
 		}, nil
-	case EntryKindAssistant:
+	case EntryKindAssistant, EntryKindComponent:
 		fold, err := NewEntryFold(identity)
 		if err != nil {
 			return nil, err
@@ -122,6 +129,32 @@ func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity) (
 	default:
 		return nil, fmt.Errorf("%w: unsupported entry kind %q", ErrProjectionCorrupt, identity.Kind)
 	}
+}
+
+func projectAssignedDecodedOrRaw(
+	events []store.SessionEvent, decoded []*DecodedEvent, identity EntryIdentity,
+) (*Entry, error) {
+	if len(events) == 0 {
+		return nil, nil
+	}
+	if len(decoded) == len(events) {
+		switch identity.Kind {
+		case EntryKindAssistant, EntryKindComponent:
+			fold, err := NewEntryFold(identity)
+			if err != nil {
+				return nil, err
+			}
+			if err := fold.AppendDecoded(decoded); err != nil {
+				return nil, err
+			}
+			return fold.Entry(identity), nil
+		case EntryKindUser:
+			return projectedInputEntry(inputUIMessage(decoded[0].decoded, UIRoleUser), identity), nil
+		case EntryKindSystem:
+			return projectedInputEntry(inputUIMessage(decoded[0].decoded, UIRoleSystem), identity), nil
+		}
+	}
+	return ProjectAssignedEntry(events, identity)
 }
 
 func projectedInputEntry(message *UIMessage, identity EntryIdentity) *Entry {

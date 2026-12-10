@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // Invariant: effect identities and rendered payloads are deterministic, pre-bound, sanitized,
@@ -129,7 +128,7 @@ func TestCoordinatorEffectsShouldAttachNodeAndTerminalTriggers(t *testing.T) {
 			OnSuccess: []dsl.EffectSpec{{Emit: &dsl.EmitSpec{Kind: "gate_success"}}},
 			OnError:   &dsl.ErrorPolicy{Effects: []dsl.EffectSpec{{Emit: &dsl.EmitSpec{Kind: "gate_error"}}}},
 		}
-		plan := task.CoordinatorCompletionPlan{Snapshot: task.GenerationSnapshot{
+		plan := CoordinatorCompletionPlan{Snapshot: GenerationSnapshot{
 			LoopRunID: "run-effect", Generation: 1,
 			Payload: GenerationSnapshotPayload{Attempts: []NodeAttempt{{
 				LoopRunID: "run-effect", Generation: 1, NodeID: "quality", Attempt: 1, Disposition: AttemptSucceeded,
@@ -171,8 +170,8 @@ func TestCoordinatorEffectsShouldAttachNodeAndTerminalTriggers(t *testing.T) {
 				},
 			}}},
 		}
-		plan := task.CoordinatorCompletionPlan{
-			Snapshot: task.GenerationSnapshot{
+		plan := CoordinatorCompletionPlan{
+			Snapshot: GenerationSnapshot{
 				LoopRunID:  "run-effect",
 				Generation: 2,
 				Payload: GenerationSnapshotPayload{
@@ -198,7 +197,7 @@ func TestCoordinatorEffectsShouldAttachNodeAndTerminalTriggers(t *testing.T) {
 					}},
 				},
 			},
-			Terminal: &task.CoordinatorTerminal{Status: string(StatusFailed)},
+			Terminal: &CoordinatorTerminal{Status: string(StatusFailed)},
 		}
 		if err := attachCoordinatorEffectIntents(
 			effectTestRun(),
@@ -235,8 +234,8 @@ func TestCoordinatorEffectsShouldAttachNodeAndTerminalTriggers(t *testing.T) {
 		"input_ref":"loop-run:run-effect:node:fetch:input",
 		"episodes":[{"generation":2,"quarantined_at":"2026-08-02T12:01:00Z","attempts":[]}]
 	}`)
-		quarantinePlan := task.CoordinatorCompletionPlan{
-			Snapshot: task.GenerationSnapshot{
+		quarantinePlan := CoordinatorCompletionPlan{
+			Snapshot: GenerationSnapshot{
 				LoopRunID:  "run-effect",
 				Generation: 2,
 				Payload: GenerationSnapshotPayload{
@@ -285,8 +284,8 @@ func TestCoordinatorEffectsShouldAttachNodeAndTerminalTriggers(t *testing.T) {
 	t.Run("Should treat an undeclared quarantine effect as a no-op", func(t *testing.T) {
 		t.Parallel()
 
-		plan := task.CoordinatorCompletionPlan{
-			Snapshot: task.GenerationSnapshot{
+		plan := CoordinatorCompletionPlan{
+			Snapshot: GenerationSnapshot{
 				LoopRunID:  "run-effect",
 				Generation: 2,
 				Payload: GenerationSnapshotPayload{
@@ -336,9 +335,9 @@ func TestCoordinatorEffectsShouldAttachEveryDeclaredTerminalOutcome(t *testing.T
 		t.Run("Should attach "+string(testCase.status)+" to its exact committed outcome", func(t *testing.T) {
 			t.Parallel()
 
-			plan := task.CoordinatorCompletionPlan{
-				Snapshot: task.GenerationSnapshot{LoopRunID: "run-effect", Generation: 2},
-				Terminal: &task.CoordinatorTerminal{Status: string(testCase.status)},
+			plan := CoordinatorCompletionPlan{
+				Snapshot: GenerationSnapshot{LoopRunID: "run-effect", Generation: 2},
+				Terminal: &CoordinatorTerminal{Status: string(testCase.status)},
 			}
 			if err := attachCoordinatorEffectIntents(
 				effectTestRun(),

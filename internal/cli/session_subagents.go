@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,11 +43,19 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 	cmd.PersistentFlags().
 		String(workspaceSkillSource, "", "Override workspace (ID, name, or path); fast path for show/cancel/delete "+
 			"that avoids searching across workspaces")
+	cmd.Flags().StringVar(&query.Archived, "archived", "", "Filter by archive state (exclude, include, or only)")
 	cmd.Flags().StringVar(&query.Origin, "origin", "", "Filter by delegated or provider_native origin")
 	cmd.Flags().StringVar(&query.Status, automationStatusKey, "", "Filter by comma-separated statuses")
 	cmd.Flags().IntVar(&query.Limit, "limit", 50, "Subagents per page (1-200)")
 	cmd.Flags().StringVar(&query.Cursor, "cursor", "", "Continue from an opaque next_cursor")
-	cmd.AddCommand(newSubagentShowCommand(deps), newSubagentCancelCommand(deps), newSubagentDeleteCommand(deps))
+	cmd.AddCommand(
+		newSubagentShowCommand(deps),
+		newSubagentCancelCommand(deps),
+		newSubagentDeleteCommand(deps),
+		newSubagentArchiveCommand(deps, true),
+		newSubagentArchiveCommand(deps, false),
+		newSubagentRenameCommand(deps),
+	)
 	return cmd
 }
 
@@ -70,43 +79,80 @@ func newSubagentShowCommand(deps commandDeps) *cobra.Command {
 	}
 }
 
+type subagentCommandAction func(
+	ctx context.Context, client sessionSubagentsClient, id string, row *contract.SubagentPayload,
+) (any, string, error)
+
 func newSubagentCancelCommand(deps commandDeps) *cobra.Command {
 	var reason string
-	cmd := &cobra.Command{
-		Use: "cancel <subagent-id>", Short: "Cancel a delegated subagent", Args: exactOneNonBlankArg(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client, workspaceID, err := subagentCommandClient(cmd, deps)
+	cmd := newSubagentBatchCommand(
+		deps,
+		"cancel",
+		"Cancel delegated subagents",
+		func(
+			ctx context.Context, client sessionSubagentsClient, id string, row *contract.SubagentPayload,
+		) (any, string, error) {
+			result, err := client.CancelSubagent(ctx, row.WorkspaceID, id, reason)
 			if err != nil {
-				return err
+				return nil, "", err
 			}
-			id := strings.TrimSpace(args[0])
-			row, err := client.GetSubagent(cmd.Context(), workspaceID, id)
-			if err != nil {
-				return err
+			if result.Status != "cancel_requested" {
+				return result, fmt.Sprintf("Subagent %s (%s) is %s.\n", id, row.Title, result.Status), nil
 			}
-			result, err := client.CancelSubagent(cmd.Context(), row.WorkspaceID, id, reason)
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(cmd, subagentOutput(result, func() (string, error) {
-				if result.Status != "cancel_requested" {
-					return fmt.Sprintf("Subagent %s (%s) is %s.\n", id, row.Title, result.Status), nil
-				}
-				return fmt.Sprintf("Cancel requested for %s (%s).\n", id, row.Title), nil
-			}))
+			return result, fmt.Sprintf("Cancel requested for %s (%s).\n", id, row.Title), nil
 		},
-	}
+	)
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason for cancellation")
 	return cmd
 }
 
 func newSubagentDeleteCommand(deps commandDeps) *cobra.Command {
+	flags := processPolicyFlags{}
+	var withChildren bool
+	cmd := newSubagentBatchCommand(
+		deps,
+		"delete",
+		"Permanently delete subagents and their child sessions",
+		func(
+			ctx context.Context, client sessionSubagentsClient, id string, row *contract.SubagentPayload,
+		) (any, string, error) {
+			if err := client.DeleteSubagent(ctx, row.WorkspaceID, id, withChildren, flags.policy()); err != nil {
+				return nil, "", err
+			}
+			if row.ChildSessionID != nil {
+				return *row, fmt.Sprintf("Deleted subagent %s (%s) and child session %s.\n",
+					id, row.Title, *row.ChildSessionID), nil
+			}
+			return *row, fmt.Sprintf("Deleted subagent %s (%s).\n", id, row.Title), nil
+		},
+	)
+	flags.bind(cmd)
+	cmd.Flags().
+		BoolVar(&withChildren, "with-children", false, "Also delete descendants of the subagent's child session")
+	return cmd
+}
+
+func newSubagentArchiveCommand(deps commandDeps, archive bool) *cobra.Command {
+	action, summary, past := "unarchive", "Restore archived subagents", "Restored"
+	if archive {
+		action, summary, past = "archive", "Archive settled subagents", "Archived"
+	}
+	return newSubagentBatchCommand(
+		deps,
+		action,
+		summary,
+		func(
+			ctx context.Context, client sessionSubagentsClient, id string, row *contract.SubagentPayload,
+		) (any, string, error) {
+			result, err := client.SetSubagentArchived(ctx, row.WorkspaceID, id, archive)
+			return result, fmt.Sprintf("%s subagent %s (%s).\n", past, id, result.Title), err
+		},
+	)
+}
+
+func newSubagentRenameCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
-		Use:   "delete <subagent-id>",
-		Short: "Delete a delegated subagent and its child session",
-		Long: "Delete a delegated subagent permanently, together with its child session's " +
-			"transcript and history. Provider-native subagents follow the parent turn and are refused.",
-		Args: exactOneNonBlankArg(),
+		Use: "rename <subagent-id> <title>", Short: "Rename a delegated subagent", Args: exactTwoNonBlankArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, workspaceID, err := subagentCommandClient(cmd, deps)
 			if err != nil {
@@ -117,18 +163,84 @@ func newSubagentDeleteCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := client.DeleteSubagent(cmd.Context(), row.WorkspaceID, id); err != nil {
+			result, err := client.RenameSubagent(cmd.Context(), row.WorkspaceID, id, args[1])
+			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, subagentOutput(row, func() (string, error) {
-				if row.ChildSessionID != nil {
-					return fmt.Sprintf("Deleted subagent %s (%s) and child session %s.\n",
-						id, row.Title, *row.ChildSessionID), nil
-				}
-				return fmt.Sprintf("Deleted subagent %s (%s).\n", id, row.Title), nil
+			return writeCommandOutput(cmd, subagentOutput(result, func() (string, error) {
+				return fmt.Sprintf("Renamed subagent %s to %s.\n", id, result.Title), nil
 			}))
 		},
 	}
+}
+
+type subagentCommandReceipt struct {
+	SubagentID string `json:"subagent_id"`
+	Result     any    `json:"result,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+func newSubagentBatchCommand(deps commandDeps, verb, short string, action subagentCommandAction) *cobra.Command {
+	return &cobra.Command{
+		Use: verb + " <subagent-id> [<subagent-id>...]", Short: short, Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, workspaceID, err := subagentCommandClient(cmd, deps)
+			if err != nil {
+				return err
+			}
+			return runSubagentBatch(cmd, client, workspaceID, args, action)
+		},
+	}
+}
+
+func runSubagentBatch(
+	cmd *cobra.Command, client sessionSubagentsClient, workspaceID string, args []string, action subagentCommandAction,
+) error {
+	var human strings.Builder
+	var failures []error
+	receipts := make([]subagentCommandReceipt, 0, len(args))
+	for _, arg := range args {
+		id := strings.TrimSpace(arg)
+		receipt := subagentCommandReceipt{SubagentID: id}
+		result, message, err := executeSubagentCommand(cmd.Context(), client, workspaceID, id, action)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", id, err))
+			receipt.Error = err.Error()
+			human.WriteString(id + ": " + receipt.Error + "\n")
+		} else {
+			receipt.Result = result
+			human.WriteString(message)
+		}
+		receipts = append(receipts, receipt)
+	}
+
+	render := func() (string, error) { return human.String(), nil }
+	if len(receipts) == 1 && len(failures) == 0 {
+		return writeCommandOutput(cmd, subagentOutput(receipts[0].Result, render))
+	}
+	bundle := subagentOutput(receipts, render)
+	bundle.jsonl = func(cmd *cobra.Command) error {
+		for _, receipt := range receipts {
+			if err := writeJSONLineWithoutWorkspaceResolution(cmd, receipt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return errors.Join(writeCommandOutput(cmd, bundle), errors.Join(failures...))
+}
+
+func executeSubagentCommand(
+	ctx context.Context, client sessionSubagentsClient, workspaceID, id string, action subagentCommandAction,
+) (any, string, error) {
+	if id == "" {
+		return nil, "", errors.New("subagent ID is required")
+	}
+	row, err := client.GetSubagent(ctx, workspaceID, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return action(ctx, client, id, &row)
 }
 
 func subagentCommandClient(cmd *cobra.Command, deps commandDeps) (sessionSubagentsClient, string, error) {
@@ -275,6 +387,23 @@ func subagentDetails(row contract.SubagentPayload, now time.Time) string {
 
 func subagentToon(value any) string {
 	switch row := value.(type) {
+	case []subagentCommandReceipt:
+		rows := make([][]string, 0, len(row))
+		for _, receipt := range row {
+			status := "ok"
+			if receipt.Error != "" {
+				status = observeLabelFailed
+			} else {
+				switch result := receipt.Result.(type) {
+				case contract.SubagentCancelPayload:
+					status = result.Status
+				case contract.SubagentPayload:
+					status = result.Status
+				}
+			}
+			rows = append(rows, []string{receipt.SubagentID, status, receipt.Error})
+		}
+		return renderToonArray("subagents", []string{subagentIDKey, automationStatusKey, automationErrorKey}, rows)
 	case contract.SubagentCancelPayload:
 		return renderToonObject(
 			"subagent",
@@ -288,7 +417,7 @@ func subagentToon(value any) string {
 		}
 		return renderToonObject(
 			"subagent",
-			[]string{subagentIDKey, "title", automationStatusKey, "result"},
+			[]string{subagentIDKey, cliOutputTitleKey, automationStatusKey, "result"},
 			[]string{row.SubagentID, row.Title, row.Status, result},
 		)
 	case contract.SubagentListPayload:

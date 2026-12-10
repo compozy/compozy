@@ -9,13 +9,34 @@ import (
 // HostAPIMethod identifies one extension -> CompozyOS Host API request.
 type HostAPIMethod string
 
+// HostAPINotFoundCode reports a missing Host API resource.
+const HostAPINotFoundCode = -32006
+
+// Event types returned by sessions/events for top-level turn boundaries.
+const (
+	SessionEventUserMessage      = "user_message"
+	SessionEventSyntheticReentry = "synthetic_reentry"
+	SessionEventDone             = "done"
+	SessionEventError            = "error"
+)
+
 const (
 	// HostAPIMethodSessionsList lists sessions visible to the extension.
 	HostAPIMethodSessionsList HostAPIMethod = "sessions/list"
+	// HostAPIMethodSessionsVerdict runs an isolated verdict turn.
+	HostAPIMethodSessionsVerdict HostAPIMethod = "sessions/verdict"
+	// HostAPIMethodSessionsUsage returns session token usage.
+	HostAPIMethodSessionsUsage HostAPIMethod = "sessions/usage"
 	// HostAPIMethodSessionsCreate creates a session.
 	HostAPIMethodSessionsCreate HostAPIMethod = "sessions/create"
+	// HostAPIMethodSessionsChildrenCreate accepts a provenance child.
+	HostAPIMethodSessionsChildrenCreate HostAPIMethod = "sessions/children/create"
+	// HostAPIMethodSessionsAnnotate updates the session of an active invocation.
+	HostAPIMethodSessionsAnnotate HostAPIMethod = "sessions/annotate"
 	// HostAPIMethodSessionsPrompt prompts a session.
 	HostAPIMethodSessionsPrompt HostAPIMethod = "sessions/prompt"
+	// HostAPIMethodSessionsPromptStatus reads a prompt's durable admission state.
+	HostAPIMethodSessionsPromptStatus HostAPIMethod = "sessions/prompt/status"
 	// HostAPIMethodSessionsStop stops a session.
 	HostAPIMethodSessionsStop HostAPIMethod = "sessions/stop"
 	// HostAPIMethodSessionsArchive archives a stopped session.
@@ -28,6 +49,8 @@ const (
 	HostAPIMethodSessionsStatusGet HostAPIMethod = "sessions/status/get"
 	// HostAPIMethodSessionsEvents returns session events.
 	HostAPIMethodSessionsEvents HostAPIMethod = "sessions/events"
+	// HostAPIMethodSessionsRead returns a bounded, redacted session transcript excerpt.
+	HostAPIMethodSessionsRead HostAPIMethod = "sessions/read"
 	// HostAPIMethodSessionsSoulRefresh refreshes a session's Soul snapshot through managed authoring.
 	HostAPIMethodSessionsSoulRefresh HostAPIMethod = "sessions/soul/refresh"
 	// HostAPIMethodSessionsHealthGet returns metadata-only session health.

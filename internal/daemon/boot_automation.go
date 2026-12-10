@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/resources"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/jonboulle/clockwork"
 )
 
@@ -57,21 +57,16 @@ func (d *Daemon) automationManagerDependencies(
 	state *bootState,
 	store automationpkg.Store,
 ) automationManagerDeps {
-	var tasks taskpkg.Manager
 	var waitForSignIn func(context.Context) error
 	if service := state.runtimeWorkers.account; service != nil {
 		waitForSignIn = service.WaitForWorkAdmission
-	}
-	if state.tasks != nil {
-		tasks = state.tasks.manager
 	}
 	return automationManagerDeps{
 		InstanceEvents:    automationInstanceEventSink(state),
 		Store:             store,
 		Sessions:          state.sessions,
-		Tasks:             tasks,
 		WorkspaceResolver: state.workspaceResolver,
-		Config:            state.cfg.Automation,
+		Config:            resolvedAutomationConfig(&state.cfg),
 		Hooks:             state.hooks,
 		WebhookSecrets:    state.providerVault,
 		Logger:            state.logger.With("component", "automation"),
@@ -102,5 +97,24 @@ func wireAutomationObservers(state *bootState, manager automationRuntime) {
 	}
 	if state.hookTelemetrySinks != nil {
 		state.hookTelemetrySinks.Add(manager.HookTelemetrySink())
+	}
+}
+
+// resolvedAutomationConfig fills the schedule zone an unset automation.timezone inherits.
+func resolvedAutomationConfig(cfg *compozyconfig.Config) compozyconfig.AutomationConfig {
+	automation := cfg.Automation
+	automation.Timezone = cfg.AutomationTimezone()
+	return automation
+}
+
+// userTimezone reads the user zone from the live config, which settings apply swaps under d.mu.
+func (d *Daemon) userTimezone(state *bootState) func() string {
+	return func() string {
+		d.mu.Lock()
+		zones := compozyconfig.Config{Defaults: state.cfg.Defaults, Automation: compozyconfig.AutomationConfig{
+			Timezone: state.cfg.Automation.Timezone,
+		}}
+		d.mu.Unlock()
+		return zones.UserTimezone()
 	}
 }

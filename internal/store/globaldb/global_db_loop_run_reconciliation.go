@@ -38,8 +38,8 @@ func (g *LoopRepo) reconcileLoopRunOrphans(
 	report := looppkg.SweepReport{RunsExamined: len(candidates)}
 	for _, runID := range candidates {
 		var outcome loopSettlementOutcome
-		err := g.withTaskImmediateTransaction(ctx, action, func(exec taskSQLExecutor) error {
-			status, err := sqlcgen.New(exec).GetLoopReconciliationStatus(ctx, runID.String)
+		err := g.withImmediateTransaction(ctx, action, func(exec globalSQLExecutor) error {
+			status, err := sqlcgen.New(exec).GetLoopReconciliationStatus(ctx, runID)
 			cause, reason := looppkg.TerminalCauseRunMissing, runMissingReason
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
@@ -54,7 +54,7 @@ func (g *LoopRepo) reconcileLoopRunOrphans(
 				}
 				reason = reconciledRunTerminalReason
 			}
-			outcome, err = settleLoopRunTerminalWithReason(ctx, exec, runID.String, cause, reason)
+			outcome, err = settleLoopRunTerminalWithReason(ctx, exec, runID, cause, reason)
 			return err
 		})
 		if err != nil {
@@ -79,8 +79,8 @@ func (g *LoopRepo) BackfillLoopProvenance(ctx context.Context) (int, error) {
 	}
 	repaired := 0
 	for _, record := range records {
-		encoded, err := loopProvenanceMetadata(record.WorkspaceID.String,
-			record.LoopRunID.String, record.LoopName, []byte(record.MetadataJson.String))
+		encoded, err := loopProvenanceMetadata(record.WorkspaceID,
+			record.LoopRunID, record.LoopName, []byte(record.MetadataJson.String))
 		if err != nil {
 			return repaired, fmt.Errorf("store: decode Loop coordinator %q metadata: %w", record.ID, err)
 		}
@@ -88,7 +88,7 @@ func (g *LoopRepo) BackfillLoopProvenance(ctx context.Context) (int, error) {
 			continue
 		}
 		var changed int64
-		err = g.withTaskImmediateTransaction(ctx, "backfill Loop provenance", func(exec taskSQLExecutor) error {
+		err = g.withImmediateTransaction(ctx, "backfill Loop provenance", func(exec globalSQLExecutor) error {
 			var updateErr error
 			changed, updateErr = sqlcgen.New(exec).UpdateLoopProvenance(ctx, sqlcgen.UpdateLoopProvenanceParams{
 				ID: record.ID, Metadata: nullString(string(encoded)), PreviousMetadata: record.MetadataJson,

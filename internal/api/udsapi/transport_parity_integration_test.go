@@ -403,6 +403,30 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 
+		assertStatus := func(want compozycontract.DrainStatusResponse) {
+			t.Helper()
+
+			var httpStatus, udsStatus, cliStatus compozycontract.DrainStatusResponse
+			if err := runtimeHarness.HTTPJSON(ctx, http.MethodGet, "/api/drain", nil, &httpStatus); err != nil {
+				t.Fatalf("HTTP drain status error = %v", err)
+			}
+			if err := runtimeHarness.UDSJSON(ctx, http.MethodGet, "/api/drain", nil, &udsStatus); err != nil {
+				t.Fatalf("UDS drain status error = %v", err)
+			}
+			if err := runtimeHarness.CLI.RunJSON(ctx, &cliStatus, "drain", "--status", "-o", "json"); err != nil {
+				t.Fatalf("CLI drain status error = %v", err)
+			}
+			if httpStatus != want || udsStatus != want || cliStatus != want {
+				t.Fatalf(
+					"read-only drain status = HTTP %#v UDS %#v CLI %#v, want %#v",
+					httpStatus,
+					udsStatus,
+					cliStatus,
+					want,
+				)
+			}
+		}
+
 		var httpDraining compozycontract.DrainStatusResponse
 		if err := runtimeHarness.HTTPJSON(ctx, http.MethodPost, "/api/drain", nil, &httpDraining); err != nil {
 			t.Fatalf("HTTP drain error = %v", err)
@@ -425,6 +449,7 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 			!httpDraining.SafeToStop {
 			t.Fatalf("drain safety status = %#v, want closed and safe to stop", httpDraining)
 		}
+		assertStatus(httpDraining)
 
 		var cliActive compozycontract.DrainStatusResponse
 		if err := runtimeHarness.CLI.RunJSON(ctx, &cliActive, "undrain", "-o", "json"); err != nil {
@@ -444,6 +469,61 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 		}
 		if cliActive.AdmissionClosed || cliActive.SafeToStop {
 			t.Fatalf("undrain safety status = %#v, want open and unsafe to stop", cliActive)
+		}
+
+		assertStatus(cliActive)
+	})
+
+	t.Run("Should release only admission owned by the updating CLI", func(t *testing.T) {
+		t.Parallel()
+		acpmock.RequireDriver(t)
+
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+
+		for _, step := range []struct {
+			path  string
+			owner string
+			state compozycontract.DrainState
+		}{
+			{"/api/drain", "", compozycontract.DrainStateDraining},
+			{"/api/drain", "update", compozycontract.DrainStateDraining},
+			{"/api/undrain", "update", compozycontract.DrainStateDraining},
+			{"/api/undrain", "", compozycontract.DrainStateActive},
+			{"/api/drain", "update", compozycontract.DrainStateDraining},
+			{"/api/undrain", "other", compozycontract.DrainStateDraining},
+			{"/api/undrain", "update", compozycontract.DrainStateActive},
+			{"/api/drain", "update", compozycontract.DrainStateDraining},
+			{"/api/drain", "", compozycontract.DrainStateDraining},
+			{"/api/undrain", "update", compozycontract.DrainStateDraining},
+		} {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, harness.UDSURL(step.path), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if step.owner != "" {
+				req.Header.Set(compozycontract.DrainOwnerHeader, step.owner)
+			}
+			response, err := harness.UDSClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var status compozycontract.DrainStatusResponse
+			decodeErr := json.NewDecoder(response.Body).Decode(&status)
+			if err := errors.Join(decodeErr, response.Body.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusOK || status.State != step.state {
+				t.Fatalf(
+					"%s owner %q = %d %#v, want %q",
+					step.path,
+					step.owner,
+					response.StatusCode,
+					status,
+					step.state,
+				)
+			}
 		}
 	})
 }
@@ -2876,21 +2956,31 @@ func TestUDSTransportSettingsMutationsRemainPrivilegedWhenHTTPIsNonLoopback(t *t
 	}
 }
 
-func TestUDSTransportTaskSurfaceMatchesHTTPAndDocumentedSpecOperations(t *testing.T) {
+func TestUDSTransportLoopExecutionSurfaceMatchesHTTPAndDocumentedSpecOperations(t *testing.T) {
 	t.Parallel()
 
 	homePaths := newTestHomePaths(t)
 	udsEngine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, homePaths))
 
-	udsRoutes := apitestutil.RoutesFromEngine(udsEngine.Routes(), isDocumentedTaskRoute)
-	httpRoutes := apitestutil.DocumentedRoutesForTransport(apispec.TransportHTTP, isDocumentedTaskRoute)
-	if !slices.Equal(udsRoutes, httpRoutes) {
-		t.Fatalf("UDS task routes = %v, want documented HTTP task routes %v", udsRoutes, httpRoutes)
+	if got := apitestutil.RoutesFromEngine(udsEngine.Routes(), isDocumentedTaskRoute); len(got) != 0 {
+		t.Fatalf("UDS retired task routes still registered: %v", got)
 	}
 
-	specRoutes := apitestutil.DocumentedRoutesForTransport(apispec.TransportUDS, isDocumentedTaskRoute)
+	udsRoutes := apitestutil.RoutesFromEngine(udsEngine.Routes(), isDocumentedLoopExecutionOrSchedulerRoute)
+	httpRoutes := apitestutil.DocumentedRoutesForTransport(
+		apispec.TransportHTTP,
+		isDocumentedLoopExecutionOrSchedulerRoute,
+	)
+	if !slices.Equal(udsRoutes, httpRoutes) {
+		t.Fatalf("UDS loop-execution routes = %v, want documented HTTP routes %v", udsRoutes, httpRoutes)
+	}
+
+	specRoutes := apitestutil.DocumentedRoutesForTransport(
+		apispec.TransportUDS,
+		isDocumentedLoopExecutionOrSchedulerRoute,
+	)
 	if !slices.Equal(udsRoutes, specRoutes) {
-		t.Fatalf("UDS task routes = %v, want documented task routes %v", udsRoutes, specRoutes)
+		t.Fatalf("UDS loop-execution routes = %v, want documented UDS routes %v", udsRoutes, specRoutes)
 	}
 }
 
@@ -3003,6 +3093,13 @@ func isDocumentedTaskRoute(path string) bool {
 	return strings.HasPrefix(path, "/api/tasks") ||
 		strings.HasPrefix(path, "/api/task-runs") ||
 		strings.HasPrefix(path, "/api/observe/tasks")
+}
+
+func isDocumentedLoopExecutionOrSchedulerRoute(path string) bool {
+	return strings.HasPrefix(path, "/api/loop-executions") ||
+		strings.HasPrefix(path, "/api/loop-nodes") ||
+		strings.HasPrefix(path, "/api/scheduler") ||
+		path == "/api/sessions/finished-summary"
 }
 
 func waitForHTTPAutomationRun(
@@ -3790,7 +3887,7 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 				{http.MethodPatch, settingsPath, `{"config":{"limits":{"max_concurrent_agents":99}}}`},
 				{http.MethodPost, "/api/tools/compozy__session_list/invoke", `{}`},
 				{http.MethodPost, "/api/extensions", `{"source":"forbidden"}`},
-				{http.MethodPost, "/api/agent/tasks/claim-next", `{}`},
+				{http.MethodGet, "/api/agent/context", ``},
 			} {
 				decodeError(
 					request(false, test.method, test.path, test.body, browserHeaders, http.StatusForbidden),

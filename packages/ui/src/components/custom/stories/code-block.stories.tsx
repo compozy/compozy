@@ -256,6 +256,31 @@ export const CopyFailure: Story = {
   },
 };
 
+export const StreamingCode: Story = {
+  args: {
+    language: "typescript",
+    streaming: true,
+    themeMode: "dark",
+    code: [
+      "export async function streamResult(chunks: AsyncIterable<string>) {",
+      "  let output = '';",
+      "  for await (const chunk of chunks) {",
+      "    output += chunk;",
+      "  }",
+      "  return output;",
+      "}",
+    ].join("\n"),
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Streaming mode throttles Shiki re-tokenization while retaining previously highlighted prefix lines across incoming chunks.",
+      },
+    },
+  },
+};
+
 export const StandaloneCopyButton: Story = {
   args: {
     code: "compozy status",

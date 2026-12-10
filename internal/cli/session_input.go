@@ -17,6 +17,8 @@ type sessionInputSteerFlags struct {
 	expectedTurnID string
 }
 
+const sessionIDListUsage = "list <session-id>"
+
 func newSessionInputCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "input",
@@ -33,7 +35,7 @@ func newSessionInputCommand(deps commandDeps) *cobra.Command {
 
 func newSessionInputListCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "list <session-id>",
+		Use:     sessionIDListUsage,
 		Short:   "List pending input for a session",
 		Args:    exactOneNonBlankArg(),
 		Example: "  compozy session input list sess_1234",

@@ -15,7 +15,6 @@ import {
   pendingEnumAskRequest,
   releaseTrainRunDetail,
 } from "@/systems/loops/mocks";
-import { taskDashboardFixture } from "@/systems/tasks/mocks";
 import { sessionFixtures } from "@/systems/session/mocks";
 import type { AttentionNotification } from "@/systems/notifications";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
@@ -154,16 +153,6 @@ export const AttentionRequests: Story = {
             needs_you: 2,
             finished: 0,
             by_workspace: [{ workspace_id: primaryWorkspaceFixture.id, needs_you: 2, finished: 0 }],
-          })
-        ),
-      ],
-      tasks: [
-        compozyApiMock.get("/api/observe/tasks/dashboard", () =>
-          HttpResponse.json({
-            dashboard: {
-              ...taskDashboardFixture,
-              totals: { ...taskDashboardFixture.totals, awaiting_approval_tasks: 0 },
-            },
           })
         ),
       ],

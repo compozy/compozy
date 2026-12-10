@@ -45,7 +45,7 @@ function windowOf(id: string, tabId: string): WindowManagerLayoutWindow {
   };
 }
 
-/** The contract example: a pinned session tab and a two-way split of terminal and tasks. */
+/** The contract example: a pinned session tab and a two-way split of terminal and loops. */
 function seedDocument(): WindowManagerLayoutDocument {
   return {
     version: 6,
@@ -72,7 +72,7 @@ function seedDocument(): WindowManagerLayoutDocument {
               weights: [0.6, 0.4],
               children: [
                 { id: "leaf-terminal", kind: "leaf", windowId: "terminal" },
-                { id: "leaf-tasks", kind: "leaf", windowId: "tasks" },
+                { id: "leaf-loops", kind: "leaf", windowId: "loops" },
               ],
             },
           },
@@ -87,7 +87,7 @@ function seedDocument(): WindowManagerLayoutDocument {
     windows: {
       session: windowOf("session", "tab-session"),
       terminal: windowOf("terminal", "tab-work"),
-      tasks: windowOf("tasks", "tab-work"),
+      loops: windowOf("loops", "tab-work"),
       files: windowOf("files", "tab-files"),
     },
     overrides: {},
@@ -186,7 +186,7 @@ describe("layoutDocumentProblems", () => {
       weights: [0.6, 0.6],
       children: [
         { id: "leaf-terminal", kind: "leaf", windowId: "terminal" },
-        { id: "leaf-tasks", kind: "leaf", windowId: "tasks" },
+        { id: "leaf-loops", kind: "leaf", windowId: "loops" },
       ],
     });
 
@@ -218,7 +218,7 @@ describe("layoutDocumentProblems", () => {
                         axis: "horizontal",
                         weights: [0.5, 0.5],
                         children: [
-                          { id: "leaf-tasks", kind: "leaf", windowId: "tasks" },
+                          { id: "leaf-loops", kind: "leaf", windowId: "loops" },
                           { id: "leaf-x", kind: "leaf", windowId: "files" },
                         ],
                       },
@@ -298,7 +298,7 @@ describe("split edits", () => {
     expect(root).toMatchObject({ kind: "split", axis: "horizontal" });
     if (root.kind !== "split") throw new Error("split");
     expect(root.children.map(child => (child.kind === "leaf" ? child.windowId : child.id))).toEqual(
-      ["terminal", "files", "tasks"]
+      ["terminal", "files", "loops"]
     );
     expect(root.weights[0]).toBeCloseTo(0.3);
     expect(root.weights[1]).toBeCloseTo(0.3);
@@ -311,7 +311,7 @@ describe("split edits", () => {
     const next = moveLayoutWindowBeside(
       document,
       "files",
-      "tasks",
+      "loops",
       "bottom",
       createLayoutIdFactory(document)
     );
@@ -324,13 +324,13 @@ describe("split edits", () => {
   it("Should refuse to move a window beside itself", () => {
     const document = seedDocument();
     expect(
-      moveLayoutWindowBeside(document, "tasks", "tasks", "left", createLayoutIdFactory(document))
+      moveLayoutWindowBeside(document, "loops", "loops", "left", createLayoutIdFactory(document))
     ).toBe(document);
   });
 
   it("Should unsplit a member into its own tab right after the one it left", () => {
     const document = seedDocument();
-    const next = moveLayoutWindowToNewTab(document, "tasks", createLayoutIdFactory(document));
+    const next = moveLayoutWindowToNewTab(document, "loops", createLayoutIdFactory(document));
 
     expect(tabIds(next)).toEqual(["tab-session", "tab-work", "tab:settings-1", "tab-files"]);
     // The split collapsed to the remaining window.
@@ -339,7 +339,7 @@ describe("split edits", () => {
       kind: "leaf",
       windowId: "terminal",
     });
-    expect(locateLayoutWindow(next, "tasks")?.tab.id).toBe("tab:settings-1");
+    expect(locateLayoutWindow(next, "loops")?.tab.id).toBe("tab:settings-1");
     expectValid(next);
 
     // A window that already has a tab of its own stays put.
@@ -366,9 +366,9 @@ describe("split edits", () => {
   });
 
   it("Should swap two windows' places and keep each window shown once", () => {
-    const next = swapLayoutWindowPlaces(seedDocument(), "session", "tasks");
+    const next = swapLayoutWindowPlaces(seedDocument(), "session", "loops");
 
-    expect(locateLayoutWindow(next, "tasks")?.tab.id).toBe("tab-session");
+    expect(locateLayoutWindow(next, "loops")?.tab.id).toBe("tab-session");
     expect(next.windows.session?.tabId).toBe("tab-work");
     expectValid(next);
   });
@@ -387,12 +387,12 @@ describe("normalizeLayoutDocument", () => {
     const drifted: WindowManagerLayoutDocument = {
       ...seed,
       desktops: [{ ...desktop(seed), order: 4 }],
-      windows: { ...seed.windows, tasks: { ...windowOf("tasks", "tab-files"), desktopId: "x" } },
+      windows: { ...seed.windows, loops: { ...windowOf("loops", "tab-files"), desktopId: "x" } },
     };
 
     const next = normalizeLayoutDocument(drifted);
     expect(desktop(next).order).toBe(0);
-    expect(next.windows.tasks).toMatchObject({ desktopId: "desktop-main", tabId: "tab-work" });
+    expect(next.windows.loops).toMatchObject({ desktopId: "desktop-main", tabId: "tab-work" });
     expectValid(next);
   });
 });

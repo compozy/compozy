@@ -8,7 +8,9 @@ import type { SessionPayload } from "../types";
 import type { SessionListLayout } from "./use-session-folders";
 import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-actions";
 import { useSessionListBulkSelection } from "./use-session-list-bulk-selection";
-import type { SessionFoldSet } from "../lib/session-sidebar-scope";
+import { useSessionSubagentActions } from "./use-session-subagent-actions";
+import { subagentSelectionRegistryLogic } from "../stores/subagent-selection-registry-store";
+import type { SessionThreadFoldSet } from "../lib/session-sidebar-scope";
 
 /**
  * The list's one bulk selection. A flat list selects its own catalog in its
@@ -23,11 +25,14 @@ export function useSessionListSelection(input: {
   /** The flat list's sessions, visible threads, and folder layout. */
   sessions: readonly SessionPayload[];
   visibleThreads: readonly SessionThreadModel[];
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   layout?: SessionListLayout;
   sessionActions: SessionLifecycleActionHandlers;
 }) {
   const rows = useStore(sessionListGroupRowsLogic);
+  // The rail's loaded subagent rows and their verbs: delegated subagents join the selection.
+  const subagentRegistry = useStore(subagentSelectionRegistryLogic);
+  const subagentActions = useSessionSubagentActions(subagentRegistry);
   const grouped = sessionListGroupedRows(useSelector(rows, snapshot => snapshot.context.groups));
   const bulk = useSessionListBulkSelection({
     selectionKey: input.selectionKey,
@@ -38,11 +43,12 @@ export function useSessionListSelection(input: {
       : threadVisibleOrder(input.visibleThreads, input.collapsedThreads),
     sessionActions: input.sessionActions,
     folders: input.grouped ? { pairOf: grouped.pairOf } : { layout: input.layout },
+    subagents: { registry: subagentRegistry, actions: subagentActions },
   });
   const groupSelection: SessionListGroupSelection = {
     rows,
     selection: bulk.rowSelection,
     drag: bulk.drag,
   };
-  return { bulk, groupSelection };
+  return { bulk, groupSelection, subagentActions };
 }

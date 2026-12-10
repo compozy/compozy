@@ -19,6 +19,48 @@ import (
 func TestClassifyProviderAuth(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name, text string
+		limited    bool
+	}{
+		{"Should classify quota exhausted", "quota exhausted", true},
+		{"Should classify quota reached", "quota reached", true},
+		{"Should classify structured quota exhaustion", `{"reason":"QUOTA_EXHAUSTED"}`, true},
+		{"Should not classify generic resource exhaustion as quota", "RESOURCE_EXHAUSTED: memory allocation failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ClassifyProbeResult(nativeProvider(), ProbeOutcome{ExitCode: 1, Stderr: tc.text}, presentEnv())
+			if (got.State == ProviderAuthStateRateLimited) != tc.limited {
+				t.Fatalf("classification = %+v", got)
+			}
+		})
+	}
+
+	t.Run("Should retain only an explicit structured quota signal", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ name, payload, want string }{
+			{"Should redact identity beside a quota reason", `{"reason":"QUOTA_EXHAUSTED","email":"private@example.test","token":"fixture-secret"}`, "rate limit"},
+			{"Should ignore quota text in identity", `{"email":"QUOTA_EXHAUSTED","reason":"OTHER"}`, "{}"},
+			{"Should ignore nested identity reasons", `{"identity":{"reason":"QUOTA_EXHAUSTED"}}`, "{}"},
+			{"Should reject duplicate reasons", `{"reason":"OTHER","reason":"QUOTA_EXHAUSTED"}`, "{}"},
+			{"Should reject malformed quota output", `{"reason":"QUOTA_EXHAUSTED"`, "{}"},
+			{"Should reject quota output with trailing content", `{"reason":"QUOTA_EXHAUSTED"} private`, "{}"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				redacted := RedactAuthProbeOutput(tc.payload, 4096)
+				if redacted != tc.want {
+					t.Fatalf("redacted output = %q, want %q", redacted, tc.want)
+				}
+				got := ClassifyProbeResult(nativeProvider(), ProbeOutcome{ExitCode: 1, Stderr: redacted}, presentEnv())
+				if (got.State == ProviderAuthStateRateLimited) != (tc.want == "rate limit") {
+					t.Fatalf("classification = %+v", got)
+				}
+			})
+		}
+	})
+
 	t.Run("Should return authenticated when status probe succeeds", func(t *testing.T) {
 		t.Parallel()
 

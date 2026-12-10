@@ -18,9 +18,14 @@ import (
 
 	"golang.org/x/sys/execabs"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -478,5 +483,269 @@ func writeContentionJSON(t *testing.T, path string, value any) {
 	}
 	if err = os.WriteFile(path, append(data, '\n'), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The real-daemon load suite measures workspace lookups with retained history and live hosted streams.
+// The paired CI job runs this workload against both binaries and counts the streams in each goroutine profile.
+func TestWorkspaceDaemonCPUProfile(t *testing.T) {
+	t.Run("Should resolve a workspace with 20 live streams and 2000 historical sessions", func(t *testing.T) {
+		output := t.TempDir()
+		if directory := os.Getenv("COMPOZY_WORKSPACE_PROFILE_DIR"); directory != "" {
+			output = directory
+		}
+		const agent = "hosted-native"
+		upstream := mcpfixture.MustNew(mcpfixture.ProfileModern2026).StartHTTP(t)
+		h := StartRuntimeHarness(t, &RuntimeHarnessOptions{
+			MockAgents: []MockAgentSpec{
+				{
+					FixturePath: filepath.Join(
+						mustRepoRoot(t),
+						"internal/testutil/acpmock/testdata/hosted_native_tools_fixture.json",
+					),
+					FixtureAgent: agent,
+					AgentName:    agent,
+				},
+			},
+			ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *config.Config) {
+				cfg.ProviderUsage.Enabled = false
+				cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
+				cfg.Tools.Policy.ExternalDefault = config.ToolsExternalDefaultEnabled
+			}},
+		})
+		ctx := t.Context()
+		server := contract.SettingsMCPServerPayload{Name: "catalog", Transport: "http", URL: upstream.URL}
+		if err := h.HTTPJSON(ctx, http.MethodPut, "/api/settings/mcp-servers/catalog?scope=user",
+			contract.PutSettingsMCPServerRequest{Server: server}, nil); err != nil {
+			t.Fatal(err)
+		}
+		seedWorkspaceProfileHistory(t, h, agent)
+		var callers []string
+		for i := range 20 {
+			created, err := h.CreateSession(ctx, contract.CreateSessionRequest{
+				AgentName: agent, Name: fmt.Sprintf("Live %02d", i), WorkspacePath: h.WorkspaceRoot,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.WaitForSessionActive(ctx, created.ID); err != nil {
+				t.Fatal(err)
+			}
+			// Each first prompt opens the ACP process and its hosted MCP stream.
+			if _, err := h.PromptSession(ctx, created.ID, "noop"); err != nil {
+				t.Fatalf("bind session %d: %v", i, err)
+			}
+			callers = append(callers, created.ID)
+			requireWorkspaceProfileCatalog(t, h, created.ID, server.Name)
+		}
+		var detail contract.WorkspaceDetailPayload
+		if err := h.HTTPJSON(ctx, http.MethodGet, "/api/workspaces/"+h.WorkspaceID, nil, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(detail.Sessions); got != 2020 {
+			t.Fatalf("full workspace detail contains %d sessions, want 2020", got)
+		}
+		capture := func(ctx context.Context, kind, name string, args ...string) error {
+			command := append(
+				[]string{"daemon", "profile", kind, "--file", filepath.Join(output, name+".pprof")},
+				args...)
+			_, stderr, err := h.CLI.Run(ctx, command...)
+			if err != nil {
+				return fmt.Errorf("capture %s: %w: %s", name, err, stderr)
+			}
+			return nil
+		}
+		if err := capture(ctx, "goroutine", "binds-before"); err != nil {
+			t.Fatal(err)
+		}
+		if err := capture(ctx, "cpu", "idle", "--seconds", "10"); err != nil {
+			t.Fatal(err)
+		}
+		for _, mode := range []string{"lookups", "agent-lookups"} {
+			latency := measureWorkspaceCLI(t, h, agent, callers, mode, capture)
+			name := "lookup-ms.json"
+			if mode == "agent-lookups" {
+				name = "agent-lookup-ms.json"
+			}
+			writeContentionJSON(t, filepath.Join(output, name), latency)
+		}
+		if err := capture(ctx, "goroutine", "binds-after"); err != nil {
+			t.Fatal(err)
+		}
+		measureWorkspaceProfileDetail(t, h, output)
+	})
+}
+
+// The second profile shares the workspace but owns none of its 2,020 sessions.
+func measureWorkspaceProfileDetail(t *testing.T, h *RuntimeHarness, output string) {
+	t.Helper()
+	ctx := t.Context()
+	const name = "empty-profile"
+	if err := h.HTTPJSON(ctx, http.MethodPost, "/api/profiles", contract.CreateProfileRequest{Name: name}, nil); err != nil {
+		t.Fatal(err)
+	}
+	route := "/api/workspaces/" + h.WorkspaceID + "?profile=" + name
+	var latency []float64
+	for range 5 {
+		var detail contract.WorkspaceDetailPayload
+		start := time.Now()
+		if err := h.HTTPJSON(ctx, http.MethodGet, route, nil, &detail); err != nil {
+			t.Fatal(err)
+		}
+		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+		if detail.Workspace.ID != h.WorkspaceID || len(detail.Sessions) != 0 {
+			t.Fatalf("scoped detail returned workspace %q with %d sessions", detail.Workspace.ID, len(detail.Sessions))
+		}
+	}
+	writeContentionJSON(t, filepath.Join(output, "scoped-detail-ms.json"), latency)
+}
+
+func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers []string, mode string,
+	capture func(context.Context, string, string, ...string) error,
+) []float64 {
+	t.Helper()
+	ctx := t.Context()
+	captureCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var profileErr error
+	go func() {
+		defer close(done)
+		profileErr = capture(captureCtx, "cpu", mode, "--seconds", "30")
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	latency := make([]float64, 0, 20)
+	for _, id := range callers {
+		select {
+		case <-done:
+			t.Fatalf("CPU capture ended before the workload completed: %v", profileErr)
+		case <-ticker.C:
+		}
+		var env map[string]string
+		if mode == "agent-lookups" {
+			env = map[string]string{agentidentity.EnvSessionID: id, agentidentity.EnvAgent: agent}
+		}
+		start := time.Now()
+		data, stderr, err := h.CLI.RunInDirWithEnv(ctx, "", env, "task", "list", "--workspace", h.WorkspaceID, "-o", "json")
+		if err != nil || !json.Valid([]byte(data)) {
+			t.Fatalf("workspace task list failed: %v: %s", err, stderr)
+		}
+		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+	}
+	select {
+	case <-done:
+		t.Fatalf("CPU capture ended before the final lookup completed: %v", profileErr)
+	default:
+	}
+	<-done
+	if profileErr != nil {
+		t.Fatal(profileErr)
+	}
+	return latency
+}
+
+func requireWorkspaceProfileCatalog(t *testing.T, h *RuntimeHarness, id, server string) {
+	t.Helper()
+	ctx := t.Context()
+	route := "/api/workspaces/" + h.WorkspaceID + "/sessions/" + id + "/mcp"
+	readState := func() string {
+		var inventory contract.SessionMCPResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, route, nil, &inventory); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range inventory.CompozyServers {
+			// The modern MCP fixture publishes echo and status.
+			if row.Name == server && row.ToolCount == 2 && row.CallableCount == 2 {
+				return row.State
+			}
+		}
+		return ""
+	}
+	var state string
+	testutil.Eventually(t, "callable external tools for "+id, 15*time.Second, func() bool {
+		state = readState()
+		return state == "ready" || state == "applies_next_message"
+	})
+	if state == "applies_next_message" {
+		if _, err := h.PromptSession(ctx, id, "noop"); err != nil {
+			t.Fatalf("apply discovered tools: %v", err)
+		}
+		testutil.Eventually(
+			t,
+			"bound external tools for "+id,
+			15*time.Second,
+			func() bool { return readState() == "ready" },
+		)
+	}
+}
+
+func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, h.HomePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	created := time.Now().UTC().Add(-24 * time.Hour)
+	for i := range 2000 {
+		id := fmt.Sprintf("sess-history-%04d", i)
+		var lineage *store.SessionLineage
+		if depth := i % 4; depth != 0 {
+			lineage = &store.SessionLineage{
+				ParentSessionID: fmt.Sprintf(
+					"sess-history-%04d",
+					i-1,
+				),
+				RootSessionID: fmt.Sprintf("sess-history-%04d", i-depth),
+				Kind:          store.LineageKindProvenance,
+				SpawnDepth:    depth,
+			}
+		}
+		meta := store.SessionMeta{
+			ID:            id,
+			AgentName:     agent,
+			Provider:      "acpmock",
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   h.WorkspaceID,
+			State:         "stopped",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			StopReason:    new(store.StopCompleted),
+			Lineage:       lineage,
+			CreatedAt:     created,
+			UpdatedAt:     created,
+		}
+		if err := store.WriteSessionMeta(
+			store.SessionMetaFile(filepath.Join(h.HomePaths.SessionsDir, id)),
+			&meta,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: id, AgentName: agent, Provider: meta.Provider, ProfileID: meta.ProfileID, WorkspaceID: h.WorkspaceID,
+			State: meta.State, RuntimeStatus: meta.RuntimeStatus, StopReason: store.StopCompleted,
+			Lineage: lineage, CreatedAt: created, UpdatedAt: created,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if i%8 == 3 {
+			if _, err := db.ArchiveSessionTree(ctx, h.WorkspaceID, lineage.RootSessionID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rows, err := db.ListSessions(ctx, store.SessionListQuery{
+		ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.WorkspaceID, Archive: store.SessionArchiveOnly,
+	})
+	if err != nil || len(rows) != 1000 {
+		t.Fatalf("archived history contains %d sessions, want 1000: %v", len(rows), err)
 	}
 }

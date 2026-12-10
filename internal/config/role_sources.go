@@ -59,9 +59,6 @@ func defaultRoleFieldSources() RoleFieldSources {
 			RoleFieldFallbacks,
 		}
 		fields = append(fields, RoleFieldAgent)
-		if role == RoleCoordinator {
-			fields = append(fields, "ttl", "max_children", "max_active_sessions_per_workspace")
-		}
 		sources[role] = make(map[string]string, len(fields))
 		for _, field := range fields {
 			sources[role][field] = RoleFieldSourceDefault
@@ -77,17 +74,7 @@ func (o rolesOverlay) recordSources(dst *Config, source string) {
 	if dst.RoleSources == nil {
 		dst.RoleSources = defaultRoleFieldSources()
 	}
-	recordRoleOverlaySources(dst.RoleSources, RoleCoordinator, o.Coordinator.roleOverlay, source)
 	recordRoleOverlaySources(dst.RoleSources, RoleAutoTitle, o.AutoTitle, source)
-	recordSource(dst.RoleSources, RoleCoordinator, "ttl", source, o.Coordinator.TTL != nil)
-	recordSource(dst.RoleSources, RoleCoordinator, "max_children", source, o.Coordinator.MaxChildren != nil)
-	recordSource(
-		dst.RoleSources,
-		RoleCoordinator,
-		"max_active_sessions_per_workspace",
-		source,
-		o.Coordinator.MaxActiveSessionsPerWorkspace != nil,
-	)
 }
 
 func recordRoleOverlaySources(sources RoleFieldSources, role RoleName, overlay roleOverlay, source string) {

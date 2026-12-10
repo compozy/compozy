@@ -9,10 +9,11 @@ import (
 	"strings"
 )
 
-// BlockTask Create one typed task block
-func (c *Client) BlockTask(ctx context.Context, params BlockTaskParams, body CreateTaskBlockRequest) (*TaskBlockResponse, error) {
-	path := "/api/tasks/{id}/blocks"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+// BindSessionWorktree Bind an idle existing session to a ready worktree in place
+func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -20,8 +21,8 @@ func (c *Client) BlockTask(ctx context.Context, params BlockTaskParams, body Cre
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TaskBlockResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out SessionResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -57,14 +58,18 @@ func (c *Client) BrowseDirectory(ctx context.Context, params BrowseDirectoryPara
 	return &out, nil
 }
 
-// BulkForceFailTaskRunsParams carries the path, query, and header parameters.
-type BulkForceFailTaskRunsParams struct {
-	Profile *string `url:"profile"`
+// BulkAmendLoopNodesParams carries the path, query, and header parameters.
+type BulkAmendLoopNodesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
 }
 
-// BulkForceFailTaskRuns Force fail a bounded set of queued or claimed task runs
-func (c *Client) BulkForceFailTaskRuns(ctx context.Context, params BulkForceFailTaskRunsParams, body BulkForceTaskRunRequest) (*BulkForceTaskRunResponse, error) {
-	path := "/api/runs/bulk/fail"
+// BulkAmendLoopNodes Bulk amend quarantined Loop watch nodes by reason
+func (c *Client) BulkAmendLoopNodes(ctx context.Context, params BulkAmendLoopNodesParams, body LoopBulkNodeAmendRequest) (*LoopBulkNodeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -72,21 +77,25 @@ func (c *Client) BulkForceFailTaskRuns(ctx context.Context, params BulkForceFail
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out BulkForceTaskRunResponse
+	var out LoopBulkNodeResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// BulkForceReleaseTaskRunsParams carries the path, query, and header parameters.
-type BulkForceReleaseTaskRunsParams struct {
-	Profile *string `url:"profile"`
+// BulkCancelLoopNodesParams carries the path, query, and header parameters.
+type BulkCancelLoopNodesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
 }
 
-// BulkForceReleaseTaskRuns Force release a bounded set of claimed task runs
-func (c *Client) BulkForceReleaseTaskRuns(ctx context.Context, params BulkForceReleaseTaskRunsParams, body BulkForceTaskRunRequest) (*BulkForceTaskRunResponse, error) {
-	path := "/api/runs/bulk/release"
+// BulkCancelLoopNodes Bulk cancel quarantined Loop nodes by reason
+func (c *Client) BulkCancelLoopNodes(ctx context.Context, params BulkCancelLoopNodesParams, body LoopBulkNodeReasonRequest) (*LoopBulkNodeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -94,7 +103,33 @@ func (c *Client) BulkForceReleaseTaskRuns(ctx context.Context, params BulkForceR
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out BulkForceTaskRunResponse
+	var out LoopBulkNodeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BulkRequeueLoopNodesParams carries the path, query, and header parameters.
+type BulkRequeueLoopNodesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BulkRequeueLoopNodes Bulk requeue quarantined Loop nodes by reason
+func (c *Client) BulkRequeueLoopNodes(ctx context.Context, params BulkRequeueLoopNodesParams, body LoopBulkNodeReasonRequest) (*LoopBulkNodeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopBulkNodeResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -137,6 +172,22 @@ func (c *Client) CancelAutomationRun(ctx context.Context, params CancelAutomatio
 		path += "?" + query.Encode()
 	}
 	var out RunResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelComputerMoveParams carries the path, query, and header parameters.
+type CancelComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// CancelComputerMove Cancel a session move before commitment
+func (c *Client) CancelComputerMove(ctx context.Context, params CancelComputerMoveParams) (*CancelComputerMoveResponse, error) {
+	path := "/api/session-moves/{move_id}/cancel"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out CancelComputerMoveResponse
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -349,54 +400,6 @@ func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams
 		path += "?" + query.Encode()
 	}
 	var out SubagentCancelPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelTaskParams carries the path, query, and header parameters.
-type CancelTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CancelTask Cancel one task tree
-func (c *Client) CancelTask(ctx context.Context, params CancelTaskParams, body CancelTaskRequest) (*TaskResponse, error) {
-	path := "/api/tasks/{id}/cancel"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelTaskRunParams carries the path, query, and header parameters.
-type CancelTaskRunParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CancelTaskRun Cancel one task run
-func (c *Client) CancelTaskRun(ctx context.Context, params CancelTaskRunParams, body CancelTaskRunRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/cancel"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

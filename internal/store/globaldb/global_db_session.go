@@ -133,6 +133,19 @@ func (g *SessionRepo) ListSessions(
 		store.StringClause("spawn_role", query.SpawnRole),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	if query.ExcludeReplaced {
+		where = append(where, sessionNotReplaced)
+	}
+	if len(query.IDs) != 0 {
+		where = append(where, sqlInClause("id", len(query.IDs)))
+		for _, id := range query.IDs {
+			args = append(args, id)
+		}
+	}
+	if !query.IncludeMoveTargets {
+		where = append(where, sessionCatalogVisibleMove)
+	}
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where = appendSubagentSessionFilter(where, query.Subagents)
 	if query.Resumable {
 		where = append(
@@ -281,12 +294,32 @@ func (g *SessionRepo) admitSessionRegistration(
 ) error {
 	session := *sessionInput
 
+	queries := sqlcgen.New(exec)
+	if err := guardReplacedSessionRegistration(ctx, exec, &session); err != nil {
+		return err
+	}
+	if (session.State == globalDBSessionStateStarting || session.State == globalDBSessionStateActive) &&
+		session.Lineage != nil &&
+		(session.Lineage.Kind == store.LineageKindSpawn || session.Lineage.Kind == store.LineageKindSide) {
+		_, err := queries.GetSessionWorkspaceID(ctx, session.ID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			if err := guardSessionReplacement(ctx, queries, session.Lineage.ParentSessionID, false); err != nil {
+				return err
+			}
+		case err != nil:
+			return fmt.Errorf("store: check registration for session %q: %w", session.ID, err)
+		}
+	}
 	if session.State != globalDBSessionStateStopped {
 		if err := store.RequireWorkspaceActive(ctx, exec, session.WorkspaceID); err != nil {
 			return err
 		}
 	}
-	return g.registerSession(ctx, exec, &(session))
+	if session.ChildToolGrant != nil {
+		return g.registerSessionWithDelegatedGrant(ctx, exec, &session)
+	}
+	return g.registerSession(ctx, exec, &session)
 }
 
 // registerSession mirrors catalog metadata during recovery without admitting runtime work.
@@ -308,6 +341,7 @@ func (g *SessionRepo) registerSession(
 	queries := sqlcgen.New(exec)
 	affected, err := queries.UpsertSession(ctx, params)
 	if err != nil {
+		err = mapSessionAnnotationConstraint(err)
 		return mapProfileAdmissionConstraint(
 			session.ProfileID,
 			mapSessionLaterConstraint(session.ID, mapSessionArchivedConstraint(session.ID, err)),

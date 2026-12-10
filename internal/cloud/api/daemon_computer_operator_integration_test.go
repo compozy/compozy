@@ -32,7 +32,6 @@ import (
 	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
@@ -497,12 +496,12 @@ func requireSuspensionAccountState(t *testing.T, daemon daemonAccountFixture, st
 func TestDaemonSignOutKeepsClaimedWork(t *testing.T) {
 	root := t.TempDir()
 	t.Run(
-		"Should close operator streams while an agent settles its task and the PTY stays alive (IT-102)",
+		"Should close operator streams while an agent finishes its turn and the PTY stays alive (IT-102)",
 		func(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				t.Skip("this fixture uses a Unix shell")
 			}
-			// Safety Invariant 14: logout closes transports, not running work or existing leases.
+			// Safety Invariant 14: logout closes transports, not running turns or live PTYs.
 			f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 			home := filepath.Join(root, "agent")
 			started, releaseTurn := registerAccountTurnBarrier(t, home)
@@ -515,7 +514,6 @@ func TestDaemonSignOutKeepsClaimedWork(t *testing.T) {
 			fifo := prepareOperatorTerminalReplay(t, project)
 			workspace := registerOperatorWorkspace(t, d, project)
 			local := operatorBridge{t: t, host: d, controller: d}
-			run := local.enqueueTask(workspace, taskpkg.WorktreeModeNone)
 			session := local.createSession(workspace)
 			sessionPath := "/api/workspaces/" + workspace + "/sessions/" + session
 			terminal := openSignOutTerminal(t, d, workspace)
@@ -526,41 +524,22 @@ func TestDaemonSignOutKeepsClaimedWork(t *testing.T) {
 				agentidentity.HeaderSessionID: session,
 				agentidentity.HeaderAgent:     operatorTaskAgent,
 			}
-			callAgent := func(path string, body any, authenticated bool) authReply {
+			callAgent := func(path string, body any) authReply {
 				t.Helper()
-				headers := caller
-				if !authenticated {
-					headers = nil
-				}
 				return accountDaemonRequest(
 					t,
 					d.udsClient,
 					http.MethodPost,
 					"http://localhost/api/agent"+path,
 					body,
-					headers,
+					caller,
 				)
 			}
-			callAgent(
-				"/tasks/claim-next",
-				contract.AgentTaskClaimNextRequest{WorkspaceID: workspace, LeaseSeconds: 120},
-				true,
-			).
-				expect(t, http.StatusOK, run)
-			lease := "/tasks/" + run
-			callAgent(lease+"/start", contract.StartTaskRunRequest{IdempotencyKey: "it-102-start"}, true).
-				expect(t, http.StatusOK, "running")
 			d.uds(t, http.MethodPost, contract.AccountLogoutPath, contract.AccountLogoutRequest{}).
 				expect(t, http.StatusOK, "signed_out")
 			expectTerminalClose(t, terminal.connection, 4401)
 			expectAccountStreamEviction(t, prompt)
-			callAgent(lease+"/heartbeat", struct{}{}, false).expect(t, http.StatusUnauthorized, "sign_in_required")
-			callAgent(lease+"/heartbeat", contract.AgentTaskHeartbeatRequest{LeaseSeconds: 120}, true).
-				expect(t, http.StatusOK, run)
-			callAgent(lease+"/complete", contract.AgentTaskCompleteRequest{}, true).
-				expect(t, http.StatusOK, "completed")
-			callAgent("/tasks/claim-next", struct{}{}, true).expect(t, http.StatusUnauthorized, "sign_in_required")
-			callAgent("/spawn", struct{}{}, true).expect(t, http.StatusUnauthorized, "sign_in_required")
+			callAgent("/spawn", struct{}{}).expect(t, http.StatusUnauthorized, "sign_in_required")
 			d.uds(t, http.MethodPost, controllerSessions, contract.CreateSessionRequest{
 				Workspace: workspace, AgentName: operatorTaskAgent,
 			}).expect(t, http.StatusUnauthorized, "sign_in_required")

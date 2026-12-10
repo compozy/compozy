@@ -66,6 +66,7 @@ import { defineProtoConfig } from "@protohq/cli/config";
 export default defineProtoConfig({
   title: "Acme",
   specs: { auth: "Authentication", billing: "Billing" },
+  routes: ["/login", "/$ws/billing"],
   roles: { member: "Member", admin: "Admin" },
   guards: {
     forbidRuntimeImports: ["src/lib/api.ts", "src/lib/gateway-*.ts", "@tanstack/react-query"],
@@ -81,6 +82,7 @@ export default defineProtoConfig({
 | `flows`                       | `"flows"`              | Directory of `<id>.flow.ts` files                              |
 | `canvas`                      | `"proto.canvas.tsx"`   | File exporting `Canvas` and optional `Frame`                   |
 | `specs`                       | `{}`                   | `{ id: label }`, or `(root) => Record<string, string> \| null` |
+| `routes`                      | absent                 | Absolute page paths in the app router                          |
 | `roles`                       | `{}`                   | `{ id: label }` offered by the role picker                     |
 | `siteUrl`                     | none                   | Origin that resolves path `url`s of external flow nodes        |
 | `locale`                      | `"en"`                 | Shell language: `"en"` or `"pt-BR"`                            |
@@ -97,6 +99,31 @@ export default defineProtoConfig({
   comes from files that can be absent, such as an ignored directory in CI or a fresh worktree.
   Returning `{}` makes every `spec` unknown. Throwing is `invalid_config`.
 - Environment overrides: `PROTOHQ_PORT`, `PROTOHQ_POLL=1`, `PROTOHQ_TOKEN`, `PROTOHQ_WORKSPACE`, `PROTOHQ_API_URL` (loopback, or exactly `https://staging-api.protohq.design` for staging).
+
+### Route inventory
+
+List each page route as an absolute path. Join nested paths, such as `/$ws` and `billing`,
+as `/$ws/billing`. Use the same syntax in `routes` and `meta.route`. Proto compares the strings
+exactly. Each route must start with `/`, have at most 200 characters, and appear only once.
+The list can contain at most 1000 routes.
+
+Omit fallback handlers, such as not-found pages and error boundaries. Omit pages outside the app
+router. When a page appears only as a state of a screen for another route, omit the page or give
+it its own screen. For a screen with no route, omit `meta.route`.
+
+With `routes` set, the app map lists routes without screens. `proto check` warns
+`route_not_listed` when a component prototype declares a route outside the list. Omit `routes`
+to disable both. Hosted shares exclude the inventory.
+
+### Source files for approval
+
+Proto follows static runtime imports from the prototype to find the files for its approval
+fingerprint. Declare import aliases in TypeScript `compilerOptions.paths`. Provide matching
+`exports` entries for workspace package imports.
+
+Proto uses the nearest ancestor of the app, including the app directory itself, with a
+`pnpm-workspace.yaml` or a `workspaces` field in `package.json`. Without either marker, Proto
+uses the Git root, or the app root outside Git. Keep source files inside this workspace root.
 
 ## Shared Proto address
 

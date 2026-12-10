@@ -16,7 +16,7 @@ import {
 import { paletteCommand } from "./cmd-palette-dispatch-fixtures";
 
 describe("cmd-palette feedback copy and retry gating (UT-159, UT-160)", () => {
-  const retrySafe = paletteCommand({ id: "app.open.tasks", title: "Open Tasks" });
+  const retrySafe = paletteCommand({ id: "app.open.loops", title: "Open Loops" });
   const oneShot = paletteCommand({
     id: "ext.notes.purge",
     title: "Purge archived notes",
@@ -31,7 +31,7 @@ describe("cmd-palette feedback copy and retry gating (UT-159, UT-160)", () => {
         profile_lens: { profile_lens_id: "00000000000000000000000000", profile_name: "default" },
       })
     ).toEqual({
-      message: "Open Tasks finished",
+      message: "Open Loops finished",
       tone: "success",
       retryable: false,
     });
@@ -75,7 +75,7 @@ describe("cmd-palette feedback copy and retry gating (UT-159, UT-160)", () => {
     });
     expect(canRetry(safe, ALREADY_RUNNING_CODE)).toBe(false);
     expect(
-      invokeFailedFeedback(safe, "Open Tasks is already in flight", ALREADY_RUNNING_CODE).retryable
+      invokeFailedFeedback(safe, "Open Loops is already in flight", ALREADY_RUNNING_CODE).retryable
     ).toBe(false);
   });
 

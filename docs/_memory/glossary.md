@@ -36,11 +36,20 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 **Derived sessions** (lineage `kind`; copy rules in `COPY.md` §6 "Session Continue & Fork Terms"):
 
-- **continue** — a new session for another agent, runtime, or declared route with a session's conversation carried over; the source stays unchanged. UI: "Continue with another agent…", pill/divider "Continued from …".
+- **continue** — carry a conversation into another agent, runtime, or declared route. In the Web, the conversation keeps its place and the source stops. UI: "Continue with another agent…" and "Switched from {agent}". API callers opt in to replacement.
 - **fork** — a conversation fork: a second session with the same agent and the conversation up to a point. UI: "Fork session…", "Fork from here", "Forked from …". Unqualified `fork` means this; worktree and Loop forks are always qualified.
 - **recovery** — an empty restart of a session whose runtime cannot be resumed. UI: "Restart in a new session" — never "fork".
 - **side** — a side chat: a hidden user session that answers a side question about its source session while the source keeps working. Listed only under its source (never in the session list, board, search, or palette); deleting the source deletes its side chats. UI: "side chat", "Side chats", "New side chat", "Close side chat"; composer `/side <question>`; copy rules in `COPY.md` §6 "Side Chat Terms". Never call it a fork.
+- **move** — the session that arrives on another computer after "Continue on another computer". It has a new session id on the target, carries the conversation and the code, and is the only writable copy. The copy that stays behind is a [moved session](#moved-session). UI: divider "Session moved · {source} → {target}".
 - `handoff` stays the Network term; it never labels continue or fork in UI copy (the `provider_error.next_action` value `handoff` is a wire value, not a label).
+
+---
+
+### Session annotation
+
+Optional metadata owned by an extension. A session can have one annotation containing the
+extension namespace, group key, member kind, unique member name, and default fold preference.
+Names are unique within a workspace, namespace, and group key.
 
 ---
 
@@ -86,6 +95,31 @@ A **CompozyOS account** is the identity used to sign in and enroll devices. **Co
 accounts, devices, computer links, and hosted routes. **Compozy Pro** is the paid plan.
 
 
+### Moved session
+
+The read-only copy that stays on a computer after its session continued on another computer. It is
+archived, keeps its transcript, and carries a `computer_move` record (`role` `source`, `phase`
+`committed` then `moved`) that points to the session's new location. It refuses writes with
+`session_moved` and allows reads, history, describe, and fork. The session that arrived on the
+target has lineage kind `move`.
+
+- **Source** is the computer the session leaves. **Target** is the computer it continues on.
+  **Controller** is the computer your client talks to; it runs the move and can be either one or a
+  third computer.
+- A **kept worktree** is the source worktree that was not removed because it changed after the copy
+  or another session uses it. The action that deletes it is "Remove worktree"; "Release and move"
+  deletes it as part of a return move.
+- A **move card** is an agent's proposal (`compozy__session_computer_move_propose`). Only the
+  operator confirms or dismisses it.
+
+**UI label:** "Continue on another computer" for the action; banner "This session moved to
+{computer}." for the moved session. **Say:** "move the session to devbox", "the moved session".
+**Do not say:** "transfer", "migrate", "teleport", or "handoff" — `handoff` stays the Network term.
+Not to be conflated with **Move to profile** (same computer, another profile) or **Move to folder**
+(`compozy session move`, list placement only). Copy rules: `COPY.md` §6 "Session Move to Computer
+Terms".
+
+
 ### Device
 
 A `dev_…` sign-in identity enrolled on a CompozyOS account: a CLI installation, the app, or a
@@ -117,7 +151,7 @@ runtime interfaces; extension permissions name Host API access. Those are separa
 
 The closed set of **runtime interfaces an extension implements**, declared as `capabilities.provides` in the extension manifest and generated from the SDK declaration by `compozy extension build`.
 
-Public set: `tool.provider`, `model.source`, `loop.watch_source`, `heartbeat.source`, `view.provider`, `connectivity.provider`, `forge.provider`. `view.provider` is the TypeScript-only programmable command-palette interface (`view/open`, `view/event`, `view/close`).
+Public set: `tool.provider`, `model.source`, `loop.watch_source`, `heartbeat.source`, `view.provider`, `forge.provider`, and experimental `transcript.component_provider`. `view.provider` is the TypeScript-only programmable command-palette interface (`view/open`, `view/event`, `view/close`).
 
 Each provide binds the extension to the CompozyOS → extension service methods the daemon will call (for example `view.provider` → `view/open`, `view/event`, `view/close`). Validation is closed-set membership, not shape: an unknown value fails manifest load rather than loading as a silent no-op.
 
@@ -140,6 +174,55 @@ Enforcement is per call against the effective grant, which is the declared list 
 ### Extension Kit
 
 The static resources shipped by one extension: skills, agents and their sidecars, Loops, automation, layouts, and MCP sidecars. Marketplace and local installs leave the kit inert; enable publishes resources owned by that extension instance, and disable removes them. The bundled `spec-cycle` extension is enabled on a fresh CompozyOS home, while later boot and update paths preserve the operator's explicit enabled or disabled state. Use **extension kit**, never **Bundle**, for this product concept.
+
+### Transcript component
+
+An extension declaration under `resources.transcript.components` with full ID
+`ext.<extension>.<id>`. Its renderer returns a tree of built-in components on request.
+
+### Component block
+
+One rendered instance of a transcript component. CompozyOS persists the validated v1 block as
+a snapshot in the owning session transcript.
+
+### Live component
+
+A TypeScript transcript component that can update a visible block through a view session.
+Its live frames are ephemeral. The saved snapshot renders before and after the live session.
+
+### Frame authority
+
+The current accepted revision of a live component's view session. Action execution uses the
+definition in that revision when the request includes both the view session ID and revision.
+
+### OpenUI component name
+
+The identifier an agent uses for a transcript component in an OpenUI fence. Extension names
+take the form `Ext_<Extension>_<Name>`, while built-in components keep names such as `Card`.
+When two enabled extensions produce the same name, the component list reports `name_conflict`
+for both declarations.
+
+### Component preview
+
+A validated block returned by `compozy extension component render` from supplied JSON props.
+A preview does not create a transcript snapshot.
+
+### Tool-bound component
+
+A transcript component selected by a tool's `result_component` declaration. Its props come from the
+successful hosted tool call's structured result. The snapshot belongs to the tool's transcript row
+or appears as a standalone row in its turn when the call ID is absent.
+
+### Built-in components
+
+The closed set of nodes that CompozyOS draws in a component block, including cards, tables,
+charts, and actions.
+
+### OpenUI fence
+
+An agent-authored Markdown fence with language `openui`. It composes built-in nodes and
+agent-callable extension components through positional arguments. The startup component
+catalog teaches agents the syntax and lists signatures for their session.
 
 ### Marketplace category
 
@@ -252,6 +335,19 @@ The two agent kinds, set by the AGENT.md `kind` field and fixed at creation. Wir
 A different concept from the agent kind: a boolean on a skill source preset meaning "always loaded" (`internal/config/skill_source_presets.go`). Settings → Skill sources keeps its own wording, and no agent copy reuses it.
 
 ---
+
+### Swarm
+
+A lead session, its member sessions, and their shared numbered feed for one
+objective. The lead owns the objective. A member owns one assignment,
+consisting of a title and a brief. A member can add a helper when helpers are
+enabled.
+
+A mention addresses a member or group. A wake prompts an addressed session
+to read its messages. A live member with no running turn is **standing by**.
+A **retired** member has permanently left its swarm and keeps its reserved
+name. A **capture** is an image attached to a message. Cite a message by number,
+such as `#12`.
 
 ## Identity
 

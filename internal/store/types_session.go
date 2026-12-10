@@ -32,6 +32,7 @@ const (
 	StopAgentCrashed   StopReason = "agent_crashed"
 	StopHookStopped    StopReason = "hook_stopped"
 	StopShutdown       StopReason = "shutdown"
+	StopSessionMove    StopReason = "session_move"
 )
 
 // ValidStopReason reports whether r is a supported stop reason enum member.
@@ -47,7 +48,8 @@ func ValidStopReason(r StopReason) bool {
 		StopError,
 		StopAgentCrashed,
 		StopHookStopped,
-		StopShutdown:
+		StopShutdown,
+		StopSessionMove:
 		return true
 	default:
 		return false
@@ -63,6 +65,9 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	ChildToolGrant           *ChildToolGrant `json:"-"`
+	Annotation               *SessionAnnotation
+	AnnotationIntent         string `json:"-"`
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -91,6 +96,8 @@ type SessionInfo struct {
 	Lineage                *SessionLineage
 	State                  string
 	ACPSessionID           *string
+	StopActor              string
+	StopSeq                int64
 	StopReason             StopReason
 	StopEscalated          bool
 	StopVerificationFailed bool
@@ -109,9 +116,11 @@ type SessionInfo struct {
 	PinnedAt *time.Time
 	// PinScope places a session a pin carries in the Pinned section. Only a pinned read
 	// decorates it; it is never persisted.
-	PinScope  *SessionPinScope
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	PinScope *SessionPinScope
+	// TreeParentID is the projected parent on a projected tree read.
+	TreeParentID string `json:"-"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // SessionArchiveFilter controls whether archived rows participate in a catalog read.
@@ -136,6 +145,40 @@ func (f SessionArchiveFilter) Validate() error {
 
 // Validate accepts persisted Global sessions without a workspace and validates their remaining identity.
 func (s *SessionInfo) Validate() error {
+	return s.validate(false)
+}
+
+// ValidateScanned validates fields not already verified during catalog row decoding.
+func (s *SessionInfo) ValidateScanned() error {
+	return s.validate(true)
+}
+
+func (s *SessionInfo) validate(scanned bool) error {
+	if err := s.validateRequiredFields(); err != nil {
+		return err
+	}
+	if err := ValidateSessionLineageForType(s.SessionType, s.Lineage); err != nil {
+		return err
+	}
+	if err := validateSessionStopReason(s.StopReason); err != nil {
+		return err
+	}
+	if err := validateSessionSpeedMetadata(s.Speed, s.SpeedResolution); err != nil {
+		return err
+	}
+	if err := ValidateSessionRuntimeSelection(s.SelectedRuntime, s.RuntimeSelectionRevision); err != nil {
+		return err
+	}
+	if err := validateSessionSoulProvenance(s.SoulSnapshotID, s.SoulDigest); err != nil {
+		return err
+	}
+	if scanned {
+		return nil
+	}
+	return s.validateUnscannedFields()
+}
+
+func (s *SessionInfo) validateRequiredFields() error {
 	if err := requireField(s.ID, "session id"); err != nil {
 		return err
 	}
@@ -145,16 +188,11 @@ func (s *SessionInfo) Validate() error {
 	if err := requireField(s.AgentName, "session agent name"); err != nil {
 		return err
 	}
-	if err := requireField(s.State, "session state"); err != nil {
-		return err
-	}
+	return requireField(s.State, "session state")
+}
+
+func (s *SessionInfo) validateUnscannedFields() error {
 	if err := ValidateSessionLineage(s.ID, s.Lineage); err != nil {
-		return err
-	}
-	if err := ValidateSessionLineageForType(s.SessionType, s.Lineage); err != nil {
-		return err
-	}
-	if err := validateSessionStopReason(s.StopReason); err != nil {
 		return err
 	}
 	if err := validateSessionRuntime(s.RuntimeStatus, s.RuntimeTransition, s.RuntimeFailure); err != nil {
@@ -167,25 +205,14 @@ func (s *SessionInfo) Validate() error {
 	); err != nil {
 		return err
 	}
-	if err := validateSessionSpeedMetadata(s.Speed, s.SpeedResolution); err != nil {
-		return err
-	}
 	if err := ValidateSessionACPOptionSelections(s.ACPOptionsValue()); err != nil {
 		return fmt.Errorf("store: validate session ACP options: %w", err)
-	}
-	if err := ValidateSessionRuntimeSelection(s.SelectedRuntime, s.RuntimeSelectionRevision); err != nil {
-		return err
 	}
 	if err := s.Liveness.Validate(); err != nil {
 		return err
 	}
-	if err := validateSessionSoulProvenance(s.SoulSnapshotID, s.SoulDigest); err != nil {
-		return err
-	}
 	if s.Failure != nil {
-		if err := s.Failure.Validate(); err != nil {
-			return err
-		}
+		return s.Failure.Validate()
 	}
 	return nil
 }
@@ -193,22 +220,29 @@ func (s *SessionInfo) Validate() error {
 // SessionListQuery filters session index queries through one explicit profile or
 // the AllProfiles aggregate.
 type SessionListQuery struct {
-	Subagents       string
-	ReadScope       ReadScope
-	ID              string
-	State           string
-	AgentName       string
-	WorkspaceID     string
-	WorktreeID      string
-	SessionType     string
-	ParentSessionID string
-	RootSessionID   string
-	SpawnRole       string
-	LineageKind     LineageKind
-	Resumable       bool
-	Archive         SessionArchiveFilter
-	Sort            string
-	Limit           int
+	AnnotationFilter *SessionAnnotationFilter
+	// ExcludeReplaced omits predecessor rows from the public catalog.
+	ExcludeReplaced bool
+	// IncludeMoveTargets keeps preparing and prepared move targets. Catalog reads hide them.
+	// Owner proofs read them by ID, because the move gate must see the target to refuse writes.
+	IncludeMoveTargets bool
+	IDs                []string
+	Subagents          string
+	ReadScope          ReadScope
+	ID                 string
+	State              string
+	AgentName          string
+	WorkspaceID        string
+	WorktreeID         string
+	SessionType        string
+	ParentSessionID    string
+	RootSessionID      string
+	SpawnRole          string
+	LineageKind        LineageKind
+	Resumable          bool
+	Archive            SessionArchiveFilter
+	Sort               string
+	Limit              int
 }
 
 // SessionTranscriptEpochUpdate advances a session transcript epoch after destructive transcript resets.
@@ -308,6 +342,9 @@ type SessionStateUpdate struct {
 	SelectedRuntimeSet       bool
 	SelectedRuntime          *SessionRuntimeSelection
 	RuntimeSelectionRevision int64
+	StopFactsSet             bool
+	StopActor                string
+	StopSeq                  int64
 	StopReasonSet            bool
 	StopReason               *string
 	StopEscalated            bool

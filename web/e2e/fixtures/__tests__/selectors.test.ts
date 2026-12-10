@@ -10,7 +10,6 @@ import {
   profilesTestIds,
   sessionWindowSelectors,
   sessionWindowTestIds,
-  tasksOperatorSelectors,
 } from "../selectors";
 
 describe("session window selectors", () => {
@@ -149,27 +148,6 @@ describe("automation operator selectors", () => {
     expect(selectors.runDrawer("run_001")).toBe("locator:automation-run-drawer-run_001");
     expect(selectors.runOpenLink("run_001")).toBe("locator:automation-run-open-run_001");
     expect(selectors.runRetries("run_001")).toBe("locator:automation-run-retries-run_001");
-  });
-});
-
-describe("tasks operator selectors", () => {
-  it("scopes the task breadcrumb to the window path navigation", () => {
-    const getByTestId = vi.fn((testId: string) => `locator:${testId}` as unknown as Locator);
-    const getByRoleWithinWindowPath = vi.fn(
-      (role: string, options?: { name: string }) =>
-        `breadcrumb-role:${role}:${options?.name}` as unknown as Locator
-    );
-    const getByRole = vi.fn((role: string, options?: { name: string }) =>
-      role === "navigation" && options?.name === "Window path"
-        ? ({ getByRole: getByRoleWithinWindowPath } as unknown as Locator)
-        : (`role:${role}:${options?.name}` as unknown as Locator)
-    );
-    const selectors = tasksOperatorSelectors({
-      getByRole,
-      getByTestId,
-    });
-
-    expect(selectors.detailBreadcrumbTasks).toBe("breadcrumb-role:button:Tasks");
   });
 });
 

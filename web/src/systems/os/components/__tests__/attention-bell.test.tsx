@@ -22,6 +22,7 @@ import type {
   OsLayoutUpgradeAttentionRow,
   OsLoopNodeAttentionRow,
   OsLoopRequestAttentionRow,
+  OsRetiredHookAttentionRow,
   OsSessionAttentionRow,
   OsTerminalInputAttentionRow,
 } from "../../lib/attention-model";
@@ -83,6 +84,19 @@ const LAYOUT_UPGRADE: OsLayoutUpgradeAttentionRow = {
   stale: false,
 };
 
+const RETIRED_SAFETY_HOOK: OsRetiredHookAttentionRow = {
+  kind: "retired-hook",
+  id: "retired_task_pre_claim_hook",
+  notificationId: "retired-hook:retired_task_pre_claim_hook:2026-11-13T09:00:00Z",
+  title: "Safety hook retired: task.run.pre_claim",
+  workspaceId: "",
+  workspaceLabel: "User",
+  reason:
+    "1 retired task.run.pre_claim safety hook no longer runs. Migrate to loop.execution.pre_claim.",
+  occurredAt: "2026-11-13T09:00:00Z",
+  stale: false,
+};
+
 function sessionRow(overrides: Partial<OsSessionAttentionRow> = {}): OsSessionAttentionRow {
   return {
     kind: "session",
@@ -108,7 +122,6 @@ function renderBell(sections: Partial<OsAttentionSections> = {}, onSelect = vi.f
         onSelect={onSelect}
         sections={{ needsYou: [], finished: [], ...sections }}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     </Popover>
   );
@@ -132,7 +145,6 @@ describe("AttentionBell sections", () => {
         onSelect={vi.fn()}
         sections={{ needsYou: [], finished: [] }}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     );
 
@@ -147,7 +159,6 @@ describe("AttentionBell sections", () => {
         onSelect={vi.fn()}
         sections={{ needsYou: [sessionRow()], finished: [] }}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     );
 
@@ -179,7 +190,6 @@ describe("AttentionBell sections", () => {
         onSelect={onSelect}
         onAcknowledge={onAcknowledge}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     );
     await user.click(screen.getByRole("button", { name: `Mark ${row.title} as read` }));
@@ -200,7 +210,6 @@ describe("AttentionBell sections", () => {
         onSelect={vi.fn()}
         onAcknowledge={vi.fn()}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     );
     expect(screen.getByRole("button", { name: `Mark ${row.title} as read` })).toBeDisabled();
@@ -212,7 +221,6 @@ describe("AttentionBell sections", () => {
         onSelect={vi.fn()}
         onAcknowledge={vi.fn()}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Could not clear notifications");
@@ -271,7 +279,6 @@ describe("AttentionBell sections", () => {
           }
           sections={{ needsYou: [sessionRow()], finished: [] }}
           sessionsDisconnected={false}
-          tasksDisconnected={false}
         />
       </Popover>
     );
@@ -301,7 +308,6 @@ describe("AttentionBell sections", () => {
           scripts={<span>waiting script</span>}
           sections={{ needsYou: [], finished: [] }}
           sessionsDisconnected={false}
-          tasksDisconnected={false}
         />
       </Popover>
     );
@@ -318,7 +324,6 @@ describe("AttentionBell sections", () => {
           scriptsUnavailable
           sections={{ needsYou: [], finished: [] }}
           sessionsDisconnected={false}
-          tasksDisconnected={false}
         />
       </Popover>
     );
@@ -345,7 +350,6 @@ describe("AttentionBell sections", () => {
           onSelect={vi.fn()}
           sections={{ needsYou: [sessionRow({ stale: true })], finished: [] }}
           sessionsDisconnected
-          tasksDisconnected={false}
         />
       </Popover>
     );
@@ -406,7 +410,6 @@ describe("AttentionBell sections", () => {
         onSelect={onSelect}
         onAcknowledge={onAcknowledge}
         sessionsDisconnected={false}
-        tasksDisconnected={false}
       />
     );
 
@@ -422,5 +425,61 @@ describe("AttentionBell sections", () => {
     await user.click(row);
     expect(onAcknowledge).toHaveBeenCalledWith(LAYOUT_UPGRADE);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("Should hide Clear all when only a retired safety-hook row remains and allow dismissing it individually", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onAcknowledge = vi.fn();
+    const { rerender } = render(
+      <AttentionBell
+        sections={{ needsYou: [RETIRED_SAFETY_HOOK], finished: [] }}
+        loading={false}
+        onSelect={onSelect}
+        onAcknowledge={onAcknowledge}
+        sessionsDisconnected={false}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
+    const row = screen.getByTestId(`os-attention-retired-hook-${RETIRED_SAFETY_HOOK.id}`);
+    expect(row).toHaveTextContent("Safety hook retired: task.run.pre_claim");
+    expect(row).toHaveTextContent("loop.execution.pre_claim");
+
+    await user.click(row);
+    expect(onSelect).toHaveBeenCalledWith(RETIRED_SAFETY_HOOK);
+
+    await user.click(
+      screen.getByRole("button", { name: `Mark ${RETIRED_SAFETY_HOOK.title} as read` })
+    );
+    expect(onAcknowledge).toHaveBeenCalledWith(RETIRED_SAFETY_HOOK);
+
+    rerender(
+      <AttentionBell
+        sections={{
+          needsYou: [sessionRow({ notificationId: "occurrence-1" }), RETIRED_SAFETY_HOOK],
+          finished: [],
+        }}
+        loading={false}
+        onSelect={onSelect}
+        onAcknowledge={onAcknowledge}
+        sessionsDisconnected={false}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Clear all" })).toBeEnabled();
+  });
+
+  it("Should label quarantined loop-node rows as Needs a decision", () => {
+    const quarantined: OsLoopNodeAttentionRow = {
+      kind: "loop-node",
+      id: "node-q",
+      title: "Release checks — deploy",
+      state: "quarantined",
+      changedAt: "2026-11-13T09:00:00Z",
+    };
+    renderBell({ needsYou: [quarantined] });
+
+    const row = screen.getByTestId("os-attention-loop-node-node-q");
+    expect(row).toHaveTextContent("Needs a decision");
   });
 });

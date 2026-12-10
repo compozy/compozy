@@ -20,8 +20,8 @@ export function useGoalTurns(
   enabled: boolean,
   isLive: boolean
 ): GoalTurnsRead {
-  const { key } = useProfileReadScope();
-  const query = useInfiniteQuery(goalTurnsOptions(workspaceId, runId, enabled, isLive, key));
+  const { params } = useProfileReadScope();
+  const query = useInfiniteQuery(goalTurnsOptions(workspaceId, runId, enabled, isLive, params));
   return {
     turns: query.data?.pages.flatMap(page => page.turns) ?? [],
     isLoading: query.isLoading,

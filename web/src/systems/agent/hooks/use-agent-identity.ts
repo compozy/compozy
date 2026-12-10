@@ -26,6 +26,7 @@ export function useAgentIdentityCatalog({
   const query = useQuery({
     ...agentsListOptions(layer || null, profile || currentProfile, computerId),
     enabled,
+    subscribed: enabled,
   });
   return enabled ? query.data : undefined;
 }

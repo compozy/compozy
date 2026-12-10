@@ -298,6 +298,20 @@ func TestNativeAgyACPCommand(t *testing.T) {
 		"agy --gemini-dir /tmp/g --app-data-dir antigravity-acp acp",
 		"C:/tools/antigravity.exe acp",
 	}
+	for _, flag := range []string{
+		"--add-dir", "--agent", "--app-data-dir", "--app_data_dir", "--cli_dir_name",
+		"--cli_log_file", "--cloud_code_endpoint", "--gemini-dir", "--gemini_dir",
+		"--ide-mcp-port", "--ide_mcp_port", "--log-file", "--override_user_agent_name",
+	} {
+		native = append(native, "agy "+flag+" value acp", "agy "+flag+"=value acp")
+	}
+	for _, flag := range []string{
+		"--dangerously-skip-permissions", "--disable-telemetry", "--disable_telemetry",
+		"--include-default-customizations", "--is_google3_workspace", "--is_google_internal",
+		"--login", "--process-per-session", "--sandbox", "--stdio", "--use_stubby_auth", "--worker",
+	} {
+		native = append(native, "agy "+flag+" acp")
+	}
 	for _, command := range native {
 		t.Run("Should recognize native command "+command, func(t *testing.T) {
 			t.Parallel()

@@ -7,11 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
-
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/gin-gonic/gin"
 )
 
 // extensionPermanentQueryKey is the DELETE query flag that selects permanent removal of a built-in.
@@ -33,7 +32,7 @@ type ExtensionPermanentRemoveService interface {
 	RemovePermanently(
 		ctx context.Context,
 		name string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ManagedExtensionRemovePayload, error)
 }
 
@@ -87,7 +86,7 @@ func (h *BaseHandlers) removeExtensionPermanently(
 	c *gin.Context,
 	service ExtensionService,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) {
 	if strings.TrimSpace(c.Query("workspace")) != "" || strings.TrimSpace(c.Query("profile")) != "" {
 		h.respondExtensionError(c, http.StatusBadRequest, errExtensionPermanentScoped)

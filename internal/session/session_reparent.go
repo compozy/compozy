@@ -101,6 +101,9 @@ func (m *Manager) AdoptSession(
 	if err != nil {
 		return nil, err
 	}
+	if err := m.refuseReplacedSession(ctx, sourceNode.id, false); err != nil {
+		return nil, err
+	}
 	if err := validateAdoptSource(&sourceNode); err != nil {
 		return nil, err
 	}
@@ -109,6 +112,9 @@ func (m *Manager) AdoptSession(
 		return nil, fmt.Errorf("session: resolve parent session %q: %w", parent, err)
 	}
 	if err := validateAdoptParent(&sourceNode, &parentNode); err != nil {
+		return nil, err
+	}
+	if err := m.refuseReplacedSession(ctx, parentNode.id, false); err != nil {
 		return nil, err
 	}
 	if err := m.requireReparentUnarchived(ctx, &sourceNode, &parentNode); err != nil {
@@ -155,6 +161,9 @@ func (m *Manager) DetachSession(ctx context.Context, workspaceID string, session
 
 	sourceNode, err := m.loadReparentNode(ctx, source, strings.TrimSpace(workspaceID))
 	if err != nil {
+		return nil, err
+	}
+	if err := m.refuseReplacedSession(ctx, sourceNode.id, false); err != nil {
 		return nil, err
 	}
 	takeOver, err := validateDetachSource(&sourceNode)

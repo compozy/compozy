@@ -58,7 +58,10 @@ func (s *bootState) invalidateMCPApprovals(profileID, workspaceID string) {
 	s.mcpApprovals.mu.Lock()
 	delete(s.mcpApprovals.scopes, mcpApprovalScope{profileID, workspaceID})
 	s.mcpApprovals.mu.Unlock()
-	s.toolProjectionEpoch.Advance()
+	if s.toolProjectionEpoch != nil {
+		s.toolProjectionEpoch.Advance()
+	}
+	s.signalMCPCatalogRefresh()
 }
 
 func mcpDefinitionConsent(
@@ -90,6 +93,7 @@ func mcpDefinitionConsent(
 		return decision, nil
 	}
 	externalDefault := state.cfg.Tools.Policy.ExternalDefault
+	var resolvedRootDir string
 	if state.workspaceResolver != nil && scope.WorkspaceID != "" {
 		profileName := daemonDefaultProfileName
 		if state.profiles != nil {
@@ -98,11 +102,12 @@ func mcpDefinitionConsent(
 				return decision, err
 			}
 		}
-		resolved, resolveErr := state.workspaceResolver.ResolveForProfile(ctx, scope.WorkspaceID, profileName)
+		resolved, resolveErr := state.workspaceResolver.ResolveAgentConfig(ctx, scope.WorkspaceID, profileName)
 		if resolveErr != nil {
 			return decision, resolveErr
 		}
 		externalDefault = resolved.Config.Tools.Policy.ExternalDefault
+		resolvedRootDir = resolved.RootDir
 	}
 	if externalDefault == config.ToolsExternalDefaultEnabled {
 		decision.Admitted = true
@@ -114,7 +119,7 @@ func mcpDefinitionConsent(
 	if err != nil {
 		return decision, err
 	}
-	sourceID, err := mcpApprovalSourceID(ctx, state, workspaceID, server.DefinitionSource)
+	sourceID, err := mcpApprovalSourceIDWithRoot(ctx, state, workspaceID, resolvedRootDir, server.DefinitionSource)
 	if err != nil {
 		return decision, err
 	}
@@ -149,17 +154,26 @@ func mcpResourceProjectionWorkspace(scope resources.ResourceScope) (string, stri
 }
 
 func mcpApprovalSourceID(ctx context.Context, state *bootState, workspaceID, path string) (string, error) {
+	return mcpApprovalSourceIDWithRoot(ctx, state, workspaceID, "", path)
+}
+
+func mcpApprovalSourceIDWithRoot(
+	ctx context.Context, state *bootState, workspaceID, rootDir, path string,
+) (string, error) {
 	if path == "" {
 		return "", errors.New("daemon: MCP declaring file is unavailable")
 	}
-	if state.workspaceResolver == nil {
-		return "", errors.New("daemon: MCP workspace resolver is unavailable")
+	if rootDir == "" {
+		if state.workspaceResolver == nil {
+			return "", errors.New("daemon: MCP workspace resolver is unavailable")
+		}
+		workspace, err := state.workspaceResolver.ResolveAgentConfig(ctx, workspaceID, "")
+		if err != nil {
+			return "", err
+		}
+		rootDir = workspace.RootDir
 	}
-	workspace, err := state.workspaceResolver.ResolveAgentConfig(ctx, workspaceID, "")
-	if err != nil {
-		return "", err
-	}
-	relative, err := filepath.Rel(workspace.RootDir, path)
+	relative, err := filepath.Rel(rootDir, path)
 	if err != nil || !filepath.IsLocal(relative) {
 		// Normalize system-root aliases while retaining the declaring filename, including
 		// symlinks and literal percent escapes used by persisted approval identities.
@@ -167,7 +181,7 @@ func mcpApprovalSourceID(ctx context.Context, state *bootState, workspaceID, pat
 		if canonicalErr != nil {
 			return "", canonicalErr
 		}
-		relative, err = filepath.Rel(workspace.RootDir, filepath.Join(parent, filepath.Base(path)))
+		relative, err = filepath.Rel(rootDir, filepath.Join(parent, filepath.Base(path)))
 	}
 	if err != nil || !filepath.IsLocal(relative) {
 		return "", errors.New("daemon: MCP declaring file is outside the workspace")
@@ -204,22 +218,20 @@ func mcpSourceConsent(
 	if state.mcpServerCatalog == nil {
 		return ConsentDecision{}, errors.New("daemon: MCP catalog is unavailable")
 	}
-	for _, record := range state.mcpServerCatalog.Snapshot() {
-		if record.ID != source.ResourceID {
-			continue
-		}
-		server, err := projectProfileConfigMCPServer(ctx, state, record, scope.ProfileID, record.Spec)
-		if err != nil {
-			return ConsentDecision{}, err
-		}
-		if err := applyPublishedMCPEnablement(ctx, state, record, &server); err != nil {
-			return ConsentDecision{}, err
-		}
-		decision, err := mcpDefinitionConsent(ctx, state, scope, record, server)
-		decision.Disabled = server.IsDisabled()
-		return decision, err
+	record, found := state.mcpServerCatalog.FindByID(source.ResourceID)
+	if !found {
+		return ConsentDecision{}, nil
 	}
-	return ConsentDecision{}, nil
+	server, err := projectProfileConfigMCPServer(ctx, state, record, scope.ProfileID, record.Spec)
+	if err != nil {
+		return ConsentDecision{}, err
+	}
+	if err := applyPublishedMCPEnablement(ctx, state, record, &server); err != nil {
+		return ConsentDecision{}, err
+	}
+	decision, err := mcpDefinitionConsent(ctx, state, scope, record, server)
+	decision.Disabled = server.IsDisabled()
+	return decision, err
 }
 
 func requireMCPSourceConsent(ctx context.Context, state *bootState, source toolspkg.SourceRef) error {

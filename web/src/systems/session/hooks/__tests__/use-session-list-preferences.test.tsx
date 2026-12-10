@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { rehydrateStore } from "@xstate/store/persist";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import {
   ACTIVE_WORKSPACE_PERSIST_KEY,
@@ -31,7 +31,7 @@ function json(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 }
 
-let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+let fetcher: MockInstance<typeof globalThis.fetch>;
 
 function writes() {
   return fetcher.mock.calls.flatMap(([input]) => {

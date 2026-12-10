@@ -20,6 +20,7 @@ import {
 } from "../../hooks/use-session-list-dnd";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import {
+  MAX_SESSION_LAYOUT_ORDER,
   sessionHasOwnPlacement,
   shiftId,
   type SessionListSections as Sections,
@@ -28,6 +29,8 @@ import {
   countNeedsYouThreadSessions,
   countRunningThreadSessions,
   countThreadSessions,
+  threadCollapsed,
+  threadRevealed,
   type SessionThreadModel,
 } from "../../lib/session-list-threads";
 import type { SessionFolderPayload, SessionListTarget, SessionPayload } from "../../types";
@@ -43,7 +46,11 @@ import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type {
+  SessionFoldSet,
+  SessionThreadFoldSet,
+  SessionSubagentFolds,
+} from "../../lib/session-sidebar-scope";
 
 export interface SessionListSectionsProps {
   ownerOf?: (session: ProfileOwnerLabel) => ProfileOwner;
@@ -57,7 +64,7 @@ export interface SessionListSectionsProps {
   orderable: boolean;
   /** A filter is active: every surviving folder opens. */
   filtering: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   collapsedFolders: SessionFoldSet;
   currentSessionId?: string;
@@ -132,8 +139,7 @@ export function SessionListSections({
               (page.total === page.sessions.length &&
                 !page.loading &&
                 !page.failed &&
-                !page.previous &&
-                !page.next &&
+                !page.hasMore &&
                 !page.paging))
           }
           roots={roots}
@@ -143,7 +149,7 @@ export function SessionListSections({
           subagentThreads={subagentThreads}
           onThreadBranchChange={onThreadBranchChange}
           onSelectSession={session => {
-            if (!page?.paging) onSelectSession(session);
+            if (!page?.placeholder) onSelectSession(session);
           }}
           selection={selection}
           sessionActions={sessionActions}
@@ -278,12 +284,14 @@ function SectionThreads({
   folderId: string | null;
   roots: ReadonlyMap<string, SessionPayload>;
 }) {
+  const ids = threads.flatMap(thread =>
+    sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
+  );
+  const containerOrderable = orderable && ids.length <= MAX_SESSION_LAYOUT_ORDER;
   const container: SessionDropContainer = {
     folderId,
-    orderable,
-    ids: threads.flatMap(thread =>
-      sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
-    ),
+    orderable: containerOrderable,
+    ids,
   };
   const rootIds = new Set(threads.map(thread => sessionRowKeyFor(thread.session)));
   // Only a thread's root row carries folder moves, order verbs, and its own drag source.
@@ -315,7 +323,7 @@ function SectionThreads({
             folders: layout.folders,
             folderId: container.folderId,
             onMove: folderId => layout.moveSession(id, folderId),
-            ...(orderable ? { onMoveUp: reorder(-1), onMoveDown: reorder(1) } : {}),
+            ...(containerOrderable ? { onMoveUp: reorder(-1), onMoveDown: reorder(1) } : {}),
           }
         : undefined,
       drag: dnd?.sessionRow(
@@ -340,7 +348,10 @@ function SectionThreads({
         ownerOf={ownerOf}
         childSessions={thread.childSessions}
         currentSessionId={currentSessionId}
-        collapsed={collapsedThreads.has(rowKey)}
+        collapsed={threadCollapsed(thread, collapsedThreads)}
+        foldsByDefault={thread.foldsByDefault}
+        revealed={threadRevealed(thread, collapsedThreads)}
+        threadFolds={collapsedThreads}
         subagentThreads={subagentThreads}
         onThreadBranchChange={onThreadBranchChange}
         onSelectSession={onSelectSession}

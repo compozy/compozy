@@ -79,12 +79,17 @@ func (n *daemonNativeTools) loopNodes(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	readScope, err := n.nativeProfileReadScope(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	response, err := n.loopService().ListLoopNodes(ctx, workspaceID, core.LoopNodeListQuery{
-		State:    strings.TrimSpace(input.State),
-		LoopName: strings.TrimSpace(input.LoopName),
-		RunID:    strings.TrimSpace(input.RunID),
-		Cursor:   strings.TrimSpace(input.Cursor),
-		Limit:    input.Limit,
+		ReadScope: readScope,
+		State:     strings.TrimSpace(input.State),
+		LoopName:  strings.TrimSpace(input.LoopName),
+		RunID:     strings.TrimSpace(input.RunID),
+		Cursor:    strings.TrimSpace(input.Cursor),
+		Limit:     input.Limit,
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLoopToolError(req.ToolID, err)

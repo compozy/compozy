@@ -15,10 +15,36 @@ import {
   useSessionListBulkFolders,
   type SessionBulkFolderSource,
 } from "./use-session-list-bulk-folders";
+import { BATCH_SUBAGENT_SKIP } from "../lib/session-batch-eligibility";
 import { copySessionText } from "../lib/session-copy";
 import { sessionAdoptRefusal } from "../lib/session-reparent";
-import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
+import { isSubagentSession } from "../lib/session-hierarchy";
+import { sessionComputerOf, sessionRowKey, sessionRowKeyFor } from "../lib/session-row-ref";
 import { sessionSelectionCounts, useSessionSelection } from "./use-session-selection";
+import { useSelector } from "@xstate/store-react";
+import {
+  isSubagentSelectionKey,
+  SUBAGENT_PARENT_ARCHIVED_SKIP,
+  withSubagentOrder,
+  type SubagentSelectionEntry,
+} from "../lib/subagent-selection";
+import {
+  subagentSelectionRegistryLogic,
+  type SubagentSelectionRegistryStore,
+} from "../stores/subagent-selection-registry-store";
+import {
+  withSubagentVerbs,
+  type SubagentSelectionActions,
+} from "./session-selection-subagent-verbs";
+
+/** The rail's selectable subagent rows and the owner of their verbs. */
+export interface SubagentSelectionSource {
+  registry: SubagentSelectionRegistryStore;
+  actions: SubagentSelectionActions;
+}
+
+/** Hosts without subagent rows read this empty registry, so the hook order never changes. */
+const NO_SUBAGENT_ROWS = subagentSelectionRegistryLogic.createStore();
 
 interface SessionListBulkSelectionInput {
   /** The list's identity: a new breadth, lens, or grouping is a new selection. */
@@ -36,6 +62,8 @@ interface SessionListBulkSelectionInput {
    * session moving between reads (a board card changing column) is briefly in neither.
    */
   holdMissing?: (missingIds: readonly string[]) => boolean;
+  /** Present where delegated subagent rows join the selection (the rail). */
+  subagents?: SubagentSelectionSource;
 }
 
 type ManyHandler = ((sessions: readonly SessionPayload[]) => void) | undefined;
@@ -82,6 +110,35 @@ function bindToSelection(handler: ManyHandler, selected: readonly SessionPayload
   return handler ? () => handler(selected) : undefined;
 }
 
+/** Unarchive leaves out the subagent sessions that wait for their archived parent, by name. */
+function bindUnarchive(
+  handler: SessionLifecycleActionHandlers["onUnarchiveMany"],
+  selected: readonly SessionPayload[],
+  waiting: ReadonlySet<SessionPayload>
+) {
+  if (!handler) return undefined;
+  if (waiting.size === 0) return () => handler(selected);
+  const skipped = new Map([[SUBAGENT_PARENT_ARCHIVED_SKIP, waiting.size]]);
+  return () =>
+    handler(
+      selected.filter(session => !waiting.has(session)),
+      skipped
+    );
+}
+
+/** Later opens its dialog; its receipt names the subagent rows it leaves out, once it runs. */
+function bindLater(
+  handler: SessionLifecycleActionHandlers["onMoveToLaterMany"],
+  selected: readonly SessionPayload[],
+  subagents: number
+) {
+  if (!handler) return undefined;
+  // A session-only selection opens Later exactly as before; only skipped subagents add a note.
+  if (subagents === 0) return () => handler(selected);
+  const skipped = new Map([[BATCH_SUBAGENT_SKIP, subagents]]);
+  return () => handler(selected, skipped);
+}
+
 /**
  * The list's bulk selection: the visible row order, the per-row selection
  * contract, the selection bar's counts and verbs, folder moves by menu and
@@ -93,13 +150,23 @@ export function useSessionListBulkSelection({
   selectionKey,
   shelf,
   sessions,
-  visibleOrder,
+  visibleOrder: sessionOrder,
   sessionActions,
   folders,
   holdMissing,
+  subagents,
 }: SessionListBulkSelectionInput) {
   const titleOf = useSessionTitleOf();
-  const selection = useSessionSelection(selectionKey, shelf, sessions, holdMissing);
+  const rail = useSelector(subagents?.registry ?? NO_SUBAGENT_ROWS, snapshot => snapshot.context);
+  // Each open subagent branch follows its parent row, so ranges and Select all reach it.
+  const visibleOrder = withSubagentOrder(sessionOrder, rail.branches);
+  const selection = useSessionSelection(
+    selectionKey,
+    shelf,
+    sessions,
+    holdMissing,
+    subagents ? key => key in rail.entries : undefined
+  );
   // Ranges read the order on screen when the operator clicks. Holding it outside
   // the row contract keeps a fold, which reorders nothing a row shows, from
   // handing every row a new selection object.
@@ -111,6 +178,12 @@ export function useSessionListBulkSelection({
   const selectedSessions = selection.selectedIds.flatMap(id => {
     const session = sessionsById.get(id);
     return session ? [session] : [];
+  });
+  const selectedSubagents = selection.selectedIds.flatMap(id => {
+    const entry: SubagentSelectionEntry | undefined = isSubagentSelectionKey(id)
+      ? rail.entries[id]
+      : undefined;
+    return entry ? [entry] : [];
   });
   const selectedIdSet = new Set(selection.selectedIds);
   const lifecyclePending = sessionActions.pendingAction !== null;
@@ -124,13 +197,18 @@ export function useSessionListBulkSelection({
   });
   const actionPending = lifecyclePending || (folderMove?.pending ?? false);
   const { onDeleteMany } = sessionActions;
-  const deleteSelected = onDeleteMany
-    ? () =>
-        onDeleteMany(selectedSessions, remainingIds => {
-          selection.prune(remainingIds);
-          if (remainingIds.length === 0) selection.clear();
-        })
-    : undefined;
+  const keepFailed = (remainingIds: readonly string[]) => {
+    selection.prune(remainingIds);
+    if (remainingIds.length === 0) selection.clear();
+  };
+  // Subagents delete through their own route, never as sessions: a selection of subagents alone
+  // confirms in the subagent dialog, and a mixed one counts them in the sessions' confirmation.
+  const deleteSelected =
+    selectedSubagents.length === 0
+      ? onDeleteMany && (() => onDeleteMany(selectedSessions, keepFailed))
+      : selectedSessions.length === 0
+        ? subagents && (() => subagents.actions.openDeleteMany(selectedSubagents, keepFailed))
+        : onDeleteMany && (() => onDeleteMany(selectedSessions, keepFailed, selectedSubagents));
   const shortcuts: Record<SessionListShortcut, () => void> = {
     clear: selection.clear,
     "select-all": () => selection.selectAll(visibleOrder),
@@ -148,7 +226,17 @@ export function useSessionListBulkSelection({
   };
 
   const counts = sessionSelectionCounts(selectedSessions, visibleOrder);
-  const verbs: SessionSelectionVerbs = {
+  // An archived subagent session under an archived listed parent cannot unarchive first.
+  const waitingForParent = new Set(
+    selectedSessions.filter(session => {
+      const parentId = isSubagentSession(session) ? session.lineage?.parent_session_id : undefined;
+      if (session.archived_at === null || !parentId) return false;
+      const computerId = sessionComputerOf(session);
+      const parent = sessionsById.get(sessionRowKey({ computerId, sessionId: parentId }));
+      return parent !== undefined && parent.archived_at !== null;
+    })
+  );
+  const sessionVerbs: SessionSelectionVerbs = {
     // Held sessions have no payload to act on, so the count names what the verbs receive.
     count: selectedSessions.length,
     markSeenable: selectedSessions.filter(sessionBatchAction("mark-seen").eligible).length,
@@ -156,15 +244,19 @@ export function useSessionListBulkSelection({
     stoppable: counts.stoppable,
     archivable: counts.archivable,
     archivableLive: counts.archivableLive,
-    unarchivable: counts.unarchivable,
+    unarchivable: counts.unarchivable - waitingForParent.size,
     laterable: counts.laterable,
     backFromLaterable: counts.backFromLaterable,
     disabled: actionPending,
     onDelete: deleteSelected,
     onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
     onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),
-    onUnarchive: bindToSelection(sessionActions.onUnarchiveMany, selectedSessions),
-    onMoveToLater: bindToSelection(sessionActions.onMoveToLaterMany, selectedSessions),
+    onUnarchive: bindUnarchive(sessionActions.onUnarchiveMany, selectedSessions, waitingForParent),
+    onMoveToLater: bindLater(
+      sessionActions.onMoveToLaterMany,
+      selectedSessions,
+      subagents ? selectedSubagents.length : 0
+    ),
     onBackFromLater: bindToSelection(sessionActions.onBackFromLaterMany, selectedSessions),
     onMarkSeen: bindToSelection(sessionActions.onMarkSeenMany, selectedSessions),
     onMakeTopLevel: bindToSelection(sessionActions.onMakeTopLevelMany, selectedSessions),
@@ -186,6 +278,19 @@ export function useSessionListBulkSelection({
     ),
     folders: folderMove?.menu,
   };
+  const { onStopMany, onArchiveMany } = sessionActions;
+  const verbs = withSubagentVerbs(
+    sessionVerbs,
+    selectedSessions,
+    selectedSubagents,
+    subagents?.actions,
+    titleOf,
+    {
+      stop: onStopMany && (onSettled => onStopMany(selectedSessions, onSettled)),
+      archive: onArchiveMany && (onSettled => onArchiveMany(selectedSessions, onSettled)),
+      unarchiveWaiting: waitingForParent.size,
+    }
+  );
 
   return {
     /** The selection bar replaces the toolbar while rows are selected. */
@@ -197,6 +302,7 @@ export function useSessionListBulkSelection({
       selectedIds: selectedIdSet,
       toggleRange: (id: string) => selection.toggleRange(id, visibleOrderRef.current),
       verbs,
+      ...(subagents ? { subagentRegistry: subagents.registry } : {}),
     },
     bar: {
       verbs,

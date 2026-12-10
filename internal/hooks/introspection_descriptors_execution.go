@@ -2,84 +2,95 @@ package hooks
 
 func executionHookEventDescriptors() map[HookEvent]EventDescriptor {
 	return mergeHookEventDescriptors(
-		taskRunFamilyHookEventDescriptors(),
 		loopFamilyHookEventDescriptors(),
 		spawnFamilyHookEventDescriptors(),
 	)
 }
-func taskRunFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
-	return map[HookEvent]EventDescriptor{HookTaskRunEnqueued: {
-		Event:         HookTaskRunEnqueued,
-		Family:        HookEventFamilyTaskRun,
-		SyncEligible:  true,
-		PayloadSchema: "TaskRunEnqueuedPayload",
-		PatchSchema:   introspectionTaskRunObservationPatchValue,
-	},
-		HookTaskRunPreClaim: {
-			Event:         HookTaskRunPreClaim,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunPreClaimPayload",
-			PatchSchema:   "TaskRunPreClaimPatch",
-		},
-		HookTaskRunPostClaim: {
-			Event:         HookTaskRunPostClaim,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunPostClaimPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		},
-		HookTaskRunLeaseExtended: {
-			Event:         HookTaskRunLeaseExtended,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunLeaseExtendedPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		},
-		HookTaskRunLeaseExpired: {
-			Event:         HookTaskRunLeaseExpired,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunLeaseExpiredPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		},
-		HookTaskRunLeaseRecovered: {
-			Event:         HookTaskRunLeaseRecovered,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunLeaseRecoveredPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		},
-		HookTaskRunReleased: {
-			Event:         HookTaskRunReleased,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunReleasedPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		},
-		HookTaskRunCompleted: {
-			Event:         HookTaskRunCompleted,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunCompletedPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		},
-		HookTaskRunFailed: {
-			Event:         HookTaskRunFailed,
-			Family:        HookEventFamilyTaskRun,
-			SyncEligible:  true,
-			PayloadSchema: "TaskRunFailedPayload",
-			PatchSchema:   introspectionTaskRunObservationPatchValue,
-		}}
-}
+
 func loopFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
-	return map[HookEvent]EventDescriptor{HookLoopStarted: {
-		Event:         HookLoopStarted,
-		Family:        HookEventFamilyLoop,
-		SyncEligible:  false,
-		PayloadSchema: "LoopStartedPayload",
-		PatchSchema:   introspectionLoopObservationPatchValue,
-	},
+	return mergeHookEventDescriptors(
+		loopExecutionFamilyHookEventDescriptors(),
+		loopRuntimeFamilyHookEventDescriptors(),
+	)
+}
+
+func loopExecutionFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
+	return map[HookEvent]EventDescriptor{
+		HookLoopExecutionEnqueued: {
+			Event:         HookLoopExecutionEnqueued,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionEnqueuedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionPreClaim: {
+			Event:         HookLoopExecutionPreClaim,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionPreClaimPayload",
+			PatchSchema:   "LoopExecutionPreClaimPatch",
+		},
+		HookLoopExecutionClaimed: {
+			Event:         HookLoopExecutionClaimed,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionClaimedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionLeaseExtended: {
+			Event:         HookLoopExecutionLeaseExtended,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionLeaseExtendedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionLeaseExpired: {
+			Event:         HookLoopExecutionLeaseExpired,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionLeaseExpiredPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionLeaseRecovered: {
+			Event:         HookLoopExecutionLeaseRecovered,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionLeaseRecoveredPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionReleased: {
+			Event:         HookLoopExecutionReleased,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionReleasedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionCompleted: {
+			Event:         HookLoopExecutionCompleted,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionTerminalPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionFailed: {
+			Event:         HookLoopExecutionFailed,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionTerminalPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+	}
+}
+
+func loopRuntimeFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
+	return map[HookEvent]EventDescriptor{
+		HookLoopStarted: {
+			Event:         HookLoopStarted,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  false,
+			PayloadSchema: "LoopStartedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
 		HookLoopGenerationPre: {
 			Event:         HookLoopGenerationPre,
 			Family:        HookEventFamilyLoop,
@@ -121,7 +132,8 @@ func loopFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 			SyncEligible:  false,
 			PayloadSchema: "LoopTerminalPayload",
 			PatchSchema:   introspectionLoopObservationPatchValue,
-		}}
+		},
+	}
 }
 func spawnFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 	return map[HookEvent]EventDescriptor{HookSpawnPreCreate: {

@@ -8,6 +8,8 @@ import {
 } from "@/lib/api-client";
 
 import type {
+  HookCatalogFilter,
+  HookCatalogResponse,
   SettingsHookCollection,
   SettingsHookDeleteFilter,
   SettingsHookListFilter,
@@ -149,6 +151,32 @@ export async function listSettingsHooks(
     );
   }
   return requireResponseData(data, response, "Failed to list settings hooks");
+}
+
+export async function listHookCatalog(
+  filter: HookCatalogFilter = {},
+  signal?: AbortSignal
+): Promise<HookCatalogResponse> {
+  const workspace = filter.workspace?.trim() || undefined;
+  const agent = filter.agent?.trim() || undefined;
+  const query = {
+    ...(workspace ? { workspace } : {}),
+    ...(agent ? { agent } : {}),
+    ...(filter.event ? { event: filter.event } : {}),
+    ...(filter.source ? { source: filter.source } : {}),
+    ...(filter.mode ? { mode: filter.mode } : {}),
+  };
+  const { data, error, response } = await apiClient.GET("/api/hooks/catalog", {
+    params: { query },
+    signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throw new SettingsApiError(
+      defaultApiErrorMessage("Failed to list hook catalog", response, error),
+      response.status
+    );
+  }
+  return requireResponseData(data, response, "Failed to list hook catalog");
 }
 
 export async function putSettingsHook(

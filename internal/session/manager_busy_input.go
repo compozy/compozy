@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
-
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -26,6 +24,24 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
 	}
+	operation := moveWrite
+	if humanPromptCaller(opts.Caller) && !opts.Caller.AppIngress {
+		operation = moveHumanPrompt
+	}
+	if opts.AllowCommands {
+		if _, matched, parseErr := ParseGoalCommand(opts.Message); matched || parseErr != nil {
+			operation = moveWrite
+		}
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
+	if len(opts.RefuseIfStoppedBy) != 0 {
+		ctx = context.WithValue(ctx, promptStopActorsKey{}, opts.RefuseIfStoppedBy)
+	}
+	defer m.trackPromptAdmission(id)()
 	defer func() {
 		if err == nil {
 			m.refreshReplyWatchResult(ctx, &result)
@@ -38,26 +54,17 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if commandResult != nil {
 		return *commandResult, nil
 	}
-	if opts.InstanceTarget != nil {
-		return m.enqueueNamedInstancePrompt(ctx, preparation, *opts.InstanceTarget)
+	if result, handled, err := m.submitTargetedPrompt(ctx, preparation, opts); handled {
+		return result, err
 	}
-	if preparation.mode == BusyInputModeInterrupt && preparation.request.message == "" &&
-		len(preparation.request.attachments) == 0 {
-		return m.sendEmptyInterrupt(ctx, preparation.request)
-	}
-	if preparation.request.hasPromptAdmissionIdentity() && opts.AllowCommands {
-		_, matched, parseErr := ParseGoalCommand(preparation.request.authoredMessage)
-		if parseErr != nil && !matched {
-			return SendPromptResult{}, fmt.Errorf("session: parse Goal command: %w", parseErr)
-		}
-		if matched {
-			// submitAdmittedGoalByTarget parses again to persist the deterministic Goal result.
-			return m.submitAdmittedGoalByTarget(ctx, preparation, opts)
-		}
-	}
-	if preparation.request.hasPromptAdmissionIdentity() {
-		return m.submitAdmittedPromptByTarget(ctx, preparation)
-	}
+	return m.submitPromptWithoutAdmission(ctx, &preparation, operation)
+}
+
+func (m *Manager) submitPromptWithoutAdmission(
+	ctx context.Context,
+	preparation *sendPromptPreparation,
+	operation moveOperation,
+) (SendPromptResult, error) {
 	session, err := m.lookupPromptRequestSession(ctx, preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
@@ -79,33 +86,43 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	return m.submitPreparedPrompt(ctx, session, preparation)
+	result, err := m.submitPreparedPrompt(ctx, session, *preparation)
+	if err == nil && operation == moveHumanPrompt {
+		m.onMovePromptResult(ctx, session.ID, result)
+	}
+	return result, err
 }
 
-func normalizePromptRuntimeSelectionFromMeta(
-	meta *store.SessionMeta,
-	requested *RuntimeSelection,
-) (*RuntimeSelection, error) {
-	selection := requested
-	if selection == nil && meta == nil {
-		return nil, errors.New("session: prompt runtime metadata is required")
+func (m *Manager) submitTargetedPrompt(
+	ctx context.Context,
+	preparation sendPromptPreparation,
+	opts SendPromptOpts,
+) (SendPromptResult, bool, error) {
+	if opts.InstanceTarget != nil {
+		result, err := m.enqueueNamedInstancePrompt(ctx, preparation, *opts.InstanceTarget)
+		return result, true, err
 	}
-	if selection == nil {
-		selected, _ := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-		selection = runtimeSelectionFromSessionStore(selected)
+	if preparation.mode == BusyInputModeInterrupt && preparation.request.message == "" &&
+		len(preparation.request.attachments) == 0 {
+		result, err := m.sendEmptyInterrupt(ctx, preparation.request)
+		return result, true, err
 	}
-	if selection == nil {
-		selection = &RuntimeSelection{
-			Provider: meta.Provider, Model: meta.Model,
-			ReasoningEffort: meta.ReasoningEffort, Speed: meta.Speed,
-			ACPOptions: ACPOptionSelectionsFromStore(meta.ACPOptionsValue()),
+	if preparation.request.hasPromptAdmissionIdentity() && opts.AllowCommands {
+		_, matched, parseErr := ParseGoalCommand(preparation.request.authoredMessage)
+		if parseErr != nil && !matched {
+			return SendPromptResult{}, true, fmt.Errorf("session: parse Goal command: %w", parseErr)
+		}
+		if matched {
+			// submitAdmittedGoalByTarget parses again to persist the deterministic Goal result.
+			result, err := m.submitAdmittedGoalByTarget(ctx, preparation, opts)
+			return result, true, err
 		}
 	}
-	normalized, err := NormalizeRuntimeSelection(*selection)
-	if err != nil {
-		return nil, err
+	if preparation.request.hasPromptAdmissionIdentity() {
+		result, err := m.submitAdmittedPromptByTarget(ctx, preparation)
+		return result, true, err
 	}
-	return &normalized, nil
+	return SendPromptResult{}, false, nil
 }
 
 func (m *Manager) resolvePromptRuntimeAtAdmission(
@@ -155,6 +172,9 @@ func (m *Manager) prepareSendPrompt(
 		return sendPromptPreparation{}, nil, err
 	}
 	mode, err := m.normalizeBusyInputMode(opts.Mode)
+	if opts.WhenBusyQueue {
+		mode, err = BusyInputModeQueue, nil
+	}
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -165,27 +185,15 @@ func (m *Manager) prepareSendPrompt(
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	req.meta.Origin = acp.ClonePromptOriginMeta(opts.Origin)
-	req.notifyOnComplete = opts.NotifyOnComplete
-	if req.meta.Origin == nil && opts.NotifyOnComplete {
-		return sendPromptPreparation{}, nil, errors.New("session: notify_on_complete requires origin")
-	}
-	if req.meta.Origin != nil {
-		req.meta.Origin.NotifyOnComplete = opts.NotifyOnComplete
-		if req.meta.Origin.Hop > acp.MaxSessionMessageHops {
-			return sendPromptPreparation{}, nil, ErrSessionMessageHopLimit
-		}
-		if err := req.meta.Origin.Validate(); err != nil {
-			return sendPromptPreparation{}, nil, err
-		}
-		req.supersede = opts.Supersede
-		mode = agentBusyInputMode(mode)
+	mode, err = prepareSendPromptOrigin(&req, opts, mode)
+	if err != nil {
+		return sendPromptPreparation{}, nil, err
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
-	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == ""
+	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
 	if opts.AllowCommands {
 		if err := m.preparePromptSkillInvocations(ctx, &req); err != nil {
 			return sendPromptPreparation{}, nil, err
@@ -198,22 +206,38 @@ func (m *Manager) prepareSendPrompt(
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if err := m.preparePromptToolGrants(ctx, &req); err != nil {
+		return sendPromptPreparation{}, nil, err
+	}
 	if req.meta.Origin != nil && !req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{}, nil, errors.New("session: session message requires admission identity")
 	}
 	if req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{request: req, mode: mode}, nil, nil
 	}
-	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, &req, opts)
+	return m.preparePromptWithoutAdmission(ctx, &req, mode, opts)
+}
+
+func (m *Manager) preparePromptWithoutAdmission(
+	ctx context.Context,
+	req *promptRequest,
+	mode BusyInputMode,
+	opts SendPromptOpts,
+) (sendPromptPreparation, *SendPromptResult, error) {
+	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
+		return sendPromptPreparation{}, nil, err
+	}
+	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, req, opts)
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
 	return sendPromptPreparation{
-		request:      req,
+		request:      *req,
 		mode:         mode,
 		rejectIfBusy: rejectIfBusy,
 	}, goalResult, nil
 }
+
 func (m *Manager) submitPreparedPrompt(
 	ctx context.Context,
 	session *Session,
@@ -281,6 +305,11 @@ func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryI
 	if m.inputQueue == nil {
 		return SendPromptResult{}, errors.New("session: input queue is not configured")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
 	session, err := m.lookupPromptSession(ctx, id)
 	if err != nil {
 		return SendPromptResult{}, err

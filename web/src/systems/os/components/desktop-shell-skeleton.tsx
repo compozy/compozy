@@ -1,6 +1,6 @@
 import { Skeleton, SkeletonRegion } from "@compozy/ui";
 
-const RAIL_SLOTS = ["sessions", "desktops", "terminal", "agents", "tasks", "loops", "automations"];
+const RAIL_SLOTS = ["sessions", "desktops", "terminal", "agents", "loops", "automations"];
 
 /**
  * The desktop while the app route still resolves identity and workspaces: the same grid, menubar

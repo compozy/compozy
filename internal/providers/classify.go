@@ -258,6 +258,9 @@ func classifyProbeOutput(combined string) (Classification, bool) {
 		"rate_limit",
 		"too many requests",
 		"quota exceeded",
+		"quota exhausted",
+		"quota reached",
+		"quota_exhausted",
 		"insufficient_quota",
 	):
 		return Classification{

@@ -219,7 +219,7 @@ func (h *BaseHandlers) projectFileError(c *gin.Context, err error) {
 	case errors.Is(err, projectfiles.ErrRootNotFound):
 		status, code, message = 404, "workspace_not_found", "root not found"
 		if c.Param("session_id") != "" {
-			code = sessionFilesSessionNotFoundCode
+			code = sessionNotFoundCode
 		} else if c.Param("worktree_id") != "" || c.Query("worktree_id") != "" {
 			code = "worktree_not_found"
 		}

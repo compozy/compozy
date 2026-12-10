@@ -56,12 +56,12 @@ export async function runSessionBatch({
   onProgress,
 }: SessionBatchOptions): Promise<SessionBatchResult[]> {
   const targets = new Set(ids);
-  const results: SessionBatchResult[] =
-    previous.length > 0
-      ? previous.map(result =>
-          targets.has(result.id) ? { id: result.id, status: "pending" } : result
-        )
-      : ids.map(id => ({ id, status: "pending" }));
+  const known = new Set(previous.map(result => result.id));
+  // A retry resets its targets in place; a target new to this run gets its own receipt.
+  const results: SessionBatchResult[] = previous.map(result =>
+    targets.has(result.id) ? { id: result.id, status: "pending" } : result
+  );
+  for (const id of ids) if (!known.has(id)) results.push({ id, status: "pending" });
   /** Publish fresh snapshots so observers never receive the mutable working array. */
   const update = (result: SessionBatchResult) => {
     const index = results.findIndex(current => current.id === result.id);

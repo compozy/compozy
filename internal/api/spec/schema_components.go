@@ -10,6 +10,8 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
 )
@@ -128,6 +130,9 @@ func componentizeSchema(
 	if schemaRef == nil || schemaRef.Value == nil {
 		return nil
 	}
+	if bindPanelSchemaComponent(schemaRef, sources, names, schemas) {
+		return nil
+	}
 	schema := schemaRef.Value
 	if _, visited := seen[schema]; !visited {
 		seen[schema] = struct{}{}
@@ -189,6 +194,15 @@ func componentizeSchema(
 }
 
 func fixedSchemaComponentName(typeOf reflect.Type) string {
+	if typeOf == reflect.TypeFor[actor.Identity]() {
+		return "ActorIdentity"
+	}
+	if typeOf.PkgPath() == reflect.TypeFor[execution.Record]().PkgPath() {
+		if typeOf.Name() == "Record" {
+			return "LoopExecution"
+		}
+		return "LoopExecution" + typeOf.Name()
+	}
 	switch typeOf {
 	case reflect.TypeFor[session.MCP]():
 		return "SessionMCP"

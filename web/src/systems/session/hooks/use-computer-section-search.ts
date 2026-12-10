@@ -83,6 +83,7 @@ export function useComputerSectionSearch(input: {
   });
   const onlineSearchEnabled =
     filtering &&
+    input.shelf !== "pinned" &&
     input.scope !== null &&
     input.source.read === "ok" &&
     !probe.skip &&

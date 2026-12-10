@@ -154,7 +154,7 @@ type Step struct {
 	Path        string          `json:"path,omitempty"`
 	Status      string          `json:"status,omitempty"`
 	ContentText string          `json:"content_text,omitempty"`
-	RawInput    json.RawMessage `json:"raw_input,omitempty"`
+	RawInput    json.RawMessage `json:"raw_input,omitzero"` // Native tool calls require an object, including {}.
 	RawOutput   json.RawMessage `json:"raw_output,omitempty"`
 
 	ExpectDecision string `json:"expect_decision,omitempty"`

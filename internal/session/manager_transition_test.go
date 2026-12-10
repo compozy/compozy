@@ -2112,10 +2112,10 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 		select {
 		case event := <-events:
-			if event.Kind != CatalogEventUpserted ||
+			if event.Kind != CatalogEventUpserted || !event.NameChanged ||
 				event.WorkspaceID != h.workspaceID ||
 				event.SessionID != active.ID {
-				t.Fatalf("rename catalog event = %#v, want upserted %s/%s", event, h.workspaceID, active.ID)
+				t.Fatalf("rename catalog event = %#v, want name change for %s/%s", event, h.workspaceID, active.ID)
 			}
 		case <-time.After(time.Second):
 			t.Fatal("rename catalog event was not published")

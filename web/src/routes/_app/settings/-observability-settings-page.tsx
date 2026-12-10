@@ -38,6 +38,7 @@ export function ObservabilitySettingsPage() {
     isDirty: page.isDirty,
     isInvalid,
     isSaving: page.isSaving,
+    isConflict: page.isSaveConflict,
     error: page.saveError,
     warnings: page.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -94,6 +95,11 @@ export function ObservabilitySettingsPage() {
             setValidationErrors({});
             page.handleReset();
           }}
+          onReload={() => {
+            setValidationErrors({});
+            page.handleReloadLatest();
+          }}
+          onReapply={page.handleReapply}
         />
       }
       slug="observability"

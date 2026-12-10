@@ -37,7 +37,7 @@ WITH RECURSIVE lineage(id, parent_session_id, instance_id, profile_id) AS (
  WHERE r.id = ?1 AND (
   r.origin_session_id = s.id OR (r.started_by_kind = 'agent_session' AND r.started_by_ref = s.id)
   OR EXISTS (SELECT 1 FROM loop_session_bindings b WHERE b.loop_run_id = r.id AND b.session_id = s.id AND b.state IN ('active','creating'))
-  OR EXISTS (SELECT 1 FROM task_runs t WHERE t.loop_run_id = r.id AND t.session_id = s.id AND t.status IN ('claimed','starting','running'))
+  OR EXISTS (SELECT 1 FROM loop_executions e WHERE e.loop_run_id = r.id AND e.session_id = s.id AND e.status IN ('claimed','starting','running'))
  )
  UNION
  SELECT s.id, s.parent_session_id, s.instance_id, s.profile_id FROM sessions s JOIN lineage child ON s.id = child.parent_session_id
@@ -67,7 +67,7 @@ WITH RECURSIVE instance_sessions(id, profile_id) AS (
   SELECT 1 FROM instance_sessions s WHERE s.profile_id = r.profile_id AND (
    r.origin_session_id = s.id OR (r.started_by_kind = 'agent_session' AND r.started_by_ref = s.id)
    OR EXISTS (SELECT 1 FROM loop_session_bindings b WHERE b.loop_run_id = r.id AND b.session_id = s.id AND b.state IN ('active','creating'))
-   OR EXISTS (SELECT 1 FROM task_runs t WHERE t.loop_run_id = r.id AND t.session_id = s.id AND t.status IN ('claimed','starting','running'))
+   OR EXISTS (SELECT 1 FROM loop_executions e WHERE e.loop_run_id = r.id AND e.session_id = s.id AND e.status IN ('claimed','starting','running'))
   )
  )
  UNION

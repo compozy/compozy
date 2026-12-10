@@ -84,17 +84,32 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 			interval = bound
 		}
 	}
+	retentionCadence := func(retention time.Duration) time.Duration {
+		cadence := time.Minute
+		if retention > 0 && retention/4 < cadence {
+			cadence = retention / 4
+		}
+		return cadence
+	}
+	lastRetentionSweep := time.Time{}
 	worker := retention.NewPeriodicWorker("session supervision", func(ctx context.Context) error {
 		var registryErr error
 		if state.processRegistry != nil {
 			registryErr = state.processRegistry.Reconcile(ctx)
 		}
-		supervisionErr := manager.Supervise(ctx, d.now())
-		var sweepErr error
-		if sweeper, ok := state.registry.(heartbeatWakeSweeper); ok {
-			_, sweepErr = sweeper.SweepHeartbeatWakeEvents(ctx, d.now(), 1000)
+		now := d.currentTime()
+		supervisionErr := manager.Supervise(ctx, now)
+		var sweepErr, triageErr error
+		retentionWindow := state.cfg.Agents.Heartbeat.WakeEventRetention
+		if lastRetentionSweep.IsZero() || now.Sub(lastRetentionSweep) >= retentionCadence(retentionWindow) {
+			if sweeper, ok := state.registry.(heartbeatWakeSweeper); ok {
+				_, sweepErr = sweeper.SweepHeartbeatWakeEvents(ctx, now, 1000)
+			}
+			triageErr = manager.SweepTriageSessions(ctx, now.Add(-retentionWindow))
+			if sweepErr == nil && triageErr == nil {
+				lastRetentionSweep = now
+			}
 		}
-		triageErr := manager.SweepTriageSessions(ctx, d.now().Add(-state.cfg.Agents.Heartbeat.WakeEventRetention))
 		return errors.Join(registryErr, supervisionErr, sweepErr, triageErr)
 	}, interval, func(err error) { state.logger.Error("session supervision failed", "error", err) })
 	if startErr := worker.Start(ctx); startErr != nil {
@@ -102,6 +117,15 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 	}
 	cleanup.add(worker.Shutdown)
 	state.runtimeWorkers.supervision = worker
+
+	replacementStops := retention.NewPeriodicWorker("replacement stop settlement", func(ctx context.Context) error {
+		return manager.SweepReplacementStops(ctx, d.currentTime())
+	}, interval, func(err error) { state.logger.Error("replacement stop settlement failed", "error", err) })
+	if err := replacementStops.Start(ctx); err != nil {
+		return fmt.Errorf("daemon: start replacement stop settlement: %w", err)
+	}
+	cleanup.add(replacementStops.Shutdown)
+	state.runtimeWorkers.replacementStops = replacementStops
 	return d.bootInstanceMaintenance(ctx, state, cleanup, interval)
 }
 
@@ -112,23 +136,35 @@ func (d *Daemon) bootInstanceMaintenance(
 	interval time.Duration,
 ) error {
 	lastAuditSweep := time.Time{}
+	lastReportSweep := time.Time{}
 	worker := retention.NewPeriodicWorker("instance maintenance", func(ctx context.Context) error {
 		var reconcileErr error
 		if state.agentInstances != nil && d.admission.CheckSignIn() == nil {
 			reconcileErr = state.agentInstances.Service.Reconcile(ctx)
 		}
+		now := d.currentTime()
 		var retentionErr error
-		if provider, ok := state.registry.(instanceReportRepositoryProvider); ok {
-			_, retentionErr = provider.InstanceReports().
-				SweepTerminalReports(ctx, d.now(), state.cfg.Agents.Heartbeat.WakeEventRetention, 1000)
+		reportRetention := state.cfg.Agents.Heartbeat.WakeEventRetention
+		reportCadence := time.Minute
+		if reportRetention > 0 && reportRetention/4 < reportCadence {
+			reportCadence = reportRetention / 4
+		}
+		if lastReportSweep.IsZero() || now.Sub(lastReportSweep) >= reportCadence {
+			if provider, ok := state.registry.(instanceReportRepositoryProvider); ok {
+				_, retentionErr = provider.InstanceReports().
+					SweepTerminalReports(ctx, now, reportRetention, 1000)
+				if retentionErr == nil {
+					lastReportSweep = now
+				}
+			}
 		}
 		var auditErr error
 		if provider, ok := state.registry.(instanceRepositoryProvider); ok && provider.Instances() != nil {
-			if d.now().Sub(lastAuditSweep) >= 24*time.Hour {
+			if now.Sub(lastAuditSweep) >= 24*time.Hour {
 				auditErr = provider.Instances().
-					SweepCheckInToolCalls(ctx, d.now().Add(-state.cfg.Agents.AlwaysOn.CheckInAuditRetention))
+					SweepCheckInToolCalls(ctx, now.Add(-state.cfg.Agents.AlwaysOn.CheckInAuditRetention))
 				if auditErr == nil {
-					lastAuditSweep = d.now()
+					lastAuditSweep = now
 				}
 			}
 		}
@@ -140,4 +176,11 @@ func (d *Daemon) bootInstanceMaintenance(
 	cleanup.add(worker.Shutdown)
 	state.runtimeWorkers.instanceMaintenance = worker
 	return nil
+}
+
+func (d *Daemon) currentTime() time.Time {
+	if d != nil && d.now != nil {
+		return d.now()
+	}
+	return time.Now()
 }

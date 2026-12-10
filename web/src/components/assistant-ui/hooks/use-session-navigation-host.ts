@@ -364,8 +364,8 @@ export function useSessionNavigationHost({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [viewportRef]);
 
-  // The rows in view (trail anchor/window) and the pane size, sampled once per
-  // frame on scroll/resize and whenever the row list changes.
+  // Keep one persistent ResizeObserver and scroll listener per viewport so growing
+  // `messageCount` does not tear down and recreate observers on every new message.
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return undefined;
@@ -396,6 +396,17 @@ export function useSessionNavigationHost({
       viewport.removeEventListener("scroll", schedule);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
+  }, [viewportRef]);
+
+  useEffect(() => {
+    if (!viewportRef.current) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const next = latest.current.readVisibleMessageIds();
+      setVisible(previous =>
+        previous.first === next.first && previous.last === next.last ? previous : next
+      );
+    });
+    return () => cancelAnimationFrame(frame);
   }, [messageCount, viewportRef]);
 
   const closeFind = () => {

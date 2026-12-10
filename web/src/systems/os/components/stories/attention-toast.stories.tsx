@@ -65,6 +65,32 @@ export default meta;
 
 type Story = StoryObj<typeof Stack>;
 
+/** A provider ended an MCP sign-in: the toast opens the server's row in Settings › MCP servers. */
+export const McpSignInEnded: Story = {
+  args: {
+    deliveries: [
+      {
+        kind: "mcp-auth",
+        key: "mcp-auth:mcp-occurrence",
+        notice: {
+          occurrence_id: "mcp-occurrence",
+          profile_id: "00000000000000000000000000",
+          profile_name: "default",
+          workspace_id: "",
+          title: "linear sign-in ended",
+          body: "The provider ended this sign-in for extension:linear (HTTP 400 invalid_grant). Sign in again.",
+          at: "2026-08-16T12:04:00Z",
+          mcp_auth: {
+            target: { server_name: "linear", owner: "extension:linear", scope: "user" },
+            http_status: 400,
+            oauth_error: "invalid_grant",
+          },
+        },
+      },
+    ],
+  },
+};
+
 /** The three kinds side by side: a question, a coalesced group, an agent's message. */
 export const Stacked: Story = {
   args: {

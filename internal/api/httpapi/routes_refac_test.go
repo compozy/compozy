@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -10,13 +9,24 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/api/core"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/gin-gonic/gin"
 )
+
+func TestHandlerBoundHostReachesCore(t *testing.T) {
+	t.Parallel()
+	cfg := &handlerConfig{
+		boundHost: "127.0.0.1:4321",
+		config:    compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost"}},
+	}
+	handlers := newHandlers(cfg)
+	if handlers.boundHost != handlerBoundHost(cfg) || handlers.Config.HTTP.Host != handlers.boundHost {
+		t.Fatalf("bound host %q, core host %q", handlers.boundHost, handlers.Config.HTTP.Host)
+	}
+}
 
 // UT-039. Safety Invariants 5, 11 and 20.
 // The HTTP route table owns scope enforcement and remote rejection before the SPA.
@@ -99,8 +109,6 @@ func expectRemoteRouteError(
 	return payload
 }
 
-var _ core.CoordinatorRoleResolver = httpapiCoordinatorRoleResolverFunc(nil)
-
 func TestHTTPAgentKernelRoutesMatchDocumentedSpecOperations(t *testing.T) {
 	t.Run("Should register every HTTP agent operation in the spec", func(t *testing.T) {
 		t.Parallel()
@@ -111,36 +119,6 @@ func TestHTTPAgentKernelRoutesMatchDocumentedSpecOperations(t *testing.T) {
 		want := documentedHTTPAgentKernelRoutes()
 		if !slices.Equal(got, want) {
 			t.Fatalf("HTTP agent routes = %v, want documented agent routes %v", got, want)
-		}
-	})
-}
-
-func TestServerHandlerConfigIncludesCoordinatorRole(t *testing.T) {
-	t.Run("Should carry coordinator resolver into handlers", func(t *testing.T) {
-		t.Parallel()
-
-		resolver := httpapiCoordinatorRoleResolverFunc(
-			func(_ context.Context, workspaceID string) (compozyconfig.ResolvedCoordinatorRole, error) {
-				if workspaceID != "ws-1" {
-					t.Fatalf("ResolveCoordinatorRole() workspaceID = %q, want ws-1", workspaceID)
-				}
-				return compozyconfig.ResolvedCoordinatorRole{AgentName: "coordinator"}, nil
-			},
-		)
-
-		server := &Server{}
-		WithCoordinatorRole(resolver)(server)
-		handlers := newHandlers(server.handlerConfig(nil))
-		if handlers.CoordinatorRole == nil {
-			t.Fatal("handlers.CoordinatorRole is nil, want configured resolver")
-		}
-
-		cfg, err := handlers.CoordinatorRole.ResolveCoordinatorRole(t.Context(), "ws-1")
-		if err != nil {
-			t.Fatalf("ResolveCoordinatorRole() error = %v", err)
-		}
-		if got, want := cfg.AgentName, "coordinator"; got != want {
-			t.Fatalf("CoordinatorRole.AgentName = %q, want %q", got, want)
 		}
 	})
 }
@@ -183,13 +161,4 @@ func normalizeHTTPAgentSpecRoutePath(routePath string) string {
 		}
 	}
 	return strings.Join(parts, "/")
-}
-
-type httpapiCoordinatorRoleResolverFunc func(context.Context, string) (compozyconfig.ResolvedCoordinatorRole, error)
-
-func (f httpapiCoordinatorRoleResolverFunc) ResolveCoordinatorRole(
-	ctx context.Context,
-	workspaceID string,
-) (compozyconfig.ResolvedCoordinatorRole, error) {
-	return f(ctx, workspaceID)
 }

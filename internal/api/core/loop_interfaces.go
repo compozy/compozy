@@ -3,12 +3,12 @@ package core
 import (
 	"context"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // LoopService exposes the daemon-owned Loop public API facade to transports.
@@ -111,7 +111,12 @@ type LoopService interface {
 		req contract.PutLoopAnnotationsRequest,
 	) (contract.LoopAnnotationsResponse, error)
 	ListLoopRuns(ctx context.Context, workspaceID string, query LoopRunListQuery) (contract.LoopRunsResponse, error)
-	GetLoopRun(ctx context.Context, workspaceID string, runID string) (contract.LoopRunResponse, error)
+	GetLoopRun(
+		ctx context.Context,
+		workspaceID string,
+		runID string,
+		readScope actorpkg.ReadScope,
+	) (contract.LoopRunResponse, error)
 	DiffLoopRun(
 		ctx context.Context,
 		workspaceID string,
@@ -123,14 +128,14 @@ type LoopService interface {
 		string,
 		string,
 		contract.RerunLoopRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.RerunLoopResponse, error)
 	ForkLoopRun(
 		context.Context,
 		string,
 		string,
 		contract.ForkLoopRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ForkLoopResponse, error)
 	GetSessionGoal(ctx context.Context, workspaceID string, sessionID string) (*session.GoalSnapshot, error)
 	ListGoalTurns(
@@ -143,7 +148,7 @@ type LoopService interface {
 		ctx context.Context,
 		workspaceID string,
 		runID string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.LoopMutationResponse, error)
 	PauseLoopNode(
 		ctx context.Context,
@@ -151,7 +156,7 @@ type LoopService interface {
 		runID string,
 		nodeID string,
 		req contract.LoopNodePauseRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.LoopMutationResponse, error)
 	ResumeLoopNode(
 		ctx context.Context,
@@ -159,7 +164,7 @@ type LoopService interface {
 		runID string,
 		nodeID string,
 		req contract.LoopNodeResumeRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.LoopMutationResponse, error)
 	CancelLoopNode(
 		ctx context.Context,
@@ -167,7 +172,7 @@ type LoopService interface {
 		runID string,
 		nodeID string,
 		req contract.LoopNodeMutationRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.LoopMutationResponse, error)
 	RequeueLoopNode(
 		ctx context.Context,
@@ -175,31 +180,39 @@ type LoopService interface {
 		runID string,
 		nodeID string,
 		req contract.LoopNodeMutationRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.LoopMutationResponse, error)
 	ListLoopNodes(
 		ctx context.Context,
 		workspaceID string,
 		query LoopNodeListQuery,
 	) (contract.LoopNodeInventoryResponse, error)
-	PauseLoopRun(ctx context.Context, workspaceID string, runID string, actor taskpkg.ActorContext) error
-	ResumeLoopRun(ctx context.Context, workspaceID string, runID string, actor taskpkg.ActorContext) error
+	PauseLoopRun(ctx context.Context, workspaceID string, runID string, actor actorpkg.Context) error
+	ResumeLoopRun(ctx context.Context, workspaceID string, runID string, actor actorpkg.Context) error
 	ApproveLoopRun(
 		ctx context.Context,
 		workspaceID string,
 		runID string,
 		req contract.ApproveLoopRunRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) error
 	ListLoopRequests(context.Context, string, LoopRequestListQuery) (contract.LoopRequestsResponse, error)
-	GetLoopRequest(context.Context, string, string, int, string, int) (contract.LoopRequestPayload, error)
+	GetLoopRequest(
+		context.Context,
+		string,
+		string,
+		int,
+		string,
+		int,
+		actorpkg.ReadScope,
+	) (contract.LoopRequestPayload, error)
 	RespondLoopRequest(
 		context.Context,
 		string,
 		string,
 		string,
 		contract.RespondLoopRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.RespondLoopRequestResponse, error)
 	AmendLoopNode(
 		context.Context,
@@ -207,7 +220,7 @@ type LoopService interface {
 		string,
 		string,
 		contract.LoopNodeAmendRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.LoopNodeAmendResponse, error)
 	ListLoopRunEvents(
 		ctx context.Context,
@@ -231,9 +244,21 @@ type GoalCommandService interface {
 
 // LoopRunReadService is the computed read contract used by run-read routes.
 type LoopRunReadService interface {
-	GetLoopRunNodes(context.Context, string, string, looppkg.RosterQuery) (contract.LoopRunNodesResponse, error)
-	GetLoopRunBriefing(context.Context, string, string) (contract.LoopBriefingResponse, error)
-	GetLoopRunTimeline(context.Context, string, string, looppkg.TimelineQuery) (contract.LoopTimelineResponse, error)
+	GetLoopRunNodes(
+		context.Context,
+		string,
+		string,
+		looppkg.RosterQuery,
+		actorpkg.ReadScope,
+	) (contract.LoopRunNodesResponse, error)
+	GetLoopRunBriefing(context.Context, string, string, actorpkg.ReadScope) (contract.LoopBriefingResponse, error)
+	GetLoopRunTimeline(
+		context.Context,
+		string,
+		string,
+		looppkg.TimelineQuery,
+		actorpkg.ReadScope,
+	) (contract.LoopTimelineResponse, error)
 }
 
 // LoopRunInput carries the resolved owner and transport context for one Loop start.
@@ -241,7 +266,7 @@ type LoopRunInput struct {
 	Request   contract.RunLoopRequest
 	ProfileID string
 	StartKind dsl.StartKind
-	Actor     taskpkg.ActorContext
+	Actor     actorpkg.Context
 	Dry       bool
 }
 
@@ -274,6 +299,7 @@ type LoopRequestListQuery struct {
 // LoopNodeListQuery contains workspace node-inventory filters.
 type LoopNodeListQuery struct {
 	AllWorkspaces bool
+	WorkspaceIDs  []string
 	ReadScope     store.ReadScope
 	State         string
 	LoopName      string
@@ -284,6 +310,7 @@ type LoopNodeListQuery struct {
 
 // GoalTurnListQuery contains validated public turn-audit filters.
 type GoalTurnListQuery struct {
+	ReadScope actorpkg.ReadScope
 	NodeID    string
 	ItemIndex *int
 	AfterSeq  int64

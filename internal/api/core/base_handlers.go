@@ -9,7 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -20,15 +23,10 @@ import (
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/workspacefiles"
-	"github.com/gin-gonic/gin"
 )
-
-// TaskActorContextResolver derives the trusted task-domain actor envelope for one API request.
-type TaskActorContextResolver func(c *gin.Context, action string) (taskpkg.ActorContext, error)
 
 // BaseHandlerConfig configures a shared handler set for one transport.
 type BaseHandlerConfig struct {
@@ -39,6 +37,7 @@ type BaseHandlerConfig struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -60,11 +59,12 @@ type BaseHandlerConfig struct {
 	ApprovalCoordinator          toolspkg.ApprovalCoordinator
 	ApprovalGrants               ToolApprovalGrantService
 	CmdPalette                   cmdpalette.Registry
+	SessionPanels                *sessionpanel.Service
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
-	TaskDesignations             TaskDesignationStore
-	Tasks                        TaskService
+	Scheduler                    SchedulerService
+	FinishedSessions             FinishedSessionSummarizer
 	Profiles                     ProfileService
 	SupportBundles               SupportBundleService
 	Settings                     SettingsService
@@ -101,13 +101,12 @@ type BaseHandlerConfig struct {
 	HeartbeatWake               HeartbeatWakeService
 	SessionHealth               SessionHealthReader
 	HeartbeatWakeEvents         HeartbeatWakeEventReader
-	CoordinatorRole             CoordinatorRoleResolver
 	Roles                       RolesStatusProvider
 	SkillsRegistry              SkillsRegistry
 	SkillResources              SkillResourceSyncer
 	SkillExposures              store.SkillExposureRepository
 	SkillExposureEvents         store.EventSummaryStore
-	TaskActorContextResolver    TaskActorContextResolver
+	ActorContextResolver        ActorContextResolver
 	RuntimeMemory               doctor.RuntimeMemorySnapshotSource
 	HostLoad                    doctor.HostLoadSnapshotSource
 	DeadEntities                doctor.DeadEntitySource
@@ -117,6 +116,7 @@ type BaseHandlerConfig struct {
 	Account                     AccountService
 	Remote                      RemoteHostService
 	Computers                   ComputersService
+	MoveCoordinator             *sessionmove.Coordinator
 	Ingress                     IngressService
 	MigrationNotices            MigrationNoticeStore
 	HomePaths                   compozyconfig.HomePaths
@@ -140,6 +140,7 @@ type BaseHandlers struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -161,11 +162,12 @@ type BaseHandlers struct {
 	ApprovalCoordinator          toolspkg.ApprovalCoordinator
 	ApprovalGrants               ToolApprovalGrantService
 	CmdPalette                   cmdpalette.Registry
+	SessionPanels                *sessionpanel.Service
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
-	TaskDesignations             TaskDesignationStore
-	Tasks                        TaskService
+	Scheduler                    SchedulerService
+	FinishedSessions             FinishedSessionSummarizer
 	Profiles                     ProfileService
 	SupportBundles               SupportBundleService
 	Settings                     SettingsService
@@ -200,13 +202,12 @@ type BaseHandlers struct {
 	HeartbeatWake                HeartbeatWakeService
 	SessionHealth                SessionHealthReader
 	HeartbeatWakeEvents          HeartbeatWakeEventReader
-	CoordinatorRole              CoordinatorRoleResolver
 	Roles                        RolesStatusProvider
 	SkillsRegistry               SkillsRegistry
 	SkillResources               SkillResourceSyncer
 	SkillExposures               store.SkillExposureRepository
 	SkillExposureEvents          store.EventSummaryStore
-	TaskActorContextResolver     TaskActorContextResolver
+	ActorContextResolver         ActorContextResolver
 	RuntimeMemory                doctor.RuntimeMemorySnapshotSource
 	HostLoad                     doctor.HostLoadSnapshotSource
 	DeadEntities                 doctor.DeadEntitySource
@@ -216,6 +217,7 @@ type BaseHandlers struct {
 	Account                      AccountService
 	Remote                       RemoteHostService
 	Computers                    ComputersService
+	MoveCoordinator              *sessionmove.Coordinator
 	Ingress                      IngressService
 	MigrationNotices             MigrationNoticeStore
 	HomePaths                    compozyconfig.HomePaths
@@ -250,6 +252,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
+	handlers.MoveCoordinator = cfg.MoveCoordinator
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices
 	handlers.applyAuthoredContextConfig(cfg)
@@ -275,6 +278,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		Subagents:                    cfg.Subagents,
 		SessionMonitors:              cfg.SessionMonitors,
 		SessionProcesses:             cfg.SessionProcesses,
+		SessionComponents:            cfg.SessionComponents,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,
@@ -293,11 +297,12 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ApprovalCoordinator:          cfg.ApprovalCoordinator,
 		ApprovalGrants:               cfg.ApprovalGrants,
 		CmdPalette:                   cfg.CmdPalette,
+		SessionPanels:                cfg.SessionPanels,
 		Clarify:                      cfg.Clarify,
 		Automation:                   cfg.Automation,
 		Loops:                        cfg.Loops,
-		TaskDesignations:             cfg.TaskDesignations,
-		Tasks:                        cfg.Tasks,
+		Scheduler:                    cfg.Scheduler,
+		FinishedSessions:             cfg.FinishedSessions,
 		Profiles:                     cfg.Profiles,
 		SupportBundles:               cfg.SupportBundles,
 		Settings:                     cfg.Settings,
@@ -324,13 +329,12 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		AgentContextService:          cfg.AgentContextService,
 		SoulHistoryPurger:            cfg.SoulHistoryPurger,
 		HeartbeatHistoryPurger:       cfg.HeartbeatHistoryPurger,
-		CoordinatorRole:              cfg.CoordinatorRole,
 		Roles:                        cfg.Roles,
 		SkillsRegistry:               cfg.SkillsRegistry,
 		SkillResources:               cfg.SkillResources,
 		SkillExposures:               cfg.SkillExposures,
 		SkillExposureEvents:          cfg.SkillExposureEvents,
-		TaskActorContextResolver:     cfg.TaskActorContextResolver,
+		ActorContextResolver:         cfg.ActorContextResolver,
 		RuntimeMemory:                cfg.RuntimeMemory,
 		HostLoad:                     cfg.HostLoad,
 		DeadEntities:                 cfg.DeadEntities,

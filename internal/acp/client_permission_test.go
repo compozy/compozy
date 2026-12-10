@@ -282,6 +282,52 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 			t.Fatalf("resolvePath(outside) error = %v, want ErrPathOutsideWorkspace", err)
 		}
 	})
+
+	// Invariant: native Antigravity can relax root containment only for provider read and edit approvals.
+	// Owner: ACP tool host path policy. Canonical suite: TestPermissionPolicyResolvePathContainment.
+	t.Run("Should confine other ACP operations under native Antigravity full access", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		host, err := newLocalToolHost(t.Context(), root, compozyconfig.PermissionModeApproveAll, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host.permissions.nativeAgy = true
+		outsideDir := t.TempDir()
+		outsideFile := filepath.Join(outsideDir, "outside.txt")
+		request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+			Kind:      new(acpsdk.ToolKindEdit),
+			Locations: []acpsdk.ToolCallLocation{{Path: outsideFile}},
+		}}
+		decision, pending, _ := host.DaemonPermissionDecisionSource(request)
+		if decision != decisionRejectOnce || pending {
+			t.Errorf("daemon edit approval = %s, pending = %v, want immediate rejection", decision, pending)
+		}
+
+		request.ToolCall.Kind = new(acpsdk.ToolKindExecute)
+		decision, pending = host.PermissionDecision(request)
+		if decision != decisionRejectOnce || pending {
+			t.Errorf("provider execute approval = %s, pending = %v, want immediate rejection", decision, pending)
+		}
+
+		if _, err := host.ReadTextFile(t.Context(), outsideFile); !errors.Is(err, ErrPathOutsideWorkspace) {
+			t.Errorf("ReadTextFile(outside) error = %v, want ErrPathOutsideWorkspace", err)
+		}
+		if err := host.WriteTextFile(t.Context(), outsideFile, "outside"); !errors.Is(err, ErrPathOutsideWorkspace) {
+			t.Errorf("WriteTextFile(outside) error = %v, want ErrPathOutsideWorkspace", err)
+		}
+		if _, err := os.Stat(outsideFile); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stat outside file error = %v, want no file", err)
+		}
+		_, err = host.CreateTerminal(t.Context(), acpsdk.CreateTerminalRequest{
+			Command: filepath.Join(root, "missing-command"),
+			Cwd:     new(outsideDir),
+		})
+		if !errors.Is(err, ErrPathOutsideWorkspace) {
+			t.Errorf("CreateTerminal(outside) error = %v, want ErrPathOutsideWorkspace", err)
+		}
+	})
 }
 
 func TestDriverApprovePermissionValidationAndForwarding(t *testing.T) {
@@ -565,6 +611,22 @@ func TestTriagePolicy(t *testing.T) {
 		}
 		if triageReadOnlyMode("codex", []string{"default", "read-only"}) != "read-only" {
 			t.Fatal("read only mode missing")
+		}
+		if triageReadOnlyMode("muse", []string{"allowAll", "promptUnmatched", "onRequest", "denyUnmatched"}) != "" {
+			t.Fatal("muse unverified denyUnmatched mode must stay fail-closed")
+		}
+		agyTriage := StartOpts{
+			PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+			ProviderName:     "agy",
+			Command:          "agy acp",
+			Permissions:      compozyconfig.PermissionModeApproveReads,
+		}
+		if err := validateNativeAgyToolPolicy(agyTriage); !errors.Is(err, ErrNativeAgyToolPolicyUnsupported) ||
+			!strings.Contains(err.Error(), "agents.heartbeat.triage_provider") {
+			t.Fatalf(
+				"native agy triage err = %v, want ErrNativeAgyToolPolicyUnsupported naming agents.heartbeat.triage_provider",
+				err,
+			)
 		}
 		if _, err := constrainTriageStart(
 			StartOpts{PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage}},

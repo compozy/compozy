@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // RunHistoryEvent is one already-emitted run event replayed by a history import.
@@ -79,7 +79,7 @@ type RunHistorySnapshot struct {
 	Events      []RunHistoryEvent
 	GoalTurns   []RunHistoryGoalTurn
 	Best        *RunHistoryBest
-	Actor       task.ActorContext
+	Actor       actorpkg.Context
 }
 
 // RunHistoryImport is the explicit bootstrap-only boundary for one already-executed
@@ -99,7 +99,7 @@ func NewRunHistoryImport(snapshot *RunHistorySnapshot) (RunHistoryImport, error)
 	if !snapshot.Actor.Authority.Write {
 		return RunHistoryImport{}, fmt.Errorf(
 			"%w: run history import requires write authority",
-			task.ErrPermissionDenied,
+			actorpkg.ErrPermissionDenied,
 		)
 	}
 	if err := validateRunHistoryRun(snapshot.Run); err != nil {
@@ -208,7 +208,7 @@ func (i *RunHistoryImport) Snapshot() RunHistorySnapshot {
 }
 
 // Actor reports the authority responsible for the import.
-func (i *RunHistoryImport) Actor() task.ActorContext { return i.snapshot.Actor }
+func (i *RunHistoryImport) Actor() actorpkg.Context { return i.snapshot.Actor }
 
 func validateRunHistoryRun(run Run) error {
 	if err := requireRunHistoryIdentity(run); err != nil {

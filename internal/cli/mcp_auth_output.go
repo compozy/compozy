@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
 )
 
@@ -85,7 +86,23 @@ func mcpAuthStatusRows(status SettingsMCPAuthStatusRecord) []keyValue {
 		{Label: "Refreshable", Value: boolString(status.Refreshable)},
 		{Label: "Inherited", Value: boolString(status.Inherited)},
 		{Label: "Diagnostic", Value: stringOrDash(status.Diagnostic)},
+		{Label: "Last Refresh Failure", Value: stringOrDash(mcpAuthRefreshFailureText(status.LastRefreshFailure))},
 	}
+}
+
+// mcpAuthRefreshFailureText renders the redacted status and code of the latest failed renewal.
+func mcpAuthRefreshFailureText(failure *contract.SettingsMCPAuthRefreshFailurePayload) string {
+	if failure == nil {
+		return ""
+	}
+	text := firstNonEmpty(failure.OAuthError, failure.Class)
+	if failure.HTTPStatus != 0 {
+		text = "HTTP " + strconv.Itoa(failure.HTTPStatus) + " " + text
+	}
+	if failure.GrantRejected {
+		text += ", sign-in ended by the provider"
+	}
+	return text + " at " + failure.OccurredAt.UTC().Format(time.RFC3339)
 }
 
 // mcpAuthScopeLabel marks records that belong to the broader scope declaring the server.
@@ -112,6 +129,7 @@ func mcpAuthStatusFields(status SettingsMCPAuthStatusRecord) ([]string, []string
 		"refreshable",
 		"diagnostic",
 		"inherited",
+		"last_refresh_failure",
 	}
 	values := []string{
 		status.ServerName,
@@ -127,6 +145,7 @@ func mcpAuthStatusFields(status SettingsMCPAuthStatusRecord) ([]string, []string
 		boolString(status.Refreshable),
 		status.Diagnostic,
 		boolString(status.Inherited),
+		mcpAuthRefreshFailureText(status.LastRefreshFailure),
 	}
 	return fields, values
 }

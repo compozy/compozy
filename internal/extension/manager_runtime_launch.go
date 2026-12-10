@@ -1,6 +1,7 @@
 package extensionpkg
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
+	"github.com/compozy/compozy/internal/store"
 
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/toolruntime"
@@ -109,6 +112,18 @@ func (m *Manager) registerRuntimeHostMethods(
 			return fmt.Errorf("register host method %q: %w", method, err)
 		}
 	}
+	for _, method := range retired.Names(retired.HostMethod) {
+		if _, exists := m.hostMethods[method]; exists {
+			continue
+		}
+		replacement, _ := retired.Lookup(retired.HostMethod, method)
+		retiredErr := &ErrHostAPIRetiredError{Method: method, Replacement: replacement}
+		if err := process.HandleMethod(method, func(context.Context, json.RawMessage) (any, error) {
+			return nil, hostAPIRetiredRPCError(retiredErr)
+		}); err != nil {
+			return fmt.Errorf("register retired host method %q: %w", method, err)
+		}
+	}
 	return nil
 }
 
@@ -187,6 +202,13 @@ func (m *Manager) launchConfigFor(
 	)
 	if err != nil {
 		return subprocess.LaunchConfig{}, subprocess.InitializeRuntime{}, 0, nil, err
+	}
+
+	if ext.info.Source == SourceBundled {
+		env = append(env,
+			"COMPOZY_EXTENSION_DATA_ROOT="+m.homePaths.ExtensionDataRoot,
+			"COMPOZY_EXTENSION_PROFILE_ID="+cmp.Or(ext.instanceKey().ProfileID, store.DefaultProfileID),
+		)
 	}
 
 	healthInterval := durationOr(ext.manifest.Subprocess.HealthCheckInterval, defaultHealthCheckInterval)

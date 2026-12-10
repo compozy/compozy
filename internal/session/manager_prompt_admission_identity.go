@@ -19,6 +19,8 @@ import (
 
 const sessionPromptFingerprintVersion = "session-prompt/v5"
 
+var errPromptAdmissionStoreUnavailable = errors.New("session: prompt admission store is not configured")
+
 type promptAdmissionLock struct {
 	mu   sync.Mutex
 	refs int
@@ -38,11 +40,14 @@ func (r promptRequest) validatePromptAdmissionIdentity() error {
 }
 
 func (m *Manager) lockPromptAdmission(workspaceID string, sessionID string, idempotencyKey string) func() {
-	key := strings.Join([]string{
+	return m.lockPromptKey(strings.Join([]string{
 		strings.TrimSpace(workspaceID),
 		strings.TrimSpace(sessionID),
 		strings.TrimSpace(idempotencyKey),
-	}, "\x00")
+	}, "\x00"))
+}
+
+func (m *Manager) lockPromptKey(key string) func() {
 	m.promptAdmissionMu.Lock()
 	lock := m.promptAdmissionLocks[key]
 	if lock == nil {
@@ -105,8 +110,13 @@ func (m *Manager) newPromptAdmissionRequest(
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, fmt.Errorf("session: generate prompt admission event id: %w", err)
 	}
+	var toolGrantPlan store.PromptToolGrantPlan
+	if req.toolGrantPlan != nil {
+		toolGrantPlan = *req.toolGrantPlan
+	}
 	return store.SessionPromptAdmissionRequest{
 		HumanSpawnOrigin:         req.humanSpawnOrigin,
+		ToolGrantPlan:            toolGrantPlan,
 		ID:                       admissionID,
 		WorkspaceID:              workspaceID,
 		SessionID:                req.target,
@@ -166,8 +176,9 @@ func promptAdmissionFingerprintVersion(
 		AttachmentIDs    []string                          `json:"attachment_ids,omitempty"`
 		// InReplyTo and Supersede are omitted when unset, so receipts admitted before they existed keep
 		// their fingerprint.
-		InReplyTo string `json:"in_reply_to,omitempty"`
-		Supersede bool   `json:"supersede,omitempty"`
+		InReplyTo     string `json:"in_reply_to,omitempty"`
+		AfterTurnOnly bool   `json:"after_turn_only,omitempty"`
+		Supersede     bool   `json:"supersede,omitempty"`
 	}{
 		Version: version, Operation: strings.TrimSpace(operation),
 		MessageID: strings.TrimSpace(req.messageID), AuthoredText: strings.TrimSpace(req.authoredMessage),
@@ -180,12 +191,16 @@ func promptAdmissionFingerprintVersion(
 	}
 	if version == sessionPromptFingerprintVersion {
 		canonical.Actor = "operator"
-		if req.meta.Origin != nil {
+		if req.meta.Origin.IsComponent() {
+			canonical.Actor = req.meta.Origin.Provenance
+			canonical.AuthoredText = req.authoredMessage
+		} else if req.meta.Origin.IsSessionMessage() {
 			canonical.Actor = req.meta.Origin.Kind + ":" + req.meta.Origin.SessionID
 		}
 		canonical.NotifyOnComplete = new(req.notifyOnComplete)
 		if req.meta.Origin != nil {
 			canonical.InReplyTo = strings.TrimSpace(req.meta.Origin.InReplyTo)
+			canonical.AfterTurnOnly = req.meta.Origin.AfterTurnOnly
 		}
 		canonical.Supersede = req.supersede
 	}
@@ -202,9 +217,7 @@ func (m *Manager) claimPromptAdmission(
 	req store.SessionPromptAdmissionRequest,
 ) (store.SessionPromptAdmission, *SendPromptResult, error) {
 	if m.promptAdmissionStore == nil {
-		return store.SessionPromptAdmission{}, nil, errors.New(
-			"session: prompt admission store is not configured",
-		)
+		return store.SessionPromptAdmission{}, nil, errPromptAdmissionStoreUnavailable
 	}
 	admission, _, err := m.promptAdmissionStore.ClaimSessionPromptAdmission(ctx, req)
 	if err != nil {
@@ -252,6 +265,7 @@ func sendPromptResultFromAdmission(admission store.SessionPromptAdmission) (Send
 	stored := admission.Result
 	result := SendPromptResult{
 		TargetSessionID: admission.SessionID,
+		ToolGrant:       stored.ToolGrant,
 		Status:          stored.Status, Mode: BusyInputMode(stored.Mode),
 		HeldReason: stored.HeldReason, HeldInstanceID: stored.HeldInstanceID,
 		Delivery:      stored.Delivery,
@@ -277,6 +291,7 @@ func sendPromptResultFromAdmission(admission store.SessionPromptAdmission) (Send
 // sessionPromptAdmissionResult encodes delivery and Goal data for durable idempotent replay.
 func sessionPromptAdmissionResult(result SendPromptResult) (store.SessionPromptAdmissionResult, error) {
 	stored := store.SessionPromptAdmissionResult{
+		ToolGrant:  result.ToolGrant,
 		HeldReason: result.HeldReason, HeldInstanceID: result.HeldInstanceID,
 		Status: result.Status, Mode: string(result.Mode), Delivery: result.Delivery,
 		SteerDelivery: result.SteerDelivery,

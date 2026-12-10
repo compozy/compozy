@@ -1,8 +1,12 @@
 package udsapi
 
-import "github.com/gin-gonic/gin"
+import (
+	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/gin-gonic/gin"
+)
 
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
+	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	registerSessionProcessRoutes(api, handlers)
 	sessions := api.Group("/sessions")
 	{
@@ -10,20 +14,22 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/facets", handlers.ListSessionFacets)
 		sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
+		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 		sessions.GET("/:session_id/owner", handlers.GetSessionOwner)
 		registerSessionReadRoutes(sessions, handlers)
+		registerSessionComponentRoutes(sessions, handlers)
 		sessions.POST("", handlers.CreateSession)
 	}
-	api.GET("/workspaces/:workspace_id/subagents/:subagent_id", handlers.GetSubagent)
-	api.POST("/workspaces/:workspace_id/subagents/:subagent_id/cancel", handlers.CancelSubagent)
-	api.DELETE("/workspaces/:workspace_id/subagents/:subagent_id", handlers.DeleteSubagent)
+	registerSubagentRoutes(api, handlers)
 	registerSessionLayoutRoutes(api, handlers)
 	workspaceSessions := api.Group("/workspaces/:workspace_id/sessions")
 	workspaceSessions.GET("", handlers.ListSessions)
+	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
+	core.RegisterSessionToolGrantRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
 	{
 		workspaceSessions.GET("/:session_id/subagents", handlers.ListSessionSubagents)
@@ -63,10 +69,24 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.GET("/:session_id/recap", handlers.SessionRecap)
 		workspaceSessions.GET("/:session_id/usage", handlers.SessionUsage)
 		workspaceSessions.GET("/:session_id/usage/turns", handlers.SessionUsageTurns)
-		workspaceSessions.POST("/:session_id/approve", handlers.approveSession)
-		workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
-		workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+		registerSessionDecisionRoutes(workspaceSessions, handlers)
 	}
+}
+
+func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/:session_id/approve", handlers.approveSession)
+	sessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
+	sessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+}
+
+func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {
+	const path = "/workspaces/:workspace_id/subagents/:subagent_id"
+	api.GET(path, handlers.GetSubagent)
+	api.POST(path+"/cancel", handlers.CancelSubagent)
+	api.DELETE(path, handlers.DeleteSubagent)
+	api.POST(path+"/archive", handlers.ArchiveSubagent)
+	api.POST(path+"/unarchive", handlers.UnarchiveSubagent)
+	api.PATCH(path, handlers.RenameSubagent)
 }
 
 func registerSessionProcessRoutes(api gin.IRouter, handlers *Handlers) {
@@ -185,4 +205,18 @@ func registerSessionDeriveRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/derive/preview", handlers.PreviewSessionDerive)
 	sessions.POST("/:session_id/sides", handlers.OpenSessionSide)
 	sessions.GET("/:session_id/sides", handlers.ListSessionSides)
+}
+
+func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/:session_id/components/library", handlers.SessionComponentLibrary)
+	sessions.POST("/:session_id/components/resolve", handlers.ResolveSessionComponent)
+	sessions.GET("/:session_id/components/:block_id/actions", handlers.SessionComponentActions)
+	sessions.POST("/:session_id/components/:block_id/actions/:action_id", handlers.RunSessionComponentAction)
+	sessions.POST("/:session_id/components/:block_id/live", handlers.OpenSessionComponentLive)
+	sessions.GET("/:session_id/components/:block_id/live/:view_session/stream", handlers.StreamSessionComponentLive)
+	sessions.POST(
+		"/:session_id/components/:block_id/live/:view_session/events",
+		handlers.AdmitSessionComponentLiveEvent,
+	)
+	sessions.DELETE("/:session_id/components/:block_id/live/:view_session", handlers.CloseSessionComponentLive)
 }

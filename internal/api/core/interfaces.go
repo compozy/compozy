@@ -22,7 +22,6 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/support"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -66,12 +65,6 @@ type Observer interface {
 	QueryHookEvents(ctx context.Context, filter hookspkg.EventFilter) ([]hookspkg.EventDescriptor, error)
 	QueryTokenStats(ctx context.Context, query store.TokenStatsQuery) ([]store.TokenStats, error)
 	Health(ctx context.Context) (observe.Health, error)
-	QueryTaskDashboard(ctx context.Context, query observe.TaskDashboardQuery) (observe.TaskDashboardView, error)
-	QueryTaskInbox(
-		ctx context.Context,
-		query observe.TaskInboxQuery,
-		actor taskpkg.ActorIdentity,
-	) (observe.TaskInboxView, error)
 	QueryObserveOverview(ctx context.Context, query observe.OverviewQuery) (observe.OverviewView, error)
 }
 
@@ -89,11 +82,6 @@ type SessionHealthReader interface {
 // without per-session metadata or store reads.
 type SessionHealthPageReader interface {
 	SessionHealthForPage(ctx context.Context, infos []*session.Info) (map[string]heartbeat.SessionHealth, error)
-}
-
-// CoordinatorRoleResolver resolves safe coordinator policy for agent-facing reads.
-type CoordinatorRoleResolver interface {
-	ResolveCoordinatorRole(ctx context.Context, workspaceID string) (compozyconfig.ResolvedCoordinatorRole, error)
 }
 
 // RolesStatusProvider projects effective role configuration without simulating an invocation.
@@ -282,12 +270,6 @@ type AutomationManager interface {
 	HandleWebhook(ctx context.Context, request automationpkg.WebhookRequest) (automationpkg.TriggerResult, error)
 }
 
-// TaskService exposes task-domain state and lifecycle surfaces to the API layer.
-type TaskService interface {
-	taskpkg.Manager
-	taskpkg.CatalogManager
-}
-
 // WorkspaceService exposes workspace registration and resolution to the API layer.
 type WorkspaceService interface {
 	SetArchived(ctx context.Context, ref string, archived bool) (workspacepkg.Workspace, error)
@@ -296,14 +278,9 @@ type WorkspaceService interface {
 	Update(ctx context.Context, id string, opts workspacepkg.UpdateOptions) error
 	List(ctx context.Context) ([]workspacepkg.Workspace, error)
 	Get(ctx context.Context, idOrNameOrPath string) (workspacepkg.Workspace, error)
+	ResolveRegistration(ctx context.Context, ref string) (workspacepkg.Workspace, error)
 	Resolve(ctx context.Context, idOrNameOrPath string) (workspacepkg.ResolvedWorkspace, error)
 	ResolveOrRegister(ctx context.Context, path string) (workspacepkg.ResolvedWorkspace, error)
-}
-
-// TaskDesignationStore persists the summaries of designated sibling task runs.
-type TaskDesignationStore interface {
-	PutTaskDesignationRollup(context.Context, store.TaskDesignationRollup) error
-	ListTaskDesignationRollups(context.Context, store.TaskDesignationRollupQuery) ([]store.TaskDesignationRollup, error)
 }
 
 // SoulHistoryPurger removes history owned by one effective definition.

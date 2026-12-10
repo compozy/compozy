@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 type activeHumanCriterion struct {
@@ -18,7 +18,7 @@ func gateDecisionRecords(
 	run Run,
 	gateID NodeID,
 	decision GateDecision,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 	decidedAt time.Time,
 ) ([]GateDecisionRecord, error) {
 	criterionIDs, err := activeHumanCriterionIDs(run.ActiveHumanCriteriaValue())

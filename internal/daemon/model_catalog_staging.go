@@ -196,6 +196,10 @@ func (r *modelCatalogRuntime) stageLiveProviderConfigs(
 		}
 	}
 	for providerID := range candidates {
+		if resolver.IsProviderDisabled(providerID) {
+			delete(candidates, providerID)
+			continue
+		}
 		provider, err := resolver.ResolveProvider(providerID)
 		if err != nil {
 			return stagedLiveProviderConfigs{}, fmt.Errorf(

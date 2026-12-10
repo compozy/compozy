@@ -1,0 +1,2812 @@
+{
+    "version": 1,
+    "board": "compozy-landing",
+    "title": "Landing page",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-e4bbed14b631",
+            "sha256": "e4bbed14b631d496cc42ebb5f3123c2f9cae452d7b6d6fb235e5d0501a307265",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8382,
+            "bytes": 837574,
+            "origin": "found",
+            "title": "Home Composio — 'Your agent decides, we handle the rest'",
+            "credit": "Composio",
+            "via": "Inspo",
+            "source": "https://composio.dev",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico (dark)",
+                "dark",
+                "agents",
+                "product-ui",
+                "blue",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e863886cff6d",
+            "sha256": "e863886cff6d41601fd71d4423cca455361ccb39903a663df74593b028dd86be",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 7222,
+            "bytes": 941853,
+            "origin": "found",
+            "title": "Home Docker — A safer container ecosystem",
+            "credit": "Docker",
+            "via": "Inspo",
+            "source": "https://docker.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "blue",
+                "enterprise",
+                "cards",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bcbcce9bef79",
+            "sha256": "bcbcce9bef79973ecfa851f3769f0be059fc02fc2d8a4aba6e2c8ee418f7e48b",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8168,
+            "bytes": 844325,
+            "origin": "found",
+            "title": "Home Dust — Multiplayer AI for human-agent collaboration",
+            "credit": "Dust",
+            "via": "Inspo",
+            "source": "https://dust.tt",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "isometric",
+                "agents",
+                "blue",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f834286becaa",
+            "sha256": "f834286becaacf9168face8e90dcfd983f5bd389cbb53b546cc9718d19d71b7b",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6996,
+            "bytes": 526683,
+            "origin": "found",
+            "title": "Home Elastic — Better retrieval. Better answers.",
+            "credit": "Elastic",
+            "via": "Inspo",
+            "source": "https://elastic.co",
+            "family": "Azul elétrico",
+            "tags": ["Light com azul elétrico", "light", "bento", "blue", "stats", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-68502dfb47e4",
+            "sha256": "68502dfb47e4b2c47551d8bf27d3cb7d9dada8ba6c7bca08b3e597b13338c5d0",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 1164340,
+            "origin": "found",
+            "title": "Home Glean — company context for AI",
+            "credit": "Glean",
+            "via": "Inspo",
+            "source": "https://glean.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "blue",
+                "gradient",
+                "enterprise",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-0ccbe06e3820",
+            "sha256": "0ccbe06e3820609008585d42d7d16f63635cff27fdc69a9f07d8f4e541316229",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 7268,
+            "bytes": 610326,
+            "origin": "found",
+            "title": "Home Harness — Modern Software Delivery Platform",
+            "credit": "Harness",
+            "via": "Savee",
+            "source": "https://savee.com/i/6d5FROC/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico (dark)",
+                "dark",
+                "bento",
+                "3d",
+                "blue-glow",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e57fb3694d00",
+            "sha256": "e57fb3694d001778cc62bc3da0b1c4891660bbc734cbbbdb6a89fdc239ee5814",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 2820,
+            "bytes": 202502,
+            "origin": "found",
+            "title": "Home Headless UI — component playground escuro",
+            "credit": "Headless UI (Tailwind Labs)",
+            "via": "Inspo",
+            "source": "https://headlessui.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico (dark)",
+                "dark",
+                "blue",
+                "component-grid",
+                "bento",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9b140d2b3974",
+            "sha256": "9b140d2b3974613d633acdd3bff0adc611a8e7530579dcff44220a2f417f947f",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8962,
+            "bytes": 762170,
+            "origin": "found",
+            "title": "Home Novu — <Inbox /> infrastructure",
+            "credit": "Novu",
+            "via": "Inspo",
+            "source": "https://novu.co",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico (dark)",
+                "dark",
+                "product-ui",
+                "cyan",
+                "code-syntax",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-86046087cb6d",
+            "sha256": "86046087cb6d16aaf73b0cb01b9db1dc0a9d7ded0074ab9da81b4b127efbd7ed",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 7940,
+            "bytes": 730871,
+            "origin": "found",
+            "title": "Home Nx — Smart Monorepos, Fast CI",
+            "credit": "Nx",
+            "via": "Inspo",
+            "source": "https://nx.dev",
+            "family": "Azul elétrico",
+            "tags": ["Light com azul elétrico", "light", "blue", "stats", "agents", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3d576843e6c7",
+            "sha256": "3d576843e6c7c233e46501cc7835749773e82efa5fc615c978d5fd5eba252e50",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 5668,
+            "bytes": 1186156,
+            "origin": "found",
+            "title": "Case Phylum — site + paleta electric blue/green",
+            "credit": "Phylum",
+            "via": "Savee",
+            "source": "https://savee.com/i/5cZVCNM/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico + cyan (case)",
+                "dark",
+                "electric-blue",
+                "palette",
+                "case-study",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fd2713755b83",
+            "sha256": "fd2713755b838f1829bdbe2a885ab7502ec5395f7f58e3da20d1b2c7b1eb3699",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 5212,
+            "bytes": 422591,
+            "origin": "found",
+            "title": "Home Pinecone — Give agents data",
+            "credit": "Pinecone",
+            "via": "Inspo",
+            "source": "https://pinecone.io",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "blue",
+                "particles",
+                "ai-infra",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-172c4b07795f",
+            "sha256": "172c4b07795fd85c686180b04b77ab5ded36be0362b3e04eed6626e93e9267da",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6312,
+            "bytes": 616806,
+            "origin": "found",
+            "title": "Home Remix — wordmark gigante azul elétrico",
+            "credit": "Remix",
+            "via": "Inspo",
+            "source": "https://remix.run",
+            "family": "Azul elétrico",
+            "tags": [
+                "Tipografia gigante + azul",
+                "giant-type",
+                "dark",
+                "blue",
+                "keyboard",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9dbe3e569289",
+            "sha256": "9dbe3e569289c047236d7729cc891e7b56c1ca4422c149e8d17112bc81980956",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 952965,
+            "origin": "found",
+            "title": "Home Rootly — AI SRE agents",
+            "credit": "Rootly",
+            "via": "Inspo",
+            "source": "https://rootly.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "blue",
+                "product-ui",
+                "agents",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6ebd0a5ad0e9",
+            "sha256": "6ebd0a5ad0e95ecffe4f4bead040117976dcce2e09055bceae6d719b67550488",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 4414,
+            "bytes": 345082,
+            "origin": "found",
+            "title": "Home StackBlitz — product & engineering together with AI",
+            "credit": "StackBlitz",
+            "via": "Inspo",
+            "source": "https://stackblitz.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico (dark)",
+                "dark",
+                "blue",
+                "mono-mix",
+                "giant-type",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f99e247027b5",
+            "sha256": "f99e247027b5b6e085acf2448f279ece80d55c092c268848267ea927d0823269",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6762,
+            "bytes": 716653,
+            "origin": "found",
+            "title": "Home Statsig — Measure what ships",
+            "credit": "Statsig",
+            "via": "Inspo",
+            "source": "https://statsig.com",
+            "family": "Azul elétrico",
+            "tags": ["Light com azul elétrico", "light", "blue", "bento", "charts", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5240b9da8b5a",
+            "sha256": "5240b9da8b5ae82fc3487fcb30935f53656f545b009b82d9e79dc99dfe79e5f6",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 1150568,
+            "origin": "found",
+            "title": "Home Tailwind CSS — headline gigante + código",
+            "credit": "Tailwind CSS",
+            "via": "Inspo",
+            "source": "https://tailwindcss.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "giant-type",
+                "code",
+                "sky-blue",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-1a9caeb2fcdc",
+            "sha256": "1a9caeb2fcdceabaa8d45bfa5e815689f6a59eab8fc9242a9c053ceb020ce40d",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6320,
+            "bytes": 583044,
+            "origin": "found",
+            "title": "Home Together AI — AI Native Cloud",
+            "credit": "Together AI",
+            "via": "Inspo",
+            "source": "https://together.ai",
+            "family": "Azul elétrico",
+            "tags": ["Light com azul elétrico", "light", "blue", "stats", "ai-infra", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-28d27baa4b43",
+            "sha256": "28d27baa4b4355180a53c7fcbe579136f65cc1ac7ee776496f1cafd5611be101",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 4570,
+            "bytes": 425884,
+            "origin": "found",
+            "title": "Home Warp — ADE com duas frentes de produto",
+            "credit": "Warp",
+            "via": "Inspo",
+            "source": "https://warp.dev",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico (dark)",
+                "dark",
+                "product-ui",
+                "agents",
+                "blue-accent",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-58e0731c1ae7",
+            "sha256": "58e0731c1ae79251e4c818fd835c9361d3bef71bac620b3842d2c3a998540ffb",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8290,
+            "bytes": 637265,
+            "origin": "found",
+            "title": "Home WorkOS — 'Your app, Enterprise Ready'",
+            "credit": "WorkOS",
+            "via": "Inspo",
+            "source": "https://workos.com",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "enterprise",
+                "blue",
+                "bento",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a1534ebadeda",
+            "sha256": "a1534ebadeda95d9bd9b6050e9ff4a4c2988ddf2af39f3172ec95fd258f365c8",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8158,
+            "bytes": 1109669,
+            "origin": "found",
+            "title": "Home Zed — off-white com azul e editor real",
+            "credit": "Zed",
+            "via": "Inspo",
+            "source": "https://zed.dev",
+            "family": "Azul elétrico",
+            "tags": [
+                "Light com azul elétrico",
+                "light",
+                "off-white",
+                "product-ui",
+                "blue",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-28b81b482a07",
+            "sha256": "28b81b482a07e44961601ede38d7ff8640ad86215e437ac3a79e73add53649de",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 900,
+            "bytes": 73994,
+            "origin": "found",
+            "title": "Home Bolt — horizonte azul + prompt",
+            "credit": "Bolt",
+            "via": "Inspo",
+            "source": "https://bolt.new",
+            "family": "Navy + cyan",
+            "tags": [
+                "Navy profundo + cyan",
+                "dark",
+                "blue-horizon",
+                "prompt",
+                "gradient",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-50698692e055",
+            "sha256": "50698692e0554134b1a5a6791374b97f30130ac015dcd40698de53257d0869ba",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8104,
+            "bytes": 774975,
+            "origin": "found",
+            "title": "Home CircleCI — painel navy com diagrama de nós",
+            "credit": "CircleCI",
+            "via": "Inspo",
+            "source": "https://circleci.com",
+            "family": "Navy + cyan",
+            "tags": ["Navy profundo + cyan", "navy", "diagram", "ci", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8b24e651bc8e",
+            "sha256": "8b24e651bc8eab0e4dd04b2879febe693ac3e33b84cf91ba5ba1d0188deb9616",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 934915,
+            "origin": "found",
+            "title": "Home Cognition — navy com textura ASCII e colchetes",
+            "credit": "Cognition (Devin)",
+            "via": "Inspo",
+            "source": "https://cognition.ai",
+            "family": "Navy + cyan",
+            "tags": ["Navy profundo + cyan", "navy", "mono", "ascii", "agents", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e40b5c8244b5",
+            "sha256": "e40b5c8244b5bb373176b662cd8c2a5b1fa6bc976983ff0031f0651375363781",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6532,
+            "bytes": 792715,
+            "origin": "found",
+            "title": "Home Confluent — hub de streaming em diagrama",
+            "credit": "Confluent",
+            "via": "Inspo",
+            "source": "https://confluent.io",
+            "family": "Navy + cyan",
+            "tags": ["Navy profundo + cyan", "dark", "diagram", "infra", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d7b65d62be44",
+            "sha256": "d7b65d62be44f59c63d43363f2cbc74f21f48c3ebd63e4b80a71de542aaf8b83",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 5290,
+            "bytes": 582801,
+            "origin": "found",
+            "title": "Home DigitalOcean — AI-Native Cloud",
+            "credit": "DigitalOcean",
+            "via": "Inspo",
+            "source": "https://digitalocean.com",
+            "family": "Navy + cyan",
+            "tags": ["Teal/cyan escuro", "dark", "cyan", "stats", "grid", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b2ee14071c54",
+            "sha256": "b2ee14071c547166e7f2c0aa71bdff5e21de1785215c6c0bd280a47087a91fde",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9318,
+            "bytes": 1113238,
+            "origin": "found",
+            "title": "Home GitBook — Where technical teams document",
+            "credit": "GitBook",
+            "via": "Savee",
+            "source": "https://savee.com/i/HOFnVb8/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Navy profundo + cyan",
+                "navy",
+                "blue",
+                "product-ui",
+                "full-page",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3d7099927278",
+            "sha256": "3d709992727801c488c02b72b34e52160e84d8742769e6e4c8a3d8549585248d",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 798325,
+            "origin": "found",
+            "title": "Home LangChain — Ship agents that wow",
+            "credit": "LangChain",
+            "via": "Inspo",
+            "source": "https://langchain.com",
+            "family": "Navy + cyan",
+            "tags": ["Navy profundo + cyan", "navy", "diagram", "agents", "thin-type", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-88b4c082eae6",
+            "sha256": "88b4c082eae6c01bf6c429216c7c7b3f75464d869fe3c33ef6e0267598629e58",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 948268,
+            "origin": "found",
+            "title": "Home Windsurf — navy com faixas azul→cyan",
+            "credit": "Windsurf",
+            "via": "Inspo",
+            "source": "https://windsurf.com",
+            "family": "Navy + cyan",
+            "tags": [
+                "Navy profundo + cyan",
+                "navy",
+                "gradient",
+                "ai-coding",
+                "product-ui",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c5b12438752d",
+            "sha256": "c5b12438752d9a68330a2775e7b65ad2c47780284e14a8c588f508261a9ae601",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6746,
+            "bytes": 415869,
+            "origin": "found",
+            "title": "Home ai.work — The Next Gen AI Workforce",
+            "credit": "ai.work",
+            "via": "Savee",
+            "source": "https://savee.com/i/mzmCuS4/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Grafite monocromático (alternativa)",
+                "dark",
+                "mono",
+                "agents",
+                "giant-wordmark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8e2a7cb7a052",
+            "sha256": "8e2a7cb7a0523a44582320a029e1401d85ca33641bab319b6a6addbf2d7db325",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 990,
+            "bytes": 55959,
+            "origin": "found",
+            "title": "Home brand.ai — your brand OS",
+            "credit": "brand.ai",
+            "via": "Savee",
+            "source": "https://savee.com/i/-ckMFGo/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Preto + símbolo (alternativa)",
+                "dark",
+                "mono",
+                "symbol",
+                "os",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c474e6db823c",
+            "sha256": "c474e6db823c3caefb96cb742d5d8598f99fa4aaf4decd0ae20f1d4bf2676b2f",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8216,
+            "bytes": 877489,
+            "origin": "found",
+            "title": "Home Cursor — Mission Control de agentes",
+            "credit": "Cursor",
+            "via": "Inspo",
+            "source": "https://cursor.com",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Off-white quente (alternativa)",
+                "light",
+                "product-ui",
+                "agents",
+                "off-white",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ce2628d12275",
+            "sha256": "ce2628d1227538c15f893ad7faad9a82c8f311bac7a090b0884057cee7c78cf0",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 773510,
+            "origin": "found",
+            "title": "Home E2B — AI sandboxes for deep research agents",
+            "credit": "E2B",
+            "via": "Inspo",
+            "source": "https://e2b.dev",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático com highlight preto (alternativa)",
+                "light",
+                "mono",
+                "diagram",
+                "sandboxes",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-90f8bbb7dd3a",
+            "sha256": "90f8bbb7dd3a7745b33fab5a9f77cf864c53d4f28a822dfa9fb31783bb8c6d59",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8550,
+            "bytes": 537407,
+            "origin": "found",
+            "title": "Home Factory — Agent-Native Software Development",
+            "credit": "Factory",
+            "via": "Inspo",
+            "source": "https://factory.ai",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Off-white mono técnico (alternativa)",
+                "light",
+                "mono",
+                "agents",
+                "terminal",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-04d86cb2d25f",
+            "sha256": "04d86cb2d25f8e6a7dc473221db3e0e436af07cb5c73ffa01a2d381e71258f09",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 747873,
+            "origin": "found",
+            "title": "Home Linear — product development system for teams and agents",
+            "credit": "Linear",
+            "via": "Inspo",
+            "source": "https://linear.app",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático escuro (alternativa)",
+                "dark",
+                "mono",
+                "product-ui",
+                "agents",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ac20edc67c7d",
+            "sha256": "ac20edc67c7d86e32e7c6509a4791f03f3c6c2e90be1e970ebe192b833ea61b0",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 6100,
+            "bytes": 875555,
+            "origin": "found",
+            "title": "Home PlanetScale — texto, grade de logos e diagrama",
+            "credit": "PlanetScale",
+            "via": "Inspo",
+            "source": "https://planetscale.com",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Brutalista mono (alternativa)",
+                "light",
+                "mono",
+                "diagram",
+                "brutalist",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f29caf140950",
+            "sha256": "f29caf140950e9a50760df18acd3519bd28b93fb939decdd3a52d1271a9b5cec",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 682533,
+            "origin": "found",
+            "title": "Home Resend — Email for developers",
+            "credit": "Resend",
+            "via": "Inspo",
+            "source": "https://resend.com",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Preto monocromático (alternativa)",
+                "dark",
+                "mono",
+                "3d",
+                "serif",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-cb9ded4c83d2",
+            "sha256": "cb9ded4c83d2a54eb9e96d86d4f32f88186b4d719794155ea1a89aa1740dba9d",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 929673,
+            "origin": "found",
+            "title": "Home Sourcegraph — Take control of your codebase",
+            "credit": "Sourcegraph",
+            "via": "Inspo",
+            "source": "https://sourcegraph.com",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático escuro (alternativa)",
+                "dark",
+                "mono",
+                "product-ui",
+                "control",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5087296b14db",
+            "sha256": "5087296b14db5c8a8ed74f3d8b7e64d3ceb0444b975804aa433ce107ffac9fba",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 1097687,
+            "origin": "found",
+            "title": "Home Unkey — 'single control plane' para APIs",
+            "credit": "Unkey",
+            "via": "Inspo",
+            "source": "https://unkey.com",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Preto mono com matriz de pontos (alternativa)",
+                "dark",
+                "mono",
+                "dot-matrix",
+                "control-plane",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-851233fd6d64",
+            "sha256": "851233fd6d64d77749ff1dea0843204332318040ddd44d1ddfa1b2aea3a8647f",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 2258,
+            "bytes": 182771,
+            "origin": "found",
+            "title": "Home Vercel — Build and deploy on the AI Cloud",
+            "credit": "Vercel",
+            "via": "Inspo",
+            "source": "https://vercel.com",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Branco mono com prisma (alternativa)",
+                "light",
+                "mono",
+                "gradient",
+                "symbol",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-82d35e1b1778",
+            "sha256": "82d35e1b1778e59ae7c7f398fca1217f694de361540f20bdc0779279ddb9ac74",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 8394,
+            "bytes": 928105,
+            "origin": "found",
+            "title": "Home Modal — AI infrastructure that developers love",
+            "credit": "Modal",
+            "via": "Inspo",
+            "source": "https://modal.com",
+            "family": "Alternativa · Verde-ácido",
+            "tags": [
+                "Verde-ácido em preto (alternativa)",
+                "dark",
+                "acid-green",
+                "code",
+                "ai-infra",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b4a0ee7b7c11",
+            "sha256": "b4a0ee7b7c1186de3e4d6ceb38377f8d8ff5c9a6a9728cf252a3e5cc87361a82",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 9000,
+            "bytes": 538594,
+            "origin": "found",
+            "title": "Home Polar — Turn Usage Into Revenue",
+            "credit": "Polar",
+            "via": "Inspo",
+            "source": "https://polar.sh",
+            "family": "Alternativa · Outra",
+            "tags": [
+                "Tipografia gigante clara (alternativa)",
+                "light",
+                "giant-type",
+                "diagram",
+                "line-art",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Qual direção você levaria para a landing do Compozy? Pense em hero, como o produto aparece, tipografia, cor e ritmo.",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-e4bbed14b631",
+                    "rationale": "Promessa quase igual à do Compozy; dark azulado com produto no centro e blocos de UI técnicos com acento azul elétrico mais abaixo. Observar como estruturam ferramentas para agentes.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-composio",
+                            "image": "/references/compozy-landing/lp-composio.jpg",
+                            "label": "Home Composio — 'Your agent decides, we handle the rest'",
+                            "app": "Composio",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://composio.dev",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico (dark)",
+                                "dark",
+                                "agents",
+                                "product-ui",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/composio-dev/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-e863886cff6d",
+                    "rationale": "Branco com azul Docker em CTAs e cards, faixa de anúncio azul profunda. Exemplo de azul corporativo-técnico em escala enterprise; ver densidade de seções.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-docker",
+                            "image": "/references/compozy-landing/lp-docker.jpg",
+                            "label": "Home Docker — A safer container ecosystem",
+                            "app": "Docker",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://docker.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "enterprise",
+                                "cards",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/docker-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-bcbcce9bef79",
+                    "rationale": "Branco com mapa isométrico azul/cyan de pessoas e agentes e UI de workspace. Ver ilustração de sistema humano+agente em azul.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-dust",
+                            "image": "/references/compozy-landing/lp-dust.jpg",
+                            "label": "Home Dust — Multiplayer AI for human-agent collaboration",
+                            "app": "Dust",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://dust.tt",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "isometric",
+                                "agents",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/dust-tt/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-f834286becaa",
+                    "rationale": "Branco com bento de cards coloridos (azul, teal) e números grandes. Bento técnico claro com azul como cor principal.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-elastic",
+                            "image": "/references/compozy-landing/lp-elastic.jpg",
+                            "label": "Home Elastic — Better retrieval. Better answers.",
+                            "app": "Elastic",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://elastic.co",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "bento",
+                                "blue",
+                                "stats",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/elastic-co/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-68502dfb47e4",
+                    "rationale": "Branco com faixa de gradiente azul→rosa por trás da UI de busca/agente; copy de contexto para agentes. Light enterprise com azul como cor-chave.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-glean",
+                            "image": "/references/compozy-landing/lp-glean.jpg",
+                            "label": "Home Glean — company context for AI",
+                            "app": "Glean",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://glean.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "gradient",
+                                "enterprise",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/glean-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-0ccbe06e3820",
+                    "rationale": "Preto com objetos 3D industriais e bento de cards com luz azul (e âmbar pontual). Ver o bento técnico escuro e a sensação de 'máquina' para delivery.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-harness",
+                            "image": "/references/compozy-landing/lp-harness.jpg",
+                            "label": "Home Harness — Modern Software Delivery Platform",
+                            "app": "Harness",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/6d5FROC/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico (dark)",
+                                "dark",
+                                "bento",
+                                "3d",
+                                "blue-glow",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66322fe627ff8a638f8f0d94.avif",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-e57fb3694d00",
+                    "rationale": "Escuro com brilho azul no canto, headline grande à esquerda e grade de componentes reais em cards. Mostra o produto como peças interativas, estilo bento de componentes.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-headlessui",
+                            "image": "/references/compozy-landing/lp-headlessui.jpg",
+                            "label": "Home Headless UI — component playground escuro",
+                            "app": "Headless UI (Tailwind Labs)",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://headlessui.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico (dark)",
+                                "dark",
+                                "blue",
+                                "component-grid",
+                                "bento",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/headlessui-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-9b140d2b3974",
+                    "rationale": "Escuro com produto (inbox, mobile) flutuando em glow azul-cyan; headline com sintaxe de código. Exemplo de mostrar componente real como herói.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-novu",
+                            "image": "/references/compozy-landing/lp-novu.jpg",
+                            "label": "Home Novu — <Inbox /> infrastructure",
+                            "app": "Novu",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://novu.co",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico (dark)",
+                                "dark",
+                                "product-ui",
+                                "cyan",
+                                "code-syntax",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/novu-co/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-86046087cb6d",
+                    "rationale": "Branco, headline em azul elétrico, card escuro comparando sessões de Claude (monorepo vs polyrepo) e números grandes. Ótimo exemplo de prova de produto para agentes em formato de dado.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-nx",
+                            "image": "/references/compozy-landing/lp-nx.jpg",
+                            "label": "Home Nx — Smart Monorepos, Fast CI",
+                            "app": "Nx",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://nx.dev",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "stats",
+                                "agents",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/nx-dev/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-3d576843e6c7",
+                    "rationale": "Case de marca para segurança de software: site escuro com símbolo azul elétrico, diagrama de nós e paleta documentada (electric blue, electric green). Útil por mostrar o sistema de cor completo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-phylum",
+                            "image": "/references/compozy-landing/lp-phylum.jpg",
+                            "label": "Case Phylum — site + paleta electric blue/green",
+                            "app": "Phylum",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/5cZVCNM/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico + cyan (case)",
+                                "dark",
+                                "electric-blue",
+                                "palette",
+                                "case-study",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/669680b362442beee9c4d5a2.avif",
+                            "platform": "Web",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-fd2713755b83",
+                    "rationale": "Branco, azul elétrico na headline e nuvem de pontos azul como gráfico de sistema; gráficos de custo e latência abaixo. Minimalismo claro com azul pontual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-pinecone",
+                            "image": "/references/compozy-landing/lp-pinecone.jpg",
+                            "label": "Home Pinecone — Give agents data",
+                            "app": "Pinecone",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://pinecone.io",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "particles",
+                                "ai-infra",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/pinecone-io/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-172c4b07795f",
+                    "rationale": "Wordmark em caixa alta ocupando a largura inteira em azul elétrico, com nav em atalhos de teclado [G] [D]. Referência de tipografia gigante e atitude técnica.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-remix",
+                            "image": "/references/compozy-landing/lp-remix.jpg",
+                            "label": "Home Remix — wordmark gigante azul elétrico",
+                            "app": "Remix",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://remix.run",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Tipografia gigante + azul",
+                                "giant-type",
+                                "dark",
+                                "blue",
+                                "keyboard",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/remix-run/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-9dbe3e569289",
+                    "rationale": "Céu azul pintado com dashboards e mobile sobrepostos; densidade de UI real de incidentes. Observar a camada de UI empilhada como herói e o azul claro de fundo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-rootly",
+                            "image": "/references/compozy-landing/lp-rootly.jpg",
+                            "label": "Home Rootly — AI SRE agents",
+                            "app": "Rootly",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://rootly.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "product-ui",
+                                "agents",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/rootly-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-6ebd0a5ad0e9",
+                    "rationale": "Fundo azul-escuro, headline enorme misturando sans e mono. Ver a mistura de famílias na headline e o azul profundo dominante.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-stackblitz",
+                            "image": "/references/compozy-landing/lp-stackblitz.jpg",
+                            "label": "Home StackBlitz — product & engineering together with AI",
+                            "app": "StackBlitz",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://stackblitz.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico (dark)",
+                                "dark",
+                                "blue",
+                                "mono-mix",
+                                "giant-type",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/stackblitz-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-f99e247027b5",
+                    "rationale": "Branco com acento azul, gráfico em perspectiva e muitos blocos de produto em grade. Bom para o bento/feature-stack claro e técnico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-statsig",
+                            "image": "/references/compozy-landing/lp-statsig.jpg",
+                            "label": "Home Statsig — Measure what ships",
+                            "app": "Statsig",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://statsig.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "bento",
+                                "charts",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/statsig-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-5240b9da8b5a",
+                    "rationale": "Branco com grid de linhas finas, headline enorme, bloco de código escuro e azul-céu como acento. Referência de light técnico com tipografia grande e código como herói.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-tailwindcss",
+                            "image": "/references/compozy-landing/lp-tailwindcss.jpg",
+                            "label": "Home Tailwind CSS — headline gigante + código",
+                            "app": "Tailwind CSS",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://tailwindcss.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "giant-type",
+                                "code",
+                                "sky-blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/tailwindcss-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-1a9caeb2fcdc",
+                    "rationale": "Branco com forma 3D azul/coral, cards de métrica em pastel e tabs de produto. Light técnico com azul dominante; ver equilíbrio entre gráfico e dado.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-together",
+                            "image": "/references/compozy-landing/lp-together.jpg",
+                            "label": "Home Together AI — AI Native Cloud",
+                            "app": "Together AI",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://together.ai",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "blue",
+                                "stats",
+                                "ai-infra",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/together-ai/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-28d27baa4b43",
+                    "rationale": "Hero com headline grande e dois cards de produto (Terminal + Oz, orquestração de agentes) lado a lado com screenshots reais; azul só em ícones e CTAs. Modelo direto pra apresentar CompozyOS como produto + control plane.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-warp",
+                            "image": "/references/compozy-landing/lp-warp.jpg",
+                            "label": "Home Warp — ADE com duas frentes de produto",
+                            "app": "Warp",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://warp.dev",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico (dark)",
+                                "dark",
+                                "product-ui",
+                                "agents",
+                                "blue-accent",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/warp-dev/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-58e0731c1ae7",
+                    "rationale": "Branco com azul/violeta suave em headline duotônica e UI flutuante; logo cloud e grid de features enterprise. Bom pra tom enterprise-por-seat claro e limpo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-workos",
+                            "image": "/references/compozy-landing/lp-workos.jpg",
+                            "label": "Home WorkOS — 'Your app, Enterprise Ready'",
+                            "app": "WorkOS",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://workos.com",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "enterprise",
+                                "blue",
+                                "bento",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/workos-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-a1534ebadeda",
+                    "rationale": "Off-white com grid fino, serif azul na headline e screenshot grande do editor (agente + código). Mostra como sair do escuro mantendo azul como tinta e produto real como herói.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-zed",
+                            "image": "/references/compozy-landing/lp-zed.jpg",
+                            "label": "Home Zed — off-white com azul e editor real",
+                            "app": "Zed",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://zed.dev",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Light com azul elétrico",
+                                "light",
+                                "off-white",
+                                "product-ui",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/zed-dev/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-28b81b482a07",
+                    "rationale": "Escuro com arco de horizonte azul→cyan atrás do campo de prompt, palavra 'build' em itálico azul. Só a abertura: referência de gradiente azul como 'planeta' e input como herói.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-bolt",
+                            "image": "/references/compozy-landing/lp-bolt.jpg",
+                            "label": "Home Bolt — horizonte azul + prompt",
+                            "app": "Bolt",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://bolt.new",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "dark",
+                                "blue-horizon",
+                                "prompt",
+                                "gradient",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/bolt-new/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-preview",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-50698692e055",
+                    "rationale": "Painel navy arredondado com grade de nós/ícones conectados e mascote; verde só no CTA. Ver o diagrama de pipeline em blocos como linguagem.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-circleci",
+                            "image": "/references/compozy-landing/lp-circleci.jpg",
+                            "label": "Home CircleCI — painel navy com diagrama de nós",
+                            "app": "CircleCI",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://circleci.com",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "navy",
+                                "diagram",
+                                "ci",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/circleci-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-8b24e651bc8e",
+                    "rationale": "Navy profundo, tipografia mono/caixa alta com colchetes '[ DEVIN ]' e textura de caracteres. Linguagem de engenharia sem screenshot: interessante pra wordmark/OS e tom técnico frio.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-cognition",
+                            "image": "/references/compozy-landing/lp-cognition.jpg",
+                            "label": "Home Cognition — navy com textura ASCII e colchetes",
+                            "app": "Cognition (Devin)",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://cognition.ai",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "navy",
+                                "mono",
+                                "ascii",
+                                "agents",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/cognition-ai/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-e40b5c8244b5",
+                    "rationale": "Hero centrado com diagrama de fluxo: fontes à esquerda convergindo num núcleo luminoso e saindo à direita. Ótima referência de 'sistema em volta do agente' desenhado como diagrama em azul sobre navy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-confluent",
+                            "image": "/references/compozy-landing/lp-confluent.jpg",
+                            "label": "Home Confluent — hub de streaming em diagrama",
+                            "app": "Confluent",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://confluent.io",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "dark",
+                                "diagram",
+                                "infra",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/confluent-io/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-d7b65d62be44",
+                    "rationale": "Dark teal com grid de pontos, headline curta e cards de métrica (67%, 2x, 40%) logo na primeira dobra. Bom pra cyan dessaturado e pra prova numérica estilo enterprise.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-digitalocean",
+                            "image": "/references/compozy-landing/lp-digitalocean.jpg",
+                            "label": "Home DigitalOcean — AI-Native Cloud",
+                            "app": "DigitalOcean",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://digitalocean.com",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Teal/cyan escuro",
+                                "dark",
+                                "cyan",
+                                "stats",
+                                "grid",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/digitalocean-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-b2ee14071c54",
+                    "rationale": "Página inteira navy com azul: hero com app real, cards, seções alternando texto/UI. Exemplo completo de dark navy + azul aplicado a dev tool do início ao fim.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-gitbook",
+                            "image": "/references/compozy-landing/lp-gitbook.jpg",
+                            "label": "Home GitBook — Where technical teams document",
+                            "app": "GitBook",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/HOFnVb8/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "navy",
+                                "blue",
+                                "product-ui",
+                                "full-page",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/641dbe64cdacc09dca8d038a.avif",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-3d7099927278",
+                    "rationale": "Navy escuro, tipografia fina azul, linhas que convergem como árvore/fluxo no hero e grade densa de logos. Referência de navy + azul claro com diagrama minimalista.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-langchain",
+                            "image": "/references/compozy-landing/lp-langchain.jpg",
+                            "label": "Home LangChain — Ship agents that wow",
+                            "app": "LangChain",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://langchain.com",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "navy",
+                                "diagram",
+                                "agents",
+                                "thin-type",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/langchain-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-88b4c082eae6",
+                    "rationale": "Fundo navy saturado com fitas de luz azul→cyan como gráfico de marca e o produto (Cascade) emoldurado logo abaixo. Mostra como um gradiente azul/cyan pode ser assinatura sem virar glow genérico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-windsurf",
+                            "image": "/references/compozy-landing/lp-windsurf.jpg",
+                            "label": "Home Windsurf — navy com faixas azul→cyan",
+                            "app": "Windsurf",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://windsurf.com",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy profundo + cyan",
+                                "navy",
+                                "gradient",
+                                "ai-coding",
+                                "product-ui",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/windsurf-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-c5b12438752d",
+                    "rationale": "Grafite, símbolo asterisco gigante, cards de 'super-agents' e diagrama de orquestração ('Master of Agents'); wordmark enorme no rodapé. Alternativa mono muito alinhada ao tema orquestração.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-aiwork",
+                            "image": "/references/compozy-landing/lp-aiwork.jpg",
+                            "label": "Home ai.work — The Next Gen AI Workforce",
+                            "app": "ai.work",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/mzmCuS4/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Grafite monocromático (alternativa)",
+                                "dark",
+                                "mono",
+                                "agents",
+                                "giant-wordmark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/68a875df3c9caf2746716924.avif",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-8e2a7cb7a052",
+                    "rationale": "Preto absoluto, headline curta e um símbolo modular branco como único gráfico; 'OS' no posicionamento. Alternativa de contenção máxima com símbolo de nós (eco do símbolo atual do Compozy).",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-brandai",
+                            "image": "/references/compozy-landing/lp-brandai.jpg",
+                            "label": "Home brand.ai — your brand OS",
+                            "app": "brand.ai",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/-ckMFGo/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Preto + símbolo (alternativa)",
+                                "dark",
+                                "mono",
+                                "symbol",
+                                "os",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/674f91b13c9caf154ccfd758.avif",
+                            "platform": "Web",
+                            "captureKind": "site-preview",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-c474e6db823c",
+                    "rationale": "Off-white com paisagem pintada atrás de janelas reais do app (Mission Control, agentes em paralelo). Alternativa clara para mostrar orquestração de agentes como UI.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-cursor",
+                            "image": "/references/compozy-landing/lp-cursor.jpg",
+                            "label": "Home Cursor — Mission Control de agentes",
+                            "app": "Cursor",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://cursor.com",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Off-white quente (alternativa)",
+                                "light",
+                                "product-ui",
+                                "agents",
+                                "off-white",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/cursor-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 32,
+                    "ref": "r-ce2628d12275",
+                    "rationale": "Branco, mono caixa alta com tarja preta, diagrama de sandbox wireframe no hero e números. Ótimo 'hero com diagrama/sistema' em preto e branco.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-e2b",
+                            "image": "/references/compozy-landing/lp-e2b.jpg",
+                            "label": "Home E2B — AI sandboxes for deep research agents",
+                            "app": "E2B",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://e2b.dev",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático com highlight preto (alternativa)",
+                                "light",
+                                "mono",
+                                "diagram",
+                                "sandboxes",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/e2b-dev/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 33,
+                    "ref": "r-90f8bbb7dd3a",
+                    "rationale": "Off-white, mono, pequenos diagramas e terminais; Droids como produto. Concorrente direto em tom técnico-editorial frio; observar densidade e uso do mono.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-factory",
+                            "image": "/references/compozy-landing/lp-factory.jpg",
+                            "label": "Home Factory — Agent-Native Software Development",
+                            "app": "Factory",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://factory.ai",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Off-white mono técnico (alternativa)",
+                                "light",
+                                "mono",
+                                "agents",
+                                "terminal",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/factory-ai/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 34,
+                    "ref": "r-04d86cb2d25f",
+                    "rationale": "Quase monocromático, headline à esquerda e screenshot do app em perspectiva leve; agentes já no copy. Padrão-ouro de produto real + tipografia contida.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-linear",
+                            "image": "/references/compozy-landing/lp-linear.jpg",
+                            "label": "Home Linear — product development system for teams and agents",
+                            "app": "Linear",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://linear.app",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático escuro (alternativa)",
+                                "dark",
+                                "mono",
+                                "product-ui",
+                                "agents",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/linear-app/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 35,
+                    "ref": "r-ac20edc67c7d",
+                    "rationale": "Página quase só texto mono, grade de logos e diagrama primary/replica em linha. Alternativa brutalista radical: confiança via densidade de informação.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-planetscale",
+                            "image": "/references/compozy-landing/lp-planetscale.jpg",
+                            "label": "Home PlanetScale — texto, grade de logos e diagrama",
+                            "app": "PlanetScale",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://planetscale.com",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Brutalista mono (alternativa)",
+                                "light",
+                                "mono",
+                                "diagram",
+                                "brutalist",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/planetscale-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 36,
+                    "ref": "r-f29caf140950",
+                    "rationale": "Preto, serif fina na headline e cubo 3D de vidro escuro; zero cor. Alternativa monocromática premium; observar o contraste serif + código.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-resend",
+                            "image": "/references/compozy-landing/lp-resend.jpg",
+                            "label": "Home Resend — Email for developers",
+                            "app": "Resend",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://resend.com",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Preto monocromático (alternativa)",
+                                "dark",
+                                "mono",
+                                "3d",
+                                "serif",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/resend-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 37,
+                    "ref": "r-cb9ded4c83d2",
+                    "rationale": "Preto com headline central, UI escura do produto e onda gráfica monocromática; copy sobre agentes e controle. Bom tom 'controle/governança'.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-sourcegraph",
+                            "image": "/references/compozy-landing/lp-sourcegraph.jpg",
+                            "label": "Home Sourcegraph — Take control of your codebase",
+                            "app": "Sourcegraph",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://sourcegraph.com",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático escuro (alternativa)",
+                                "dark",
+                                "mono",
+                                "product-ui",
+                                "control",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/sourcegraph-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 38,
+                    "ref": "r-5087296b14db",
+                    "rationale": "Preto, matriz de pontos como diagrama e highlight amarelo em 'control plane'. Alternativa monocromática que usa a expressão control plane visualmente.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-unkey",
+                            "image": "/references/compozy-landing/lp-unkey.jpg",
+                            "label": "Home Unkey — 'single control plane' para APIs",
+                            "app": "Unkey",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://unkey.com",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Preto mono com matriz de pontos (alternativa)",
+                                "dark",
+                                "mono",
+                                "dot-matrix",
+                                "control-plane",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/unkey-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 39,
+                    "ref": "r-851233fd6d64",
+                    "rationale": "Branco, tipografia Geist, prisma com gradiente espectral como único gráfico. Referência de contenção máxima com um símbolo forte.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-vercel",
+                            "image": "/references/compozy-landing/lp-vercel.jpg",
+                            "label": "Home Vercel — Build and deploy on the AI Cloud",
+                            "app": "Vercel",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://vercel.com",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Branco mono com prisma (alternativa)",
+                                "light",
+                                "mono",
+                                "gradient",
+                                "symbol",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/vercel-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 40,
+                    "ref": "r-82d35e1b1778",
+                    "rationale": "Preto com cubo 3D verde-ácido e blocos de código verdes. Alternativa verde-ácido forte; ver como um único acento carrega a marca inteira.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-modal",
+                            "image": "/references/compozy-landing/lp-modal.jpg",
+                            "label": "Home Modal — AI infrastructure that developers love",
+                            "app": "Modal",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://modal.com",
+                            "direction": "Alternativa · Verde-ácido",
+                            "tags": [
+                                "Verde-ácido em preto (alternativa)",
+                                "dark",
+                                "acid-green",
+                                "code",
+                                "ai-infra",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/modal-com/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 41,
+                    "ref": "r-b4a0ee7b7c11",
+                    "rationale": "Branco, headline enorme fina e diagramas de linha (ingest → aggregate → charge) numerados. Referência de diagrama de etapas minimalista para o método.",
+                    "extra": {
+                        "legacy": {
+                            "id": "lp-polar",
+                            "image": "/references/compozy-landing/lp-polar.jpg",
+                            "label": "Home Polar — Turn Usage Into Revenue",
+                            "app": "Polar",
+                            "sourceLibrary": "Inspo",
+                            "source": "https://polar.sh",
+                            "direction": "Alternativa · Outra",
+                            "tags": [
+                                "Tipografia gigante clara (alternativa)",
+                                "light",
+                                "giant-type",
+                                "diagram",
+                                "line-art",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://0nme3pk5am3urwa9.public.blob.vercel-storage.com/captures/polar-sh/full.1440.webp",
+                            "platform": "Web",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "63d11e9752aa491c7621eea5071b09a92cacacdf7d2daea9db6ff1ceb7ffeb9c",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "24205089-e27b-42ec-866b-b49af8e893d1",
+            "round": 1,
+            "ref": "r-e4bbed14b631",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:54.571Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "35b6b905-5178-4724-a1ba-da080eccf303",
+            "round": 1,
+            "ref": "r-e863886cff6d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:55.937Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "952da81a-a3a9-420e-8e1e-d092b3e654cc",
+            "round": 1,
+            "ref": "r-bcbcce9bef79",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:57.113Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "08b03ebd-0b3f-44a1-8a8a-9b5c0f2a7066",
+            "round": 1,
+            "ref": "r-f834286becaa",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:58.462Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fa33e098-bbb7-4508-8caf-d9cbd4952e81",
+            "round": 1,
+            "ref": "r-68502dfb47e4",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:59.471Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f269830c-01b9-46bf-b4a7-d96731f0f962",
+            "round": 1,
+            "ref": "r-0ccbe06e3820",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:02.612Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "312b6407-9ca6-4bf6-a3c2-7ac1a631cbac",
+            "round": 1,
+            "ref": "r-e57fb3694d00",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:04.629Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5963d48f-32a9-4344-889d-448218117a03",
+            "round": 1,
+            "ref": "r-9b140d2b3974",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:07.279Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8ea991e1-05de-4888-be50-687db245ffd1",
+            "round": 1,
+            "ref": "r-86046087cb6d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:11.129Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c4957ce0-c0e3-432e-a78c-e33a74e8e4a4",
+            "round": 1,
+            "ref": "r-3d576843e6c7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:13.896Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "05c4c152-57b1-4227-a65c-0be96a2e41eb",
+            "round": 1,
+            "ref": "r-fd2713755b83",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:18.871Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d3b00ee1-88e2-4868-92da-bfff233b1711",
+            "round": 1,
+            "ref": "r-172c4b07795f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:20.304Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2efc2750-751b-4198-8d7b-a4d668adb1d1",
+            "round": 1,
+            "ref": "r-9dbe3e569289",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:23.263Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ae1baa5e-7613-4cf2-9f57-7d243a1bf826",
+            "round": 1,
+            "ref": "r-6ebd0a5ad0e9",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:26.712Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "abf447fe-fc3f-446b-b00e-83ed38beb12f",
+            "round": 1,
+            "ref": "r-f99e247027b5",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:32.879Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b19bb3ca-a179-44fb-8971-36ebe169de74",
+            "round": 1,
+            "ref": "r-5240b9da8b5a",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:35.929Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c9dd69f1-18df-4ee0-990b-c385d1fdddcc",
+            "round": 1,
+            "ref": "r-1a9caeb2fcdc",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:39.446Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c7d5f285-3c45-41e9-8eaa-340dc9214eb0",
+            "round": 1,
+            "ref": "r-28d27baa4b43",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:44.254Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "83eb7bb1-cd80-4f36-8d58-1b32f5cbdfb9",
+            "round": 1,
+            "ref": "r-58e0731c1ae7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:51.779Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a09859aa-2038-44fc-b739-9af7ceb19d1c",
+            "round": 1,
+            "ref": "r-a1534ebadeda",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:55.163Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7008c36a-76fc-4964-b178-720a350c7f6f",
+            "round": 1,
+            "ref": "r-28b81b482a07",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:57.338Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "565d9cb7-7a41-4678-a04e-0a47310a8b17",
+            "round": 1,
+            "ref": "r-50698692e055",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:28:59.913Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "da532e0f-b577-430f-958a-edffe6db9a30",
+            "round": 1,
+            "ref": "r-8b24e651bc8e",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:03.896Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8047a41c-ea91-4e0c-b055-3d5d71f98649",
+            "round": 1,
+            "ref": "r-e40b5c8244b5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:06.229Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "36b4faa2-5008-41c2-a550-33826f0c3b5f",
+            "round": 1,
+            "ref": "r-d7b65d62be44",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:08.614Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "35ebaf78-30da-4c0d-9081-fdfe8d0454a0",
+            "round": 1,
+            "ref": "r-b2ee14071c54",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:13.104Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7cc3ab99-91e4-4bd6-a9fe-75fce18254a5",
+            "round": 1,
+            "ref": "r-3d7099927278",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:23.646Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a8c9b02c-2b12-4ae3-960d-cd02ab297ca3",
+            "round": 1,
+            "ref": "r-88b4c082eae6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:32.537Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d96e7366-1f81-495b-8605-ef4e999d9843",
+            "round": 1,
+            "ref": "r-c5b12438752d",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:36.721Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "dc63b31c-5518-4df5-9d5f-ff0588739e6b",
+            "round": 1,
+            "ref": "r-8e2a7cb7a052",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:38.396Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "02539547-0663-488b-af6f-0d83d47d3b7d",
+            "round": 1,
+            "ref": "r-c474e6db823c",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:43.054Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c3ff4b06-435d-4997-a859-31beaad649f5",
+            "round": 1,
+            "ref": "r-ce2628d12275",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:46.871Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "4f01847e-8b3a-4084-a7db-cfd86b12898a",
+            "round": 1,
+            "ref": "r-90f8bbb7dd3a",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:50.196Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d8f6fad5-cbfd-4bb1-954f-03619b3a322c",
+            "round": 1,
+            "ref": "r-04d86cb2d25f",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:52.971Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6d7dde84-3e2b-421d-a5ab-989621963a02",
+            "round": 1,
+            "ref": "r-ac20edc67c7d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:54.079Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "eecf2a70-1e61-4d33-9889-77e1ab828d31",
+            "round": 1,
+            "ref": "r-f29caf140950",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:29:56.929Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fa56c140-18df-4c85-a65b-ba1c1af8b79f",
+            "round": 1,
+            "ref": "r-cb9ded4c83d2",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:30:01.379Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b827ba5c-4759-49a9-b0de-e1bdd1041795",
+            "round": 1,
+            "ref": "r-5087296b14db",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:30:05.754Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c2a0d73a-c834-4168-9e6b-731d8e922c21",
+            "round": 1,
+            "ref": "r-851233fd6d64",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:30:07.946Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f210db75-3055-4f50-ad7c-f20e4edf3c1c",
+            "round": 1,
+            "ref": "r-82d35e1b1778",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:30:14.873Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6f4d24ea-c464-4d3b-a48c-d9ddf9ddabb1",
+            "round": 1,
+            "ref": "r-b4a0ee7b7c11",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:30:19.804Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "landing-page",
+            "group": "Referências · rodada 1",
+            "order": 104,
+            "description": "Landing pages de dev tools, infraestrutura e IA para a nova página do Compozy.",
+            "collection": "compozy-landing",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}

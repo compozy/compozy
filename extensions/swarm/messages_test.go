@@ -1,0 +1,355 @@
+package swarm
+
+import (
+	"database/sql"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+func messageFixture(t *testing.T, members ...string) (call, string, *testHost) {
+	t.Helper()
+	p, c, host := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	for _, name := range members {
+		applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+			VALUES (?, ?, 'member', 'live', ?)`, id, name, "sess-"+name)
+	}
+	return c, id, host
+}
+
+func memberCall(c call, name string) call {
+	c.caller = sdk.ToolCaller{Kind: callerSession, SessionID: "sess-" + name}
+	c.invocation = "invoke-" + name
+	return c
+}
+
+func requirePost(t *testing.T, c call, in postInput) postResult {
+	t.Helper()
+	result, err := post(t.Context(), c, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestPost(t *testing.T) {
+	t.Parallel()
+	t.Run("Should append concurrent messages without gaps", testConcurrentAppend)
+	t.Run("Should replay the original message number without appending or dispatching again", testPostReplay)
+	t.Run("Should validate input and take authorship from the daemon caller", testPostValidation)
+	t.Run("Should refill a participant's post budget after two seconds", testPostRate)
+	t.Run("Should cap newly reserved wakes for members and exempt the operator", testWakeLimit)
+}
+
+func testConcurrentAppend(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t)
+	offset := number(t, c.db, "SELECT MAX(seq) FROM messages")
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Go(func() {
+			err := c.db.write(t.Context(), func(tx *sql.Tx) error {
+				_, err := appendMessage(t.Context(), tx, id, messageDraft{
+					author: roleLead, role: roleLead, kind: kindNote, body: fmt.Sprint(i),
+				})
+				return err
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if count := number(
+		t,
+		c.db,
+		"SELECT COUNT(*) FROM messages WHERE seq BETWEEN ? AND ?",
+		offset+1,
+		offset+50,
+	); count != 50 {
+		t.Fatalf("consecutive messages = %d, want 50", count)
+	}
+}
+
+func testPostReplay(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	in := postInput{Text: "@api Check the result", RequestID: "p1"}
+	first, second := requirePost(t, c, in), requirePost(t, c, in)
+	if first.Seq != second.Seq || len(host.prompts) != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE kind = 'note'") != 1 {
+		t.Fatalf("first = %#v, replay = %#v, prompts = %d", first, second, len(host.prompts))
+	}
+}
+
+func testPostValidation(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t)
+	var in postInput
+	if err := jsonv2.Unmarshal([]byte(`{"text":"Hello","author":"operator","request_id":"p1"}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	first := requirePost(t, c, in)
+	page, err := read(t.Context(), c, readInput{Seq: new(first.Seq)})
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Author != (messageAuthor{roleLead, roleLead}) {
+		t.Fatalf("read stored author = %#v, %v", page, err)
+	}
+	cases := []struct {
+		name, code, detail string
+		call               call
+		input              postInput
+	}{
+		{"Should reject empty text", "invalid_input", `"field":"text"`, c, postInput{RequestID: "empty"}},
+		{"Should enforce byte size", "too_large", `"limit":32768`, c,
+			postInput{RequestID: "large", Text: strings.Repeat("x", maxMessageBytes+1)}},
+		{"Should reject an outsider", "not_a_participant", "", memberCall(c, "outsider"), in},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := post(t.Context(), tc.call, tc.input)
+			wantCode(t, err, tc.code)
+			if rpc, ok := err.(*sdk.RPCError); !ok || !strings.Contains(string(rpc.Data), tc.detail) {
+				t.Fatalf("error = %v, want details %q", err, tc.detail)
+			}
+		})
+	}
+	t.Run("Should reject writes after finish", func(t *testing.T) {
+		t.Parallel()
+		finished, finishedID, _ := messageFixture(t)
+		applySQL(t, finished.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", finishedID)
+		_, err := post(t.Context(), finished, postInput{SwarmID: id, Text: "later", RequestID: "later"})
+		// A participant always resolves its own swarm.
+		wantCode(t, err, "invalid_input")
+		_, err = post(t.Context(), finished, postInput{Text: "later", RequestID: "later"})
+		wantCode(t, err, codeSwarmState)
+	})
+}
+
+func testPostRate(t *testing.T) {
+	t.Parallel()
+	c, _, _ := messageFixture(t)
+	at := time.Unix(1000, 0)
+	send := func(i int, at time.Time) error {
+		_, _, err := sendMessage(t.Context(), c, "", messageDraft{
+			kind: kindNote, body: "progress", requestID: fmt.Sprint(i),
+		}, at)
+		return err
+	}
+	for i := range 20 {
+		if err := send(i, at); err != nil {
+			t.Fatalf("post %d: %v", i, err)
+		}
+	}
+	err := send(20, at)
+	wantCode(t, err, "rate_limited")
+	if rpc, ok := err.(*sdk.RPCError); !ok || !strings.Contains(string(rpc.Data), `"retry_after_ms":2000`) {
+		t.Fatalf("want retry time, got %v", err)
+	}
+	if err := send(20, at.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testWakeLimit(t *testing.T) {
+	t.Parallel()
+	names := []string{"sender"}
+	var mentions []string
+	for i := range 20 {
+		name := fmt.Sprintf("m%d", i)
+		names = append(names, name)
+		mentions = append(mentions, "@"+name)
+	}
+	c, id, _ := messageFixture(t, names...)
+	in := postInput{Text: strings.Join(mentions, " "), RequestID: "batch"}
+	got := requirePost(t, memberCall(c, "sender"), in)
+	if len(got.Woken) != 16 || len(got.NotWoken) != 4 || got.NotWoken[0] != (wakeOutcome{"m16", "wake_limit"}) {
+		t.Fatalf("member result = %#v", got)
+	}
+	for _, name := range names[1:17] {
+		if _, err := read(t.Context(), memberCall(c, name), readInput{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.caller, c.invocation = sdk.ToolCaller{Kind: "human"}, "operator-invocation"
+	in.SwarmID = id
+	got = requirePost(t, c, in)
+	if len(got.Woken) != 20 || len(got.NotWoken) != 0 || number(t, c.db, "SELECT COUNT(*) FROM outbox") != 36 {
+		t.Fatalf("operator result = %#v", got)
+	}
+}
+
+func TestMessageReferences(t *testing.T) {
+	t.Parallel()
+	roster := []wakeTarget{
+		{name: roleLead, state: stateLive},
+		{name: "api", state: stateLive, group: "ui"},
+		{name: "pages", state: stateLive, group: "ui"},
+		{name: "old", state: stateRetired, group: "ui"},
+	}
+	member := actor{role: roleMember, name: "api"}
+	cases := []struct {
+		name, text string
+		author     actor
+		want       []string
+		cites      []int
+		warn       int
+	}{
+		{name: "Should resolve a member", text: "@api", want: []string{"api"}},
+		{name: "Should expand a group in roster order", text: "@ui", want: []string{"api", "pages"}},
+		{name: "Should expand all from the lead", text: "@all", author: actor{role: roleLead, name: roleLead},
+			want: []string{"api", "pages"}},
+		{name: "Should expand all from the operator", text: "@all", author: actor{role: roleOperator},
+			want: []string{roleLead, "api", "pages"}},
+		{name: "Should warn when a member uses all", text: "@all", author: member, warn: 1},
+		{name: "Should warn once for an unknown name", text: "@ghost @ghost", warn: 1},
+		{name: "Should ignore a self mention and email", text: "@api pages@api.co", author: member},
+		{name: "Should keep unique numeric citations", text: "See #5 and #12 or #5", cites: []int{5, 12}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := parseReferences(tc.text, tc.author, roster, false)
+			var names []string
+			for _, m := range got.targets {
+				names = append(names, m.name)
+			}
+			if !slices.Equal(names, tc.want) || !slices.Equal(got.cites, tc.cites) || len(got.warnings) != tc.warn {
+				t.Fatalf("references = %#v, names = %v", got, names)
+			}
+		})
+	}
+}
+
+func TestReadAndDone(t *testing.T) {
+	t.Parallel()
+	t.Run("Should page, filter and keep a single-message lookup out of the cursor", testFeedRead)
+	t.Run("Should allow a named nonparticipant read without a cursor", testNonparticipantRead)
+	t.Run("Should include the wire envelope in the read budget [UT-018]", testReadWireLimit)
+	t.Run("Should replace the done report and reopen the assignment on a lead mention", testDoneReport)
+	t.Run("Should take done checkout facts from the Host API", testDoneWorktree)
+}
+
+func testFeedRead(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i+1 FROM n WHERE i<125)
+		INSERT INTO messages(swarm_id,seq,author_name,author_kind,kind,text)
+		SELECT ?,i,'lead','lead','note', CASE WHEN i>30 THEN ? ELSE 'small' END FROM n`,
+		id, strings.Repeat("x", maxMessageBytes))
+	api := memberCall(c, "api")
+	page, err := read(t.Context(), api, readInput{})
+	if err != nil || len(page.Messages) != 20 || *page.ReadSeq != 20 || !page.More {
+		t.Fatalf("default = %#v, %v", page, err)
+	}
+	page, err = read(t.Context(), api, readInput{Limit: new(500), Author: roleLead, Advance: new(false)})
+	if err != nil || page.Limit != 100 || len(page.Messages) != 17 || *page.ReadSeq != 20 || !page.More {
+		t.Fatalf("bounded filtered page has %d messages and %+v, %v", len(page.Messages), page.ReadSeq, err)
+	}
+	page, err = read(t.Context(), api, readInput{Seq: new(5)})
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Seq != 5 || *page.ReadSeq != 20 {
+		t.Fatalf("single message = %#v, %v", page, err)
+	}
+	_, err = read(t.Context(), api, readInput{Seq: new(9999)})
+	wantCode(t, err, "message_not_found")
+}
+
+func testNonparticipantRead(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	requirePost(t, c, postInput{Text: "@api hello", RequestID: "notify-api"})
+	outside := memberCall(c, "outsider")
+	_, err := read(t.Context(), outside, readInput{})
+	wantCode(t, err, "invalid_input")
+	result, err := read(t.Context(), outside, readInput{SwarmID: id, Advance: new(true)})
+	if err != nil || len(result.Messages) != 2 || result.ReadSeq != nil ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL AND read_seq = 0") != 1 {
+		t.Fatalf("outsider page = %#v, %v", result, err)
+	}
+}
+
+func testReadWireLimit(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<8)
+		INSERT INTO messages(swarm_id, seq, author_name, author_kind, kind, text)
+		SELECT ?, i, 'lead', 'lead', 'note', ? FROM n`, id, strings.Repeat("x", maxMessageBytes))
+	api := memberCall(c, "api")
+	for _, want := range []struct {
+		first, last, count int
+		more               bool
+	}{{1, 7, 7, true}, {8, 8, 1, false}} {
+		page, err := read(t.Context(), api, readInput{})
+		if err != nil || len(page.Messages) != want.count || page.Messages[0].Seq != want.first ||
+			page.ReadSeq == nil || *page.ReadSeq != want.last || page.More != want.more {
+			t.Fatalf("read page count %d, cursor %v, more %v, err %v", len(page.Messages), page.ReadSeq, page.More, err)
+		}
+		envelope, err := sdk.StructuredResult(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := json.Marshal(envelope)
+		if err != nil || len(wire) > maxReadBytes {
+			t.Fatalf("encoded read page size = %d, err %v", len(wire), err)
+		}
+	}
+}
+
+func testDoneWorktree(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'own', worktree_id = 'wt-api',
+		worktree_path = '/api', branch = 'original' WHERE name = 'api'`)
+	host.onRequest = func(method sdk.HostAPIMethod, args, result any) (bool, error) {
+		if method != sdk.HostAPIMethodWorktreesGet {
+			return false, nil
+		}
+		if params := args.(contracts.WorktreesGetParams); params.WorktreeID != "wt-api" ||
+			params.WorkspaceID != c.workspace {
+			t.Fatalf("worktree lookup = %#v", params)
+		}
+		*result.(*contracts.WorktreesGetResult) = contracts.WorktreesGetResult{Branch: "current", Ahead: 2}
+		return true, nil
+	}
+	got, err := done(t.Context(), memberCall(c, "api"), doneInput{Summary: "Finished", RequestID: "done"})
+	if err != nil || got.Branch != "current" || got.Ahead == nil || *got.Ahead != 2 ||
+		got.Uncommitted == nil || *got.Uncommitted != 0 {
+		t.Fatalf("done worktree report = %#v, %v", got.worktreeReport, err)
+	}
+}
+
+func testDoneReport(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	_, err := done(t.Context(), c, doneInput{Summary: "complete", RequestID: "lead-done"})
+	wantCode(t, err, "forbidden")
+	api := memberCall(c, "api")
+	first, err := done(t.Context(), api, doneInput{Summary: "finished", RequestID: "first"})
+	if err != nil || first.Assignment != stateFinished || !slices.Equal(first.Woken, []string{roleLead}) {
+		t.Fatalf("done = %#v, %v", first, err)
+	}
+	second, err := done(t.Context(), api, doneInput{Summary: "revised", RequestID: "second"})
+	if err != nil || first.Seq == second.Seq ||
+		number(t, c.db, "SELECT done_summary_seq FROM members WHERE name = 'api'") != second.Seq {
+		t.Fatalf("revised done = %#v, %v", second, err)
+	}
+	report, err := readStatus(t.Context(), c.db, id)
+	if err != nil || report.Assignments.Finished != 1 {
+		t.Fatalf("assignments = %#v, %v", report.Assignments, err)
+	}
+	requirePost(t, c, postInput{Text: "@api Next assignment", RequestID: "follow-up"})
+	report, err = readStatus(t.Context(), c.db, id)
+	if err != nil || report.Assignments.Finished != 0 {
+		t.Fatalf("reopened assignments = %#v, %v", report.Assignments, err)
+	}
+}

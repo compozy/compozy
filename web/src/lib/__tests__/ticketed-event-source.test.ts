@@ -190,10 +190,10 @@ describe("ticketed event source", () => {
         return Promise.resolve(ticketResponse("tkt_1"));
       })
     );
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     await settled();
 
-    expect(FakeEventSource.instances[0].url).toBe("/api/tasks/t1/stream?remote_ticket=tkt_1");
+    expect(FakeEventSource.instances[0].url).toBe("/api/loop-runs/r1/events?remote_ticket=tkt_1");
     source.close();
   });
 
@@ -229,7 +229,7 @@ describe("ticketed event source", () => {
       })
     );
 
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     await FakeEventSource.opened.waitForCount(1);
     expect(FakeEventSource.instances).toHaveLength(1);
     const first = FakeEventSource.instances[0];
@@ -245,7 +245,7 @@ describe("ticketed event source", () => {
     await vi.advanceTimersByTimeAsync(600);
     await FakeEventSource.opened.waitForCount(2);
     expect(FakeEventSource.instances).toHaveLength(2);
-    expect(FakeEventSource.instances[1].url).toBe("/api/tasks/t1/stream?remote_ticket=tkt_2");
+    expect(FakeEventSource.instances[1].url).toBe("/api/loop-runs/r1/events?remote_ticket=tkt_2");
 
     source.close();
     vi.useRealTimers();
@@ -300,7 +300,7 @@ describe("ticketed event source", () => {
       })
     );
 
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     await FakeEventSource.opened.waitForCount(1);
     expect(FakeEventSource.instances).toHaveLength(1);
     FakeEventSource.instances[0].onopen?.(new Event("open"));
@@ -334,7 +334,7 @@ describe("ticketed event source", () => {
       })
     );
 
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     await FakeEventSource.opened.waitForCount(1);
     expect(FakeEventSource.instances).toHaveLength(1);
     FakeEventSource.instances[0].onopen?.(new Event("open"));
@@ -369,7 +369,7 @@ describe("ticketed event source", () => {
       })
     );
 
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     const received: string[] = [];
     source.addEventListener("task_event", event => {
       received.push((event as MessageEvent<string>).data);
@@ -401,7 +401,7 @@ describe("ticketed event source", () => {
       })
     );
 
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     await FakeEventSource.opened.waitForCount(1);
     expect(FakeEventSource.instances).toHaveLength(1);
     FakeEventSource.instances[0].onerror?.(new Event("error"));
@@ -427,7 +427,7 @@ describe("ticketed event source", () => {
       .mockResolvedValue(ticketResponse("tkt_recovered"));
     vi.stubGlobal("fetch", fetchMock);
 
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     const errors: Event[] = [];
     const failed = createDeferred<void>();
     source.onerror = event => {
@@ -443,7 +443,7 @@ describe("ticketed event source", () => {
     await FakeEventSource.opened.waitForCount(1);
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(FakeEventSource.instances[0].url).toBe(
-      "/api/tasks/t1/stream?remote_ticket=tkt_recovered"
+      "/api/loop-runs/r1/events?remote_ticket=tkt_recovered"
     );
 
     source.close();
@@ -459,7 +459,7 @@ describe("ticketed event source", () => {
         return Promise.resolve(ticketResponse("tkt_1"));
       })
     );
-    const source = createStreamEventSource("/api/tasks/t1/stream");
+    const source = createStreamEventSource("/api/loop-runs/r1/events");
     await settled();
 
     const opened: Event[] = [];

@@ -393,8 +393,13 @@ func (n *daemonNativeTools) sessionDescribe(
 	if resolved.RootMissing {
 		payload.Diagnostics = core.MissingWorkspaceDiagnostics(resolved.ID)
 	}
+	grants, err := activeDescribedSessionToolGrants(ctx, n.deps.Sessions, info.ID)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	return sessionDescribeViews.result(req.View, sessionDescribeResult{
-		Session: payload, Events: eventPayload, EventsPage: eventsPage,
+		ToolGrants: grants,
+		Session:    payload, Events: eventPayload, EventsPage: eventsPage,
 		History: sessionHistoryPayload(history, info), HistoryPage: historyPage,
 	})
 }

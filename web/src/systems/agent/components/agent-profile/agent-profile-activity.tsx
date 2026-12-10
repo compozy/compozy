@@ -2,15 +2,7 @@
 import { Moon } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import {
-  DayStackedBars,
-  Empty,
-  Eyebrow,
-  Panel,
-  PillGroup,
-  Section,
-  StatusBreakdown,
-} from "@compozy/ui";
+import { Chart, Empty, Eyebrow, Panel, PillGroup, Section, StatusBreakdown } from "@compozy/ui";
 
 import {
   HOME_OUTCOMES_LEGEND_CLASS,
@@ -27,15 +19,12 @@ const SERIES = [
   { key: "quiet", label: "Nothing new", fill: "var(--color-bar-fill)" },
   { key: "reported", label: "Told you something", fill: "var(--color-viz-bar)" },
   { key: "needed", label: "Needed you", fill: "var(--color-fg)" },
-];
+] as const;
 
 const WINDOWS = [
   { value: "7", label: "7 days" },
   { value: "30", label: "30 days" },
 ];
-
-/** Lets the first and last date labels sit past the plot's edge. */
-const CHART_CLASS = "min-w-0 [&_.recharts-surface]:overflow-visible";
 
 /** The dashboard's chart headline: the number, then what it means on one line. */
 function Headline({ value, note }: { value: string; note: string }) {
@@ -123,15 +112,19 @@ export function AgentActivitySection({
             note={`${view.reports === 1 ? "report" : "reports"} · ${view.perDay} a day`}
             value={view.reports.toLocaleString("en-US")}
           />
-          <div className={CHART_CLASS}>
-            <DayStackedBars
-              ariaLabel={`${label}'s activity, day by day`}
-              data={view.days}
-              height={132}
-              series={SERIES}
-              withTooltip
-            />
-          </div>
+          <Chart
+            ariaLabel={`${label}'s activity, day by day`}
+            className="min-w-0"
+            height={132}
+            kind="stacked"
+            labels={view.days.map(day => day.date)}
+            legend={false}
+            series={SERIES.map(entry => ({
+              label: entry.label,
+              color: entry.fill,
+              values: view.days.map(day => day[entry.key]),
+            }))}
+          />
           {onDemand ? null : <Legend />}
         </Panel>
       </Section>

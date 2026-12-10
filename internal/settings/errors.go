@@ -24,6 +24,25 @@ var ErrUnprocessable = errors.New("settings: unprocessable")
 // ErrUnavailable marks a required settings dependency that is not configured.
 var ErrUnavailable = errors.New("settings: unavailable")
 
+// StaleRevisionError reports an optimistic concurrency rejection when a settings section
+// changed since the caller last read it.
+type StaleRevisionError struct {
+	Section          SectionName
+	ExpectedRevision string
+	CurrentRevision  string
+}
+
+func (e *StaleRevisionError) Error() string {
+	if e == nil {
+		return "settings: stale revision"
+	}
+	return fmt.Sprintf("settings: section %q changed since last read", e.Section)
+}
+
+func (e *StaleRevisionError) Unwrap() error {
+	return ErrConflict
+}
+
 func validationError(err error) error {
 	if err == nil {
 		return nil

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
@@ -17,6 +19,188 @@ import (
 
 func TestPromptChunkCoalescing(t *testing.T) {
 	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		observation acp.AgentEvent
+	}{
+		{
+			name:        "Should redact a split reply secret across a usage update",
+			observation: acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{OutputTokens: new(int64(1))}},
+		},
+		{
+			name:        "Should redact a split reply secret across a progress update",
+			observation: acp.AgentEvent{Type: acp.EventTypeRuntimeProgress, Text: "Still working"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var ended []hookspkg.MessageEndPayload
+			hooks := &spyHookDispatcher{
+				dispatchMessageEndFn: func(
+					_ context.Context,
+					payload hookspkg.MessageEndPayload,
+				) (hookspkg.MessageEndPayload, error) {
+					ended = append(ended, payload)
+					return payload, nil
+				},
+			}
+			h := newHarness(t, WithHookSet(fullHookSet(hooks)))
+			// The spy signals once per source event, including events after the first full batch.
+			h.notifier.eventSignal = make(chan notifiedAgentEvent, 2*promptEventBatchMaxEvents)
+			cleanupTestManager(t, h.manager)
+			const (
+				secretSuffix = "-moon-sugar"
+				filler       = "word "
+			)
+			secretPrefix := "kiwi-signal-" + tc.observation.Type
+			secret := secretPrefix + secretSuffix
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				events := make(chan acp.AgentEvent, promptEventBatchMaxEvents+3)
+				for range promptEventBatchMaxEvents - 1 {
+					events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: filler}
+				}
+				events <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix,
+					Raw: []byte(`{"content":{"type":"text","text":"Answer ` + secretPrefix + `"}}`),
+				}
+				events <- tc.observation
+				events <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki",
+					Raw: []byte(`{"content":{"type":"text","text":"` + secretSuffix + ` then ki"}}`),
+				}
+				events <- acp.AgentEvent{Type: acp.EventTypeDone}
+				close(events)
+				return events, nil
+			}
+			target := createSession(t, h)
+			unregister := redact.RegisterDynamicSecret(secret)
+			target.addProviderSecretRedactions([]func(){unregister})
+			t.Cleanup(unregister)
+			stream, err := h.manager.Prompt(testutil.Context(t), target.ID, "Check the answer")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Repeat(filler, promptEventBatchMaxEvents-1) + "Answer " + redact.Marker + " then ki"
+			events := collectEvents(t, stream)
+			if got := strings.Join(agentEventTexts(events, acp.EventTypeAgentMessage), ""); got != want {
+				t.Fatal("stream did not redact the split secret while preserving ordinary text")
+			}
+			if countAgentEvents(events, tc.observation.Type) != 1 {
+				t.Fatalf("expected the %s update to be delivered", tc.observation.Type)
+			}
+			if len(ended) != 1 || ended[0].Text != want {
+				t.Fatal("message.end did not receive the complete redacted message")
+			}
+			notifications := h.notifier.eventsForSession(target.ID)
+			if slices.ContainsFunc(notifications, func(event acp.AgentEvent) bool {
+				return strings.Contains(string(event.Raw), secretPrefix) ||
+					strings.Contains(string(event.Raw), secretSuffix)
+			}) {
+				t.Fatal("notification raw payload exposed a provider secret fragment")
+			}
+
+			if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+				t.Fatal(err)
+			}
+			if redact.ContainsRegisteredSecret(secret) {
+				t.Fatal("expected stop to release the session's secret registration")
+			}
+			page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Entries) != 2 {
+				t.Fatalf("conversation contains %d messages, want 2", len(page.Entries))
+			}
+			got := strings.Join(strings.Fields(transcript.UIMessageText(page.Entries[1].Message)), " ")
+			if got != want {
+				t.Fatal("stopped-session transcript did not retain the redacted reply")
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name     string
+		boundary string
+		followUp []acp.AgentEvent
+	}{
+		{
+			name:     "Should deliver a held reply suffix before an incomplete stream error",
+			boundary: acp.EventTypeError,
+		},
+		{
+			name:     "Should deliver a held reply suffix before a plan update",
+			boundary: acp.EventTypePlan,
+			followUp: []acp.AgentEvent{{Type: acp.EventTypePlan}, {Type: acp.EventTypeDone}},
+		},
+		{
+			name:     "Should deliver a held reply suffix before a tool call",
+			boundary: acp.EventTypeToolCall,
+			followUp: []acp.AgentEvent{
+				{Type: acp.EventTypeToolCall, ToolCallID: "read", Title: "Read file"},
+				{Type: acp.EventTypeDone},
+			},
+		},
+		{
+			name:     "Should deliver a held reply suffix before a thought",
+			boundary: acp.EventTypeThought,
+			followUp: []acp.AgentEvent{{Type: acp.EventTypeThought, Text: "Check"}, {Type: acp.EventTypeDone}},
+		},
+		{
+			name:     "Should deliver a held reply suffix before a terminal event",
+			boundary: acp.EventTypeDone,
+			followUp: []acp.AgentEvent{{Type: acp.EventTypeDone}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			// Exercise one provider stream. Recovery would rerun the scripted reply on a new process.
+			h.manager.promptRecoveryDelays = nil
+			cleanupTestManager(t, h.manager)
+			const reply = "The answer ends in kiwi"
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				events := make(chan acp.AgentEvent, 1+len(tt.followUp))
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: reply}
+				for _, event := range tt.followUp {
+					events <- event
+				}
+				close(events)
+				return events, nil
+			}
+			target := createSession(t, h)
+			unregister := redact.RegisterDynamicSecret("kiwi-fixture-continued")
+			target.addProviderSecretRedactions([]func(){unregister})
+			t.Cleanup(unregister)
+			stream, err := h.manager.Prompt(testutil.Context(t), target.ID, "Check the ending")
+			if err != nil {
+				t.Fatal(err)
+			}
+			events := collectEvents(t, stream)
+			boundaryIndex := slices.IndexFunc(events, func(event acp.AgentEvent) bool {
+				return event.Type == tt.boundary
+			})
+			if boundaryIndex < 0 {
+				t.Fatalf("expected the stream to emit %s", tt.boundary)
+			}
+			if tt.boundary == acp.EventTypeError &&
+				events[boundaryIndex].Error != acp.ErrPromptStreamIncomplete.Error() {
+				t.Fatalf("expected the incomplete-stream error, got %q", events[boundaryIndex].Error)
+			}
+			got := strings.Join(agentEventTexts(events[:boundaryIndex], acp.EventTypeAgentMessage), "")
+			if got != reply {
+				t.Fatalf("streamed reply before %s = %q, want %q", tt.boundary, got, reply)
+			}
+			page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Entries) != 2 || transcript.UIMessageText(page.Entries[1].Message) != reply {
+				t.Fatalf("transcript did not retain the complete reply before %s", tt.boundary)
+			}
+		})
+	}
 
 	t.Run("Should persist a buffered tool call before its delivered permission event", func(t *testing.T) {
 		t.Parallel()

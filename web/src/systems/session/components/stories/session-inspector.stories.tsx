@@ -211,7 +211,7 @@ export const Drawer: Story = {
       </>
     );
   },
-  parameters: { viewport: { defaultViewport: "tablet" } },
+  globals: { viewport: { value: "tablet" } },
 };
 
 export const NearlyFull: Story = {

@@ -101,7 +101,7 @@ func (e *Executor) initializeSegment(
 		node:            node,
 		params:          params,
 		checkpoint:      checkpoint,
-		usage:           newUsageTracker(in.PersistedTaskTokensUsed, in.UsageReporter),
+		usage:           newUsageTracker(in.PersistedExecutionTokensUsed, in.UsageReporter),
 		resolvedRuntime: resolvedRuntime,
 	}
 	if err := e.hydratePriorJudgeContext(ctx, segment); err != nil {
@@ -163,7 +163,7 @@ func (e *Executor) loadOrCreateCheckpoint(
 		Phase:             checkpointPhaseIdle,
 		Status:            goalStatusActive,
 		TurnLimit:         params.MaxTurns,
-		TaskRunID:         in.CorrelationID,
+		ExecutionID:       in.CorrelationID,
 		ContextState:      contextStateUnknown,
 		ContextNudgeRatio: contextNudgeRatio,
 		UpdatedAt:         e.now().UTC(),
@@ -322,7 +322,7 @@ func (e *Executor) actionSessionBindRequest(
 		TargetBindingEpoch:             targetEpoch,
 		ExpectedControlEpoch:           segment.checkpoint.ControlEpoch,
 		ExpectedCheckpointPhase:        segment.checkpoint.Phase,
-		ExpectedTaskRunID:              segment.checkpoint.TaskRunID,
+		ExpectedExecutionID:            segment.checkpoint.ExecutionID,
 		ExpectedQueueEntryID:           segment.checkpoint.QueueEntryID,
 		ExpectedPromptID:               segment.checkpoint.PromptID,
 		ExpectedCheckpointBindingEpoch: segment.checkpoint.BindingEpoch,

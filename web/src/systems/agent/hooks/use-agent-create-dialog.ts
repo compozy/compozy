@@ -151,7 +151,7 @@ export function useAgentCreateDialog({
   // A duplicate lands in its source's profile: names and slots are checked there too.
   const targetProfile =
     flow.status !== "closed" && flow.kind === "duplicate" ? flow.profile : undefined;
-  const instanceCapacity = useAgentInstanceCapacity(targetProfile);
+  const instanceCapacity = useAgentInstanceCapacity(targetProfile, open);
 
   const { resolveDraft, providerOptions, providersLoading, providersError } =
     useAgentCreateProviders(flow.draft, {

@@ -1,6 +1,6 @@
 ---
 title: Automations
-description: Make CompozyOS run an agent, a Loop, or a task on its own — on a schedule, when something happens, or when another app calls a link.
+description: Make CompozyOS run an agent or a Loop on its own — on a schedule, when something happens, or when another app calls a link.
 ---
 
 An automation is work that starts without you. You decide **when it starts** and **what it does**,
@@ -12,7 +12,8 @@ Every automation reads as one sentence with up to three parts:
   link.
 - **Only if** — optional conditions for event and link automations ("only if the stop reason is
   `error`").
-- **Does** — ask an agent, start a Loop, or create a task.
+- **Does** — ask an agent or start a Loop. (Pre-v0.9.0 `job.task` schedules remain listed as
+  disabled and never fire.)
 
 For example: "Every weekday at 09:00 UTC, ask summarizer." or "When a session stops in checkout-api
 with an error, start the Loop software-delivery."
@@ -54,11 +55,10 @@ creating.
 
 What an automation does depends on how it starts:
 
-| Does          | On a schedule | When something happens             | When another app calls a link      |
-| ------------- | ------------- | ---------------------------------- | ---------------------------------- |
-| Ask an agent  | Yes           | Yes                                | Yes                                |
-| Start a Loop  | Yes           | Yes, if the Loop allows that start | Yes, if the Loop allows that start |
-| Create a task | Yes           | No                                 | No                                 |
+| Does         | On a schedule | When something happens             | When another app calls a link      |
+| ------------ | ------------- | ---------------------------------- | ---------------------------------- |
+| Ask an agent | Yes           | Yes                                | Yes                                |
+| Start a Loop | Yes           | Yes, if the Loop allows that start | Yes, if the Loop allows that start |
 
 ## Where to find them
 
@@ -117,9 +117,10 @@ skipped fire reads `skipped` (an overlap) or `missed` (CompozyOS was off at the 
 `canceled`; `skip_reason` in the JSON carries the same distinction. `-o toon` adds `last_run_status` (the
 raw status) and `last_run_started_at`.
 
-Both list commands also take `--target agent|loop|task` to filter by what the automation does, and
+Both list commands also take `--target agent|loop` to filter by what the automation does, and
 the HTTP routes and `compozy__automation_jobs_list` / `compozy__automation_triggers_list` accept the
-same `target` filter. `task` matches jobs that create a task; on triggers it matches nothing.
+same `target` filter. Pre-v0.9.0 `job.task` schedules remain preserved in lists as disabled
+(`retired_target`) without firing.
 
 ```bash
 compozy automation jobs --workspace checkout-api --target loop -o json | jq -r '.jobs[].name'
@@ -134,7 +135,7 @@ nightly-delivery
 `compozy automation jobs trigger <id> -o json` returns the admitted run id and `running`
 status as soon as its prompt is accepted. It exits successfully while the agent keeps working,
 including when the turn lasts longer than the CLI's ordinary 30-second request timeout.
-Task and Loop targets keep their existing `delegated` receipt and correlation fields.
+Loop targets keep their `delegated` receipt and correlation fields.
 
 ```bash
 compozy automation jobs trigger <id> --wait --timeout 5m -o json
@@ -153,7 +154,7 @@ To cancel a stuck run whose session is missing or stopped, use
 HTTP and UDS expose `POST /api/automation/runs/{id}/cancel` and return the run receipt.
 Cancellation records `operator_canceled` and preserves history; terminal runs stay unchanged.
 Live sessions, delegated executions and admissions without a session return a conflict.
-Stop them through their session, Loop or Task lifecycle first; startup recovers admissions
+Stop them through their session or Loop lifecycle first; startup recovers admissions
 left without a session. No database edits or separate finish command are required.
 
 Daemon shutdown still cancels and joins in-flight manual runs. A request canceled before

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type loopActionSessionTokenUsage interface {
@@ -38,25 +38,43 @@ func (r *loopActionRuntime) sessionProjectedTokens(ctx context.Context, sessionI
 	return sessionTokenUsageTotal(usage)
 }
 
-// persistBoundActionSession records the executing ACP session on the leased run
+func sessionTokenUsageTotal(usage []store.TokenUsage) int64 {
+	var total int64
+	for idx := range usage {
+		turn := &usage[idx]
+		switch {
+		case turn.TotalTokens != nil:
+			total += *turn.TotalTokens
+		case turn.InputTokens != nil || turn.OutputTokens != nil:
+			if turn.InputTokens != nil {
+				total += *turn.InputTokens
+			}
+			if turn.OutputTokens != nil {
+				total += *turn.OutputTokens
+			}
+		}
+	}
+	return total
+}
+
+// persistBoundActionSession records the executing ACP session on the leased execution
 // so run detail and session links resolve while the node is still live.
 func (r *loopActionRuntime) persistBoundActionSession(
 	ctx context.Context,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
 	sessionID string,
 ) bool {
-	if r == nil || claim == nil {
+	if r == nil || claimed == nil {
 		return true
 	}
-	bindCtx, cancel := taskRunActivationContext(ctx)
+	bindCtx, cancel := loopExecutionActivationContext(ctx)
 	defer cancel()
-	current, err := r.store.GetTaskRun(bindCtx, claim.Run.ID)
+	current, err := r.store.GetExecution(bindCtx, claimed.exec.ID)
 	if err != nil {
 		r.logger.Error(
-			"daemon: read loop action run session binding",
-			daemonLogRunIDKey, claim.Run.ID,
-			coordinatorRuntimeTaskIDKey, claim.Run.TaskID,
+			"daemon: read loop action execution session binding",
+			daemonExecutionIDKey, claimed.exec.ID,
+			daemonLoopRunIDKey, claimed.exec.LoopRunID,
 			"session_id", sessionID,
 			"error", err,
 		)
@@ -65,18 +83,13 @@ func (r *loopActionRuntime) persistBoundActionSession(
 	if strings.TrimSpace(current.SessionID) == sessionID {
 		return true
 	}
-	if _, err := r.manager.BindLeasedRunSession(bindCtx, taskpkg.LeaseSessionBinding{
-		RunID:      claim.Run.ID,
-		ClaimToken: claim.ClaimToken,
-		SessionID:  sessionID,
-		Now:        r.now().UTC(),
-	}, actor); err != nil {
+	if err := r.executions.BindSession(bindCtx, claimed.fence, sessionID); err != nil {
 		// The node execution stays healthy without the durable link; losing it
 		// only degrades run detail navigation, so log instead of failing the run.
 		r.logger.Error(
-			"daemon: bind loop action run session",
-			daemonLogRunIDKey, claim.Run.ID,
-			coordinatorRuntimeTaskIDKey, claim.Run.TaskID,
+			"daemon: bind loop action execution session",
+			daemonExecutionIDKey, claimed.exec.ID,
+			daemonLoopRunIDKey, claimed.exec.LoopRunID,
 			"session_id", sessionID,
 			"error", err,
 		)
@@ -88,13 +101,12 @@ func (r *loopActionRuntime) persistBoundActionSession(
 func loopActionSessionBindingTerminalError(err error) bool {
 	return errors.Is(err, context.Canceled) ||
 		errors.Is(err, store.ErrClosed) ||
-		errors.Is(err, taskpkg.ErrInvalidClaimToken) ||
-		errors.Is(err, taskpkg.ErrLeaseExpired) ||
-		errors.Is(err, taskpkg.ErrInvalidStatusTransition) ||
-		errors.Is(err, taskpkg.ErrValidation) ||
-		errors.Is(err, taskpkg.ErrPermissionDenied) ||
-		errors.Is(err, taskpkg.ErrTaskRunNotFound) ||
-		errors.Is(err, taskpkg.ErrTaskNotFound) ||
-		errors.Is(err, taskpkg.ErrPayloadTooLarge) ||
-		errors.Is(err, taskpkg.ErrConflict)
+		errors.Is(err, execution.ErrInvalidClaimToken) ||
+		errors.Is(err, execution.ErrLeaseExpired) ||
+		errors.Is(err, execution.ErrInvalidStatusTransition) ||
+		errors.Is(err, execution.ErrValidation) ||
+		errors.Is(err, execution.ErrPermissionDenied) ||
+		errors.Is(err, execution.ErrNotFound) ||
+		errors.Is(err, execution.ErrPayloadTooLarge) ||
+		errors.Is(err, execution.ErrConflict)
 }

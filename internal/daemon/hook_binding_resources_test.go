@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,36 @@ import (
 
 func TestDispatchACPAgentHookEventDispatchesToolAndPermissionFamilies(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should prefer typed tool failure over the provider completion status", func(t *testing.T) {
+		t.Parallel()
+		var got []hookspkg.HookEvent
+		runtime := &fakeHookRuntime{
+			onToolPostCall: func(_ context.Context, p hookspkg.ToolPostCallPayload) error {
+				got = append(got, p.Event)
+				return nil
+			},
+			onToolPostError: func(_ context.Context, p hookspkg.ToolPostErrorPayload) error {
+				got = append(got, p.Event)
+				if !strings.Contains(p.Error, `"exit_code":2`) {
+					t.Fatalf("error = %s", p.Error)
+				}
+				return nil
+			},
+		}
+		event := acp.AgentEvent{
+			Type:       acp.EventTypeToolResult,
+			ToolCallID: "command",
+			Raw: json.RawMessage(
+				`{"sessionUpdate":"tool_call_update","status":"completed","rawOutput":{"exit_code":2}}`,
+			),
+		}.WithTool("Bash", nil, true).WithProviderToolMetadata("", "Bash", "failed")
+		dispatchACPAgentHookEvent(t.Context(), discardLogger(), runtime, hookspkg.SessionContext{}, event,
+			time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+		if len(got) != 1 || got[0] != hookspkg.HookToolPostError {
+			t.Fatalf("hooks = %v", got)
+		}
+	})
 
 	t.Run("Should dispatch completion hooks for results carried by initial terminal calls", func(t *testing.T) {
 		t.Parallel()
@@ -809,6 +840,93 @@ func TestValidateHookBindingSpecInjectsWorkspaceMatcherForWorkspaceScope(t *test
 			t.Fatalf("validateHookBindingSpec() error = %v, want ErrInvalidScopeBinding", err)
 		}
 	})
+}
+
+func TestValidateHookBindingSpecAllowsRetiredHookEventsAsInert(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t)
+	scope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+	codec, err := newHookBindingCodec()
+	if err != nil {
+		t.Fatalf("newHookBindingCodec() error = %v", err)
+	}
+	runtime := hookspkg.NewHooks(hookspkg.WithLogger(discardLogger()))
+	t.Cleanup(runtime.Close)
+	projector := newHookBindingProjector(runtime)
+
+	retiredDecls := []hookspkg.HookDecl{
+		{
+			Name:         "herdr.task_needs_attention",
+			Event:        hookspkg.HookTaskNeedsAttention,
+			Source:       hookspkg.HookSourceExtension,
+			Mode:         hookspkg.HookModeAsync,
+			ExecutorKind: hookspkg.HookExecutorSubprocess,
+			Command:      "/bin/echo",
+			Metadata:     map[string]string{"extension": "herdr-bridge"},
+		},
+		{
+			Name:         "herdr.coordinator_decision",
+			Event:        hookspkg.HookCoordinatorDecision,
+			Source:       hookspkg.HookSourceExtension,
+			Mode:         hookspkg.HookModeSync,
+			ExecutorKind: hookspkg.HookExecutorSubprocess,
+			Command:      "/bin/echo",
+			Metadata:     map[string]string{"extension": "herdr-bridge"},
+		},
+	}
+
+	records := make([]resources.Record[hookspkg.HookDecl], 0, len(retiredDecls))
+	for idx, decl := range retiredDecls {
+		validated, valErr := validateHookBindingSpec(ctx, scope, decl)
+		if valErr != nil {
+			t.Fatalf("validateHookBindingSpec(%q) error = %v", decl.Event, valErr)
+		}
+		raw, encErr := codec.Encode(validated)
+		if encErr != nil {
+			t.Fatalf("codec.Encode(%q) error = %v", decl.Event, encErr)
+		}
+		decoded, decErr := codec.DecodeAndValidate(ctx, scope, raw)
+		if decErr != nil {
+			t.Fatalf("codec.DecodeAndValidate(%q) error = %v", decl.Event, decErr)
+		}
+		records = append(records, resources.Record[hookspkg.HookDecl]{
+			ID:      decl.Name,
+			Scope:   scope,
+			Version: int64(idx + 1),
+			Spec:    decoded,
+		})
+	}
+
+	plan, err := projector.Build(ctx, records)
+	if err != nil {
+		t.Fatalf("projector.Build() error = %v", err)
+	}
+	if plan.OperationCount() != 0 {
+		t.Fatalf("plan.OperationCount() = %d, want 0 active hooks", plan.OperationCount())
+	}
+	if err := projector.Apply(ctx, plan); err != nil {
+		t.Fatalf("projector.Apply() error = %v", err)
+	}
+	entries, err := runtime.Catalog(hookspkg.CatalogFilter{})
+	if err != nil {
+		t.Fatalf("runtime.Catalog() error = %v", err)
+	}
+	if len(entries) != len(retiredDecls) || !entries[0].Retired || !entries[1].Retired {
+		t.Fatalf("runtime.Catalog() = %#v, want %d inert retired entries", entries, len(retiredDecls))
+	}
+
+	_, err = validateHookBindingSpec(ctx, scope, hookspkg.HookDecl{
+		Name:         "unknown.event",
+		Event:        hookspkg.HookEvent("nonexistent.event"),
+		Source:       hookspkg.HookSourceExtension,
+		Mode:         hookspkg.HookModeAsync,
+		ExecutorKind: hookspkg.HookExecutorSubprocess,
+		Command:      "/bin/echo",
+	})
+	if err == nil {
+		t.Fatal("validateHookBindingSpec(unknown event) error = nil, want error")
+	}
 }
 
 func TestHookBindingCodecPreservesInternalDeclarationFields(t *testing.T) {

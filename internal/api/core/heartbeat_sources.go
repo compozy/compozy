@@ -196,7 +196,7 @@ func (h *BaseHandlers) mutateHeartbeatScript(c *gin.Context, revoke bool) {
 		return
 	}
 	now := time.Now().UTC()
-	via := string(taskOriginKindForTransport(h.TransportName))
+	via := string(originKindForTransport(h.TransportName))
 	if c.Request.UserAgent() == operatorCLIUserAgent {
 		via = operatorViaCLI
 	} else if c.GetHeader("X-Compozy-Client-ID") != "" {

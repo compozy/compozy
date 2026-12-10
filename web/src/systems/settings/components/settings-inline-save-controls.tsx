@@ -6,12 +6,15 @@ export interface SettingsInlineSaveControlsProps {
   saveLabel: string;
   isDirty: boolean;
   isSaving: boolean;
+  isConflict?: boolean;
   error: string | null;
   warnings?: string[];
   lastAppliedLabel?: string | null;
   canSave?: boolean;
   onSave: () => void;
   onReset: () => void;
+  onReload?: () => void;
+  onReapply?: () => void;
 }
 
 interface InlineSaveState {
@@ -63,18 +66,56 @@ function InlineSaveActions({
   saveLabel,
   isDirty,
   isSaving,
+  isConflict,
   canSave,
   onSave,
   onReset,
+  onReload,
+  onReapply,
 }: {
   testIdPrefix: string;
   saveLabel: string;
   isDirty: boolean;
   isSaving: boolean;
+  isConflict: boolean;
   canSave: boolean;
   onSave: () => void;
   onReset: () => void;
+  onReload?: () => void;
+  onReapply?: () => void;
 }) {
+  if (isConflict && onReload && onReapply) {
+    return (
+      <>
+        <Button
+          data-testid={`${testIdPrefix}-reload`}
+          disabled={isSaving}
+          onClick={onReload}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          Reload latest
+        </Button>
+        <Button
+          data-testid={`${testIdPrefix}-reapply`}
+          disabled={isSaving || !isDirty || !canSave}
+          onClick={onReapply}
+          size="sm"
+          type="button"
+        >
+          {isSaving ? (
+            <>
+              <Spinner className="size-3.5" />
+              Saving…
+            </>
+          ) : (
+            "Reapply changes"
+          )}
+        </Button>
+      </>
+    );
+  }
   const idle = isDirty && !isSaving;
   return (
     <>
@@ -114,12 +155,15 @@ export function SettingsInlineSaveControls({
   saveLabel,
   isDirty,
   isSaving,
+  isConflict = false,
   error,
   warnings = [],
   lastAppliedLabel,
   canSave = true,
   onSave,
   onReset,
+  onReload,
+  onReapply,
 }: SettingsInlineSaveControlsProps) {
   return (
     <div className="flex flex-wrap items-center gap-2" data-dirty={isDirty} data-testid={testId}>
@@ -133,8 +177,11 @@ export function SettingsInlineSaveControls({
       />
       <InlineSaveActions
         canSave={canSave}
+        isConflict={isConflict}
         isDirty={isDirty}
         isSaving={isSaving}
+        onReapply={onReapply}
+        onReload={onReload}
         onReset={onReset}
         onSave={onSave}
         saveLabel={saveLabel}

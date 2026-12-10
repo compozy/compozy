@@ -96,7 +96,7 @@ CREATE TABLE sessions (
 				CHECK (creation_digest IS NULL OR length(trim(creation_digest)) > 0), policy_spec_digest TEXT
 				CHECK (policy_spec_digest IS NULL OR length(trim(policy_spec_digest)) > 0), creation_profile_ref TEXT
 				CHECK (creation_profile_ref IS NULL OR length(trim(creation_profile_ref)) > 0), lineage_kind TEXT NOT NULL DEFAULT ''
-				CHECK (lineage_kind IN ('', 'provenance', 'spawn', 'continue', 'fork', 'recovery', 'side')), origin_message_id TEXT, origin_agent_name TEXT NOT NULL DEFAULT '',
+				CHECK (lineage_kind IN ('', 'provenance', 'spawn', 'continue', 'fork', 'recovery', 'side', 'move')), origin_message_id TEXT, origin_agent_name TEXT NOT NULL DEFAULT '',
 		effective_workspace_access TEXT NOT NULL DEFAULT '',
 		branch TEXT NOT NULL DEFAULT '',
 		ended_early_turn_id TEXT NOT NULL DEFAULT '',
@@ -116,6 +116,11 @@ CREATE TABLE sessions (
 			REFERENCES worktrees(workspace_id, id),
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),
 		UNIQUE (workspace_id, id));
+
+CREATE TABLE session_replacements (
+	source_session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+	child_session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE
+);
 
 -- Immutable usage receipts are intentionally independent of the sessions FK:
 -- quiet instance triage deletes its session after a completed turn, but must
@@ -251,6 +256,14 @@ CREATE INDEX idx_sessions_catalog_recent
 CREATE INDEX idx_sessions_profile_catalog_recent
 			ON sessions(profile_id, workspace_id, state, updated_at DESC, created_at DESC, id DESC);
 
+CREATE INDEX idx_sessions_profile_workspace_active_recent
+			ON sessions(profile_id, workspace_id, updated_at DESC, created_at DESC, id DESC)
+			WHERE archived_at IS NULL AND parked_at IS NULL;
+
+CREATE INDEX idx_sessions_profile_active_recent
+			ON sessions(profile_id, updated_at DESC, created_at DESC, id DESC)
+			WHERE archived_at IS NULL AND parked_at IS NULL;
+
 CREATE INDEX idx_sessions_global_catalog_navigator
  ON sessions(archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
@@ -329,6 +342,7 @@ CREATE INDEX idx_sessions_profile_catalog_archive_recent
 
 CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
 CREATE INDEX idx_sessions_side ON sessions(lineage_kind) WHERE lineage_kind = 'side';
+CREATE INDEX idx_session_derivations_side ON session_derivations(kind) WHERE kind = 'side';
 
 CREATE INDEX idx_sessions_resumable
 			ON sessions(state, failure_kind, last_update_at, updated_at);

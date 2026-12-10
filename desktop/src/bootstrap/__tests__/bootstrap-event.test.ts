@@ -211,17 +211,63 @@ describe("bootstrap event parser", () => {
       status: "started",
       message: "The CompozyOS runtime is starting.",
       attempt: 1,
+      runtime_path: "/home/user/.compozy/bin/compozy",
       readiness: { phase: "serving", step: "resumeBootInterruptedSessions" },
     };
     const event = parseBootstrapEvent(JSON.stringify(serving));
     if (!event) throw new Error("expected a lifecycle event");
     expect(bootstrapLogRecord(event, "boot-1", new Date("2026-11-12T12:00:00Z"))).toMatchObject({
       phase: "start",
+      runtime_path: "/home/user/.compozy/bin/compozy",
       readiness: { phase: "serving", step: "resumeBootInterruptedSessions" },
     });
     // A lifecycle phase this app does not know yet is still a valid event.
     const unknown = JSON.stringify({ ...serving, readiness: { phase: "warming" } });
     expect(parseBootstrapEvent(unknown)).toMatchObject({ readiness: { phase: "warming" } });
+  });
+
+  it("Should accept upgrade phase and typed upgrade error payloads and log them", () => {
+    const upgrading = {
+      type: "bootstrap",
+      phase: "upgrade",
+      status: "started",
+      resolution: "start",
+      message: "Upgrading CompozyOS data.",
+    };
+    expect(parseBootstrapEvent(JSON.stringify(upgrading))).toMatchObject(upgrading);
+    const failed = {
+      type: "bootstrap",
+      phase: "failed",
+      status: "failed",
+      classification: "database-upgrade-disk-space",
+      message: "database_upgrade_disk_space",
+      upgrade: {
+        code: "database_upgrade_disk_space",
+        required_bytes: 9_000_000_000,
+        path: "/Users/maya/.compozy",
+        step: "disk_preflight",
+      },
+    };
+    const parsed = parseBootstrapEvent(JSON.stringify(failed));
+    if (!parsed) throw new Error("expected an upgrade failure event");
+    expect(parsed).toMatchObject(failed);
+    expect(bootstrapLogRecord(parsed, "boot-1", new Date("2026-12-08T12:00:00Z"))).toMatchObject({
+      phase: "failed",
+      upgrade: failed.upgrade,
+    });
+  });
+
+  it.each([
+    { upgrade: null },
+    { upgrade: {} },
+    { upgrade: { code: "" } },
+    { upgrade: { code: "database_upgrade_disk_space", required_bytes: -1 } },
+    { upgrade: { code: "database_upgrade_disk_space", required_bytes: 1.5 } },
+    { upgrade: { code: "database_upgrade_failed", path: 123 } },
+    { upgrade: { code: "database_upgrade_failed", step: 4 } },
+  ])("Should reject malformed upgrade evidence %#", extra => {
+    const base = { type: "bootstrap", phase: "failed", status: "failed", message: "x" };
+    expect(parseBootstrapEvent(JSON.stringify({ ...base, ...extra }))).toBeNull();
   });
 
   it.each([

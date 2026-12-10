@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const routeNotTakenOutputRefPrefix = "route_not_taken:"
@@ -37,7 +36,7 @@ func evaluateRouteNode(
 	node dsl.Node,
 	outputs *[]GenerationOutput,
 	diagnostics *gateEvaluationCollector,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	namespace, err := runtimeNamespaceWithHistory(
 		run,
 		generation,

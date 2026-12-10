@@ -1636,6 +1636,53 @@ func TestResumeFailureRestoresStoppedMetadata(t *testing.T) {
 	if got := metaAfter.StopDetail; got != metaBefore.StopDetail {
 		t.Fatalf("meta stop detail after failed resume = %q, want %q", got, metaBefore.StopDetail)
 	}
+
+	// Invariant: a failed recorder open leaves a logical session durably stopped and resumable.
+	// Owner: accepted resume settlement. Suite: TestResumeFailureRestoresStoppedMetadata.
+	t.Run("Should restore a logical resume's catalog row when its recorder cannot open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		failure := errors.New("recorder unavailable")
+		var fail atomic.Bool
+		h := newDeriveHarness(t, func(_ *globaldb.GlobalDB) Option {
+			return WithStore(func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+				if fail.Load() {
+					return nil, failure
+				}
+				return sessiondb.OpenSessionDB(ctx, owner, path)
+			})
+		}, func(_ *globaldb.GlobalDB) Option {
+			return WithQueryStore(
+				func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+					return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+				},
+			)
+		})
+		created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID,
+		}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		fail.Store(true)
+		_, err = h.manager.Resume(ctx, created.ID)
+		fail.Store(false)
+		if !errors.Is(err, failure) {
+			t.Fatalf("Resume() error = %v, want recorder failure", err)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			ID: created.ID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 1 || rows[0].State != string(StateStopped) {
+			t.Fatalf("catalog after failed resume = %+v, %v, want stopped row", rows, err)
+		}
+		if _, err := h.manager.Resume(ctx, created.ID); err != nil {
+			t.Fatalf("Resume() after recorder recovery = %v", err)
+		}
+	})
 }
 
 func TestResumeRejectsMissingWorktreeWithoutMutatingMetadata(t *testing.T) {
@@ -2597,18 +2644,11 @@ func lastStartCall(h *harness) acp.StartOpts {
 // primary route (IT-005, UT-026, UT-027, UT-029).
 func TestResumeAcceptedRouteAffinity(t *testing.T) {
 	t.Parallel()
-	t.Run("Should resume the unchanged coordinator role environment after persisted stop", func(t *testing.T) {
+	t.Run("Should refuse resuming a historical coordinator session after persisted stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		installFallbackAgent(t, h)
-		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
-		if err != nil {
-			t.Fatal(err)
-		}
 		route := claudeSeatOneRoute(h)
-		route.SessionEnv = compozyconfig.SessionEnv{"ROLE_PATH": {Ref: "env:PATH", Required: true}}
-		workspace.Config.Roles.Coordinator.FallbackChain = []compozyconfig.RoleFallback{route}
-		h.resolver.upsert(&workspace)
 		created, err := h.manager.Create(t.Context(), new(CreateOpts{
 			AgentName: "reviewer",
 			Workspace: h.workspaceID,
@@ -2620,28 +2660,17 @@ func TestResumeAcceptedRouteAffinity(t *testing.T) {
 			Provider:   route.Provider,
 			Model:      route.Model,
 			Command:    route.Command,
-			SessionEnv: route.SessionEnv,
 			ChainOwner: ChainOwnerCaller,
 		}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		meta := readMeta(t, created.MetaPath())
 		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
 			t.Fatal(err)
 		}
 		resumed, err := h.manager.Resume(t.Context(), created.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { reportSessionStop(t, h, resumed.ID) })
-		call := lastStartCall(h)
-		if call.ResumeSessionID != derefString(meta.ACPSessionID) || envValue(call.Env, "ROLE_PATH") == "" {
-			t.Fatalf(
-				"coordinator route lost on resume: native=%q environment-present=%t",
-				call.ResumeSessionID,
-				envValue(call.Env, "ROLE_PATH") != "",
-			)
+		if resumed != nil || !errors.Is(err, ErrCoordinatorSessionRetired) {
+			t.Fatalf("Resume(coordinator) = (%#v, %v), want nil and ErrCoordinatorSessionRetired", resumed, err)
 		}
 	})
 
@@ -4046,6 +4075,74 @@ func TestCurrentExecutionDirectory(t *testing.T) {
 				if got := deriveSourceCWD(meta); got != want {
 					t.Fatalf("derived cwd = %q, want %q", got, want)
 				}
+			}
+		})
+	}
+}
+
+func TestResumeReplayNativeAgyCommands(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, command string
+		quoted        bool
+	}{
+		{"Should protect native agy replay", "agy acp", true},
+		{"Should protect native Antigravity replay", "antigravity --agent synthetic acp", true},
+		{"Should preserve another provider replay", "codex-acp", false},
+		{"Should preserve an agy wrapper replay", "wrapper agy acp", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			target := createSession(t, h)
+			text := "/goal\nUse /compact and /tmp/file"
+			if err := h.manager.recordEvent(t.Context(), target, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, Text: text, TurnID: "historical-turn",
+				Timestamp: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := rebuildReplayContext{workspace: &workspace, command: tc.command}
+			block, _, err := h.manager.buildResumeReplay(t.Context(), target, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := text
+			if tc.quoted {
+				want = "/\u2060goal\nUse /\u2060compact and /tmp/file"
+			}
+			messages := resumeReplayMessagesFromPrompt(t, block)
+			if len(messages) != 1 || messages[0].Content != want {
+				t.Fatalf("replay = %#v, want content %q", messages, want)
+			}
+			rebound, _, err := h.manager.reboundResumeReplay(target, block, options)
+			if err != nil || rebound != block {
+				t.Fatalf("rebound replay changed: %q, error %v", rebound, err)
+			}
+			if tc.quoted {
+				target.setPendingResumeReplay(block)
+				pending := target.runtimeBindingSnapshot().pendingResumeReplay
+				options.command = "codex-acp"
+				relaunched, _, err := h.manager.reboundResumeReplay(target, pending, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				restored := resumeReplayMessagesFromPrompt(t, relaunched)
+				if len(restored) != 1 || restored[0].Content != text {
+					t.Fatalf("non-native replay = %#v, want canonical content %q", restored, text)
+				}
+			}
+			rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeUserMessage})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("stored messages = %#v, error %v", rows, err)
+			}
+			event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+			if err != nil || event.Text != text {
+				t.Fatalf("stored text changed: %#v, error %v", event, err)
 			}
 		})
 	}

@@ -1163,6 +1163,7 @@ describe("useSessionLiveTail", () => {
       result_truncated: false,
       error: null,
       wait_timed_out: false,
+      archived_at: null,
       delivery: "none",
       started_at: "2026-10-08T21:00:00.000Z",
       settled_at: null,

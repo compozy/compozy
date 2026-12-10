@@ -343,10 +343,6 @@ func TestLoopOpenAPIContract(t *testing.T) {
 						assertParameter(t, operation, parameter, openapi3.ParameterInHeader, false)
 					case "scope":
 						assertParameter(t, operation, parameter, openapi3.ParameterInQuery, true)
-					case "state":
-						assertParameter(
-							t, operation, parameter, openapi3.ParameterInQuery, tc.name == "list nodes",
-						)
 					default:
 						assertParameter(t, operation, parameter, openapi3.ParameterInQuery, false)
 					}

@@ -53,6 +53,10 @@ import type {
   StreamSessionCatalogErrors,
   StreamSessionCatalogResponse,
   StreamSessionCatalogResponses,
+  StreamSessionComponentLiveData,
+  StreamSessionComponentLiveErrors,
+  StreamSessionComponentLiveResponse,
+  StreamSessionComponentLiveResponses,
   StreamSessionData,
   StreamSessionErrors,
   StreamSessionResponse,
@@ -61,10 +65,6 @@ import type {
   StreamSettingsObservabilityLogTailErrors,
   StreamSettingsObservabilityLogTailResponse,
   StreamSettingsObservabilityLogTailResponses,
-  StreamTaskData,
-  StreamTaskErrors,
-  StreamTaskResponse,
-  StreamTaskResponses,
   StreamTerminalCatalogData,
   StreamTerminalCatalogErrors,
   StreamTerminalCatalogResponse,
@@ -256,6 +256,25 @@ export const streamSessionCatalog = <ThrowOnError extends boolean = true>(
   });
 
 /**
+ * Stream live transcript component frames
+ *
+ * @stability experimental
+ */
+export const streamSessionComponentLive = <ThrowOnError extends boolean = true>(
+  options: Options<StreamSessionComponentLiveData, ThrowOnError, StreamSessionComponentLiveResponse>
+): Promise<ServerSentEventsResult<StreamSessionComponentLiveResponses>> =>
+  (options.client ?? client).sse.get<
+    StreamSessionComponentLiveResponses,
+    StreamSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  >({
+    responseStyle: "data",
+    url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream",
+    ...options,
+  });
+
+/**
  * Stream raw session events or fenced transcript changes for a Global session
  */
 export const streamGlobalSession = <ThrowOnError extends boolean = true>(
@@ -290,18 +309,6 @@ export const streamSettingsObservabilityLogTail = <ThrowOnError extends boolean 
   >({
     responseStyle: "data",
     url: "/api/settings/observability/log-tail",
-    ...options,
-  });
-
-/**
- * Stream task-native live events for one task
- */
-export const streamTask = <ThrowOnError extends boolean = true>(
-  options: Options<StreamTaskData, ThrowOnError, StreamTaskResponse>
-): Promise<ServerSentEventsResult<StreamTaskResponses>> =>
-  (options.client ?? client).sse.get<StreamTaskResponses, StreamTaskErrors, ThrowOnError, "data">({
-    responseStyle: "data",
-    url: "/api/tasks/{id}/stream",
     ...options,
   });
 

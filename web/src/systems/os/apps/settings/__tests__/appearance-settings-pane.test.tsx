@@ -15,7 +15,7 @@ import { act, cleanup, render, renderHook, screen, waitFor, within } from "@test
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { OsShellContext, type OsShellHandle } from "../../../contexts/os-shell-context";
 import { WindowManagerRuntime } from "../../../runtime/window-manager-runtime";
@@ -70,7 +70,7 @@ function json(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 }
 
-let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+let fetcher: MockInstance<typeof globalThis.fetch>;
 
 async function shellWrites() {
   const bodies: unknown[] = [];

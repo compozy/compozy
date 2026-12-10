@@ -63,37 +63,15 @@ func (m *Manager) runPromptPumpLoop(run *promptPumpRun) {
 				continue
 			}
 			if !ok {
-				if m.flushPromptPumpRun(run, &loop, coalescer) {
-					return
-				}
 				break
 			}
-			// Track tools before batching; only a waiting boundary needs an immediate durable flush.
-			boundary := run.session.trackSteerToolEvent(event, run.turnState.turnID)
-			if coalescer.append(event, runtimeEvent || boundary) {
-				if !coalescer.shouldFlush() {
-					continue
-				}
-				if m.flushPromptPumpRun(run, &loop, coalescer) {
-					return
-				}
-				continue
-			}
-			if m.flushPromptPumpRun(run, &loop, coalescer) {
+			if m.batchPromptPumpEvent(run, &loop, coalescer, event, runtimeEvent) {
 				return
 			}
-			if coalescer.append(event, runtimeEvent || boundary) {
-				if !coalescer.shouldFlush() {
-					continue
-				}
-				if m.flushPromptPumpRun(run, &loop, coalescer) {
-					return
-				}
-				continue
-			}
-			if m.handlePromptPumpRun(run, &loop, event, runtimeEvent) {
-				return
-			}
+		}
+		coalescer.finishReply()
+		if m.flushPromptPumpRun(run, &loop, coalescer) {
+			return
 		}
 		terminal, ok := promptStreamFailureWithoutTerminal(run, &loop)
 		if !ok {
@@ -106,6 +84,24 @@ func (m *Manager) runPromptPumpLoop(run *promptPumpRun) {
 			return
 		}
 	}
+}
+
+func (m *Manager) batchPromptPumpEvent(
+	run *promptPumpRun,
+	loop *promptPumpLoopState,
+	coalescer *promptChunkCoalescer,
+	event acp.AgentEvent,
+	runtimeEvent bool,
+) bool {
+	if run.session.hasProviderSecretRedactions() {
+		event = coalescer.redactReply(event)
+	}
+	// Track tool ingress before deciding whether a waiting boundary needs a durable flush.
+	boundary := run.session.trackSteerToolEvent(event, run.turnState.turnID)
+	if coalescer.append(event, runtimeEvent || boundary) {
+		return coalescer.shouldFlush() && m.flushPromptPumpRun(run, loop, coalescer)
+	}
+	return m.flushPromptPumpRun(run, loop, coalescer) || m.handlePromptPumpRun(run, loop, event, runtimeEvent)
 }
 
 func promptStreamFailureWithoutTerminal(

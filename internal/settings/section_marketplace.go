@@ -32,7 +32,7 @@ func (s *service) updateMarketplaceSection(ctx context.Context, req SectionUpdat
 	if current.Timeout != desired.Timeout {
 		changed = append(changed, "marketplace.catalog.timeout")
 	}
-	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		for _, field := range []struct{ key, value string }{
 			{"base_url", desired.BaseURL}, {marketplaceTTLKey, desired.TTL}, {sectionsTimeoutKey, desired.Timeout},
 		} {

@@ -1,6 +1,6 @@
 ---
 name: compozy
-description: Operate CompozyOS. Use when working with CompozyOS sessions, agents, native tools, skills, tasks, Loops, Goals, Terminal, desktops and windows, automation, extensions, or configuration. Don't use for unrelated projects.
+description: Operate CompozyOS. Use when working with CompozyOS sessions, agents, native tools, skills, Loops, Goals, Terminal, desktops and windows, automation, extensions, or configuration. Don't use for unrelated projects.
 metadata:
   compozy:
     version: 1
@@ -24,15 +24,18 @@ Also read the applicable references below before the operation. Paths are relati
 - Sessions and daemon lifecycle/debugging; MCP serve; User scope and All projects; provider models, ACP options, reasoning, Fast, pricing and usage: references/runtime-operations.md.
 - Desktop app attachment, recovery and host/app updates: references/desktop.md.
 - Agent definitions, provider defaults/authentication, permissions, workspace access, MCP sidecars: references/agent-definitions.md.
+- Verify a source-backed always-on agent before its first automatic check: references/agent-definitions.md (First-Run Verification).
 - Background roles, builtin identities and fallback routing: references/runtime-operations.md; references/agent-definitions.md.
 - Virtual desktops, windows and layouts: references/window-management.md.
 - Terminals, command execution, input and journal: references/terminal.md.
 - Skill proposals, installation scope and operator review: references/skill-authoring.md.
 - Explicit always-on notes/memory: references/agent-memory.md.
-- Daemon Tasks: claims, leases, coordination, review and recovery; subagent delegation/status/cancel: references/tasks-and-orchestration.md.
+- Loop executions, quarantine recovery, scheduler controls, session orchestration, subagent delegation, safe spawn, and archived Task export: references/tasks-and-orchestration.md.
 - Loops and Goals: author, run, approve, observe, stop and `/goal`: references/loops.md.
 - Extension install, build, dev, publish, remove, kits, secrets and hooks: references/extensions.md.
+- Start and inspect a Swarm, add member sessions, and configure defaults: references/swarm.md.
 - Extension code, manifests, permissions, SDK declarations and palette contributions: references/extension-authoring.md; references/extensions.md.
+- Discover, read and develop session panels: references/session-panels.md.
 - Config keys/defaults/scopes/apply lifecycle, including `runtime_mcp` and `external_default`; Automations and suggestions: references/configuration.md.
 - For Remote Computers cloud readiness, verification keys and sign-in policy, read references/computers.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
@@ -41,7 +44,7 @@ Also read the applicable references below before the operation. Paths are relati
 
 Command palette operations use `references/native-tools.md`. Tool/skill discovery, Marketplace, manual MCP management, MCP approvals, a session's missing MCP tools, runtime MCP inventory and Copy to CompozyOS use `references/tools-and-skills.md`. Authorized CLI fallbacks are indexed in `references/cli-fallback.md`; a denied native capability does not authorize a fallback.
 
-Read **references/tasks-and-orchestration.md in full** before exercising daemon Task authority or submitting a review verdict. A delegated assignment or role label alone grants no Task claim, lease or review authority.
+Read **references/tasks-and-orchestration.md in full** before coordinating Loop executions, quarantined node recovery, or worker delegation. A delegated assignment or role label alone grants no Task claim or Loop execution lease authority; daemon Tasks were removed in v0.9.0 and Loop execution leases are daemon-owned.
 
 ## Delegation
 
@@ -56,7 +59,7 @@ provider's tool or when CompozyOS subagent tools are withheld or unavailable.
 
 Use `compozy__monitor_create` for external waits: `kind: "pull_request"` for PR checks/reviews (armed across wakes until the PR ends), `kind: "timer"` for delays. For other commands, call `compozy__terminal_exec` with executable in `command` and arguments in `args`; on `still_running`, register `kind: "terminal"` with the returned `terminal_id`. Never substitute shell polling or provider-internal background tasks/wakeups: they cannot start a CompozyOS turn. If policy withholds the terminal/monitor tools, shell waits remain allowed. Keep doing independent work; end the turn only after delivery or when every remaining step depends on a registered monitor or subagent.
 
-Use public surfaces for session lifecycle, Task state/reviews, extension lifecycle, hooks and tools. Never edit SQLite, process internals or generated projections directly. Confirm mutations through structured reads.
+Use public surfaces for session lifecycle, Loop runs/executions, extension lifecycle, hooks and tools. Never edit SQLite, process internals or generated projections directly. Confirm mutations through structured reads.
 
 ## Incomplete references and errors
 

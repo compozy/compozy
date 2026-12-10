@@ -17,6 +17,7 @@ type ExtensionToolRuntimeDescriptor struct {
 	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
 	Preview             string                `json:"preview,omitempty"`
 	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
+	ResultComponent     string                `json:"result_component,omitempty"`
 	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
 	InputSchemaDigest   string                `json:"input_schema_digest"`
 	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
@@ -51,12 +52,20 @@ func (d ExtensionToolRuntimeDescriptor) Validate() error {
 	return nil
 }
 
+// ToolCaller identifies who caused the daemon to invoke an extension tool.
+type ToolCaller struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
 // ExtensionToolCallRequest is the extension host call request.
 type ExtensionToolCallRequest struct {
 	ToolID           ToolID                       `json:"tool_id"`
 	Handler          string                       `json:"handler"`
 	SessionID        string                       `json:"session_id,omitempty"`
 	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
 	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
 	Input            json.RawMessage              `json:"input"`
 }
@@ -114,6 +123,16 @@ type MCPToolCallResponse struct {
 	Result ToolResult `json:"result"`
 }
 
+// MCPAuthRefreshFailure is the redacted record of a failed MCP OAuth renewal.
+type MCPAuthRefreshFailure struct {
+	Class         string    `json:"class"`
+	HTTPStatus    int       `json:"http_status,omitempty"`
+	OAuthError    string    `json:"oauth_error,omitempty"`
+	GrantRejected bool      `json:"grant_rejected"`
+	Attempts      int       `json:"attempts"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
 // MCPAuthStatus is a redacted auth diagnostic for external MCP sources.
 type MCPAuthStatus struct {
 	Disabled     bool       `json:"disabled,omitzero"`
@@ -129,6 +148,8 @@ type MCPAuthStatus struct {
 	Refreshable  bool       `json:"refreshable"`
 	TokenPresent bool       `json:"token_present"`
 	Diagnostic   string     `json:"diagnostic,omitempty"`
+	// LastRefreshFailure is the latest failed renewal of the current grant, if any.
+	LastRefreshFailure *MCPAuthRefreshFailure `json:"last_refresh_failure,omitempty"`
 	// Inherited reports that the caller's workspace or profile has no own definition and this
 	// status belongs to the broader scope that declares the server and owns its credential.
 	Inherited bool `json:"inherited,omitempty"`

@@ -33,6 +33,7 @@ export {
   deleteSettingsProvider,
   getSettingsMCPServer,
   getSettingsProvider,
+  listHookCatalog,
   listSettingsHooks,
   listSettingsMCPServers,
   listSettingsProviders,

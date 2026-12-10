@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -20,7 +21,6 @@ import (
 	marketplacepkg "github.com/compozy/compozy/internal/marketplace"
 	"github.com/compozy/compozy/internal/marketplace/pluginsource"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 	"github.com/google/go-cmp/cmp"
 )
@@ -581,10 +581,10 @@ func TestMarketplaceCatalog(t *testing.T) {
 		t.Parallel()
 
 		entry := marketplaceEntryForTest()
-		resolvedActor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+		resolvedActor, err := actorpkg.DeriveHumanContextForWorkspace(
 			"marketplace-resolver",
 			"ws-alpha",
-			taskpkg.OriginKindWeb,
+			actorpkg.OriginKindWeb,
 			"marketplace.test",
 		)
 		if err != nil {
@@ -598,7 +598,7 @@ func TestMarketplaceCatalog(t *testing.T) {
 			},
 			listScopedFn: func(
 				_ context.Context,
-				actor taskpkg.ActorContext,
+				actor actorpkg.Context,
 			) ([]contract.ExtensionPayload, error) {
 				scopedCalls++
 				if actor.Actor.Ref != "marketplace-resolver" ||
@@ -638,7 +638,7 @@ func TestMarketplaceCatalog(t *testing.T) {
 			},
 			Extensions: service,
 			Logger:     testutil.DiscardLogger(),
-			TaskActorContextResolver: func(_ *gin.Context, action string) (taskpkg.ActorContext, error) {
+			ActorContextResolver: func(_ *gin.Context, action string) (actorpkg.Context, error) {
 				resolvedActions = append(resolvedActions, action)
 				return resolvedActor, nil
 			},
@@ -1367,10 +1367,10 @@ func TestMarketplaceCatalogProfileWorkspace(t *testing.T) {
 	t.Run("Should retain both profile and workspace in a catalog continuation", func(t *testing.T) {
 		t.Parallel()
 		entry := marketplaceEntryForTest()
-		actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+		actor, err := actorpkg.DeriveHumanContextForWorkspace(
 			"operator",
 			"ws-a",
-			taskpkg.OriginKindHTTP,
+			actorpkg.OriginKindHTTP,
 			"marketplace.browse",
 		)
 		if err != nil {
@@ -1397,7 +1397,7 @@ func TestMarketplaceCatalogProfileWorkspace(t *testing.T) {
 		}
 		installedNow := true
 		h.Extensions = extensionServiceStub{
-			listScopedFn: func(_ context.Context, got taskpkg.ActorContext) ([]contract.ExtensionPayload, error) {
+			listScopedFn: func(_ context.Context, got actorpkg.Context) ([]contract.ExtensionPayload, error) {
 				if !installedNow {
 					return nil, nil
 				}

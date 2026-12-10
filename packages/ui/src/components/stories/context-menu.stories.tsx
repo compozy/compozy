@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, waitFor, within } from "storybook/test";
 import { Dialog, DialogContent, DialogTitle } from "../dialog";
@@ -137,5 +138,75 @@ export const DestinationMenu: Story = {
   ),
   play: async ({ canvasElement }) => {
     await openContextMenu(canvasElement, "Right-click a dock app", "Open in new window");
+  },
+};
+
+function pointAnchor(x: number, y: number) {
+  return { getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) };
+}
+
+function AnchoredContextMenuDemo() {
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+
+  return (
+    <>
+      <div
+        className="grid h-24 w-64 place-items-center rounded-md border border-dashed border-line-strong text-small-body text-subtle select-none"
+        onContextMenu={event => {
+          event.preventDefault();
+          setPoint({ x: event.clientX, y: event.clientY });
+        }}
+      >
+        Right-click anywhere here
+      </div>
+      {point !== null ? (
+        <ContextMenu
+          open
+          onOpenChange={next => {
+            if (!next) setPoint(null);
+          }}
+        >
+          <ContextMenuContent anchor={pointAnchor(point.x, point.y)}>
+            <ContextMenuItem>Open session</ContextMenuItem>
+            <ContextMenuItem>Rename session</ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem variant="destructive">Archive session</ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      ) : null}
+    </>
+  );
+}
+
+/** Controlled context menu anchored to a virtual pointer position without ContextMenuTrigger. */
+export const AnchoredAtPoint: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A controlled context menu anchored to an explicit virtual point without `ContextMenuTrigger`, for dense lists and cards that mount the menu root lazily on right-click.",
+      },
+    },
+  },
+  render: () => <AnchoredContextMenuDemo />,
+  play: async ({ canvasElement, userEvent }) => {
+    const surface = within(canvasElement).getByText("Right-click anywhere here");
+    const rect = surface.getBoundingClientRect();
+    surface.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: Math.round(rect.left + rect.width / 2),
+        clientY: Math.round(rect.top + rect.height / 2),
+      })
+    );
+    const body = within(document.body);
+    await waitFor(() => {
+      const menu = body.getByRole("menu");
+      expect(within(menu).getByRole("menuitem", { name: "Archive session" })).toBeInTheDocument();
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
   },
 };

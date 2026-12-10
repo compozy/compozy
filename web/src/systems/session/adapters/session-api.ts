@@ -248,12 +248,16 @@ export async function setSessionRuntime(
   id: string,
   params: SetSessionRuntimeRequest,
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string
 ): Promise<SessionPayload> {
   const { data, error, response } = await apiClientFor(computerId).PUT(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/runtime",
     {
-      params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
+        query: { profile },
+      },
       body: params,
       signal,
     }

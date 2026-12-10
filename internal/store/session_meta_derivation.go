@@ -13,14 +13,16 @@ const (
 	SessionNativeStateFailed  = "failed"
 )
 
-// SessionDerivation is the derive record persisted in a continued or forked child's
+// SessionDerivation is the derive record persisted in a continued, forked, or moved session's
 // metadata document. It is written once at creation; only the native bootstrap state,
 // the pending route (cleared by an explicit runtime choice), and the first-prompt state
 // change afterwards.
 type SessionDerivation struct {
+	ForkedFromMoved bool                    `json:"forked_from_moved,omitzero"`
 	Kind            LineageKind             `json:"kind"`
 	SourceSessionID string                  `json:"source_session_id"`
 	IdempotencyKey  string                  `json:"idempotency_key"`
+	ReplaceSource   bool                    `json:"replace_source,omitempty"`
 	Seed            string                  `json:"seed"`
 	Native          *SessionNativeBootstrap `json:"native,omitzero"`
 	PendingRoute    *SessionPendingRoute    `json:"pending_route,omitzero"`
@@ -31,6 +33,7 @@ type SessionDerivation struct {
 
 // SessionDerivedHistory records the source cut and the two populations shown in the child.
 type SessionDerivedHistory struct {
+	CopyOmittedCount   *int  `json:"copy_omitted_count,omitzero"`
 	ThroughSequence    int64 `json:"through_sequence"`
 	MessageCount       int   `json:"message_count"`
 	ReplayMessageCount int   `json:"replay_message_count"`
@@ -73,6 +76,7 @@ type SessionFirstPrompt struct {
 // bounded, pruned canonical transcript taken from one source snapshot. MessagesJSON is
 // never rewritten; Consumed records the prompt dispatch that first carried it.
 type SessionImportedContext struct {
+	SourceComputerName   string                             `json:"source_computer_name,omitempty"`
 	SourceSessionID      string                             `json:"source_session_id"`
 	Kind                 LineageKind                        `json:"kind"`
 	OriginAgentName      string                             `json:"origin_agent_name"`
@@ -107,6 +111,9 @@ func CloneSessionDerivation(derivation *SessionDerivation) *SessionDerivation {
 	cloned := *derivation
 	if derivation.History != nil {
 		cloned.History = new(*derivation.History)
+		if derivation.History.CopyOmittedCount != nil {
+			cloned.History.CopyOmittedCount = new(*derivation.History.CopyOmittedCount)
+		}
 	}
 	if derivation.Native != nil {
 		native := *derivation.Native

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -303,24 +302,32 @@ func (r *RuntimeRegistry) listValidatedProvider(
 	var descriptors []Descriptor
 	var err error
 	complete := true
-	if listing, ok := provider.(interface {
+	switch typed := provider.(type) {
+	case interface {
+		listProjectionBorrowed(context.Context, Scope) ([]Descriptor, bool, error)
+	}:
+		descriptors, complete, err = typed.listProjectionBorrowed(ctx, scope)
+	case interface {
 		listProjection(context.Context, Scope) ([]Descriptor, bool, error)
-	}); ok {
-		descriptors, complete, err = listing.listProjection(ctx, scope)
-	} else {
+	}:
+		descriptors, complete, err = typed.listProjection(ctx, scope)
+	default:
 		descriptors, err = provider.List(ctx, scope)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("tools: list provider %s: %w", sourceKey(provider.ID()), err)
 	}
-	slices.SortFunc(descriptors, func(a Descriptor, b Descriptor) int {
+	compareDescriptorID := func(a Descriptor, b Descriptor) int {
 		return strings.Compare(a.ID.String(), b.ID.String())
-	})
+	}
+	if !slices.IsSortedFunc(descriptors, compareDescriptorID) {
+		slices.SortFunc(descriptors, compareDescriptorID)
+	}
 	validated := &r.validatedListings
 	validated.mu.Lock()
 	defer validated.mu.Unlock()
 	// Exact Go-value equality avoids re-parsing schemas while retaining non-JSON policy metadata.
-	if previous, ok := validated.entries[key]; ok && reflect.DeepEqual(previous, descriptors) {
+	if previous, ok := validated.entries[key]; ok && DescriptorsEqual(previous, descriptors) {
 		return previous, complete, nil
 	}
 	valid := make([]Descriptor, 0, len(descriptors))

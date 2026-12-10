@@ -13,7 +13,7 @@ import {
   type OnConnectEnd,
 } from "@xyflow/react";
 
-import "@xyflow/react/dist/style.css";
+import "@xyflow/react/style.css";
 
 import { useThemePreference } from "@/systems/theme";
 
@@ -21,6 +21,7 @@ import type { EditorEdge, EditorNode } from "../../lib/codec";
 import {
   EDITOR_NODE_HEIGHT,
   EDITOR_NODE_WIDTH,
+  LOOP_EDITOR_FIT_VIEW_OPTIONS,
   editorNodeHeight,
 } from "../../lib/loop-editor-layout";
 import { buildDisplayEdges, LOOP_EDITOR_EDGE_TYPE } from "../../lib/loop-editor-route-edges";
@@ -148,13 +149,13 @@ export function LoopEditorCanvas({
 
   return (
     <ReactFlow
-      colorMode={resolvedTheme}
+      forceColorMode={resolvedTheme}
       nodes={displayNodes}
       edges={displayEdges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      onNodesChange={onNodesChange}
-      onEdgesChange={onEdgesChange}
+      onNodesChange={changes => onNodesChange(changes.toArray())}
+      onEdgesChange={changes => onEdgesChange(changes.toArray())}
       onNodesDelete={onNodesDelete}
       onConnect={onConnect}
       onConnectEnd={handleConnectEnd}
@@ -167,6 +168,8 @@ export function LoopEditorCanvas({
       onPaneClick={() => onSelectNode(null)}
 
       fitView
+      fitViewOptions={LOOP_EDITOR_FIT_VIEW_OPTIONS}
+      elevateEdgesOnSelect={false}
       minZoom={0.4}
       maxZoom={1.6}
       proOptions={{ hideAttribution: true }}

@@ -153,12 +153,14 @@ func (r ClarifyAnswerRequest) Normalize(question ClarifyQuestion) (ClarifyAnswer
 
 // ClarifyPending is the complete live projection for one unresolved question.
 type ClarifyPending struct {
-	RequestID   string    `json:"request_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	SessionID   string    `json:"session_id"`
-	AgentName   string    `json:"agent_name"`
-	Question    string    `json:"question"`
-	Choices     []string  `json:"choices,omitempty"`
+	RequestID   string   `json:"request_id"`
+	WorkspaceID string   `json:"workspace_id"`
+	SessionID   string   `json:"session_id"`
+	AgentName   string   `json:"agent_name"`
+	Question    string   `json:"question"`
+	Choices     []string `json:"choices,omitempty"`
+	// ChoicesOnly prevents the operator from offering free text.
+	ChoicesOnly bool      `json:"-"`
 	AskedAt     time.Time `json:"asked_at"`
 	Deadline    time.Time `json:"deadline"`
 }

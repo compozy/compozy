@@ -86,7 +86,7 @@ function briefingWeight(tone: LoopBriefingTone): LoopBriefingWeight {
  */
 const BLOCKER_LABELS: Record<string, string> = {
   approval: "An approval is waiting for you",
-  quarantine: "A step is quarantined and needs a decision",
+  quarantine: "A step needs a decision",
   request: "A question is waiting for your answer",
   failure: "A step failed",
   backoff: "Waiting to retry",

@@ -18,13 +18,13 @@ const (
 	kindProvider
 	kindModel
 	kindSession
-	kindTask
 	kindLoop
 	kindAutomation
 	kindWorktree
 	kindSessionFolder
 	kindWorkspaceFolder
 	kindExtension
+	kindExtensionComponent
 	kindComputer
 	kindVault
 	kindToolset

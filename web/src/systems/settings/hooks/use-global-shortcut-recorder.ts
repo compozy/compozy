@@ -8,6 +8,7 @@ import {
   type WindowManagerSettingsSection,
 } from "@/systems/os";
 
+import { withExpectedRevisionOption } from "../lib/revision";
 import {
   globalShortcutRecorderLogic,
   type GlobalShortcutConflict,
@@ -59,9 +60,10 @@ export function useGlobalShortcutRecorder(
       event.stopPropagation();
       const commandId = recording;
       const desired = { ...section.config.globalShortcuts, [commandId]: chord };
+      const expectedRevision = section.revision;
       store.trigger.recordingStopped();
       store.trigger.errorCleared();
-      void commit({ globalShortcuts: desired })
+      void commit(withExpectedRevisionOption({ globalShortcuts: desired }, expectedRevision))
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({
@@ -72,7 +74,10 @@ export function useGlobalShortcutRecorder(
           if (cause instanceof WindowManagerSettingsError && cause.code === "shortcut_conflict") {
             store.trigger.conflictSet({
               announcement: `${shortcutLabel(chord)} is already used by another command.`,
-              conflict: { commandId, chord, owner: cause.owner ?? "", desired },
+              conflict: withExpectedRevisionOption(
+                { commandId, chord, owner: cause.owner ?? "", desired },
+                expectedRevision
+              ),
             });
             return;
           }
@@ -83,7 +88,7 @@ export function useGlobalShortcutRecorder(
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [commit, recording, section.config.globalShortcuts, store]);
+  }, [commit, recording, section.config.globalShortcuts, section.revision, store]);
 
   return {
     recording,
@@ -97,7 +102,12 @@ export function useGlobalShortcutRecorder(
     overwrite: () => {
       if (conflict === null) return;
       store.trigger.errorCleared();
-      void commit({ globalShortcuts: conflict.desired, overwrite: true })
+      void commit(
+        withExpectedRevisionOption(
+          { globalShortcuts: conflict.desired, overwrite: true },
+          conflict.expectedRevision
+        )
+      )
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({

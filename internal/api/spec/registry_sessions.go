@@ -169,6 +169,7 @@ func getSessionByIDOperationSpec() OperationSpec {
 		Parameters: withProfileScope(
 			pathParam("session_id", "Session id"),
 			boolQueryParam("include_health", "Include metadata-only session health when available"),
+			boolQueryParam("skip_mcp_summary", "Omit the MCP summary when the caller only needs session metadata"),
 		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SessionResponse{}},

@@ -65,6 +65,12 @@ func (m *Manager) RequestCompactionWithOpts(
 	if target == "" {
 		return CompactionRequestResult{}, nil, errors.New("session: session id is required")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, target, moveWrite)
+	if err != nil {
+		return CompactionRequestResult{}, nil, err
+	}
+	defer releaseMove()
+	defer m.trackPromptAdmission(target)()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return CompactionRequestResult{}, nil, err
 	}

@@ -326,7 +326,7 @@ describe("useProfileSwitchWindowSweep", () => {
       w_gone: deskWindow("w_gone", "/agents/builder/sessions/s_gone"),
       // A malformed escape the route parser throws on; it must not abort the sweep.
       w_bad: deskWindow("w_bad", "/agents/builder/sessions/%E0%A4%A"),
-      w_tasks: deskWindow("w_tasks", "/tasks"),
+      w_loops: deskWindow("w_loops", "/loops"),
     };
     const state = (isLive: boolean) =>
       ({

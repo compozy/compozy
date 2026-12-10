@@ -25,7 +25,7 @@ func newMarketplaceSourcesCommand(deps commandDeps) *cobra.Command {
 
 func newMarketplaceSourcesListCommand(deps commandDeps) *cobra.Command {
 	list := &cobra.Command{
-		Use:   "list",
+		Use:   agentListKey,
 		Short: "List configured sources and diagnostics",
 		Long:  "List configured sources and diagnostics.\n\nStability: experimental.",
 		Args:  cobra.NoArgs,
@@ -141,7 +141,7 @@ func marketplaceSourcesBundle(value any, sources []contract.MarketplaceSourcePay
 	}
 	bundle := listBundle(value, sources, "Marketplace Sources (experimental)",
 		[]string{"Name", cliOutputKindValue, authoredContextStateValue, "Plugins", "Source"}, "marketplace_sources",
-		[]string{"name", cliOutputKindKey, cliOutputStateKey, "plugins", "source"}, row, row)
+		[]string{"name", cliOutputKindKey, cliOutputStateKey, "plugins", cliOutputSourceKey}, row, row)
 	bundle.json = func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, value) }
 	return bundle
 }

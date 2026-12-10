@@ -6,9 +6,9 @@ SELECT lr.loop_name, COUNT(*) AS runs,
        SUM(CASE WHEN lr.status = 'done' THEN 1 ELSE 0 END) AS succeeded,
        SUM(CASE WHEN lr.status IN ('failed', 'blocked', 'exhausted', 'stalled') THEN 1 ELSE 0 END) AS failed
 FROM requested_names AS requested
-JOIN loop_runs AS lr INDEXED BY idx_loop_runs_catalog
+JOIN loop_runs AS lr INDEXED BY idx_loop_runs_profile_catalog
   ON lr.workspace_id = sqlc.arg(workspace_id) AND lr.loop_name = requested.loop_name
-WHERE (lr.workspace_id <> '' OR lr.profile_id = sqlc.arg(profile_id))
+WHERE lr.profile_id = sqlc.arg(profile_id)
  AND lr.created_at >= sqlc.arg(aggregate_after)
 GROUP BY lr.loop_name;
 
@@ -17,9 +17,9 @@ WITH requested_names(loop_name) AS (
   SELECT DISTINCT CAST(value AS TEXT) FROM json_each(sqlc.arg(names_json))
 ), latest_ids(id) AS (
   SELECT (
-    SELECT candidate.id FROM loop_runs AS candidate INDEXED BY idx_loop_runs_catalog
+    SELECT candidate.id FROM loop_runs AS candidate INDEXED BY idx_loop_runs_profile_catalog
     WHERE candidate.workspace_id = sqlc.arg(workspace_id)
- AND (candidate.workspace_id <> '' OR candidate.profile_id = sqlc.arg(profile_id))
+      AND candidate.profile_id = sqlc.arg(profile_id)
       AND candidate.loop_name = requested.loop_name
     ORDER BY candidate.created_at DESC, candidate.id DESC LIMIT 1
   )
@@ -32,19 +32,19 @@ FROM loop_runs AS lr JOIN latest_ids ON latest_ids.id = lr.id;
 SELECT q.id, q.workspace_id, q.loop_name, q.generation
 FROM loop_runs q
 WHERE q.workspace_id = sqlc.arg(workspace_id)
- AND (q.workspace_id <> '' OR q.profile_id = sqlc.arg(profile_id))
+  AND q.profile_id = sqlc.arg(profile_id)
   AND q.loop_name = sqlc.arg(loop_name)
   AND q.historical = 0
   AND q.status = 'queued'
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs active
-    WHERE active.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR active.profile_id = q.profile_id) AND active.loop_name = q.loop_name
+    WHERE active.workspace_id = q.workspace_id AND active.profile_id = q.profile_id AND active.loop_name = q.loop_name
       AND active.historical = 0
       AND active.status IN ('running', 'watching', 'needs-approval', 'paused')
   )
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs older
-    WHERE older.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR older.profile_id = q.profile_id) AND older.loop_name = q.loop_name
+    WHERE older.workspace_id = q.workspace_id AND older.profile_id = q.profile_id AND older.loop_name = q.loop_name
       AND older.historical = 0
       AND older.status = 'queued'
       AND (older.created_at < q.created_at OR (older.created_at = q.created_at AND older.id < q.id))
@@ -57,8 +57,8 @@ FROM loop_runs lr
 WHERE lr.status = 'running'
   AND lr.historical = 0
   AND NOT EXISTS (
-    SELECT 1 FROM task_runs tr
-    WHERE tr.loop_run_id = lr.id AND tr.run_kind = 'coordinator'
+    SELECT 1 FROM loop_executions tr
+    WHERE tr.loop_run_id = lr.id AND tr.kind = 'coordinator'
       AND tr.status IN ('queued', 'claimed', 'starting', 'running')
   )
 ORDER BY lr.created_at ASC, lr.id ASC;
@@ -70,27 +70,22 @@ WHERE q.status = 'queued'
   AND q.historical = 0
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs active
-    WHERE active.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR active.profile_id = q.profile_id) AND active.loop_name = q.loop_name
+    WHERE active.workspace_id = q.workspace_id AND active.profile_id = q.profile_id AND active.loop_name = q.loop_name
       AND active.historical = 0
       AND active.status IN ('running', 'watching', 'needs-approval', 'paused')
   )
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs older
-    WHERE older.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR older.profile_id = q.profile_id) AND older.loop_name = q.loop_name
+    WHERE older.workspace_id = q.workspace_id AND older.profile_id = q.profile_id AND older.loop_name = q.loop_name
       AND older.historical = 0
       AND older.status = 'queued'
       AND (older.created_at < q.created_at OR (older.created_at = q.created_at AND older.id < q.id))
   )
 ORDER BY q.created_at ASC, q.id ASC;
 
--- name: GetLastCoordinatorTaskIDForLoopRun :one
-SELECT task_id FROM task_runs
-WHERE loop_run_id = sqlc.arg(loop_run_id) AND run_kind = 'coordinator'
-ORDER BY queued_at DESC, id DESC LIMIT 1;
-
--- name: GetLastCoordinatorRunIDForLoopRun :one
-SELECT id FROM task_runs
-WHERE loop_run_id = sqlc.arg(loop_run_id) AND run_kind = 'coordinator'
+-- name: GetLastCoordinatorExecutionIDForLoopRun :one
+SELECT id FROM loop_executions
+WHERE loop_run_id = sqlc.arg(loop_run_id) AND kind = 'coordinator'
 ORDER BY queued_at DESC, id DESC LIMIT 1;
 
 -- name: GetLastLoopTokenTick :one
@@ -109,12 +104,12 @@ WHERE id = sqlc.arg(id);
 -- name: ListLoopGenerationOutputs :many
 SELECT output.generation, output.node_id, output.item_index, output.output_id, output.artifact_name,
        output.status, output.output_ref,
-       output.task_run_id, output.child_loop_run_id, output.resolved_runtime_json,
+       output.execution_id, output.child_loop_run_id, output.resolved_runtime_json,
        output.attempt, output.next_attempt_at, output.first_scheduled_at, output.epoch,
        COALESCE(run_link.session_id, '') AS session_id
 FROM loop_generation_outputs AS output
 JOIN loop_runs AS run ON run.id = output.loop_run_id
-LEFT JOIN task_runs AS run_link ON run_link.id = output.task_run_id
+LEFT JOIN loop_executions AS run_link ON run_link.id = output.execution_id
 WHERE output.loop_run_id = sqlc.arg(loop_run_id)
   AND output.generation = sqlc.arg(generation)
   AND run.workspace_id = sqlc.arg(workspace_id)
@@ -123,14 +118,14 @@ ORDER BY output.node_id ASC, output.item_index ASC;
 -- name: ListLoopRosterOutputs :many
 SELECT output.generation, output.node_id, output.item_index, output.output_id, output.artifact_name,
        output.status, output.output_ref,
-       output.task_run_id, output.child_loop_run_id, output.resolved_runtime_json,
+       output.execution_id, output.child_loop_run_id, output.resolved_runtime_json,
        output.attempt, output.next_attempt_at, output.first_scheduled_at, output.epoch,
-	   COALESCE(run_link.session_id, '') AS session_id,
-	   COALESCE(run_link.status, '') AS task_run_status,
-	   COALESCE(run_link.tokens_used, 0) AS task_run_tokens_used
+       COALESCE(run_link.session_id, '') AS session_id,
+       COALESCE(run_link.status, '') AS execution_status,
+       COALESCE(run_link.tokens_used, 0) AS execution_tokens_used
 FROM loop_generation_outputs AS output
 JOIN loop_runs AS run ON run.id = output.loop_run_id
-LEFT JOIN task_runs AS run_link ON run_link.id = output.task_run_id
+LEFT JOIN loop_executions AS run_link ON run_link.id = output.execution_id
 WHERE output.loop_run_id = sqlc.arg(loop_run_id)
   AND run.workspace_id = sqlc.arg(workspace_id)
 ORDER BY output.generation ASC, output.node_id ASC, output.item_index ASC;
@@ -155,7 +150,7 @@ WHERE output.loop_run_id = sqlc.arg(loop_run_id)
 
 -- name: RearmLoopApprovalGate :execrows
 UPDATE loop_generation_outputs
-SET status = 'pending', output_ref = NULL, task_run_id = NULL,
+SET status = 'pending', output_ref = NULL, execution_id = NULL,
     next_attempt_at = NULL, epoch = epoch + 1
 WHERE loop_run_id = sqlc.arg(loop_run_id)
   AND generation = sqlc.arg(generation)
@@ -181,7 +176,7 @@ WHERE loop_generation_outputs.loop_run_id = sqlc.arg(loop_run_id)
 SELECT output.status FROM loop_generation_outputs AS output
 JOIN loop_runs AS run ON run.id = output.loop_run_id
 WHERE output.loop_run_id = sqlc.arg(loop_run_id)
-  AND output.task_run_id = sqlc.arg(task_run_id)
+  AND output.execution_id = sqlc.arg(execution_id)
   AND run.workspace_id = sqlc.arg(workspace_id)
 ORDER BY output.generation DESC LIMIT 1;
 
@@ -375,6 +370,7 @@ ORDER BY criterion_id ASC;
 UPDATE loop_runs
 SET status = sqlc.arg(status),
     pause_requested = CASE WHEN sqlc.arg(clear_control_state) THEN 0 ELSE pause_requested END,
+    pause_reason = CASE WHEN sqlc.arg(status) != 'paused' THEN NULL ELSE pause_reason END,
     control_actor_kind = CASE WHEN sqlc.arg(clear_control_state) THEN NULL ELSE control_actor_kind END,
     control_actor_id = CASE WHEN sqlc.arg(clear_control_state) THEN NULL ELSE control_actor_id END,
     control_requested_at = CASE WHEN sqlc.arg(clear_control_state) THEN NULL ELSE control_requested_at END,

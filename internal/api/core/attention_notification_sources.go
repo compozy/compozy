@@ -9,60 +9,36 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
 
 func (h *BaseHandlers) bellNotificationItems(
 	c *gin.Context, observer attentionNotificationObserver, scope attention.Scope,
-) ([]contract.AttentionNotificationPayload, error) {
+) ([]contract.AttentionNotificationPayload, []contract.AttentionNotificationPayload, error) {
 	if h.Workspaces == nil || h.Loops == nil || h.Terminal == nil {
-		return nil, errors.New("api: notification sources are unavailable")
+		return nil, nil, errors.New("api: notification sources are unavailable")
 	}
 	ctx := c.Request.Context()
 	labels, err := h.bellWorkspaceLabels(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	items, err := h.sessionNotificationItems(ctx)
 	if err != nil {
-		return nil, err
-	}
-	actor, err := h.taskActorContext(c, taskActionOverview)
-	if err != nil {
-		return nil, err
-	}
-	// One all-population read replaces a global plus per-workspace fan-out: each inbox
-	// query re-prepares the catalog CTE, so the cost scaled with registered workspaces.
-	// Identity and workspace come from the task row, and unregistered workspaces stay out.
-	tasks, err := observer.TaskAttentionItems(ctx, observe.OverviewQuery{
-		ReadScope: store.ReadScope{AllProfiles: true}, Actor: actor.Actor, TaskScope: taskpkg.CatalogScopeAll,
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range tasks {
-		if _, registered := labels[item.WorkspaceID]; item.WorkspaceID != "" && !registered {
-			continue
-		}
-		items = append(items, contract.AttentionNotificationPayload{
-			ID: item.NotificationID, Kind: "task", SourceID: item.TaskID, WorkspaceID: item.WorkspaceID,
-			Title: item.Title, Detail: item.Kind, OccurredAt: item.OccurredAt,
-		})
+		return nil, nil, err
 	}
 	loops, err := h.loopNotificationItems(ctx, "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	items = append(items, loops...)
 	terminals, err := h.terminalNotificationItems(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, item := range terminals {
 		if _, registered := labels[item.WorkspaceID]; item.WorkspaceID == "" || registered {
@@ -71,21 +47,31 @@ func (h *BaseHandlers) bellNotificationItems(
 	}
 	upgrades, err := h.migrationNotificationItems(ctx, labels)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	items = append(items, upgrades...)
 	notices, err := h.queuedOperatorNotificationItems(ctx, scope, labels)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	items = append(items, notices...)
 	failures, err := h.automationFailureNotificationItems(ctx, observer, scope, labels)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	items = append(items, failures...)
+	mcpAuthGrants, err := h.mcpAuthGrantNotificationItems(ctx, labels)
+	if err != nil {
+		return nil, nil, err
+	}
+	items = append(items, mcpAuthGrants...)
+	safetyItems, err := h.safetyHookMigrationNotificationItems(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	applyBellWorkspaceLabels(items, labels)
-	return items, nil
+	applyBellWorkspaceLabels(safetyItems, labels)
+	return items, safetyItems, nil
 }
 
 func applyBellWorkspaceLabels(items []contract.AttentionNotificationPayload, labels map[string]string) {
@@ -112,15 +98,18 @@ func (h *BaseHandlers) sessionNotificationItems(ctx context.Context) ([]contract
 		{
 			ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, AttentionOnly: true,
 			Sort: session.ListSortAttention, Limit: session.MaxListLimit,
+			SkipTotal: true, SkipDecorations: true,
 		},
 		{
 			ReadScope: store.ReadScope{
 				AllProfiles: true,
 			},
-			AllWorkspaces: true,
-			Badges:        []session.Badge{session.BadgeDone},
-			Sort:          session.ListSortAttention,
-			Limit:         session.MaxListLimit,
+			AllWorkspaces:   true,
+			Badges:          []session.Badge{session.BadgeDone},
+			Sort:            session.ListSortAttention,
+			Limit:           session.MaxListLimit,
+			SkipTotal:       true,
+			SkipDecorations: true,
 		},
 	}
 	items := make([]contract.AttentionNotificationPayload, 0)
@@ -298,8 +287,9 @@ func (h *BaseHandlers) loopNodeNotificationItems(
 	ctx context.Context, workspace string, requests map[string]bool,
 ) ([]contract.AttentionNotificationPayload, error) {
 	items := make([]contract.AttentionNotificationPayload, 0)
+	seen := make(map[string]bool)
 
-	for _, state := range []string{"waiting", "attention"} {
+	for _, state := range []string{"waiting", "quarantined", "attention"} {
 		query := LoopNodeListQuery{
 			AllWorkspaces: true,
 			ReadScope:     store.ReadScope{AllProfiles: true},
@@ -319,9 +309,10 @@ func (h *BaseHandlers) loopNodeNotificationItems(
 					node.Generation,
 					node.ItemIndex,
 				)
-				if requests[key] {
+				if requests[key] || seen[key] {
 					continue
 				}
+				seen[key] = true
 				items = append(items, contract.AttentionNotificationPayload{
 					ID: attention.Identity(
 						"loop-node",

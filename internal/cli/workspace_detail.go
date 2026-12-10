@@ -40,7 +40,7 @@ func renderWorkspaceDetailHuman(detail WorkspaceDetailRecord) (string, error) {
 		),
 		renderHumanTable(
 			"Profile hints",
-			[]string{cliProfileHeader, "MESSAGE", "ACTION"},
+			[]string{cliProfileHeader, cliMessageHeader, "ACTION"},
 			workspaceProfileHintRows(detail.ProfileHints, true),
 		),
 	), nil

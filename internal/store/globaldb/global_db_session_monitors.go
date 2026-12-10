@@ -60,6 +60,11 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		"save session monitor",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			if mon.Status == monitor.StatusActive || mon.Status == monitor.StatusDelivering {
+				if err := guardSessionReplacement(ctx, q, mon.SessionID, false); err != nil {
+					return err
+				}
+			}
 			changed, err := q.UpsertSessionMonitor(ctx, params)
 			if err != nil || changed == 0 {
 				return err

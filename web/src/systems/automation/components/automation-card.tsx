@@ -20,7 +20,8 @@ const START_CAPTION = {
 
 function cardCaption(view: AutomationView): string {
   const parts: string[] = [START_CAPTION[view.start]];
-  if (!view.enabled) parts.push("Off");
+  if (view.retiredNote) parts.push("Retired");
+  else if (!view.enabled) parts.push("Off");
   if (view.source === "config") parts.push("From config");
   if (view.source === "package") parts.push("From package");
   return parts.join(" · ");
@@ -72,7 +73,7 @@ export function AutomationCard({
           </div>
         </div>
         <CatalogCard.Description className="line-clamp-3">
-          <AutomationSentenceText sentence={view.sentence} />
+          {view.retiredNote ?? <AutomationSentenceText sentence={view.sentence} />}
         </CatalogCard.Description>
       </AutomationDetailLink>
       <CatalogCard.Actions className="justify-between">
@@ -93,15 +94,17 @@ export function AutomationCard({
             footLead
           )}
         </span>
-        <AutomationRowSwitch
-          data-testid={`automation-switch-${view.id}`}
-          disabled={controls.unavailable}
-          enabled={view.enabled}
-          name={view.name}
-          onEnabledChange={enabled => controls.onToggleEnabled(view, enabled)}
-          pending={controls.isTogglePending(view)}
-          size="sm"
-        />
+        {view.retiredNote ? null : (
+          <AutomationRowSwitch
+            data-testid={`automation-switch-${view.id}`}
+            disabled={controls.unavailable}
+            enabled={view.enabled}
+            name={view.name}
+            onEnabledChange={enabled => controls.onToggleEnabled(view, enabled)}
+            pending={controls.isTogglePending(view)}
+            size="sm"
+          />
+        )}
       </CatalogCard.Actions>
     </CatalogCard>
   );

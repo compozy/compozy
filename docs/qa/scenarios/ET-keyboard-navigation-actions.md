@@ -45,3 +45,9 @@ link puts the caret in that session's prompt composer, so typing goes straight i
 stepping a board drawer, does not: focus stays on the row (or in the composer if it was already
 there). A focused dialog, find bar, decision or clarify dock, permission prompt, inline message
 edit, or a terminal or Files window keeps focus. Clicking anywhere right after opening also wins.
+
+qa-impact: 2026-12-05 subagent rows in the rail selection (PR #2161). On a delegated subagent row,
+Shift+F10 opens its menu, ⌘/Ctrl-click and Shift-click select, Space toggles the focused row in
+selection mode, ⌘A includes loaded subagent rows, Delete or ⌘Backspace opens the delete confirmation for
+the selection, and Esc clears it. ⌘/Ctrl-click on a delegated row now selects it instead of opening
+a new window; a provider-native row keeps the old open behavior.

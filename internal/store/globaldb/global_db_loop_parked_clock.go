@@ -17,7 +17,7 @@ type loopNodeScheduleAnchor struct {
 
 func shiftLoopWallClockIfUnparked(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	parkedFor time.Duration,
 ) error {
@@ -65,7 +65,7 @@ func shiftLoopWallClockIfUnparked(
 
 func shiftPausedNodeFirstScheduledAnchors(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
 	parkedFor time.Duration,
@@ -75,7 +75,7 @@ func shiftPausedNodeFirstScheduledAnchors(
 
 func shiftQuarantinedNodeFirstScheduledAnchors(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
 	parkedFor time.Duration,
@@ -85,7 +85,7 @@ func shiftQuarantinedNodeFirstScheduledAnchors(
 
 func shiftParkedNodeFirstScheduledAnchors(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
 	status string,
@@ -144,7 +144,7 @@ func shiftParkedNodeFirstScheduledAnchors(
 
 func shiftedLoopCellFirstScheduledAt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	generation int,
 	nodeID looppkg.NodeID,

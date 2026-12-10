@@ -1,3 +1,4 @@
+import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
 import { SessionBoardCardTitle } from "./session-board-card-title";
 import { useContext, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import {
@@ -9,21 +10,11 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
-  ListTree,
   type LucideIcon,
   PencilLine,
 } from "@compozy/ui/icons";
 
-import {
-  formatAbsoluteTime,
-  formatRelativeTime,
-  Pill,
-  StateGlyph,
-  Time,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@compozy/ui";
+import { formatAbsoluteTime, formatRelativeTime, Pill, StateGlyph, Time } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
@@ -33,7 +24,7 @@ import {
   SessionListComputerContext,
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-ref";
+import { sessionComputerOf } from "../../lib/session-row-ref";
 
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
@@ -51,8 +42,7 @@ import {
   type SessionBoardPrShape,
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
-import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
+import { getSessionDisplayTitle, UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
@@ -177,7 +167,12 @@ export function SessionBoardCardView({
     session.id,
     effectiveComputerId
   );
-  const title = useSessionDisplayTitle(withSessionComputer(session, effectiveComputerId));
+  const agent = useAgentIdentityView(session.agent_name.trim(), {
+    computerId: effectiveComputerId,
+    workspace: session.workspace_id,
+    profile: session.profile_name,
+  });
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
   const untitled = title === UNTITLED_SESSION_TITLE;
   const status = sessionBoardCardStatus(session);
   const attention =
@@ -243,7 +238,7 @@ export function SessionBoardCardView({
       />
       <SessionLaterDetails session={session} />
       <SessionBoardCardFooter
-        computerId={effectiveComputerId}
+        agent={agent}
         creatorBadge={creatorBadge}
         draft={draft}
         lineage={lineage}
@@ -355,7 +350,7 @@ function SessionBoardCardLineageMark({
 }
 
 function SessionBoardCardFooter({
-  computerId,
+  agent,
   creatorBadge,
   session,
   lineage,
@@ -365,7 +360,7 @@ function SessionBoardCardFooter({
   selection,
   draft,
 }: {
-  computerId: ComputerId;
+  agent: ReturnType<typeof useAgentIdentityView>;
   session: SessionBoardPayload;
   lineage: SessionBoardCardLineage | null;
   draft: boolean;
@@ -375,11 +370,6 @@ function SessionBoardCardFooter({
   selection: SessionBoardCardViewProps["selection"];
   creatorBadge: ReactNode;
 }) {
-  const agent = useAgentIdentityView(session.agent_name, {
-    computerId,
-    workspace: session.workspace_id,
-    profile: session.profile_name,
-  });
   const mark = <SessionListProviderMark runtime={runtime} sessionId={session.id} />;
   return (
     <span className={SESSION_BOARD_CARD_FOOTER_ROW}>
@@ -441,44 +431,5 @@ function SessionBoardCardFooter({
         mode="compact"
       />
     </span>
-  );
-}
-
-function SessionBoardCardRollupMark({
-  sessionId,
-  rollup,
-}: {
-  sessionId: string;
-  rollup: SessionBoardCardRollup;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className="relative z-10 inline-flex shrink-0 items-center gap-1 text-muted-foreground tabular-nums"
-            data-needs-you={rollup.needsYou ? "true" : undefined}
-            data-testid={`session-board-card-children-${sessionId}`}
-          />
-        }
-      >
-        <ListTree aria-hidden="true" className="size-3 text-subtle" />
-        {rollup.total}
-        {rollup.needsYou ? <Pill.Dot className="ml-px" tone="attn" /> : null}
-      </TooltipTrigger>
-      <TooltipContent className="flex-col items-stretch gap-0">
-        <div>
-          {rollup.total} child {rollup.total === 1 ? "session" : "sessions"}
-        </div>
-        <div className="mt-1.5 grid gap-0.5">
-          {rollup.breakdown.map(row => (
-            <div className="flex justify-between gap-4 whitespace-nowrap" key={row.label}>
-              <span className="font-normal text-subtle">{row.label}</span>
-              <span className="tabular-nums">{row.count}</span>
-            </div>
-          ))}
-        </div>
-      </TooltipContent>
-    </Tooltip>
   );
 }

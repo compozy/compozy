@@ -3,6 +3,7 @@ package contract
 import (
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/subprocess"
@@ -51,6 +52,17 @@ const (
 	sdkInputPreSubmitPayloadValue               = "InputPreSubmitPayload"
 	sdkLoopContextValue                         = "LoopContext"
 	sdkLoopControlPatchValue                    = "LoopControlPatch"
+	sdkLoopExecutionClaimContextValue           = "LoopExecutionClaimContext"
+	sdkLoopExecutionClaimCriteriaValue          = "LoopExecutionClaimCriteria"
+	sdkLoopExecutionClaimedPayloadValue         = "LoopExecutionClaimedPayload"
+	sdkLoopExecutionEnqueuedPayloadValue        = "LoopExecutionEnqueuedPayload"
+	sdkLoopExecutionLeaseExpiredPayloadValue    = "LoopExecutionLeaseExpiredPayload"
+	sdkLoopExecutionLeaseExtendedPayloadValue   = "LoopExecutionLeaseExtendedPayload"
+	sdkLoopExecutionLeaseRecoveredPayloadValue  = "LoopExecutionLeaseRecoveredPayload"
+	sdkLoopExecutionPreClaimPatchValue          = "LoopExecutionPreClaimPatch"
+	sdkLoopExecutionPreClaimPayloadValue        = "LoopExecutionPreClaimPayload"
+	sdkLoopExecutionReleasedPayloadValue        = "LoopExecutionReleasedPayload"
+	sdkLoopExecutionTerminalPayloadValue        = "LoopExecutionTerminalPayload"
 	sdkLoopGatePostPayloadValue                 = "LoopGatePostPayload"
 	sdkLoopGatePrePayloadValue                  = "LoopGatePrePayload"
 	sdkLoopGatePrePatchValue                    = "LoopGatePrePatch"
@@ -93,13 +105,6 @@ const (
 	sdkTaskObservationPatchValue                = "TaskObservationPatch"
 	sdkTaskRecoveredPayloadValue                = "TaskRecoveredPayload"
 	sdkTaskStatusChangedPayloadValue            = "TaskStatusChangedPayload"
-	sdkTaskRunClaimCriteriaValue                = "TaskRunClaimCriteria"
-	sdkTaskRunContextValue                      = "TaskRunContext"
-	sdkTaskRunEnqueuedPayloadValue              = "TaskRunEnqueuedPayload"
-	sdkTaskRunLeasePayloadValue                 = "TaskRunLeasePayload"
-	sdkTaskRunPostClaimPayloadValue             = "TaskRunPostClaimPayload"
-	sdkTaskRunPreClaimPatchValue                = "TaskRunPreClaimPatch"
-	sdkTaskRunPreClaimPayloadValue              = "TaskRunPreClaimPayload"
 	sdkTaskUnblockedPayloadValue                = "TaskUnblockedPayload"
 	sdkToolCallPatchValue                       = "ToolCallPatch"
 	sdkToolCallRefValue                         = "ToolCallRef"
@@ -121,6 +126,9 @@ type HookContractSpec struct {
 }
 
 var sdkRootTypes = []NamedType{
+	{Name: "Panel", Value: extensionprotocol.Panel{}},
+	{Name: "PanelSourceResult", Value: PanelSourceResult{}},
+	{Name: "SessionPanelManifest", Value: extensionprotocol.SessionPanelManifest{}},
 	{Name: "ViewOpenRequest", Value: cmdpalette.ViewOpenRequest{}},
 	{Name: "ViewEvent", Value: cmdpalette.ViewEvent{}},
 	{Name: "EffectResult", Value: cmdpalette.EffectResult{}},
@@ -190,6 +198,7 @@ var sdkRootTypes = []NamedType{
 	{Name: "ToolResult", Value: tools.ToolResult{}},
 	{Name: "ExtensionToolRuntimeDescriptor", Value: tools.ExtensionToolRuntimeDescriptor{}},
 	{Name: "ExtensionProvideToolsResponse", Value: tools.ExtensionProvideToolsResponse{}},
+	{Name: "ToolCaller", Value: tools.ToolCaller{}},
 	{Name: "ExtensionToolCallRequest", Value: tools.ExtensionToolCallRequest{}},
 	{Name: "ExtensionToolCallResponse", Value: tools.ExtensionToolCallResponse{}},
 	{Name: "ModelSourceListParams", Value: ModelSourceListParams{}},
@@ -275,14 +284,18 @@ var sdkRootTypes = []NamedType{
 	{Name: sdkCoordinatorPreSpawnPayloadValue, Value: hooks.CoordinatorPreSpawnPayload{}},
 	{Name: sdkCoordinatorLifecyclePayloadValue, Value: hooks.CoordinatorLifecyclePayload{}},
 	{Name: sdkCoordinatorSpawnPatchValue, Value: hooks.CoordinatorSpawnPatch{}},
-	{Name: sdkTaskRunClaimCriteriaValue, Value: hooks.TaskRunClaimCriteria{}},
-	{Name: sdkTaskRunContextValue, Value: hooks.TaskRunContext{}},
-	{Name: sdkTaskRunEnqueuedPayloadValue, Value: hooks.TaskRunEnqueuedPayload{}},
-	{Name: sdkTaskRunPreClaimPayloadValue, Value: hooks.TaskRunPreClaimPayload{}},
-	{Name: sdkTaskRunPostClaimPayloadValue, Value: hooks.TaskRunPostClaimPayload{}},
-	{Name: sdkTaskRunLeasePayloadValue, Value: hooks.TaskRunLeasePayload{}},
-	{Name: sdkTaskRunPreClaimPatchValue, Value: hooks.TaskRunPreClaimPatch{}},
 	{Name: sdkLoopContextValue, Value: hooks.LoopContext{}},
+	{Name: sdkLoopExecutionClaimContextValue, Value: hooks.LoopExecutionClaimContext{}},
+	{Name: sdkLoopExecutionClaimCriteriaValue, Value: hooks.LoopExecutionClaimCriteria{}},
+	{Name: sdkLoopExecutionEnqueuedPayloadValue, Value: hooks.LoopExecutionEnqueuedPayload{}},
+	{Name: sdkLoopExecutionPreClaimPayloadValue, Value: hooks.LoopExecutionPreClaimPayload{}},
+	{Name: sdkLoopExecutionPreClaimPatchValue, Value: hooks.LoopExecutionPreClaimPatch{}},
+	{Name: sdkLoopExecutionClaimedPayloadValue, Value: hooks.LoopExecutionClaimedPayload{}},
+	{Name: sdkLoopExecutionLeaseExtendedPayloadValue, Value: hooks.LoopExecutionLeaseExtendedPayload{}},
+	{Name: sdkLoopExecutionLeaseExpiredPayloadValue, Value: hooks.LoopExecutionLeaseExpiredPayload{}},
+	{Name: sdkLoopExecutionLeaseRecoveredPayloadValue, Value: hooks.LoopExecutionLeaseRecoveredPayload{}},
+	{Name: sdkLoopExecutionReleasedPayloadValue, Value: hooks.LoopExecutionReleasedPayload{}},
+	{Name: sdkLoopExecutionTerminalPayloadValue, Value: hooks.LoopExecutionTerminalPayload{}},
 	{Name: sdkLoopLifecyclePayloadValue, Value: hooks.LoopLifecyclePayload{}},
 	{Name: sdkLoopStartedPayloadValue, Value: hooks.LoopStartedPayload{}},
 	{Name: sdkLoopTerminalPayloadValue, Value: hooks.LoopTerminalPayload{}},

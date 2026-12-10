@@ -785,7 +785,8 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-signals
-	if os.Getenv("COMPOZY_RESTART_MODE") == "restart" {
+	switch os.Getenv("COMPOZY_RESTART_MODE") {
+	case "restart":
 		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 			return restartProcessStub{pid: os.Getpid()}, nil
 		}
@@ -793,6 +794,15 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 		d.preflightReplacement = stubRestartPreflight(restartPreflightUnavailable)
 		if _, err := d.RequestRestart(t.Context()); err != nil {
 			t.Fatal(err)
+		}
+	case "stop":
+		manager := d.sessions.(*session.Manager)
+		for _, item := range report {
+			if active, found := manager.Get(item.ID); found && active.Info().State == session.StateActive {
+				if err := manager.Stop(t.Context(), item.ID); err != nil {
+					t.Fatalf("explicit stop of %s: %v", item.ID, err)
+				}
+			}
 		}
 	}
 }

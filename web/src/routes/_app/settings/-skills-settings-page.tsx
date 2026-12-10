@@ -23,6 +23,7 @@ export function SkillsSettingsPage() {
   const policySaveState = useSettingsSaveBarState({
     isDirty: page.isPolicyDirty,
     isSaving: page.isSavingPolicy,
+    isConflict: page.isPolicyConflict,
     error: page.savePolicyError,
     warnings: page.policyWarnings,
     lastAppliedLabel: page.lastPolicyLabel,
@@ -107,6 +108,8 @@ function SkillsSettingsContent({
       saveBar={
         isPersonalPolicyScope ? (
           <SettingsSaveBar
+            onReapply={page.handleReapplyPolicy}
+            onReload={page.handleReloadPolicy}
             onReset={page.handleResetPolicy}
             onSave={page.handleSavePolicy}
             slug="skills"
@@ -189,11 +192,14 @@ function SkillsDisabledPolicy({ page, envelope, draft }: LoadedSkillsProps) {
             controlTestIdPrefix="settings-page-skills-disabled"
             testId="settings-page-skills-disabled-controls"
             saveLabel="Apply now"
+            isConflict={page.isDisabledConflict}
             isDirty={page.isDisabledDirty}
             isSaving={page.isSavingDisabled}
             error={page.saveDisabledError}
             warnings={page.disabledWarnings}
             lastAppliedLabel={page.lastDisabledLabel}
+            onReapply={page.handleReapplyDisabled}
+            onReload={page.handleReloadDisabled}
             onSave={page.handleSaveDisabled}
             onReset={page.handleResetDisabled}
           />

@@ -226,7 +226,7 @@ type profileCountsResult struct {
 }
 
 var ownedWorkTables = []string{
-	"agent_instances", "sessions", "tasks", "loop_runs", "automation_jobs", "automation_triggers",
+	"agent_instances", "sessions", "loop_executions", "loop_runs", "automation_jobs", "automation_triggers",
 	"automation_suggestions", "worktrees", "notification_cursors",
 	"tool_approval_grants", "dead_entities", "token_usage_daily",
 }

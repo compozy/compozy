@@ -84,7 +84,7 @@ func (m *Manager) restartSpawnSkipReason(ctx context.Context, meta *store.Sessio
 	}
 	lineage := meta.Lineage
 	if lineage.TTLExpiresAt == nil || !lineage.TTLExpiresAt.After(m.now()) {
-		return "expired", nil
+		return sessionStateExpired, nil
 	}
 	parent, err := m.Status(ctx, lineage.ParentSessionID)
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {

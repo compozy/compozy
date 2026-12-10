@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/dsl/refs"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // StartBindingRequest describes one concrete start from a declared loop surface.
@@ -51,10 +51,10 @@ func StartFromBinding(
 ) (*Run, error) {
 	actor, err := DeriveStartActor(req.Kind, string(req.WorkspaceID), req.ActorRef, req.OriginRef)
 	if req.WorkspaceID == "" && req.Kind == dsl.StartNativeTool {
-		actor, err = task.DeriveUserSessionActorContextForOrigin(
+		actor, err = actorpkg.DeriveUserSessionContextForOrigin(
 			req.ActorRef,
 			req.Inputs.ProfileID,
-			task.OriginKindAgentSession,
+			actorpkg.OriginKindAgentSession,
 			req.OriginRef,
 		)
 	}
@@ -70,7 +70,7 @@ func StartFromActor(
 	service Service,
 	resolver DefinitionResolver,
 	req StartBindingRequest,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (*Run, error) {
 	if service == nil {
 		return nil, fmt.Errorf("%w: loop service is required", ErrValidation)
@@ -168,33 +168,33 @@ func DeriveStartActor(
 	workspaceID string,
 	actorRef string,
 	originRef string,
-) (task.ActorContext, error) {
+) (actorpkg.Context, error) {
 	normalizedKind, err := normalizeStartKind(kind)
 	if err != nil {
-		return task.ActorContext{}, err
+		return actorpkg.Context{}, err
 	}
 	switch normalizedKind {
 	case dsl.StartManual:
-		return task.DeriveHumanActorContextForWorkspace(actorRef, workspaceID, task.OriginKindWeb, originRef)
+		return actorpkg.DeriveHumanContextForWorkspace(actorRef, workspaceID, actorpkg.OriginKindWeb, originRef)
 	case dsl.StartCLI:
-		return task.DeriveHumanActorContextForWorkspace(actorRef, workspaceID, task.OriginKindCLI, originRef)
+		return actorpkg.DeriveHumanContextForWorkspace(actorRef, workspaceID, actorpkg.OriginKindCLI, originRef)
 	case dsl.StartHTTP:
-		return task.DeriveHumanActorContextForWorkspace(actorRef, workspaceID, task.OriginKindHTTP, originRef)
+		return actorpkg.DeriveHumanContextForWorkspace(actorRef, workspaceID, actorpkg.OriginKindHTTP, originRef)
 	case dsl.StartUDS:
-		return task.DeriveHumanActorContextForWorkspace(actorRef, workspaceID, task.OriginKindUDS, originRef)
+		return actorpkg.DeriveHumanContextForWorkspace(actorRef, workspaceID, actorpkg.OriginKindUDS, originRef)
 	case dsl.StartTrigger, dsl.StartSchedule, dsl.StartWebhook:
-		return task.DeriveAutomationActorContext(actorRef, originRef)
+		return actorpkg.DeriveAutomationContext(actorRef, originRef)
 	case dsl.StartExtension:
-		return task.DeriveExtensionActorContext(actorRef, originRef)
+		return actorpkg.DeriveExtensionContext(actorRef, originRef)
 	case dsl.StartNativeTool:
-		return task.DeriveAgentSessionActorContextForOrigin(
+		return actorpkg.DeriveAgentSessionContextForOrigin(
 			actorRef,
 			workspaceID,
-			task.OriginKindAgentSession,
+			actorpkg.OriginKindAgentSession,
 			originRef,
 		)
 	default:
-		return task.ActorContext{}, fmt.Errorf("%w: unsupported start kind %q", ErrValidation, kind)
+		return actorpkg.Context{}, fmt.Errorf("%w: unsupported start kind %q", ErrValidation, kind)
 	}
 }
 

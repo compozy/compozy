@@ -36,3 +36,7 @@ validated deep links, and delete remains unavailable until an in-flight replacem
 confirmed delete cannot be recreated by the earlier write.
 
 qa-impact: 2026-09-30 shell rail Q2. Type-to-confirm dialogs (vault delete, and every `ConfirmDialog` with `confirmTyping`) open with focus on the confirmation input instead of Cancel; plain confirms still open on Cancel. Walk: Delete from the detail sheet, type the name straight away.
+
+QA impact 2026-12-07: the Namespace filter lists all eight daemon namespaces, including `profiles`
+and `observability`, and `?namespace=profiles` / `?namespace=observability` deep links keep the
+filter instead of falling back to all secrets.

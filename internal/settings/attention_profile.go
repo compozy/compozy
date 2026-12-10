@@ -27,13 +27,15 @@ func (s *service) getAttentionSection(ctx context.Context, req SectionRequest) (
 		return SectionEnvelope{}, fmt.Errorf("settings: load attention workspace mutes: %w", err)
 	}
 	section := buildAttentionSection(&cfg, mutedWorkspaces)
-	return SectionEnvelope{
+	envelope := SectionEnvelope{
 		Section:         SectionAttention,
 		Scope:           scope,
 		ProfileName:     profileName,
 		AvailableScopes: []ScopeKind{ScopeUser, ScopeProfile},
 		Attention:       &section,
-	}, nil
+	}
+	envelope.Revision = sectionRevision(envelope)
+	return envelope, nil
 }
 
 func (s *service) resolveAttentionProfile(

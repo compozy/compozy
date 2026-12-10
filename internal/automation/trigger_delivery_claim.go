@@ -123,8 +123,10 @@ func (e *TriggerEngine) claimPersistentWebhookDelivery(
 
 func (e *TriggerEngine) releaseWebhookDelivery(ctx context.Context, claim webhookDeliveryClaim) {
 	if claim.reservedRun != nil && e.webhookDeliveries != nil {
+		releaseCtx, cancel := persistenceContext(ctx)
+		defer cancel()
 		if err := e.webhookDeliveries.DeleteRun(
-			ctx,
+			releaseCtx,
 			claim.reservedRun.ID,
 		); err != nil &&
 			!errors.Is(err, ErrRunNotFound) {

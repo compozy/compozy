@@ -27,6 +27,7 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (folder) normalized.folder = folder;
   if (filters.search_fields !== undefined) normalized.search_fields = filters.search_fields;
   if (filters.skip_total !== undefined) normalized.skip_total = filters.skip_total;
+  if (filters.include_ancestors) normalized.include_ancestors = true;
   if (filters.include_health !== undefined) {
     normalized.include_health = filters.include_health;
   }
@@ -36,6 +37,8 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (filters.state !== undefined) normalized.state = filters.state;
   if (filters.type !== undefined) normalized.type = filters.type;
   if (agent) normalized.agent = agent;
+  if (filters.annotation_namespace) normalized.annotation_namespace = filters.annotation_namespace;
+  if (filters.annotation_key) normalized.annotation_key = filters.annotation_key;
   const parent = normalizedText(filters.parent);
   const root = normalizedText(filters.root);
   if (parent) normalized.parent = parent;

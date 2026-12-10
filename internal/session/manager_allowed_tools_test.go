@@ -14,8 +14,8 @@ import (
 func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 	t.Parallel()
 	catalog, err := toolspkg.NewToolsetCatalog(toolspkg.Toolset{
-		ID:    toolspkg.ToolsetIDTasks,
-		Tools: []string{"compozy__task_*"},
+		ID:    toolspkg.ToolsetIDLoops,
+		Tools: []string{"compozy__loop_*"},
 	})
 	if err != nil {
 		t.Fatalf("NewToolsetCatalog() error = %v", err)
@@ -25,7 +25,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		t.Parallel()
 
 		err := validateAllowedToolsOverrideSubset(compozyconfig.ResolvedAgent{}, []string{
-			toolspkg.ToolIDTaskRead.String(),
+			toolspkg.ToolIDLoopStatus.String(),
 		}, catalog)
 		if err != nil {
 			t.Fatalf("validateAllowedToolsOverrideSubset(unrestricted) error = %v", err)
@@ -36,9 +36,9 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		t.Parallel()
 
 		err := validateAllowedToolsOverrideSubset(compozyconfig.ResolvedAgent{
-			Tools: []string{"compozy__task_*"},
+			Tools: []string{"compozy__loop_*"},
 		}, []string{
-			toolspkg.ToolIDTaskRead.String(),
+			toolspkg.ToolIDLoopStatus.String(),
 		}, catalog)
 		if err != nil {
 			t.Fatalf("validateAllowedToolsOverrideSubset(wildcard) error = %v", err)
@@ -49,9 +49,9 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		t.Parallel()
 
 		err := validateAllowedToolsOverrideSubset(compozyconfig.ResolvedAgent{
-			DenyTools: []string{"compozy__task_*"},
+			DenyTools: []string{"compozy__loop_*"},
 		}, []string{
-			toolspkg.ToolIDTaskRead.String(),
+			toolspkg.ToolIDLoopStatus.String(),
 		}, catalog)
 		if !errors.Is(err, ErrValidation) {
 			t.Fatalf("validateAllowedToolsOverrideSubset(denied) error = %v, want %v", err, ErrValidation)
@@ -65,9 +65,9 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		t.Parallel()
 
 		err := validateAllowedToolsOverrideSubset(compozyconfig.ResolvedAgent{
-			Toolsets: []string{toolspkg.ToolsetIDTasks.String()},
+			Toolsets: []string{toolspkg.ToolsetIDLoops.String()},
 		}, []string{
-			toolspkg.ToolIDTaskRead.String(),
+			toolspkg.ToolIDLoopStatus.String(),
 		}, catalog)
 		if err != nil {
 			t.Fatalf("validateAllowedToolsOverrideSubset(toolset member) error = %v", err)
@@ -78,7 +78,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		t.Parallel()
 
 		err := validateAllowedToolsOverrideSubset(compozyconfig.ResolvedAgent{
-			Toolsets: []string{toolspkg.ToolsetIDTasks.String()},
+			Toolsets: []string{toolspkg.ToolsetIDLoops.String()},
 		}, []string{
 			toolspkg.ToolIDSessionList.String(),
 		}, catalog)
@@ -93,7 +93,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		err := validateAllowedToolsOverrideSubset(compozyconfig.ResolvedAgent{
 			Toolsets: []string{"Bad"},
 		}, []string{
-			toolspkg.ToolIDTaskRead.String(),
+			toolspkg.ToolIDLoopStatus.String(),
 		}, catalog)
 		if !errors.Is(err, ErrValidation) {
 			t.Fatalf("validateAllowedToolsOverrideSubset(invalid toolset) error = %v, want %v", err, ErrValidation)
@@ -115,13 +115,13 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		}
 	})
 
-	t.Run("Should merge internal deny patterns without removing heartbeat", func(t *testing.T) {
+	t.Run("Should merge internal deny patterns without removing status", func(t *testing.T) {
 		t.Parallel()
 
 		spec := sessionStartSpec{deniedToolsOverride: []string{
-			toolspkg.ToolIDTaskRunFail.String(),
-			toolspkg.ToolIDTaskRunComplete.String(),
-			toolspkg.ToolIDTaskRunFail.String(),
+			toolspkg.ToolIDLoopPause.String(),
+			toolspkg.ToolIDLoopCancel.String(),
+			toolspkg.ToolIDLoopPause.String(),
 		}}
 		resolved := compozyconfig.ResolvedAgent{DenyTools: []string{"compozy__config_*"}}
 		if err := spec.applyDeniedToolsOverride(&resolved); err != nil {
@@ -129,14 +129,14 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		}
 		want := []string{
 			"compozy__config_*",
-			toolspkg.ToolIDTaskRunComplete.String(),
-			toolspkg.ToolIDTaskRunFail.String(),
+			toolspkg.ToolIDLoopCancel.String(),
+			toolspkg.ToolIDLoopPause.String(),
 		}
 		if !slices.Equal(resolved.DenyTools, want) {
 			t.Fatalf("resolved.DenyTools = %#v, want %#v", resolved.DenyTools, want)
 		}
-		if slices.Contains(resolved.DenyTools, toolspkg.ToolIDTaskRunHeartbeat.String()) {
-			t.Fatalf("resolved.DenyTools = %#v, heartbeat must remain available", resolved.DenyTools)
+		if slices.Contains(resolved.DenyTools, toolspkg.ToolIDLoopStatus.String()) {
+			t.Fatalf("resolved.DenyTools = %#v, status must remain available", resolved.DenyTools)
 		}
 	})
 	t.Run("Should retain explicit retired tool restrictions without translation", func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		}
 		if err := validateAllowedToolsOverrideSubset(
 			resolved,
-			[]string{toolspkg.ToolIDTaskRead.String()},
+			[]string{toolspkg.ToolIDLoopStatus.String()},
 			catalog,
 		); !errors.Is(
 			err,
@@ -165,7 +165,7 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 			t.Fatalf("retired-only restriction widened: %v", err)
 		}
 		// Delegation ceilings retain exact policy atoms; the tool registry owns availability.
-		ids, err := concreteDelegationTools(resolved, catalog, []toolspkg.ToolID{toolspkg.ToolIDTaskRead})
+		ids, err := concreteDelegationTools(resolved, catalog, []toolspkg.ToolID{toolspkg.ToolIDLoopStatus})
 		if err != nil || !slices.Equal(ids, []string{"compozy__memory_list"}) {
 			t.Fatalf("concreteDelegationTools() = %#v, %v", ids, err)
 		}

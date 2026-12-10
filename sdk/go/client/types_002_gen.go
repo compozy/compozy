@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// AgentDiagnosticPayload is a daemon API value.
+type AgentDiagnosticPayload struct {
+	Path      string `json:"path"`
+	ErrorKind string `json:"error_kind"`
+	Message   string `json:"message"`
+}
+
+// AgentDraftRuntime is a daemon API value.
+type AgentDraftRuntime struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+}
+
 // AgentEffectiveRuntimePayload is a daemon API value.
 type AgentEffectiveRuntimePayload struct {
 	SessionEnvStatus         []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
@@ -303,14 +317,34 @@ type AgentInstanceUpdateRequest struct {
 
 // AgentLimitsPayload is a daemon API value.
 type AgentLimitsPayload struct {
-	MaxChildren           int    `json:"max_children"`
-	MaxSpawnDepth         int    `json:"max_spawn_depth"`
-	MaxActivePerWorkspace int    `json:"max_active_per_workspace,omitempty"`
-	GovernedSpawnDepth    int    `json:"governed_spawn_depth"`
-	CanSpawnChildren      bool   `json:"can_spawn_children"`
-	SpawnBlockedReason    string `json:"spawn_blocked_reason,omitempty"`
-	MaxActiveTaskLeases   int    `json:"max_active_task_leases"`
-	ContextSectionLimit   int    `json:"context_section_limit"`
+	MaxChildren              int    `json:"max_children"`
+	MaxSpawnDepth            int    `json:"max_spawn_depth"`
+	MaxActivePerWorkspace    int    `json:"max_active_per_workspace,omitempty"`
+	GovernedSpawnDepth       int    `json:"governed_spawn_depth"`
+	CanSpawnChildren         bool   `json:"can_spawn_children"`
+	SpawnBlockedReason       string `json:"spawn_blocked_reason,omitempty"`
+	MaxActiveExecutionLeases int    `json:"max_active_execution_leases"`
+	ContextSectionLimit      int    `json:"context_section_limit"`
+}
+
+// AgentLoopExecutionContextPayload is a daemon API value.
+type AgentLoopExecutionContextPayload struct {
+	Available     bool                             `json:"available"`
+	ExecutionID   string                           `json:"execution_id,omitempty"`
+	LoopRunID     string                           `json:"loop_run_id,omitempty"`
+	LoopName      string                           `json:"loop_name,omitempty"`
+	Kind          Kind                             `json:"kind,omitempty"`
+	Generation    *int64                           `json:"generation,omitempty"`
+	NodeID        string                           `json:"node_id,omitempty"`
+	ItemIndex     *int64                           `json:"item_index,omitempty"`
+	Attempt       int64                            `json:"attempt,omitempty"`
+	MaxAttempts   int64                            `json:"max_attempts,omitempty"`
+	Status        ExecutionStatus                  `json:"status,omitempty"`
+	WorktreeID    string                           `json:"worktree_id,omitempty"`
+	Lease         *ExecutionLeaseSummaryPayload    `json:"lease,omitzero"`
+	PriorAttempts []ExecutionAttemptSummaryPayload `json:"prior_attempts,omitempty"`
+	HandoffError  string                           `json:"handoff_error,omitempty"`
+	Limits        *ExecutionContextLimitsPayload   `json:"limits,omitzero"`
 }
 
 // AgentMCPServerInput is a daemon API value.
@@ -348,13 +382,12 @@ type AgentMCPServerJSON struct {
 
 // AgentMePayload is a daemon API value.
 type AgentMePayload struct {
-	Self             AgentIdentityPayload         `json:"self"`
-	Workspace        AgentWorkspacePayload        `json:"workspace"`
-	Session          AgentSessionPayload          `json:"session"`
-	Capabilities     []AgentCapabilityPayload     `json:"capabilities"`
-	ActiveTaskLeases []TaskRunLeaseSummaryPayload `json:"active_task_leases"`
-	Coordinator      CoordinatorConfigPayload     `json:"coordinator"`
-	Limits           AgentLimitsPayload           `json:"limits"`
+	Self                  AgentIdentityPayload           `json:"self"`
+	Workspace             AgentWorkspacePayload          `json:"workspace"`
+	Session               AgentSessionPayload            `json:"session"`
+	Capabilities          []AgentCapabilityPayload       `json:"capabilities"`
+	ActiveExecutionLeases []ExecutionLeaseSummaryPayload `json:"active_execution_leases"`
+	Limits                AgentLimitsPayload             `json:"limits"`
 }
 
 // AgentMeResponse is a daemon API value.
@@ -410,41 +443,4 @@ type AgentMemoryReplaceRequest struct {
 type AgentMemoryRevision struct {
 	ID     string `json:"id"`
 	Digest string `json:"digest"`
-}
-
-// AgentMemoryRollbackRequest is a daemon API value.
-type AgentMemoryRollbackRequest struct {
-	Revision string `json:"revision"`
-}
-
-// AgentMemorySearchRequest is a daemon API value.
-type AgentMemorySearchRequest struct {
-	Query           string `json:"query"`
-	IncludeSessions bool   `json:"include_sessions,omitempty"`
-}
-
-// AgentMemorySearchResponse is a daemon API value.
-type AgentMemorySearchResponse struct {
-	Results []AgentMemorySearchResult `json:"results"`
-}
-
-// AgentMemorySearchResult is a daemon API value.
-type AgentMemorySearchResult struct {
-	Source    string  `json:"source"`
-	Text      string  `json:"text"`
-	File      string  `json:"file,omitempty"`
-	Line      int     `json:"line,omitempty"`
-	Score     float64 `json:"score,omitempty"`
-	SessionID string  `json:"session_id,omitempty"`
-}
-
-// AgentMemoryValidateRequest is a daemon API value.
-type AgentMemoryValidateRequest struct {
-	Content string `json:"content"`
-}
-
-// AgentMemoryValidateResponse is a daemon API value.
-type AgentMemoryValidateResponse struct {
-	Valid       bool     `json:"valid"`
-	Diagnostics []string `json:"diagnostics"`
 }

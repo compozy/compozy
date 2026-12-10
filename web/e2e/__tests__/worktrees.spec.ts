@@ -324,7 +324,7 @@ test("operator adopts a discovered worktree by selecting it", async ({ appPage, 
   await selectWorkspace(appPage, workspace.id);
   await openAppWindow(appPage, "Dashboard", "dashboard");
   await selectWorkspace(appPage, workspace.id);
-  await openAppWindow(appPage, "Tasks", "tasks");
+  await openAppWindow(appPage, "Loops", "loops");
   await selectWorkspace(appPage, workspace.id);
 
   await openWorkspaceNest(appPage, workspace.id);
@@ -355,7 +355,7 @@ test("operator adopts a discovered worktree by selecting it", async ({ appPage, 
   const adoptedSelection = await selectedWorktree.innerText();
   await openAppWindow(appPage, "Dashboard", "dashboard");
   await expect(selectedWorktree).toHaveCount(0);
-  await openAppWindow(appPage, "Tasks", "tasks");
+  await openAppWindow(appPage, "Loops", "loops");
   await expect(selectedWorktree).toHaveText(adoptedSelection);
 });
 

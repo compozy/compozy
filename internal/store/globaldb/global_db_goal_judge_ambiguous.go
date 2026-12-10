@@ -21,14 +21,14 @@ func (g *GoalRepo) MarkJudgeAmbiguous(ctx context.Context, req goal.MarkJudgeAmb
 		return err
 	}
 	now := g.now()
-	return g.withTaskImmediateTransaction(ctx, "mark goal judge ambiguous", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "mark goal judge ambiguous", func(exec globalSQLExecutor) error {
 		return markJudgeAmbiguousWithExecutor(ctx, exec, req, now)
 	})
 }
 
 func markJudgeAmbiguousWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.MarkJudgeAmbiguousRequest,
 	now time.Time,
 ) error {
@@ -47,7 +47,7 @@ func markJudgeAmbiguousWithExecutor(
 		return nil
 	}
 	if err := validateJudgeCheckpointOwner(checkpoint, req.ExpectedControlEpoch,
-		req.ExpectedBindingEpoch, req.TaskRunID, req.PromptID); err != nil {
+		req.ExpectedBindingEpoch, req.ExecutionID, req.PromptID); err != nil {
 		return err
 	}
 	if err := validateActiveGoalPromptBinding(
@@ -100,7 +100,7 @@ func markJudgeAmbiguousWithExecutor(
 
 func markJudgeAttemptAmbiguous(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.MarkJudgeAmbiguousRequest,
 	now time.Time,
 ) error {
@@ -116,7 +116,7 @@ func markJudgeAttemptAmbiguous(
 
 func finalizeAmbiguousJudgeTurn(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.MarkJudgeAmbiguousRequest,
 	turn int,
 	now time.Time,
@@ -134,7 +134,7 @@ func finalizeAmbiguousJudgeTurn(
 
 func checkpointAmbiguousJudge(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.MarkJudgeAmbiguousRequest,
 	now time.Time,
 ) error {
@@ -156,7 +156,7 @@ func validateMarkJudgeAmbiguousRequest(req goal.MarkJudgeAmbiguousRequest) error
 		return err
 	}
 	if strings.TrimSpace(req.AttemptID) == "" || req.ExpectedControlEpoch < 1 ||
-		req.ExpectedBindingEpoch < 1 || strings.TrimSpace(req.TaskRunID) == "" ||
+		req.ExpectedBindingEpoch < 1 || strings.TrimSpace(req.ExecutionID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" ||
 		(strings.TrimSpace(req.Cause) != string(looppkg.ReasonCodeGoalRecoveryAmbiguous) &&
 			strings.TrimSpace(req.Cause) != string(looppkg.ReasonCodeGoalControlRevokedInFlight)) {

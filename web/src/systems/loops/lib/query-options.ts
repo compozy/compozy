@@ -1,5 +1,9 @@
 import { listGoalTurns } from "../adapters/goal-turns-api";
-import { PROFILE_AGGREGATE, type ProfileScopeParams } from "@/systems/profiles";
+import {
+  PROFILE_AGGREGATE,
+  type ProfileMutationScopeParams,
+  type ProfileScopeParams,
+} from "@/systems/profiles";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { listLoopNodes } from "../adapters/loop-nodes-api";
@@ -125,41 +129,57 @@ const EXISTS_STALE_TIME = 30_000;
 export function loopNodeExistsOptions(
   workspaceId: string,
   state: "waiting" | "attention",
-  enabled = true
+  enabled = true,
+  scope: ProfileScopeParams = { profile: "default" }
 ) {
   return queryOptions({
-    queryKey: loopsKeys.nodeExists(workspaceId, state),
-    queryFn: ({ signal }) => listLoopNodes(workspaceId, { state, limit: 1 }, signal),
+    queryKey: [...loopsKeys.nodeExists(workspaceId, state), scope],
+    queryFn: ({ signal }) => listLoopNodes(workspaceId, { state, limit: 1, ...scope }, signal),
     staleTime: EXISTS_STALE_TIME,
     refetchOnWindowFocus: true,
     enabled: Boolean(workspaceId) && enabled,
   });
 }
 
-export function loopDetailOptions(workspaceId: string, name: string, enabled = true) {
+export function loopDetailOptions(
+  workspaceId: string,
+  name: string,
+  enabled = true,
+  scope: ProfileMutationScopeParams = { profile: "default" }
+) {
   return queryOptions({
-    queryKey: loopsKeys.detail(workspaceId, name),
-    queryFn: ({ signal }) => getLoop(workspaceId, name, signal),
+    queryKey: [...loopsKeys.detail(workspaceId, name), scope],
+    queryFn: ({ signal }) => getLoop(workspaceId, name, signal, scope),
     staleTime: DEFAULT_STALE_TIME,
     refetchInterval: DEFAULT_REFETCH_INTERVAL,
     enabled: Boolean(workspaceId) && Boolean(name) && enabled,
   });
 }
 
-export function loopConfigOptions(workspaceId: string, name: string, enabled = true) {
+export function loopConfigOptions(
+  workspaceId: string,
+  name: string,
+  enabled = true,
+  scope: ProfileMutationScopeParams = { profile: "default" }
+) {
   return queryOptions({
-    queryKey: loopsKeys.config(workspaceId, name),
-    queryFn: ({ signal }) => getLoopConfig(workspaceId, name, signal),
+    queryKey: [...loopsKeys.config(workspaceId, name), scope],
+    queryFn: ({ signal }) => getLoopConfig(workspaceId, name, signal, scope),
     staleTime: DEFAULT_STALE_TIME,
     refetchInterval: DEFAULT_REFETCH_INTERVAL,
     enabled: Boolean(workspaceId) && Boolean(name) && enabled,
   });
 }
 
-export function loopAnnotationsOptions(workspaceId: string, name: string, enabled = true) {
+export function loopAnnotationsOptions(
+  workspaceId: string,
+  name: string,
+  enabled = true,
+  scope: ProfileMutationScopeParams = { profile: "default" }
+) {
   return queryOptions({
-    queryKey: loopsKeys.annotations(workspaceId, name),
-    queryFn: ({ signal }) => getLoopAnnotations(workspaceId, name, signal),
+    queryKey: [...loopsKeys.annotations(workspaceId, name), scope],
+    queryFn: ({ signal }) => getLoopAnnotations(workspaceId, name, signal, scope),
     staleTime: DEFAULT_STALE_TIME,
     refetchInterval: DEFAULT_REFETCH_INTERVAL,
     enabled: Boolean(workspaceId) && Boolean(name) && enabled,
@@ -424,13 +444,13 @@ export function goalTurnsOptions(
   runId: string,
   enabled = true,
   isLive = false,
-  profileKey = "default"
+  scope: ProfileScopeParams = { profile: "default" }
 ) {
   return infiniteQueryOptions({
-    queryKey: [...loopsKeys.goalTurns(workspaceId, runId), profileKey],
+    queryKey: [...loopsKeys.goalTurns(workspaceId, runId), scope],
     /** Reads a cursor page with cancellation from the owning Query observer. */
     queryFn: ({ pageParam, signal }) =>
-      listGoalTurns(workspaceId, runId, { limit: 50, after_seq: pageParam }, signal),
+      listGoalTurns(workspaceId, runId, { limit: 50, after_seq: pageParam }, signal, scope),
     initialPageParam: undefined as number | undefined,
     /** Stops pagination when the server omits the continuation cursor. */
     getNextPageParam: page => page.next_after_seq ?? undefined,
@@ -439,3 +459,10 @@ export function goalTurnsOptions(
     enabled: enabled && Boolean(workspaceId) && Boolean(runId),
   });
 }
+
+export {
+  EXECUTION_RESULT_PAGE_LIMIT,
+  loopExecutionDetailOptions,
+  loopExecutionResultOptions,
+  loopExecutionsOptions,
+} from "./execution-query-options";

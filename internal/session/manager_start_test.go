@@ -7,17 +7,20 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -25,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	shellquote "github.com/kballard/go-shellquote"
 )
 
 func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *testing.T) {
@@ -104,6 +108,47 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 // TestCreateAcceptedLogicalRuntimeLifecycle verifies deferred provider binding across creation, prompts, and resume.
 func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: a failed logical create settles its catalog row and preserves a pre-existing directory.
+	// Owner: accepted start cleanup. Suite: TestCreateAcceptedLogicalRuntimeLifecycle.
+	t.Run("Should settle a failed create with a pre-existing directory", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		failure := errors.New("recorder unavailable")
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option {
+			return WithStore(func(context.Context, store.SessionDBOwner, string) (EventRecorder, error) {
+				return nil, failure
+			})
+		})
+		const sessionID = "sess-existing-directory"
+		dir := filepath.Join(h.manager.homePaths.SessionsDir, sessionID)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, DesiredSessionID: sessionID,
+		}}))
+		if !errors.Is(err, failure) {
+			t.Fatalf("CreateAccepted() = %v, want recorder failure", err)
+		}
+		after, err := os.Stat(dir)
+		if err != nil || !os.SameFile(before, after) {
+			t.Fatalf("session directory changed after failed create: %v", err)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			ID: sessionID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 1 || rows[0].State != string(StateStopped) {
+			t.Fatalf("catalog after failed create = %+v, %v, want stopped row", rows, err)
+		}
+		if _, active := h.manager.Get(sessionID); active {
+			t.Fatal("failed create remained active")
+		}
+	})
 
 	t.Run("Should register an instance main before exposing the accepted session", func(t *testing.T) {
 		t.Parallel()
@@ -1303,6 +1348,160 @@ func TestSessionLeanEnvironment(t *testing.T) {
 	})
 }
 
+func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should pick an automatic provider when defaults.provider and agent.provider are empty", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.manager.automaticProviderResolver = func(_ context.Context, cfg *compozyconfig.Config) string {
+			candidates := automaticProviderCandidates(cfg)
+			if slices.Contains(candidates, "codex") {
+				t.Fatalf("disabled codex appeared in automatic candidates: %v", candidates)
+			}
+			return "claude"
+		}
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = map[string]compozyconfig.ProviderConfig{
+			"codex": {Enabled: new(false)},
+		}
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "claude" {
+			t.Fatalf("resolved provider = %q, want claude", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should pick a vault-backed provider through the real production probe loop", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.manager.providerSecrets = fakeProviderSecretResolver{
+			values: map[string]string{"vault:providers/custom-vault/api_key": "vault-token"},
+		}
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["custom-vault"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_API_KEY",
+				SecretRef: "vault:providers/custom-vault/api_key",
+				Required:  true,
+			}},
+		}
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-vault",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(vault automatic) error = %v", err)
+		}
+		if runtime.agent.Provider != "custom-vault" {
+			t.Fatalf("resolved provider = %q, want custom-vault", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should return ErrAgentProviderRequired when automatic mode finds no usable provider", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.manager.automaticProviderResolver = func(context.Context, *compozyconfig.Config) string {
+			return ""
+		}
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-none",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		_, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if !errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+			t.Fatalf("error = %v, want ErrAgentProviderRequired", err)
+		}
+	})
+
+	t.Run("Should route heartbeat triage to agents.heartbeat.triage_provider and its triage model", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = "agy"
+		cfg.Agents.Heartbeat.TriageProvider = "claude"
+		cfg.Agents.Heartbeat.TriageModels = map[string]string{"claude": "claude-haiku-4-5"}
+		spec := &sessionStartSpec{
+			sessionID:   "sess-triage-override",
+			agentName:   "watcher",
+			sessionType: SessionTypeTriage,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "watcher", Provider: "agy", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(triage) error = %v", err)
+		}
+		if runtime.agent.Provider != "claude" || runtime.agent.Model != "claude-haiku-4-5" {
+			t.Fatalf(
+				"resolved triage = %s/%s, want claude/claude-haiku-4-5",
+				runtime.agent.Provider,
+				runtime.agent.Model,
+			)
+		}
+	})
+}
+
 // Invariant: launch switches preserve isolation and use the session inventory.
 // Owner: session startup; canonical suite: manager start (UT-070, UT-071, UT-073, UT-075).
 func TestRuntimeMCPStartup(t *testing.T) {
@@ -1530,4 +1729,676 @@ func runtimeMCPTestConfig(t *testing.T) compozyconfig.Config {
 		t.Fatal(err)
 	}
 	return compozyconfig.DefaultWithHome(home)
+}
+
+// TestAutomaticProviderAuthStatusProbeHelper runs as an auth_status subprocess to verify
+// the environment passed by automatic provider probing.
+func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
+	if marker := os.Getenv(autoProviderProbeMarkerEnv); marker != "" {
+		if err := os.WriteFile(marker, []byte("ran"), 0o600); err != nil {
+			t.Fatalf("write probe marker %q: %v", marker, err)
+		}
+		fmt.Println("authenticated")
+		return
+	}
+	if os.Getenv("COMPOZY_PROVIDER") != autoProviderProbeHelperProvider {
+		return
+	}
+	if os.Getenv("COMPOZY_PROVIDER_ENV_POLICY") != string(compozyconfig.ProviderEnvPolicyIsolated) {
+		t.Fatalf("COMPOZY_PROVIDER_ENV_POLICY = %q, want isolated", os.Getenv("COMPOZY_PROVIDER_ENV_POLICY"))
+	}
+	if got := os.Getenv("CUSTOM_AUTO_DAEMON_SECRET"); got != "" {
+		t.Fatalf("leaked sensitive daemon env CUSTOM_AUTO_DAEMON_SECRET = %q", got)
+	}
+	if got := os.Getenv("CUSTOM_AUTO_DAEMON_EXTRA"); got != "" {
+		t.Fatalf("leaked non-allowlisted daemon env CUSTOM_AUTO_DAEMON_EXTRA = %q", got)
+	}
+	fmt.Println("authenticated")
+}
+
+// Invariant: automatic provider probing respects provider env_policy and skips candidates whose
+// isolated home environment preparation fails instead of leaking unfiltered daemon env.
+func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
+	t.Run(
+		"Should enforce isolated env_policy on auth_status subprocesses during automatic probing",
+		func(t *testing.T) {
+			t.Setenv("CUSTOM_AUTO_DAEMON_SECRET", "daemon-secret-value")
+			t.Setenv("CUSTOM_AUTO_DAEMON_EXTRA", "daemon-extra-value")
+
+			h := newHarness(t)
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Defaults.Provider = ""
+			cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+			for name := range compozyconfig.BuiltinProviders() {
+				cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+			}
+			cfg.Providers[autoProviderProbeHelperProvider] = compozyconfig.ProviderConfig{
+				Command:  shellquote.Join(os.Args[0]),
+				Harness:  compozyconfig.ProviderHarnessACP,
+				AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+				AuthStatusCmd: shellquote.Join(
+					os.Args[0],
+					"-test.run=^TestAutomaticProviderAuthStatusProbeHelper$",
+				),
+				EnvPolicy: compozyconfig.ProviderEnvPolicyIsolated,
+			}
+
+			spec := &sessionStartSpec{
+				sessionID:   "sess-auto-env-policy",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      h.workspaceID,
+					RootDir: h.workspace,
+					Config:  cfg,
+				},
+			}
+			runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				spec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+			}
+			if runtime.agent.Provider != autoProviderProbeHelperProvider {
+				t.Fatalf("resolved provider = %q, want %s", runtime.agent.Provider, autoProviderProbeHelperProvider)
+			}
+		})
+
+	t.Run("Should skip candidates when isolated home environment preparation fails", func(t *testing.T) {
+		t.Setenv("CUSTOM_AUTO_HOME_KEY", "token")
+
+		h := newHarness(t)
+		h.manager.homePaths = compozyconfig.HomePaths{}
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-broken-home"] = compozyconfig.ProviderConfig{
+			Command:    shellquote.Join(os.Args[0]),
+			Harness:    compozyconfig.ProviderHarnessACP,
+			AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
+			HomePolicy: compozyconfig.ProviderHomePolicyIsolated,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_HOME_KEY",
+				SecretRef: "env:CUSTOM_AUTO_HOME_KEY",
+				Required:  true,
+			}},
+		}
+		cfg.Providers["zz-operator-home"] = compozyconfig.ProviderConfig{
+			Command:    shellquote.Join(os.Args[0]),
+			Harness:    compozyconfig.ProviderHarnessACP,
+			AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
+			HomePolicy: compozyconfig.ProviderHomePolicyOperator,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_HOME_KEY",
+				SecretRef: "env:CUSTOM_AUTO_HOME_KEY",
+				Required:  true,
+			}},
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-home-error",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "zz-operator-home" {
+			t.Fatalf("resolved provider = %q, want zz-operator-home", runtime.agent.Provider)
+		}
+	})
+
+	t.Run(
+		"Should skip candidates with a symlinked isolated provider directory without running auth_status",
+		func(t *testing.T) {
+			t.Setenv("CUSTOM_AUTO_HOME_KEY", "token")
+
+			h := newHarness(t)
+			homeDir := t.TempDir()
+			homePaths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+			if err != nil {
+				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+			}
+			h.manager.homePaths = homePaths
+			providerHome := filepath.Join(homeDir, "providers", "aa-symlink-cli")
+			if err := os.MkdirAll(providerHome, 0o700); err != nil {
+				t.Fatalf("os.MkdirAll(providerHome) error = %v", err)
+			}
+			outsideTarget := filepath.Join(t.TempDir(), "outside")
+			if err := os.Mkdir(outsideTarget, 0o755); err != nil {
+				t.Fatalf("os.Mkdir(outsideTarget) error = %v", err)
+			}
+			if err := os.Symlink(outsideTarget, filepath.Join(providerHome, ".cache")); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+
+			markerPath := filepath.Join(t.TempDir(), "auth-status-ran")
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Defaults.Provider = ""
+			cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+			for name := range compozyconfig.BuiltinProviders() {
+				cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+			}
+			cfg.Providers["aa-symlink-cli"] = compozyconfig.ProviderConfig{
+				Command:    shellquote.Join(os.Args[0]),
+				Harness:    compozyconfig.ProviderHarnessACP,
+				AuthMode:   compozyconfig.ProviderAuthModeNativeCLI,
+				HomePolicy: compozyconfig.ProviderHomePolicyIsolated,
+				AuthStatusCmd: shellquote.Join(
+					autoProviderProbeMarkerEnv+"="+markerPath,
+					os.Args[0],
+					"-test.run=^TestAutomaticProviderAuthStatusProbeHelper$",
+				),
+			}
+			cfg.Providers["zz-operator-home"] = compozyconfig.ProviderConfig{
+				Command:    shellquote.Join(os.Args[0]),
+				Harness:    compozyconfig.ProviderHarnessACP,
+				AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
+				HomePolicy: compozyconfig.ProviderHomePolicyOperator,
+				CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+					Name:      "api_key",
+					TargetEnv: "CUSTOM_AUTO_HOME_KEY",
+					SecretRef: "env:CUSTOM_AUTO_HOME_KEY",
+					Required:  true,
+				}},
+			}
+
+			spec := &sessionStartSpec{
+				sessionID:   "sess-auto-symlink-home",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      h.workspaceID,
+					RootDir: h.workspace,
+					Config:  cfg,
+				},
+			}
+			runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				spec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+			}
+			if runtime.agent.Provider != "zz-operator-home" {
+				t.Fatalf("resolved provider = %q, want zz-operator-home", runtime.agent.Provider)
+			}
+			if _, statErr := os.Stat(markerPath); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("symlinked candidate executed auth_status probe (stat err=%v)", statErr)
+			}
+		},
+	)
+
+	t.Run("Should prefer verified providers ahead of unverified native-CLI fallbacks", func(t *testing.T) {
+		t.Setenv("CUSTOM_AUTO_RANK_KEY", "token")
+
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-unverified-cli"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+		}
+		cfg.Providers["zz-verified-vault"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_RANK_KEY",
+				SecretRef: "env:CUSTOM_AUTO_RANK_KEY",
+				Required:  true,
+			}},
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-verified-over-unverified",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "zz-verified-vault" {
+			t.Fatalf("resolved provider = %q, want zz-verified-vault", runtime.agent.Provider)
+		}
+
+		// When no verified provider is available, the unverified native-CLI remains eligible.
+		delete(cfg.Providers, "zz-verified-vault")
+		spec.workspace.Config = cfg
+		fallback, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(fallback) error = %v", err)
+		}
+		if fallback.agent.Provider != "aa-unverified-cli" {
+			t.Fatalf("fallback provider = %q, want aa-unverified-cli", fallback.agent.Provider)
+		}
+	})
+
+	t.Run("Should skip no-auth providers whose launch executable is missing", func(t *testing.T) {
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-missing-local"] = compozyconfig.ProviderConfig{
+			Command:  filepath.Join(t.TempDir(), "does-not-exist"),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNone,
+		}
+		cfg.Providers["zz-installed-local"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNone,
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-no-auth-missing-cli",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "zz-installed-local" {
+			t.Fatalf("resolved provider = %q, want zz-installed-local", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should evaluate automatic provider readiness against an active command override", func(t *testing.T) {
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-overridden-local"] = compozyconfig.ProviderConfig{
+			Command:  filepath.Join(t.TempDir(), "does-not-exist"),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNone,
+		}
+		overrideCmd := shellquote.Join(os.Args[0])
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-command-override",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			command:     overrideCmd,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(command override) error = %v", err)
+		}
+		if runtime.agent.Provider != "aa-overridden-local" {
+			t.Fatalf("resolved provider = %q, want aa-overridden-local", runtime.agent.Provider)
+		}
+		if runtime.agent.Command != overrideCmd {
+			t.Fatalf("resolved command = %q, want %q", runtime.agent.Command, overrideCmd)
+		}
+	})
+
+	t.Run(
+		"Should probe automatic provider commands using session cwd, inline env, and session env",
+		func(t *testing.T) {
+			if goruntime.GOOS == "windows" {
+				t.Skip("shell script executable fixture is POSIX-only")
+			}
+
+			writeAgentScript := func(t *testing.T, dir, name string) {
+				t.Helper()
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatalf("MkdirAll(%q) error = %v", dir, err)
+				}
+				if err := os.WriteFile(
+					filepath.Join(dir, name),
+					[]byte("#!/bin/sh\nexit 0\n"),
+					0o700,
+				); err != nil {
+					t.Fatalf("WriteFile(%q) error = %v", name, err)
+				}
+			}
+
+			type probeCase struct {
+				name         string
+				setup        func(t *testing.T) (*harness, compozyconfig.Config, *sessionStartSpec)
+				wantProvider string
+			}
+
+			cases := []probeCase{
+				{
+					name: "Should resolve a relative override command from spec.cwd",
+					setup: func(t *testing.T) (*harness, compozyconfig.Config, *sessionStartSpec) {
+						subDir := filepath.Join(t.TempDir(), "subdir")
+						writeAgentScript(t, filepath.Join(subDir, "bin"), "agent")
+						h := newHarness(t)
+						cfg := runtimeMCPTestConfig(t)
+						cfg.Defaults.Provider = ""
+						cfg.Providers = map[string]compozyconfig.ProviderConfig{}
+						for name := range compozyconfig.BuiltinProviders() {
+							cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+						}
+						cfg.Providers["aa-cwd-local"] = compozyconfig.ProviderConfig{
+							Command:  filepath.Join(t.TempDir(), "missing-bin"),
+							Harness:  compozyconfig.ProviderHarnessACP,
+							AuthMode: compozyconfig.ProviderAuthModeNone,
+						}
+						spec := &sessionStartSpec{
+							sessionID:   "sess-auto-cwd",
+							agentName:   "general",
+							sessionType: SessionTypeUser,
+							cwd:         subDir,
+							command:     "./bin/agent",
+						}
+						return h, cfg, spec
+					},
+					wantProvider: "aa-cwd-local",
+				},
+				{
+					name: "Should resolve a bare executable via an inline PATH assignment",
+					setup: func(t *testing.T) (*harness, compozyconfig.Config, *sessionStartSpec) {
+						inlineBinDir := t.TempDir()
+						writeAgentScript(t, inlineBinDir, "custom-inline-agent")
+						h := newHarness(t)
+						cfg := runtimeMCPTestConfig(t)
+						cfg.Defaults.Provider = ""
+						cfg.Providers = map[string]compozyconfig.ProviderConfig{}
+						for name := range compozyconfig.BuiltinProviders() {
+							cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+						}
+						cfg.Providers["aa-inline-path"] = compozyconfig.ProviderConfig{
+							Command:  "does-not-exist-anywhere",
+							Harness:  compozyconfig.ProviderHarnessACP,
+							AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+						}
+						spec := &sessionStartSpec{
+							sessionID:   "sess-auto-inline-path",
+							agentName:   "general",
+							sessionType: SessionTypeUser,
+							command:     shellquote.Join("PATH="+inlineBinDir, "custom-inline-agent"),
+						}
+						return h, cfg, spec
+					},
+					wantProvider: "aa-inline-path",
+				},
+				{
+					name: "Should resolve a bare executable via SessionEnv PATH override",
+					setup: func(t *testing.T) (*harness, compozyconfig.Config, *sessionStartSpec) {
+						sessionBinDir := t.TempDir()
+						writeAgentScript(t, sessionBinDir, "custom-session-agent")
+						h := newHarness(t, WithProviderSecretResolver(fakeProviderSecretResolver{
+							values: map[string]string{"env:CUSTOM_AGENT_BIN_DIR": sessionBinDir},
+						}))
+						cfg := runtimeMCPTestConfig(t)
+						cfg.Defaults.Provider = ""
+						cfg.Providers = map[string]compozyconfig.ProviderConfig{}
+						for name := range compozyconfig.BuiltinProviders() {
+							cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+						}
+						cfg.Providers["aa-session-env"] = compozyconfig.ProviderConfig{
+							Command:  "does-not-exist-anywhere",
+							Harness:  compozyconfig.ProviderHarnessACP,
+							AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+						}
+						spec := &sessionStartSpec{
+							sessionID:   "sess-auto-session-env-path",
+							agentName:   "general",
+							sessionType: SessionTypeUser,
+							command:     "custom-session-agent",
+							sessionEnv: compozyconfig.SessionEnv{
+								"PATH": {Ref: "env:CUSTOM_AGENT_BIN_DIR", Required: true},
+							},
+						}
+						return h, cfg, spec
+					},
+					wantProvider: "aa-session-env",
+				},
+				{
+					name: "Should honor provider-level SessionEnv overriding an inline PATH assignment",
+					setup: func(t *testing.T) (*harness, compozyconfig.Config, *sessionStartSpec) {
+						availDir := t.TempDir()
+						emptyDir := t.TempDir()
+						writeAgentScript(t, availDir, "shadowed-agent")
+						h := newHarness(t, WithProviderSecretResolver(fakeProviderSecretResolver{
+							values: map[string]string{"env:EMPTY_PROVIDER_BIN_DIR": emptyDir},
+						}))
+						cfg := runtimeMCPTestConfig(t)
+						cfg.Defaults.Provider = ""
+						cfg.Providers = map[string]compozyconfig.ProviderConfig{}
+						for name := range compozyconfig.BuiltinProviders() {
+							cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+						}
+						cfg.Providers["aa-shadowed"] = compozyconfig.ProviderConfig{
+							Command:  shellquote.Join("PATH="+availDir, "shadowed-agent"),
+							Harness:  compozyconfig.ProviderHarnessACP,
+							AuthMode: compozyconfig.ProviderAuthModeNone,
+							SessionEnv: compozyconfig.SessionEnv{
+								"PATH": {Ref: "env:EMPTY_PROVIDER_BIN_DIR", Required: true},
+							},
+						}
+						cfg.Providers["zz-runnable"] = compozyconfig.ProviderConfig{
+							Command:  shellquote.Join(os.Args[0]),
+							Harness:  compozyconfig.ProviderHarnessACP,
+							AuthMode: compozyconfig.ProviderAuthModeNone,
+						}
+						spec := &sessionStartSpec{
+							sessionID:   "sess-auto-provider-session-env",
+							agentName:   "general",
+							sessionType: SessionTypeUser,
+						}
+						return h, cfg, spec
+					},
+					wantProvider: "zz-runnable",
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					h, cfg, spec := tc.setup(t)
+					spec.workspace = workspacepkg.ResolvedWorkspace{
+						ID:      h.workspaceID,
+						RootDir: h.workspace,
+						Config:  cfg,
+					}
+					gotRuntime, err := h.manager.resolveSessionRuntimeWithDefinition(
+						t.Context(),
+						spec,
+						false,
+						compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+					)
+					if err != nil {
+						t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+					}
+					if gotRuntime.agent.Provider != tc.wantProvider {
+						t.Fatalf("resolved provider = %q, want %s", gotRuntime.agent.Provider, tc.wantProvider)
+					}
+				})
+			}
+		},
+	)
+
+	t.Run("Should propagate caller cancellation during automatic provider resolution", func(t *testing.T) {
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-canceled",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		_, err := h.manager.resolveSessionRuntimeWithDefinition(
+			canceledCtx,
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(canceled) error = %v, want context.Canceled", err)
+		}
+	})
+}
+
+// Invariant: only a successful native session/new clears an older matching sign-in failure. Owner: session startup.
+func TestStartAgySignInProof(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name          string
+		command       string
+		resume        string
+		fail          bool
+		accepted      bool
+		delayed       bool
+		differentHome bool
+		newer         bool
+		wantClear     bool
+	}{
+		{name: "Should clear an older sign-in failure", command: "agy acp", wantClear: true},
+		{name: "Should fence an unpublished probe", command: "agy acp", delayed: true, wantClear: true},
+		{
+			name:    "Should clear failure after accepted session setup fails",
+			command: "agy acp", fail: true, accepted: true, wantClear: true,
+		},
+		{name: "Should preserve failure after a failed start", command: "agy acp", fail: true},
+		{name: "Should preserve failure for a resumed session", command: "agy acp", resume: "existing"},
+		{name: "Should preserve failure for another runtime", command: "other acp"},
+		{name: "Should preserve failure from another home", command: "agy acp", differentHome: true},
+		{name: "Should preserve newer sign-in evidence", command: "agy acp", newer: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			verdicts := providers.NewAuthVerdicts()
+			observed := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			h := newHarness(t, WithProviderAuthVerdicts(verdicts), WithNow(func() time.Time { return observed }))
+			provider := compozyconfig.BuiltinProviders()["agy"]
+			provider.Command = tt.command
+			runtimeProvider := provider
+			runtimeProvider.RuntimeProvider = provider.RuntimeProviderName("agy")
+			env := []string{"HOME=" + t.TempDir()}
+			recorded := observed.Add(-time.Minute)
+			if tt.newer {
+				recorded = observed.Add(time.Minute)
+			}
+			publish := func() {
+				verdicts.Record("agy", provider, env,
+					providers.Classification{State: providers.ProviderAuthStateNeedsLogin}, recorded)
+			}
+			if !tt.delayed {
+				publish()
+			}
+			opts := acp.StartOpts{
+				ProviderName: "agy", ProviderConfig: &runtimeProvider,
+				Command: tt.command, Env: env, ResumeSessionID: tt.resume,
+			}
+			if tt.differentHome {
+				opts.Env = []string{"HOME=" + t.TempDir()}
+			}
+			failure := errors.New("start refused")
+			if tt.fail {
+				h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+					if tt.accepted {
+						return nil, acp.WrapAcceptedStart("accepted", failure)
+					}
+					return nil, failure
+				}
+			}
+			proc, err := h.manager.startAgentProcess(t.Context(), &sessionStartSpec{}, opts)
+			if tt.fail && !errors.Is(err, failure) {
+				t.Fatalf("start error = %v, want injected refusal", err)
+			}
+			if tt.accepted {
+				if id, ok := acp.AcceptedSessionID(err); !ok || id != "accepted" {
+					t.Fatalf("accepted session marker = %q, %t", id, ok)
+				}
+			}
+			if !tt.fail && err != nil {
+				t.Fatal(err)
+			}
+			if proc != nil {
+				t.Cleanup(func() {
+					if err := h.driver.Stop(context.Background(), proc); err != nil {
+						t.Errorf("Stop: %v", err)
+					}
+				})
+			}
+			if tt.delayed {
+				publish()
+			}
+			_, found := verdicts.Lookup("agy", provider, env)
+			if found == tt.wantClear {
+				t.Fatalf("verdict present = %t, want cleared = %t", found, tt.wantClear)
+			}
+		})
+	}
 }
