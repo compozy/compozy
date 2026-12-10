@@ -191,7 +191,10 @@ func (v *swarmPanelView) patchMessageRange(
 			ops = append(ops, contracts.PatchOp{Op: panelPatchAdd, Path: path + "/items/0", Value: item})
 		}
 	} else {
-		ops = append(ops, contracts.PatchOp{Op: panelPatchAdd, Path: path + "/items", Value: panelJSON(collection.Items)})
+		ops = append(
+			ops,
+			contracts.PatchOp{Op: panelPatchAdd, Path: path + "/items", Value: panelJSON(collection.Items)},
+		)
 	}
 	return updates.Patch(ops...)
 }
