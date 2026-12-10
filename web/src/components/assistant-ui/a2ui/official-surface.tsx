@@ -1,6 +1,6 @@
 import { A2uiSurface } from "@a2ui/react";
 import { MessageProcessor } from "@a2ui/web_core";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
 import { officialCatalog } from "./official-catalog";
@@ -55,6 +55,21 @@ export function OfficialSurface({
   onAction: (action: SurfaceActionEvent) => void;
 }) {
   const [instance] = useState(() => createSurface(data));
+  const dispatchAction = useEffectEvent(
+    (action: {
+      sourceComponentId: string;
+      name: string;
+      context: Record<string, unknown>;
+      userMessage?: string;
+    }) => {
+      onAction({
+        componentId: action.sourceComponentId,
+        name: action.name,
+        context: action.context,
+        userMessage: action.userMessage,
+      });
+    }
+  );
   useEffect(() => {
     if (!instance || !isSupported(data)) return;
     instance.processor.processMessages([
@@ -70,16 +85,9 @@ export function OfficialSurface({
   }, [instance, data]);
   useEffect(() => {
     if (!instance) return;
-    const subscription = instance.surface.onAction.subscribe(action => {
-      onAction({
-        componentId: action.sourceComponentId,
-        name: action.name,
-        context: action.context,
-        userMessage: action.userMessage,
-      });
-    });
+    const subscription = instance.surface.onAction.subscribe(dispatchAction);
     return () => subscription.unsubscribe();
-  }, [instance, onAction]);
+  }, [instance]);
   if (!instance || !isSupported(data)) {
     return (
       <div role="status">
