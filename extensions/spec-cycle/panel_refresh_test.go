@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,6 +163,43 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		}
 		if !slices.Equal(host.badges, []int{1, 0, 1, 0}) || len(host.reads) != 0 {
 			t.Fatalf("badges = %v, session reads = %v", host.badges, host.reads)
+		}
+	})
+
+	t.Run("Should read current Git facts for the badge when a hidden view retained none", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("git is unavailable")
+		}
+		root := t.TempDir()
+		git := func(args ...string) string {
+			t.Helper()
+			args = append([]string{"-c", "user.name=Test Builder", "-c", "user.email=git-test@example.com",
+				"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + t.TempDir()}, args...)
+			cmd := exec.CommandContext(t.Context(), "git", args...)
+			cmd.Dir = root
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v (%s)", args, err, output)
+			}
+			return strings.TrimSpace(string(output))
+		}
+		git("init", "-b", "feat/export")
+		git("commit", "--allow-empty", "-m", "Base")
+		git("branch", "main")
+		git("config", "branch.feat/export.gh-merge-base", "main")
+		git("commit", "--allow-empty", "-m", "Save exports", "-m", "Spec-Slice: export/S1")
+		git("commit", "--allow-empty", "-m", "Show exports", "-m", "Spec-Slice: export/S2")
+		head := git("rev-parse", "HEAD")
+		data := samplePanelSnapshot()
+		data.Attachment = attachment{
+			Session: "sess-owner", Workspace: "ws", Root: root, SpecDir: filepath.Join(root, "export"),
+		}
+		data.Run.Delivery, data.Run.DeliveryHead = localDeliveryReady, head
+		key := runKey{data.Attachment.Workspace, data.Attachment.Session}
+		p := &provider{runs: map[runKey]*panelRun{key: {key: key, binding: data.Attachment}}}
+		if got := p.badgeCount(t.Context(), &data); got != 1 {
+			t.Fatalf("badge with empty retained Git facts = %d, want 1", got)
 		}
 	})
 

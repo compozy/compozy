@@ -27,13 +27,13 @@ const sampleDir = "testdata/panel-sample"
 func main() {
 	out := flag.String("out", "", "Path of the JSON file to write")
 	flag.Parse()
-	if err := dump(*out); err != nil {
+	if err := dump(context.Background(), *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func dump(out string) error {
+func dump(ctx context.Context, out string) error {
 	if out == "" {
 		return fmt.Errorf("set -out to the JSON file to write")
 	}
@@ -44,7 +44,7 @@ func dump(out string) error {
 	trees := make(map[string]contracts.Panel, len(runs))
 	for _, run := range runs {
 		state := strings.TrimSuffix(filepath.Base(run), ".run.md")
-		tree, err := render(state, run)
+		tree, err := render(ctx, state, run)
 		if err != nil {
 			return fmt.Errorf("state %s: %w", state, err)
 		}
@@ -59,7 +59,7 @@ func dump(out string) error {
 
 // render copies the sample spec folder into a temporary workspace, adds the run checkpoint of
 // one state and draws the panel tree from the recorded facts of that state.
-func render(state, run string) (contracts.Panel, error) {
+func render(ctx context.Context, state, run string) (contracts.Panel, error) {
 	root, err := os.MkdirTemp("", "spec-cycle-panel-")
 	if err != nil {
 		return contracts.Panel{}, err
@@ -94,7 +94,7 @@ func render(state, run string) (contracts.Panel, error) {
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		return contracts.Panel{}, err
 	}
-	return speccycle.RenderPanelOffline(context.Background(), root, specDir, facts)
+	return speccycle.RenderPanelOffline(ctx, root, specDir, facts)
 }
 
 func isDir(path string) bool {

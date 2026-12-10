@@ -84,6 +84,19 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep sessions skipped after cancellation as missing usage", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		source := samplePanelSnapshot()
+		source.Run.Parts = map[string]partRun{"S1": {Session: "sess-one"}, "S2": {Session: "sess-two"}}
+		(&provider{}).readSessions(ctx, nil, &source, &snapshotCache{})
+		if len(source.Sessions) != 3 || source.Sessions["sess-two"].Available ||
+			!slices.Contains(source.Partial, "Session activity") {
+			t.Fatalf("sessions after a canceled read = %+v, partial = %v", source.Sessions, source.Partial)
+		}
+	})
+
 	t.Run("Should show short build plan labels alongside the full scopes", func(t *testing.T) {
 		t.Parallel()
 		data, err := os.ReadFile("testdata/panel-sample/billing-export/_slices.md")
@@ -499,6 +512,17 @@ func TestSpecCyclePanelIntegration(t *testing.T) {
 		matrix = panelTestBlock(t, &tree, integrationTab, "conflict_matrix")
 		if len(matrix.Files) != 1 || matrix.Files[0].Recorded || matrix.Files[0].ResolvedBy != "S2" {
 			t.Fatalf("resolved conflict matrix files = %+v", matrix.Files)
+		}
+
+		source.Run.Overlaps = []overlap{
+			{Path: "export.go", Part: "S1", State: "resolved", First: 1, Last: 5},
+			{Path: "export.go", Part: "S2", State: "resolved", First: 3, Last: 8},
+			{Path: "export.go", Part: "S3", State: "resolved", First: 20, Last: 25},
+		}
+		tree, _ = buildPanel(&source, integrationTab, 0)
+		matrix = panelTestBlock(t, &tree, integrationTab, "conflict_matrix")
+		if len(matrix.Files) != 1 || matrix.Files[0].ResolvedBy != "S2" || len(matrix.Columns) != 3 {
+			t.Fatalf("an edit outside the overlap replaced its resolver: %+v", matrix)
 		}
 	})
 	t.Run("Should put current integration work first and newest landings next", func(t *testing.T) {

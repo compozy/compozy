@@ -106,16 +106,17 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 		files[i].Edits = append(files[i].Edits, contracts.PanelFileEdit{
 			ColumnID: row.Part, Lines: contracts.PanelRange{From: row.First, To: row.Last},
 		})
-		switch {
-		case row.State == overlapOpen:
+		if row.State == overlapOpen {
 			files[i].Recorded = true
-			files[i].ResolvedBy = ""
-		case !files[i].Recorded:
-			files[i].ResolvedBy = row.Part
 		}
 	}
 	if len(files) == 0 {
 		return contracts.PanelBlock{}, false
+	}
+	for i := range files {
+		if !files[i].Recorded {
+			files[i].ResolvedBy = overlapResolver(files[i].Edits)
+		}
 	}
 	var rows []contracts.PanelRow
 	for _, file := range files {
@@ -242,4 +243,22 @@ func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, op
 		{ID: reviewTab, Title: reviewLabel, Subtitle: statusLabel(reviewStatus)},
 		{ID: repairStage, Title: repairLabel, Subtitle: cmp.Or(repairMeta, statusLabel(repairStatus))},
 	}))
+}
+
+// overlapResolver returns the last part whose edit overlaps an edit of another
+// part. An edit outside every overlap cannot settle the conflict. Without an
+// overlap, the last recorded part stays the resolver.
+func overlapResolver(edits []contracts.PanelFileEdit) string {
+	for _, edit := range slices.Backward(edits) {
+		if slices.ContainsFunc(edits, func(other contracts.PanelFileEdit) bool {
+			return other.ColumnID != edit.ColumnID &&
+				other.Lines.From <= edit.Lines.To && edit.Lines.From <= other.Lines.To
+		}) {
+			return edit.ColumnID
+		}
+	}
+	if len(edits) == 0 {
+		return ""
+	}
+	return edits[len(edits)-1].ColumnID
 }

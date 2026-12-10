@@ -314,6 +314,12 @@ func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {
 	}
 	var observed bool
 	data.Git, data.Sessions, observed = p.lastLiveFacts(data.Attachment)
+	if observed && (!data.Git.Available || data.Git.Head != head) {
+		// A hidden view stops refreshing Git. Read the current facts instead of the
+		// retained ones, and keep a failed read unavailable.
+		var current integrationCache
+		data.Git = current.read(ctx, data.Attachment.Root, data.Attachment.SpecDir, &data.Run)
+	}
 	if data.Run.Delivery == forgeDeliveryReady && data.Run.PR > 0 {
 		entry := p.forge.read(ctx, data.forgeKey(), cmp.Or(data.Git.Path, data.Attachment.Root))
 		data.PR, data.ForgeUntil = entry.pr, entry.until

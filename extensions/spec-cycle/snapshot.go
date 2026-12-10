@@ -194,10 +194,12 @@ func (s *snapshot) readSpecAndFindings(ctx context.Context) {
 func (p *provider) readSessions(ctx context.Context, host hostAPI, s *snapshot, cache *snapshotCache) {
 	s.Sessions = make(map[string]sessionFacts)
 	add := func(item sessionFacts) {
-		if ctx.Err() != nil {
+		if _, exists := s.Sessions[item.ID]; exists {
 			return
 		}
-		if _, exists := s.Sessions[item.ID]; exists {
+		if ctx.Err() != nil {
+			// Keep a skipped session as unavailable, so its usage stays incomplete.
+			s.Sessions[item.ID] = item
 			return
 		}
 		cacheable := true
