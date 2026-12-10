@@ -150,7 +150,7 @@ func swarmPanelTabs(
 	if err != nil {
 		return nil, err
 	}
-	progress, err := panelProgressTab(ctx, db, r.SwarmID)
+	progress, err := panelProgressTab(ctx, db, r.SwarmID, selection.progressWindow)
 	if err != nil {
 		return nil, err
 	}

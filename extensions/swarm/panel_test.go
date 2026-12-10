@@ -22,6 +22,8 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
+	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
+	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
 }
 
 func testPanelAttention(t *testing.T) {
@@ -232,9 +234,10 @@ func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
 		t.Fatalf("roster groups = %+v", groups)
 	}
 	stopAction := func(action contracts.PanelAction) bool { return action.Tool == "ext__swarm__stop_member" }
-	if len(groups[1].Rows) != 1 || !slices.ContainsFunc(groups[1].Rows[0].Actions, func(action contracts.PanelAction) bool {
-		return stopAction(action) && action.Confirm != nil && string(action.Input["name"]) == `"api"`
-	}) {
+	if len(groups[1].Rows) != 1 ||
+		!slices.ContainsFunc(groups[1].Rows[0].Actions, func(action contracts.PanelAction) bool {
+			return stopAction(action) && action.Confirm != nil && string(action.Input["name"]) == `"api"`
+		}) {
 		t.Fatalf("working member actions = %+v", groups[1].Rows)
 	}
 	for _, row := range groups[2].Rows {
@@ -267,7 +270,17 @@ func testPanelRosterUrgency(t *testing.T) {
 	for _, group := range groups {
 		titles = append(titles, group.Title)
 	}
-	if want := []string{"Lead", "Needs you", "Failed", "Working", "Waiting", "Standing by"}; !slices.Equal(titles, want) {
+	if want := []string{
+		"Lead",
+		"Needs you",
+		"Failed",
+		"Working",
+		"Waiting",
+		"Standing by",
+	}; !slices.Equal(
+		titles,
+		want,
+	) {
 		t.Fatalf("group titles = %v, want %v", titles, want)
 	}
 	working, waiting := groups[3], groups[4]

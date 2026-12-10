@@ -103,7 +103,12 @@ func (p *provider) recoverStart(
 }
 
 func (p *provider) recoverAdd(
-	ctx context.Context, c call, s swarmCheck, m memberCheck, row contracts.AnnotatedSessionSummary, now time.Time,
+	ctx context.Context,
+	c call,
+	s swarmCheck,
+	m memberCheck,
+	row, parent contracts.AnnotatedSessionSummary,
+	now time.Time,
 ) error {
 	lock := p.intentLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
 	if !lock.TryLock() {
@@ -115,19 +120,31 @@ func (p *provider) recoverAdd(
 		return err
 	}
 	if row.ID == "" || (intent.SessionID != "" && row.ID != intent.SessionID) ||
-		row.ParentSessionID != m.parentSession || row.WorktreeID != intent.worktreeID {
+		row.ParentSessionID != m.parentSession || !recoveryCheckoutMatches(intent, row, parent) {
 		if now.UnixMilli()-m.addStarted < addTimeout.Milliseconds() {
 			return nil
 		}
-		return failRecoveredAdd(ctx, c.db, &intent)
+		checkout, err := removeExpiredAddCheckout(ctx, c, intent, m.parentSession)
+		if err != nil {
+			return err
+		}
+		return failRecoveredAdd(ctx, c.db, &intent, checkout)
 	}
 	return recoverCreatedChild(ctx, c, &intent, row)
+}
+
+func recoveryCheckoutMatches(intent addIntent, row, parent contracts.AnnotatedSessionSummary) bool {
+	if intent.input.Workspace == checkoutShared && intent.worktreeID == "" {
+		// The catalog attests the child's parent even if the parent has since been deleted.
+		return parent.ID == "" || row.WorktreeID == parent.WorktreeID
+	}
+	return row.WorktreeID == intent.worktreeID
 }
 
 func recoverCreatedChild(ctx context.Context, c call, m *addIntent, row contracts.AnnotatedSessionSummary) error {
 	if m.SessionID == "" {
 		m.SessionID = row.ID
-		if err := adoptChildCheckout(ctx, c, m); err != nil {
+		if err := adoptChildCheckout(ctx, c, m, row); err != nil {
 			return err
 		}
 		if err := recordChild(ctx, c.db, m); err != nil {
@@ -163,7 +180,11 @@ func activateRecoveredChild(ctx context.Context, c call, m *addIntent) error {
 	return err
 }
 
-func adoptChildCheckout(ctx context.Context, c call, m *addIntent) error {
+func adoptChildCheckout(ctx context.Context, c call, m *addIntent, row contracts.AnnotatedSessionSummary) error {
+	if m.input.Workspace == checkoutShared && row.WorktreeID != "" {
+		m.Worktree = &contracts.SessionChildWorktreeInfo{ID: row.WorktreeID, Path: row.Workspace}
+		return nil
+	}
 	if m.worktreeID == "" {
 		return nil
 	}
@@ -187,10 +208,46 @@ func abandonRecoveredChild(ctx context.Context, c call, m *addIntent) error {
 	if _, err := retireMember(ctx, c, m.actor.swarmID, member, ""); err != nil {
 		return err
 	}
-	return failRecoveredAdd(ctx, c.db, m)
+	return failRecoveredAdd(ctx, c.db, m, nil)
 }
 
-func failRecoveredAdd(ctx context.Context, db *swarmStore, m *addIntent) error {
+func removeExpiredAddCheckout(ctx context.Context, c call, m addIntent, parent string) (*retirementWorktree, error) {
+	if m.input.Workspace != checkoutOwn || m.worktreeID == "" || m.step < addStepCreating || m.SessionID != "" {
+		return nil, nil
+	}
+	var result contracts.WorktreesRemoveResult
+	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
+		WorkspaceID: c.workspace, WorktreeID: m.worktreeID,
+		LandedIn: &contracts.WorktreeLandedIn{SessionID: parent},
+	}, &result)
+	code, _ := hostError(err)
+	if (err == nil && result.Removed) || code == "worktree_not_found" {
+		return &retirementWorktree{Removed: true}, nil
+	}
+	if err == nil {
+		return nil, errors.New("host did not confirm removal of the abandoned swarm worktree")
+	}
+	switch code {
+	case "worktree_dirty_requires_force", "worktree_unpushed_requires_force", "worktree_unmerged",
+		"worktree_safety_check_failed":
+		return recoveredKeptCheckout(ctx, c, m.worktreeID, code)
+	default:
+		return nil, err
+	}
+}
+
+func recoveredKeptCheckout(ctx context.Context, c call, id, reason string) (*retirementWorktree, error) {
+	var facts contracts.WorktreesGetResult
+	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
+		WorkspaceID: c.workspace, WorktreeID: id,
+	}, &facts)
+	if code, _ := hostError(err); code == "worktree_not_found" {
+		return &retirementWorktree{Removed: true}, nil
+	}
+	return &retirementWorktree{Path: facts.Path, KeptReason: reason}, err
+}
+
+func failRecoveredAdd(ctx context.Context, db *swarmStore, m *addIntent, checkout *retirementWorktree) error {
 	return db.write(ctx, func(tx *sql.Tx) error {
 		id := m.actor.swarmID
 		if err := cancelMemberWakes(ctx, tx, id, m.Name); err != nil {
@@ -200,6 +257,17 @@ func failRecoveredAdd(ctx context.Context, db *swarmStore, m *addIntent) error {
 			WHERE swarm_id = ? AND name = ?`, id, m.Name)
 		if err != nil {
 			return err
+		}
+		if checkout != nil {
+			if checkout.Removed {
+				m.worktreeID = ""
+			}
+			_, err := tx.ExecContext(ctx, `UPDATE members SET worktree_id = NULLIF(?, ''),
+				worktree_path = NULLIF(?, ''), worktree_kept_reason = NULLIF(?, '')
+				WHERE swarm_id = ? AND name = ?`, m.worktreeID, checkout.Path, checkout.KeptReason, id, m.Name)
+			if err != nil {
+				return err
+			}
 		}
 		return reportProviderError(ctx, tx, id, fmt.Sprintf("Could not finish adding %s after recovery.", m.Name))
 	})

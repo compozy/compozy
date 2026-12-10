@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/acp"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -38,7 +37,9 @@ func catchUpTurnSpans(
 	params := contracts.SessionEventsParams{
 		WorkspaceID: c.workspace, SessionID: m.sessionID, Offset: cursor,
 		Limit: turnEventPageSize, Forward: true, TopLevelOnly: true,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeDone, acp.EventTypeError},
+		Types: []string{
+			sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry, sdk.SessionEventDone, sdk.SessionEventError,
+		},
 	}
 	// Bound per-member work. A subsequent check resumes at the committed cursor.
 	for range 4 {
@@ -89,20 +90,27 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 	at := event.Timestamp.UTC().Format(time.RFC3339Nano)
 	data, _ := event.Data.(map[string]any)
 	switch event.Type {
-	case acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry:
+	case sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry:
 		messageID, _ := data["message_id"].(string)
 		notice := name == roleLead && strings.HasPrefix(messageID, "swarm:"+id+":wake-notice:")
-		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, provider_notice)
+		_, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, provider_notice)
 			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
 			DO UPDATE SET started_at = COALESCE(turn_spans.started_at, excluded.started_at),
 				provider_notice = MAX(turn_spans.provider_notice, excluded.provider_notice)`,
-			id, name, event.TurnID, at, notice)
+			id,
+			name,
+			event.TurnID,
+			at,
+			notice,
+		)
 		if err == nil && !notice {
 			_, err = tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL,
 				last_stall_notice_at = NULL WHERE id = ? AND quiet_since_ms <= ?`, id, event.Timestamp.UnixMilli())
 		}
 		return err
-	case acp.EventTypeDone, acp.EventTypeError:
+	case sdk.SessionEventDone, sdk.SessionEventError:
 		reason, _ := data["prompt_stop_reason"].(string)
 		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, ended_at, end_reason)
 			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)

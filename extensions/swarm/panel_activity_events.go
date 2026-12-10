@@ -27,6 +27,14 @@ type panelFocusEvent struct {
 
 func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.PanelEvent) (bool, error) {
 	switch event.Name {
+	case "range":
+		var args panelFeedEvent
+		if decodeSwarmPanelEvent(event.Args, &args) {
+			switch args.Block {
+			case activityLanes, activityGraph, progressCaptures:
+				return true, v.historyRange(ctx, event.Updates, args)
+			}
+		}
 	case "replay":
 		return true, v.replayActivity(ctx, event)
 	case "focus":
@@ -44,6 +52,29 @@ func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.Pa
 		}
 	}
 	return false, nil
+}
+
+func (v *swarmPanelView) historyRange(
+	ctx context.Context, updates sdk.PanelSession, args panelFeedEvent,
+) error {
+	block := findSwarmPanelBlock(v.tree.Tabs, args.Block)
+	if block == nil || block.Window == nil || args.First < 1 || args.First > block.Window.Total ||
+		args.Last < args.First {
+		return nil
+	}
+	input := v.panelSelectionInput()
+	requested := contracts.PanelRange{From: args.First, To: args.Last}
+	switch args.Block {
+	case activityLanes:
+		input.selection.activityWindow = requested
+		input.selection.replay = nil
+		input.selection.graphWindow = contracts.PanelRange{}
+	case activityGraph:
+		input.selection.graphWindow = requested
+	case progressCaptures:
+		input.selection.progressWindow = requested
+	}
+	return v.updateInput(ctx, input, updates)
 }
 
 func decodeSwarmPanelEvent(args []any, target any) bool {
@@ -69,9 +100,13 @@ func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEven
 	}
 	input := v.panelSelectionInput()
 	input.selection.replay = nil
-	if !args.Live {
+	input.selection.graphWindow = contracts.PanelRange{}
+	if !args.Live || (block.Window != nil && block.Window.Last < block.Window.Total) {
 		bounds := *block.Range
 		input.selection.replay = &panelPlayback{PanelRange: bounds, at: min(bounds.To, max(bounds.From, *args.At))}
+		if block.Window != nil {
+			input.selection.replay.window = contracts.PanelRange{From: block.Window.First, To: block.Window.Last}
+		}
 	}
 	r, err := readStatus(ctx, v.scope.db, input.selection.swarmID)
 	if err != nil {

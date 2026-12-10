@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"database/sql"
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 func messageFixture(t *testing.T, members ...string) (call, string, *testHost) {
@@ -232,7 +234,9 @@ func TestReadAndDone(t *testing.T) {
 	t.Parallel()
 	t.Run("Should page, filter and keep a single-message lookup out of the cursor", testFeedRead)
 	t.Run("Should allow a named nonparticipant read without a cursor", testNonparticipantRead)
+	t.Run("Should include the wire envelope in the read budget [UT-018]", testReadWireLimit)
 	t.Run("Should replace the done report and reopen the assignment on a lead mention", testDoneReport)
+	t.Run("Should take done checkout facts from the Host API", testDoneWorktree)
 }
 
 func testFeedRead(t *testing.T) {
@@ -270,6 +274,57 @@ func testNonparticipantRead(t *testing.T) {
 	if err != nil || len(result.Messages) != 2 || result.ReadSeq != nil ||
 		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL AND read_seq = 0") != 1 {
 		t.Fatalf("outsider page = %#v, %v", result, err)
+	}
+}
+
+func testReadWireLimit(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<8)
+		INSERT INTO messages(swarm_id, seq, author_name, author_kind, kind, text)
+		SELECT ?, i, 'lead', 'lead', 'note', ? FROM n`, id, strings.Repeat("x", maxMessageBytes))
+	api := memberCall(c, "api")
+	for _, want := range []struct {
+		first, last, count int
+		more               bool
+	}{{1, 7, 7, true}, {8, 8, 1, false}} {
+		page, err := read(t.Context(), api, readInput{})
+		if err != nil || len(page.Messages) != want.count || page.Messages[0].Seq != want.first ||
+			page.ReadSeq == nil || *page.ReadSeq != want.last || page.More != want.more {
+			t.Fatalf("read page count %d, cursor %v, more %v, err %v", len(page.Messages), page.ReadSeq, page.More, err)
+		}
+		envelope, err := sdk.StructuredResult(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := json.Marshal(envelope)
+		if err != nil || len(wire) > maxReadBytes {
+			t.Fatalf("encoded read page size = %d, err %v", len(wire), err)
+		}
+	}
+}
+
+func testDoneWorktree(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'own', worktree_id = 'wt-api',
+		worktree_path = '/api', branch = 'original' WHERE name = 'api'`)
+	host.onRequest = func(method sdk.HostAPIMethod, args, result any) (bool, error) {
+		if method != sdk.HostAPIMethodWorktreesGet {
+			return false, nil
+		}
+		if params := args.(contracts.WorktreesGetParams); params.WorktreeID != "wt-api" ||
+			params.WorkspaceID != c.workspace {
+			t.Fatalf("worktree lookup = %#v", params)
+		}
+		*result.(*contracts.WorktreesGetResult) = contracts.WorktreesGetResult{Branch: "current", Ahead: 2}
+		return true, nil
+	}
+	got, err := done(t.Context(), memberCall(c, "api"), doneInput{Summary: "Finished", RequestID: "done"})
+	if err != nil || got.Branch != "current" || got.Ahead == nil || *got.Ahead != 2 ||
+		got.Uncommitted == nil || *got.Uncommitted != 0 {
+		t.Fatalf("done worktree report = %#v, %v", got.worktreeReport, err)
 	}
 }
 

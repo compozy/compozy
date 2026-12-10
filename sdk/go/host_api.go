@@ -9,6 +9,17 @@ import (
 // HostAPIMethod identifies one extension -> CompozyOS Host API request.
 type HostAPIMethod string
 
+// HostAPINotFoundCode reports a missing Host API resource.
+const HostAPINotFoundCode = -32006
+
+// Event types returned by sessions/events for top-level turn boundaries.
+const (
+	SessionEventUserMessage      = "user_message"
+	SessionEventSyntheticReentry = "synthetic_reentry"
+	SessionEventDone             = "done"
+	SessionEventError            = "error"
+)
+
 const (
 	// HostAPIMethodSessionsList lists sessions visible to the extension.
 	HostAPIMethodSessionsList HostAPIMethod = "sessions/list"

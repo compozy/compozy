@@ -114,9 +114,9 @@ func readPanelMessageItems(
 	ctx context.Context, tx *sql.Tx, scope []any, q panelMessageQuery,
 ) (items []contracts.PanelItem, err error) {
 	const selectMessage = `SELECT m.seq, m.time, m.author_name, m.kind, m.text, m.cites_json,
-		(SELECT json_group_array(json_object('asset', c.asset_id, 'caption',
-			COALESCE(NULLIF(c.caption, ''), c.series)) ORDER BY c.rowid)
-		FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq)
+		(SELECT json_group_array(json_object('asset', asset_id, 'caption', caption) ORDER BY rowid)
+		FROM (SELECT rowid, asset_id, substr(COALESCE(NULLIF(caption, ''), series), 1, 280) AS caption
+			FROM captures WHERE swarm_id = m.swarm_id AND seq = m.seq ORDER BY rowid LIMIT 12))
 		FROM messages m WHERE ` + panelMessageWhere + " AND m.seq >= ?10 AND (?11 = 0 OR m.seq <= ?11)"
 	query := selectMessage + " ORDER BY m.seq DESC LIMIT ?12"
 	if q.first > 0 {

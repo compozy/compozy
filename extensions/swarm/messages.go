@@ -138,7 +138,7 @@ func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (w
 		if _, found, err := lookupPost(ctx, c.db, a.swarmID, *draft); err != nil || found {
 			return worktreeReport{}, err
 		}
-		return readWorktreeReport(ctx, c.db, a)
+		return readWorktreeReport(ctx, c, a)
 	}
 	draft.requestID = "post:" + draft.requestID
 	return worktreeReport{}, nil

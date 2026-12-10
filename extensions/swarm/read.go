@@ -3,8 +3,12 @@ package swarm
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"math"
+
+	sdk "github.com/compozy/compozy/sdk/go"
 )
 
 const (
@@ -135,7 +139,7 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 		return readResult{}, failure("message_not_found", "Message not found.", details{"seq": *in.Seq})
 	}
 	if update && state != stateFinished && a.memberState == stateLive {
-		err = applyRead(ctx, q, a, in, &page, after)
+		err = applyRead(ctx, q, a, in, &page)
 	}
 	return page, err
 }
@@ -160,7 +164,14 @@ func loadReadPage(
 		return err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	var size int
+	return collectReadPage(rows, result)
+}
+
+func collectReadPage(rows *sql.Rows, result *readResult) error {
+	size, err := readPageOverhead(result)
+	if err != nil {
+		return err
+	}
 	for rows.Next() {
 		if len(result.Messages) == result.Limit {
 			result.More = true
@@ -170,14 +181,39 @@ func loadReadPage(
 		if err != nil {
 			return err
 		}
-		size += len(message.Text)
-		if size > maxReadBytes {
+		encoded, err := json.Marshal(message)
+		if err != nil {
+			return err
+		}
+		if len(result.Messages) > 0 {
+			size++ // comma between messages
+		}
+		if size+len(encoded) > maxReadBytes {
+			if len(result.Messages) == 0 {
+				return tooLarge("encoded message", "bytes", maxReadBytes, size+len(encoded))
+			}
 			result.More = true
 			break
 		}
+		size += len(encoded)
 		result.Messages = append(result.Messages, message)
 	}
 	return rows.Err()
+}
+
+func readPageOverhead(result *readResult) (int, error) {
+	// Reserve the widest cursor and envelope counters before selecting messages.
+	base := *result
+	if base.ReadSeq != nil {
+		base.ReadSeq = new(math.MaxInt)
+	}
+	envelope, err := sdk.StructuredResult(base)
+	if err != nil {
+		return 0, err
+	}
+	envelope.Bytes, envelope.DurationMS = maxReadBytes, math.MaxInt64
+	encoded, err := json.Marshal(envelope)
+	return len(encoded), err
 }
 
 func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
@@ -194,7 +230,7 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	)
 }
 
-func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult, after int) error {
+func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
 	var lastReturned int
 	if n := len(page.Messages); n > 0 {
 		lastReturned = page.Messages[n-1].Seq
@@ -210,18 +246,11 @@ func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *re
 	if in.Seq != nil || !advance {
 		return nil
 	}
-	through := lastReturned
-	if filtered && !page.More {
-		if err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0)
-			FROM messages WHERE swarm_id = ? AND seq > ?`, a.swarmID, after).Scan(&through); err != nil {
-			return err
-		}
-	}
-	if through <= *page.ReadSeq {
+	if lastReturned <= *page.ReadSeq {
 		return nil
 	}
 	_, err := q.ExecContext(ctx, "UPDATE members SET read_seq = ? WHERE swarm_id = ? AND name = ?",
-		through, a.swarmID, a.name)
-	page.ReadSeq = new(through)
+		lastReturned, a.swarmID, a.name)
+	page.ReadSeq = new(lastReturned)
 	return err
 }

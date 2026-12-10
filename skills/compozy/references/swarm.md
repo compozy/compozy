@@ -18,7 +18,7 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm.
 
 - `ext__swarm__post` records a numbered message and wakes addressed members. Use `blocked` with an explicit mention to record who the member is waiting on.
-- `ext__swarm__read` reads the numbered feed. A participant can advance its cursor. An outside session can supply `swarm_id` to read the feed without advancing anyone's cursor.
+- `ext__swarm__read` reads the numbered feed. A page can stop before the requested count to stay within 256 KiB of encoded output. Check `more` to continue. A participant can advance its cursor through the last returned message. An outside session can supply `swarm_id` to read the feed without advancing anyone's cursor.
 - `ext__swarm__done` records a finished assignment and alerts the lead. Land the member's work before retiring its working copy.
 
 The provider checks live sessions at startup and every 30 seconds. An operator

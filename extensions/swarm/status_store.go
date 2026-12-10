@@ -82,7 +82,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
 			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
 		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
-		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), '')
+		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
+		COALESCE(m.workspace_mode, '') = 'own'
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
 		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
@@ -99,11 +100,13 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var worktree keptWorktree
 		var work assignment
 		var runtime string
+		var ownsWorktree bool
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
 			&member.pending, &member.providerError, &member.addStartedMS, &member.lastTurnAt,
-			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage); err != nil {
+			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage,
+			&member.retiredAt, &ownsWorktree); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
@@ -114,7 +117,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		}
 		member.worktreeID = worktree.worktreeID
 		r.Members = append(r.Members, member)
-		if worktree.Path != "" && worktree.Reason != "" {
+		if ownsWorktree && worktree.Path != "" && worktree.Reason != "" {
 			worktree.Name = member.Name
 			worktree.sessionID = member.SessionID
 			r.KeptWorktrees = append(r.KeptWorktrees, worktree)
@@ -152,7 +155,14 @@ func listSwarms(ctx context.Context, db *swarmStore, input listInput) (swarms []
 	swarms = make([]swarmSummary, 0)
 	for rows.Next() {
 		var s swarmSummary
-		if err := rows.Scan(&s.SwarmID, &s.Title, &s.State, &s.LeadSessionID, &s.Counts.Live, &s.Counts.Retired); err != nil {
+		if err := rows.Scan(
+			&s.SwarmID,
+			&s.Title,
+			&s.State,
+			&s.LeadSessionID,
+			&s.Counts.Live,
+			&s.Counts.Retired,
+		); err != nil {
 			return nil, err
 		}
 		swarms = append(swarms, s)

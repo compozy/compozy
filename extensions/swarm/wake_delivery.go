@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	extensionpkg "github.com/compozy/compozy/internal/extension"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -87,7 +86,7 @@ func rejectedWake(err error, code string) (wakeSettlement, bool) {
 
 func isMissingWakeSession(err error) bool {
 	rpc, ok := errors.AsType[*sdk.RPCError](err)
-	if !ok || rpc.Code != extensionpkg.HostAPINotFoundCode {
+	if !ok || rpc.Code != sdk.HostAPINotFoundCode {
 		return false
 	}
 	var info struct {

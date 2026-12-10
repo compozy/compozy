@@ -24,6 +24,8 @@ type memberCheck struct {
 	stopSeq, addStarted                                             int64
 }
 
+const externalRetirementReason = "session_archived_or_deleted"
+
 func (p *provider) reconcileWorkspace(
 	ctx context.Context, workspace string, host sessionHost, now time.Time, frame *sdk.SessionChangedNotification,
 ) error {
@@ -135,7 +137,7 @@ func (p *provider) reconcileOpenRoster(
 			row = contracts.AnnotatedSessionSummary{}
 		}
 		if m.state == stateAdding {
-			result = errors.Join(result, p.recoverAdd(ctx, c, s, m, byName[m.name], now))
+			result = errors.Join(result, p.recoverAdd(ctx, c, s, m, byName[m.name], catalog[m.parentSession], now))
 			continue
 		}
 		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
@@ -177,11 +179,15 @@ func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) 
 		return nil
 	}
 	current.step = retireArchived
-	var worktree retirementWorktree
-	if current.path != "" {
-		worktree = retirementWorktree{Path: current.path, KeptReason: "session_archived_or_deleted"}
+	current.state, current.keptReason = stateRetiring, externalRetirementReason
+	// The session is already gone or archived. Journal that progress before cascading to helpers.
+	if _, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
+		worktree_kept_reason = CASE WHEN workspace_mode = 'own' AND worktree_path <> '' THEN ? END
+		WHERE swarm_id = ? AND name = ?`, current.step, current.keptReason, id, current.name); err != nil {
+		return err
 	}
-	return recordRetirement(ctx, c.db, id, current, worktree)
+	_, err = retireMember(ctx, c, id, current, "")
+	return err
 }
 
 func saveMemberSnapshot(
@@ -293,8 +299,8 @@ func (p *provider) clearOrphanLead(ctx context.Context, c call, row contracts.An
 func retireOrphan(ctx context.Context, c call, row contracts.AnnotatedSessionSummary) error {
 	var exists bool
 	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE swarm_id = ?
-		AND state <> 'add_failed' AND (session_id = ? OR (name = ? AND state = 'adding')))`,
-		row.Annotation.Key, row.ID, row.Annotation.Name).Scan(&exists)
+		AND ((session_id = ? AND (state <> 'add_failed' OR retire_step >= ?)) OR (name = ? AND state = 'adding')))`,
+		row.Annotation.Key, row.ID, retireArchived, row.Annotation.Name).Scan(&exists)
 	if err != nil || exists {
 		return err
 	}

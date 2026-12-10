@@ -287,6 +287,11 @@ object:
 | `focus`  | `{block, edge: {from, to}}` | The operator selects a graph edge or a table row          |
 | `focus`  | `{block}`                   | The graph selection clears                                |
 | `focus`  | `{block, ref}`              | The operator selects the `ref` of a media item            |
+| `range`  | `{block, first, last}`      | The operator selects **Earlier** or **Later**             |
+
+A `timeline`, `graph`, or `media_strip` with an ID and a partial `window` offers range navigation.
+Use one-based inclusive positions in the block's displayed order. Answer with a tree patch that
+updates the block's data and `window`. The timeline's time axis stays in `range`, in Unix milliseconds.
 
 Answer `replay` with the state at that time, for example the graph edges up to `at`. Set the
 timeline's `playhead` to the paused time in Unix milliseconds so the host can restore it on remount.

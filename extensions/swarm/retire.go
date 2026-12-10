@@ -38,20 +38,20 @@ type retirementWorktree struct {
 type lifecycleMember struct {
 	name, kind, state, sessionID, addedBy  string
 	worktreeID, path, keptReason, landedIn string
-	runtimeJSON                            string
+	runtimeJSON, workspaceMode             string
 	step                                   int
 }
 
 const lifecycleSelect = `SELECT m.name, m.kind, m.state, COALESCE(m.session_id, ''), COALESCE(m.added_by, ''),
 	COALESCE(m.worktree_id, ''), COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 	COALESCE(CASE WHEN m.kind = 'helper' THEN p.session_id ELSE s.lead_session_id END, ''),
-	COALESCE(m.runtime_json, 'null'), m.retire_step
+	COALESCE(m.runtime_json, 'null'), COALESCE(m.workspace_mode, ''), m.retire_step
 	FROM members m JOIN swarms s ON s.id = m.swarm_id
 	LEFT JOIN members p ON p.swarm_id = m.swarm_id AND p.name = m.added_by AND m.kind = 'helper'`
 
 func (m *lifecycleMember) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&m.name, &m.kind, &m.state, &m.sessionID, &m.addedBy, &m.worktreeID, &m.path, &m.keptReason,
-		&m.landedIn, &m.runtimeJSON, &m.step)
+		&m.landedIn, &m.runtimeJSON, &m.workspaceMode, &m.step)
 }
 
 func readLifecycleMember(ctx context.Context, db *swarmStore, id, name string) (lifecycleMember, error) {
@@ -144,9 +144,11 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 }
 
 func (m lifecycleMember) retiredResult() retireResult {
-	return retireResult{Name: m.name, State: stateRetired, Worktree: retirementWorktree{
-		Removed: m.step == retireRemoved, Path: m.path, KeptReason: m.keptReason,
-	}}
+	result := retireResult{Name: m.name, State: stateRetired}
+	if m.workspaceMode == checkoutOwn {
+		result.Worktree = retirementWorktree{Removed: m.step == retireRemoved, Path: m.path, KeptReason: m.keptReason}
+	}
+	return result
 }
 
 func retireMembers(ctx context.Context, c call, id, parent string) error {
@@ -226,8 +228,11 @@ func stopAndArchiveMember(ctx context.Context, c call, id string, m *lifecycleMe
 }
 
 func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) (retirementWorktree, error) {
-	if m.worktreeID == "" || m.path == "" {
+	if m.workspaceMode != checkoutOwn || m.worktreeID == "" || m.path == "" {
 		return retirementWorktree{}, nil
+	}
+	if m.keptReason == externalRetirementReason {
+		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
 	}
 	if m.landedIn == "" {
 		return retirementWorktree{Path: m.path, KeptReason: "worktree_safety_check_failed"}, nil
@@ -276,17 +281,28 @@ func recordRetirement(
 		m.worktreeID, m.step = "", retireRemoved
 	}
 	return db.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE members SET state = 'retired', retire_step = ?, worktree_id = NULLIF(?, ''),
+		_, err := tx.ExecContext(
+			ctx,
+			`UPDATE members SET state = 'retired', retire_step = ?, worktree_id = NULLIF(?, ''),
 			worktree_path = NULLIF(?, ''), worktree_kept_reason = NULLIF(?, ''),
 			retired_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
 			add_step = CASE WHEN add_step < ? THEN ? ELSE add_step END WHERE swarm_id = ? AND name = ?`,
-			m.step, m.worktreeID, worktree.Path, worktree.KeptReason, addStepLive, addStepRetired, id, m.name)
+			m.step,
+			m.worktreeID,
+			worktree.Path,
+			worktree.KeptReason,
+			addStepLive,
+			addStepRetired,
+			id,
+			m.name,
+		)
 		if err != nil {
 			return err
 		}
 		var reason string
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(retire_reason, '') FROM members WHERE swarm_id = ? AND name = ?",
-			id, m.name).Scan(&reason); err != nil {
+			id, m.name).
+			Scan(&reason); err != nil {
 			return err
 		}
 		if reason != "" {
@@ -302,7 +318,8 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 	result := finishResult{State: stateFinished, Retired: []string{}, KeptWorktrees: []keptWorktree{}}
 	err := db.write(ctx, func(tx *sql.Tx) error {
 		var summary string
-		if err := tx.QueryRowContext(ctx, "SELECT final_summary FROM swarms WHERE id = ?", id).Scan(&summary); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT final_summary FROM swarms WHERE id = ?", id).
+			Scan(&summary); err != nil {
 			return err
 		}
 		if err := finishRoster(ctx, tx, id, &result); err != nil {
@@ -319,8 +336,12 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 		if err := cancelMemberWakes(ctx, tx, id, ""); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE members SET state = 'add_failed', last_provider_error = 'swarm_finished'
-			WHERE swarm_id = ? AND state = 'adding'`, id); err != nil {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE members SET state = 'add_failed', last_provider_error = 'swarm_finished'
+			WHERE swarm_id = ? AND state = 'adding'`,
+			id,
+		); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'finished', pause_cause = NULL,
@@ -331,18 +352,22 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 }
 
 func finishRoster(ctx context.Context, tx *sql.Tx, id string, result *finishResult) (err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT name, COALESCE(worktree_path, ''), COALESCE(worktree_kept_reason, '')
-		FROM members WHERE swarm_id = ? AND state = 'retired' AND finish_member = 1 ORDER BY rowid`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT name, state = 'retired' AND finish_member = 1,
+		CASE WHEN workspace_mode = 'own' THEN COALESCE(worktree_path, '') ELSE '' END,
+		COALESCE(worktree_kept_reason, '') FROM members WHERE swarm_id = ? ORDER BY rowid`, id)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var wt keptWorktree
-		if err := rows.Scan(&wt.Name, &wt.Path, &wt.Reason); err != nil {
+		var retiredByFinish bool
+		if err := rows.Scan(&wt.Name, &retiredByFinish, &wt.Path, &wt.Reason); err != nil {
 			return err
 		}
-		result.Retired = append(result.Retired, wt.Name)
+		if retiredByFinish {
+			result.Retired = append(result.Retired, wt.Name)
+		}
 		if wt.Path != "" && wt.Reason != "" {
 			result.KeptWorktrees = append(result.KeptWorktrees, wt)
 		}

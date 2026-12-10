@@ -94,6 +94,30 @@ describe("panel block registry [UT-044]", () => {
     vi.restoreAllMocks();
   });
 
+  it("Should request adjacent ranges for a windowed block from any extension", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          id: "screens",
+          type: "media_strip",
+          window: { first: 6, last: 10, total: 13, has_earlier: true },
+        },
+      ],
+      { sendEvent }
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+
+    expect(sendEvent).toHaveBeenNthCalledWith(1, "range", [
+      { block: "screens", first: 1, last: 5 },
+    ]);
+    expect(sendEvent).toHaveBeenNthCalledWith(2, "range", [
+      { block: "screens", first: 11, last: 13 },
+    ]);
+  });
+
   it("Should advertise only the block types it draws", () => {
     // The whole v1 catalog (`_dx.md` "Block catalog (v1)"): nothing more, nothing less.
     expect([...SUPPORTED_PANEL_BLOCKS].sort()).toEqual(

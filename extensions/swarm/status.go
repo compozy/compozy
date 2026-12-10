@@ -109,6 +109,7 @@ type memberSummary struct {
 	providerError   string
 	lastTurnAt      string
 	addStartedMS    int64
+	retiredAt       *string
 	briefSeq        int64
 	worktreeID      string
 	branch          string

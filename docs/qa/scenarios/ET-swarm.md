@@ -81,11 +81,17 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     verify the count drops to one, and select the link to inspect the matching
     messages below the graph. Switch to **Table** and verify the same selection
     and message sheet. Close the sheet and return to **Live**.
+    Retire a member that exchanged mentions. Scrub to before retirement and
+    verify its lane and edges return. Scrub past retirement and check that it
+    leaves the active lanes and graph.
 13. Post two different-sized captures in one series and a single capture in a
     second series. In **Progress**, verify oldest-to-newest order, compare the
     two images with the pointer and arrow keys, and check the size notice.
     Verify the single capture has no Compare control. Open **Full size**,
     step to the earlier image, and follow its message number into **Messages**.
+    With history spanning several windows, open **Overview** and switch to
+    **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
+    and verify that adjacent windows remain accessible.
 14. With a child-create fixture, write a staged change in a new checkout and
     fail session acceptance. Verify the checkout and change remain and the
     host reports the path. After clearing the change, verify that the owner

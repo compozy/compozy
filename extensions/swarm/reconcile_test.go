@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,9 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
 	t.Run("Should adopt a matching child with a durable first prompt", testReconcileAdopt)
+	t.Run("Should clean up a shared child after its create reply was lost", testReconcileSharedAdd)
+	t.Run("Should retry a helper cascade after an external member retirement", testReconcileExternalCascade)
+	t.Run("Should settle an expired owned checkout without forcing removal", testReconcileExpiredCheckout)
 	t.Run("Should resume a partially completed finish without repeating the stop", testReconcileFinishSaga)
 	t.Run("Should preserve the roster when the annotated catalog is incomplete", testReconcileIncomplete)
 }
@@ -162,7 +166,8 @@ func testReconcileIncomplete(t *testing.T) {
 		return contracts.SessionsAnnotatedListResult{Complete: false}, nil
 	}
 	err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now(), nil)
-	if err == nil || len(host.retired) != 0 || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") != 2 {
+	if err == nil || len(host.retired) != 0 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") != 2 {
 		t.Fatalf("incomplete catalog applied changes: %v, requests: %v", err, host.retired)
 	}
 	assertReconcileState(t, c.db, id, stateOpen)
@@ -295,11 +300,155 @@ func testReconcileAdopt(t *testing.T) {
 	applySQL(t, c.db, "UPDATE members SET session_id = NULL WHERE name = 'api'")
 	host.admitted["swarm:"+id+":first:api"] = true
 	requireReconciliation(t, p, c, time.Now())
-	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND state = 'live' AND session_id = 'sess-api'") != 1 {
+	if number(
+		t,
+		c.db,
+		"SELECT COUNT(*) FROM members WHERE name = 'api' AND state = 'live' AND session_id = 'sess-api'",
+	) != 1 {
 		t.Fatal("matching child with an admitted first prompt was not adopted")
 	}
 	if len(host.prompts) != 0 || number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = 'Original brief'") != 1 {
 		t.Fatalf("recovery duplicated a first prompt or rewrote its brief: %v", host.prompts)
+	}
+}
+
+func testReconcileSharedAdd(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	host.failCreate = true
+	_, err := p.add(t.Context(), c, addInput{
+		Name: "api", Assignment: "API", Brief: "Start the API", Workspace: checkoutShared, RequestID: "api",
+	})
+	if !errors.Is(err, errInterrupted) {
+		t.Fatalf("add = %v, want lost reply", err)
+	}
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.WorktreeID = "wt-lead"
+	api := snapshot(id, "sess-api", roleMember, "api", "idle")
+	api.CreatedByExtension, api.ParentSessionID, api.WorktreeID = true, lead.ID, lead.WorktreeID
+	setReconcileCatalog(t, host, lead, api)
+	requireReconciliation(t, p, c, time.Now())
+	if number(t, c.db, `SELECT COUNT(*) FROM members WHERE name = 'api' AND session_id = 'sess-api'
+		AND state = 'add_failed' AND retire_step >= ?`, retireArchived) != 1 {
+		t.Fatal("the inherited checkout prevented immediate interrupted-child cleanup")
+	}
+	want := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive}
+	if !slices.Equal(host.retired, want) {
+		t.Fatalf("shared recovery host calls = %v, want %v", host.retired, want)
+	}
+}
+
+func testReconcileExternalCascade(t *testing.T) {
+	t.Parallel()
+	for _, archived := range []bool{true, false} {
+		label := "deleted"
+		if archived {
+			label = "archived"
+		}
+		t.Run("Should retire helpers of a "+label+" member", func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			addLiveReconcileMember(t, c, id)
+			applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id, added_by)
+				VALUES (?, 'helper', 'helper', 'live', 'sess-helper', 'api')`, id)
+			rows := []contracts.AnnotatedSessionSummary{
+				snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+				snapshot(id, "sess-helper", roleMember, "helper", "working"),
+			}
+			if archived {
+				member := snapshot(id, "sess-api", roleMember, "api", "stopped")
+				member.Archived = true
+				rows = append(rows, member)
+			}
+			setReconcileCatalog(t, host, rows...)
+			stops, archives := 0, 0
+			host.onRequest = func(method sdk.HostAPIMethod, args, _ any) (bool, error) {
+				switch method {
+				case sdk.HostAPIMethodSessionsStop:
+					stops++
+				case sdk.HostAPIMethodSessionsArchive:
+					archives++
+				default:
+					return false, nil
+				}
+				if args.(contracts.SessionTargetParams).SessionID != "sess-helper" {
+					t.Fatalf("unexpected lifecycle call %s: %#v", method, args)
+				}
+				if method == sdk.HostAPIMethodSessionsArchive && archives == 1 {
+					return true, errInterrupted
+				}
+				return true, nil
+			}
+			now := time.Now()
+			err := p.reconcileWorkspace(t.Context(), c.workspace, host, now, nil)
+			if !errors.Is(err, errInterrupted) ||
+				number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retiring'") != 2 {
+				t.Fatalf("first cascade did not retain progress: %v", err)
+			}
+			requireReconciliation(t, p, c, now.Add(time.Minute))
+			if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 ||
+				stops != 1 || archives != 2 {
+				t.Fatalf("retried cascade stopped %d times and archived %d times", stops, archives)
+			}
+		})
+	}
+}
+
+func testReconcileExpiredCheckout(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"", "worktree_not_found", "worktree_dirty_requires_force"} {
+		t.Run("Should settle "+firstNonempty(code, "removed"), func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			host.childErr = errInterrupted
+			_, err := p.add(t.Context(), c, addInput{
+				Name: "api", Assignment: "API", Brief: "Start the API", Workspace: checkoutOwn, RequestID: "api",
+			})
+			if !errors.Is(err, errInterrupted) || len(host.creates) != 1 || host.creates[0].Worktree == nil {
+				t.Fatalf("missing interrupted checkout intent: %v", err)
+			}
+			checkout := host.creates[0].Worktree.ID
+			setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+			removals := 0
+			host.onRequest = func(method sdk.HostAPIMethod, args, result any) (bool, error) {
+				switch method {
+				case sdk.HostAPIMethodWorktreesRemove:
+					removals++
+					params := args.(contracts.WorktreesRemoveParams)
+					if params.WorkspaceID != c.workspace || params.WorktreeID != checkout ||
+						params.LandedIn == nil || params.LandedIn.SessionID != "sess-lead" {
+						t.Fatalf("expired checkout removal = %#v", params)
+					}
+					if code != "" {
+						return true, hostFailure(code, "")
+					}
+					result.(*contracts.WorktreesRemoveResult).Removed = true
+				case sdk.HostAPIMethodWorktreesGet:
+					result.(*contracts.WorktreesGetResult).Path = "/retained"
+				default:
+					return false, nil
+				}
+				return true, nil
+			}
+			now := time.Now().Add(addTimeout)
+			requireReconciliation(t, p, c, now)
+			requireReconciliation(t, p, c, now.Add(time.Minute))
+			if removals != 1 || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'add_failed'") != 1 {
+				t.Fatalf("expired reservation did not settle once, removals = %d", removals)
+			}
+			want := 0
+			if code == "worktree_dirty_requires_force" {
+				want = 1
+			}
+			if number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM members WHERE worktree_path = '/retained' AND worktree_kept_reason = ?",
+				code,
+			) != want {
+				t.Fatalf("retained checkout was recorded incorrectly for %q", code)
+			}
+		})
 	}
 }
 

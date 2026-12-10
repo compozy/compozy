@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	extensionpkg "github.com/compozy/compozy/internal/extension"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -20,6 +19,7 @@ func TestLifecycle(t *testing.T) {
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
 	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
+	t.Run("Should retire a shared member without touching the inherited checkout [UT-033]", testRetireShared)
 	t.Run("Should stop only a working live member under the caller's authority [UT-061]", testStopMember)
 	t.Run("Should persist and report the durable member runtime [UT-034]", testChangeRuntime)
 	t.Run("Should validate current limits and keep them separate from defaults [UT-035]", testChangeLimits)
@@ -137,22 +137,50 @@ func setTestSpendLimit(t *testing.T, c call, limit string) {
 
 func testFinishKeptWorktrees(t *testing.T) {
 	t.Parallel()
-	c, _, h := messageFixture(t, "api")
-	applySQL(t, c.db, "UPDATE members SET worktree_id = 'wt-api', worktree_path = '/api' WHERE name = 'api'")
+	c, _, h := messageFixture(t, "api", "docs")
+	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'own', worktree_id = 'wt-' || name,
+		worktree_path = '/' || name WHERE kind = 'member'`)
 	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method == sdk.HostAPIMethodWorktreesRemove {
 			return true, hostFailure("worktree_unmerged", "")
 		}
 		return false, nil
 	}
+	retirement, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+	if err != nil || retirement.Worktree.KeptReason != "worktree_unmerged" {
+		t.Fatalf("retire before finish = %#v, %v", retirement, err)
+	}
 	got, err := finish(t.Context(), c, finishInput{Summary: "Review pending."})
-	if err != nil || got.State != stateFinished || !slices.Equal(got.KeptWorktrees,
-		[]keptWorktree{{Name: "api", Path: "/api", Reason: "worktree_unmerged"}}) {
+	want := []keptWorktree{
+		{Name: "api", Path: "/api", Reason: "worktree_unmerged"},
+		{Name: "docs", Path: "/docs", Reason: "worktree_unmerged"},
+	}
+	if err != nil || got.State != stateFinished || !slices.Equal(got.Retired, []string{"docs"}) ||
+		!slices.Equal(got.KeptWorktrees, want) {
 		t.Fatalf("finish with a kept checkout = %#v, %v", got, err)
 	}
-	if number(t, c.db, `SELECT COUNT(*) FROM messages
-		WHERE kind = 'system' AND text LIKE '%Review pending.%Kept working copy for api at /api (worktree_unmerged).%'`) != 1 {
+	if number(t, c.db, `SELECT COUNT(*) FROM messages WHERE kind = 'system'
+		AND text LIKE '%Review pending.%Kept working copy for api at /api (worktree_unmerged).%'
+		AND text LIKE '%Kept working copy for docs at /docs (worktree_unmerged).%'`) != 1 {
 		t.Fatal("finish did not record the kept checkout in the feed")
+	}
+}
+
+func testRetireShared(t *testing.T) {
+	t.Parallel()
+	c, id, h := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'shared', worktree_id = 'wt-lead',
+		worktree_path = '/lead' WHERE name = 'api'`)
+	for range 2 {
+		result, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) {
+			t.Fatalf("shared retirement = %#v, %v", result, err)
+		}
+	}
+	want := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive}
+	r, err := readStatus(t.Context(), c.db, id)
+	if err != nil || !slices.Equal(h.retired, want) || len(r.KeptWorktrees) != 0 {
+		t.Fatalf("shared retirement host calls = %v, retained = %#v, err = %v", h.retired, r.KeptWorktrees, err)
 	}
 }
 
@@ -269,7 +297,8 @@ func testRetireWorktree(t *testing.T) {
 		t.Run("Should settle removal outcome "+firstNonempty(code, "removed"), func(t *testing.T) {
 			t.Parallel()
 			c, _, h := messageFixture(t, "api")
-			applySQL(t, c.db, "UPDATE members SET worktree_id='wt-api', worktree_path='/original' WHERE name='api'")
+			applySQL(t, c.db, `UPDATE members SET workspace_mode = 'own', worktree_id = 'wt-api',
+				worktree_path = '/original' WHERE name = 'api'`)
 			var calls []sdk.HostAPIMethod
 			h.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
 				calls = append(calls, method)
@@ -317,7 +346,7 @@ func testRetireMissing(t *testing.T) {
 		if method != sdk.HostAPIMethodSessionsStop {
 			t.Fatalf("unexpected method for missing session: %s", method)
 		}
-		return true, sdk.NewRPCError(extensionpkg.HostAPINotFoundCode, "not found", details{"resource": "session"})
+		return true, sdk.NewRPCError(sdk.HostAPINotFoundCode, "not found", details{"resource": "session"})
 	}
 	_, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: roleLead}})
 	wantCode(t, err, "forbidden")
