@@ -49,15 +49,22 @@ func TestEmbeddedResources(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should publish exactly four agents two skills and no executable surfaces", func(t *testing.T) {
+	t.Run("Should publish four agents two skills and the described panel provider", func(t *testing.T) {
 		t.Parallel()
 		manifest, err := extensionpkg.LoadManifest(".")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(manifest.Resources.Tools) != 0 || len(manifest.Resources.Loops) != 0 ||
-			slices.Contains(manifest.Capabilities.Provides, "tool.provider") {
-			t.Fatal("resource-only extension declares executable surfaces")
+		definition, err := Describe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(manifest.Resources.Tools) != len(definition.Tools) || len(definition.Tools) != 2 ||
+			len(manifest.Resources.Loops) != 0 || !slices.Equal(manifest.Capabilities.Provides, definition.Provides) {
+			t.Fatalf("manifest does not mirror provider: %+v", manifest.Resources)
+		}
+		if len(definition.Resources.SessionPanels) != 1 || definition.Resources.SessionPanels[0].Source.Tool != panelReadTool {
+			t.Fatalf("provider session panels = %+v", definition.Resources.SessionPanels)
 		}
 		for dir, want := range map[string][]string{"agents": {"code_implementer", "orchestrator", "reviewer", "spec_conductor"}, "skills": {"cy-create-spec", "git-rebase"}} {
 			entries, err := fs.ReadDir(FS(), dir)

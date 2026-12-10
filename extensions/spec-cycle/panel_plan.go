@@ -1,0 +1,255 @@
+package speccycle
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+func (m *panelModel) stageTrack() contracts.PanelBlock {
+	var stages []contracts.PanelStage
+	var segments []contracts.PanelSegment
+	for i, label := range phases {
+		status := queued
+		switch {
+		case i < m.phase || m.state == done:
+			status = done
+		case i == m.phase && m.state != waiting:
+			status = m.state
+		}
+		stage := contracts.PanelStage{ID: strings.ToLower(label), Label: label, Status: status}
+		if status == done {
+			segments = append(segments, contracts.PanelSegment{Label: label, Value: 1, Tone: "success"})
+		}
+		if i == m.phase && len(m.parts) > 0 && (i == 2 || i == 3) {
+			stage.Progress = new(float64(m.landed) / float64(len(m.parts)))
+		}
+		stages = append(stages, stage)
+	}
+	var loops []contracts.PanelLoop
+	for _, from := range []string{"combine", "review", "ship"} {
+		var reasons []string
+		for _, item := range m.source.Run.Repairs {
+			if item.From == from {
+				reasons = append(reasons, item.Reason)
+			}
+		}
+		if len(reasons) > 0 {
+			loops = append(loops, contracts.PanelLoop{ID: from + "-fixes", From: from, To: "build",
+				Count: len(reasons), Label: "Fixes", Reasons: reasons})
+		}
+	}
+	return panel.StageTrack(contracts.PanelBlock{Title: "Progress", Stages: stages, Loops: loops},
+		panel.Progress(contracts.PanelBlock{Title: "Progress", Total: float64(len(phases)), Segments: segments}))
+}
+
+func (m *panelModel) criticalPath() contracts.PanelBlock {
+	if len(m.parts) == 0 {
+		return panel.Empty(contracts.PanelBlock{Title: "The path to finish appears when the build plan is available."})
+	}
+	layers := make(map[string]string)
+	var lanes []contracts.PanelNode
+	var spans []contracts.PanelSpan
+	var rows []contracts.PanelRow
+	for _, part := range m.parts {
+		if layers[part.Layer] == "" {
+			id := "layer-" + strconv.Itoa(len(lanes)+1)
+			layers[part.Layer] = id
+			lanes = append(lanes, contracts.PanelNode{ID: id, Title: part.Layer})
+		}
+		span := contracts.PanelSpan{
+			ID: part.ID, Label: part.Title, Lane: layers[part.Layer], Status: part.status, Deps: part.Dependencies,
+			Detail: part.ID, DurationMS: part.elapsed(),
+		}
+		if part.repairs > 0 {
+			span.Rounds = new(part.repairs)
+		}
+		spans = append(spans, span)
+		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: statusLabel(part.status)})
+	}
+	return panel.CriticalPath(contracts.PanelBlock{Title: "Path to finish", Lanes: lanes, Spans: spans},
+		listBlock("Path to finish", rows))
+}
+
+func (part partView) elapsed() *int64 {
+	var start, end time.Time
+	for _, event := range part.session.Events {
+		if event.Type == eventStart && start.IsZero() {
+			start = event.Timestamp
+		}
+		if event.Type == eventDone || event.Type == eventQuiesced {
+			end = event.Timestamp
+		}
+	}
+	if part.landed != nil {
+		end = part.landed.At
+	} else if part.session.Working {
+		end = time.Now()
+	}
+	if start.IsZero() || end.Before(start) || len(part.session.Events) >= sessionEventLimit {
+		return nil
+	}
+	return new(end.Sub(start).Milliseconds())
+}
+
+func (m *panelModel) dag() contracts.PanelBlock {
+	if len(m.parts) == 0 {
+		return panel.Empty(contracts.PanelBlock{Title: "The build plan has no parts to show yet."})
+	}
+	critical := criticalChain(m.source.Plan)
+	var nodes []contracts.PanelNode
+	var edges []contracts.PanelEdge
+	for _, part := range m.parts {
+		node := contracts.PanelNode{
+			ID: part.ID, Title: part.Title, Group: part.Layer, Status: part.status, Critical: critical[part.ID],
+			Detail: partDetail(part),
+		}
+		if part.session.Available {
+			node.SessionID = part.session.ID
+		}
+		if part.repairs > 0 {
+			node.Badge = new(part.repairs)
+		}
+		nodes = append(nodes, node)
+		for _, dep := range part.Dependencies {
+			edges = append(edges, contracts.PanelEdge{From: dep, To: part.ID, Weight: 1, Critical: critical[dep] && critical[part.ID]})
+		}
+	}
+	if len(edges) > 200 {
+		var rows []contracts.PanelRow
+		for _, part := range m.parts {
+			rows = append(rows, contracts.PanelRow{
+				ID: part.ID, Title: part.Title, Subtitle: statusLabel(part.status),
+				Detail: []contracts.PanelBlock{details(textBlock(partDetail(part)), textBlock(strings.Join(part.Dependencies, ", ")))},
+			})
+		}
+		return listBlock("Parts and dependencies", rows)
+	}
+	return panel.DAG(contracts.PanelBlock{Title: "Parts and dependencies", Nodes: nodes, Edges: edges, TableFallback: true},
+		panel.Graph(contracts.PanelBlock{Title: "Parts and dependencies", Nodes: nodes, Edges: edges}))
+}
+
+func criticalChain(plan []partPlan) map[string]bool {
+	depth := planWaves(plan)
+	order := slices.Clone(plan)
+	slices.SortStableFunc(order, func(a, b partPlan) int { return cmp.Compare(depth[a.ID], depth[b.ID]) })
+	cost := make(map[string]int, len(plan))
+	parent := make(map[string]string, len(plan))
+	for _, part := range order {
+		var previous string
+		for _, dep := range part.Dependencies {
+			if previous == "" || cost[dep] > cost[previous] {
+				previous = dep
+			}
+		}
+		cost[part.ID], parent[part.ID] = cost[previous]+1, previous
+	}
+	end := slices.MaxFunc(order, func(a, b partPlan) int { return cmp.Compare(cost[a.ID], cost[b.ID]) })
+	critical := make(map[string]bool)
+	for id := end.ID; id != ""; id = parent[id] {
+		critical[id] = true
+	}
+	return critical
+}
+
+func partDetail(part partView) string {
+	values := []string{part.ID}
+	for _, value := range []string{
+		part.Refs, part.run.Worktree, part.run.Source, part.run.Integrated, part.run.Reason,
+	} {
+		if value != "" {
+			values = append(values, value)
+		}
+	}
+	return clip(strings.Join(values, " · "))
+}
+
+func (m *panelModel) budget() contracts.PanelBlock {
+	type roleUsage struct {
+		role, label, tone string
+		tokens            int64
+		missing           bool
+		known             int
+	}
+	roles := []roleUsage{
+		{role: builderRole, label: "Building", tone: "neutral"},
+		{role: reviewerRole, label: "Reviewing", tone: "info"},
+		{role: conductorRole, label: "Coordinating", tone: "muted"},
+	}
+	var segments []contracts.PanelSegment
+	var missing []string
+	var metrics []contracts.PanelMetric
+	var total float64
+	for i := range roles {
+		role := &roles[i]
+		for _, session := range m.source.Sessions {
+			if session.Role != role.role {
+				continue
+			}
+			if session.Tokens == nil {
+				role.missing = true
+				continue
+			}
+			role.known++
+			role.tokens += *session.Tokens
+		}
+		if role.missing {
+			missing = append(missing, role.label)
+		}
+		if role.known > 0 {
+			total += float64(role.tokens)
+			segments = append(segments, contracts.PanelSegment{
+				ID: role.role, Label: role.label, Value: float64(role.tokens), Tone: role.tone,
+				Formatted: strconv.FormatInt(role.tokens, 10) + " tokens",
+			})
+			metrics = append(metrics, metric(role.label, int(role.tokens)))
+		}
+	}
+	complete := len(missing) == 0 && len(m.source.Sessions) > 0
+	label := fmt.Sprintf("%.0f tokens", total)
+	if cost := m.usageCost(); cost != "" {
+		label += " · " + cost
+	}
+	if !complete {
+		label += " · Partial"
+	}
+	meter := contracts.PanelBlock{
+		Title: "Usage", Unit: "tokens", Total: total, Complete: &complete, MissingSources: missing,
+		Segments: segments, FormattedTotal: label,
+	}
+	children := []contracts.PanelBlock{panel.MetricGrid(contracts.PanelBlock{Title: label, Metrics: metrics})}
+	if limit := m.source.Run.Budget; limit > 0 {
+		meter.Limit = new(limit)
+		meter.FormattedLimit = fmt.Sprintf("%.0f tokens", limit)
+		children = append(children, panel.Progress(contracts.PanelBlock{Total: limit, Segments: segments}))
+	}
+	return panel.BudgetMeter(meter, panel.Section(contracts.PanelBlock{Title: "Usage", Blocks: children}))
+}
+
+// Only combine prices when every session reports a price in the same currency.
+func (m *panelModel) usageCost() string {
+	var total float64
+	var currency string
+	for _, session := range m.source.Sessions {
+		if session.Cost == nil || session.Currency == "" || (currency != "" && currency != session.Currency) {
+			return ""
+		}
+		total += *session.Cost
+		currency = session.Currency
+	}
+	if currency == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s %.2f", currency, total)
+}
+
+func statusLabel(status string) string {
+	return map[string]string{queued: "Queued", waiting: "Waiting", running: "Working", attention: "Needs you",
+		done: "Done", failed: "Failed", checkPending: "Pending", checkPassed: "Passed", checkSkipped: "Skipped"}[status]
+}
