@@ -90,7 +90,11 @@ func (w timerMonitorWaiter) Wait(
 	if err != nil || delay <= 0 {
 		return failedMonitorWaitOutcome(dsl.MonitorKindTimer, monitorWaitReasonTimerInvalid), nil
 	}
-	timer := time.NewTimer(delay)
+	remaining := delay
+	if !target.CreatedAt.IsZero() {
+		remaining = time.Until(target.CreatedAt.Add(delay))
+	}
+	timer := time.NewTimer(remaining)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():

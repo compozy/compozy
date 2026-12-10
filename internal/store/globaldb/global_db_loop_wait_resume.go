@@ -43,6 +43,26 @@ func (g *LoopRepo) ResumeWait(
 		if wait.ClaimState == looppkg.WaitClaimInterventionRequired {
 			return fmt.Errorf("%w: wait requires intervention", looppkg.ErrInvalidTransition)
 		}
+		if wait.Kind == looppkg.NodeWaitKindMonitor && wait.NextEscalationAt != nil {
+			if !mutation.RequestedAt.Before(*wait.NextEscalationAt) {
+				cell := waitEscalationCell{runID: mutation.RunID, generation: mutation.Generation,
+					nodeID: mutation.NodeID, itemIndex: mutation.ItemIndex, nextEscalationAt: *wait.NextEscalationAt}
+				due, err := loadDueWaitEscalation(ctx, exec, cell, mutation.RequestedAt)
+				if err != nil {
+					return err
+				}
+				if due.wait.EscalationCursor < len(due.expiry.Escalate) {
+					return advanceWaitEscalationEffect(ctx, exec, &due, due.wait.EscalationCursor, mutation.RequestedAt)
+				}
+				if due.expiry.Route != "" {
+					return g.resolveExpiredWaitRoute(ctx, exec, &due, mutation.RequestedAt)
+				}
+				return expireWaitWithAttention(ctx, exec, &due, mutation.RequestedAt)
+			}
+			if wait.EscalationCursor > 0 {
+				return nil
+			}
+		}
 		if err := looppkg.ValidateWaitPayload(wait.Expect, mutation.Payload); err != nil {
 			updated, updateErr := recordWaitAdmissionFailure(ctx, exec, run, mutation, wait)
 			if updateErr != nil {

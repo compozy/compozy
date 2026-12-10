@@ -100,6 +100,7 @@ type monitorWaitTarget struct {
 	Generation  int
 	ItemIndex   int
 	IssuedEpoch int64
+	CreatedAt   time.Time
 	Spec        dsl.MonitorWait
 }
 
@@ -326,11 +327,10 @@ func (r *monitorWaitRunner) watch(
 		r.finish(ctx, parked, token, failedMonitorWaitOutcome(spec.Kind, monitorWaitReasonUnavailable))
 		return
 	}
-	started := r.now()
 	outcome, err := waiter.Wait(ctx, monitorWaitTarget{
 		WorkspaceID: parked.WorkspaceID, ProfileID: parked.ProfileID, RunID: parked.LoopRunID,
 		NodeID: parked.NodeID, Generation: parked.Generation, ItemIndex: parked.ItemIndex,
-		IssuedEpoch: parked.IssuedEpoch, Spec: spec,
+		IssuedEpoch: parked.IssuedEpoch, CreatedAt: parked.CreatedAt, Spec: spec,
 	})
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		r.removeActive(monitorWaitParkedKey(parked), token)
@@ -347,7 +347,7 @@ func (r *monitorWaitRunner) watch(
 	if outcome.ObservedAt.IsZero() {
 		outcome.ObservedAt = r.now()
 	}
-	outcome.ElapsedMS = r.now().Sub(started).Milliseconds()
+	outcome.ElapsedMS = max(r.now().Sub(parked.CreatedAt).Milliseconds(), 0)
 	r.finish(ctx, parked, token, outcome)
 }
 

@@ -237,6 +237,20 @@ func TestMonitorWaitWatchersShouldSettleAndFailClosed(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain timer deadline after rearming", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		outcome, err := (timerMonitorWaiter{}).Wait(ctx, monitorWaitTarget{
+			CreatedAt: time.Now().Add(-2 * time.Hour),
+			Spec:      dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "1h"},
+		})
+		if err != nil || outcome.Reason != monitorWaitReasonTimerElapsed || outcome.Timer == nil ||
+			outcome.Timer.DelayMS != time.Hour.Milliseconds() {
+			t.Fatalf("rearmed timer outcome = %#v, %v", outcome, err)
+		}
+	})
+
 	t.Run("Should settle terminal exit and match and fail absent terminals", func(t *testing.T) {
 		t.Parallel()
 		exitCode := 7
