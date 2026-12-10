@@ -53,13 +53,20 @@ func pixMember(name, group, assignment, brief string) map[string]any {
 		swarmRequestID: "pix-add-" + name})
 }
 
-func pixCapture(file, series, caption string) map[string]any {
+type pixImage struct {
+	file, caption string
+}
+
+func pixCapture(file, series, caption string, related ...pixImage) map[string]any {
+	images := append([]pixImage{{file, caption}}, related...)
+	captures := make([]map[string]string, 0, len(images))
+	for _, image := range images {
+		captures = append(captures, map[string]string{
+			"series": series, "caption": image.caption, "path": "captures/pix-" + image.file + ".png",
+		})
+	}
 	return swarmStep("post", "post-"+file, map[string]any{
-		"text":         caption,
-		swarmRequestID: "pix-" + file,
-		"captures": []map[string]string{
-			{"series": series, "caption": caption, "path": "captures/pix-" + file + ".png"},
-		},
+		"text": caption, swarmRequestID: "pix-" + file, "captures": captures,
 	})
 }
 
@@ -127,7 +134,24 @@ func pixSwarmTurns() []map[string]any {
 		),
 	}
 	turns = append(turns, pixInvestigationTurns()...)
-	return append(turns, pixRecoveryTurns()...)
+	turns = append(turns, pixRecoveryTurns()...)
+	return append(turns,
+		pixDecision(
+			"approve",
+			pixApprove,
+			"Decision: authorize Costa at 5% for 30 minutes. Serra stays at 0%. Traffic watches "+
+				"latency and timeouts. Ledger watches duplicate debits and drift. Halt intake on any "+
+				"breach.",
+		),
+		pixDecision("hold", pixHold, "Decision: hold both routes at 0%. Release owns the hold. Retain the replay and "+
+			"reconciliation evidence for the next review."),
+		pixTurn(
+			"read-swarm-feed",
+			"Read them with ext__swarm__read.",
+			pixRead("wake"),
+			textStep("Reviewed the latest Swarm evidence."),
+		),
+	)
 }
 
 func pixInvestigationTurns() []map[string]any {
@@ -170,12 +194,10 @@ func pixInvestigationTurns() []map[string]any {
 				"baseline",
 				pixCheckoutSeries,
 				"At a narrow viewport, order details push the copy action below the total.",
-			),
-			pixCapture(
-				"revised",
-				pixCheckoutSeries,
-				"Keep the Pix reference and copy action together while a bank acknowledgement is "+
-					"pending.",
+				pixImage{
+					"revised",
+					"Keep the Pix reference and copy action together while a bank acknowledgement is pending.",
+				},
 			),
 			pixDone(pixMobile, "The revised checkout keeps the same payment reference visible. A second copy reuses "+
 				"the original intent."),
@@ -212,8 +234,7 @@ func pixRecoveryTurns() []map[string]any {
 			pixPost(
 				"isolate",
 				pixNote,
-				"@ledger Reconcile the three shadow entries in the replay. @traffic Exclude Serra "+
-					"and use Costa for all replay windows.",
+				"Replay scope: reconcile the three shadow entries, exclude Serra and route every window through Costa.",
 			),
 			pixMember(pixReplayMember, pixPayments, "Prove callbacks are idempotent", replayBrief),
 			pixMember(pixRelease, pixOps, "Evaluate the 5% rollout gate", releaseBrief),
@@ -271,21 +292,6 @@ func pixRecoveryTurns() []map[string]any {
 			),
 			pixDone(pixRelease, "The candidate meets all five gates. The operator must authorize the limited canary "+
 				"or hold both routes."),
-		),
-		pixDecision(
-			"approve",
-			pixApprove,
-			"Decision: authorize Costa at 5% for 30 minutes. Serra stays at 0%. Traffic watches "+
-				"latency and timeouts. Ledger watches duplicate debits and drift. Halt intake on any "+
-				"breach.",
-		),
-		pixDecision("hold", pixHold, "Decision: hold both routes at 0%. Release owns the hold. Retain the replay and "+
-			"reconciliation evidence for the next review."),
-		pixTurn(
-			"read-swarm-feed",
-			"Read them with ext__swarm__read.",
-			pixRead("wake"),
-			textStep("Reviewed the latest Swarm evidence."),
 		),
 	}
 }

@@ -67,7 +67,7 @@ The mock reads the evidence through a session terminal. The replay member runs `
 3. Open **Members** to inspect the first four assignments. In **Messages**, select **ledger** to see the discrepancy.
 4. Open **Progress**. Inspect the route windows, the three bank receipts and the two mobile checkout captures.
 5. In **Overview**, answer the risk member's question about the replay cohort.
-6. In **Messages**, send `@ledger Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement.
+6. In **Messages**, send `@lead Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement.
 7. Send `Run the isolated replay.` in the lead transcript. The lead adds replay and release engineering.
 8. Inspect the handoffs in **Activity**. Select **replay** in **Messages** to read the three cohort results.
 9. In **Progress**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
