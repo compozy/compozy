@@ -2,7 +2,6 @@
 export * from "./right-region";
 export { SessionPanelHost, type SessionPanelHostProps } from "./components/session-panel-host";
 export { PANEL_TAB_SELECT_HANDLER } from "./lib/panel-session";
-export type { AcquirePanelAttachment } from "./hooks/use-panel-connection";
 export { SessionPanelLinksContext, type SessionPanelLinks } from "./components/session-panel-links";
 export {
   PanelMediaViewer,

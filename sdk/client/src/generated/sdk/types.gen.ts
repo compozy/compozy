@@ -44671,6 +44671,12 @@ export type OpenSessionPanelData = {
    * JSON request body
    */
   body: PanelOpenRequest;
+  headers?: {
+    /**
+     * Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.
+     */
+    "X-Compozy-Client-Workspace"?: string;
+  };
   path: {
     /**
      * Workspace ID
@@ -47586,7 +47592,7 @@ export type CreateTerminalData = {
      */
     "X-Compozy-Client-Token"?: string;
     /**
-     * Browser client registration partition (project id, global, or user); defaults to the terminal workspace
+     * Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.
      */
     "X-Compozy-Client-Workspace"?: string;
   };
@@ -48165,7 +48171,7 @@ export type MintTerminalAttachTicketData = {
      */
     "X-Compozy-Client-Token"?: string;
     /**
-     * Browser client registration partition (project id, global, or user); defaults to the terminal workspace
+     * Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.
      */
     "X-Compozy-Client-Workspace"?: string;
   };

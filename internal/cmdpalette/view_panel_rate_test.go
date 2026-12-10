@@ -81,13 +81,20 @@ func panelTitlePatch(sessionID, from, to, value string) ViewFrame {
 
 func openRateLimitedPanel(t *testing.T, program *panelViewProgramStub) (*Service, SessionToken, SessionToken) {
 	t.Helper()
+	return openTestPanel(t, program, "workspace-a")
+}
+
+func openTestPanel(t *testing.T, program *panelViewProgramStub, partition WorkspaceID) (
+	*Service, SessionToken, SessionToken,
+) {
+	t.Helper()
 	service := testProgramViewService(t, testProgramViewClients("client-a"), program)
 	opened, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
-		ProfileLens: testProfileLens, Workspace: "workspace-a", Client: "client-a", AttachmentToken: "token-a",
+		ProfileLens: testProfileLens, Workspace: partition, Client: "client-a", AttachmentToken: "token-a",
 		View: "swarm", Capabilities: []string{ViewCapabilityResync},
 		Panel: &BoundPanelView{
 			Extension: "notes",
-			Session:   extensionprotocol.PanelSessionContext{ID: "sess-panel"},
+			Session:   extensionprotocol.PanelSessionContext{ID: "sess-panel", Workspace: "workspace-a"},
 			Accept: func(previous *extensionprotocol.Panel, frame ViewFrame) (*extensionprotocol.Panel, error) {
 				if frame.Patch != nil {
 					return ApplyPanelPatch(previous, *frame.Patch)
@@ -101,6 +108,66 @@ func openRateLimitedPanel(t *testing.T, program *panelViewProgramStub) (*Service
 	}
 	client := SessionToken{ViewSession: opened.Token.ViewSession, AttachmentToken: "token-a"}
 	return service, client, opened.Token
+}
+
+func testPanelViewWorkspaceInvalidation(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, _, stream := openTestPanel(t, program, "global")
+	_, frames, cancel, err := service.SubscribeSessionFrames(t.Context(), stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	if err := service.InvalidateInstance(t.Context(), testProfileLens, "global", "notes", 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, open := <-frames:
+		if !open {
+			t.Fatal("desktop partition invalidated a project provider view")
+		}
+	default:
+	}
+	if err := service.InvalidateInstance(t.Context(), testProfileLens, "workspace-a", "notes", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, open := <-frames; open {
+		t.Fatal("the provider invalidation left its view stream open")
+	}
+}
+
+func testPanelViewIdle(t *testing.T) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+		service, _, stream := openTestPanel(t, program, "global")
+		_, _, cancel, err := service.SubscribeSessionFrames(t.Context(), stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(liveViewIdle)
+		synctest.Wait()
+		_, _, other, err := service.SubscribeSessionFrames(t.Context(), stream)
+		if err != nil {
+			t.Fatalf("active stream expired: %v", err)
+		}
+		other()
+		cancel()
+		time.Sleep(liveViewIdle)
+		synctest.Wait()
+		if _, _, _, err := service.SubscribeSessionFrames(t.Context(), stream); !errors.Is(err, ErrViewSessionGone) {
+			t.Fatalf("disconnected panel subscription: %v, want gone", err)
+		}
+		abandonedService, _, abandoned := openTestPanel(t, program, "global")
+		time.Sleep(liveViewIdle)
+		synctest.Wait()
+		// A successful open without any stream also needs the grace period.
+		_, _, _, err = abandonedService.SubscribeSessionFrames(t.Context(), abandoned)
+		if !errors.Is(err, ErrViewSessionGone) {
+			t.Fatalf("abandoned panel subscription: %v, want gone", err)
+		}
+	})
 }
 
 func assertCanceledPanelFrame(

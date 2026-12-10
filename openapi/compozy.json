@@ -113254,6 +113254,14 @@
             }
           },
           {
+            "description": "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
+            "in": "header",
+            "name": "X-Compozy-Client-Workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -119106,7 +119114,7 @@
             }
           },
           {
-            "description": "Browser client registration partition (project id, global, or user); defaults to the terminal workspace",
+            "description": "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
             "in": "header",
             "name": "X-Compozy-Client-Workspace",
             "schema": {
@@ -120402,7 +120410,7 @@
             }
           },
           {
-            "description": "Browser client registration partition (project id, global, or user); defaults to the terminal workspace",
+            "description": "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
             "in": "header",
             "name": "X-Compozy-Client-Workspace",
             "schema": {

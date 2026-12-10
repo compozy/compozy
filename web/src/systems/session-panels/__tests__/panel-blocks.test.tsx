@@ -23,18 +23,14 @@ import { useSessionWindowPanels } from "@/systems/os/apps/session/hooks/use-sess
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import {
-  closePanelViewSession,
   extensionAssetUrl,
   listSessionPanels,
   openSessionPanel,
-  sendPanelViewEvent,
-  SessionPanelApiError,
 } from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SessionPanelHost } from "../components/session-panel-host";
-import type { AcquirePanelAttachment } from "../hooks/use-panel-connection";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -439,14 +435,12 @@ describe("media blocks (US-034)", () => {
   });
 });
 
-const acquireFixtureAttachment: AcquirePanelAttachment = async () => ({ token: "attach" });
-
 function HostProbe() {
   const host = useSessionPanelsHost({
     workspaceId: "ws-alpha",
     sessionId: "sess-disable",
     enabled: true,
-    acquireAttachment: acquireFixtureAttachment,
+    attachment: { current: { token: "token", workspace: "ws-alpha" } },
   });
   return (
     <div>
@@ -561,11 +555,7 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
-function renderHost(
-  tree: PanelTree,
-  activeTab: string,
-  acquireAttachment = acquireFixtureAttachment
-) {
+function renderHost(tree: PanelTree, activeTab: string) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
     stream_token: "stream",
@@ -579,7 +569,7 @@ function renderHost(
       <QueryClientProvider client={client}>
         <SessionPanelHost
           activeTab={activeTab}
-          acquireAttachment={acquireAttachment}
+          attachment={{ current: { token: "attach", workspace: "global" } }}
           descriptor={FIXTURE_PANEL}
           eventSourceFactory={quietEventSource}
           onClose={() => undefined}
@@ -591,71 +581,17 @@ function renderHost(
   );
 }
 
-describe("panel attachment recovery [UT-044]", () => {
-  const attachmentRejected = new SessionPanelApiError(
-    "client attachment token is invalid",
-    401,
-    "attachment_token_invalid"
-  );
-  const scope = { workspaceId: "ws-1", sessionId: "sess-1" };
-
-  it("Should reopen after a rejected token and use the replacement for events and close", async () => {
-    const open = vi.mocked(openSessionPanel);
-    open.mockClear().mockRejectedValueOnce(attachmentRejected);
-    const releaseStale = vi.fn();
-    const releaseFresh = vi.fn();
-    const acquire = vi
-      .fn<AcquirePanelAttachment>()
-      .mockResolvedValueOnce({ token: "stale-token", release: releaseStale })
-      .mockResolvedValueOnce({ token: "fresh-token", release: releaseFresh });
-
-    const host = renderHost(hintedTree(false), "people", acquire);
-    expect(await screen.findByTestId("panel-list-row-alpha")).toBeInTheDocument();
-    expect(acquire.mock.calls).toEqual([
-      [scope, false],
-      [scope, true],
-    ]);
-    expect(open.mock.calls.map(([, , request]) => request.attachment_token)).toEqual([
-      "stale-token",
-      "fresh-token",
-    ]);
-    expect(releaseStale).toHaveBeenCalledOnce();
-    expect(releaseFresh).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Log" }));
-    expect(sendPanelViewEvent).toHaveBeenLastCalledWith(
-      FIXTURE_VIEW_SESSION,
-      "fresh-token",
-      expect.objectContaining({ handler: "tab.select", args: ["log"] })
-    );
-    host.unmount();
-    await waitFor(() => expect(releaseFresh).toHaveBeenCalledOnce());
-    expect(closePanelViewSession).toHaveBeenLastCalledWith(FIXTURE_VIEW_SESSION, "fresh-token");
-  });
-
-  it("Should stop after the replacement token is rejected", async () => {
-    vi.mocked(openSessionPanel)
-      .mockRejectedValueOnce(attachmentRejected)
-      .mockRejectedValueOnce(attachmentRejected);
-    const release = vi.fn();
-    const acquire = vi
-      .fn<AcquirePanelAttachment>()
-      .mockResolvedValue({ token: "refused", release });
-
-    renderHost(hintedTree(false), "people", acquire);
-    expect(await screen.findByTestId("session-panel-retry")).toBeVisible();
-    expect(acquire.mock.calls).toEqual([
-      [scope, false],
-      [scope, true],
-    ]);
-    expect(release).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe("panel presentation hints [UT-044]", () => {
   it("Should draw the roster and the position rail for another extension from the hints", async () => {
     const roster = renderHost(hintedTree(true), "people");
     expect(await screen.findByLabelText("Member view")).toBeInTheDocument();
+    expect(openSessionPanel).toHaveBeenLastCalledWith(
+      { workspaceId: "ws-1", sessionId: "sess-1", profile: undefined },
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "attach" }),
+      "global",
+      expect.any(AbortSignal)
+    );
     expect(screen.getByLabelText("Grid view")).toBeInTheDocument();
     roster.unmount();
 

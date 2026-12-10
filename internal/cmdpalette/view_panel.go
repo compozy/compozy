@@ -17,6 +17,8 @@ type BoundPanelView struct {
 	Host      extensionprotocol.PanelHostCapabilities
 	Initial   func(context.Context) (*extensionprotocol.Panel, error)
 	Accept    func(previous *extensionprotocol.Panel, frame ViewFrame) (*extensionprotocol.Panel, error)
+	// Retain keeps a served action revision available while this is the view's current frame.
+	Retain func(revision string) (release func())
 }
 
 func ApplyPanelPatch(tree *extensionprotocol.Panel, patch ViewPatch) (*extensionprotocol.Panel, error) {
@@ -85,6 +87,12 @@ func (s *Service) acceptBoundPanelFrameLocked(session *viewSession, frame ViewFr
 	}
 	session.panelTree = tree
 	session.panelPreviousRevision, session.panelRevision = session.panelRevision, revision
+	if session.releasePanelRevision != nil {
+		session.releasePanelRevision()
+	}
+	if session.panel.Retain != nil {
+		session.releasePanelRevision = session.panel.Retain(revision)
+	}
 	session.lastPanelFrame = time.Now()
 	return nil
 }

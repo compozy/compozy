@@ -26,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/windowmanager"
 )
 
 const swarmIntegrationBrief = "Check invoices against the billing contract."
@@ -110,14 +111,13 @@ func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarne
 	if err := h.HTTPJSON(ctx, http.MethodGet, path+"?tab=overview", nil, &read); err != nil {
 		t.Fatal(err)
 	}
-	client := registerViewProgramClient(t, ctx, h, "swarm-panel-test")
+	partition := string(windowmanager.GlobalDesktopWorkspaceID)
+	client := registerViewProgramClientInWorkspace(t, ctx, h, partition, "swarm-panel-test")
 	var open sessionpanel.PanelOpenResponse
-	err := h.HTTPJSON(ctx, http.MethodPost, path+"/open", sessionpanel.PanelOpenRequest{
+	request := sessionpanel.PanelOpenRequest{
 		AttachmentToken: client.AttachmentToken, ProtocolVersion: 1, Capabilities: []string{"resync"},
-	}, &open)
-	if err != nil {
-		t.Fatal(err)
 	}
+	doViewProgramJSON(t, ctx, h, http.MethodPost, path+"/open", request, "", http.StatusCreated, &open, partition)
 	defer closeViewProgram(t, ctx, h, open.ViewSession, client.AttachmentToken)
 	if read.Tree == nil || read.Tree.Header == nil || open.FirstFrame.Payload == nil ||
 		open.FirstFrame.Payload.Panel == nil || open.FirstFrame.Payload.Panel.Header == nil {

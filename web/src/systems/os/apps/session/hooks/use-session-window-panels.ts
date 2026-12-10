@@ -1,43 +1,21 @@
+import { createAtom } from "@xstate/store";
+import { useAtom } from "@xstate/store-react";
 import { use, useCallback } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { SessionPayload } from "@/systems/session";
-import { useSessionPanelsHost, type AcquirePanelAttachment } from "@/systems/session-panels";
-import { USER_DESKTOP_WORKSPACE_ID, USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { useSessionPanelsHost } from "@/systems/session-panels";
 
-import {
-  registerWindowManagerClient,
-  unregisterWindowManagerClient,
-} from "../../../adapters/window-manager-api";
 import { OsShellContext } from "../../../contexts/os-shell-context";
-import { randomWindowManagerId } from "../../../runtime/window-manager-runtime-helpers";
+import type { OsDesktopRuntimeStore } from "../../../lib/os-types";
 import { useShortcutActionLabel } from "./use-shortcut-action-label";
 
-async function registerPanelAttachment(workspaceId: string, profile: string) {
-  // A separate client id keeps this registration from rotating the desktop's token.
-  const clientId = randomWindowManagerId("panel");
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    window.removeEventListener("pagehide", onPageHide);
-    void unregisterWindowManagerClient(workspaceId, profile, clientId).catch(() => undefined);
-  };
-  const onPageHide = (event: PageTransitionEvent) => {
-    if (!event.persisted) release();
-  };
-  try {
-    // Let registration settle even if the panel unmounts. Its caller can then retire it.
-    const client = await registerWindowManagerClient(workspaceId, profile, clientId);
-    if (client.workspaceId !== workspaceId || client.clientId !== clientId) {
-      throw new Error("CompozyOS registered a different window-manager client.");
-    }
-    window.addEventListener("pagehide", onPageHide);
-    return { token: client.attachmentToken, release };
-  } catch (error) {
-    release();
-    throw error;
-  }
+const emptyDesktop = createAtom<OsDesktopRuntimeStore | null>(null);
+
+function readPanelAttachment(state: OsDesktopRuntimeStore | null | undefined) {
+  const workspace = state?.client?.workspaceId;
+  const token = state?.clientAttachmentToken;
+  return workspace && token ? { workspace, token } : null;
 }
 
 /**
@@ -56,14 +34,17 @@ export function useSessionWindowPanels({
   computerId: ComputerId;
 }) {
   const shell = use(OsShellContext);
-  const acquireAttachment = useCallback<AcquirePanelAttachment>(
-    ({ workspaceId, profile }, fresh) => {
-      if (!profile) throw new Error("The session's profile is unavailable.");
-      const partition =
-        workspaceId === USER_SCOPE_SELECTOR ? USER_DESKTOP_WORKSPACE_ID : workspaceId;
-      const token = fresh ? null : shell?.attachmentTokenFor?.(partition, profile);
-      return token ? Promise.resolve({ token }) : registerPanelAttachment(partition, profile);
-    },
+  const attachment = useAtom(
+    shell?.projection ?? emptyDesktop,
+    readPanelAttachment,
+    (left, right) => left?.workspace === right?.workspace && left?.token === right?.token
+  );
+  const getCurrentAttachment = useCallback(
+    () => readPanelAttachment(shell?.projection.get()),
+    [shell]
+  );
+  const recoverAttachment = useCallback(
+    (rejectedToken: string) => shell?.recoverClient?.(rejectedToken),
     [shell]
   );
   const shortcut = useShortcutActionLabel("session.panel.toggle");
@@ -72,7 +53,11 @@ export function useSessionWindowPanels({
     sessionId: session.id,
     profile: session.profile_name || undefined,
     enabled: workspaceId !== "" && !isRemoteComputerId(computerId),
-    acquireAttachment,
+    attachment: {
+      current: attachment,
+      readCurrent: getCurrentAttachment,
+      recover: recoverAttachment,
+    },
     shortcut: shortcut ?? undefined,
   });
 }

@@ -398,6 +398,12 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 		if !errors.Is(err, extensionpkg.ErrExtensionNotDevLinked) {
 			t.Fatalf("workspace-scoped agent logs error = %v, want no development instance", err)
 		}
+		status := core.StatusForToolError(err)
+		wire := core.ToolErrorResponseForError(err, status, true)
+		if status != http.StatusConflict || wire.Error.Code != "extension_logs_scope_unavailable" ||
+			!strings.Contains(wire.Error.Message, "require operator scope") {
+			t.Fatalf("workspace-scoped extension logs response = %+v", wire.Error)
+		}
 
 		_, err = registry.Call(t.Context(), scope, toolspkg.CallRequest{
 			ToolID:      toolspkg.ToolIDExtensionsLogs,

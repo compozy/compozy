@@ -24,10 +24,6 @@ vi.mock("@/systems/profiles", () => ({
   },
 }));
 
-vi.mock("@/systems/workspace", () => ({
-  useActiveWorkspace: () => ({ runtimeWorkspaceId: "ws-hq" }),
-}));
-
 vi.mock("../../adapters/cmd-palette-api", async importOriginal => {
   const actual = await importOriginal<typeof import("../../adapters/cmd-palette-api")>();
   return {
@@ -141,77 +137,91 @@ function invoke(listener: EventListenerOrEventListenerObject, event: Event): voi
 }
 
 describe("useCmdPaletteProgramView", () => {
-  it("Should close the old profile session and reject its queued frame after a profile switch", async () => {
-    const sources: FakeEventSource[] = [];
-    const eventSourceFactory = vi.fn(() => {
-      const source = new FakeEventSource();
-      sources.push(source);
-      return source;
-    });
-    lifecycleMocks.admit.mockReset();
-    lifecycleMocks.close.mockReset().mockResolvedValue(undefined);
-    lifecycleMocks.readProfile.mockReset().mockReturnValue("marketing");
-    lifecycleMocks.open
-      .mockReset()
-      .mockImplementation(async (_workspace: string, profile: string) => openedSession(profile));
-
-    function Harness({ renderKey }: { renderKey: string }) {
-      const model = useCmdPaletteProgramView({
-        client,
-        dispatch,
-        eventSourceFactory,
-        onDismiss: vi.fn(),
-        onQueryChange: vi.fn(),
-        query: "",
-        viewId: "ext.notes.browser",
+  it.each(["ws-hq", "global", "user"])(
+    "Should reopen program views in the %s desktop partition after a profile switch",
+    async workspaceId => {
+      const sources: FakeEventSource[] = [];
+      const eventSourceFactory = vi.fn(() => {
+        const source = new FakeEventSource();
+        sources.push(source);
+        return source;
       });
-      return (
-        <div data-render-key={renderKey}>
-          {model.content.rows.map(row => (
-            <div key={row.value}>{row.node}</div>
-          ))}
-        </div>
+      lifecycleMocks.admit.mockReset();
+      lifecycleMocks.close.mockReset().mockResolvedValue(undefined);
+      lifecycleMocks.readProfile.mockReset().mockReturnValue("marketing");
+      lifecycleMocks.open
+        .mockReset()
+        .mockImplementation(async (_workspace: string, profile: string) => openedSession(profile));
+
+      function Harness({ renderKey }: { renderKey: string }) {
+        const model = useCmdPaletteProgramView({
+          client: { ...client, workspaceId },
+          dispatch,
+          eventSourceFactory,
+          onDismiss: vi.fn(),
+          onQueryChange: vi.fn(),
+          query: "",
+          viewId: "ext.notes.browser",
+        });
+        return (
+          <div data-render-key={renderKey}>
+            {model.content.rows.map(row => (
+              <div key={row.value}>{row.node}</div>
+            ))}
+          </div>
+        );
+      }
+
+      const rendered = render(
+        <UIProvider reducedMotion="always">
+          <Harness renderKey="marketing" />
+        </UIProvider>
       );
+      await screen.findByText("marketing row");
+      expect(lifecycleMocks.open).toHaveBeenCalledWith(
+        workspaceId,
+        "marketing",
+        "ext.notes.browser",
+        client.attachmentToken,
+        {},
+        expect.any(AbortSignal)
+      );
+      const marketingListener = sources[0]?.listeners.get("cmd_palette.view.frame");
+      expect(marketingListener).toBeDefined();
+
+      lifecycleMocks.readProfile.mockReturnValue("research");
+      rendered.rerender(
+        <UIProvider reducedMotion="always">
+          <Harness renderKey="research" />
+        </UIProvider>
+      );
+      await screen.findByText("research row");
+
+      expect(lifecycleMocks.open.mock.calls.map(call => call[1])).toEqual([
+        "marketing",
+        "research",
+      ]);
+      const marketingOpen = lifecycleMocks.open.mock.calls[0];
+      expect(marketingOpen).toBeDefined();
+      expect((marketingOpen![5] as AbortSignal).aborted).toBe(true);
+      expect(lifecycleMocks.close).toHaveBeenCalledWith("view:marketing", "attachment-token");
+      expect(lifecycleMocks.close.mock.invocationCallOrder[0]).toBeLessThan(
+        lifecycleMocks.open.mock.invocationCallOrder[1]!
+      );
+
+      act(() => {
+        invoke(
+          marketingListener!,
+          new MessageEvent("cmd_palette.view.frame", {
+            data: JSON.stringify(frame("marketing", "stale marketing row")),
+          })
+        );
+      });
+
+      await waitFor(() => expect(screen.getByText("research row")).toBeVisible());
+      expect(screen.queryByText("stale marketing row")).not.toBeInTheDocument();
     }
-
-    const rendered = render(
-      <UIProvider reducedMotion="always">
-        <Harness renderKey="marketing" />
-      </UIProvider>
-    );
-    await screen.findByText("marketing row");
-    const marketingListener = sources[0]?.listeners.get("cmd_palette.view.frame");
-    expect(marketingListener).toBeDefined();
-
-    lifecycleMocks.readProfile.mockReturnValue("research");
-    rendered.rerender(
-      <UIProvider reducedMotion="always">
-        <Harness renderKey="research" />
-      </UIProvider>
-    );
-    await screen.findByText("research row");
-
-    expect(lifecycleMocks.open.mock.calls.map(call => call[1])).toEqual(["marketing", "research"]);
-    const marketingOpen = lifecycleMocks.open.mock.calls[0];
-    expect(marketingOpen).toBeDefined();
-    expect((marketingOpen![5] as AbortSignal).aborted).toBe(true);
-    expect(lifecycleMocks.close).toHaveBeenCalledWith("view:marketing", "attachment-token");
-    expect(lifecycleMocks.close.mock.invocationCallOrder[0]).toBeLessThan(
-      lifecycleMocks.open.mock.invocationCallOrder[1]!
-    );
-
-    act(() => {
-      invoke(
-        marketingListener!,
-        new MessageEvent("cmd_palette.view.frame", {
-          data: JSON.stringify(frame("marketing", "stale marketing row")),
-        })
-      );
-    });
-
-    await waitFor(() => expect(screen.getByText("research row")).toBeVisible());
-    expect(screen.queryByText("stale marketing row")).not.toBeInTheDocument();
-  });
+  );
 
   it("Should synchronize newer search text from initial and streamed frames", async () => {
     const sources: FakeEventSource[] = [];

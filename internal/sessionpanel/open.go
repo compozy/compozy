@@ -31,7 +31,11 @@ type PanelOpenResponse struct {
 }
 
 func (s *Service) Open(
-	ctx context.Context, scope Scope, panel string, request PanelOpenRequest,
+	ctx context.Context,
+	scope Scope,
+	panel string,
+	request PanelOpenRequest,
+	attachmentWorkspace windowmanager.WorkspaceID,
 ) (PanelOpenResponse, error) {
 	key := panelKey{scope, panel}
 	info, item, err := s.resolve(ctx, key)
@@ -58,6 +62,7 @@ func (s *Service) Open(
 		Accept: func(previous *extensionprotocol.Panel, frame cmdpalette.ViewFrame) (*extensionprotocol.Panel, error) {
 			return s.accept(key, item, previous, frame)
 		},
+		Retain: func(revision string) func() { return s.retainRevision(key, revision) },
 	}
 	if !item.Manifest.Program {
 		bound.Initial = func(ctx context.Context) (*extensionprotocol.Panel, error) {
@@ -65,14 +70,20 @@ func (s *Service) Open(
 			return result.Tree, err
 		}
 	}
-	attachmentWorkspace := cmdpalette.WorkspaceID(scope.Workspace)
+	dataPartition := windowmanager.WorkspaceID(scope.Workspace)
+	if dataPartition == "" {
+		dataPartition = windowmanager.UserDesktopWorkspaceID
+	}
 	if attachmentWorkspace == "" {
-		attachmentWorkspace = cmdpalette.WorkspaceID(windowmanager.UserDesktopWorkspaceID)
+		attachmentWorkspace = dataPartition
+	}
+	if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
+		return PanelOpenResponse{}, openError(item.Extension, cmdpalette.ErrClientUnauthorized)
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result, err := s.openView(openCtx, cmdpalette.ViewSessionOpenRequest{
-		ProfileLens: scope.Profile, Workspace: attachmentWorkspace,
+		ProfileLens: scope.Profile, Workspace: cmdpalette.WorkspaceID(attachmentWorkspace),
 		View: panel, AttachmentToken: request.AttachmentToken, Panel: bound,
 		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
 	})

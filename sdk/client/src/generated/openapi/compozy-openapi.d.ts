@@ -64689,7 +64689,10 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
       };
-      header?: never;
+      header?: {
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
+        "X-Compozy-Client-Workspace"?: string;
+      };
       path: {
         /** @description Workspace ID */
         workspace_id: string;
@@ -68498,7 +68501,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {
@@ -69401,7 +69404,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {

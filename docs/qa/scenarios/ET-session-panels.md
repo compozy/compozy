@@ -127,7 +127,15 @@ form and a block type that the host does not draw.
     and selected tab return while **All projects** stays active. Repeat after
     opening a session from a different project. Verify the daemon still
     rejects a panel-open request that supplies a token issued for another
-    workspace or profile. When a formerly valid token has rotated, verify the
-    next panel open obtains fresh proof and succeeds without a manual retry.
+    workspace or profile, and the first open from the UI returns 201.
+    Return to the project's desktop and close the panel. Re-register the
+    desktop's current client ID through the window-manager registration API
+    in the same workspace and profile, leaving the page running. Reopen the
+    panel from the same page and verify that its first request returns 401
+    and the automatic retry returns 201 without pressing Retry.
+    Disconnect a panel stream without closing its view. Verify the daemon
+    expires the unsubscribed view after its grace period. Keep another panel
+    open with no updates for five minutes and invoke an action. Verify its
+    displayed revision still admits the action on the first request.
 
 The integrated Swarm journey runs with S26.

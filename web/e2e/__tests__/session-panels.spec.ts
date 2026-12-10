@@ -6,10 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Response } from "@playwright/test";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
-import { setGlobalScope } from "../fixtures/os-navigation";
+import { openSessionsCatalog, setGlobalScope } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths, WorkspacePayload } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { sessionClarifySelectors } from "../fixtures/selectors";
@@ -488,6 +488,11 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       );
     });
 
+    const panelOpenPath = `/api/workspaces/${workspace.id}/sessions/${sessionId}/panels/${panelId}/open`;
+    const workspaceRegistrationPath = `/api/workspaces/${workspace.id}/window-manager/clients`;
+    const isPanelOpen = (response: Response) =>
+      new URL(response.url()).pathname === panelOpenPath && response.request().method() === "POST";
+
     await test.step("the project panel reopens from the All projects desktop", async () => {
       await second.getByTestId(`session-panel-toggle-${panelId}`).click();
       const globalRegistration = page.waitForResponse(
@@ -498,35 +503,81 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       );
       await setGlobalScope(page, true);
       const { attachment_token: globalToken } = await (await globalRegistration).json();
-      const wrongScope = await page.request.post(
-        runtime.url(`/api/workspaces/${workspace.id}/sessions/${sessionId}/panels/${panelId}/open`),
-        { data: { attachment_token: globalToken } }
-      );
+      const wrongScope = await page.request.post(runtime.url(panelOpenPath), {
+        data: { attachment_token: globalToken },
+      });
       expect(wrongScope.status()).toBe(401);
       expect(await wrongScope.json()).toMatchObject({
         error: { code: "attachment_token_invalid" },
       });
+      const wrongPartition = await page.request.post(runtime.url(panelOpenPath), {
+        data: { attachment_token: globalToken },
+        headers: { "X-Compozy-Client-Workspace": workspace.id },
+      });
+      expect(wrongPartition.status()).toBe(401);
+      expect(await wrongPartition.json()).toMatchObject({
+        error: { code: "attachment_token_invalid" },
+      });
 
-      await page.getByRole("menuitem", { name: "Session", exact: true }).click();
-      await page.getByTestId("os-menubar-command-shell.sessions.toggle").click();
-      const catalog = page.getByTestId("os-sessions-modal");
+      const catalog = await openSessionsCatalog(page);
       await catalog.getByTestId(`os-sessions-modal-session-${sessionId}`).first().click();
       await expect(catalog).toBeHidden();
       const globalToggle = page.getByTestId(`session-panel-toggle-${panelId}`);
       const globalSlot = page.getByTestId("session-extension-panel-slot");
+      const firstOpen = page.waitForResponse(isPanelOpen);
+      const streamOpened = page.waitForResponse(
+        response =>
+          /^\/api\/cmd-palette\/view-sessions\/[^/]+\/stream$/.test(
+            new URL(response.url()).pathname
+          ) && response.status() === 200
+      );
       await globalToggle.click();
+      const firstResponse = await firstOpen;
+      expect(firstResponse.status()).toBe(201);
+      expect(firstResponse.request().headers()["x-compozy-client-workspace"]).toBe("global");
+      await streamOpened;
       await expect(globalSlot.getByText("Details body")).toBeVisible();
+
       await globalToggle.click();
       await expect(globalSlot).toHaveCount(0);
+
       await globalToggle.click();
       await expect(globalSlot.getByText("Details body")).toBeVisible();
       await expect(page.getByTestId("os-global-scope-toggle")).toHaveAttribute(
         "aria-pressed",
         "true"
       );
+    });
 
+    await test.step("a rotated project attachment recovers automatically on reopen", async () => {
+      const registration = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === workspaceRegistrationPath &&
+          response.request().method() === "POST" &&
+          response.status() === 201
+      );
       await setGlobalScope(page, false);
       await activateWindow(page, "e2e-panel-second");
+      await expectPanelOnDetails(second, share);
+      const response = await registration;
+      const { client_id: clientId } = await response.json();
+      const projectToggle = second.getByTestId(`session-panel-toggle-${panelId}`);
+      await projectToggle.click();
+      await expect(second.getByTestId("session-extension-panel-slot")).toHaveCount(0);
+      await runtime.requestJSON(workspaceRegistrationPath + new URL(response.url()).search, {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspace.id, client_id: clientId, kind: "browser" }),
+      });
+
+      const rejected = page.waitForResponse(isPanelOpen);
+      const recovered = page.waitForResponse(
+        response => isPanelOpen(response) && response.status() === 201
+      );
+      await projectToggle.click();
+      const refusal = await rejected;
+      expect(refusal.status()).toBe(401);
+      expect(await refusal.json()).toMatchObject({ error: { code: "attachment_token_invalid" } });
+      await recovered;
       await expectPanelOnDetails(second, share);
     });
 

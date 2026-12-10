@@ -390,7 +390,7 @@ func (s *Service) acceptViewFrameLocked(session *viewSession, frame ViewFrame) {
 	pruneRejectedGenerationsLocked(session)
 	session.lastFrame = cloneViewFrame(frame)
 	s.deliverViewFrameLocked(session, frame)
-	s.armLiveIdleLocked(session)
+	s.armViewIdleLocked(session)
 }
 
 func (s *Service) handlerAcceptsEventLocked(session *viewSession, handler string) bool {

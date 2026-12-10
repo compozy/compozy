@@ -172,9 +172,16 @@ func registerViewProgramClient(
 	clientID string,
 ) compozycontract.WindowManagerClientView {
 	t.Helper()
-	path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/window-manager/clients"
+	return registerViewProgramClientInWorkspace(t, ctx, harness, harness.WorkspaceID, clientID)
+}
+
+func registerViewProgramClientInWorkspace(
+	t *testing.T, ctx context.Context, harness *e2etest.RuntimeHarness, workspace, clientID string,
+) compozycontract.WindowManagerClientView {
+	t.Helper()
+	path := "/api/workspaces/" + url.PathEscape(workspace) + "/window-manager/clients"
 	request := compozycontract.WindowManagerClientRegistration{
-		WorkspaceID: windowmanager.WorkspaceID(harness.WorkspaceID),
+		WorkspaceID: windowmanager.WorkspaceID(workspace),
 		ClientID:    windowmanager.ClientID(clientID),
 		Kind:        windowmanager.ClientKindBrowser,
 		Context:     compozycontract.WindowManagerClientContextInput{WorkspaceTrusted: true},
@@ -404,6 +411,7 @@ func doViewProgramJSON(
 	token string,
 	wantStatus int,
 	result any,
+	clientWorkspace ...string,
 ) {
 	t.Helper()
 	var body io.Reader
@@ -421,6 +429,9 @@ func doViewProgramJSON(
 	request.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		request.Header.Set("X-Compozy-Client-Token", token)
+	}
+	if len(clientWorkspace) > 0 {
+		request.Header.Set("X-Compozy-Client-Workspace", clientWorkspace[0])
 	}
 	response, err := harness.HTTPClient.Do(request)
 	if err != nil {

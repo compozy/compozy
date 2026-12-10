@@ -5,7 +5,7 @@ import { use, type ReactNode } from "react";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import type { PanelScope } from "../adapters/session-panels-api";
-import type { AcquirePanelAttachment } from "../hooks/use-panel-connection";
+import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { panelSignalTone } from "../lib/panel-format";
@@ -47,7 +47,7 @@ function blockedPhase(phase: PanelPhase): "timeout" | "mismatch" | "missing" | "
 export interface SessionPanelHostProps {
   scope: PanelScope;
   descriptor: PanelDescriptor;
-  acquireAttachment: AcquirePanelAttachment;
+  attachment: PanelAttachmentSource;
   /** The tab stored for this panel in the session's right region. */
   activeTab?: string;
   onSelectTab: (tab: string) => void;
