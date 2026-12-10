@@ -329,10 +329,18 @@ func surfaceInventoryOperationSpec() OperationSpec {
 
 func clearSurfaceOperationSpec() OperationSpec {
 	return OperationSpec{
-		Method: httpMethodPost, Path: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear",
-		AppAccess: AppAccessDenied, OperationID: "clearSessionSurface", Summary: "Clear a live session surface",
-		Tags: []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-		Parameters:  []ParameterSpec{pathParam("workspace_id", "Workspace id"), pathParam("session_id", "Session id"), pathParam("surface_id", "Surface id")},
+		Method:      httpMethodPost,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear",
+		AppAccess:   AppAccessDenied,
+		OperationID: "clearSessionSurface",
+		Summary:     "Clear a live session surface",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: []ParameterSpec{
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Session id"),
+			pathParam("surface_id", "Surface id"),
+		},
 		RequestBody: contract.ClearSurfaceRequest{},
 		Responses: []ResponseSpec{
 			{Status: 204, Description: specNoContentDescription},

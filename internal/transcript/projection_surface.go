@@ -40,7 +40,8 @@ func projectSurfaceEntry(events []store.SessionEvent, identity EntryIdentity) (*
 			// A message that no longer validates keeps the last valid surface.
 			continue
 		}
-		if len(applied) != 1 || applied[0].Envelope.SurfaceID != surfaceID || applied[0].Envelope.Revision != envelope.Revision {
+		if len(applied) != 1 || applied[0].Envelope.SurfaceID != surfaceID ||
+			applied[0].Envelope.Revision != envelope.Revision {
 			continue
 		}
 		state = next

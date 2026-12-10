@@ -41,7 +41,11 @@ func actionEnvelope(t *testing.T, name string, context string) json.RawMessage {
 func TestValidateActionAcceptsDeclaredAction(t *testing.T) {
 	t.Parallel()
 	validator, surface := surfaceWithRegistry(t)
-	if err := validator.ValidateAction(surface, actionEnvelope(t, "confirm_booking", `{"party":2}`), surface.Revision); err != nil {
+	if err := validator.ValidateAction(
+		surface,
+		actionEnvelope(t, "confirm_booking", `{"party":2}`),
+		surface.Revision,
+	); err != nil {
 		t.Fatalf("ValidateAction() error = %v", err)
 	}
 }
@@ -74,7 +78,11 @@ func TestValidateActionRejectsStaleRevision(t *testing.T) {
 		t.Fatalf("ApplyBatch() error = %v", err)
 	}
 	surface = state["booking"]
-	err = validator.ValidateAction(surface, actionEnvelope(t, "confirm_booking", `{"party":2}`), applied[0].Envelope.Revision-1)
+	err = validator.ValidateAction(
+		surface,
+		actionEnvelope(t, "confirm_booking", `{"party":2}`),
+		applied[0].Envelope.Revision-1,
+	)
 	if !errors.Is(err, ErrStaleRevision) {
 		t.Fatalf("ValidateAction() error = %v, want stale revision", err)
 	}
@@ -83,7 +91,9 @@ func TestValidateActionRejectsStaleRevision(t *testing.T) {
 func TestValidateActionRejectsNonButtonSource(t *testing.T) {
 	t.Parallel()
 	validator, surface := surfaceWithRegistry(t)
-	raw := json.RawMessage(`{"version":"1.0","action":{"name":"confirm_booking","surfaceId":"booking","sourceComponentId":"label","timestamp":"2026-12-02T12:00:00Z","context":{"party":2}}}`)
+	raw := json.RawMessage(
+		`{"version":"1.0","action":{"name":"confirm_booking","surfaceId":"booking","sourceComponentId":"label","timestamp":"2026-12-02T12:00:00Z","context":{"party":2}}}`,
+	)
 	err := validator.ValidateAction(surface, raw, surface.Revision)
 	if !errors.Is(err, ErrInvalidValue) {
 		t.Fatalf("ValidateAction() error = %v, want invalid value", err)

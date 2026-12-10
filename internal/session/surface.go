@@ -65,7 +65,11 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if batch.ExpectedRevision > 0 {
 		current := state.surfaces[batch.ExpectedSurfaceID]
 		if current == nil || current.Deleted || current.Revision != batch.ExpectedRevision {
-			return SurfacePublishResult{}, a2ui.Errorf(a2ui.ReasonStaleRevision, "/expected_revision", "surface revision changed")
+			return SurfacePublishResult{}, a2ui.Errorf(
+				a2ui.ReasonStaleRevision,
+				"/expected_revision",
+				"surface revision changed",
+			)
 		}
 	}
 	applied, next, err := validator.ApplyBatch(state.surfaces, batch.Messages)
@@ -253,7 +257,11 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 	return state, nil
 }
 
-func (m *Manager) validateSurfaceAdmission(ctx context.Context, sessionID string, action *SurfaceActionAdmission) error {
+func (m *Manager) validateSurfaceAdmission(
+	ctx context.Context,
+	sessionID string,
+	action *SurfaceActionAdmission,
+) error {
 	state, err := m.loadSurfaceState(ctx, sessionID)
 	if err != nil {
 		return err

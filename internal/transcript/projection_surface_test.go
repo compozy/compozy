@@ -13,9 +13,27 @@ func TestSurfaceProjection(t *testing.T) {
 	t.Run("Should ignore stale surface revisions during replay", func(t *testing.T) {
 		t.Parallel()
 		messages := []a2ui.Envelope{
-			{SurfaceID: "booking", Revision: 1, Message: json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"booking","catalogId":"compozy/ui/v1","components":[{"id":"root","component":"Text","text":"first"}]}}`)},
-			{SurfaceID: "booking", Revision: 2, Message: json.RawMessage(`{"version":"1.0","updateComponents":{"surfaceId":"booking","components":[{"id":"root","component":"Text","text":"new"}]}}`)},
-			{SurfaceID: "booking", Revision: 1, Message: json.RawMessage(`{"version":"1.0","updateComponents":{"surfaceId":"booking","components":[{"id":"root","component":"Text","text":"stale"}]}}`)},
+			{
+				SurfaceID: "booking",
+				Revision:  1,
+				Message: json.RawMessage(
+					`{"version":"1.0","createSurface":{"surfaceId":"booking","catalogId":"compozy/ui/v1","components":[{"id":"root","component":"Text","text":"first"}]}}`,
+				),
+			},
+			{
+				SurfaceID: "booking",
+				Revision:  2,
+				Message: json.RawMessage(
+					`{"version":"1.0","updateComponents":{"surfaceId":"booking","components":[{"id":"root","component":"Text","text":"new"}]}}`,
+				),
+			},
+			{
+				SurfaceID: "booking",
+				Revision:  1,
+				Message: json.RawMessage(
+					`{"version":"1.0","updateComponents":{"surfaceId":"booking","components":[{"id":"root","component":"Text","text":"stale"}]}}`,
+				),
+			},
 		}
 		events := make([]store.SessionEvent, 0, len(messages))
 		for _, message := range messages {

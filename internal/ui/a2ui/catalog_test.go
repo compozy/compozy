@@ -45,7 +45,10 @@ func TestEmbeddedCatalogConformsToA2UICatalogDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadSchemaDocument(catalog_definition) error = %v", err)
 	}
-	if err := compiler.AddResource("https://a2ui.org/specification/v1_0/catalog_definition.json", definition); err != nil {
+	if err := compiler.AddResource(
+		"https://a2ui.org/specification/v1_0/catalog_definition.json",
+		definition,
+	); err != nil {
 		t.Fatalf("AddResource(catalog_definition) error = %v", err)
 	}
 	schema, err := compiler.Compile("https://a2ui.org/specification/v1_0/catalog_definition.json")

@@ -103,7 +103,8 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			t.Fatalf("migration status = %#v, %v", status, err)
 		}
 		var version int64
-		if err := db.db.QueryRowContext(ctx, `SELECT projection_version FROM transcript_projection_state WHERE singleton = 1`).Scan(&version); err != nil {
+		if err := db.db.QueryRowContext(ctx, `SELECT projection_version FROM transcript_projection_state WHERE singleton = 1`).
+			Scan(&version); err != nil {
 			t.Fatal(err)
 		}
 		if version != transcript.ProjectionVersion {

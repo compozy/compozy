@@ -3327,7 +3327,11 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 		if err := service.BindRun(t.Context(), "sess-ui", "run-ui", 23); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.Call(t.Context(), HostedCallRequest{BindID: bind.BindID, ToolName: "compozy__ui"}, peer); err != nil {
+		if _, err := service.Call(
+			t.Context(),
+			HostedCallRequest{BindID: bind.BindID, ToolName: "compozy__ui"},
+			peer,
+		); err != nil {
 			t.Fatal(err)
 		}
 		_, call := localRegistry.lastCall(t)

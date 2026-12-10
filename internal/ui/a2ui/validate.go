@@ -264,11 +264,23 @@ func rejectUnsupported(instance any) error {
 	walk(instance, "")
 	switch {
 	case unsupported != "":
-		return Errorf(ReasonUnsupportedFeature, unsupported, "A2UI v1 surfaces support neither @checks, @call, function actions, media, nor theme")
+		return Errorf(
+			ReasonUnsupportedFeature,
+			unsupported,
+			"A2UI v1 surfaces support neither @checks, @call, function actions, media, nor theme",
+		)
 	case callRenderer:
-		return Errorf(ReasonUnsupportedFeature, "/callRendererFunction", "renderer function calls are out of scope for v1")
+		return Errorf(
+			ReasonUnsupportedFeature,
+			"/callRendererFunction",
+			"renderer function calls are out of scope for v1",
+		)
 	case agentFunction:
-		return Errorf(ReasonUnsupportedFeature, "/agentFunctionResponse", "agent function responses are out of scope for v1")
+		return Errorf(
+			ReasonUnsupportedFeature,
+			"/agentFunctionResponse",
+			"agent function responses are out of scope for v1",
+		)
 	default:
 		return nil
 	}
@@ -370,7 +382,12 @@ func (v *Validator) checkComponents(components []json.RawMessage, path string) e
 		}
 		if !v.catalog.HasComponent(name) {
 			if _, media := mediaComponents[name]; media {
-				return Errorf(ReasonUnsupportedFeature, componentPath+"/component", "component %q is out of scope for v1", name)
+				return Errorf(
+					ReasonUnsupportedFeature,
+					componentPath+"/component",
+					"component %q is out of scope for v1",
+					name,
+				)
 			}
 			return Errorf(
 				ReasonUnknownComponent,
@@ -609,7 +626,12 @@ func (v *Validator) ValidateAction(surface *Surface, raw json.RawMessage, expect
 		}
 		if len(spec.Params) > 0 {
 			if err := validateSchemaBytes(spec.Params, action.Action.Context); err != nil {
-				return Errorf(ReasonInvalidValue, "/action/context", "context does not match the action params schema: %s", err)
+				return Errorf(
+					ReasonInvalidValue,
+					"/action/context",
+					"context does not match the action params schema: %s",
+					err,
+				)
 			}
 		}
 	}

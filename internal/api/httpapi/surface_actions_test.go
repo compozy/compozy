@@ -145,7 +145,13 @@ func TestClearSurfaceHandler(t *testing.T) {
 	} {
 		response := performRequest(t, engine, http.MethodPost, path, []byte(tc.body))
 		if response.Code != tc.status {
-			t.Fatalf("clear %s: status = %d, want %d; body = %s", tc.body, response.Code, tc.status, response.Body.String())
+			t.Fatalf(
+				"clear %s: status = %d, want %d; body = %s",
+				tc.body,
+				response.Code,
+				tc.status,
+				response.Body.String(),
+			)
 		}
 	}
 }

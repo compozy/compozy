@@ -122,7 +122,8 @@ func (p *Projector) completeActiveBoundary(
 	boundarySequence int64,
 ) ([]string, error) {
 	// Auxiliary entries can land beside a running turn without ending its assistant message.
-	if kind == EntryKindAssistant || kind == EntryKindReport || kind == EntryKindComponent || kind == EntryKindSurface ||
+	if kind == EntryKindAssistant || kind == EntryKindReport || kind == EntryKindComponent ||
+		kind == EntryKindSurface ||
 		strings.TrimSpace(p.state.ActiveEntryKey) == "" {
 		return nil, nil
 	}

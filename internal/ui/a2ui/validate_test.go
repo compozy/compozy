@@ -79,7 +79,9 @@ func TestApplyBatchRevisionIsMonotonicPerMessage(t *testing.T) {
 	messages := []json.RawMessage{
 		wireCreateSurface(t),
 		json.RawMessage(`{"version":"1.0","updateDataModel":{"surfaceId":"booking","path":"/party","value":3}}`),
-		json.RawMessage(`{"version":"1.0","updateComponents":{"surfaceId":"booking","components":[{"id":"text","component":"Text","text":"3 pessoas"}]}}`),
+		json.RawMessage(
+			`{"version":"1.0","updateComponents":{"surfaceId":"booking","components":[{"id":"text","component":"Text","text":"3 pessoas"}]}}`,
+		),
 		json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"booking"}}`),
 	}
 	applied, state, err := validator.ApplyBatch(nil, messages)
@@ -322,13 +324,25 @@ func TestTableAndChartShapeValidation(t *testing.T) {
 		{"id":"root","component":"Table","columns":[{"key":"name","label":"Name"},{"key":"party","label":"Party"}],
 		 "rows":[{"id":"r1","cells":["Ana"]}]}
 	]}}`
-	if _, _, err := validator.ApplyBatch(nil, []json.RawMessage{json.RawMessage(table)}); !errors.Is(err, ErrInvalidValue) {
+	if _, _, err := validator.ApplyBatch(
+		nil,
+		[]json.RawMessage{json.RawMessage(table)},
+	); !errors.Is(
+		err,
+		ErrInvalidValue,
+	) {
 		t.Fatalf("ApplyBatch(table) error = %v, want invalid value", err)
 	}
 	chart := `{"version":"1.0","createSurface":{"surfaceId":"s1","components":[
 		{"id":"root","component":"Chart","kind":"bar","series":[{"name":"a","values":[1,2]},{"name":"b","values":[1]}]}
 	]}}`
-	if _, _, err := validator.ApplyBatch(nil, []json.RawMessage{json.RawMessage(chart)}); !errors.Is(err, ErrInvalidValue) {
+	if _, _, err := validator.ApplyBatch(
+		nil,
+		[]json.RawMessage{json.RawMessage(chart)},
+	); !errors.Is(
+		err,
+		ErrInvalidValue,
+	) {
 		t.Fatalf("ApplyBatch(chart) error = %v, want invalid value", err)
 	}
 }
