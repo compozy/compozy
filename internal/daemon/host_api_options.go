@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 
+	"github.com/compozy/compozy/extensions/swarm"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
@@ -32,6 +33,7 @@ func buildHostAPIOptions(
 		extensionpkg.WithHostAPIModelCatalogService(deps.ModelCatalog),
 		extensionpkg.WithHostAPICapabilityChecker(capChecker),
 		extensionpkg.WithHostAPIWorkspaceResolver(deps.WorkspaceResolver),
+		extensionpkg.WithHostAPIWorkspaceRateScopes(swarm.Name),
 		extensionpkg.WithHostAPIProfileReader(deps.Profiles),
 		extensionpkg.WithHostAPIResourceStore(resourceStore),
 		extensionpkg.WithHostAPIResourceCodecRegistry(deps.ResourceCodecs),

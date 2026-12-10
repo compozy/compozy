@@ -61,8 +61,12 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	if err := annotateLead(ctx, c, intent); err != nil {
 		return startResult{}, err
 	}
+	baseline, err := readUsageBaseline(ctx, c, c.caller.SessionID)
+	if err != nil {
+		return startResult{}, err
+	}
 	if err := c.db.write(ctx, func(tx *sql.Tx) error {
-		return openSwarm(ctx, tx, intent.SwarmID, c.caller.SessionID)
+		return openSwarm(ctx, tx, intent.SwarmID, c.caller.SessionID, baseline)
 	}); err != nil {
 		return startResult{}, err
 	}
@@ -207,7 +211,7 @@ func annotateLead(ctx context.Context, c call, intent startIntent) error {
 	return errors.Join(err, cleanupErr)
 }
 
-func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string) error {
+func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string, baseline usageBaseline) error {
 	opened, err := tx.ExecContext(ctx, "UPDATE swarms SET state = 'open' WHERE id = ? AND state = 'starting'", id)
 	if err != nil {
 		return err
@@ -216,8 +220,9 @@ func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string) error {
 	if err != nil || count == 0 {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO members (swarm_id, name, kind, session_id, state)
-		VALUES (?, 'lead', 'lead', ?, 'live')`, id, leadSession)
+	_, err = tx.ExecContext(ctx, `INSERT INTO members (swarm_id, name, kind, session_id, state,
+		usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency)
+		VALUES (?, 'lead', 'lead', ?, 'live', ?, ?, ?)`, id, leadSession, baseline.tokens, baseline.cost, baseline.currency)
 	if err != nil {
 		return err
 	}

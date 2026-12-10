@@ -46,14 +46,19 @@ func (h *HostAPIHandler) Handle(
 		return nil, rpcCapabilityDenied(err)
 	}
 	limiter := h.limiter
+	hostCtx := withHostAPIExtensionName(ctx, extName)
+	rateKey := extName
 	if method == string(extensioncontract.HostAPIMethodViewPatch) {
 		limiter = h.viewLimiter
+	} else if _, scoped := h.workspaceRateScopes[extName]; scoped {
+		if binding, defined := HostAPIWorkspaceBindingFor(extensioncontract.HostAPIMethod(method)); defined && binding != HostAPIWorkspaceBindingNone {
+			rateKey = h.workspaceHostAPIRateKey(hostCtx, extName, params)
+		}
 	}
-	if err := limiter.Allow(extName, method); err != nil {
+	if err := limiter.Allow(rateKey, method); err != nil {
 		return nil, normalizeHostAPIRPCError(method, err)
 	}
 
-	hostCtx := withHostAPIExtensionName(ctx, extName)
 	params, err := h.bindWorkspaceScopedParams(hostCtx, method, params)
 	if err != nil {
 		return nil, normalizeHostAPIRPCError(method, err)

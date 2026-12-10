@@ -23,6 +23,7 @@
             "sessions/runtime/set",
             "sessions/status",
             "sessions/stop",
+            "sessions/usage",
             "sessions/usage/summary",
             "view/patch",
             "worktrees/get",

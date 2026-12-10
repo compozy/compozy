@@ -70,6 +70,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			sdk.HostAPIMethodSessionsEvents,
 			sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge),
 			sdk.HostAPIMethod(contracts.HostAPIMethodViewPatch),
+			sdk.HostAPIMethodSessionsUsage,
 			sdk.HostAPIMethodSessionsUsageSummary,
 			sdk.HostAPIMethodSessionsChildrenCreate,
 			sdk.HostAPIMethodSessionsPrompt,
@@ -152,7 +153,8 @@ func register[I, O any](
 			return sdk.EmptyResult(), fmt.Errorf("open swarm store: %w", err)
 		}
 		result, err := handle(ctx, call{
-			db: db, host: req.Host, workspace: workspace, workspaceRoot: req.TrustedWorkspace.Root,
+			db: db, host: pacedHost{sessionHost: req.Host, budget: &db.hostBudget},
+			workspace: workspace, workspaceRoot: req.TrustedWorkspace.Root,
 			invocation: req.InvocationID, caller: req.Caller, subject: req.SubjectSessionID, sessionID: req.SessionID,
 		}, req.Input)
 		if !readOnly {

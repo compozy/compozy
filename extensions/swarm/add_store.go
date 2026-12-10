@@ -208,16 +208,22 @@ func journalChildAttempt(ctx context.Context, db *swarmStore, m *addIntent) erro
 	})
 }
 
-func recordChild(ctx context.Context, db *swarmStore, m *addIntent) error {
+func recordChild(ctx context.Context, c call, m *addIntent) error {
+	baseline, err := readUsageBaseline(ctx, c, m.SessionID)
+	if err != nil {
+		return err
+	}
 	var path, base string
 	id, branch := m.worktreeID, m.branch
 	if m.Worktree != nil {
 		id, path, branch, base = m.Worktree.ID, m.Worktree.Path, m.Worktree.Branch, m.Worktree.BaseCommit
 	}
-	_, err := db.ExecContext(ctx, `UPDATE members SET session_id = ?, worktree_id = ?, worktree_path = ?,
-		branch = ?, base_commit = ?, uncommitted_in_caller = ?, grant_result = ?, add_step = ?
+	_, err = c.db.ExecContext(ctx, `UPDATE members SET session_id = ?, worktree_id = ?, worktree_path = ?,
+		branch = ?, base_commit = ?, uncommitted_in_caller = ?, grant_result = ?, add_step = ?,
+		usage_baseline_tokens = ?, usage_baseline_cost = ?, usage_baseline_currency = ?
 		WHERE swarm_id = ? AND name = ?`,
-		m.SessionID, id, path, branch, base, m.Uncommitted, m.Grant, addStepRecorded, m.actor.swarmID, m.Name)
+		m.SessionID, id, path, branch, base, m.Uncommitted, m.Grant, addStepRecorded,
+		baseline.tokens, baseline.cost, baseline.currency, m.actor.swarmID, m.Name)
 	return err
 }
 

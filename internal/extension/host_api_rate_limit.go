@@ -1,6 +1,9 @@
 package extensionpkg
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
 	"maps"
 
 	"strings"
@@ -11,6 +14,35 @@ import (
 
 	"github.com/compozy/compozy/internal/subprocess"
 )
+
+func (h *HostAPIHandler) workspaceHostAPIRateKey(ctx context.Context, name string, raw json.RawMessage) string {
+	key, bound := hostAPIInstanceKeyFromContext(ctx)
+	if !bound || key.Name != name {
+		return name
+	}
+	workspace := key.WorkspaceID
+	if workspace == "" {
+		var params struct {
+			WorkspaceID  string `json:"workspace_id"`
+			Workspace    string `json:"workspace"`
+			InvocationID string `json:"invocation_id"`
+		}
+		if json.Unmarshal(raw, &params) == nil {
+			if invocation, ok := h.activeToolInvocation(ctx, params.InvocationID); ok {
+				workspace = invocation.workspaceID
+			}
+			if workspace == "" && h.workspaces != nil {
+				// Use a registered, canonical workspace. Random request strings must
+				// never mint new buckets or bypass the default extension budget.
+				workspace, _ = h.resolveWorkspaceRegistrationID(ctx, cmp.Or(params.WorkspaceID, params.Workspace))
+			}
+		}
+	}
+	if workspace == "" {
+		return name
+	}
+	return name + "\x00" + hostAPIProfileID(ctx) + "\x00" + workspace
+}
 
 const (
 	defaultViewHostAPIRateLimit = 60

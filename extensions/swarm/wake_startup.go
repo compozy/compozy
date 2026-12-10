@@ -27,20 +27,17 @@ func (p *provider) queueSessionChange(frame *sdk.SessionChangedNotification) {
 func (p *provider) runReconciliation(ctx context.Context, host *sdk.HostAPI) error {
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
-	requests := time.NewTicker(reconcileRequestInterval)
-	defer requests.Stop()
-	background := reconcileHost{sessionHost: host, permits: requests.C}
-	p.reconcileStoredWorkspaces(ctx, background)
+	p.reconcileStoredWorkspaces(ctx, host)
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			p.reconcileStoredWorkspaces(ctx, background)
+			p.reconcileStoredWorkspaces(ctx, host)
 		case frame := <-p.changes:
-			p.checkWorkspace(ctx, frame.WorkspaceID, background, &frame)
+			p.checkWorkspace(ctx, frame.WorkspaceID, host, &frame)
 		case workspace := <-p.panelChanges:
-			p.checkPanels(ctx, workspace, background)
+			p.checkPanels(ctx, workspace, host)
 		}
 	}
 }

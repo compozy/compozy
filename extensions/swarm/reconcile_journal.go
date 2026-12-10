@@ -97,8 +97,12 @@ func (p *provider) recoverStart(
 			return err
 		}
 	}
+	baseline, err := readUsageBaseline(ctx, c, s.lead)
+	if err != nil {
+		return err
+	}
 	return c.db.write(ctx, func(tx *sql.Tx) error {
-		return openSwarm(ctx, tx, s.id, s.lead)
+		return openSwarm(ctx, tx, s.id, s.lead, baseline)
 	})
 }
 
@@ -147,7 +151,7 @@ func recoverCreatedChild(ctx context.Context, c call, m *addIntent, row contract
 		if err := adoptChildCheckout(ctx, c, m, row); err != nil {
 			return err
 		}
-		if err := recordChild(ctx, c.db, m); err != nil {
+		if err := recordChild(ctx, c, m); err != nil {
 			return err
 		}
 	}

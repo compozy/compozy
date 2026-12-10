@@ -98,44 +98,45 @@ type HostAPIOption func(*HostAPIHandler)
 
 // HostAPIHandler handles extension -> Compozy Host API JSON-RPC requests.
 type HostAPIHandler struct {
-	sessions         hostAPISessionManager
-	children         hostAPISessionChildren
-	childCreateMu    [32]sync.Mutex
-	automation       HostAPIAutomationManager
-	loopExecutions   execution.Reader
-	observer         hostAPIObserver
-	skills           hostAPISkillsRegistry
-	modelCatalog     hostAPIModelCatalogService
-	loopRuns         hostAPILoopRunReader
-	workspaces       workspacepkg.RuntimeResolver
-	managedWorktrees hostAPIWorktreeService
-	worktreeSessions hostAPIWorktreeSessionReader
-	profiles         hostAPIProfileReader
-	resourceStore    resources.RawStore
-	resourceCodecs   *resources.CodecRegistry
-	soulAuthoring    hostAPISoulAuthoringService
-	soulRefresher    hostAPISoulRefresher
-	heartbeatAuthor  hostAPIHeartbeatAuthoringService
-	heartbeatStatus  hostAPIHeartbeatStatusService
-	heartbeatWake    hostAPIHeartbeatWakeService
-	views            cmdpalette.ViewService
-	panelBadge       PanelBadgeWriter
-	assets           hostAPIAssetStorage
-	viewPatches      ViewPatchPublisher
-	sessionHealth    hostAPISessionHealthReader
-	wakeEvents       hostAPIHeartbeatWakeEventReader
-	capChecker       *CapabilityChecker
-	limiter          *hostAPIRateLimiter
-	viewLimiter      *hostAPIRateLimiter
-	automationGetter func() HostAPIAutomationManager
-	resourceTrigger  func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
-	now              func() time.Time
-	rateLimit        int
-	rateBurst        int
-	clarifyBroker    toolspkg.ClarifyBroker
-	toolInvocations  hostAPIToolInvocations
-	verdictMu        sync.Mutex
-	verdictActive    map[string]int
+	sessions            hostAPISessionManager
+	children            hostAPISessionChildren
+	childCreateMu       [32]sync.Mutex
+	automation          HostAPIAutomationManager
+	loopExecutions      execution.Reader
+	observer            hostAPIObserver
+	skills              hostAPISkillsRegistry
+	modelCatalog        hostAPIModelCatalogService
+	loopRuns            hostAPILoopRunReader
+	workspaces          workspacepkg.RuntimeResolver
+	managedWorktrees    hostAPIWorktreeService
+	worktreeSessions    hostAPIWorktreeSessionReader
+	profiles            hostAPIProfileReader
+	resourceStore       resources.RawStore
+	resourceCodecs      *resources.CodecRegistry
+	soulAuthoring       hostAPISoulAuthoringService
+	soulRefresher       hostAPISoulRefresher
+	heartbeatAuthor     hostAPIHeartbeatAuthoringService
+	heartbeatStatus     hostAPIHeartbeatStatusService
+	heartbeatWake       hostAPIHeartbeatWakeService
+	views               cmdpalette.ViewService
+	panelBadge          PanelBadgeWriter
+	assets              hostAPIAssetStorage
+	viewPatches         ViewPatchPublisher
+	sessionHealth       hostAPISessionHealthReader
+	wakeEvents          hostAPIHeartbeatWakeEventReader
+	capChecker          *CapabilityChecker
+	limiter             *hostAPIRateLimiter
+	viewLimiter         *hostAPIRateLimiter
+	automationGetter    func() HostAPIAutomationManager
+	resourceTrigger     func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
+	now                 func() time.Time
+	rateLimit           int
+	rateBurst           int
+	workspaceRateScopes map[string]struct{}
+	clarifyBroker       toolspkg.ClarifyBroker
+	toolInvocations     hostAPIToolInvocations
+	verdictMu           sync.Mutex
+	verdictActive       map[string]int
 	// verdictPolicy validates and narrows the requested verdict runtime against
 	// the agent/workspace policy. Nil keeps the host's historical behavior.
 	verdictPolicy func(context.Context, *session.CreateOpts, string) error

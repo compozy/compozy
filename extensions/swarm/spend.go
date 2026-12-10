@@ -2,6 +2,8 @@ package swarm
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"math"
 	"time"
 
@@ -10,10 +12,50 @@ import (
 )
 
 const (
-	spendLimitCause   = "spend_limit"
-	spendLimitMessage = "Swarm paused because it reached its spend limit. Raise or remove the limit to resume."
-	usageHostTimeout  = 10 * time.Second
+	spendLimitCause        = "spend_limit"
+	spendLimitMessage      = "Swarm paused because it reached its spend limit. Raise or remove the limit to resume."
+	incompleteSpendMessage = "Swarm usage is incomplete. The spend limit applies to the usage reported by providers."
+	usageHostTimeout       = 10 * time.Second
 )
+
+type usageBaseline struct {
+	tokens   int64
+	cost     *float64
+	currency string
+}
+
+func readUsageBaseline(ctx context.Context, c call, sessionID string) (usageBaseline, error) {
+	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
+	defer cancel()
+	var usage contracts.SessionUsage
+	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsUsage, target(c, sessionID), &usage); err != nil {
+		return usageBaseline{}, err
+	}
+	baseline := usageBaseline{cost: usage.TotalCost, currency: usage.CostCurrency}
+	if usage.TotalTokens != nil {
+		baseline.tokens = max(0, *usage.TotalTokens)
+	}
+	return baseline, nil
+}
+
+func readUsageBaselines(ctx context.Context, db *swarmStore, id string) (baselines map[string]usageBaseline, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT session_id, usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency
+		FROM members WHERE swarm_id = ? AND session_id IS NOT NULL`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	baselines = make(map[string]usageBaseline)
+	for rows.Next() {
+		var sessionID string
+		var baseline usageBaseline
+		if err := rows.Scan(&sessionID, &baseline.tokens, &baseline.cost, &baseline.currency); err != nil {
+			return nil, err
+		}
+		baselines[sessionID] = baseline
+	}
+	return baselines, rows.Err()
+}
 
 type usageCheck struct {
 	totalTokens  int64
@@ -33,25 +75,43 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	if err != nil {
 		return usageCheck{}, err
 	}
+	baselines, err := readUsageBaselines(ctx, c.db, id)
+	if err != nil {
+		return usageCheck{}, err
+	}
 	result := usageCheck{
-		complete: summary.Complete,
-		reported: make(map[string]contracts.SessionUsage, len(summary.Sessions)),
+		complete: true,
+		reported: make(map[string]contracts.SessionUsage, len(baselines)),
 	}
 	costComplete := true
 	for _, row := range summary.Sessions {
-		if tokens := row.Usage.TotalTokens; tokens != nil {
-			result.reported[row.SessionID] = row.Usage
-			result.totalTokens += min(max(*tokens, 0), math.MaxInt64-result.totalTokens)
-		}
-		currency := row.Usage.CostCurrency
-		if row.Usage.TotalCost == nil || currency == "" ||
-			(result.costCurrency != "" && result.costCurrency != currency) {
-			costComplete = false
+		baseline, rostered := baselines[row.SessionID]
+		if !rostered || row.Usage.TotalTokens == nil {
 			continue
 		}
-		result.cost += *row.Usage.TotalCost
-		result.costCurrency = currency
+		reported := row.Usage
+		tokens := max(max(*reported.TotalTokens, 0)-baseline.tokens, 0)
+		reported.TotalTokens = &tokens
+		result.totalTokens += min(tokens, math.MaxInt64-result.totalTokens)
+		currency := reported.CostCurrency
+		if reported.TotalCost == nil || currency == "" ||
+			(baseline.cost == nil && baseline.tokens > 0) ||
+			(baseline.cost != nil && baseline.currency != currency) ||
+			(result.costCurrency != "" && result.costCurrency != currency) {
+			costComplete = false
+			reported.TotalCost = nil
+		} else {
+			cost := *reported.TotalCost
+			if baseline.cost != nil {
+				cost = max(cost-*baseline.cost, 0)
+			}
+			reported.TotalCost = &cost
+			result.cost += cost
+			result.costCurrency = currency
+		}
+		result.reported[row.SessionID] = reported
 	}
+	result.complete = len(result.reported) == len(baselines)
 	if !costComplete {
 		result.costCurrency = ""
 	}
@@ -74,7 +134,7 @@ func usageForStatus(summary usageCheck, members []memberSummary) usage {
 }
 
 // checkSpendLimit runs with the lifecycle gate held so a pause fences wake admission.
-func checkSpendLimit(ctx context.Context, c call, id string, knownTokens *int64) error {
+func checkSpendLimit(ctx context.Context, c call, id string, known *usageCheck) error {
 	if c.db.readOnly {
 		return nil
 	}
@@ -91,17 +151,33 @@ func checkSpendLimit(ctx context.Context, c call, id string, knownTokens *int64)
 	if state != stateOpen || limit == nil {
 		return nil
 	}
-	if knownTokens == nil {
+	if known == nil {
 		summary, err := readSwarmUsage(ctx, c, id)
 		if err != nil {
+			return errors.Join(err, noteIncompleteSpend(ctx, c.db, id))
+		}
+		known = &summary
+	}
+	var noticeErr error
+	if !known.complete {
+		noticeErr = noteIncompleteSpend(ctx, c.db, id)
+	}
+	if known.totalTokens >= *limit {
+		return errors.Join(noticeErr, pauseSwarm(ctx, c, id, spendLimitCause, nil))
+	}
+	return noticeErr
+}
+
+func noteIncompleteSpend(ctx context.Context, db *swarmStore, id string) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
+		var exists bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages
+			WHERE swarm_id = ? AND kind = 'system' AND text = ?)`, id, incompleteSpendMessage).Scan(&exists)
+		if err != nil || exists {
 			return err
 		}
-		knownTokens = &summary.totalTokens
-	}
-	if *knownTokens >= *limit {
-		return pauseSwarm(ctx, c, id, spendLimitCause, nil)
-	}
-	return nil
+		return appendSystemMessage(ctx, tx, id, incompleteSpendMessage)
+	})
 }
 
 func allowSpendResume(ctx context.Context, c call, id, state string, limit *int64) error {

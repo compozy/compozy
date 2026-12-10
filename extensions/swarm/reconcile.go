@@ -34,7 +34,7 @@ func (p *provider) reconcileWorkspace(
 	if err != nil || db.readOnly {
 		return err
 	}
-	c := call{db: db, host: host, workspace: workspace}
+	c := call{db: db, host: pacedHost{sessionHost: host, budget: &db.hostBudget, background: true}, workspace: workspace}
 	swarms, err := loadSwarmChecks(ctx, db)
 	if err != nil {
 		return err

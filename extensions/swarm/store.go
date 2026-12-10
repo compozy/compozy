@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	schemaHead   = 6
+	schemaHead   = 7
 	databaseName = "swarm.db"
 )
 
@@ -42,10 +42,11 @@ type stores struct {
 
 type swarmStore struct {
 	*sql.DB
-	readOnly bool
-	dir      string
-	gates    swarmLocks
-	assets   swarmLocks
+	readOnly   bool
+	dir        string
+	gates      swarmLocks
+	assets     swarmLocks
+	hostBudget hostRequestBudget
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it

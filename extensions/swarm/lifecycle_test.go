@@ -28,6 +28,7 @@ func TestLifecycle(t *testing.T) {
 	t.Run("Should validate current limits and keep them separate from defaults [UT-035]", testChangeLimits)
 	t.Run("Should pause at the spend limit, hold queued wakes, and resume after an increase [UT-038]", testSpendPause)
 	t.Run("Should count known usage and pause when the limit is lowered [UT-038]", testPartialSpend)
+	t.Run("Should count only usage after the lead and member join [UT-038]", testSpendBaselines)
 }
 
 func testSpendPause(t *testing.T) {
@@ -121,6 +122,9 @@ func testPartialSpend(t *testing.T) {
 		got.Usage.Complete || !slices.Equal(got.Usage.MissingMembers, []string{"api"}) {
 		t.Fatalf("partial usage = %#v, status = %s, err = %v", got.Usage, got.State, err)
 	}
+	if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", incompleteSpendMessage) != 1 {
+		t.Fatal("the partial spend report did not produce exactly one warning")
+	}
 	setTestSpendLimit(t, c, "99")
 	if state, err := messageSwarmState(ctx, c.db, got.SwarmID); err != nil || state != statePaused {
 		t.Fatalf("state after lowering limit = %q, %v", state, err)
@@ -128,6 +132,52 @@ func testPartialSpend(t *testing.T) {
 	setTestSpendLimit(t, c, "null")
 	if opened, err := resume(ctx, c, controlInput{}); err != nil || opened.State != stateOpen {
 		t.Fatalf("resume without spend limit = %#v, %v", opened, err)
+	}
+}
+
+func testSpendBaselines(t *testing.T) {
+	t.Parallel()
+	p, c, host := newTestSwarm(t)
+	const leadBaseline, childBaseline = int64(2_000_000), int64(3_000)
+	var childID string
+	leadUsage, childUsage := leadBaseline, childBaseline
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodSessionsUsage:
+			baseline := childBaseline
+			if in.(contracts.SessionTargetParams).SessionID == "sess-lead" {
+				baseline = leadBaseline
+			}
+			*out.(*contracts.SessionUsage) = contracts.SessionUsage{TotalTokens: &baseline}
+		case sdk.HostAPIMethodSessionsUsageSummary:
+			*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+				Complete: true, Sessions: []contracts.SessionUsageRow{
+					{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: &leadUsage}},
+					{SessionID: childID, Usage: contracts.SessionUsage{TotalTokens: &childUsage}},
+				},
+			}
+		default:
+			return false, nil
+		}
+		return true, nil
+	}
+	started := startTestSwarm(t, p, c)
+	member, err := p.add(t.Context(), c, addTestInput("api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	childID = member.SessionID
+	setTestSpendLimit(t, c, "1000")
+	leadUsage += 60
+	childUsage += 70
+	got, err := status(t.Context(), c, statusInput{})
+	if err != nil || got.State != stateOpen || got.Usage.TotalTokens != 130 || !got.Usage.Complete {
+		t.Fatalf("initial Swarm spend = %+v, state = %s, error = %v", got.Usage, got.State, err)
+	}
+	leadUsage += 900
+	got, err = status(t.Context(), c, statusInput{SwarmID: started.SwarmID})
+	if err != nil || got.State != statePaused || got.PauseCause != spendLimitCause || got.Usage.TotalTokens != 1030 {
+		t.Fatalf("Swarm spend at limit = %+v, state = %s, error = %v", got.Usage, got.State, err)
 	}
 }
 

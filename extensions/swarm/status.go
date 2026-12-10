@@ -230,7 +230,7 @@ func refreshStatus(ctx context.Context, c call, id string) (usageCheck, error) {
 	}
 	summary, err := readSwarmUsage(ctx, c, id)
 	if err == nil {
-		err = checkSpendLimit(ctx, c, id, &summary.totalTokens)
+		err = checkSpendLimit(ctx, c, id, &summary)
 	}
 	return summary, errors.Join(err, refreshWakeStatuses(ctx, c, id, ""), sendWakeNotice(ctx, c, id, time.Now()))
 }

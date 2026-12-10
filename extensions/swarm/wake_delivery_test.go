@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	extensionpkg "github.com/compozy/compozy/internal/extension"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -200,6 +201,27 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should take back only queued swarm wakes and resume under a new key [UT-062]", testQueuedWakeFence)
 	t.Run("Should settle the committed batch after a caller cancels", testCanceledPostWakes)
 	t.Run("Should release abandoned pending and held reservations and notify the lead", testAbandonedWakes)
+	t.Run("Should retry Host API backpressure with the same wake identity", testHostBackpressure)
+}
+
+func testHostBackpressure(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	c.host = pacedHost{sessionHost: host, budget: &c.db.hostBudget}
+	host.onPrompt = func(params contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if len(host.prompts) == 1 {
+			return contracts.SessionPromptResult{}, sdk.NewRPCError(extensionpkg.HostAPIRateLimitedCode,
+				"Rate limited", details{"retry_after_ms": 1})
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "paced"})
+	if !slices.Equal(got.Woken, []string{"api"}) || len(host.prompts) != 2 ||
+		host.prompts[0].IdempotencyKey != host.prompts[1].IdempotencyKey ||
+		host.prompts[0].InvocationID != host.prompts[1].InvocationID ||
+		number(t, c.db, "SELECT attempt FROM outbox WHERE state = 'admitted'") != 1 {
+		t.Fatalf("paced post = %+v, prompts = %+v", got, host.prompts)
+	}
 }
 
 func testCanceledPostWakes(t *testing.T) {

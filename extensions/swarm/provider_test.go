@@ -150,7 +150,7 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params a
 			return err
 		}
 	}
-	if method == sdk.HostAPIMethodSessionsUsageSummary {
+	if method == sdk.HostAPIMethodSessionsUsageSummary || method == sdk.HostAPIMethodSessionsUsage {
 		return nil
 	}
 	if method == sdk.HostAPIMethodSessionsStatus {

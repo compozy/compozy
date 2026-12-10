@@ -144,6 +144,19 @@ func WithHostAPIRateLimit(limit int, burst int) HostAPIOption {
 	}
 }
 
+// WithHostAPIWorkspaceRateScopes gives named extensions a separate Host API budget
+// for each registered workspace and profile they serve.
+func WithHostAPIWorkspaceRateScopes(names ...string) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		if handler.workspaceRateScopes == nil {
+			handler.workspaceRateScopes = make(map[string]struct{}, len(names))
+		}
+		for _, name := range names {
+			handler.workspaceRateScopes[name] = struct{}{}
+		}
+	}
+}
+
 // WithHostAPINow overrides the handler clock, mainly for tests.
 func WithHostAPINow(now func() time.Time) HostAPIOption {
 	return func(handler *HostAPIHandler) {

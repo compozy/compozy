@@ -2333,6 +2333,37 @@ func TestHostAPIHandlerRateLimitUsesConfiguredClockRegardlessOfOptionOrder(t *te
 	}
 }
 
+func TestHostAPIHandlerWorkspaceRateScopesKeepIndependentBudgets(t *testing.T) {
+	t.Parallel()
+	env := newHostAPITestEnv(t)
+	const name = "ext-scoped-rate"
+	methods := []string{hostAPIListLogsPath}
+	env.grant(name, methods, []string{"observe.read"})
+	other := &workspacepkg.ResolvedWorkspace{ID: "other", RootDir: t.TempDir()}
+	env.workspaces.upsert(other)
+	handler := NewHostAPIHandler(env.sessions, env.observer, env.skills,
+		WithHostAPICapabilityChecker(env.checker), WithHostAPIWorkspaceResolver(env.workspaces),
+		WithHostAPIRateLimit(1, 1), WithHostAPIWorkspaceRateScopes(name),
+		WithHostAPINow(func() time.Time { return env.currentTime() }),
+	)
+	ctx := withHostAPIInstanceKey(t.Context(), ProfileInstanceKey(name, store.DefaultProfileID, ""))
+	request := func(workspace string) error {
+		raw, err := json.Marshal(map[string]string{"workspace_id": workspace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = handler.Handle(ctx, name, methods[0], raw)
+		return err
+	}
+	if err := request(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertRPCErrorCode(t, request(other.RootDir), HostAPIRateLimitedCode)
+	if err := request(env.workspaceID); err != nil {
+		t.Fatalf("second workspace used the first workspace's budget: %v", err)
+	}
+}
+
 func TestHostAPIHandlerCapabilityErrorsCarryMethodAndRequiredCapabilities(t *testing.T) {
 	t.Parallel()
 

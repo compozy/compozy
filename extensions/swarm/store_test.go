@@ -185,4 +185,8 @@ func testMessageStoreUpgrade(t *testing.T) {
 		AND retire_reason IS NULL AND finish_member = 0`) != 1 {
 		t.Fatal("legacy roster row acquired a retirement journal")
 	}
+	if number(t, upgraded, `SELECT COUNT(*) FROM members WHERE name = 'lead' AND usage_baseline_tokens = 0
+		AND usage_baseline_cost IS NULL AND usage_baseline_currency = ''`) != 1 {
+		t.Fatal("legacy roster row lost its zero usage baseline")
+	}
 }

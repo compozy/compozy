@@ -191,7 +191,7 @@ func provisionChild(ctx context.Context, c call, m *addIntent) error {
 	}
 	m.SessionID, m.Worktree = result.SessionID, result.Worktree
 	m.Uncommitted, m.Grant = result.UncommittedInCaller, firstNonempty(result.Grant, "skipped")
-	return recordChild(ctx, c.db, m)
+	return recordChild(ctx, c, m)
 }
 
 func prepareChildRuntime(ctx context.Context, c call, m *addIntent) error {

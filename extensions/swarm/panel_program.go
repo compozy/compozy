@@ -43,7 +43,7 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 	if err != nil {
 		return contracts.Panel{}, err
 	}
-	c := call{db: db, host: req.HostAPI, workspace: session.Workspace}
+	c := call{db: db, host: pacedHost{sessionHost: req.HostAPI, budget: &db.hostBudget}, workspace: session.Workspace}
 	return p.openScopedPanel(ctx, c, req)
 }
 
@@ -194,7 +194,12 @@ func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
 		view.mu.Lock()
 		defer view.mu.Unlock()
 		if !view.hidden && ctx.Err() == nil {
-			next, _, err := refresh.render(ctx, view.scope, view.input, panelLiveTreeBudget)
+			scope := view.scope
+			if host, ok := scope.host.(pacedHost); ok {
+				host.background = true
+				scope.host = host
+			}
+			next, _, err := refresh.render(ctx, scope, view.input, panelLiveTreeBudget)
 			if err == nil {
 				err = view.patchTree(next, view.updates)
 			}
