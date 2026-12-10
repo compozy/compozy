@@ -35,7 +35,10 @@ func (d *Daemon) extensionManagerDeps(
 	if reader, ok := any(state.registry).(execution.Reader); ok {
 		loopExecutions = reader
 	}
-	archiveCaptures, _ := state.registry.(extensionpkg.HostAPIArchiveCaptureStore)
+	var archiveCaptures extensionpkg.HostAPIArchiveCaptureStore
+	if store, ok := state.registry.(extensionpkg.HostAPIArchiveCaptureStore); ok {
+		archiveCaptures = store
+	}
 	return extensionManagerDeps{
 		Registry:    extRegistry,
 		HomePaths:   d.homePaths,

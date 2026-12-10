@@ -77,25 +77,33 @@ type usageCheck struct {
 }
 
 type storedUsage struct {
-	TotalTokens  int64    `json:"total_tokens"`
-	Complete     bool     `json:"complete"`
-	Reported     []string `json:"reported"`
-	Cost         float64  `json:"cost"`
-	CostCurrency string   `json:"cost_currency"`
+	TotalTokens  int64                             `json:"total_tokens"`
+	Complete     bool                              `json:"complete"`
+	Reported     []string                          `json:"reported"`
+	Cost         float64                           `json:"cost"`
+	CostCurrency string                            `json:"cost_currency"`
+	MemberUsage  map[string]contracts.SessionUsage `json:"member_usage,omitempty"`
+}
+
+func readStoredUsage(ctx context.Context, q rowQuery, id string) (storedUsage, error) {
+	var wire *string
+	if err := q.QueryRowContext(ctx, `SELECT usage_snapshot FROM swarms WHERE id = ?`, id).Scan(&wire); err != nil {
+		return storedUsage{}, fmt.Errorf("read Swarm usage snapshot: %w", err)
+	}
+	var snapshot storedUsage
+	if wire != nil {
+		if err := json.Unmarshal([]byte(*wire), &snapshot); err != nil {
+			return storedUsage{}, fmt.Errorf("decode Swarm usage snapshot: %w", err)
+		}
+	}
+	return snapshot, nil
 }
 
 func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly bool) error {
 	var summary usageCheck
-	var wire *string
 	if !readOnly {
-		if err := q.QueryRowContext(ctx, `SELECT usage_snapshot FROM swarms WHERE id = ?`, r.SwarmID).
-			Scan(&wire); err != nil {
-			return err
-		}
-	}
-	if wire != nil {
-		var snapshot storedUsage
-		if err := json.Unmarshal([]byte(*wire), &snapshot); err != nil {
+		snapshot, err := readStoredUsage(ctx, q, r.SwarmID)
+		if err != nil {
 			return err
 		}
 		summary = usageCheck{totalTokens: snapshot.TotalTokens, complete: snapshot.Complete,
@@ -103,6 +111,7 @@ func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly 
 		for _, id := range snapshot.Reported {
 			summary.reported[id] = contracts.SessionUsage{}
 		}
+		r.memberUsage = snapshot.MemberUsage
 	}
 	r.Usage = usageForStatus(summary, r.Members)
 	return nil

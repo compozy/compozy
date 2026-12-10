@@ -220,7 +220,8 @@ func (s *Service) reservePanelOpen(
 func (s *Service) panelForClientLocked(key panelOpenKey) *viewSession {
 	for _, session := range s.viewSessions {
 		if session.panel != nil && session.client == key.client && session.workspace == key.workspace &&
-			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session && session.view == key.panel && session.panel.HostID == key.hostID {
+			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session &&
+			session.view == key.panel && session.panel.HostID == key.hostID {
 			return session
 		}
 	}

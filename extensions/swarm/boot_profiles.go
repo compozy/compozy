@@ -25,7 +25,7 @@ func ProfilesWithStoredSwarms(
 		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("list Swarm data directories: %w", err)
 	}
 	profiles := make(map[string]struct{})
 	failures := make(map[string]error)
@@ -67,16 +67,19 @@ func storeHasSwarmWork(ctx context.Context, path string) (live bool, err error) 
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("inspect Swarm database file: %w", err)
 	}
 	db, err := openSQLite(path, true)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("open Swarm database for discovery: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	err = db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM swarms)").Scan(&live)
-	if err != nil || live {
-		return live, err
+	if err != nil {
+		return false, fmt.Errorf("check stored Swarms: %w", err)
+	}
+	if live {
+		return true, nil
 	}
 	for _, query := range []struct{ table, pending string }{
 		{"capture_asset_deletes", "SELECT EXISTS (SELECT 1 FROM capture_asset_deletes)"},
@@ -85,11 +88,14 @@ func storeHasSwarmWork(ctx context.Context, path string) (live bool, err error) 
 		var exists bool
 		if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = ?)", query.table).
 			Scan(&exists); err != nil {
-			return false, err
+			return false, fmt.Errorf("inspect Swarm schema table %s: %w", query.table, err)
 		}
 		if exists {
-			if err := db.QueryRowContext(ctx, query.pending).Scan(&live); err != nil || live {
-				return live, err
+			if err := db.QueryRowContext(ctx, query.pending).Scan(&live); err != nil {
+				return false, fmt.Errorf("check pending Swarm work in %s: %w", query.table, err)
+			}
+			if live {
+				return true, nil
 			}
 		}
 	}

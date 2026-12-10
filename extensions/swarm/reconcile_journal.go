@@ -236,8 +236,8 @@ func removeExpiredAddCheckout(ctx context.Context, c call, m addIntent, parent s
 		return nil, errors.New("host did not confirm removal of the abandoned swarm worktree")
 	}
 	switch code {
-	case "worktree_dirty_requires_force", "worktree_unpushed_requires_force", "worktree_unmerged",
-		"worktree_safety_check_failed":
+	case worktreeDirty, worktreeUnpushed, worktreeUnmerged,
+		worktreeSafetyFailed:
 		return recoveredKeptCheckout(ctx, c, m.worktreeID, code)
 	default:
 		return nil, err

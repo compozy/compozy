@@ -86,7 +86,14 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 		return panelRefreshSource{}, err
 	}
 	if status.State == stateFinished {
-		return panelRefreshSource{status: status}, nil
+		if status.memberUsage == nil && !status.ReadOnly {
+			// Older snapshots can have a frozen total without a member breakdown.
+			historical, err := readFinishedUsage(ctx, c, id)
+			if err == nil {
+				status.memberUsage = historical.reported
+			}
+		}
+		return panelRefreshSource{status: status, usage: status.memberUsage}, nil
 	}
 	catalog := r.catalog
 	if catalog == nil {

@@ -11,6 +11,13 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const (
+	worktreeDirty        = "worktree_dirty_requires_force"
+	worktreeUnmerged     = "worktree_unmerged"
+	worktreeUnpushed     = "worktree_unpushed_requires_force"
+	worktreeSafetyFailed = "worktree_safety_check_failed"
+)
+
 func reconcileOrphanCheckout(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
 	if parent.ID != "" && row.WorktreeID != "" && row.WorktreeID != parent.WorktreeID {
 		_, err := c.db.ExecContext(ctx, `INSERT OR IGNORE INTO orphan_checkout_cleanup
@@ -62,8 +69,8 @@ func reconcileOrphanCheckout(ctx context.Context, c call, row, parent contracts.
 	}
 	code, _ := hostError(err)
 	switch code {
-	case "worktree_dirty_requires_force", "worktree_unmerged", "worktree_unpushed_requires_force",
-		"worktree_session_active", "worktree_session_bound", "worktree_safety_check_failed":
+	case worktreeDirty, worktreeUnmerged, worktreeUnpushed,
+		"worktree_session_active", "worktree_session_bound", worktreeSafetyFailed:
 		return settleOrphanCheckout(ctx, c, row.ID, code)
 	}
 	if err == nil {

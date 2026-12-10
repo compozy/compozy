@@ -94,7 +94,6 @@ func testPanelHistoryPages(t *testing.T) {
 	if err != nil || len(empty) != 1 || empty[0].ID != panelHistoryNewer {
 		t.Fatalf("an empty older page hid the return control: %v, %v", empty, err)
 	}
-
 }
 
 func testPanelBudget(t *testing.T) {
@@ -138,7 +137,7 @@ func testPanelSharedRefresh(t *testing.T) {
 	}
 	requirePost(t, c, postInput{Text: "Shared refresh update", RequestID: "shared-refresh"})
 	reads, usageReads := 0, 0
-	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+	host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
 		reads++
 		return contracts.SessionsAnnotatedListResult{
 			Sessions: []contracts.AnnotatedSessionSummary{lead},

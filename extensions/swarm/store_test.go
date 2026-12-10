@@ -166,6 +166,12 @@ func testFinishedRetention(t *testing.T) {
 	}
 	// Expiry may be revoked after candidate discovery, while cleanup waits
 	// for the capture lock. Revalidate the policy in the delete transaction.
+	applySQL(
+		t,
+		c.db,
+		"UPDATE swarm_retention_state SET started_at = ?",
+		now.AddDate(0, 0, -366).Format(time.RFC3339Nano),
+	)
 	for _, days := range []int{365, 0} {
 		cutoff := now.AddDate(0, 0, -30)
 		ids, err := expiredSwarmIDs(t.Context(), c.db, cutoff)
@@ -206,9 +212,9 @@ func testFinishedRetention(t *testing.T) {
 func testReadOnlyStore(t *testing.T) {
 	t.Parallel()
 	c, id, host := messageFixture(t, "api")
-	applySQL(t, c.db, "PRAGMA ignore_check_constraints = ON")
-	applySQL(t, c.db, "UPDATE swarms SET limit_live_members = 0 WHERE id = ?", id)
-	applySQL(t, c.db, "PRAGMA ignore_check_constraints = OFF")
+	applySQL(t, c.db, "PRAGMA foreign_keys = OFF")
+	applySQL(t, c.db, "INSERT INTO groups VALUES ('missing-swarm', 'api', 'API', 0)")
+	applySQL(t, c.db, "PRAGMA foreign_keys = ON")
 	db, err := openStore(t.Context(), c.db.dir)
 	if err != nil {
 		t.Fatal(err)

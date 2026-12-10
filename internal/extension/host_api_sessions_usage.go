@@ -79,9 +79,9 @@ func (h *HostAPIHandler) summarizeUsageWindows(
 	if h.observer == nil {
 		return result, unavailableRPCError(errors.New("observer is not configured"))
 	}
-	eligible := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		eligible[row.ID] = true
+	eligible := make(map[string]string, len(rows))
+	for index := range rows {
+		eligible[rows[index].ID] = rows[index].WorkspaceID
 	}
 	seen := make(map[string]bool, len(windows))
 	for _, window := range windows {
@@ -93,15 +93,16 @@ func (h *HostAPIHandler) summarizeUsageWindows(
 			)
 		}
 		seen[window.SessionID] = true
-		if !eligible[window.SessionID] {
+		workspace, allowed := eligible[window.SessionID]
+		if !allowed {
 			result.Complete = false
 			continue
 		}
 		stats, err := h.observer.QueryTokenStats(ctx, store.TokenStatsQuery{
-			SessionID: window.SessionID, ProfileID: hostAPIProfileID(ctx), From: from, To: to,
+			SessionID: window.SessionID, ProfileID: hostAPIProfileID(ctx), WorkspaceID: workspace, From: from, To: to,
 		})
 		if err != nil {
-			return result, err
+			return result, fmt.Errorf("query usage window for session %q: %w", window.SessionID, err)
 		}
 		if len(stats) == 0 || stats[0].TotalTokens == nil {
 			result.Complete = false

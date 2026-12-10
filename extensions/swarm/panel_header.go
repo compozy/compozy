@@ -62,7 +62,7 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 func panelSwarmState(r statusResult) *contracts.PanelState {
 	switch {
 	case r.ReadOnly:
-		return &contracts.PanelState{Word: "Read-only", Tone: "attention"}
+		return &contracts.PanelState{Word: "Read-only", Tone: panelToneAttention}
 	case r.State == stateFinished:
 		return &contracts.PanelState{Word: panelLabelFinished, Tone: "success"}
 	case r.State == statePaused:
@@ -70,7 +70,7 @@ func panelSwarmState(r statusResult) *contracts.PanelState {
 		switch r.PauseCause {
 		case spendLimitCause:
 			word = "Paused · Spend limit reached"
-		case "operator_stopped":
+		case pauseOperatorStopped:
 			word = "Paused · Lead stopped"
 		case leadArchivedCause:
 			word = "Paused · Lead archived"
@@ -81,7 +81,7 @@ func panelSwarmState(r statusResult) *contracts.PanelState {
 		}
 		return &contracts.PanelState{Word: word, Tone: "idle"}
 	case r.Stalled:
-		return &contracts.PanelState{Word: "Stalled", Tone: "attention"}
+		return &contracts.PanelState{Word: "Stalled", Tone: panelToneAttention}
 	default:
 		return &contracts.PanelState{Word: "Working", Tone: panelToneNeutral}
 	}

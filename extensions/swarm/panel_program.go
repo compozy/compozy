@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -184,8 +183,8 @@ func (v *swarmPanelView) patchTree(ctx context.Context, next contracts.Panel, up
 	}
 	if err := retryPanelUpdate(
 		ctx,
-		v.scope.db.limits().host.attempts,
-		func() error { return updates.Patch(ops...) },
+		v.scope.db.limits(),
+		func(ctx context.Context) error { return sdk.WithPanelUpdateContext(ctx, updates).Patch(ops...) },
 	); err != nil {
 		v.needsReset = true
 		return err
@@ -197,8 +196,8 @@ func (v *swarmPanelView) patchTree(ctx context.Context, next contracts.Panel, up
 func (v *swarmPanelView) resetTree(ctx context.Context, next contracts.Panel, updates sdk.PanelSession) error {
 	if err := retryPanelUpdate(
 		ctx,
-		v.scope.db.limits().host.attempts,
-		func() error { return updates.Reset(next) },
+		v.scope.db.limits(),
+		func(ctx context.Context) error { return sdk.WithPanelUpdateContext(ctx, updates).Reset(next) },
 	); err != nil {
 		v.needsReset = true
 		return fmt.Errorf("reset Swarm panel tree: %w", err)
@@ -249,13 +248,13 @@ func (p *provider) queuePanelRefresh(workspace string) {
 	p.background.refresh(workspace)
 }
 
-func retryPanelUpdate(ctx context.Context, attempts int, publish func() error) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+func retryPanelUpdate(ctx context.Context, limits runtimeOptions, publish func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, limits.panelUpdateTimeout)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
-		err := publish()
+		err := publish(ctx)
 		delay, refused := hostBackpressure(err)
-		if !refused || attempt == attempts {
+		if !refused || attempt == limits.host.attempts {
 			return err
 		}
 		if waitErr := waitForHostBudget(ctx, delay); waitErr != nil {

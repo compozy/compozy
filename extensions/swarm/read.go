@@ -206,8 +206,7 @@ func collectReadPage(rows *sql.Rows, result *readResult) error {
 				result.More = true
 				break
 			}
-			message = truncateFeedMessage(message)
-			encoded, err = json.Marshal(message)
+			message, encoded, err = truncateFeedMessage(message, maxReadBytes-size)
 			if err != nil {
 				return err
 			}
@@ -218,10 +217,9 @@ func collectReadPage(rows *sql.Rows, result *readResult) error {
 	return rows.Err()
 }
 
-func truncateFeedMessage(message feedMessage) feedMessage {
+func truncateFeedMessage(message feedMessage, limit int) (feedMessage, []byte, error) {
 	message.Truncated = true
 	// Limit historical metadata first. Preserve the message number so callers can page past it.
-	message.Text = feedExcerpt(message.Text, 8*1024)
 	message.Captures = message.Captures[:min(maxCaptures, len(message.Captures))]
 	for i := range message.Captures {
 		message.Captures[i].Caption = feedExcerpt(message.Captures[i].Caption, maxCaptionBytes)
@@ -232,7 +230,12 @@ func truncateFeedMessage(message feedMessage) feedMessage {
 		message.Mentions[i] = feedExcerpt(message.Mentions[i], maxSeriesBytes)
 	}
 	message.Cites = message.Cites[:min(len(message.Cites), 64)]
-	return message
+	encoded, err := json.Marshal(message)
+	if err == nil && len(encoded) > limit {
+		message.Text = feedExcerpt(message.Text, 8*1024)
+		encoded, err = json.Marshal(message)
+	}
+	return message, encoded, err
 }
 
 func feedExcerpt(value string, limit int) string {

@@ -96,7 +96,7 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			at    time.Time
 			count int64
 		}{
-			{from.Add(-time.Minute), 5}, {from, 10}, {to.Add(-time.Minute), 11}, {to, 20},
+			{from.Add(-time.Minute), 5}, {from, 10}, {to.Add(-2 * time.Minute), 0}, {to.Add(-time.Minute), 11}, {to, 20},
 		} {
 			if _, err := db.RecordTokenUsageOnce(ctx, store.TokenStatsUpdate{
 				SessionID: id, TurnID: fmt.Sprintf("history-%d", i), AgentName: "writer",
@@ -110,9 +110,41 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 		}
 		q := store.TokenStatsQuery{SessionID: id, ProfileID: store.DefaultProfileID, From: from, To: to}
 		got, err := db.ListTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || got[0].TurnCount != 2 || !got[0].ReceiptCoverageComplete ||
+		if err != nil || len(got) != 1 || got[0].TurnCount != 3 || !got[0].ReceiptCoverageComplete ||
 			got[0].TotalTokens == nil || *got[0].TotalTokens != 21 {
 			t.Fatalf("bounded usage = %+v, %v", got, err)
+		}
+		if _, err := db.RecordTokenUsageOnce(ctx, store.TokenStatsUpdate{
+			SessionID: id,
+			TurnID:    "cost-only",
+			AgentName: "writer",
+			CostAmount: new(
+				0.01,
+			),
+			CostCurrency: new("USD"),
+			CostStatus:   "actual",
+			CostSource:   "agent_reported",
+			UpdatedAt:    to,
+		}, store.TokenUsageDailyUpdate{
+			ProfileID: store.DefaultProfileID,
+			Day:       store.LocalDay(to),
+			AgentName: "writer",
+			CostAmount: new(
+				0.01,
+			),
+			CostCurrency: new("USD"),
+			CostStatus:   "actual",
+			CostSource:   "agent_reported",
+			UpdatedAt:    to,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		incomplete := q
+		incomplete.To = to.Add(time.Minute)
+		got, err = db.ListTokenStats(ctx, incomplete)
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 41 {
+			t.Fatalf("cost-only usage must preserve the known partial total: %+v, %v", got, err)
 		}
 		q.ProfileID = "other-profile"
 		got, err = db.ListTokenStats(ctx, q)
@@ -120,7 +152,6 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			t.Fatalf("another profile saw session usage: %+v, %v", got, err)
 		}
 	})
-
 }
 
 func TestTokenUsageReceiptSurvivesDatabaseReopen(t *testing.T) {

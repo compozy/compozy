@@ -118,11 +118,12 @@ func (h *HostAPIHandler) handleSessionsArchiveState(
 	if !ok {
 		return nil, errors.New("extension: session archive manager is not configured")
 	}
-	if archived && params.Processes == "terminate" {
+	switch {
+	case archived && params.Processes == "terminate":
 		info, err = h.archiveAndTerminateProcesses(ctx, manager, info)
-	} else if archived {
+	case archived:
 		info, err = manager.Archive(ctx, info.WorkspaceID, info.ID)
-	} else {
+	default:
 		info, err = manager.Unarchive(ctx, info.WorkspaceID, info.ID)
 	}
 	if err != nil {

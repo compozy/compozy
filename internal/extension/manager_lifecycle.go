@@ -1,12 +1,15 @@
 package extensionpkg
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"sync"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 // Start loads every enabled extension through the six-phase pipeline.
@@ -104,9 +107,13 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		result = nil
 	}
 	for key, failure := range failures {
-		if len(targets) == 0 ||
-			slices.Contains(targets, key.Name) &&
-				(profileID == "" || key.ProfileID == "" || profileID == key.ProfileID) {
+		owner := cmp.Or(key.ProfileID, store.DefaultProfileID)
+		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, owner)
+		if errors.Is(err, ErrExtensionNotFound) || err == nil && !enabled {
+			continue
+		}
+		failure = errors.Join(failure, err)
+		if profileRuntimeSelected(targets, profileID, key.Name, cmp.Or(key.ProfileID, profileID)) {
 			result = errors.Join(
 				result,
 				fmt.Errorf("extension: discover profile runtime %q: %w", key.runtimeID(), failure),
@@ -124,7 +131,7 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		if err == nil {
 			continue
 		}
-		if len(targets) == 0 || slices.Contains(targets, key.Name) && (profileID == "" || profileID == key.ProfileID) {
+		if profileRuntimeSelected(targets, profileID, key.Name, key.ProfileID) {
 			result = errors.Join(result, fmt.Errorf("extension: resume profile runtime %q: %w", key.runtimeID(), err))
 		} else {
 			m.logger.WarnContext(ctx, "Could not resume extension profile runtime", "instance", key.runtimeID(),
@@ -132,6 +139,11 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		}
 	}
 	return result
+}
+
+func profileRuntimeSelected(targets []string, selectedProfile, extensionName, runtimeProfile string) bool {
+	return len(targets) == 0 ||
+		slices.Contains(targets, extensionName) && (selectedProfile == "" || selectedProfile == runtimeProfile)
 }
 
 func (m *Manager) prepareStart(ctx context.Context) error {

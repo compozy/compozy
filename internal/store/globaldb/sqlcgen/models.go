@@ -1045,6 +1045,12 @@ type ExtensionProfileEnablement struct {
 	LifecycleToken string `json:"lifecycle_token"`
 }
 
+type ExtensionProfileLifecycle struct {
+	ExtensionName  string `json:"extension_name"`
+	ProfileID      string `json:"profile_id"`
+	LifecycleToken string `json:"lifecycle_token"`
+}
+
 type ExtensionProfileMarker struct {
 	ExtensionName      string        `json:"extension_name"`
 	ProfileName        string        `json:"profile_name"`
@@ -2778,6 +2784,7 @@ type TokenUsageReceipt struct {
 	CostStatus          string         `json:"cost_status"`
 	CreatedAt           string         `json:"created_at"`
 	OwnershipUnresolved int64          `json:"ownership_unresolved"`
+	HasTokenTelemetry   bool           `json:"has_token_telemetry"`
 }
 
 type ToolApprovalGrant struct {

@@ -22,6 +22,7 @@ const (
 	hostResourceSession   = "session"
 	extensionWakeOrigin   = "extension"
 	wakeInvocationExpired = "invocation_expired"
+	sessionInLater        = "session_in_later"
 )
 
 func deliverWake(ctx context.Context, c call, id int64, from string) error {
@@ -107,7 +108,7 @@ func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	case "message_hop_limit", "message_rate_limited", "session_not_active",
 		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
 		return wakeSettlement{state: wakeRefused, reason: code}, true
-	case "session_in_later":
+	case sessionInLater:
 		return wakeSettlement{state: wakeHeld, reason: code}, true
 	case "session_stopped":
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, true
@@ -209,14 +210,14 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		result = wakeSettlement{state: wakeCanceled, reason: stateRetired}
 	case err != nil:
 		return err
-	case status.State == promptStateCompleted || status.State == promptStateFailed || status.State == promptStateCanceled:
+	case terminalWakeStatus(status.State):
 		if status.State == promptStateCanceled && w.lastError == pauseCancelPending {
 			// Pause owns this cancellation and may still need to return the wake to held.
 			return nil
 		}
 		result = admissionSettlement(status)
 		result.state = wakeConsumed
-		if status.State == promptStateCompleted ||
+		if status.State == promptStateCompleted || status.State == promptStateFailed ||
 			status.State == promptStateCanceled && w.lastError == readCancelPending {
 			result.replayAfter = w.firstUnread
 		}
@@ -244,4 +245,13 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 	w.state = result.state
 	_, err = withdrawReadWake(ctx, c, w, result.queueID)
 	return err
+}
+
+func terminalWakeStatus(state contracts.PromptAdmissionState) bool {
+	switch state {
+	case promptStateCompleted, promptStateFailed, promptStateCanceled:
+		return true
+	default:
+		return false
+	}
 }

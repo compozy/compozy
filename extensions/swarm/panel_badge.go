@@ -50,7 +50,7 @@ func (p *provider) refreshPanelBadges(
 			Count: r.Counts.NeedsOperator, Tone: panelToneNeutral,
 		}
 		if params.Count > 0 {
-			params.Tone = "attention"
+			params.Tone = panelToneAttention
 		}
 		if row.Annotation.Kind == roleLead && r.State != stateFinished {
 			params.OpenOnce = firstSwarmForLead(ctx, c.db, sessionID)

@@ -65,16 +65,30 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, now tim
 		}
 		var expired bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM swarms
-			WHERE id = ? AND state = 'finished' AND finished_at <= ?)`, id, cutoff.Format(finishedTimeLayout)).Scan(&expired); err != nil || !expired {
+			WHERE id = ? AND state = 'finished' AND finished_at <= ?)`, id, cutoff.Format(finishedTimeLayout)).
+			Scan(&expired); err != nil || !expired {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO capture_asset_deletes (asset_id)
-			SELECT asset_id FROM captures WHERE swarm_id = ? UNION SELECT thumb_asset_id FROM captures WHERE swarm_id = ?`, id, id); err != nil {
+			SELECT asset_id FROM captures WHERE swarm_id = ?1
+			UNION SELECT thumb_asset_id FROM captures WHERE swarm_id = ?1`, id); err != nil {
 			return err
 		}
-		for _, table := range []string{"wake_notices", "provider_notice_events", "provider_notice_batches", "post_rates",
-			"outbox", "turn_spans", "captures", "messages", "panel_activity_counts", "panel_activity_checkpoints", "members", "groups"} {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE swarm_id = ?", id); err != nil {
+		for _, statement := range []string{
+			"DELETE FROM wake_notices WHERE swarm_id = ?",
+			"DELETE FROM provider_notice_events WHERE swarm_id = ?",
+			"DELETE FROM provider_notice_batches WHERE swarm_id = ?",
+			"DELETE FROM post_rates WHERE swarm_id = ?",
+			"DELETE FROM outbox WHERE swarm_id = ?",
+			"DELETE FROM turn_spans WHERE swarm_id = ?",
+			"DELETE FROM captures WHERE swarm_id = ?",
+			"DELETE FROM messages WHERE swarm_id = ?",
+			"DELETE FROM panel_activity_counts WHERE swarm_id = ?",
+			"DELETE FROM panel_activity_checkpoints WHERE swarm_id = ?",
+			"DELETE FROM members WHERE swarm_id = ?",
+			"DELETE FROM groups WHERE swarm_id = ?",
+		} {
+			if _, err := tx.ExecContext(ctx, statement, id); err != nil {
 				return err
 			}
 		}

@@ -18,3 +18,9 @@ ON CONFLICT(pid, started_at) DO UPDATE SET
 
 -- name: DeleteSessionProcessObservation :exec
 DELETE FROM session_process_observations WHERE pid = ? AND started_at = ?;
+
+-- name: MarkExtensionArchiveCaptureFailed :exec
+INSERT OR IGNORE INTO extension_archive_capture_failures (session_id) VALUES (?);
+
+-- name: ExtensionArchiveCaptureFailed :one
+SELECT CAST(EXISTS(SELECT 1 FROM extension_archive_capture_failures WHERE session_id = sqlc.arg(session_id)) AS BOOLEAN);

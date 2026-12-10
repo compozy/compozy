@@ -130,11 +130,12 @@ func (q *Queries) GetTokenUsageReceiptSessionOwner(ctx context.Context, sessionI
 const insertTokenUsageReceipt = `-- name: InsertTokenUsageReceipt :execrows
 INSERT INTO token_usage_receipts (
     profile_id, session_id, turn_id, instance_id, day,
-    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved
+    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved, has_token_telemetry
 ) VALUES (
     ?1, ?2, ?3,
     ?4, ?5, ?6,
-    ?7, ?8, ?9, ?10
+    ?7, ?8, ?9, ?10,
+    ?11
 ) ON CONFLICT(session_id, turn_id) DO NOTHING
 `
 
@@ -149,6 +150,7 @@ type InsertTokenUsageReceiptParams struct {
 	CostStatus          string         `json:"cost_status"`
 	CreatedAt           string         `json:"created_at"`
 	OwnershipUnresolved int64          `json:"ownership_unresolved"`
+	HasTokenTelemetry   bool           `json:"has_token_telemetry"`
 }
 
 func (q *Queries) InsertTokenUsageReceipt(ctx context.Context, arg InsertTokenUsageReceiptParams) (int64, error) {
@@ -163,6 +165,7 @@ func (q *Queries) InsertTokenUsageReceipt(ctx context.Context, arg InsertTokenUs
 		arg.CostStatus,
 		arg.CreatedAt,
 		arg.OwnershipUnresolved,
+		arg.HasTokenTelemetry,
 	)
 	if err != nil {
 		return 0, err
@@ -272,6 +275,64 @@ func (q *Queries) ListDailyBudgetReconcileSessions(ctx context.Context, targetIn
 			&i.InstanceID,
 			&i.AncestryGap,
 			&i.InstanceCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionUsageWindowReceipts = `-- name: ListSessionUsageWindowReceipts :many
+SELECT turn_id, total_tokens, has_token_telemetry,
+    CAST(created_at >= ?1 AND created_at < ?2 AS BOOLEAN) AS in_window,
+    CAST((SELECT COALESCE(SUM(turn_count), 0) FROM token_stats
+        WHERE token_stats.session_id = ?3) AS INTEGER) AS lifetime_turns
+FROM token_usage_receipts
+WHERE session_id = ?3 AND profile_id = ?4
+`
+
+type ListSessionUsageWindowReceiptsParams struct {
+	WindowStart string `json:"window_start"`
+	WindowEnd   string `json:"window_end"`
+	SessionID   string `json:"session_id"`
+	ProfileID   string `json:"profile_id"`
+}
+
+type ListSessionUsageWindowReceiptsRow struct {
+	TurnID            string `json:"turn_id"`
+	TotalTokens       int64  `json:"total_tokens"`
+	HasTokenTelemetry bool   `json:"has_token_telemetry"`
+	InWindow          bool   `json:"in_window"`
+	LifetimeTurns     int64  `json:"lifetime_turns"`
+}
+
+func (q *Queries) ListSessionUsageWindowReceipts(ctx context.Context, arg ListSessionUsageWindowReceiptsParams) ([]ListSessionUsageWindowReceiptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionUsageWindowReceipts,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.SessionID,
+		arg.ProfileID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionUsageWindowReceiptsRow{}
+	for rows.Next() {
+		var i ListSessionUsageWindowReceiptsRow
+		if err := rows.Scan(
+			&i.TurnID,
+			&i.TotalTokens,
+			&i.HasTokenTelemetry,
+			&i.InWindow,
+			&i.LifetimeTurns,
 		); err != nil {
 			return nil, err
 		}

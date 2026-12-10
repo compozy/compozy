@@ -56,6 +56,7 @@ type statusResult struct {
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
 	createdAt     string
 	finalSummary  string
+	memberUsage   map[string]contracts.SessionUsage
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string
@@ -156,7 +157,7 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 }
 
 func readOnlySwarmStatus(id string) statusResult {
-	return statusResult{swarmSummary: swarmSummary{SwarmID: id, Title: "Swarm", State: "read_only", ReadOnly: true}}
+	return statusResult{swarmSummary: swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}}
 }
 
 func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {

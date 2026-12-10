@@ -15,6 +15,7 @@ import (
 const (
 	leadArchivedCause    = "lead_archived"
 	leadUnavailableCause = "lead_unavailable"
+	pauseOperatorStopped = "operator_stopped"
 )
 
 type controlInput struct {
@@ -122,7 +123,7 @@ func recordPause(ctx context.Context, tx *sql.Tx, id, cause string, update sql.R
 		message = spendLimitMessage
 	case "manual":
 		message = "Swarm paused."
-	case "operator_stopped":
+	case pauseOperatorStopped:
 		message = "Swarm paused because the lead session stopped."
 	case leadUnavailableCause:
 		message = "Swarm paused because the lead session is unavailable in this workspace."
@@ -286,9 +287,10 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 		available = append(available, m)
 	}
 	var stopErr error
-	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), available, func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
+	stopMember := func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
 		return stopWorkingMember(ctx, c, m, catalog[m.sessionID])
-	}) {
+	}
+	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), available, stopMember) {
 		stopErr = errors.Join(stopErr, outcome.err)
 		if outcome.value.Stopped {
 			result.Stopped = append(result.Stopped, outcome.value.Name)
@@ -421,9 +423,10 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 	}
 	var stopErr error
 	ready := members[:0]
-	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), members, func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
+	stopMember := func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
 		return stopMemberForFinish(ctx, c, id, m)
-	}) {
+	}
+	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), members, stopMember) {
 		if outcome.err != nil {
 			stopErr = errors.Join(stopErr, outcome.err)
 			continue
@@ -434,7 +437,10 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 		return finishResult{}, err
 	}
 	usage, sampleErr := readSwarmUsage(ctx, c, id)
-	if err := storeUsageSample(ctx, c.db, id, usage, sampleErr, true); err != nil {
+	// Keep the latest provisional amount visible. Only the bounded history
+	// check can finalize it after completeFinish records the end time.
+	usage.complete = false
+	if err := storeUsageSample(ctx, c.db, id, usage, sampleErr, false); err != nil {
 		return finishResult{}, err
 	}
 	return completeFinish(ctx, c.db, id)

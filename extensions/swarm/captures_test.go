@@ -126,9 +126,10 @@ func testCaptureLimits(t *testing.T) {
 	c.workspaceRoot = t.TempDir()
 	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "metadata.png"), 24, 24)
 	newCaptureTestHost(t, &c, host)
-	caption := string(bytes.Repeat([]byte("é"), maxCaptionBytes/2+1))
+	caption := string(bytes.Repeat([]byte("é"), maxReadBytes))
 	series := string(bytes.Repeat([]byte("é"), maxSeriesBytes/2+1))
-	result := requirePost(t, c, postInput{Text: "Evidence", RequestID: "large-metadata", Captures: []captureInput{
+	body := string(bytes.Repeat([]byte("x"), 16*1024))
+	result := requirePost(t, c, postInput{Text: body, RequestID: "large-metadata", Captures: []captureInput{
 		{Path: "metadata.png", Caption: caption, Series: series},
 	}})
 	var gotCaption, gotSeries string
@@ -136,6 +137,14 @@ func testCaptureLimits(t *testing.T) {
 		Scan(&gotCaption, &gotSeries)
 	if err != nil || len(result.Warnings) != 2 || gotCaption != caption || gotSeries != series {
 		t.Fatalf("legacy capture metadata was lost: warnings=%v err=%v", result.Warnings, err)
+	}
+	page, err := read(t.Context(), c, readInput{Seq: &result.Seq})
+	if err != nil || len(page.Messages) != 1 || !page.Messages[0].Truncated || page.Messages[0].Text != body {
+		t.Fatalf(
+			"metadata-only truncation did not preserve the message body: messages=%d err=%v",
+			len(page.Messages),
+			err,
+		)
 	}
 }
 

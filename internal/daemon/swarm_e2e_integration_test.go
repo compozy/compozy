@@ -114,7 +114,7 @@ func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarne
 		t.Fatal(err)
 	}
 	partition := string(windowmanager.GlobalDesktopWorkspaceID)
-	client := registerViewProgramClientInWorkspace(t, ctx, h, partition, "swarm-panel-test")
+	client := registerViewProgramClientInWorkspace(ctx, t, h, partition, "swarm-panel-test")
 	var open sessionpanel.PanelOpenResponse
 	request := sessionpanel.PanelOpenRequest{
 		AttachmentToken: client.AttachmentToken, ProtocolVersion: 1, Capabilities: []string{"resync"},

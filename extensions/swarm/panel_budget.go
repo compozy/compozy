@@ -64,7 +64,7 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string) (contract
 	if tree.Header != nil {
 		id = tree.Header.ID
 	}
-	return panel.New(panel.Header(contracts.PanelBlock{ID: id, Title: "Swarm"}), notice), nil
+	return panel.New(panel.Header(contracts.PanelBlock{ID: id, Title: swarmTitle}), notice), nil
 }
 
 func panelTabWasReduced(tree contracts.Panel, tab string) bool {

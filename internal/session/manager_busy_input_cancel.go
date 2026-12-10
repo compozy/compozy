@@ -28,7 +28,7 @@ func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryI
 	if err != nil && !errors.Is(err, ErrSessionNotActive) {
 		return SendPromptResult{}, err
 	}
-	target := id
+	var target string
 	if session == nil {
 		info, err := m.Status(ctx, id)
 		if err != nil {

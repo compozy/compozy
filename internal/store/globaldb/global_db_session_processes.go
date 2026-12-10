@@ -107,12 +107,10 @@ func (g *SessionProcessRepo) MarkExtensionArchiveCaptureFailed(ctx context.Conte
 		ctx,
 		"persist process capture uncertainty",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			_, err := tx.ExecContext(
-				ctx,
-				`INSERT OR IGNORE INTO extension_archive_capture_failures(session_id) VALUES (?)`,
-				sessionID,
-			)
-			return err
+			if err := sqlcgen.New(tx).MarkExtensionArchiveCaptureFailed(ctx, sessionID); err != nil {
+				return fmt.Errorf("store: mark process capture uncertainty: %w", err)
+			}
+			return nil
 		},
 	)
 }
@@ -121,10 +119,7 @@ func (g *SessionProcessRepo) ExtensionArchiveCaptureFailed(ctx context.Context, 
 	if err := g.checkReady(ctx, "read process capture uncertainty"); err != nil {
 		return false, err
 	}
-	var failed bool
-	err := g.readDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM extension_archive_capture_failures WHERE session_id = ?)`,
-		sessionID).
-		Scan(&failed)
+	failed, err := g.readQueries.ExtensionArchiveCaptureFailed(ctx, sessionID)
 	if err != nil {
 		return false, fmt.Errorf("store: read process capture uncertainty: %w", err)
 	}

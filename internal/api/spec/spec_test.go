@@ -2750,6 +2750,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addToolErrorCode(baseline, admission.StartingCode) == 0 {
 			t.Fatal("approved daemon_starting tool error: no historical tool error enums found")
 		}
+		// #2239: a workspace caller without a readable extension log stream gets a distinct tool error.
+		if addToolErrorCode(baseline, "extension_logs_scope_unavailable") == 0 {
+			t.Fatal("approved extension_logs_scope_unavailable tool error: no historical tool error enums found")
+		}
 		// otel-telemetry-export: status reports per-signal OpenTelemetry export health.
 		addOTelStatusSchema(t, baseline)
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.

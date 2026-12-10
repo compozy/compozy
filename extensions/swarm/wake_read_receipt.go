@@ -74,15 +74,18 @@ func reserveUnreadSuccessor(ctx context.Context, tx *sql.Tx, w wake, retiredCove
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("reserve successor for Swarm wake %d: %w", w.id, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE outbox SET idempotency_key =
 		'swarm:' || swarm_id || ':wake:' || id || ':' || send_epoch WHERE id = ?`, successor); err != nil {
-		return err
+		return fmt.Errorf("set Swarm wake %d delivery key: %w", successor, err)
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = ?
 		WHERE swarm_id = ? AND name = ?`, successor, w.swarmID, w.target)
-	return err
+	if err != nil {
+		return fmt.Errorf("link Swarm wake %d to member %s: %w", successor, w.target, err)
+	}
+	return nil
 }
 
 // A queued receipt can become the turn that just read the feed. Settle it
@@ -98,7 +101,7 @@ func reconcileReadAdmission(ctx context.Context, c call, a actor) error {
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("read admitted Swarm wake for %s/%s: %w", a.swarmID, a.name, err)
 	}
 	return refreshWakeStatus(ctx, c, w)
 }

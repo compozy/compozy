@@ -247,21 +247,21 @@ func testIndependentPanelHosts(t *testing.T) {
 	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
 	service, _, legacy := openTestPanel(t, program, "global")
 	panel := *service.viewSessions[legacy.ViewSession].panel
-	open := func(hostID string) (SessionToken, SessionToken) {
+	open := func(hostID string) (SessionToken, ViewSessionOpenResult) {
 		t.Helper()
 		bound := panel
 		bound.HostID = hostID
 		result, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
 			ProfileLens: testProfileLens, Workspace: "global", Client: "client-a",
-			AttachmentToken: "token-a", View: "swarm", Panel: &bound,
+			AttachmentToken: "token-a", View: "swarm", Capabilities: []string{ViewCapabilityResync}, Panel: &bound,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return SessionToken{ViewSession: result.Token.ViewSession, AttachmentToken: "token-a"}, result.Token
+		return SessionToken{ViewSession: result.Token.ViewSession, AttachmentToken: "token-a"}, result
 	}
-	first, _ := open("split-left")
-	second, stream := open("split-right")
+	first, left := open("split-left")
+	second, right := open("split-right")
 	defer func() {
 		if err := service.CloseSession(context.WithoutCancel(t.Context()), second, "test_complete"); err != nil {
 			t.Error(err)
@@ -270,14 +270,17 @@ func testIndependentPanelHosts(t *testing.T) {
 	if first.ViewSession == second.ViewSession {
 		t.Fatal("two panel hosts replayed a shared view")
 	}
-	for _, token := range []SessionToken{first, second} {
-		if err := service.AdmitEvent(t.Context(), token, ViewEvent{
-			Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: "vr_1",
+	for _, host := range []struct {
+		token  SessionToken
+		opened ViewSessionOpenResult
+	}{{first, left}, {second, right}} {
+		if err := service.AdmitEvent(t.Context(), host.token, ViewEvent{
+			Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: host.opened.FirstFrame.Revision,
 		}); err != nil {
 			t.Fatalf("host could not send its first event: %v", err)
 		}
 	}
-	_, frames, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), stream)
+	_, frames, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), right.Token)
 	if err != nil {
 		t.Fatal(err)
 	}

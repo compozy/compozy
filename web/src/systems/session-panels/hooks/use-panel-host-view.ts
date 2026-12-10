@@ -75,35 +75,30 @@ export function usePanelHostView({
   const focusFeed = focusFeedOf(tree, currentTab);
   const focusRef = tree?.focus?.ref;
 
-  const syncedView = useRef<string | undefined>(undefined);
-  const selectedView = useRef<string | undefined>(undefined);
+  const syncedTab = useRef<{ viewSession: string; tab: string } | undefined>(undefined);
   const syncRestoredTab = useEffectEvent((tab: string) =>
     connection.trySendEvent(PANEL_TAB_SELECT_HANDLER, [tab])
   );
   const viewSession = connection.viewSession;
-  const tabToRestore =
-    activeTab === currentTab?.id && activeTab !== tabs[0]?.id ? activeTab : undefined;
+  const tabToSync = currentTab?.id;
+  const firstTab = tabs[0]?.id;
   const canSelectTab = connection.state.handlers.includes(PANEL_TAB_SELECT_HANDLER);
   useEffect(() => {
-    if (
-      !viewSession ||
-      !canSelectTab ||
-      syncedView.current === viewSession ||
-      selectedView.current === viewSession
-    )
-      return;
-    if (!tabToRestore) {
-      syncedView.current = viewSession;
+    if (!viewSession || !canSelectTab || !tabToSync) return;
+    const previous = syncedTab.current;
+    if (previous?.viewSession === viewSession && previous.tab === tabToSync) return;
+    if (previous?.viewSession !== viewSession && tabToSync === firstTab) {
+      syncedTab.current = { viewSession, tab: tabToSync };
       return;
     }
     let disposed = false;
     let retry: number | undefined;
     const send = async (canRetry: boolean) => {
-      if (selectedView.current === viewSession) return;
-      const accepted = await syncRestoredTab(tabToRestore);
-      if (disposed || selectedView.current === viewSession) return;
+      if (syncedTab.current !== previous) return;
+      const accepted = await syncRestoredTab(tabToSync);
+      if (disposed || syncedTab.current !== previous) return;
       if (accepted) {
-        syncedView.current = viewSession;
+        syncedTab.current = { viewSession, tab: tabToSync };
       } else if (canRetry) {
         retry = window.setTimeout(() => void send(false), panelReconnectDelay(0));
       }
@@ -113,10 +108,10 @@ export function usePanelHostView({
       disposed = true;
       window.clearTimeout(retry);
     };
-  }, [canSelectTab, tabToRestore, viewSession]);
+  }, [canSelectTab, firstTab, tabToSync, viewSession]);
 
   const selectTab = (tab: string) => {
-    selectedView.current = viewSession;
+    if (viewSession) syncedTab.current = { viewSession, tab };
     setFeedCitation(undefined);
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
@@ -130,6 +125,7 @@ export function usePanelHostView({
     const number = Number(ref);
     if (!block || !Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
     return () => {
+      if (viewSession) syncedTab.current = { viewSession, tab: id };
       setFeedCitation({ block, number });
       onSelectTab(id);
       connection.sendEvent("range", [

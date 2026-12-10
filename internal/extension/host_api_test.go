@@ -30,7 +30,6 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
-	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -1096,10 +1095,10 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			processes: []sessionprocess.Process{
 				{
 					Owner:          owner,
-					ScannedProcess: procutil.ScannedProcess{PID: captured.PID, StartedAt: captured.StartedAt},
+					ScannedProcess: {PID: captured.PID, StartedAt: captured.StartedAt},
 				},
 				{Owner: sessionprocess.Owner{SessionID: "another-session", WorkspaceID: env.workspaceID,
-					ProfileID: store.DefaultProfileID}, ScannedProcess: procutil.ScannedProcess{PID: 3002}},
+					ProfileID: store.DefaultProfileID}, ScannedProcess: {PID: 3002}},
 			},
 			terminate: func(id string, targets []sessionprocess.Identity, scope sessionprocess.Scope, allowed func(sessionprocess.Owner) bool) {
 				terminations++
@@ -1178,7 +1177,6 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			}
 		}
 	})
-
 }
 
 type hostAPIArchiveProcessFixture struct {

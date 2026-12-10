@@ -140,9 +140,7 @@ func (v *swarmPanelView) messageRange(
 	if block == nil || len(page.items) == 0 {
 		return nil
 	}
-	prepend := !event.Citation && event.Last == block.Window.First-1 &&
-		(query.first == 0 || page.window.Last == event.Last || len(query.filters) > 0 || query.search != "")
-	collection, err := messageCollection(block, page, prepend)
+	collection, err := messageCollection(block, page, panelRangePrepends(event, query, block.Window, page.window))
 	if err != nil {
 		return err
 	}
@@ -152,6 +150,13 @@ func (v *swarmPanelView) messageRange(
 	query.first, query.last = block.Window.First, block.Window.Last
 	v.input.messages = query
 	return nil
+}
+
+func panelRangePrepends(
+	event panelFeedEvent, query panelMessageQuery, current *contracts.PanelWindow, page contracts.PanelWindow,
+) bool {
+	return !event.Citation && event.Last == current.First-1 &&
+		(query.first == 0 || page.Last == event.Last || len(query.filters) > 0 || query.search != "")
 }
 
 func (v *swarmPanelView) publishMessageRange(

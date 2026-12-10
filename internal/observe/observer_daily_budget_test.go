@@ -353,6 +353,62 @@ func (r *failFirstCanonicalReceiptRegistry) RecordTokenUsageOnce(
 }
 
 func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
+	// An observer window cannot finalize until the session ledger's completed
+	// turns are all represented in the global receipt projection.
+	t.Run("Should report incomplete coverage until the missing completed turn is replayed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newHarness(t)
+		sess := newSession("usage-window-ledger", session.StateActive, h.workspace, h.now)
+		h.observeSessionCreated(t, sess)
+		owner := store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: h.workspaceID}
+		ledger, err := sessiondb.OpenSessionDB(
+			ctx,
+			owner,
+			store.SessionDBFile(filepath.Join(h.home.SessionsDir, sess.ID)),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := ledger.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		var waiting acp.AgentEvent
+		for _, turn := range []string{"receipted-turn", "waiting-turn"} {
+			event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: turn, Timestamp: h.now,
+				Usage: &acp.TokenUsage{TurnID: turn, TotalTokens: new(int64(5)), Timestamp: h.now}}
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
+				ID: turn + "-event", SessionID: sess.ID, TurnID: turn, Type: event.Type,
+				AgentName: sess.AgentName, Content: content, Timestamp: h.now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if turn == "receipted-turn" {
+				h.observer.OnAgentEvent(ctx, sess.ID, event)
+			} else {
+				waiting = event
+			}
+		}
+		q := store.TokenStatsQuery{SessionID: sess.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			From: h.now.Add(-time.Minute), To: h.now.Add(time.Minute)}
+		got, err := h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete {
+			t.Fatalf("usage window before receipt replay = %+v, %v", got, err)
+		}
+		h.observer.OnAgentEvent(ctx, sess.ID, waiting)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			t.Fatalf("usage window after receipt replay = %+v, %v", got, err)
+		}
+	})
+
 	t.Run("Should count a replayed Done only once", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

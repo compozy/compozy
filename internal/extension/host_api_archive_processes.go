@@ -74,30 +74,8 @@ func (h *HostAPIHandler) captureProcessesBeforeStop(ctx context.Context, session
 func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	ctx context.Context, manager hostAPISessionArchiveManager, info *session.Info,
 ) (*session.Info, error) {
-	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+	if err := h.authorizeArchiveProcessCleanup(ctx, info); err != nil {
 		return nil, err
-	}
-	extension := hostAPIExtensionNameFromContext(ctx)
-	owned, err := h.hasExtensionChildReceipt(ctx, info, extension)
-	if err != nil {
-		return nil, fmt.Errorf("verify process cleanup ownership for %s: %w", info.ID, err)
-	}
-	if !owned || info.Lineage.Kind != store.LineageKindProvenance {
-		return nil, hostAPICodedError(CapabilityDeniedCode, "Process termination refused", "processes_not_owned",
-			errors.New("process termination requires a child session created by the calling extension"))
-	}
-	if h.archiveProcesses == nil {
-		return nil, processesUnsupported()
-	}
-	if h.archiveCaptureStore != nil {
-		failed, err := h.archiveCaptureStore.ExtensionArchiveCaptureFailed(ctx, info.ID)
-		if err != nil {
-			return nil, fmt.Errorf("check process capture receipt for %s: %w", info.ID, err)
-		}
-		if failed {
-			return nil, hostAPICodedError(HostAPIInvalidParamsCode, "Process capture incomplete",
-				"processes_capture_incomplete", errors.New("process ownership could not be verified before stop"))
-		}
 	}
 	snapshot, err := h.archiveProcesses.Refresh(ctx)
 	if err != nil {
@@ -134,6 +112,42 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	if err != nil {
 		return nil, fmt.Errorf("terminate captured processes for %s: %w", info.ID, err)
 	}
+	if err := requireCompletedProcessCleanup(results); err != nil {
+		return nil, err
+	}
+	return archived, nil
+}
+
+func (h *HostAPIHandler) authorizeArchiveProcessCleanup(ctx context.Context, info *session.Info) error {
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+		return err
+	}
+	extension := hostAPIExtensionNameFromContext(ctx)
+	owned, err := h.hasExtensionChildReceipt(ctx, info, extension)
+	if err != nil {
+		return fmt.Errorf("verify process cleanup ownership for %s: %w", info.ID, err)
+	}
+	if !owned || info.Lineage.Kind != store.LineageKindProvenance {
+		return hostAPICodedError(CapabilityDeniedCode, "Process termination refused", "processes_not_owned",
+			errors.New("process termination requires a child session created by the calling extension"))
+	}
+	if h.archiveProcesses == nil {
+		return processesUnsupported()
+	}
+	if h.archiveCaptureStore != nil {
+		failed, err := h.archiveCaptureStore.ExtensionArchiveCaptureFailed(ctx, info.ID)
+		if err != nil {
+			return fmt.Errorf("check process capture receipt for %s: %w", info.ID, err)
+		}
+		if failed {
+			return hostAPICodedError(HostAPIInvalidParamsCode, "Process capture incomplete",
+				"processes_capture_incomplete", errors.New("process ownership could not be verified before stop"))
+		}
+	}
+	return nil
+}
+
+func requireCompletedProcessCleanup(results []sessionprocess.Result) error {
 	for _, result := range results {
 		switch result.Outcome {
 		case "terminated", "already_exited":
@@ -145,9 +159,9 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 				continue
 			}
 		}
-		return nil, fmt.Errorf("process %d termination is %s", result.PID, result.Outcome)
+		return fmt.Errorf("process %d termination is %s", result.PID, result.Outcome)
 	}
-	return archived, nil
+	return nil
 }
 
 func processesUnsupported() error {

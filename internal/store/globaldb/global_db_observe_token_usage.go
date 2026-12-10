@@ -237,6 +237,7 @@ func (g *ObserveRepo) insertTokenUsageReceipt(
 		UsdAmount: amount, CostStatus: stats.CostStatus,
 		CreatedAt: store.FormatTimestamp(daily.UpdatedAt), OwnershipUnresolved: sessionOwner.OwnershipUnresolved,
 	}
+	receipt.HasTokenTelemetry = stats.TotalTokens != nil || stats.InputTokens != nil || stats.OutputTokens != nil
 	rows, err := queries.InsertTokenUsageReceipt(ctx, receipt)
 	if err != nil {
 		return nil, fmt.Errorf("store: insert token receipt for session %q: %w", stats.SessionID, err)

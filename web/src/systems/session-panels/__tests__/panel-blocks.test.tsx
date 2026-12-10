@@ -745,6 +745,30 @@ describe("panel presentation hints [UT-044]", () => {
     expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
   });
 
+  it("Should notify a mounted view when persisted tab selection changes externally", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(hintedTree(false), "people");
+    await screen.findByRole("tab", { name: "Log" });
+    await act(async () => {});
+    host.showTab("log");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["log"] })
+      )
+    );
+    host.showTab("people");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["people"] })
+      )
+    );
+  });
+
   it("Should draw the roster and the position rail for another extension from the hints", async () => {
     const roster = renderHost(hintedTree(true), "people");
     expect(await screen.findByLabelText("Member view")).toBeInTheDocument();

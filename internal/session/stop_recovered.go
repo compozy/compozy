@@ -35,6 +35,11 @@ func (m *Manager) hasPendingStopSettlement(id string) bool {
 	return pending || recovered || (active != nil && active.pendingStopState())
 }
 
+// HasPendingStopSettlement reports whether a recorded stop still requires settlement.
+func (m *Manager) HasPendingStopSettlement(id string) bool {
+	return m.hasPendingStopSettlement(id)
+}
+
 func (m *Manager) prepareRecoveredStopRun(
 	ctx context.Context, run *sessionStopRun, cause StopCause, detail string,
 ) {
@@ -93,26 +98,7 @@ func (m *Manager) prepareRecoveredStopRun(
 	run.notifyCommitted()
 	close(run.ready)
 	if meta.State == string(StateStopped) {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(operationCtx), defaultLifecycleTimeout)
-		defer cancel()
-		run.err = m.cancelRecoveredSessionInteractions(cleanupCtx, id, cause)
-		if operatorStop && unboundRuntimeWithoutProcess(&meta) &&
-			(meta.StopActor == stopActorDaemon || meta.StopActor == stopActorHuman) {
-			var err error
-			if meta.StopActor == stopActorDaemon {
-				recordMetadataStop(&meta, stopActorHuman)
-				meta.UpdatedAt = m.now().UTC()
-				path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id))
-				err = store.WriteSessionMeta(path, &meta)
-			}
-			if err == nil {
-				err = m.persistRecoveryCatalog(cleanupCtx, &meta)
-			}
-			if err != nil {
-				run.err = errors.Join(run.err, fmt.Errorf("%w: persist recovered operator stop for %s: %w",
-					ErrRecoveryPersistence, id, err))
-			}
-		}
+		run.err = m.finalizeStoppedRecovery(operationCtx, id, &meta, cause, operatorStop)
 		run.outcome.FinalState, run.outcome.Verified = StateStopped, !errors.Is(run.err, ErrRecoveryPersistence)
 		close(run.done)
 		unlock()
@@ -123,6 +109,33 @@ func (m *Manager) prepareRecoveredStopRun(
 		defer close(run.done)
 		m.runRecoveredStop(context.WithoutCancel(operationCtx), run, &meta, cause, detail)
 	})
+}
+
+func (m *Manager) finalizeStoppedRecovery(
+	ctx context.Context, id string, meta *store.SessionMeta, cause StopCause, operatorStop bool,
+) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
+	cleanupErr := m.cancelRecoveredSessionInteractions(cleanupCtx, id, cause)
+	if !operatorStop || !unboundRuntimeWithoutProcess(meta) ||
+		(meta.StopActor != stopActorDaemon && meta.StopActor != stopActorHuman) {
+		return cleanupErr
+	}
+	var err error
+	if meta.StopActor == stopActorDaemon {
+		recordMetadataStop(meta, stopActorHuman)
+		meta.UpdatedAt = m.now().UTC()
+		path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id))
+		err = store.WriteSessionMeta(path, meta)
+	}
+	if err == nil {
+		err = m.persistRecoveryCatalog(cleanupCtx, meta)
+	}
+	if err != nil {
+		return errors.Join(cleanupErr, fmt.Errorf("%w: persist recovered operator stop for %s: %w",
+			ErrRecoveryPersistence, id, err))
+	}
+	return cleanupErr
 }
 
 func (m *Manager) replayRecoveredStopSettlement(

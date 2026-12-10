@@ -195,6 +195,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should cancel an archived target once and clear the outstanding pointer", testArchivedWake)
 	t.Run("Should withdraw a recovered admission when the member read first", testReadDuringWakeReplay)
 	t.Run("Should retain newer unread mentions before and during queued wake withdrawal", testCoalescedWakeCoverage)
+	t.Run("Should replace a failed wake when a new mention arrives during the status read", testFailedWakeCoverage)
 	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
@@ -213,7 +214,7 @@ func testHostBackpressure(t *testing.T) {
 	t.Parallel()
 	c, _, host := messageFixture(t, "api")
 	c.host = pacedHost{sessionHost: host, budget: &c.db.hostBudget}
-	host.onPrompt = func(params contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
 		if len(host.prompts) == 1 {
 			return contracts.SessionPromptResult{}, sdk.NewRPCError(extensioncontract.HostAPIRateLimitedCode,
 				"Rate limited", details{"retry_after_ms": 1})
@@ -324,8 +325,9 @@ func testCoalescedWakeCoverage(t *testing.T) {
 			if got, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil || len(got.Messages) == 0 {
 				t.Fatalf("read before coalescing = %+v, %v", got, err)
 			}
+			var secondSeq int
 			postAgain := func() {
-				requirePost(t, c, postInput{Text: "@api Second message", RequestID: "second"})
+				secondSeq = requirePost(t, c, postInput{Text: "@api Second message", RequestID: "second"}).Seq
 			}
 			canceled := 0
 			host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
@@ -351,12 +353,34 @@ func testCoalescedWakeCoverage(t *testing.T) {
 					t.Fatalf("usable queued wake was withdrawn: %v, %d, %d", withdrawn, canceled, next)
 				}
 			} else if !withdrawn || canceled != 1 || next == id || next == 0 ||
-				number(t, c.db, `SELECT COUNT(*) FROM outbox WHERE id = ? AND state = 'pending'
-					AND origin = 'extension' AND covered_seq =
-						(SELECT seq FROM messages WHERE request_id = 'second')`, next) != 1 {
+				secondSeq == 0 || number(t, c.db, `SELECT COUNT(*) FROM outbox WHERE id = ? AND state = 'pending'
+					AND origin = 'extension' AND covered_seq = ?`, next, secondSeq) != 1 {
 				t.Fatalf("withdrawal did not reserve the newer wake: %v, %d, %d", withdrawn, canceled, next)
 			}
 		})
+	}
+}
+
+func testFailedWakeCoverage(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "old-input"}, nil
+	}
+	requirePost(t, c, postInput{Text: "@api First message", RequestID: "first"})
+	old := number(t, c.db, "SELECT outstanding_wake_id FROM members WHERE name = 'api'")
+	var second int
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		second = requirePost(t, c, postInput{Text: "@api While checking status", RequestID: "second"}).Seq
+		return contracts.SessionPromptStatusResult{State: "failed"}, nil
+	}
+	if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if second == 0 || number(t, c.db, `SELECT COUNT(*) FROM outbox
+		WHERE id = (SELECT outstanding_wake_id FROM members WHERE name = 'api')
+		AND id <> ? AND state = 'pending' AND first_unread_seq = ? AND covered_seq = ?`, old, second, second) != 1 {
+		t.Fatalf("failed wake %d did not preserve the unread mention at sequence %d", old, second)
 	}
 }
 

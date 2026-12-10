@@ -128,7 +128,7 @@ func cancelSwarmInput(ctx context.Context, c call, w wake, entryID string) error
 		_, err = settleWake(ctx, c.db, w, wakeSettlement{state: wakeCanceled, reason: stateRetired})
 		return err
 	}
-	if code, _ := hostError(err); code == "session_not_active" || code == "session_in_later" {
+	if code, _ := hostError(err); code == "session_not_active" || code == sessionInLater {
 		_, err := c.db.ExecContext(ctx, `UPDATE outbox SET last_error = ?
 			WHERE id = ? AND idempotency_key = ? AND last_error = ?`, code, w.id, w.key, pauseCancelPending)
 		return err

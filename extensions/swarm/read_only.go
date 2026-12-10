@@ -6,7 +6,8 @@ import (
 	"slices"
 )
 
-const readOnlySwarmNotice = "Swarm data is read-only after an integrity check failure. Stop active members, then follow the Swarm database recovery instructions."
+const readOnlySwarmNotice = "Swarm data is read-only after an integrity check failure. " +
+	"Stop active members, then follow the Swarm database recovery instructions."
 
 func stopReadOnlySwarm(ctx context.Context, c call, in controlInput) (stopResult, error) {
 	if c.caller.Kind != callerHuman && c.caller.Kind != callerSession {

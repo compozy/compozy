@@ -67,7 +67,7 @@ func (p *provider) reconcileWorkspace(
 	}
 	result = errors.Join(result, p.repairOrphans(ctx, c, catalog))
 	if id == "" {
-		historyCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		historyCtx, cancel := context.WithTimeout(ctx, db.limits().historyTimeout)
 		defer cancel()
 		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c))
 	}
@@ -131,8 +131,8 @@ func reconcileSwarmState(
 	defer unlock()
 	var limit *int64
 	var epoch int
-	if err := c.db.QueryRowContext(ctx, "SELECT state, final_summary, limit_spend_tokens, epoch FROM swarms WHERE id = ?", s.id).
-		Scan(&s.state, &s.summary, &limit, &epoch); err != nil {
+	if err := c.db.QueryRowContext(ctx, `SELECT state, final_summary, limit_spend_tokens, epoch
+		FROM swarms WHERE id = ?`, s.id).Scan(&s.state, &s.summary, &limit, &epoch); err != nil {
 		return err
 	}
 	if epoch != s.epoch {
@@ -184,7 +184,7 @@ func reconcileLead(ctx context.Context, db *swarmStore, s *swarmCheck, lead cont
 	case s.state == stateOpen && !isSwarmLead(s.id, lead.Annotation):
 		cause = leadUnavailableCause
 	case s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s):
-		cause = "operator_stopped"
+		cause = pauseOperatorStopped
 	default:
 		return nil
 	}
@@ -417,8 +417,9 @@ func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSe
 	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE swarm_id = ?
 		AND ((session_id = ? AND (state <> 'add_failed' OR retire_step >= ?)) OR (name = ? AND state = 'adding'))),
 		EXISTS (SELECT 1 FROM swarms WHERE id = ?),
-		EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE session_id = ? AND disposition = '')`, row.Annotation.Key, row.ID, retireArchived,
-		row.Annotation.Name, row.Annotation.Key, row.ID).Scan(&exists, &swarmExists, &pending)
+		EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE session_id = ? AND disposition = '')`,
+		row.Annotation.Key, row.ID, retireArchived, row.Annotation.Name, row.Annotation.Key, row.ID).
+		Scan(&exists, &swarmExists, &pending)
 	if err != nil || exists || pending || row.Archived && !swarmExists {
 		return err
 	}

@@ -132,6 +132,11 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
 		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
 	}
+	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
+	if usage := source.usage["sess-lead"]; err != nil || source.status.Usage.TotalTokens != 40 ||
+		usage.TotalTokens == nil || *usage.TotalTokens != 40 {
+		t.Fatalf("finished panel usage = %+v, %v", source, err)
+	}
 }
 
 func reconciliationFixture(t *testing.T) (*provider, call, string, *testHost) {
@@ -243,7 +248,7 @@ func testMissingLead(t *testing.T) {
 	if _, err := finish(
 		t.Context(),
 		operator,
-		finishInput{controlInput: controlInput{SwarmID: id}, Summary: "Lead deleted."},
+		finishInput{controlInput: {SwarmID: id}, Summary: "Lead deleted."},
 	); err != nil {
 		t.Fatal(err)
 	}

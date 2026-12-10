@@ -43,16 +43,19 @@ const panelMessageWhere = `m.swarm_id = ?1
 	AND (?7 = '' OR m.author_name = ?7 AND ?8 IN (SELECT value FROM json_each(m.mentions_json)))
 	AND (?9 IS NULL OR ROUND(unixepoch(m.time, 'subsec') * 1000) <= ?9)`
 
+const panelMessageTrigram = ` AND m.rowid IN (SELECT rowid FROM message_search
+	WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"'))`
+const panelMessageSubstring = ` AND instr(lower(m.text), lower(?5)) > 0`
+
 func panelMessagePredicate(search string) string {
 	switch {
 	case search == "":
 		return panelMessageWhere
 	case usesTrigramSearch(search):
 		// Quote the search as a literal trigram phrase rather than accepting FTS syntax.
-		return panelMessageWhere + ` AND m.rowid IN (SELECT rowid FROM message_search
-			WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"'))`
+		return panelMessageWhere + panelMessageTrigram
 	default:
-		return panelMessageWhere + ` AND instr(lower(m.text), lower(?5)) > 0`
+		return panelMessageWhere + panelMessageSubstring
 	}
 }
 
@@ -98,11 +101,11 @@ func readPanelMessages(
 	}()
 	scope := panelMessageArgs(id, q)
 	where := panelMessagePredicate(q.search)
-	info, err := readPanelMessageCounts(ctx, db, tx, id, where, scope, &p)
+	info, err := readPanelMessageCounts(ctx, db, tx, id, q.search, where, scope, &p)
 	if err != nil {
 		return p, err
 	}
-	p.items, err = readPanelMessageItems(ctx, tx, where, scope, q)
+	p.items, err = readPanelMessageItems(ctx, tx, scope, q)
 	if len(p.items) > 0 {
 		p.window.First = *p.items[0].Number
 		p.window.Last = *p.items[len(p.items)-1].Number
@@ -115,13 +118,12 @@ func readPanelMessages(
 type panelMessageBounds struct{ first, last int64 }
 
 func readPanelMessageCounts(
-	ctx context.Context, db *swarmStore, tx *sql.Tx, id, where string, scope []any, p *panelMessagePage,
+	ctx context.Context, db *swarmStore, tx *sql.Tx, id, search, where string, scope []any, p *panelMessagePage,
 ) (bounds panelMessageBounds, err error) {
 	const unread = "m.seq > s.operator_read_seq AND m.author_kind <> 'operator'"
 	countQuery := `SELECT COUNT(*), COALESCE(MIN(m.seq), 0),
 		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE ` + unread + `)
 		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE ` + where
-	search, _ := scope[4].(string)
 	if search != "" && !usesTrigramSearch(search) {
 		bounds, err = db.panelSearch.count(ctx, tx, id, countQuery, scope, p)
 	} else {
@@ -219,16 +221,30 @@ func countShortMessageSearch(
 }
 
 func readPanelMessageItems(
-	ctx context.Context, tx *sql.Tx, where string, scope []any, q panelMessageQuery,
+	ctx context.Context, tx *sql.Tx, scope []any, q panelMessageQuery,
 ) (items []contracts.PanelItem, err error) {
-	selectMessage := `SELECT m.seq, m.time, m.author_name, m.kind, m.text, m.cites_json,
+	const selectMessage = `SELECT m.seq, m.time, m.author_name, m.kind, m.text, m.cites_json,
 		(SELECT json_group_array(json_object('asset', asset_id, 'caption', caption) ORDER BY rowid)
 		FROM (SELECT rowid, asset_id, substr(COALESCE(NULLIF(caption, ''), series), 1, 280) AS caption
 			FROM captures WHERE swarm_id = m.swarm_id AND seq = m.seq ORDER BY rowid LIMIT 12))
-		FROM messages m WHERE ` + where + " AND m.seq >= ?10 AND (?11 = 0 OR m.seq <= ?11)"
-	query := selectMessage + " ORDER BY m.seq DESC LIMIT ?12"
-	if q.first > 0 {
-		query = selectMessage + " ORDER BY m.seq ASC LIMIT ?12"
+		FROM messages m WHERE ` + panelMessageWhere
+	const bounds = " AND m.seq >= ?10 AND (?11 = 0 OR m.seq <= ?11)"
+	const newest = " ORDER BY m.seq DESC LIMIT ?12"
+	const oldest = " ORDER BY m.seq ASC LIMIT ?12"
+	var query string
+	switch {
+	case q.search == "" && q.first > 0:
+		query = selectMessage + bounds + oldest
+	case q.search == "":
+		query = selectMessage + bounds + newest
+	case usesTrigramSearch(q.search) && q.first > 0:
+		query = selectMessage + panelMessageTrigram + bounds + oldest
+	case usesTrigramSearch(q.search):
+		query = selectMessage + panelMessageTrigram + bounds + newest
+	case q.first > 0:
+		query = selectMessage + panelMessageSubstring + bounds + oldest
+	default:
+		query = selectMessage + panelMessageSubstring + bounds + newest
 	}
 	limit := q.limit
 	if limit == 0 {

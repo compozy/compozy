@@ -1263,7 +1263,38 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			t.Fatalf("selected profile discovery failures = %v", err)
 		}
 	})
-
+	t.Run("Should ignore an unreadable store when its profile runtime is disabled", func(t *testing.T) {
+		t.Parallel()
+		env := newRegistryTestEnv(t)
+		dir, manifest, checksum := createRegistryTestExtension(t, "swarm", registryManifestOptions{})
+		if err := env.registry.Install(manifest, dir, checksum); err != nil {
+			t.Fatal(err)
+		}
+		profileID := insertActiveRegistryProfile(t, env, "unreadable")
+		key := ProfileInstanceKey(manifest.Name, profileID, "")
+		discoveryErr := errors.New("swarm store unreadable")
+		m := NewManager(env.registry, WithStartupProfileRuntimes(
+			func(context.Context) ([]InstanceKey, map[InstanceKey]error, error) {
+				return nil, map[InstanceKey]error{key: discoveryErr}, nil
+			},
+		))
+		if err := m.startProfileRuntimesOnBoot(
+			t.Context(),
+			[]string{manifest.Name},
+			profileID,
+		); !errors.Is(
+			err,
+			discoveryErr,
+		) {
+			t.Fatalf("enabled profile should surface its discovery error: %v", err)
+		}
+		if err := env.registry.SetEnabledForProfile(manifest.Name, profileID, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.startProfileRuntimesOnBoot(t.Context(), []string{manifest.Name}, profileID); err != nil {
+			t.Fatalf("disabled profile should skip discovery: %v", err)
+		}
+	})
 }
 
 func TestManagerStartRejectsIncompatibleManifest(t *testing.T) {

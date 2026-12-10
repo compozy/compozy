@@ -11,6 +11,7 @@ import (
 // TokenStats is the aggregated usage record for a session in the global database.
 type TokenStats struct {
 	ReceiptCoverageComplete bool
+	ReceiptTurnIDs          []string
 	ID                      string
 	SessionID               string
 	AgentName               string
@@ -106,12 +107,13 @@ func validTokenStatsMoney(amount *float64, currency *string) bool {
 // TokenStatsQuery filters token aggregation lookups.
 type TokenStatsQuery struct {
 	// ProfileID and the half-open window select per-turn usage receipts.
-	ProfileID string
-	From      time.Time
-	To        time.Time
-	SessionID string
-	AgentName string
-	Limit     int
+	ProfileID   string
+	WorkspaceID string
+	From        time.Time
+	To          time.Time
+	SessionID   string
+	AgentName   string
+	Limit       int
 }
 
 // Validate ensures the query uses sane bounds.

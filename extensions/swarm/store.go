@@ -205,10 +205,20 @@ func inspectStore(ctx context.Context, path string) (readOnly bool, err error) {
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil {
 		return inspectStoreError(ctx, path, fmt.Errorf("check swarm database integrity: %w", err))
 	}
-	if integrity != "ok" {
-		slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path)
+	if integrity == "ok" {
+		// integrity_check excludes foreign keys, which protect roster and wake ownership.
+		var invalidReferences bool
+		err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)").
+			Scan(&invalidReferences)
+		if err != nil {
+			return inspectStoreError(ctx, path, fmt.Errorf("check swarm foreign keys: %w", err))
+		}
+		if !invalidReferences {
+			return false, nil
+		}
 	}
-	return integrity != "ok", nil
+	slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path)
+	return true, nil
 }
 
 func inspectStoreError(ctx context.Context, path string, err error) (bool, error) {

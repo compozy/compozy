@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	swarmTitle           = "Swarm"
+	panelToneAttention   = "attention"
 	overviewTab          = "overview"
 	panelHistoryPageSize = 24
 	panelHistoryOlder    = "history:older"
@@ -33,7 +35,7 @@ type panelReadInput struct {
 
 func swarmPanelManifest() contracts.SessionPanelManifest {
 	return contracts.SessionPanelManifest{
-		ID: Name, Kind: "blocks", Title: "Swarm", Icon: "network", DefaultSize: "45%", Program: true,
+		ID: Name, Kind: "blocks", Title: swarmTitle, Icon: "network", DefaultSize: "45%", Program: true,
 		Source: contracts.PanelSource{Tool: "ext__swarm__panel_read"},
 		Activation: &contracts.PanelActivation{
 			Annotation: contracts.PanelAnnotationMatch{Namespace: Name, Kinds: []string{roleLead, roleMember}},

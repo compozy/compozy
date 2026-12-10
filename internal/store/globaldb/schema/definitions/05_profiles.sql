@@ -82,7 +82,15 @@ CREATE TABLE extension_profile_enablement (
 	extension_name TEXT NOT NULL,
 	profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
 	enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+	-- Reserved by migration 00246. Lifecycle tokens now live in extension_profile_lifecycle.
 	lifecycle_token TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (extension_name, profile_id)
+);
+
+CREATE TABLE extension_profile_lifecycle (
+	extension_name TEXT NOT NULL REFERENCES extensions(name) ON DELETE CASCADE,
+	profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+	lifecycle_token TEXT NOT NULL CHECK (lifecycle_token <> ''),
 	PRIMARY KEY (extension_name, profile_id)
 );
 

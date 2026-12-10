@@ -230,7 +230,6 @@ func TestRegistryConditionalDisableFencesOlderLifecycle(t *testing.T) {
 			t.Fatalf("old instance disabled a reenabled profile: %v, %v", disabled, err)
 		}
 	})
-
 }
 
 // Invariant: format and recorded ingestion diagnostics round-trip on the row

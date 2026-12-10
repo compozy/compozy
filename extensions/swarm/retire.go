@@ -173,20 +173,20 @@ func retireNextHint(wt retirementWorktree, worktreeID string) string {
 	}
 	const noRetry = "Retrying ext__swarm__retire does not remove it."
 	switch wt.KeptReason {
-	case "worktree_dirty_requires_force":
+	case worktreeDirty:
 		return fmt.Sprintf(
 			"Swarm kept %s because it has uncommitted changes. "+
 				"Commit and merge the needed changes, or discard them. %s Then remove it with %s.",
 			location, noRetry, removeCmd,
 		)
-	case "worktree_unmerged":
+	case worktreeUnmerged:
 		return fmt.Sprintf(
 			"Swarm kept %s because the landing checkout history does not contain its HEAD. "+
 				"Merge its branch, or check that its changes landed by cherry-pick or squash. "+
 				"%s Then remove it with %s.",
 			location, noRetry, removeCmd,
 		)
-	case "worktree_unpushed_requires_force":
+	case worktreeUnpushed:
 		return fmt.Sprintf(
 			"Swarm kept %s because it has commits that no other branch keeps. "+
 				"Land or preserve those commits first. %s Then remove it with %s.",
@@ -338,7 +338,7 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
 	}
 	if m.landedIn == "" {
-		return retirementWorktree{Path: m.path, KeptReason: "worktree_safety_check_failed"}, nil
+		return retirementWorktree{Path: m.path, KeptReason: worktreeSafetyFailed}, nil
 	}
 	var facts contracts.WorktreesGetResult
 	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{

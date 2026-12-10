@@ -186,8 +186,8 @@ func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int,
 		FROM swarms s LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead'
 		WHERE s.state <> 'starting' AND (? = '' OR s.state = ?) AND (? = '' OR s.id = ?)
 			AND (? = '' OR (s.created_at, s.rowid) < (?, ?))
-		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC LIMIT ?`, input.State, input.State, input.SwarmID, input.SwarmID,
-		cursor.Created, cursor.Created, cursor.RowID, limit+1)
+		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC LIMIT ?`,
+		input.State, input.State, input.SwarmID, input.SwarmID, cursor.Created, cursor.Created, cursor.RowID, limit+1)
 	if err != nil {
 		return nil, "", err
 	}

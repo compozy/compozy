@@ -129,6 +129,8 @@ inside an event callback so the host can correlate it with the triggering event.
 - Use `panel.Diff(previous, next)` with `Updates.Patch(ops...)` for tree changes. Patch paths start at
   the tree root, for example `/header/state/word`. Include both the items and the window metadata
   in one patch when an update changes them together.
+- In Go, pass `sdk.WithPanelUpdateContext(ctx, updates)` to bound a patch or reset by the current
+  operation's deadline. Closing the view still cancels publication.
 - When the host advertises `collection`, use `Append`, `Prepend` or `ReplaceRange` to update a
   feed with a stable block ID. Range bounds are inclusive. `Collection` accepts the generated frame
   body for a list or feed operation. A list update targets a list with one group.

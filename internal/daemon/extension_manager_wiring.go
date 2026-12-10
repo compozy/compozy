@@ -94,7 +94,13 @@ func buildExtensionManagerOptions(
 					keys := make([]extensionpkg.InstanceKey, 0, len(profiles))
 					indexed := make(map[extensionpkg.InstanceKey]error, len(failures))
 					for profileID, failure := range failures {
-						indexed[extensionpkg.ProfileInstanceKey(swarm.Name, profileID, "")] = failure
+						_, lookupErr := deps.Profiles.ProfileName(ctx, profileID)
+						if !errors.Is(lookupErr, profile.ErrNotFound) && !errors.Is(lookupErr, profile.ErrArchived) {
+							indexed[extensionpkg.ProfileInstanceKey(swarm.Name, profileID, "")] = errors.Join(
+								failure,
+								lookupErr,
+							)
+						}
 					}
 					for _, profileID := range profiles {
 						key := extensionpkg.ProfileInstanceKey(swarm.Name, profileID, "")

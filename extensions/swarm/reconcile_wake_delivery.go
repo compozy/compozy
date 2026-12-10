@@ -65,7 +65,7 @@ func claimAbandonedWake(ctx context.Context, db *swarmStore, swarmID string, id 
 	if w.state != promptPending && w.state != wakeHeld {
 		return w, false, err
 	}
-	if w.lastError == "session_in_later" {
+	if w.lastError == sessionInLater {
 		row, available := catalog[w.sessionID]
 		if !available || row.Later {
 			return w, false, nil

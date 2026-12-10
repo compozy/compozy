@@ -222,7 +222,6 @@ func testPanelHistoryWindows(t *testing.T) {
 	if window.First != 625 || window.Last != 640 || len(middle.Spans) != 16 || middle.Spans[0].ID != "turn-625" {
 		t.Fatalf("middle timeline window = %+v, spans=%+v", window, middle.Spans)
 	}
-
 }
 
 func requirePanelWindow(t *testing.T, tree contracts.Panel, id string) contracts.PanelWindow {

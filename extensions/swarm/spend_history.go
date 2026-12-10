@@ -46,7 +46,7 @@ func storeUsageSample(
 		return nil
 	}
 	snapshot := storedUsage{TotalTokens: summary.totalTokens, Complete: summary.complete,
-		Cost: summary.cost, CostCurrency: summary.costCurrency}
+		Cost: summary.cost, CostCurrency: summary.costCurrency, MemberUsage: summary.reported}
 	for sessionID := range summary.reported {
 		snapshot.Reported = append(snapshot.Reported, sessionID)
 	}
@@ -77,7 +77,7 @@ func backfillFinishedUsage(ctx context.Context, c call) error {
 			break
 		}
 		usage, sampleErr := readFinishedUsage(ctx, c, id)
-		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().usageSaveTimeout)
 		result = errors.Join(result, storeUsageSample(saveCtx, c.db, id, usage, sampleErr, true))
 		cancel()
 	}
@@ -147,7 +147,11 @@ func finishedUsageWindows(
 		from, fromErr := time.Parse(time.RFC3339Nano, *joined)
 		to, toErr := time.Parse(time.RFC3339Nano, *finished)
 		if retired != nil {
-			if at, err := time.Parse(time.RFC3339Nano, *retired); err == nil && at.Before(to) {
+			at, err := time.Parse(time.RFC3339Nano, *retired)
+			if err != nil {
+				return nil, 0, fmt.Errorf("decode retirement time for swarm member session %s: %w", sessionID, err)
+			}
+			if at.Before(to) {
 				to = at
 			}
 		}

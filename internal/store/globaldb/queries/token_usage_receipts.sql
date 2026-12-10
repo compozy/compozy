@@ -66,12 +66,21 @@ WHERE owner.id = sqlc.arg(session_id)
 -- name: InsertTokenUsageReceipt :execrows
 INSERT INTO token_usage_receipts (
     profile_id, session_id, turn_id, instance_id, day,
-    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved
+    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved, has_token_telemetry
 ) VALUES (
     sqlc.arg(profile_id), sqlc.arg(session_id), sqlc.arg(turn_id),
     sqlc.arg(instance_id), sqlc.arg(day), sqlc.arg(total_tokens),
-    sqlc.narg(usd_amount), sqlc.arg(cost_status), sqlc.arg(created_at), sqlc.arg(ownership_unresolved)
+    sqlc.narg(usd_amount), sqlc.arg(cost_status), sqlc.arg(created_at), sqlc.arg(ownership_unresolved),
+    sqlc.arg(has_token_telemetry)
 ) ON CONFLICT(session_id, turn_id) DO NOTHING;
+
+-- name: ListSessionUsageWindowReceipts :many
+SELECT turn_id, total_tokens, has_token_telemetry,
+    CAST(created_at >= sqlc.arg(window_start) AND created_at < sqlc.arg(window_end) AS BOOLEAN) AS in_window,
+    CAST((SELECT COALESCE(SUM(turn_count), 0) FROM token_stats
+        WHERE token_stats.session_id = sqlc.arg(session_id)) AS INTEGER) AS lifetime_turns
+FROM token_usage_receipts
+WHERE session_id = sqlc.arg(session_id) AND profile_id = sqlc.arg(profile_id);
 
 -- name: CountDailyBudgetSessionCatalogEntry :one
 SELECT count(*) FROM sessions WHERE id = sqlc.arg(session_id);
