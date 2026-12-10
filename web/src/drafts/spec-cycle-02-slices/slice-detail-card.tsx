@@ -214,7 +214,7 @@ export function SliceDetailCard({
 
           {slice.sessionId ? (
             <Button
-              onClick={() => toast(`Opened builder session for ${slice.shortScope}.`)}
+              onClick={() => toast.message(`Opened builder session for ${slice.shortScope}.`)}
               size="xs"
               type="button"
               variant="quiet"

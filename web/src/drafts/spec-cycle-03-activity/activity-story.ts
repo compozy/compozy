@@ -93,7 +93,11 @@ export function buildLiveActivityItems(
     if (span.lane === "conductor") continue;
     const lane = laneById.get(span.lane);
     const slice = sliceByLowerId.get(span.lane.toLowerCase());
-    const title = slice ? slice.scope : lane ? lane.title.replace(/^S\d+\s+/, "") : span.label;
+    const title = slice
+      ? slice.scope
+      : lane
+        ? lane.title.replace(/^S\d+\s+/, "")
+        : (span.label ?? span.tone);
     items.push({
       id: `live-${span.id}`,
       kind: "running",

@@ -132,7 +132,7 @@ function BlockedChildBody({ item }: AttentionBodyProps) {
         <ReplyInChatNote />
         {item.linkLabel ? (
           <Button
-            onClick={() => toast("Opened builder session.")}
+            onClick={() => toast.message("Opened builder session.")}
             size="xs"
             type="button"
             variant="secondary"
@@ -157,7 +157,7 @@ function MergeReadyBody({ item, prNumber }: AttentionBodyProps) {
         <ReplyInChatNote />
         {item.linkLabel && prNumber ? (
           <Button
-            onClick={() => toast(`Opened pull request #${prNumber}.`)}
+            onClick={() => toast.message(`Opened pull request #${prNumber}.`)}
             size="sm"
             type="button"
             variant="secondary"

@@ -91,6 +91,8 @@ export function childToSessionPayload(
       spawn_role: "subagent",
       auto_stop_on_parent: true,
       notify_creator: true,
+      spawn_budget: { max_children: 5, max_depth: 1, ttl_seconds: 0 },
+      permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
     },
     created_at: child.startedAt,
     updated_at: child.updatedAt,

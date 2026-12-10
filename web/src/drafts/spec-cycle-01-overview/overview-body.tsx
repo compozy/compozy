@@ -176,7 +176,7 @@ function DeliveredSummary({ snapshot }: { snapshot: SpecCycleSnapshot }) {
       {delivery.prNumber ? (
         <div className="flex items-center">
           <Button
-            onClick={() => toast(`Opened pull request #${delivery.prNumber}.`)}
+            onClick={() => toast.message(`Opened pull request #${delivery.prNumber}.`)}
             size="sm"
             type="button"
             variant="secondary"
@@ -235,7 +235,7 @@ function ConductorNoticeCard({ notice }: { notice: SpecConductorNotice }) {
     } else if (notice.linkDraft === "delivery") {
       goToDraft("spec-cycle-06-delivery", "ci-red");
     } else {
-      toast(`Opened session for ${notice.partLabel ?? "part"}.`);
+      toast.message(`Opened session for ${notice.partLabel ?? "part"}.`);
     }
   };
 

@@ -126,7 +126,7 @@ export function MergeReadyCard({
           </p>
           {prNumber ? (
             <Button
-              onClick={() => toast(`Opened pull request #${prNumber}.`)}
+              onClick={() => toast.message(`Opened pull request #${prNumber}.`)}
               size="sm"
               type="button"
               variant="secondary"

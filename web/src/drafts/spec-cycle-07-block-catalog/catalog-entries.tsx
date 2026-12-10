@@ -64,7 +64,7 @@ for (const s of RUNNING_ACTIVITY.spans) {
   if (!CATALOG_LANE_IDS.has(s.lane)) continue;
   CATALOG_LANE_SPANS.push({
     ...s,
-    label: s.label.replace(/^S\d+\s+/i, "").replace(/\bslices\b/gi, "parts"),
+    label: s.label?.replace(/^S\d+\s+/i, "").replace(/\bslices\b/gi, "parts"),
   });
 }
 
@@ -91,7 +91,7 @@ export const BLOCK_CATALOG_ENTRIES: readonly BlockCatalogEntry[] = [
         segments={[
           { label: "Done", tone: "success", value: 2 },
           { label: "In progress", tone: "neutral", value: 2 },
-          { label: "Up next", tone: "subtle", value: 2 },
+          { label: "Up next", tone: "neutral", value: 2 },
         ]}
         total={6}
       />

@@ -70,7 +70,7 @@ function toChartSpans(dataset: ActivityDataset) {
     const noteParts = [span.note, modelNote(laneById.get(span.lane))].filter(Boolean);
     return {
       ...span,
-      label: plainSpanLabel(span.label),
+      label: span.label === undefined ? undefined : plainSpanLabel(span.label),
       note: noteParts.join(" · "),
     };
   });
