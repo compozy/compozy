@@ -114,8 +114,8 @@ func pixEvidence(file, title, contains string) map[string]any {
 		args = append([]string{"/d", "/c", "type"}, args...)
 	}
 	return map[string]any{fieldKind: stepCommand, fieldToolCallID: "inspect-" + file, fieldTitle: title,
-		fieldCommand: command, "args": args, "expect_exit_code": 0,
-		"expect_output_contains": contains, "emit_output": true}
+		fieldCommand: command, fieldArgs: args, fieldExpectExitCode: 0,
+		"expect_output_contains": contains, fieldEmitOutput: true}
 }
 
 func pixDone(name, summary string) map[string]any {
@@ -130,13 +130,13 @@ func pixDecision(compozyPath, name, prompt, summary string) map[string]any {
 	}
 	steps := []map[string]any{
 		{
-			fieldKind:          stepCommand,
-			fieldToolCallID:    "verify-assignments",
-			fieldTitle:         "Check outstanding Swarm assignments",
-			fieldCommand:       "bun",
-			"args":             args,
-			"expect_exit_code": 0,
-			"emit_output":      true,
+			fieldKind:           stepCommand,
+			fieldToolCallID:     "verify-assignments",
+			fieldTitle:          "Check outstanding Swarm assignments",
+			fieldCommand:        "bun",
+			fieldArgs:           args,
+			fieldExpectExitCode: 0,
+			fieldEmitOutput:     true,
 		},
 		pixRead(name),
 		pixPost("decision-"+name, pixNote, summary),
@@ -147,7 +147,7 @@ func pixDecision(compozyPath, name, prompt, summary string) map[string]any {
 	steps = append(steps, swarmStep("finish", "finish-"+name, map[string]any{fieldSummary: summary}), textStep(summary))
 	return map[string]any{
 		fieldName:  "close-" + name,
-		fieldMatch: map[string]string{"turn_source": "user", "user_text": prompt},
+		fieldMatch: map[string]string{fieldTurnSource: "user", "user_text": prompt},
 		fieldSteps: steps,
 	}
 }
@@ -307,10 +307,10 @@ func pixRecoveryTurns() []map[string]any {
 				fieldToolCallID:          "execute-replay",
 				fieldTitle:               "Replay 8,080 Pix callbacks",
 				fieldCommand:             "bun",
-				"args":                   []string{"evidence/replay-pix.mjs"},
-				"expect_exit_code":       0,
+				fieldArgs:                []string{"evidence/replay-pix.mjs"},
+				fieldExpectExitCode:      0,
 				"expect_output_contains": "8000 intents, 8080 callbacks, 8000 journal rows",
-				"emit_output":            true,
+				fieldEmitOutput:          true,
 			},
 			pixPost("replay-result", pixNote, "@ledger Replay reconciled 8,000 intents and 8,080 callbacks. All 60 "+
 				"duplicate-callback cases and 20 late acknowledgements produced one debit per "+

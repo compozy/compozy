@@ -21,21 +21,25 @@ const (
 	agentPlatform = "platform-engineer"
 	keySPEI       = "spei"
 
-	projectCheckout = "checkout-web"
-	fieldText       = "text"
-	fieldCommand    = "command"
-	fieldAgent      = "agent"
-	fieldTitle      = "title"
-	fieldSummary    = "summary"
-	projectPayments = "payments-platform"
-	fieldToolID     = "tool_id"
-	fieldName       = "name"
-	fieldSteps      = "steps"
-	fieldKind       = "kind"
-	fieldToolCallID = "tool_call_id"
-	fieldRawInput   = "raw_input"
-	fieldMatch      = "match"
-	stepNativeTool  = "native_tool_call"
+	projectCheckout     = "checkout-web"
+	fieldText           = "text"
+	fieldCommand        = "command"
+	fieldArgs           = "args"
+	fieldEmitOutput     = "emit_output"
+	fieldExpectExitCode = "expect_exit_code"
+	fieldTurnSource     = "turn_source"
+	fieldAgent          = "agent"
+	fieldTitle          = "title"
+	fieldSummary        = "summary"
+	projectPayments     = "payments-platform"
+	fieldToolID         = "tool_id"
+	fieldName           = "name"
+	fieldSteps          = "steps"
+	fieldKind           = "kind"
+	fieldToolCallID     = "tool_call_id"
+	fieldRawInput       = "raw_input"
+	fieldMatch          = "match"
+	stepNativeTool      = "native_tool_call"
 )
 
 // liveScenario is one session the driver keeps in a live state.
@@ -229,8 +233,8 @@ func mockTurns(compozyPath string) []map[string]any {
 	}
 	return append(turns,
 		reply("check-in", matchText("NOTHING_TO_REPORT"), "NOTHING_TO_REPORT"),
-		reply("any-user", map[string]any{"turn_source": "user"}, "On it."),
-		reply("any-wake", map[string]any{"turn_source": "synthetic"}, "Noted."),
+		reply("any-user", map[string]any{fieldTurnSource: "user"}, "On it."),
+		reply("any-wake", map[string]any{fieldTurnSource: "synthetic"}, "Noted."),
 	)
 }
 
