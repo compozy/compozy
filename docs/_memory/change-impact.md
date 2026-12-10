@@ -152,7 +152,7 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 
 ## A2UI interactive surfaces (`spec/a2ui`)
 
-**Delivery status:** In progress. Hosted subagent surface references, native subagent attribution, inspector integration, and the full persona QA walk remain unverified or unimplemented. Do not treat this audit as a delivery claim.
+**Delivery status:** In progress. Hosted subagent surface references are implemented; provider-native subagent surfaces stay inline in the parent session with no new attribution field. The full persona QA walk remains unverified, so this audit is not yet a delivery claim.
 
 **Official core spike (2026-12-10).** An isolated install of `@a2ui/react` and `@a2ui/web_core` 0.17.0 with React 19 accepted a v1.0 surface in `MessageProcessor`; Vite 8.3.5 built the minimal client (732.99 kB, 204.28 kB gzip). Both packages declare Apache-2.0 and the React package accepts React 19. `renderToString` failed with `Missing getServerSnapshot`; the production web app is a client SPA, so this alone does not establish a blocking incompatibility. Chromium rendered the basic catalog text; a custom `TextField` catalog resolved a JSON Pointer, exposed an accessible name, and wrote a user edit back to the data model. The production adapter passes targeted component and action tests; the full keyboard, screen-reader and end-to-end journey remain unverified. The spike does not justify the fallback renderer.
 
@@ -175,11 +175,15 @@ native card with two-way-bound inputs and queue-backed actions.
   state is reconstructed by replaying these events; no schema migration is required because events
   append with deterministic `surface:<id>:<revision>` IDs. Surface content is redacted across all
   strings before display, and model-authored text is never rendered as HTML, links, or media.
+- **Subagents.** A provider-native subagent's surface lands in the parent session inline, with no
+  new attribution field. A hosted (delegated) child owns its own surface store; the parent records a
+  durable `session.surface_ref` with `{child_session_id, surface_id, revision}` and renders a
+  reference card that opens the child, so parent and child never duplicate surface state.
 - **Web / Docs / official skill.** `web/src/components/assistant-ui/a2ui/` renders the closed
   catalog over `@compozy/ui`, including the existing generic `Chart` primitive in `packages/ui`. The
   official skill documents the new tools in `references/native-tools.md`.
-- **QA.** The `RT-agent-surface-action` journey covers creation, replay, deletion, queued actions, and
-  refusal paths; its persona walk remains untested.
+- **QA.** The `RT-agent-surface-action` journey covers creation, replay, deletion, queued actions,
+  subagent references, and refusal paths; its persona walk remains untested.
 
 ## Global time zone and agent clock (GH-2126)
 

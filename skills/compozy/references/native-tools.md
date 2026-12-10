@@ -1079,6 +1079,11 @@ cancellation reuses the session prompt queue cancellation route. The session ins
 surfaces and can clear the displayed revision. Agent and app tokens cannot dispatch actions or clear
 surfaces.
 
+A surface published by a hosted subagent stays in the child session. The parent receives a
+`session.surface_ref` referencing `{child_session_id, surface_id, revision}` and renders a card that
+opens the child, so parent and child never duplicate surface state. Provider-native subagent
+surfaces already live in the parent transcript.
+
 ## Config, Hooks, Automation, Marketplace, Extensions, Resources, And MCP Tools
 
 Config tools live under `compozy__config_*` for show/list/get/set/unset/diff/path. Hook tools live under `compozy__hooks_*` for list/info/events/runs/create/update/delete/enable/disable; hooks are typed dispatch, not an event bus.

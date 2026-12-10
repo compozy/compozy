@@ -19,4 +19,7 @@ overlaps:
 Walk the action with keyboard and at a narrow viewport. Check cancellation of a queued action,
 stale revision, duplicate submission, deletion and reload. Confirm model text is treated as data,
 secrets are redacted, and another workspace or app token cannot submit the action. Include an
-adjacent plain-text session as a regression canary. Cross-device continuity is not promised.
+adjacent plain-text session as a regression canary. Publish a surface from a hosted subagent and
+confirm the parent shows a reference card that opens the child without copying its content; confirm
+a provider-native subagent's surface appears inline in the parent. Cross-device continuity is not
+promised.
