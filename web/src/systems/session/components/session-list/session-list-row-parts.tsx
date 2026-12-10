@@ -22,7 +22,8 @@ import { hasRunningDescendant } from "../../lib/session-running";
 import { sessionCheckboxGesture } from "../../lib/session-selection-gesture";
 import { sessionIsUnrestricted } from "../../lib/session-unrestricted";
 import type { SessionPayload } from "../../types";
-import { SessionBadgeMark, type SessionDescendantsEscalation } from "../session-badge-mark";
+import { SessionBadgeMark } from "../session-badge-mark";
+import type { SessionDescendantsEscalation } from "../../types";
 import { SessionUnrestrictedBadge } from "../session-unrestricted-badge";
 import {
   SESSION_ROW_END_SLOT_FRAME,

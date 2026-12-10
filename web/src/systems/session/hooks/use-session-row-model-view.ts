@@ -1,11 +1,10 @@
-import type { SessionDescendantsEscalation } from "../components/session-badge-mark";
 import {
   resolveSessionRowModelView,
   type SessionRowModelView,
 } from "../lib/session-row-model-view";
 import type { SessionPayload } from "../types";
 import { useAnnotatedGroupSummary } from "./use-annotated-group-summary";
-import type { SessionRuntimeLabel } from "./use-session-runtime-label";
+import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../types";
 
 /**
  * The model labels and escalation of a session row. An annotated group head (US-018) carries

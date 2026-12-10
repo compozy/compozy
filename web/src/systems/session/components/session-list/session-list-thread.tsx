@@ -27,7 +27,7 @@ import {
 import type { SessionListTarget, SessionPayload } from "../../types";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
-import type { SessionDescendantsEscalation } from "../session-badge-mark";
+import type { SessionDescendantsEscalation } from "../../types";
 import { SessionListBranch } from "./session-list-branch";
 import { SessionListChildBranch } from "./session-list-child-branch";
 import { SessionListBranchToggle, SessionListGroupSummary } from "./session-list-branch-toggle";

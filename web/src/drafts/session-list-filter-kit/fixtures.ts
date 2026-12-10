@@ -7,7 +7,7 @@ import type {
   RuntimeModelOption,
   RuntimeProviderOption,
 } from "@/systems/runtime/components/runtime-selector/types";
-import type { SessionRuntimeLabel } from "@/systems/session/hooks/use-session-runtime-label";
+import type { SessionRuntimeLabel } from "@/systems/session/types";
 import { primarySessionFixture, sessionFixtures } from "@/systems/session/mocks/fixtures";
 import type { SessionPayload } from "@/systems/session/types";
 import { ACTIVE_SPECS, ARCHIVE_SPECS, type Kind, type Spec } from "./fixture-specs";

@@ -1,5 +1,4 @@
-import type { SessionDescendantsEscalation } from "../components/session-badge-mark";
-import type { SessionRuntimeLabel } from "../hooks/use-session-runtime-label";
+import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../types";
 import type { AnnotatedGroupSummary } from "./session-annotated-fold";
 
 export interface SessionRowModelView {

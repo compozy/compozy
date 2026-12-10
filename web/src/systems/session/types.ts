@@ -468,3 +468,19 @@ export type ReorderSessionsRequest = OperationRequestBody<"reorderSessions">;
 export type WorkspaceLayoutResponse = OperationResponse<"getWorkspaceLayout", 200>;
 export type WorkspaceFolderPayload = WorkspaceLayoutResponse["folders"][number];
 export type WorkspacePlacementPayload = WorkspaceLayoutResponse["placements"][number];
+
+export interface SessionRuntimeLabel {
+  /** Registry key for the provider mark. */
+  provider: string;
+  /** `Provider · Model` in the names the runtime selector shows. */
+  label: string;
+  /** The model's name and reasoning effort, `Opus 4.1 high`; empty when the runtime names none. */
+  model?: string;
+  /**
+   * The saved runtime the next message switches to, while it differs from this one
+   * (a provider switch waits for the next message). Absent when nothing is pending.
+   */
+  next?: Omit<SessionRuntimeLabel, "next">;
+}
+
+export type SessionDescendantsEscalation = "attention" | "failed";
