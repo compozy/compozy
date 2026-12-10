@@ -21,6 +21,12 @@ func main() {
 	}
 }
 
+// toolDisplayTitles names each tool for catalogs such as the marketplace pages.
+var toolDisplayTitles = map[string]string{
+	"attach":     "Attach spec folder",
+	"panel_read": "Read Spec Cycle panel",
+}
+
 func generate(check bool) error {
 	definition, err := speccycle.Describe()
 	if err != nil {
@@ -29,8 +35,12 @@ func generate(check bool) error {
 	tools := make(map[string]any, len(definition.Tools))
 	for i := range definition.Tools {
 		tool := &definition.Tools[i]
+		title, ok := toolDisplayTitles[tool.Handler]
+		if !ok {
+			return fmt.Errorf("tool %q has no display title", tool.Handler)
+		}
 		tools[tool.Handler] = map[string]any{
-			"description": tool.Description, "handler": tool.Handler,
+			"description": tool.Description, "display_title": title, "handler": tool.Handler,
 			"read_only": tool.ReadOnly, "risk": tool.Risk, "concurrency_safe": true, "visibility": "model",
 			"input_schema": tool.InputSchema,
 			"backend":      map[string]any{"kind": "extension_host", "handler": tool.Handler},
