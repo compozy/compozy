@@ -58,7 +58,7 @@ function SpecCyclePanel({ width, tab: initialTab }: SpecCyclePanelProps) {
 }
 
 const meta: Meta<typeof SpecCyclePanel> = {
-  title: "systems/session-panels/SpecCyclePanel",
+  title: "systems/session-panels/components/SpecCyclePanel",
   component: SpecCyclePanel,
   parameters: {
     layout: "fullscreen",
