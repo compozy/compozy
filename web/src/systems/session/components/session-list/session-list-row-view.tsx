@@ -67,6 +67,16 @@ export interface SessionListRowProps {
   testIdPrefix: string;
   /** A subagent session whose ancestry was deleted: it leads its thread, labelled. */
   orphanedSubagent?: boolean;
+  /**
+   * The row sits in the Archived list: "Archived" would repeat on every row, so only a row that is
+   * not archived says so.
+   */
+  archiveShelf?: boolean;
+  /**
+   * The row is only context: a parent outside the list's filter or shelf that holds rows inside it.
+   * It reads quieter than the rows it holds.
+   */
+  contextRow?: boolean;
   /** Controls rendered in the meta line's trailing cluster (the branch toggle). */
   trailing?: ReactNode;
   selection?: SessionRowSelection;
@@ -177,7 +187,7 @@ export function SessionListRowView(props: SessionListRowViewProps) {
         SESSION_ROW_FRAME,
         "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
         (selected || props.current) && "bg-selected",
-        offline && "opacity-70"
+        (offline || props.contextRow) && "opacity-70"
       )}
       data-computer-id={rowDataComputerId(computer, effectiveComputerId)}
       data-computer-offline={offline ? "true" : undefined}
@@ -225,6 +235,7 @@ function SessionListRowBody({
   trailing,
   selection,
   orphanedSubagent = false,
+  archiveShelf = false,
   runtime,
   preloadHandlers,
   rowActions,
@@ -247,6 +258,7 @@ function SessionListRowBody({
     runtime,
     signal,
     orphanedSubagent,
+    archiveShelf,
   });
   const { location, badge } = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>

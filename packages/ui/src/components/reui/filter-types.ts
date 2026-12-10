@@ -92,4 +92,8 @@ export interface FiltersProps<T = unknown> {
   enableShortcut?: boolean;
   shortcutKey?: string;
   shortcutLabel?: string;
+  /** Render the add-filter menu trigger. Off when another instance owns the trigger. */
+  showMenu?: boolean;
+  /** Render the active filter chips. Off when the chips render elsewhere, such as under a search field. */
+  showChips?: boolean;
 }

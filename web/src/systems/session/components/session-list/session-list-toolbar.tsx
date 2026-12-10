@@ -51,6 +51,13 @@ export interface SessionListToolbarProps {
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
+  /**
+   * The list's Filter control, after the fold menu. When present it owns the filters, so
+   * View options keeps only order, grouping and computers.
+   */
+  filter?: ReactNode;
+  /** View options' trigger icon; defaults to the sliders. */
+  viewOptionsIcon?: SessionViewOptionsMenuProps["triggerIcon"];
   testIdPrefix: string;
 }
 
@@ -88,6 +95,8 @@ export function SessionListToolbar({
   createMenu,
   computerLayout,
   archiveStopped,
+  filter,
+  viewOptionsIcon,
   testIdPrefix,
 }: SessionListToolbarProps) {
   // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
@@ -120,16 +129,18 @@ export function SessionListToolbar({
         onFoldAllChange={onFoldAllChange}
         testId={testIdPrefix}
       />
+      {filter}
       <SessionViewOptionsMenu
         archiveStopped={archiveStopped}
         computerLayout={computerLayout}
         groupBy={groupBy}
         groupByOptions={groupByOptions}
         onGroupByChange={onGroupByChange}
-        onShowAutomationChange={onShowAutomationChange}
+        onShowAutomationChange={filter ? undefined : onShowAutomationChange}
         onShowEmptyProjectsChange={onShowEmptyProjectsChange}
         onSortChange={onSortChange}
-        showAutomation={showAutomation}
+        showAutomation={filter ? false : showAutomation}
+        triggerIcon={viewOptionsIcon}
         showEmptyProjects={showEmptyProjects}
         sort={sort}
         testId={testIdPrefix}
