@@ -1514,16 +1514,19 @@ func TestListSessionsHandlerFiltersByWorkspace(t *testing.T) {
 	}
 	t.Run("Should route thread context requests through the UDS catalog", func(t *testing.T) {
 		t.Parallel()
-		manager.ListPageFn = func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
-			if query.WorkspaceID != "ws-workspace" || !query.IncludeAncestors ||
-				query.AncestorScope != session.AncestorScopeThread {
-				t.Fatalf("list query = %#v", query)
-			}
-			return session.ListPage{
-				Sessions: []*session.Info{infoA}, Ancestors: []*session.Info{newSessionInfo("parent")},
-				Total: 1, Limit: 50,
-			}, nil
+		manager := &stubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				if query.WorkspaceID != "ws-workspace" || !query.IncludeAncestors ||
+					query.AncestorScope != session.AncestorScopeThread {
+					t.Fatalf("list query = %#v", query)
+				}
+				return session.ListPage{
+					Sessions: []*session.Info{infoA}, Ancestors: []*session.Info{newSessionInfo("parent")},
+					Total: 1, Limit: 50,
+				}, nil
+			},
 		}
+		engine := newTestRouter(t, newTestHandlersWithWorkspace(t, manager, stubObserver{}, workspaces, homePaths))
 		recorder := performRequest(t, engine, http.MethodGet,
 			"/api/workspaces/alpha/sessions?include_ancestors=true&ancestor_scope=thread", nil,
 		)
