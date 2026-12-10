@@ -53,8 +53,9 @@ export interface SessionThreadFoldSet extends SessionFoldSet {
    */
   hasContext?: (id: string) => boolean;
   /**
-   * The archive and a filtered list: subagent rows are the list's own rows, so they fold with their
-   * thread, except the one on screen.
+   * A filtered list: subagent rows are the list's matches, so they fold with their thread, except
+   * the one on screen. The archive keeps them out of the fold: it lists only a subagent whose parent
+   * is not archived, and that parent's subagent list hides archived rows.
    */
   foldsSubagents?: boolean;
   /** The row key of the session on screen: a folded subagent thread keeps this one row. */
@@ -353,7 +354,7 @@ export function sessionThreadFolds(input: {
       hasFoldedByDefault: id => collapsed.has(id) || (!open.has(id) && foldAll !== "expanded"),
       filtering: input.filtering,
       ...(input.contextOpen ? { hasContext: (id: string) => collapsed.has(id) } : {}),
-      ...(input.archive || input.contextOpen ? { foldsSubagents: true } : {}),
+      ...(input.contextOpen ? { foldsSubagents: true } : {}),
       ...(input.currentRowKey ? { current: input.currentRowKey } : {}),
     },
     subagentThreads: {

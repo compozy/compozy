@@ -150,9 +150,9 @@ export function threadCollapsed(
 }
 
 /**
- * A subagent row that stays out of its thread's fold. Outside the archive and a filtered list a
- * revealed subagent never folds away (nav VC-02). There, subagent rows are the list's own rows: they
- * fold with the thread, except the one on screen. Rows, visible order and keyboard share this.
+ * A subagent row that stays out of its thread's fold. A revealed subagent never folds away (nav
+ * VC-02). In a filtered list, subagent rows are the list's matches: they fold with the thread, except
+ * the one on screen. Rows, visible order and keyboard share this.
  */
 export function subagentStaysOpen(
   session: SessionPayload,

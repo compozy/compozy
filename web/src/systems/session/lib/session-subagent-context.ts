@@ -18,8 +18,10 @@ import { sessionComputerOf, sessionRowKey, sessionRowKeyFor } from "./session-ro
  *   ancestor that is on the page or is not itself a subagent (that ancestor
  *   leads its thread).
  * - Archived shelf: an archived subagent session nests like a search match, so
- *   an active parent leads its thread as a context row. One whose parent is on
- *   the page stays out: that parent's subagent list already shows it.
+ *   an active parent leads its thread as a context row. One whose archived parent
+ *   is on the page stays out: that parent's subagent list already shows it. A
+ *   context parent the catalog read as an ancestor is active, and its subagent
+ *   list hides archived rows, so the child stays a row.
  * - Deleted ancestor: when a hop's detail read answers not found, the rows
  *   below it stay visible; the outermost one leads its thread and the sidebar
  *   labels it `Subagent of a deleted session` (COPY.md), the one case where a
@@ -131,6 +133,10 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
   // A viewed subagent whose ancestry is gone has no anchor: it leads the list.
   const orphans: SessionPayload[] = [];
   const walks = targets.map(target => [target, walkAncestors(target, onPage, input)] as const);
+  // Ancestors the catalog sent only to hold the page's rows: their subagent lists hide archived rows.
+  const contextRows = new Set(
+    input.sessions.flatMap(session => (session.listContext ? [sessionRowKeyFor(session)] : []))
+  );
   // On-page rows that anchor another target's chain, directly or through off-page ancestors:
   // their branch is the only one that shows those deeper rows, so they stay session rows.
   const anchors = new Set(
@@ -146,7 +152,8 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
       input.archiveShelf &&
       !input.searching &&
       onPage.has(targetKey) &&
-      !anchors.has(targetKey)
+      !anchors.has(targetKey) &&
+      !contextRows.has(walk.anchorId)
     ) {
       // Its parent is on the shelf, and that parent's subagent list shows it.
       dropped.add(targetKey);

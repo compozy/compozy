@@ -1,5 +1,3 @@
-import { useActiveWorkspace } from "@/systems/workspace";
-
 import type { SessionListFilterState } from "../lib/session-list-filter";
 import {
   useSessionListAgentOptions,
@@ -22,12 +20,10 @@ export function useSessionListViewFilter(view: {
   listFilters: SessionListFilterState;
   setListFilters: (filters: SessionListFilterState) => void;
 }): SessionListViewFilter {
-  const { registeredWorkspaces } = useActiveWorkspace();
   const agents = useSessionListAgentOptions();
-  // Project names this computer's projects, so only a local list that spans them offers it.
+  // Project names this computer's projects, so only a local list that spans them offers it. The
+  // view already holds the catalog it read: the Filter adds no read of its own.
   const projects =
-    view.allProjects === true && view.computerId === undefined
-      ? (view.workspaces ?? registeredWorkspaces)
-      : null;
+    view.allProjects === true && view.computerId === undefined ? (view.workspaces ?? null) : null;
   return { agents, projects, filters: view.listFilters, onChange: view.setListFilters };
 }

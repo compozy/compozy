@@ -17,6 +17,7 @@ import {
   filterThreadSessions,
   isOrphanedSubagentSession,
 } from "../session-hierarchy";
+import { sessionCatalogPageRows } from "../session-catalog-ancestors";
 import { subagentContextRequests, withSubagentContext } from "../session-subagent-context";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -373,6 +374,24 @@ describe("subagent context", () => {
       "archived-parent",
       "active",
     ]);
+  });
+
+  // Invariant: the archive envelope sends an archived subagent in `sessions` and its active parent
+  // in `ancestors`. That parent's subagent list hides archived rows, so the child stays a row.
+  it("Should keep an archived subagent under a catalog context parent on the Archived shelf", () => {
+    const active = treeSession("active");
+    const archived = {
+      ...subagent("archived-sub", "active"),
+      archived_at: "2026-10-08T13:00:00Z",
+    };
+    const page = sessionCatalogPageRows({ sessions: [archived], ancestors: [active] });
+    const input = { sessions: page, searching: false, archiveShelf: true };
+
+    expect(subagentContextRequests({ ...input, loaded: new Map() })).toEqual([]);
+    const listed = withSubagentContext({ ...input, loaded: new Map() });
+    expect(ids(listed)).toEqual(["active", "archived-sub"]);
+    expect(listed[0]?.listContext).toBe(true);
+    expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["active"]);
   });
 
   // Invariant: a subagent row whose own subagents are on the shelf stays a session row, since

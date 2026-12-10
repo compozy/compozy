@@ -612,7 +612,7 @@ describe("archive and Filter thread folds", () => {
       currentRowKey: input.current,
     }).collapsedThreads;
 
-  it("Should fold archive threads, subagents included, until the operator opens one", () => {
+  it("Should fold archive threads, but never their subagents, until the operator opens one", () => {
     const threads = buildSessionListThreads(
       [session("root"), session("child", undefined, "root"), subagent("sub", "root")],
       ""
@@ -621,7 +621,11 @@ describe("archive and Filter thread folds", () => {
     expect(threadCollapsed(threads[0]!, folds({}))).toBe(false);
     expect(threadVisibleOrder(threads, folds({}))).toEqual(["root", "child", "sub"]);
     expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
-    expect(threadVisibleOrder(threads, folds({ archive: true }))).toEqual(["root"]);
+    // The archive lists a subagent only under a parent whose own list hides archived rows.
+    expect(threadVisibleOrder(threads, folds({ archive: true }))).toEqual(["root", "sub"]);
+    expect(threadVisibleOrder(threads, folds({ contextOpen: true, collapsed: ["root"] }))).toEqual([
+      "root",
+    ]);
   });
 
   it("Should open a context row's thread while a Filter applies, unless folded by hand", () => {
@@ -657,10 +661,9 @@ describe("archive and Filter thread folds", () => {
       ""
     );
 
-    expect(threadVisibleOrder(plain, folds({ archive: true, current: "sub" }))).toEqual([
-      "root",
-      "sub",
-    ]);
+    expect(
+      threadVisibleOrder(plain, folds({ contextOpen: true, collapsed: ["root"], current: "sub" }))
+    ).toEqual(["root", "sub"]);
     expect(threadVisibleOrder(annotated, folds({ contextOpen: true, current: "viewed" }))).toEqual([
       "lead",
       "viewed",
