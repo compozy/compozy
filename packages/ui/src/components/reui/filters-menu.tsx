@@ -13,7 +13,7 @@ import {
 import { Input } from "../input";
 import { ScrollArea } from "../scroll-area";
 import type { Filter, FilterFieldConfig } from "./filter-types";
-import { createFilter } from "./hooks/filter-helpers";
+import { createFilter, fieldOpensSubmenu } from "./hooks/filter-helpers";
 import type { FilterI18nConfig } from "./hooks/use-filter-context";
 import { useFilterContext } from "./hooks/use-filter-context";
 import { useFilterSubmenuContent } from "./hooks/use-filter-submenu-content";
@@ -195,20 +195,16 @@ function FiltersMenuFieldList<T = unknown>({
   return filteredFields.map((field, index) => {
     const isHighlighted = rootHighlightedIndex === index;
     const itemId = `${rootId}-item-${index}`;
-    // A field with its own picker (`optionsRenderer`) needs no option list to open a submenu.
-    const hasSubMenu =
-      (field.type === "select" || field.type === "multiselect") &&
-      (Boolean(field.options?.length) || field.optionsRenderer !== undefined);
-
-    if (hasSubMenu) {
+    if (fieldOpensSubmenu(field)) {
       const isMultiSelect = field.type === "multiselect";
       const fieldKey = field.key as string;
       const sessionFilterId = sessionFilterIds[fieldKey];
-      // One chip per field: without multiple chips, the menu edits the field's chip in place.
-      const sessionFilter = sessionFilterId
-        ? filters.find(candidate => candidate.id === sessionFilterId)
-        : isMultiSelect && !allowMultiple
-          ? filters.find(candidate => candidate.field === fieldKey)
+      // One chip per field: without multiple chips, the menu edits the field's chip in place. The
+      // owner may rebuild that chip with its own id, so the field finds it, not the id first made.
+      const sessionFilter = !allowMultiple
+        ? filters.find(candidate => candidate.field === fieldKey)
+        : sessionFilterId
+          ? filters.find(candidate => candidate.id === sessionFilterId)
           : null;
       const currentValues = sessionFilter?.values || [];
       const operator = sessionFilter?.operator ?? field.defaultOperator ?? "is_any_of";

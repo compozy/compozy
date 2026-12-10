@@ -1,8 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Button, Filters, FiltersWithSearch, type FilterFieldsConfig } from "@compozy/ui";
+import {
+  Button,
+  Filters,
+  FiltersWithSearch,
+  type Filter,
+  type FilterFieldConfig,
+  type FilterFieldsConfig,
+} from "@compozy/ui";
 
 const FIELDS: FilterFieldsConfig<boolean> = [
   {
@@ -67,8 +75,11 @@ describe("Filters public surface", () => {
   });
 
   // A field that draws its own picker (`optionsRenderer`) opens it without a static option list.
+  // jsdom has no geometry for a submenu's hover guard: a pointer crossing from the trigger closes
+  // the submenu on the way. The keyboard opens it, and the pointer check would only see the parent
+  // menu's guard layer.
   it("Should open a field's own picker when it lists no options", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     const onChange = vi.fn();
 
     render(
@@ -98,12 +109,42 @@ describe("Filters public surface", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Add filter" }));
-    await user.click(await screen.findByRole("option", { name: "Model" }));
+    const model = await screen.findByRole("option", { name: "Model" });
+    act(() => model.focus());
+    await user.keyboard("{ArrowRight}");
     await user.click(await screen.findByRole("button", { name: "Pick GPT" }));
 
     expect(onChange).toHaveBeenCalledWith([
       expect.objectContaining({ field: "model", values: ["codex/gpt"] }),
     ]);
+  });
+
+  // The searchable menu's keyboard opens a picker field too: Enter never adds it empty.
+  it("Should open a field's own picker from the search field's keyboard", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onChange = vi.fn();
+    render(<PickerFilters filters={[]} onChange={onChange} />);
+
+    await openModelPicker(user);
+    await user.click(await screen.findByRole("button", { name: "Pick GPT" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith([
+      expect.objectContaining({ field: "model", values: ["codex/gpt"] }),
+    ]);
+  });
+
+  // Without multiple chips the menu edits the field's one chip. An owner that rebuilds the chip
+  // with its own stable id, and keeps only the first chip per field, still gets every pick.
+  it("Should keep two picks in one open picker when the owner rebuilds the chip id", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<StableChipOwner />);
+
+    await openModelPicker(user);
+    await user.click(await screen.findByRole("button", { name: "Pick GPT" }));
+    await user.click(screen.getByRole("button", { name: "Pick Opus" }));
+
+    expect(screen.getByTestId("model-values")).toHaveTextContent("codex/gpt,claude/opus");
   });
 
   it("Should resolve FiltersWithSearch from @compozy/ui as a distinct searchable variant", () => {
@@ -128,3 +169,67 @@ describe("Filters public surface", () => {
     expect(FiltersWithSearch).not.toBe(Filters);
   });
 });
+
+const PICKER_FIELD: FilterFieldConfig<string> = {
+  key: "model",
+  label: "Model",
+  type: "multiselect",
+  options: [],
+  optionsRenderer: ({ values, onChange: pick }) => (
+    <>
+      <button type="button" onClick={() => pick([...values, "codex/gpt"])}>
+        Pick GPT
+      </button>
+      <button type="button" onClick={() => pick([...values, "claude/opus"])}>
+        Pick Opus
+      </button>
+    </>
+  ),
+};
+
+function PickerFilters({
+  filters,
+  onChange,
+}: {
+  filters: Filter<string>[];
+  onChange: (filters: Filter<string>[]) => void;
+}) {
+  return (
+    <FiltersWithSearch<string>
+      allowMultiple={false}
+      fields={[PICKER_FIELD]}
+      filters={filters}
+      onChange={onChange}
+      showChips={false}
+      trigger={
+        <Button size="sm" variant="ghost" aria-label="Add filter">
+          Filter
+        </Button>
+      }
+    />
+  );
+}
+
+/** Stores values, not chips, and rebuilds the field's chip with a stable id each render. */
+function StableChipOwner() {
+  const [values, setValues] = useState<string[]>([]);
+  const filters: Filter<string>[] =
+    values.length > 0 ? [{ id: "stable-model", field: "model", operator: "is", values }] : [];
+  return (
+    <>
+      <PickerFilters
+        filters={filters}
+        onChange={next => setValues(next.find(chip => chip.field === "model")?.values ?? [])}
+      />
+      <span data-testid="model-values">{values.join(",")}</span>
+    </>
+  );
+}
+
+/** Opens the add-filter menu and the Model picker from the search field's keyboard. */
+async function openModelPicker(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Add filter" }));
+  const search = await screen.findByPlaceholderText("Filter...");
+  act(() => search.focus());
+  await user.keyboard("{ArrowDown}{Enter}");
+}
