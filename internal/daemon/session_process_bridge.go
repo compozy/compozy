@@ -29,8 +29,7 @@ func processOwner(info *session.Info) sessionprocess.Owner {
 		ProfileID:         info.ProfileID,
 		Name:              info.Name,
 		LeaderKernelToken: info.LeaderKernelToken,
-		Live:              info.State != session.StateStopped && info.State != session.StateOrphaned && info.ArchivedAt == nil,
-		Starting:          processOwnerStarting(info.State, info.RuntimeStatus),
+		Live:              !session.IsTerminalState(info.State) && info.ArchivedAt == nil,
 	}
 	if info.Liveness != nil {
 		o.LeaderPID = info.Liveness.SubprocessPID

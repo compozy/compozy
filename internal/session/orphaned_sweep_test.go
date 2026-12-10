@@ -73,6 +73,27 @@ func (c *orphanSweepCatalog) has(id string) bool {
 	return ok
 }
 
+func TestOrphanedStateIsTerminal(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []State{StateStopped, StateOrphaned} {
+		if !IsTerminalState(state) {
+			t.Fatalf("IsTerminalState(%q) = false, want true", state)
+		}
+		if IsLiveState(state) {
+			t.Fatalf("IsLiveState(%q) = true, want false", state)
+		}
+	}
+	for _, state := range []State{StateStarting, StateActive, StateStopping, ""} {
+		if IsTerminalState(state) {
+			t.Fatalf("IsTerminalState(%q) = true, want false", state)
+		}
+		if !IsLiveState(state) {
+			t.Fatalf("IsLiveState(%q) = false, want true", state)
+		}
+	}
+}
+
 func TestCatalogStatusResolvesOrphanedCatalogRow(t *testing.T) {
 	t.Parallel()
 

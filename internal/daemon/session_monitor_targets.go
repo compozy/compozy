@@ -124,7 +124,6 @@ func settledBadgeState(state string) bool {
 // monitorTargetState folds a stopped session to a final state: its badge can still describe why it
 // stopped, such as pending authentication, but a stopped session cannot make progress on its own.
 // A session the daemon stopped and did not resume is reported apart, because its work did not end.
-// A live session whose last turn failed reports failed, and turnFailed is true.
 func monitorTargetState(info *session.Info) (state string, turnFailed bool) {
 	if info.State == session.StateOrphaned {
 		return monitorpkg.TargetStateGone, false
