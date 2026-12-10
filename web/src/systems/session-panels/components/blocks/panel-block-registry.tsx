@@ -5,6 +5,7 @@ import { ActionBlock, MenuBlock } from "./action-blocks";
 import { AttentionBlock } from "./attention-block";
 import { CompareBlock } from "./compare-block";
 import { ComposerBlock } from "./composer-block";
+import { DagBlock } from "./dag-block-lazy";
 import { EmptyBlock, MetricGridBlock, ProgressBlock } from "./data-blocks";
 import { FeedBlock } from "./feed-block";
 import { FormBlock } from "./form-block";
@@ -14,7 +15,20 @@ import { ListBlock } from "./list-block";
 import { BannerBlock, SectionBlock, SplitBlock, TabsBlock } from "./layout-blocks";
 import { MediaStripBlock } from "./media-strip-block";
 import { TextBlock } from "./text-block";
-import { TimelineBlock } from "./timeline-block";
+import { LanesBlock, TimelineBlock } from "./timeline-block";
+import {
+  ActivityLogBlock,
+  BranchGraphBlock,
+  ChecksBlock,
+  ConflictMatrixBlock,
+  FindingsBlock,
+} from "./viz-history-blocks";
+import {
+  BudgetMeterBlock,
+  CriticalPathBlock,
+  RunTransitBlock,
+  StageTrackBlock,
+} from "./viz-progress-blocks";
 
 export type PanelBlockRenderer = ComponentType<{ block: PanelBlock }>;
 
@@ -44,6 +58,18 @@ export const PANEL_BLOCK_RENDERERS: Readonly<Record<string, PanelBlockRenderer>>
   graph: GraphBlock,
   media_strip: MediaStripBlock,
   compare: CompareBlock,
+  // Rich visualizations (`_uiux.md` S5). Each carries a required fallback to a kind above.
+  stage_track: StageTrackBlock,
+  critical_path: CriticalPathBlock,
+  budget_meter: BudgetMeterBlock,
+  dag: DagBlock,
+  activity_log: ActivityLogBlock,
+  lanes: LanesBlock,
+  branch_graph: BranchGraphBlock,
+  conflict_matrix: ConflictMatrixBlock,
+  findings: FindingsBlock,
+  checks: ChecksBlock,
+  run_transit: RunTransitBlock,
 };
 
 export const SUPPORTED_PANEL_BLOCKS: readonly string[] = Object.keys(PANEL_BLOCK_RENDERERS);

@@ -1,0 +1,275 @@
+// Suite: rich visualization blocks (`_uiux.md` S5)
+// Invariant: each of the 11 visualization kinds draws through the one registry with its
+// production renderer, never its fallback, when the host supports it. Its pure adapter maps
+// wire fields to component props and drops data the wire contract cannot place (unknown lanes,
+// stages or unsafe links). A kind the host does not know walks its fallback chain. The DAG keeps
+// a keyboard-reachable List view, pressed rows and an Open session action on the selected node.
+// Boundary IN: registry, block view, renderers and adapters with the shared wire fixtures, the
+// graph canvas library mocked at its render boundary.
+// Boundary OUT: transport and frames (panel session suite), component internals (packages/ui).
+
+import { UIProvider } from "@compozy/ui";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { panelDagModel } from "../lib/panel-dag-layout";
+import {
+  criticalPathModel,
+  formatBudgetValue,
+  panelVizLink,
+  runTransitModel,
+  stageTrackModel,
+} from "../lib/panel-viz-adapters";
+import { findingSeverity } from "../lib/panel-viz-status";
+import {
+  ACTIVITY_LOG_BLOCK,
+  CRITICAL_PATH_BLOCK,
+  DAG_BLOCK,
+  RUN_TRANSIT_BLOCK,
+  STAGE_TRACK_BLOCK,
+  VISUALIZATION_FIXTURES,
+} from "../mocks/panel-fixtures";
+import { createPanelActionStore } from "../stores/panel-action-store";
+import type { PanelBlock } from "../types";
+
+vi.mock("@xyflow/react", async importOriginal => ({
+  ...(await importOriginal<typeof import("@xyflow/react")>()),
+  Background: () => null,
+  ReactFlow: (props: { children?: ReactNode }) => (
+    <div data-testid="dag-canvas">{props.children}</div>
+  ),
+}));
+
+function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> = {}) {
+  const host: PanelBlockHost = {
+    extensionName: "spec-cycle",
+    actions: createPanelActionStore(),
+    runAction: vi.fn(async () => true),
+    renderBlocks: children => <PanelBlockList blocks={children} />,
+    headerCondensed: false,
+    ...overrides,
+  };
+  return render(
+    <UIProvider>
+      <PanelBlockHostContext value={host}>
+        <PanelBlockList blocks={blocks} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+function kindSlot(container: HTMLElement, kind: string): HTMLElement {
+  const slot = container.querySelector<HTMLElement>(
+    `[data-slot="panel-${kind.replaceAll("_", "-")}-block"]`
+  );
+  if (!slot) throw new Error(`the ${kind} renderer did not draw`);
+  return slot;
+}
+
+describe("visualization block adapters", () => {
+  it("Should keep same-origin paths and HTTPS links and drop every other target", () => {
+    expect(panelVizLink({ label: "Open", url: "/agents/a/sessions/b" })).toEqual({
+      label: "Open",
+      href: "/agents/a/sessions/b",
+    });
+    expect(panelVizLink({ label: "PR", url: "https://github.com/o/r/pull/1" })).toEqual({
+      label: "PR",
+      href: "https://github.com/o/r/pull/1",
+      external: true,
+    });
+    expect(panelVizLink({ label: "Bad", url: "javascript:alert(1)" })).toBeUndefined();
+    expect(panelVizLink({ label: "Plain", url: "http://example.com" })).toBeUndefined();
+    expect(panelVizLink({ label: "Proto", url: "//example.com" })).toBeUndefined();
+  });
+
+  it("Should format budget totals as money or compact counts", () => {
+    expect(formatBudgetValue(13.8, "usd")).toBe("$13.80");
+    expect(formatBudgetValue(1_140_000, "tokens")).toBe("1.14M");
+    expect(formatBudgetValue(840_000, "tokens")).toBe("840k");
+  });
+
+  it("Should drop stage loops to unknown stages or without a positive count", () => {
+    const { loops } = stageTrackModel({
+      ...STAGE_TRACK_BLOCK,
+      loops: [
+        { id: "ok", from: "combine", to: "build", count: 1 },
+        { id: "gone", from: "combine", to: "nowhere", count: 2 },
+        { id: "zero", from: "review", to: "build", count: 0 },
+      ],
+    });
+    expect(loops.map(loop => loop.id)).toEqual(["ok"]);
+  });
+
+  it("Should map the span reference to its code and skip spans on unknown lanes", () => {
+    const { spans } = criticalPathModel({
+      ...CRITICAL_PATH_BLOCK,
+      spans: [
+        { id: "S1", ref: "S1", label: "Schema", lane: "backend", status: "done" },
+        { id: "X", label: "Lost", lane: "missing", status: "queued" },
+      ],
+    });
+    expect(spans).toEqual([
+      expect.objectContaining({ id: "S1", code: "S1", label: "Schema", status: "done" }),
+    ]);
+  });
+
+  it("Should clamp run progress to the unit range", () => {
+    expect(runTransitModel({ ...RUN_TRANSIT_BLOCK, progress: 1.4 }).progress).toBe(1);
+    expect(runTransitModel({ ...RUN_TRANSIT_BLOCK, progress: -0.2 }).progress).toBe(0);
+  });
+
+  it("Should read must-fix findings as blockers", () => {
+    expect(findingSeverity("must_fix")).toBe("blocker");
+    expect(findingSeverity("blocker")).toBe("blocker");
+    expect(findingSeverity("later")).toBe("deferred");
+    expect(findingSeverity("style")).toBe("nit");
+  });
+
+  it("Should derive the key path as the longest dependency chain when the wire marks none", () => {
+    expect([...panelDagModel(DAG_BLOCK).critical].sort()).toEqual(
+      ["S1", "S2", "S4", "S6", "S7", "S9"].sort()
+    );
+  });
+});
+
+describe("visualization block renderers", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("Should draw the stage track with each stage and its state", () => {
+    const { container } = renderBlocks([STAGE_TRACK_BLOCK]);
+    const slot = kindSlot(container, "stage_track");
+    expect(within(slot).getByRole("button", { name: "Combine: In progress" })).toBeVisible();
+    expect(within(slot).getByRole("button", { name: "About progress" })).toBeInTheDocument();
+  });
+
+  it("Should draw the critical path with coded spans", () => {
+    const { container } = renderBlocks([CRITICAL_PATH_BLOCK]);
+    const slot = kindSlot(container, "critical_path");
+    expect(
+      within(slot).getByRole("button", { name: /^S5 Async export queue runner/ })
+    ).toBeInTheDocument();
+  });
+
+  it("Should draw the budget meter parts", () => {
+    const { container } = renderBlocks([VISUALIZATION_FIXTURES.budget_meter]);
+    const slot = kindSlot(container, "budget_meter");
+    expect(within(slot).getByRole("list", { name: "Usage parts" })).toHaveTextContent("Building");
+  });
+
+  it("Should draw the dependency map", async () => {
+    const { container } = renderBlocks([DAG_BLOCK]);
+    expect(await screen.findByTestId("dag-canvas")).toBeInTheDocument();
+    expect(kindSlot(container, "dag")).toHaveAccessibleName("Parts");
+  });
+
+  it("Should draw the lanes with their titles", () => {
+    const { container } = renderBlocks([VISUALIZATION_FIXTURES.lanes]);
+    expect(kindSlot(container, "lanes")).toHaveTextContent("Conductor");
+  });
+
+  it("Should draw the activity log", () => {
+    const { container } = renderBlocks([ACTIVITY_LOG_BLOCK]);
+    expect(kindSlot(container, "activity_log")).toHaveTextContent("Sent back for a fix");
+  });
+
+  it("Should draw the branch graph on its branch", () => {
+    const { container } = renderBlocks([VISUALIZATION_FIXTURES.branch_graph]);
+    const slot = kindSlot(container, "branch_graph");
+    expect(
+      within(slot).getByRole("region", { name: /on feat\/billing-export$/ })
+    ).toBeInTheDocument();
+  });
+
+  it("Should draw the conflict matrix with the open overlap", () => {
+    const { container } = renderBlocks([VISUALIZATION_FIXTURES.conflict_matrix]);
+    expect(kindSlot(container, "conflict_matrix")).toHaveTextContent("1 conflict open");
+  });
+
+  it("Should draw the findings", () => {
+    const { container } = renderBlocks([VISUALIZATION_FIXTURES.findings]);
+    const slot = kindSlot(container, "findings");
+    expect(
+      within(slot).getByRole("button", { name: /Expired download links return an empty file/ })
+    ).toBeInTheDocument();
+  });
+
+  it("Should draw the checks with the failed one", () => {
+    const { container } = renderBlocks([VISUALIZATION_FIXTURES.checks]);
+    const slot = kindSlot(container, "checks");
+    expect(within(slot).getByRole("button", { name: /Web type check, Failed/ })).toBeVisible();
+  });
+
+  it("Should draw the run transit with an external link in a new tab", () => {
+    const { container } = renderBlocks([RUN_TRANSIT_BLOCK]);
+    const slot = kindSlot(container, "run_transit");
+    expect(
+      within(slot).getByRole("progressbar", { name: /^Combined work to Pull request #418/ })
+    ).toBeInTheDocument();
+    const link = within(slot).getByRole("link", { name: /Open #418/ });
+    expect(link).toHaveAttribute("href", "https://github.com/compozy/compozy/pull/418");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("Should walk the fallback chain of a kind the host does not know", () => {
+    renderBlocks([
+      {
+        type: "future_kind",
+        fallback: { ...STAGE_TRACK_BLOCK, title: "Stages from the chain" },
+      },
+    ]);
+    expect(screen.getByRole("region", { name: "Stages from the chain" })).toBeInTheDocument();
+  });
+
+  it("Should switch the dependency map to a List with pressed rows and open the node's session", async () => {
+    const onOpenSession = vi.fn();
+    renderBlocks([DAG_BLOCK], { onOpenSession });
+    await screen.findByTestId("dag-canvas");
+
+    const view = screen.getByRole("group", { name: "Parts view" });
+    fireEvent.click(within(view).getByRole("button", { name: "List" }));
+    expect(within(view).getByRole("button", { name: "List" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    const list = screen.getByRole("list", { name: "Parts" });
+    const queue = within(list).getByRole("button", { name: /^Queue/ });
+    expect(queue).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(queue);
+    expect(queue).toHaveAttribute("aria-pressed", "true");
+
+    const detail = screen.getByRole("region", { name: "Queue details" });
+    expect(within(detail).getByRole("button", { name: /^Writer/ })).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole("button", { name: "Open session" }));
+    expect(onOpenSession).toHaveBeenCalledWith("sess-s5");
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Close Queue details" }));
+    expect(screen.queryByRole("region", { name: "Queue details" })).not.toBeInTheDocument();
+  });
+
+  it("Should narrow the dependency map to the key path", async () => {
+    renderBlocks([{ ...DAG_BLOCK, table_fallback: true }]);
+    const keyPath = await screen.findByRole("button", { name: "Key path (6)" });
+    expect(keyPath).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(keyPath);
+    expect(keyPath).toHaveAttribute("aria-pressed", "true");
+    const rows = within(screen.getByRole("list", { name: "Parts" })).getAllByRole("button");
+    expect(rows).toHaveLength(6);
+  });
+
+  it("Should fold earlier activity behind a disclosure", async () => {
+    renderBlocks([ACTIVITY_LOG_BLOCK]);
+    const earlier = screen.getByRole("button", { name: "Show earlier activity (3)" });
+    expect(screen.queryByText("Approved the build plan and started work")).not.toBeInTheDocument();
+    fireEvent.click(earlier);
+    expect(await screen.findByText("Approved the build plan and started work")).toBeVisible();
+  });
+});

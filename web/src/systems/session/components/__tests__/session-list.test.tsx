@@ -1082,6 +1082,36 @@ describe("SessionList subagents", () => {
     expect(screen.getByTestId("session-sidebar-session-two-child")).toBeVisible();
   });
 
+  // Invariant (spec-cycle panel S5): a folded branch with live children names them in words,
+  // needs you over working; an open branch, or one whose children all rest, keeps its count.
+  it("Should summarize a folded branch's live children in words", () => {
+    const children = [
+      row("one", {}),
+      row("one-a", { lineage: lineage("one"), badge: "running" }),
+      row("one-b", { lineage: lineage("one"), badge: "running" }),
+      row("one-c", { lineage: lineage("one") }),
+      row("two", {}),
+      row("two-a", { lineage: lineage("two"), badge: "running" }),
+      row("two-b", { lineage: lineage("two"), badge: "waiting-for-input" }),
+      row("rest", {}),
+      row("rest-a", { lineage: lineage("rest") }),
+    ];
+    const list = renderList({ sessions: children, view: { ...view, foldAll: "collapsed" } });
+
+    expect(screen.getByRole("button", { name: "Toggle 3 sessions · 2 working" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    expect(screen.getByRole("button", { name: "Toggle 2 sessions · 1 needs you" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Toggle 1 child session" })).toBeVisible();
+
+    list.update(children, { ...view, foldAll: "collapsed", openThreadIds: ["one"] });
+    expect(screen.getByRole("button", { name: "Toggle 3 child sessions" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+  });
+
   // Invariant (#1846): Expand groups folds child session lists like Collapse all, opens no
   // subagent list, keeps a thread opened by hand open, and never hides a search result.
   it("Should fold child sessions and leave subagents closed under Expand groups", () => {

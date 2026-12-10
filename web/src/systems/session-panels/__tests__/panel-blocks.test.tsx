@@ -122,7 +122,8 @@ describe("panel block registry [UT-044]", () => {
   });
 
   it("Should advertise only the block types it draws", () => {
-    // The whole v1 catalog (`_dx.md` "Block catalog (v1)"): nothing more, nothing less.
+    // The whole v1 catalog (`_dx.md` "Block catalog (v1)") plus the rich visualization kinds
+    // (`_uiux.md` S5): nothing more, nothing less.
     expect([...SUPPORTED_PANEL_BLOCKS].sort()).toEqual(
       [
         "header",
@@ -145,6 +146,17 @@ describe("panel block registry [UT-044]", () => {
         "composer",
         "attention",
         "empty",
+        "stage_track",
+        "critical_path",
+        "budget_meter",
+        "dag",
+        "activity_log",
+        "lanes",
+        "branch_graph",
+        "conflict_matrix",
+        "findings",
+        "checks",
+        "run_transit",
       ].sort()
     );
   });

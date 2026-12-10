@@ -10,7 +10,11 @@ import {
   foldsByDefault as branchFoldsByDefault,
   sessionBranchFolded,
 } from "../../lib/session-annotated-fold";
-import { childSessionSignalState, isOrphanedSubagentSession } from "../../lib/session-hierarchy";
+import {
+  childSessionSignalState,
+  foldedChildSummary,
+  isOrphanedSubagentSession,
+} from "../../lib/session-hierarchy";
 import { subagentStaysOpen } from "../../lib/session-list-threads";
 import { hasRunningDescendant } from "../../lib/session-running";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
@@ -429,6 +433,7 @@ function SessionListBranchRow({
               ? childSessionSignalState(childSessions)
               : null
           }
+          childSummary={segment !== "children" ? foldedChildSummary(childSessions) : null}
           subagentCounts={subagentCounts}
           summary={summary}
           nested={nested && childSessions.length > 0}

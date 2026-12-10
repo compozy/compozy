@@ -206,6 +206,35 @@ export function childSessionSignalState(
   return signal;
 }
 
+/** The folded summary of a child-session branch: the counts a closed branch must not hide. */
+export interface FoldedChildSummary {
+  needsYou: number;
+  working: number;
+  text: string;
+}
+
+/**
+ * The trailing summary of a folded branch with live children (`_uiux.md` S1 sessions rail):
+ * "{n} sessions · {m} need you", else "{n} sessions · {w} working". A branch whose children
+ * all rest has no summary and keeps its plain count.
+ */
+export function foldedChildSummary(children: readonly SessionPayload[]): FoldedChildSummary | null {
+  let needsYou = 0;
+  let working = 0;
+  for (const child of children) {
+    const { state } = sessionBadgeSignal(child.badge);
+    if (state === "attention") needsYou += 1;
+    else if (state === "running") working += 1;
+  }
+  if (needsYou === 0 && working === 0) return null;
+  const total = `${children.length} ${children.length === 1 ? "session" : "sessions"}`;
+  const tail =
+    needsYou > 0
+      ? `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`
+      : `${working} working`;
+  return { needsYou, working, text: `${total} · ${tail}` };
+}
+
 /**
  * Active child work: a child that needs you, failed or stalled, or is in
  * flight — the states a folded branch signals on its toggle.
