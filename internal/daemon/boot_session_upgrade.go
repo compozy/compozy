@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 )
 
 const (
@@ -48,6 +50,7 @@ const (
 	bootSessionUpgradeUnchanged
 	bootSessionUpgradeOpened
 	bootSessionUpgradeDeferred
+	bootSessionUpgradeRefused
 )
 
 // bootSessionProgress serializes the restart journal's counts of one stage across the worker pool.
@@ -114,7 +117,6 @@ func upgradeBootSessionDatabases(
 	tracker := startBootSessionProgress(progress, globaldb.MigrationStageSessionHistoryUpgrade, len(infos))
 	defer tracker.finish()
 
-	refusals := make([]error, len(infos))
 	outcomes, pending := planBootSessionUpgrades(infos, watermarks)
 	pending = state.queueIdleUpgrades(infos, outcomes, pending, watermarks)
 	tracker.advance(int64(len(infos) - len(pending)))
@@ -127,15 +129,14 @@ func upgradeBootSessionDatabases(
 		}
 		info := infos[index]
 		group.Go(func() error {
-			err := upgrader.UpgradeSessionDatabase(groupCtx, info.ID)
-			if canceled := bootPassCanceled(groupCtx, err); canceled != nil {
-				return fmt.Errorf("daemon: retained session database upgrade canceled: %w", canceled)
+			outcome, err := upgradeBootSessionDatabase(groupCtx, state, upgrader, info)
+			if err != nil {
+				return err
 			}
-			if err == nil {
-				outcomes[index] = bootSessionUpgradeOpened
+			outcomes[index] = outcome
+			if outcome == bootSessionUpgradeOpened {
 				recordUpgradedBootSession(groupCtx, state, watermarks, info)
 			}
-			refusals[index] = err
 			tracker.advance(1)
 			return nil
 		})
@@ -155,20 +156,12 @@ func upgradeBootSessionDatabases(
 			ready = append(ready, infos[index])
 		}
 	}
-	failures := bootSessionFailures(infos, refusals)
-	// An unchanged session counts as readable, because its boot proof reads the database file.
-	if err := sharedSessionStorageFailure(len(ready)-counts[bootSessionUpgradeDeferred], failures); err != nil {
-		return nil, err
-	}
-	for index := range failures {
-		state.holdSession(ctx, bootStepDatabaseUpgrade, failures[index])
-	}
 	state.logger.InfoContext(ctx, "daemon: retained session databases ready",
 		"sessions", len(infos),
 		"unchanged_sessions", counts[bootSessionUpgradeUnchanged],
 		"opened_sessions", counts[bootSessionUpgradeOpened],
 		"deferred_sessions", counts[bootSessionUpgradeDeferred],
-		"refused_sessions", len(failures),
+		"refused_sessions", counts[bootSessionUpgradeRefused],
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
@@ -218,6 +211,27 @@ func recordUpgradedBootSession(
 	}
 	watermarks.recordVerified(info.ID)
 	watermarks.recordRecoveryReads(info.ID, before, rewindClear, restartSettled)
+}
+
+// upgradeBootSessionDatabase opens one retained history. A refused open keeps the session and its
+// files unchanged: corruption or a foreign database is the operator's diagnosis, not boot's.
+func upgradeBootSessionDatabase(
+	ctx context.Context,
+	state *bootState,
+	upgrader sessionDatabaseUpgrader,
+	info *session.Info,
+) (bootSessionUpgradeOutcome, error) {
+	if err := ctx.Err(); err != nil {
+		return bootSessionUpgradeSkipped, fmt.Errorf("daemon: retained session database upgrade canceled: %w", err)
+	}
+	err := upgrader.UpgradeSessionDatabase(ctx, info.ID)
+	if err == nil {
+		return bootSessionUpgradeOpened, nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return bootSessionUpgradeSkipped,
+			fmt.Errorf("daemon: retained session database upgrade canceled: %w", ctxErr)
+	}
 	identityRefused := errors.Is(err, sessiondb.ErrSessionDBOwnerMismatch) ||
 		errors.Is(err, sessiondb.ErrSessionDBOwnerMissing) ||
 		errors.Is(err, sessiondb.ErrSessionDBFamilyChanged)

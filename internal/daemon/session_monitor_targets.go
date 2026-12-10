@@ -85,6 +85,9 @@ func readMonitorTarget(
 			// profile: a foreign state could settle the wait and reveal work this scope cannot read.
 			// Report it unknown so it never satisfies a condition and the authored expiry decides.
 			status.State = monitorpkg.TargetStateUnknown
+		}
+		if info.State == session.StateOrphaned {
+			status.State = monitorpkg.TargetStateGone
 			return status
 		}
 		status.Name = info.Name
@@ -123,6 +126,9 @@ func settledBadgeState(state string) bool {
 // A session the daemon stopped and did not resume is reported apart, because its work did not end.
 // A live session whose last turn failed reports failed, and turnFailed is true.
 func monitorTargetState(info *session.Info) (state string, turnFailed bool) {
+	if info.State == session.StateOrphaned {
+		return monitorpkg.TargetStateGone, false
+	}
 	badge := session.BadgeForInfo(info)
 	if session.TurnFailedAttention(info, badge) {
 		return monitorpkg.TargetStateFailed, true

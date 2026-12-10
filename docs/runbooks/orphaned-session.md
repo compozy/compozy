@@ -7,8 +7,8 @@ directory under `~/.compozy/sessions/<id>/` is gone. The row survives while `met
 ## What changed
 
 - `orphaned` is a declared session state, not an ad-hoc string. It is catalog-only: a
-  `meta.json` with `state: orphaned` is refused, and start, resume, prompt, attach, and
-  heartbeat wake never treat the row as live.
+  `meta.json` with `state: orphaned` is refused. Filesystem-backed execution cannot open a
+  missing directory.
 - `GET /api/sessions/{id}` returns `200` with `state: "orphaned"` and the diagnostic
   `session_directory_missing` instead of `404 session_not_found`.
 - `compozy session remove <id>` and `DELETE /api/workspaces/{ws}/sessions/{id}` delete the
@@ -43,6 +43,8 @@ input queue, pending interactions, work links, placements, and permission log ro
 `deleted_session_budget_lineage`, the telemetry `event_summaries` audit log, and every child
 session directory. Subagent results are written to the audit ledger as
 `session.subagents.exported` before the cascade.
+If that export fails, deletion of either an orphaned or ordinary session fails until the audit
+ledger is writable, so its subagent results are retained.
 
 If the CLI reports `session_is_instance_main`, the row cannot be removed while the instance
 still points at it.
