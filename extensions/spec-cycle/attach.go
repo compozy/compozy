@@ -39,14 +39,14 @@ func (p *provider) attachTool(ctx context.Context, req sdk.ToolRequest[attachInp
 func (p *provider) attach(
 	ctx context.Context, host hostAPI, workspace sdk.ExtensionToolWorkspaceScope, session, invocation, specDir string,
 ) (attachment, error) {
-	root, dir, err := resolveSpecDirectory(workspace.Root, specDir)
+	root, dir, err := resolveSpecDirectory(ctx, workspace.Root, specDir)
 	if err != nil {
 		return attachment{}, err
 	}
 	var status contracts.SessionStatus
 	target := contracts.SessionTargetParams{WorkspaceID: workspace.ID, SessionID: session}
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target, &status); err != nil {
-		return attachment{}, err
+		return attachment{}, fmt.Errorf("read session status for attachment: %w", err)
 	}
 	role := map[string]string{
 		"spec_conductor":   conductorRole,
@@ -68,7 +68,7 @@ func (p *provider) attach(
 	if existing != nil && existing.Kind != role {
 		return attachment{}, sdk.NewInvalidParamsError("The session already has a different spec-cycle role", nil)
 	}
-	if err := p.saveAttachment(binding); err != nil {
+	if err := p.saveAttachment(ctx, binding); err != nil {
 		return attachment{}, err
 	}
 	if existing != nil {
@@ -85,19 +85,25 @@ func (p *provider) attach(
 		params,
 		&contracts.SessionsAnnotateResult{},
 	); err != nil {
-		return attachment{}, err
+		return attachment{}, fmt.Errorf("annotate attached session: %w", err)
 	}
 	p.bindingChanged(binding)
 	return binding, nil
 }
 
-func resolveSpecDirectory(root, dir string) (string, string, error) {
+func resolveSpecDirectory(ctx context.Context, root, dir string) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	if !filepath.IsAbs(root) || !filepath.IsAbs(dir) {
 		return "", "", sdk.NewInvalidParamsError("Use an absolute spec directory in the workspace", nil)
 	}
 	resolvedRoot, resolvedDir, err := fileutil.ResolveExistingPathWithinRoot(root, dir)
 	if err != nil {
 		return "", "", sdk.NewInvalidParamsError("Use an existing spec directory in the workspace", nil)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", err
 	}
 	info, err := os.Stat(resolvedDir)
 	if err != nil || !info.IsDir() {
@@ -111,11 +117,14 @@ func (p *provider) attachmentPath(workspace, session string) string {
 	return filepath.Join(p.dataRoot, "spec-cycle-attachments", fmt.Sprintf("%x.json", key))
 }
 
-func (p *provider) loadAttachment(workspace, session string) (attachment, error) {
+func (p *provider) loadAttachment(ctx context.Context, workspace, session string) (attachment, error) {
 	var binding attachment
+	if err := ctx.Err(); err != nil {
+		return binding, err
+	}
 	data, err := fileutil.ReadPrivateFile(p.attachmentPath(workspace, session))
 	if err != nil {
-		return binding, err
+		return binding, fmt.Errorf("read spec-cycle attachment: %w", err)
 	}
 	if err := json.Unmarshal(data, &binding); err != nil {
 		return binding, fmt.Errorf("decode spec-cycle attachment: %w", err)
@@ -126,8 +135,8 @@ func (p *provider) loadAttachment(workspace, session string) (attachment, error)
 	return binding, nil
 }
 
-func (p *provider) saveAttachment(binding attachment) error {
-	existing, err := p.loadAttachment(binding.Workspace, binding.Session)
+func (p *provider) saveAttachment(ctx context.Context, binding attachment) error {
+	existing, err := p.loadAttachment(ctx, binding.Workspace, binding.Session)
 	if err == nil && existing == binding {
 		return nil
 	}
@@ -138,13 +147,22 @@ func (p *provider) saveAttachment(binding attachment) error {
 	// A retry reuses the record if the host did not acknowledge annotation.
 	data, err := json.Marshal(binding)
 	if err != nil {
+		return fmt.Errorf("encode spec-cycle attachment: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	path := p.attachmentPath(binding.Workspace, binding.Session)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create spec-cycle attachment directory: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return fileutil.AtomicWritePrivateFile(path, data)
+	if err := fileutil.AtomicWritePrivateFile(path, data); err != nil {
+		return fmt.Errorf("write spec-cycle attachment: %w", err)
+	}
+	return nil
 }
 
 func findAnnotation(
@@ -158,7 +176,7 @@ func findAnnotation(
 	}
 	var result contracts.SessionsAnnotatedListResult
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsList, params, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("look up session annotation: %w", err)
 	}
 	for _, row := range result.Sessions {
 		if row.ID == session && row.Annotation.Namespace == Name {

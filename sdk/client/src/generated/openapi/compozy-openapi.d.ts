@@ -16283,6 +16283,7 @@ export interface components {
     PanelFileEdits: {
       edits: components["schemas"]["PanelFileEdit"][];
       path: string;
+      recorded?: boolean;
       resolved_by?: string;
     };
     PanelFilter: {

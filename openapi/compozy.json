@@ -26254,6 +26254,9 @@
           "path": {
             "type": "string"
           },
+          "recorded": {
+            "type": "boolean"
+          },
           "resolved_by": {
             "type": "string"
           }

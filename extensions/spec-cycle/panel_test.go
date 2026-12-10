@@ -1,7 +1,10 @@
 package speccycle
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +17,73 @@ import (
 
 func TestSpecCyclePanelStates(t *testing.T) {
 	t.Parallel()
+	t.Run("Should capitalize a Unicode build layer without corrupting its label", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		source.Plan[0].Layer = "équipe"
+		tree, _ := buildPanel(&source, "", 0)
+		path := panelTestBlock(t, &tree, "overview", "critical_path")
+		if !slices.ContainsFunc(path.Lanes, func(lane contracts.PanelNode) bool { return lane.Title == "Équipe" }) {
+			t.Fatalf("critical path lanes = %+v", path.Lanes)
+		}
+	})
+
+	t.Run("Should report incomplete reviewer findings without declaring the review clean", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		var findings strings.Builder
+		if _, err := findings.WriteString("# Blockers\n"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i <= maxParts; i++ {
+			if _, err := fmt.Fprintf(&findings, "## B%d [verified]: Repaired finding\n", i); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := findings.WriteString("## Open: Still needs a fix\n"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "review.md"), []byte(findings.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		source := samplePanelSnapshot()
+		source.Attachment.Root, source.Attachment.SpecDir = root, root
+		source.Run.Reviewers = []reviewerRun{{Session: "sess-review", State: reviewerComplete, Path: "review.md"}}
+		source.readSpecAndFindings(t.Context())
+		model := derivePanel(&source)
+		story, blocks := model.review()
+		if !source.FindingsIncomplete || len(source.Findings) != maxParts || !strings.Contains(story, "incomplete") {
+			t.Fatalf("findings count = %d, partial = %v, story = %q", len(source.Findings), source.Partial, story)
+		}
+		if repair := blocks[0].Stages[1]; repair.Meta != "" || repair.Status != queued {
+			t.Fatalf("repair stage = %+v, want unresolved status", repair)
+		}
+	})
+
+	t.Run("Should distinguish open findings from dispatched repairs", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		source.Findings, _ = parseFindings("# Blockers\n## B1: Duplicate export", "sess-review")
+		model := derivePanel(&source)
+		if got := model.reviewNotice(model.openBlockers()).summary; !strings.Contains(got, "needs a fix") {
+			t.Fatalf("new finding notice = %q", got)
+		}
+		source.Findings[0].value.Disposition = findingSentBack
+		if got := model.reviewNotice(model.openBlockers()).summary; !strings.Contains(got, "sent it back") {
+			t.Fatalf("dispatched finding notice = %q", got)
+		}
+	})
+
+	t.Run("Should honor a canceled offline render", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := RenderPanelOffline(ctx, root, root, OfflineFacts{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("offline render error = %v, want context cancellation", err)
+		}
+	})
+
 	t.Run("Should show short build plan labels alongside the full scopes", func(t *testing.T) {
 		t.Parallel()
 		data, err := os.ReadFile("testdata/panel-sample/billing-export/_slices.md")
@@ -99,7 +169,7 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		}, phase: "Combining", block: "conflict_matrix", text: "Handled by conductor"},
 		{name: "Should display review findings as conductor work", setup: func(s *snapshot) {
 			s.Run.Reviewers = []reviewerRun{{Session: "sess-review", State: running}}
-			s.Findings = parseFindings("# Blockers\n## B1: Duplicate export", "sess-review")
+			s.Findings, _ = parseFindings("# Blockers\n## B1: Duplicate export", "sess-review")
 		}, phase: "Reviewing", block: "findings", text: "Duplicate export", badgeTab: reviewTab, tabCount: 1},
 		{name: "Should show a failed check without an operator stop", setup: func(s *snapshot) {
 			setReadyDelivery(s)
@@ -163,6 +233,14 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			review.Author.Login, review.Author.IsBot = "coderabbitai[bot]", true
 			s.PR.LatestReviews = []forgeReview{review}
 		}, phase: "Shipped", block: "checks", text: `"label":"CodeRabbit"`},
+		{name: "Should count only approved bot reviews as approvals", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			approved := forgeReview{State: "APPROVED"}
+			approved.Author.Login = "greptile-apps[bot]"
+			commented := forgeReview{State: "COMMENTED"}
+			commented.Author.Login = "coderabbitai[bot]"
+			s.PR.LatestReviews = []forgeReview{approved, commented}
+		}, phase: "Ready to merge", block: "checks", text: "1 of 2 approved", badge: 1},
 		{name: "Should show no forge without inferring readiness", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR = forgePR{}
@@ -188,6 +266,10 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			if !strings.Contains(string(raw), `"type":"`+test.block+`"`) || !strings.Contains(string(raw), test.text) {
 				t.Fatalf("expected %q with %q in panel tree", test.block, test.text)
 			}
+			if tree.Header != nil {
+				assertReadOnlyBlock(t, tree.Header)
+			}
+			assertReadOnlyBlocks(t, tree.Blocks)
 			for _, tab := range tree.Tabs {
 				assertReadOnlyBlocks(t, tab.Blocks)
 				want := 0
@@ -330,6 +412,27 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 		}
 		assertDaemonPanelRead(t, &tree, false)
 	})
+	t.Run("Should keep a working part live when another part fails", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		start := time.Date(2026, time.December, 10, 17, 0, 0, 0, time.UTC)
+		source.ReadAt = start.Add(time.Minute)
+		source.Run.Parts["S1"] = partRun{Session: "sess-failed", State: failed}
+		source.Run.Parts["S2"] = partRun{Session: "sess-working", State: running}
+		for _, id := range []string{"sess-failed", "sess-working"} {
+			source.Sessions[id] = sessionFacts{
+				ID: id, Role: builderRole, Label: id, Available: true, Working: true, CreatedAt: start,
+				Events: []contracts.SessionEvent{{Sequence: 1, Type: eventStart, Timestamp: start}},
+			}
+		}
+		tree, _ := buildPanel(&source, activityTab, 0)
+		lanes := panelTestBlock(t, &tree, activityTab, "lanes")
+		if len(lanes.Spans) != 1 || lanes.Spans[0].Lane != "sess-working" ||
+			lanes.Spans[0].To != source.ReadAt.UnixMilli() || lanes.Spans[0].Tone != running {
+			t.Fatalf("live spans = %+v, want only the working part", lanes.Spans)
+		}
+	})
+
 	t.Run("Should close the conductor span at merge time despite later reads", func(t *testing.T) {
 		t.Parallel()
 		source := samplePanelSnapshot()
@@ -367,6 +470,37 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 
 func TestSpecCyclePanelIntegration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send an open recorded overlap with one known part", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		source.Run.Overlaps = []overlap{{Path: "export.go", Part: "S2", State: overlapOpen, First: 4, Last: 8}}
+		tree, _ := buildPanel(&source, integrationTab, 0)
+		matrix := panelTestBlock(t, &tree, integrationTab, "conflict_matrix")
+		if len(matrix.Files) != 1 || !matrix.Files[0].Recorded || len(matrix.Files[0].Edits) != 1 {
+			t.Fatalf("open conflict matrix files = %+v", matrix.Files)
+		}
+		assertDaemonPanelRead(t, &tree, false)
+
+		source.Plan = source.Plan[:1]
+		source.Run.Overlaps = append(source.Run.Overlaps,
+			overlap{Path: "export.go", Part: "S1", State: "resolved", First: 4, Last: 8},
+		)
+		tree, _ = buildPanel(&source, integrationTab, 0)
+		matrix = panelTestBlock(t, &tree, integrationTab, "conflict_matrix")
+		if len(matrix.Files) != 1 || !matrix.Files[0].Recorded ||
+			matrix.Files[0].ResolvedBy != "" || len(matrix.Columns) != 2 || matrix.Columns[1].ID != "S2" {
+			t.Fatalf("conflict matrix with a partial plan = %+v", matrix)
+		}
+		assertDaemonPanelRead(t, &tree, false)
+
+		source.Run.Overlaps = source.Run.Overlaps[:1]
+		source.Run.Overlaps[0].State = "resolved"
+		tree, _ = buildPanel(&source, integrationTab, 0)
+		matrix = panelTestBlock(t, &tree, integrationTab, "conflict_matrix")
+		if len(matrix.Files) != 1 || matrix.Files[0].Recorded || matrix.Files[0].ResolvedBy != "S2" {
+			t.Fatalf("resolved conflict matrix files = %+v", matrix.Files)
+		}
+	})
 	t.Run("Should put current integration work first and newest landings next", func(t *testing.T) {
 		t.Parallel()
 		source := samplePanelSnapshot()
@@ -442,17 +576,44 @@ func setReadyDelivery(s *snapshot) {
 func assertReadOnlyBlocks(t *testing.T, blocks []contracts.PanelBlock) {
 	t.Helper()
 	for i := range blocks {
-		b := &blocks[i]
-		if len(b.Actions) > 0 || b.Tool != "" || b.Action != nil || b.Submit != nil {
-			t.Errorf("block %q exposes a mutation", b.Type)
+		assertReadOnlyBlock(t, &blocks[i])
+	}
+}
+
+func assertReadOnlyBlock(t *testing.T, b *contracts.PanelBlock) {
+	t.Helper()
+	if len(b.Actions) > 0 || len(b.Menu) > 0 || b.Tool != "" || b.Action != nil || b.Submit != nil {
+		t.Errorf("block %q exposes a mutation", b.Type)
+	}
+	switch b.Type {
+	case "stage_track", "critical_path", "budget_meter", "dag", "activity_log", "lanes", "branch_graph",
+		"conflict_matrix", "findings", "checks", "run_transit":
+		if b.Fallback == nil {
+			t.Errorf("block %q has no v1 fallback", b.Type)
 		}
-		switch b.Type {
-		case "stage_track", "critical_path", "budget_meter", "dag", "activity_log", "lanes", "branch_graph",
-			"conflict_matrix", "findings", "checks", "run_transit":
-			if b.Fallback == nil {
-				t.Errorf("block %q has no v1 fallback", b.Type)
-			}
+	}
+	assertReadOnlyBlocks(t, b.Blocks)
+	assertReadOnlyBlocks(t, b.Primary)
+	assertReadOnlyBlocks(t, b.Secondary)
+	if b.Fallback != nil {
+		assertReadOnlyBlock(t, b.Fallback)
+	}
+	for i := range b.Tabs {
+		assertReadOnlyBlocks(t, b.Tabs[i].Blocks)
+	}
+	for i := range b.Groups {
+		assertReadOnlyRows(t, b.Groups[i].Rows)
+	}
+}
+
+func assertReadOnlyRows(t *testing.T, rows []contracts.PanelRow) {
+	t.Helper()
+	for i := range rows {
+		row := &rows[i]
+		if len(row.Actions) > 0 {
+			t.Errorf("row %q exposes a mutation", row.ID)
 		}
-		assertReadOnlyBlocks(t, b.Blocks)
+		assertReadOnlyBlocks(t, row.Detail)
+		assertReadOnlyRows(t, row.Children)
 	}
 }

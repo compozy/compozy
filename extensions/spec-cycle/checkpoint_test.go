@@ -2,6 +2,7 @@ package speccycle
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -40,13 +41,24 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 			t.Fatalf("dependencies = %v, valid = %v", deps, valid)
 		}
 	})
+	t.Run("Should preserve the first occurrence of each dependency in order", func(t *testing.T) {
+		t.Parallel()
+		deps, valid := parsePlanDependencies("S3, S1, S3, S2, S1, invalid")
+		if valid || !slices.Equal(deps, []string{"S3", "S1", "S2"}) {
+			t.Fatalf("dependencies = %v, valid = %t", deps, valid)
+		}
+	})
 	t.Run("Should apply amendments to existing parts at the cap", func(t *testing.T) {
 		t.Parallel()
 		var checkpoint strings.Builder
 		for i := 1; i <= 2*maxParts+1; i++ {
-			fmt.Fprintf(&checkpoint, "- S%d | sess-part | running\n", i)
+			if _, err := fmt.Fprintf(&checkpoint, "- S%d | sess-part | running\n", i); err != nil {
+				t.Fatal(err)
+			}
 		}
-		checkpoint.WriteString("- S1 | sess-part | blocked Choose an export format")
+		if _, err := checkpoint.WriteString("- S1 | sess-part | blocked Choose an export format"); err != nil {
+			t.Fatal(err)
+		}
 		run := parseCheckpoint(checkpoint.String())
 		if len(run.Parts) != 2*maxParts || run.Parts["S1"].State != partBlocked {
 			t.Fatalf("parts = %d, S1 = %+v", len(run.Parts), run.Parts["S1"])
@@ -108,7 +120,7 @@ func TestSpecCycleFindings(t *testing.T) {
 	t.Parallel()
 	t.Run("Should link overlapping locations across reviewers and preserve dispositions", func(t *testing.T) {
 		t.Parallel()
-		all := parseFindings(`
+		all, truncated := parseFindings(`
 # Blockers
 ## B1 [verified]: Duplicate export
 Location: internal/export.go:31-39
@@ -121,22 +133,23 @@ Requirement: US-001
 # Evidence
 - not-a-finding: Evidence only
 `, "reviewer-a")
-		other := parseFindings(`
+		other, otherTruncated := parseFindings(`
 # Blockers
 ## R1: Repeated delivery
 Location: internal/export.go:38-42
 `, "reviewer-b")
 		all = append(all, other...)
 		markAgreement(all)
-		if len(all) != 3 || all[0].value.Disposition != "verified" || all[0].value.Evidence == "" ||
+		if truncated || otherTruncated || len(all) != 3 || all[0].value.Disposition != "verified" || all[0].value.Evidence == "" ||
 			all[0].value.OverlapKey == "" || all[0].value.OverlapKey != all[2].value.OverlapKey ||
-			all[1].value.OverlapKey != "" || all[1].value.Severity != "nit" {
+			all[1].value.OverlapKey != "" ||
+			all[1].value.Severity != "nit" {
 			t.Fatalf("findings = %+v", all)
 		}
 	})
 	t.Run("Should parse bulleted details for each finding", func(t *testing.T) {
 		t.Parallel()
-		findings := parseFindings(`
+		findings, truncated := parseFindings(`
 # Blockers
 - B1: Repeated entry
   - Location: internal/export.go:7
@@ -149,7 +162,7 @@ Location: internal/export.go:38-42
   - Evidence: An entry is absent.
   - Requirement: US-002
 `, "sess-review")
-		if len(findings) != 2 {
+		if truncated || len(findings) != 2 {
 			t.Fatalf("findings = %+v", findings)
 		}
 		for i, finding := range findings {
@@ -208,10 +221,38 @@ func TestSpecCycleGitSource(t *testing.T) {
 		git("commit", "--allow-empty", "-m", "Work for another spec", "-m", "Spec-Slice: other/S1")
 		git("commit", "--allow-empty", "-m", "Save export records", "-m", "Spec-Slice: export/S1")
 		cache := &integrationCache{}
-		observed := cache.read(t.Context(), root, filepath.Join(root, "export"), "spec-export", "feat/export")
+		specDir := filepath.Join(root, "export")
+		run := &checkpoint{Worktree: "spec-export", Branch: "feat/export"}
+		observed := cache.read(t.Context(), root, specDir, run)
 		if !observed.Available || len(observed.Landed) != 1 || observed.Landed[0].SHA != observed.Head ||
 			observed.Landed[0].ID != "S1" {
 			t.Fatalf("integration = %+v", observed)
+		}
+
+		git("branch", "-f", "main", observed.Head)
+		run.Parts = map[string]partRun{"S1": {Integrated: observed.Head}}
+		reopened := (&integrationCache{}).read(t.Context(), root, specDir, run)
+		if !reopened.Available || !slices.Equal(reopened.Landed, observed.Landed) {
+			t.Fatalf("integration after base advanced = %+v, want %+v", reopened, observed)
+		}
+
+		run.Branch = "feat/movable"
+		staging := t.TempDir()
+		original, moved := filepath.Join(staging, "original"), filepath.Join(staging, "moved")
+		git("worktree", "add", "-b", run.Branch, original, observed.Head)
+		before := cache.read(t.Context(), root, specDir, run)
+		git("worktree", "move", original, moved)
+		after := cache.read(t.Context(), root, specDir, run)
+		if !before.Available || !after.Available || before.Head != after.Head ||
+			filepath.Base(before.Path) != "original" || filepath.Base(after.Path) != "moved" {
+			t.Fatalf("integration checkout before move = %+v, after move = %+v", before, after)
+		}
+		if err := os.RemoveAll(moved); err != nil {
+			t.Fatal(err)
+		}
+		unreadable := cache.read(t.Context(), root, specDir, run)
+		if unreadable.Available || unreadable.Head != after.Head {
+			t.Fatalf("missing checkout provided current integration evidence: %+v", unreadable)
 		}
 	})
 }

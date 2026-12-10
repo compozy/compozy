@@ -1,6 +1,7 @@
 package speccycle
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -47,12 +48,15 @@ type OfflineSession struct {
 // RenderPanelOffline builds the panel tree of the spec folder specDir inside root from its
 // files and the recorded facts, without a host, git or gh. Fixture tools use it to show what a
 // live run draws.
-func RenderPanelOffline(root, specDir string, facts OfflineFacts) (contracts.Panel, error) {
-	source := snapshotFromCheckpoints(attachment{Session: facts.Session, Root: root, SpecDir: specDir})
+func RenderPanelOffline(ctx context.Context, root, specDir string, facts OfflineFacts) (contracts.Panel, error) {
+	source := snapshotFromCheckpoints(ctx, attachment{Session: facts.Session, Root: root, SpecDir: specDir})
 	if !source.Attached {
 		return contracts.Panel{}, fmt.Errorf("spec folder %q is not attached", specDir)
 	}
-	source.readSpecAndFindings()
+	source.readSpecAndFindings(ctx)
+	if err := ctx.Err(); err != nil {
+		return contracts.Panel{}, fmt.Errorf("read offline panel files: %w", err)
+	}
 	source.ReadAt = facts.ReadAt
 	source.Git = integrationFacts{Head: facts.Head, Conflicts: facts.Conflicts, Available: facts.Head != ""}
 	for _, commit := range facts.Landed {

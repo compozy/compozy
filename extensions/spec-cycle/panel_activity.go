@@ -23,7 +23,7 @@ type activityData struct {
 func (m *panelModel) activity(limit int, page *activityPage) (string, []contracts.PanelBlock, bool) {
 	var data activityData
 	var liveUntil int64
-	if m.state != failed && m.delivery.state != deliveryMerged && !m.source.ReadAt.IsZero() {
+	if m.delivery.state != deliveryMerged && !m.source.ReadAt.IsZero() {
 		liveUntil = m.source.ReadAt.UnixMilli()
 	}
 	data.addSessions(m, liveUntil)
@@ -37,7 +37,7 @@ func (m *panelModel) activity(limit int, page *activityPage) (string, []contract
 		return "There is no run activity to show yet.", blocks, false
 	}
 	if data.first > 0 {
-		if liveUntil >= data.first {
+		if m.state != failed && liveUntil >= data.first {
 			data.last = liveUntil
 		}
 		blocks = append(blocks, data.timeline(m.source.Attachment.Session))
@@ -74,7 +74,7 @@ func (m *panelModel) rightNow() contracts.PanelBlock {
 		rows = append(rows, row)
 	}
 	for i, reviewer := range m.source.Run.Reviewers {
-		if reviewer.State == "complete" || reviewer.State == failed {
+		if reviewer.State == reviewerComplete || reviewer.State == failed {
 			continue
 		}
 		row := contracts.PanelRow{
@@ -119,7 +119,11 @@ func (a *activityData) addSessions(m *panelModel, liveUntil int64) {
 		}
 		var spans []contracts.PanelSpan
 		if session.ID == lead.ID {
-			spans = conductorSpans(session, liveUntil, source.PR.MergedAt.UnixMilli())
+			conductorUntil := liveUntil
+			if m.state == failed && !session.Working {
+				conductorUntil = 0
+			}
+			spans = conductorSpans(session, conductorUntil, source.PR.MergedAt.UnixMilli())
 		} else {
 			spans = liveSessionSpans(session, liveUntil)
 		}

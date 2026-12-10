@@ -15,22 +15,32 @@ import (
 )
 
 type refreshHost struct {
-	badges []int
-	reads  []string
-	events map[string][]contracts.SessionEvent
-	tokens map[string]int64
+	badges       []int
+	reads        []string
+	events       map[string][]contracts.SessionEvent
+	tokens       map[string]int64
+	afterUsage   func(string)
+	badgeUpdates chan int
 }
 
 func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, params, result any) error {
 	switch method {
 	case sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge):
-		h.badges = append(h.badges, params.(contracts.PanelsBadgeParams).Count)
+		count := params.(contracts.PanelsBadgeParams).Count
+		h.badges = append(h.badges, count)
+		if h.badgeUpdates != nil {
+			h.badgeUpdates <- count
+		}
 	case sdk.HostAPIMethodSessionsStatus:
 		h.reads = append(h.reads, params.(contracts.SessionTargetParams).SessionID)
 		result.(*contracts.SessionStatus).State = "active"
 	case sdk.HostAPIMethodSessionsUsage:
-		if tokens, ok := h.tokens[params.(contracts.SessionTargetParams).SessionID]; ok {
+		id := params.(contracts.SessionTargetParams).SessionID
+		if tokens, ok := h.tokens[id]; ok {
 			result.(*contracts.SessionUsage).TotalTokens = new(tokens)
+		}
+		if h.afterUsage != nil {
+			h.afterUsage(id)
 		}
 	case sdk.HostAPIMethodSessionsEvents:
 		query := params.(contracts.SessionEventsParams)
@@ -56,7 +66,7 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		b := refreshFixtureRun(t, p, root, "sess-two")
 		child := a.binding
 		child.Session = "sess-part"
-		if err := p.saveAttachment(child); err != nil {
+		if err := p.saveAttachment(t.Context(), child); err != nil {
 			t.Fatal(err)
 		}
 
@@ -80,7 +90,7 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		}
 
 		child.SpecDir = b.binding.SpecDir
-		if err := p.saveAttachment(child); err != nil {
+		if err := p.saveAttachment(t.Context(), child); err != nil {
 			t.Fatal(err)
 		}
 		observed = p.readSnapshot(t.Context(), host, a.binding, cache)
@@ -89,12 +99,50 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain a child invalidation received during initial discovery", func(t *testing.T) {
+		t.Parallel()
+		p := &provider{dataRoot: t.TempDir(), profile: "default", runs: make(map[runKey]*panelRun)}
+		root := t.TempDir()
+		a := refreshFixtureRun(t, p, root, "sess-one")
+		b := refreshFixtureRun(t, p, root, "sess-two")
+		delete(a.watched, "sess-part")
+		child := a.binding
+		child.Session = "sess-part"
+		if err := p.saveAttachment(t.Context(), child); err != nil {
+			t.Fatal(err)
+		}
+		host := &refreshHost{tokens: map[string]int64{child.Session: 10}}
+		host.afterUsage = func(id string) {
+			if id != child.Session {
+				return
+			}
+			host.afterUsage = nil
+			host.tokens[id] = 30
+			p.sessionChanged(t.Context(), host, &sdk.SessionChangedNotification{
+				WorkspaceID: child.Workspace, SessionID: child.Session,
+				Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: builderRole},
+			})
+		}
+		cache := &snapshotCache{binding: a.binding, run: a}
+		initial := p.readSnapshot(t.Context(), host, a.binding, cache)
+		p.snapshotViews(a, &initial)
+		cache.facts = initial.Sessions
+		cache.dirty = p.takeDirtySessions(a)
+		if !cache.dirty[child.Session] || len(a.wake) != 1 || len(b.wake) != 0 {
+			t.Fatalf("initial discovery invalidations = %v, other run woke: %t", cache.dirty, len(b.wake) != 0)
+		}
+		observed := p.readSnapshot(t.Context(), host, a.binding, cache)
+		if got := observed.Sessions[child.Session].Tokens; got == nil || *got != 30 {
+			t.Fatalf("child facts = %+v, want refreshed usage", observed.Sessions[child.Session])
+		}
+	})
+
 	t.Run("Should publish and clear checkpoint badges without a view", func(t *testing.T) {
 		t.Parallel()
 		p := &provider{dataRoot: t.TempDir(), profile: "default"}
 		binding := attachment{Session: "sess-one", Workspace: "ws", Root: t.TempDir()}
 		binding.SpecDir = binding.Root
-		if err := p.saveAttachment(binding); err != nil {
+		if err := p.saveAttachment(t.Context(), binding); err != nil {
 			t.Fatal(err)
 		}
 		host := &refreshHost{}
@@ -124,9 +172,13 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		t.Setenv("PATH", bin)
 		writeForgeReply(t, bin, forgeOpen)
 		root := t.TempDir()
-		p := &provider{dataRoot: t.TempDir(), profile: "default"}
+		p := &provider{
+			dataRoot: t.TempDir(), profile: "default",
+			badgeCtx: t.Context(), badgeTimers: make(map[runKey]*badgeRefresh),
+		}
+		t.Cleanup(p.stopBadgeRefreshes)
 		binding := attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root}
-		if err := p.saveAttachment(binding); err != nil {
+		if err := p.saveAttachment(t.Context(), binding); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(root, "_slices.md"), []byte(twoPartPlan), 0o600); err != nil {
@@ -158,11 +210,47 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 			t.Fatalf("forge changed before cache expiry, badges = %v", host.badges)
 		}
 
+		refreshKey := runKey{binding.Workspace, binding.Session}
+		updates := make(chan int, 2)
+		p.badgeMu.Lock()
+		pending := p.badgeTimers[refreshKey]
+		if pending == nil {
+			p.badgeMu.Unlock()
+			t.Fatal("a ready checkpoint with no view did not arm a badge refresh")
+		}
+		host.badgeUpdates = updates
 		entry.until = time.Time{}
 		p.forge.entries[key] = entry
+		pending.timer.Reset(0)
+		p.badgeMu.Unlock()
+		select {
+		case got := <-updates:
+			if got != 0 {
+				t.Fatalf("badge after merge = %d, want zero", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("merge did not clear the badge without another conductor event")
+		}
+
+		writeForgeReply(t, bin, forgeOpen)
+		p.badgeMu.Lock()
+		p.forge.entries[key] = forgeEntry{}
+		p.badgeMu.Unlock()
 		p.sessionChanged(t.Context(), host, &change)
-		if !slices.Equal(host.badges, []int{0, 1, 0}) {
-			t.Fatalf("closed-view badges after cache expiry = %v", host.badges)
+		if got := <-updates; got != 1 {
+			t.Fatalf("badge after reopening = %d, want one", got)
+		}
+		if err := os.Remove(filepath.Join(bin, "gh")); err != nil {
+			t.Fatal(err)
+		}
+		p.badgeMu.Lock()
+		entry = p.forge.last(key)
+		entry.until = time.Time{}
+		p.forge.entries[key] = entry
+		p.badgeMu.Unlock()
+		p.sessionChanged(t.Context(), host, &change)
+		if !slices.Equal(host.badges, []int{0, 1, 0, 1, 0}) {
+			t.Fatalf("badge after forge became unavailable = %v", host.badges)
 		}
 	})
 }

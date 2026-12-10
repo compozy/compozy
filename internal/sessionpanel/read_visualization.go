@@ -176,6 +176,9 @@ func renderConflictMatrix(block *protocol.PanelBlock, line func(string)) {
 	}
 	for _, file := range block.Files {
 		line(file.Path)
+		if file.Recorded {
+			line("Open overlap")
+		}
 		for _, edit := range file.Edits {
 			panelFact(
 				line,

@@ -35,7 +35,7 @@ func isOpenBlocker(finding contracts.PanelFinding) bool {
 		(finding.Disposition == findingOpen || finding.Disposition == findingSentBack)
 }
 
-func parseFindings(data, actor string) []locatedFinding {
+func parseFindings(data, actor string) ([]locatedFinding, bool) {
 	var findings []locatedFinding
 	var severity string
 	var current *locatedFinding
@@ -59,7 +59,10 @@ func parseFindings(data, actor string) []locatedFinding {
 		}
 		if match := findingLine.FindStringSubmatch(line); match != nil {
 			id := actor + "/" + match[1]
-			if !seen[id] && len(findings) < maxParts {
+			if !seen[id] {
+				if len(findings) == maxParts {
+					return findings, true
+				}
 				seen[id] = true
 				disposition := match[2]
 				if disposition == "" {
@@ -76,7 +79,7 @@ func parseFindings(data, actor string) []locatedFinding {
 			continue
 		}
 	}
-	return findings
+	return findings, false
 }
 
 func (f *locatedFinding) readDetail(line string) bool {

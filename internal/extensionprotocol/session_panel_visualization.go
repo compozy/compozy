@@ -80,6 +80,7 @@ type PanelFileEdits struct {
 	Path       string          `json:"path"`
 	Edits      []PanelFileEdit `json:"edits"`
 	ResolvedBy string          `json:"resolved_by,omitempty"`
+	Recorded   bool            `json:"recorded,omitzero"`
 }
 
 type PanelFileEdit struct {

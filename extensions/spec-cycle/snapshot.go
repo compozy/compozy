@@ -26,6 +26,7 @@ const (
 )
 
 const (
+	reviewerComplete  = "complete"
 	sessionEventLimit = 24
 	conductorLabel    = "Conductor"
 )
@@ -49,34 +50,35 @@ type sessionFacts struct {
 }
 
 type snapshot struct {
-	Attachment      attachment
-	Title           string
-	Plan            []partPlan
-	Run             checkpoint
-	Git             integrationFacts
-	PR              forgePR
-	ForgeUntil      time.Time
-	ReadAt          time.Time
-	Sessions        map[string]sessionFacts
-	Findings        []locatedFinding
-	ReviewerHasFile map[string]bool
-	Partial         []string
-	Attached        bool
-	PlanComplete    bool
+	Attachment         attachment
+	Title              string
+	Plan               []partPlan
+	Run                checkpoint
+	Git                integrationFacts
+	PR                 forgePR
+	ForgeUntil         time.Time
+	ReadAt             time.Time
+	Sessions           map[string]sessionFacts
+	Findings           []locatedFinding
+	ReviewerHasFile    map[string]bool
+	Partial            []string
+	Attached           bool
+	PlanComplete       bool
+	FindingsIncomplete bool
 }
 
-func snapshotFromCheckpoints(binding attachment) snapshot {
+func snapshotFromCheckpoints(ctx context.Context, binding attachment) snapshot {
 	view := snapshot{Attachment: binding, Title: panelTitle}
 	if binding.SpecDir != "" {
 		view.Attached = true
 		view.Title = clip(strings.ReplaceAll(filepath.Base(binding.SpecDir), "-", " "))
-		view.readCheckpoints()
+		view.readCheckpoints(ctx)
 	}
 	return view
 }
 
 func (p *provider) loadSnapshot(ctx context.Context, host hostAPI, key runKey, cache *snapshotCache) snapshot {
-	binding, err := p.loadAttachment(key.workspace, key.session)
+	binding, err := p.loadAttachment(ctx, key.workspace, key.session)
 	if err != nil {
 		return snapshot{Title: panelTitle, Partial: []string{"Spec attachment"}}
 	}
@@ -86,7 +88,7 @@ func (p *provider) loadSnapshot(ctx context.Context, host hostAPI, key runKey, c
 func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attachment, cache *snapshotCache) snapshot {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	view := snapshotFromCheckpoints(binding)
+	view := snapshotFromCheckpoints(ctx, binding)
 	if !view.Attached {
 		return view
 	}
@@ -94,11 +96,12 @@ func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attac
 		cache = &snapshotCache{}
 	}
 	if cache.binding != binding {
-		*cache = snapshotCache{binding: binding}
+		*cache = snapshotCache{binding: binding, run: cache.run}
 	}
-	view.readSpecAndFindings()
+	p.beginDiscovery(cache.run, binding)
+	view.readSpecAndFindings(ctx)
 	if view.Run.Worktree != "" && view.Run.Branch != "" {
-		view.Git = cache.git.read(ctx, binding.Root, binding.SpecDir, view.Run.Worktree, view.Run.Branch)
+		view.Git = cache.git.read(ctx, binding.Root, binding.SpecDir, &view.Run)
 		if !view.Git.Available {
 			view.Partial = append(view.Partial, integrationHistoryLabel)
 		}
@@ -116,7 +119,10 @@ func (s *snapshot) forgeKey() forgeKey {
 	return forgeKey{s.Attachment.Root, s.Run.PR}
 }
 
-func (s *snapshot) readFile(path string) (string, error) {
+func (s *snapshot) readFile(ctx context.Context, path string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(s.Attachment.SpecDir, path)
 	}
@@ -129,8 +135,8 @@ func (s *snapshot) readFile(path string) (string, error) {
 	return string(data), err
 }
 
-func (s *snapshot) readCheckpoints() {
-	if plan, err := s.readFile("_slices.md"); err == nil {
+func (s *snapshot) readCheckpoints(ctx context.Context) {
+	if plan, err := s.readFile(ctx, "_slices.md"); err == nil {
 		s.Plan, s.PlanComplete = parsePlan(plan)
 		if !s.PlanComplete {
 			s.Partial = append(s.Partial, "Build plan")
@@ -138,7 +144,7 @@ func (s *snapshot) readCheckpoints() {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		s.Partial = append(s.Partial, "Build plan")
 	}
-	if run, err := s.readFile("_run.md"); err == nil {
+	if run, err := s.readFile(ctx, "_run.md"); err == nil {
 		s.Run = parseCheckpoint(run)
 		// A previous conductor observes its own session after a takeover.
 		switch {
@@ -153,9 +159,9 @@ func (s *snapshot) readCheckpoints() {
 	}
 }
 
-func (s *snapshot) readSpecAndFindings() {
+func (s *snapshot) readSpecAndFindings(ctx context.Context) {
 	s.ReviewerHasFile = make(map[string]bool)
-	if spec, err := s.readFile("_spec.md"); err == nil {
+	if spec, err := s.readFile(ctx, "_spec.md"); err == nil {
 		for line := range strings.SplitSeq(spec, "\n") {
 			if title, ok := strings.CutPrefix(strings.TrimSpace(line), "# "); ok && title != "" {
 				s.Title = clip(title)
@@ -167,19 +173,20 @@ func (s *snapshot) readSpecAndFindings() {
 		if reviewer.Path == "" {
 			continue
 		}
-		data, err := s.readFile(reviewer.Path)
+		data, err := s.readFile(ctx, reviewer.Path)
 		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				s.Partial = append(s.Partial, "Reviewer findings")
-			}
+			s.FindingsIncomplete = s.FindingsIncomplete ||
+				!errors.Is(err, fs.ErrNotExist) || reviewer.State == reviewerComplete
 			continue
 		}
 		s.ReviewerHasFile[reviewer.Session] = true
-		s.Findings = append(s.Findings, parseFindings(data, reviewer.Session)...)
+		findings, truncated := parseFindings(data, reviewer.Session)
+		remaining := maxPanelWindow - len(s.Findings)
+		s.FindingsIncomplete = s.FindingsIncomplete || truncated || len(findings) > remaining
+		s.Findings = append(s.Findings, findings[:min(remaining, len(findings))]...)
 	}
-	if len(s.Findings) > maxPanelWindow {
-		s.Findings = s.Findings[:maxPanelWindow]
-		s.Partial = append(s.Partial, "Additional findings")
+	if s.FindingsIncomplete {
+		s.Partial = append(s.Partial, "Reviewer findings")
 	}
 	markAgreement(s.Findings)
 }
@@ -187,12 +194,16 @@ func (s *snapshot) readSpecAndFindings() {
 func (p *provider) readSessions(ctx context.Context, host hostAPI, s *snapshot, cache *snapshotCache) {
 	s.Sessions = make(map[string]sessionFacts)
 	add := func(item sessionFacts) {
+		if ctx.Err() != nil {
+			return
+		}
 		if _, exists := s.Sessions[item.ID]; exists {
 			return
 		}
 		cacheable := true
 		if item.Role != conductorRole {
-			binding, err := p.loadAttachment(s.Attachment.Workspace, item.ID)
+			p.watchDiscoveredSession(cache.run, item.ID)
+			binding, err := p.loadAttachment(ctx, s.Attachment.Workspace, item.ID)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				// Unattached sessions do not receive change notifications.

@@ -1,8 +1,10 @@
 package sessionpanel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +18,14 @@ import (
 
 func TestPanelVisualizationContract(t *testing.T) {
 	t.Parallel()
+	t.Run("Should identify panel measurement decode failures", func(t *testing.T) {
+		t.Parallel()
+		_, err := MeasureReadResponse("example", json.RawMessage("{"), false)
+		if _, matched := errors.AsType[*json.SyntaxError](err); !matched ||
+			!strings.Contains(err.Error(), "decode panel tree") {
+			t.Fatalf("measurement error = %v, want a wrapped JSON syntax error", err)
+		}
+	})
 	cases := visualizationCases()
 	t.Run("Should cover every negotiated visualization kind", func(t *testing.T) {
 		t.Parallel()
@@ -45,6 +55,17 @@ func TestPanelVisualizationContract(t *testing.T) {
 			if block.Type != tc.block.Type || block.Fallback == nil ||
 				block.Fallback.Type != wantFallbackKind(tc.block.Type) {
 				t.Fatalf("round-trip type/fallback = %q/%+v", block.Type, block.Fallback)
+			}
+			want, err := json.Marshal(tc.block.Fallback)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(block.Fallback)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("round-trip fallback = %s, want %s", got, want)
 			}
 			rendered := result.Text
 			for _, fact := range tc.facts {
@@ -341,7 +362,7 @@ func TestPanelVisualizationBoundaries(t *testing.T) {
 		t.Parallel()
 		link := &protocol.PanelLink{Label: "Open", URL: "/\t/other.example"}
 		node := protocol.PanelNode{ID: "node", Title: "Node", Link: link}
-		for _, block := range []protocol.PanelBlock{
+		blocks := []protocol.PanelBlock{
 			{Type: "graph", Nodes: []protocol.PanelNode{node}},
 			{Type: "timeline", Lanes: []protocol.PanelNode{node}},
 			{
@@ -352,23 +373,108 @@ func TestPanelVisualizationBoundaries(t *testing.T) {
 				Type: "conflict_matrix", Fallback: &protocol.PanelBlock{Type: "list"},
 				Columns: []protocol.PanelNode{node},
 			},
-		} {
-			assertPanelValidationError(t, &protocol.Panel{Blocks: []protocol.PanelBlock{block}}, ".link")
 		}
+		for i := range blocks {
+			t.Run("Should reject an invalid link on "+blocks[i].Type, func(t *testing.T) {
+				t.Parallel()
+				assertPanelValidationError(t, &protocol.Panel{Blocks: blocks[i : i+1]}, ".link")
+			})
+		}
+	})
+
+	for _, test := range []struct {
+		name, path string
+		change     func(*protocol.PanelBlock)
+	}{
+		{"an out-of-range start", ".range", func(b *protocol.PanelBlock) { b.Range.From = -8_640_000_000_000_001 }},
+		{"an out-of-range end", ".range", func(b *protocol.PanelBlock) { b.Range.To = 8_640_000_000_000_001 }},
+		{"an out-of-range handoff", ".arcs[0].at", func(b *protocol.PanelBlock) { b.Arcs[0].At++ }},
+		{"an out-of-range milestone", ".milestones[0].at", func(b *protocol.PanelBlock) { b.Milestones[0].At-- }},
+		{"a repeated explicit span ID", ".spans[1].id", func(b *protocol.PanelBlock) {
+			b.Spans[0].ID, b.Spans[1].ID = "turn", "turn"
+		}},
+	} {
+		t.Run("Should reject "+test.name, func(t *testing.T) {
+			t.Parallel()
+			tree := laneBoundsFixture()
+			test.change(&tree.Blocks[0])
+			assertPanelValidationError(t, tree, test.path)
+		})
+	}
+
+	t.Run("Should accept date limits and omit span IDs", func(t *testing.T) {
+		t.Parallel()
+		if _, err := validateTree(laneBoundsFixture(), "example"); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("Should encode an epoch-zero lane span through the SDK and daemon", func(t *testing.T) {
+		t.Parallel()
+		span := contracts.PanelSpan{Lane: "work", From: 0, To: 5}
+		lanes := panel.Lanes(contracts.PanelBlock{
+			Lanes: []contracts.PanelNode{{ID: "work", Title: "Work"}},
+			Range: &contracts.PanelRange{From: 0, To: 10},
+			Spans: []contracts.PanelSpan{span},
+		}, panel.Timeline(contracts.PanelBlock{Spans: []contracts.PanelSpan{span}}))
+		assertEpochSpanWire(t, &lanes)
+		result := readVisualization(t, &lanes)
+		assertEpochSpanWire(t, &result.Tree.Blocks[0])
 	})
 
 	t.Run("Should reject unsafe visualization navigation", func(t *testing.T) {
 		t.Parallel()
-		tree := &protocol.Panel{Blocks: []protocol.PanelBlock{{
-			Type: "run_transit", From: &protocol.PanelStop{Code: "Start"}, To: &protocol.PanelStop{Code: "End"},
-			Progress: new(0.0), Status: "waiting", Fallback: &protocol.PanelBlock{Type: "progress"},
-			Link: &protocol.PanelLink{Label: "Open"},
-		}}}
 		for _, unsafe := range []string{
 			"javascript:alert(1)", "//example.test", "/\\example.test", "https://user@example.test",
 		} {
-			tree.Blocks[0].Link.URL = unsafe
-			assertPanelValidationError(t, tree, ".link")
+			t.Run("Should reject "+unsafe, func(t *testing.T) {
+				t.Parallel()
+				tree := &protocol.Panel{Blocks: []protocol.PanelBlock{{
+					Type: "run_transit", From: &protocol.PanelStop{Code: "Start"}, To: &protocol.PanelStop{Code: "End"},
+					Progress: new(0.0), Status: "waiting", Fallback: &protocol.PanelBlock{Type: "progress"},
+					Link: &protocol.PanelLink{Label: "Open", URL: unsafe},
+				}}}
+				assertPanelValidationError(t, tree, ".link")
+			})
 		}
 	})
+}
+
+func laneBoundsFixture() *protocol.Panel {
+	const dateLimit = 8_640_000_000_000_000
+	return &protocol.Panel{Blocks: []protocol.PanelBlock{
+		{
+			Type:     "lanes",
+			Fallback: &protocol.PanelBlock{Type: "timeline"},
+			Lanes:    []protocol.PanelNode{{ID: "build", Title: "Build"}, {ID: "review", Title: "Review"}},
+			Range:    &protocol.PanelRange{From: -dateLimit, To: dateLimit},
+			Spans:    []protocol.PanelSpan{{Lane: "build", From: 0, To: 1}, {Lane: "review", From: 2, To: 3}},
+			Arcs: []protocol.PanelLaneArc{
+				{ID: "handoff", FromLane: "build", ToLane: "review", At: dateLimit, Kind: "handoff"},
+			},
+			Milestones: []protocol.PanelMilestone{{ID: "milestone", Lane: "build", At: -dateLimit, Label: "Merged"}},
+		},
+	}}
+}
+
+func assertEpochSpanWire(t *testing.T, block any) {
+	t.Helper()
+	data, err := json.Marshal(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type spanWire struct {
+		From *int64
+	}
+	var wire struct {
+		Spans    []spanWire
+		Fallback struct{ Spans []spanWire }
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire.Spans) != 1 || wire.Spans[0].From == nil || *wire.Spans[0].From != 0 ||
+		len(wire.Fallback.Spans) != 1 || wire.Fallback.Spans[0].From != nil {
+		t.Fatalf("expected only the lanes span to encode epoch zero, got %s", data)
+	}
 }

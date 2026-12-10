@@ -7203,6 +7203,7 @@ export type PanelFileEdit = {
 export type PanelFileEdits = {
   edits: Array<PanelFileEdit>;
   path: string;
+  recorded?: boolean;
   resolved_by?: string;
 };
 

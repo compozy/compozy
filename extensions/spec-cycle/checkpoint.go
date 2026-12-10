@@ -113,6 +113,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 
 func parsePlanDependencies(value string) ([]string, bool) {
 	var dependencies []string
+	seen := make(map[string]bool)
 	valid := true
 	for dep := range strings.FieldsFuncSeq(value, func(r rune) bool {
 		return r == ',' || r == ';' || r == '`' || unicode.IsSpace(r)
@@ -120,10 +121,11 @@ func parsePlanDependencies(value string) ([]string, bool) {
 		if slices.Contains([]string{"none", "-", "—", "n/a"}, strings.ToLower(dep)) {
 			continue
 		}
-		if !partID.MatchString(dep) || slices.Contains(dependencies, dep) {
+		if !partID.MatchString(dep) || seen[dep] {
 			valid = false
 			continue
 		}
+		seen[dep] = true
 		dependencies = append(dependencies, dep)
 	}
 	return dependencies, valid

@@ -85,15 +85,18 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 	// Only the parts that edit an overlapping file get a column, so the matrix fits a narrow panel.
 	var columns []contracts.PanelNode
+	columnIDs := make(map[string]bool)
 	for _, part := range m.parts {
 		if slices.ContainsFunc(m.source.Run.Overlaps, func(row overlap) bool { return row.Part == part.ID }) {
 			columns = append(columns, contracts.PanelNode{ID: part.ID, Title: part.Title, Status: part.status})
+			columnIDs[part.ID] = true
 		}
 	}
 	var files []contracts.PanelFileEdits
 	for _, row := range m.source.Run.Overlaps {
-		if !slices.ContainsFunc(columns, func(col contracts.PanelNode) bool { return col.ID == row.Part }) {
-			continue
+		if !columnIDs[row.Part] {
+			columns = append(columns, contracts.PanelNode{ID: row.Part, Title: "Part " + row.Part})
+			columnIDs[row.Part] = true
 		}
 		i := slices.IndexFunc(files, func(file contracts.PanelFileEdits) bool { return file.Path == row.Path })
 		if i < 0 {
@@ -103,7 +106,11 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 		files[i].Edits = append(files[i].Edits, contracts.PanelFileEdit{
 			ColumnID: row.Part, Lines: contracts.PanelRange{From: row.First, To: row.Last},
 		})
-		if row.State == "resolved" {
+		switch {
+		case row.State == overlapOpen:
+			files[i].Recorded = true
+			files[i].ResolvedBy = ""
+		case !files[i].Recorded:
 			files[i].ResolvedBy = row.Part
 		}
 	}
@@ -112,14 +119,14 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 	}
 	var rows []contracts.PanelRow
 	for _, file := range files {
-		rows = append(
-			rows,
-			contracts.PanelRow{
-				ID:     file.Path,
-				Title:  filepath.Base(file.Path),
-				Detail: []contracts.PanelBlock{details(textBlock(file.Path))},
-			},
-		)
+		row := contracts.PanelRow{
+			ID: file.Path, Title: filepath.Base(file.Path),
+			Detail: []contracts.PanelBlock{details(textBlock(file.Path))},
+		}
+		if file.Recorded {
+			row.Subtitle = "Open overlap"
+		}
+		rows = append(rows, row)
 	}
 	matrix := contracts.PanelBlock{Title: "Overlapping files", Subtitle: overlapHelp, Columns: columns, Files: files}
 	return panel.ConflictMatrix(matrix,
@@ -142,7 +149,7 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 		switch reviewer.State {
 		case failed:
 			actor.Status = failed
-		case "complete":
+		case reviewerComplete:
 			actor.Status = done
 		}
 		if session.Available {
@@ -166,9 +173,11 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 		}
 		actors = append(actors, actor)
 	}
-	blocks := []contracts.PanelBlock{m.reviewTrack(actors, activeRepair, openBlockers)}
+	blocks := []contracts.PanelBlock{m.reviewTrack(actors, activeRepair, openBlockers || m.source.FindingsIncomplete)}
 	story := "Reviewers are checking the combined work for issues."
-	if !slices.ContainsFunc(actors, func(a contracts.PanelActor) bool { return a.Status != done }) {
+	if m.source.FindingsIncomplete {
+		story = "The findings shown are incomplete."
+	} else if !slices.ContainsFunc(actors, func(a contracts.PanelActor) bool { return a.Status != done }) {
 		story = "Reviewers finished checking the combined work. No must-fix issue is open."
 	}
 	if openBlockers {

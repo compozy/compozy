@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -25,15 +26,17 @@ type hostAPI interface {
 }
 
 type provider struct {
-	dataRoot string
-	profile  string
-	mu       sync.Mutex
-	views    map[string]*panelView
-	runs     map[runKey]*panelRun
-	badgeMu  sync.Mutex
-	badges   map[runKey]int
-	attachMu sync.Mutex
-	forge    forgeCache
+	dataRoot    string
+	profile     string
+	mu          sync.Mutex
+	views       map[string]*panelView
+	runs        map[runKey]*panelRun
+	badgeMu     sync.Mutex
+	badges      map[runKey]int
+	badgeCtx    context.Context
+	badgeTimers map[runKey]*badgeRefresh
+	attachMu    sync.Mutex
+	forge       forgeCache
 }
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
@@ -70,7 +73,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 				`"required":["spec_dir"],"additionalProperties":false}`,
 		),
 	}, p.attachTool); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("register attach tool: %w", err)
 	}
 	if err := sdk.Tool(ext, "panel_read", sdk.ToolOptions{
 		ID:          panelReadTool,
@@ -85,20 +88,20 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 				`"required":["session_id"],"additionalProperties":false}`,
 		),
 	}, p.readTool); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("register panel read tool: %w", err)
 	}
 	onSessionChanged := func(ctx context.Context, ext sdk.ExtensionContext, frame sdk.SessionChangedNotification) error {
 		p.sessionChanged(ctx, ext.Host, &frame)
 		return nil
 	}
 	if err := sdk.SessionSubscriber(ext, onSessionChanged); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("register session subscriber: %w", err)
 	}
 	if err := ext.SessionPanel(
 		Name,
 		sdk.PanelHandlers{Open: p.openPanel, Event: p.panelEvent, Close: p.closePanel},
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("register Spec Cycle panel: %w", err)
 	}
 	return ext, nil
 }
@@ -106,27 +109,36 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 func Describe() (contracts.DescribePayload, error) {
 	ext, err := newProvider(&provider{})
 	if err != nil {
-		return contracts.DescribePayload{}, err
+		return contracts.DescribePayload{}, fmt.Errorf("describe Spec Cycle provider: %w", err)
 	}
-	return ext.Describe()
+	result, err := ext.Describe()
+	if err != nil {
+		return contracts.DescribePayload{}, fmt.Errorf("describe extension: %w", err)
+	}
+	return result, nil
 }
 
 func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
 	p := &provider{
 		dataRoot: os.Getenv("COMPOZY_EXTENSION_DATA_ROOT"), profile: os.Getenv("COMPOZY_EXTENSION_PROFILE_ID"),
 		views: make(map[string]*panelView), runs: make(map[runKey]*panelRun),
+		badgeCtx: ctx, badgeTimers: make(map[runKey]*badgeRefresh),
 	}
 	if p.dataRoot == "" || p.profile == "" {
 		return errors.New("spec-cycle: daemon extension data root and profile are required")
 	}
 	ext, err := newProvider(p, sdk.WithStdio(stdin, stdout), sdk.WithStderr(stderr))
 	if err != nil {
-		return err
+		return fmt.Errorf("initialize Spec Cycle provider: %w", err)
 	}
 	ext.OnReady(func(ctx context.Context, _ *sdk.HostAPI, _ sdk.ExtensionSession) error {
 		<-ctx.Done()
 		p.closeViews()
+		p.stopBadgeRefreshes()
 		return nil
 	})
-	return ext.Run(ctx)
+	if err := ext.Run(ctx); err != nil {
+		return fmt.Errorf("run Spec Cycle provider: %w", err)
+	}
+	return nil
 }

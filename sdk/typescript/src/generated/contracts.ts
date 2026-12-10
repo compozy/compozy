@@ -3803,6 +3803,7 @@ export interface PanelFileEdits {
   path: string;
   edits: PanelFileEdit[];
   resolved_by?: string;
+  recorded?: boolean;
 }
 
 export interface PanelActor {

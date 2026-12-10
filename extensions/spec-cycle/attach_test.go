@@ -6,11 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
+
+var errAnnotationUnavailable = errors.New("annotation unavailable")
 
 type testHost struct {
 	annotation   *contracts.SessionAnnotationPayload
@@ -33,7 +36,7 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params, 
 		}
 	case sdk.HostAPIMethodSessionsAnnotate:
 		if h.failAnnotate {
-			return errors.New("annotation unavailable")
+			return errAnnotationUnavailable
 		}
 		h.annotation = params.(contracts.SessionsAnnotateParams).Annotation
 		h.annotations++
@@ -51,10 +54,12 @@ func TestSpecCycleAttach(t *testing.T) {
 		workspace := sdk.ExtensionToolWorkspaceScope{ID: "ws-one", Root: dir}
 		p := &provider{dataRoot: t.TempDir(), profile: "default"}
 		host := &testHost{agent: "spec_conductor", failAnnotate: true}
-		if _, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", dir); err == nil {
-			t.Fatal("attach should reflect the failed annotation")
+		if _, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", dir); !errors.Is(
+			err, errAnnotationUnavailable,
+		) || !strings.Contains(err.Error(), "annotate attached session") {
+			t.Fatalf("attachment error = %v, want wrapped annotation failure", err)
 		}
-		if _, err := p.loadAttachment(workspace.ID, "sess-one"); err != nil {
+		if _, err := p.loadAttachment(t.Context(), workspace.ID, "sess-one"); err != nil {
 			t.Fatalf("first attachment was not persisted: %v", err)
 		}
 		host.failAnnotate = false
@@ -67,11 +72,18 @@ func TestSpecCycleAttach(t *testing.T) {
 			t.Fatalf("repeated attachment = %+v, annotation = %+v, error = %v", again, host.annotation, err)
 		}
 		reopened := &provider{dataRoot: p.dataRoot, profile: p.profile}
-		binding, err := reopened.loadAttachment(workspace.ID, "sess-one")
+		binding, err := reopened.loadAttachment(t.Context(), workspace.ID, "sess-one")
 		if err != nil || binding != first {
 			t.Fatalf("reopened binding = %+v, error = %v", binding, err)
 		}
-		if _, err := reopened.loadAttachment("another-workspace", "sess-one"); !errors.Is(err, os.ErrNotExist) {
+		if _, err := reopened.loadAttachment(
+			t.Context(),
+			"another-workspace",
+			"sess-one",
+		); !errors.Is(
+			err,
+			os.ErrNotExist,
+		) {
 			t.Fatalf("another workspace resolved the attachment: %v", err)
 		}
 	})
@@ -129,7 +141,7 @@ func TestSpecCycleAttach(t *testing.T) {
 				t.Fatal(err)
 			}
 			reopened := &provider{dataRoot: p.dataRoot, profile: p.profile}
-			binding, err := reopened.loadAttachment(workspace.ID, "sess-one")
+			binding, err := reopened.loadAttachment(t.Context(), workspace.ID, "sess-one")
 			if err != nil || binding != attached || filepath.Base(binding.SpecDir) != "next" || host.annotations != 1 {
 				t.Fatalf("%s persisted %+v, annotations = %d, error = %v", role, binding, host.annotations, err)
 			}

@@ -79,14 +79,17 @@ func (s *Service) Read(ctx context.Context, scope Scope, id string, query PanelR
 func MeasureReadResponse(panel string, treeJSON json.RawMessage, more bool) (int, error) {
 	var tree extensionprotocol.Panel
 	if err := json.Unmarshal(treeJSON, &tree); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("decode panel tree: %w", err)
 	}
 	response := PanelReadResponse{
 		Panel: panel, Revision: "r_" + strings.Repeat("0", sha256.Size*2), Tree: &tree,
 		Text: renderText(&tree), More: more,
 	}
 	wire, err := json.Marshal(response)
-	return len(wire), err
+	if err != nil {
+		return 0, fmt.Errorf("encode panel read response: %w", err)
+	}
+	return len(wire), nil
 }
 
 func (s *Service) readSource(

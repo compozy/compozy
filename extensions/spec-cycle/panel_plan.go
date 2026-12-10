@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -308,7 +309,8 @@ func layerLabel(layer string) string {
 	if layer == "" {
 		return layer
 	}
-	return strings.ToUpper(layer[:1]) + layer[1:]
+	first, size := utf8.DecodeRuneInString(layer)
+	return string(unicode.ToUpper(first)) + layer[size:]
 }
 
 // compactCount reads a token count the way the meter shows it: 935k, 1.23M, 2M.

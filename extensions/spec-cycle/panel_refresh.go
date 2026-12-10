@@ -3,6 +3,8 @@ package speccycle
 import (
 	"cmp"
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"time"
 
@@ -23,14 +25,17 @@ type panelRun struct {
 	wake    chan struct{}
 
 	// The provider mutex owns scheduling and membership.
-	views   map[*panelView]bool
-	watched map[string]sessionFacts
-	dirty   map[string]bool
-	binding attachment
-	git     integrationFacts
+	views      map[*panelView]bool
+	watched    map[string]sessionFacts
+	loading    attachment
+	discovered map[string]bool
+	dirty      map[string]bool
+	binding    attachment
+	git        integrationFacts
 }
 
 type snapshotCache struct {
+	run     *panelRun
 	binding attachment
 	git     integrationCache
 	facts   map[string]sessionFacts
@@ -50,18 +55,21 @@ func (p *provider) sessionChanged(ctx context.Context, host hostAPI, frame *sdk.
 	}
 	key := runKey{frame.WorkspaceID, frame.SessionID}
 	if frame.Annotation.Kind == conductorRole {
-		p.wakeRuns(key, "", false)
+		p.wakeRuns(key, attachment{})
 		p.refreshBadge(ctx, host, key)
 		return
 	}
 	if frame.Annotation.Kind != builderRole && frame.Annotation.Kind != reviewerRole {
 		return
 	}
-	binding, err := p.loadAttachment(key.workspace, key.session)
-	p.wakeRuns(key, binding.SpecDir, err == nil)
+	binding, err := p.loadAttachment(ctx, key.workspace, key.session)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	p.wakeRuns(key, binding)
 }
 
-func (p *provider) wakeRuns(key runKey, specDir string, hasBinding bool) {
+func (p *provider) wakeRuns(key runKey, binding attachment) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for scope, run := range p.runs {
@@ -69,16 +77,39 @@ func (p *provider) wakeRuns(key runKey, specDir string, hasBinding bool) {
 			continue
 		}
 		_, watched := run.watched[key.session]
-		if scope == key || (watched && (!hasBinding || run.binding.SpecDir == specDir)) {
+		if scope == key || (watched && matchesRunDirectory(binding, run.binding)) ||
+			(run.discovered[key.session] && matchesRunDirectory(binding, run.loading)) {
 			run.dirty[key.session] = true
 			run.schedule()
 		}
 	}
 }
 
+func matchesRunDirectory(child, run attachment) bool {
+	return child.SpecDir == "" || (child.SpecDir == run.SpecDir && child.Root == run.Root)
+}
+
+func (p *provider) beginDiscovery(run *panelRun, binding attachment) {
+	if run == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	run.loading, run.discovered = binding, make(map[string]bool)
+}
+
+func (p *provider) watchDiscoveredSession(run *panelRun, id string) {
+	if run == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	run.discovered[id] = true
+}
+
 func (p *provider) bindingChanged(binding attachment) {
 	// Reconciliation drops the old run's cached facts before they can be reused.
-	p.wakeRuns(runKey{binding.Workspace, binding.Session}, "", false)
+	p.wakeRuns(runKey{binding.Workspace, binding.Session}, attachment{})
 }
 
 func (p *provider) refreshRun(ctx context.Context, run *panelRun) {
@@ -86,7 +117,7 @@ func (p *provider) refreshRun(ctx context.Context, run *panelRun) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	var nextAllowed time.Time
-	var cache snapshotCache
+	cache := snapshotCache{run: run}
 	for {
 		select {
 		case <-ctx.Done():
@@ -152,6 +183,7 @@ func (p *provider) snapshotViews(run *panelRun, data *snapshot) []*panelView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	run.watched, run.binding, run.git = data.Sessions, data.Attachment, data.Git
+	run.loading, run.discovered = attachment{}, nil
 	views := make([]*panelView, 0, len(run.views))
 	for view, visible := range run.views {
 		if visible {
@@ -164,15 +196,27 @@ func (p *provider) snapshotViews(run *panelRun, data *snapshot) []*panelView {
 func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 	p.badgeMu.Lock()
 	defer p.badgeMu.Unlock()
+	p.refreshBadgeLocked(ctx, host, key)
+}
+
+func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key runKey) {
 	if ctx.Err() != nil {
 		return
 	}
-	binding, err := p.loadAttachment(key.workspace, key.session)
+	binding, err := p.loadAttachment(ctx, key.workspace, key.session)
 	if err != nil {
 		binding = attachment{}
 	}
-	data := snapshotFromCheckpoints(binding)
+	data := snapshotFromCheckpoints(ctx, binding)
 	count := p.badgeCount(ctx, &data)
+	if ctx.Err() != nil {
+		return
+	}
+	var next time.Time
+	if data.PR.State == forgeOpen {
+		next = data.ForgeUntil
+	}
+	p.scheduleBadgeRefresh(host, key, next)
 	if previous, exists := p.badges[key]; exists && previous == count {
 		return
 	}
@@ -186,6 +230,9 @@ func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 	}
 	err = host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &contracts.EmptyResult{})
 	if err != nil {
+		if next.IsZero() {
+			p.scheduleBadgeRefresh(host, key, time.Now().Add(localRefresh))
+		}
 		slog.DebugContext(ctx, "Could not publish Spec Cycle badge", "session_id", key.session, "error", err)
 		return
 	}
@@ -193,6 +240,47 @@ func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 		p.badges = make(map[runKey]int)
 	}
 	p.badges[key] = count
+}
+
+type badgeRefresh struct {
+	timer *time.Timer
+	at    time.Time
+}
+
+// scheduleBadgeRefresh is called with badgeMu held.
+func (p *provider) scheduleBadgeRefresh(host hostAPI, key runKey, at time.Time) {
+	if p.badgeTimers == nil {
+		return
+	}
+	if pending := p.badgeTimers[key]; pending != nil {
+		if pending.at.Equal(at) {
+			return
+		}
+		pending.timer.Stop()
+		delete(p.badgeTimers, key)
+	}
+	if at.IsZero() {
+		return
+	}
+	pending := &badgeRefresh{at: at}
+	p.badgeTimers[key] = pending
+	pending.timer = time.AfterFunc(time.Until(at), func() {
+		p.badgeMu.Lock()
+		defer p.badgeMu.Unlock()
+		if p.badgeTimers[key] == pending {
+			delete(p.badgeTimers, key)
+			p.refreshBadgeLocked(p.badgeCtx, host, key)
+		}
+	})
+}
+
+func (p *provider) stopBadgeRefreshes() {
+	p.badgeMu.Lock()
+	defer p.badgeMu.Unlock()
+	for _, pending := range p.badgeTimers {
+		pending.timer.Stop()
+	}
+	p.badgeTimers = nil
 }
 
 func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {
@@ -212,16 +300,14 @@ func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {
 	if head == "" || (data.Run.Delivery != forgeDeliveryReady && data.Run.Delivery != localDeliveryReady) {
 		return 0
 	}
-	data.Git, data.Sessions = p.lastLiveFacts(data.Attachment)
+	var observed bool
+	data.Git, data.Sessions, observed = p.lastLiveFacts(data.Attachment)
 	if data.Run.Delivery == forgeDeliveryReady && data.Run.PR > 0 {
 		entry := p.forge.read(ctx, data.forgeKey(), cmp.Or(data.Git.Path, data.Attachment.Root))
-		data.PR = entry.pr
-		if data.PR.State == "" {
-			data.PR = entry.lastKnown
-		}
+		data.PR, data.ForgeUntil = entry.pr, entry.until
 	}
 	// The conductor's ready checkpoint is the local observation when no view has resolved Git yet.
-	if data.Git.Head == "" {
+	if !observed {
 		data.Git = integrationFacts{Head: head, Available: true}
 		for id, part := range data.Run.Parts {
 			if part.Integrated != "" {
@@ -236,13 +322,13 @@ func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {
 	return 0
 }
 
-func (p *provider) lastLiveFacts(binding attachment) (integrationFacts, map[string]sessionFacts) {
+func (p *provider) lastLiveFacts(binding attachment) (integrationFacts, map[string]sessionFacts, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := runKey{binding.Workspace, binding.Session}
 	run := p.runs[key]
 	if run == nil || run.binding != binding {
-		return integrationFacts{}, nil
+		return integrationFacts{}, nil, false
 	}
-	return run.git, run.watched
+	return run.git, run.watched, true
 }

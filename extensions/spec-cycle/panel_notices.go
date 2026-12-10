@@ -168,14 +168,21 @@ func (m *panelModel) reviewNotice(blockers []contracts.PanelFinding) notice {
 	n := notice{
 		tab: reviewTab, link: "View findings", status: running, kind: "Review fix",
 		title:   fmt.Sprintf("%d must-fix issues found", len(blockers)),
-		summary: "The conductor sent them back for a fix. Review checks again once the fix lands.",
+		summary: "The findings need a fix. Review checks again once the fix lands.",
 	}
 	if len(blockers) == 1 {
 		n.title = blockers[0].Title
-		n.summary = "The conductor sent it back for a fix. Review checks again once the fix lands."
+		n.summary = "This finding needs a fix. Review checks again once the fix lands."
 	}
 	if latest, ok := m.latestRepair(reviewTab); ok {
 		n.since, n.live = latest.At, m.repairLine(latest.Part, "")
+		n.summary = "The conductor sent work back for a fix. Review checks again once the fix lands."
+	}
+	if !slices.ContainsFunc(blockers, func(f contracts.PanelFinding) bool { return f.Disposition != findingSentBack }) {
+		n.summary = "The conductor sent them back for a fix. Review checks again once the fix lands."
+		if len(blockers) == 1 {
+			n.summary = "The conductor sent it back for a fix. Review checks again once the fix lands."
+		}
 	}
 	for _, finding := range blockers[:min(len(blockers), 6)] {
 		if finding.Location != "" {

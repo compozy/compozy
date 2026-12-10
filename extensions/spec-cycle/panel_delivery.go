@@ -109,7 +109,7 @@ func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliv
 		result.state, result.story = deliveryReviewBotsPending, "The pull request is waiting for review."
 	case qaPending:
 		result.state, result.story = deliveryQAInProgress, "The conductor is verifying the product journeys."
-	case headReady && s.Run.Delivery == forgeDeliveryReady && !s.PR.IsDraft:
+	case headReady && s.PR.State == forgeOpen && s.Run.Delivery == forgeDeliveryReady && !s.PR.IsDraft:
 		result.state, result.story = "ready-to-merge", "The pull request is ready for you to merge."
 		result.progress, result.ready = 0.9, true
 	case s.PR.ReviewDecision == "REVIEW_REQUIRED":
@@ -152,14 +152,14 @@ func (d *deliveryView) readForge(pr forgePR) {
 		if review.Author.Login == "" || !review.Author.IsBot && !strings.HasSuffix(review.Author.Login, "[bot]") {
 			continue
 		}
-		status := checkPassed
+		status := checkSkipped
 		switch review.State {
+		case "APPROVED":
+			status = checkPassed
 		case "PENDING":
 			status = checkPending
 		case "CHANGES_REQUESTED":
 			status = failed
-		case "DISMISSED":
-			status = checkSkipped
 		}
 		d.bots = append(d.bots, contracts.PanelItem{
 			ID: fmt.Sprintf("review-%d", i), Label: clip(botName(review.Author.Login)), Status: status,

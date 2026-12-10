@@ -2,10 +2,13 @@ package speccycle
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os/exec"
 	"path/filepath"
@@ -36,60 +39,106 @@ type integrationFacts struct {
 
 type integrationCache struct {
 	root, specDir, worktree, branch string
+	recorded                        map[string]string
 	facts                           integrationFacts
 }
 
-func (c *integrationCache) read(ctx context.Context, root, specDir, worktree, branch string) integrationFacts {
-	ref := "refs/heads/" + branch
+func (c *integrationCache) read(ctx context.Context, root, specDir string, run *checkpoint) integrationFacts {
+	ref := "refs/heads/" + run.Branch
 	head, err := repositoryCommand(ctx, root, "git", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return integrationFacts{}
 	}
 	head = strings.TrimSpace(head)
-	if c.root != root || c.specDir != specDir || c.worktree != worktree || c.branch != branch ||
-		c.facts.Head != head || !c.facts.Available {
+	recorded := make(map[string]string)
+	for id, part := range run.Parts {
+		if part.Integrated != "" {
+			recorded[id] = part.Integrated
+		}
+	}
+	if c.root != root || c.specDir != specDir || c.worktree != run.Worktree || c.branch != run.Branch ||
+		c.facts.Head != head || !c.facts.Available || !maps.Equal(c.recorded, recorded) {
 		*c = integrationCache{
-			root: root, specDir: specDir, worktree: worktree, branch: branch,
-			facts: readIntegrationHistory(ctx, root, specDir, branch, head),
+			root: root, specDir: specDir, worktree: run.Worktree, branch: run.Branch, recorded: recorded,
+			facts: readIntegrationHistory(ctx, root, specDir, run.Branch, head, recorded),
 		}
 	}
 	result := c.facts
-	result.Conflicts = readIntegrationConflicts(ctx, result.Path, ref)
+	out, err := repositoryCommand(ctx, root, "git", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		result.Available = false
+		return result
+	}
+	path := integrationPath(out, ref, "")
+	result.Path = cmp.Or(path, root)
+	if path != "" {
+		result.Conflicts, err = readIntegrationConflicts(ctx, path, ref)
+		result.Available = result.Available && err == nil
+	}
 	return result
 }
 
-func readIntegrationHistory(ctx context.Context, root, specDir, branch, head string) integrationFacts {
-	path := root
-	if out, err := repositoryCommand(ctx, root, "git", "worktree", "list", "--porcelain", "-z"); err == nil {
-		path = integrationPath(out, "refs/heads/"+branch, root)
-	}
-	result := integrationFacts{Path: path, Head: head}
-	base := integrationBase(ctx, path, branch)
+func readIntegrationHistory(
+	ctx context.Context,
+	root, specDir, branch, head string,
+	recorded map[string]string,
+) integrationFacts {
+	result := integrationFacts{Path: root, Head: head}
+	base := integrationBase(ctx, root, branch)
 	if base == "" {
 		return result
 	}
-	trailer := specSliceTrailer + filepath.Base(specDir) + "/"
-	log, err := repositoryCommand(
-		ctx,
-		path,
-		"git",
-		"log",
-		"--fixed-strings",
-		"--grep",
-		trailer,
-		"--no-show-signature",
+	prefix := filepath.Base(specDir) + "/"
+	landed, err := integrationLog(ctx, root, prefix, head, "--not", base)
+	if err != nil {
+		return result
+	}
+	if missingRecordedCommits(landed, recorded) {
+		// The base may already contain this run. Only recover commits identified by its checkpoint.
+		history, err := integrationLog(ctx, root, prefix, head)
+		if err != nil {
+			return result
+		}
+		landed = reconcileIntegrationLog(history, landed, recorded)
+	}
+	result.Available, result.Landed = true, landed
+	return result
+}
+
+func integrationLog(ctx context.Context, path, prefix string, revisions ...string) ([]landedPart, error) {
+	args := []string{
+		"log", "--fixed-strings", "--grep", specSliceTrailer + prefix, "--no-show-signature",
 		"--format=%H%x00%ct%x00%an%x00%s%x00%(trailers:key=Spec-Slice,valueonly,separator=%x1f)%x00",
 		"--max-count=200",
-		head,
-		"--not",
-		base,
-		"--",
-	)
-	result.Available = err == nil
-	if result.Available {
-		result.Landed = parseIntegrationLog(log, strings.TrimPrefix(trailer, specSliceTrailer))
 	}
-	return result
+	args = append(args, revisions...)
+	out, err := repositoryCommand(ctx, path, "git", append(args, "--")...)
+	if err != nil {
+		return nil, err
+	}
+	return parseIntegrationLog(out, prefix), nil
+}
+
+func missingRecordedCommits(landed []landedPart, recorded map[string]string) bool {
+	for id, sha := range recorded {
+		if !slices.ContainsFunc(landed, func(commit landedPart) bool {
+			return commit.ID == id && strings.HasPrefix(commit.SHA, sha)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+func reconcileIntegrationLog(history, landed []landedPart, recorded map[string]string) []landedPart {
+	unmerged := make(map[string]bool, len(landed))
+	for _, commit := range landed {
+		unmerged[commit.SHA] = true
+	}
+	return slices.DeleteFunc(history, func(commit landedPart) bool {
+		sha := recorded[commit.ID]
+		return !unmerged[commit.SHA] && (sha == "" || !strings.HasPrefix(commit.SHA, sha))
+	})
 }
 
 func integrationBase(ctx context.Context, path, branch string) string {
@@ -109,38 +158,28 @@ func integrationBase(ctx context.Context, path, branch string) string {
 	return ""
 }
 
-func readIntegrationConflicts(ctx context.Context, path, ref string) []string {
+func readIntegrationConflicts(ctx context.Context, path, ref string) ([]string, error) {
+	branch, err := repositoryCommand(ctx, path, "git", "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(branch) != ref {
+		return nil, errors.New("integration checkout changed branches")
+	}
+	out, err := repositoryCommand(
+		ctx, path, "git", "-c", "core.fsmonitor=false", "diff",
+		"--no-ext-diff", "--name-only", "--diff-filter=U", "-z", "--",
+	)
+	if err != nil {
+		return nil, err
+	}
 	var conflicts []string
-	if currentBranch(ctx, path) == ref {
-		if out, err := repositoryCommand(
-			ctx,
-			path,
-			"git",
-			"-c",
-			"core.fsmonitor=false",
-			"diff",
-			"--no-ext-diff",
-			"--name-only",
-			"--diff-filter=U",
-			"-z",
-			"--",
-		); err == nil {
-			for filename := range strings.SplitSeq(out, "\x00") {
-				if filename != "" && len(conflicts) < maxParts {
-					conflicts = append(conflicts, clip(filename))
-				}
-			}
+	for filename := range strings.SplitSeq(out, "\x00") {
+		if filename != "" && len(conflicts) < maxParts {
+			conflicts = append(conflicts, clip(filename))
 		}
 	}
-	return conflicts
-}
-
-func currentBranch(ctx context.Context, path string) string {
-	out, err := repositoryCommand(ctx, path, "git", "symbolic-ref", "--quiet", "HEAD")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
+	return conflicts, nil
 }
 
 func integrationPath(porcelain, ref, fallback string) string {
@@ -213,14 +252,16 @@ func repositoryCommand(ctx context.Context, dir, name string, args ...string) (o
 	var out limitedOutput
 	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return "", fmt.Errorf("start %s command: %w", name, err)
 	}
 	if err := procutil.RegisterCommandProcessGroup(cmd); err != nil {
 		return "", errors.Join(err, procutil.KillCommandProcessGroupAndWait(cmd, time.Second), cmd.Wait())
 	}
 	defer func() { retErr = errors.Join(retErr, procutil.ReleaseCommandProcessGroup(cmd)) }()
-	err := cmd.Wait()
-	return out.data.String(), err
+	if err := cmd.Wait(); err != nil {
+		return out.data.String(), fmt.Errorf("wait for %s command: %w", name, err)
+	}
+	return out.data.String(), nil
 }
 
 const forgeOpen = "OPEN"
@@ -252,8 +293,8 @@ type forgeKey struct {
 }
 
 type forgeEntry struct {
-	pr, lastKnown forgePR
-	until         time.Time
+	pr    forgePR
+	until time.Time
 }
 
 type forgeCache struct {
@@ -290,9 +331,6 @@ func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeE
 		c.entries = make(map[forgeKey]forgeEntry)
 	}
 	entry.pr, entry.until = pr, time.Now().Add(time.Minute)
-	if pr.State != "" {
-		entry.lastKnown = pr
-	}
 	c.entries[key] = entry
 	return entry
 }

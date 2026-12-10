@@ -269,7 +269,8 @@ func validateLanes(block *protocol.PanelBlock, path string) error {
 	if err != nil {
 		return err
 	}
-	if block.Range == nil || block.Range.From >= block.Range.To {
+	if bounds := block.Range; bounds == nil || bounds.From >= bounds.To ||
+		!validTimelineTimestamp(bounds.From) || !validTimelineTimestamp(bounds.To) {
 		return fmt.Errorf("%s.range: requires ascending epoch millisecond bounds", path)
 	}
 	if len(block.Spans) > panelItemLimit {
@@ -278,10 +279,8 @@ func validateLanes(block *protocol.PanelBlock, path string) error {
 	if len(block.Marks) > panelItemLimit {
 		return fmt.Errorf("%s.marks: exceeds %d items", path, panelItemLimit)
 	}
-	for i, span := range block.Spans {
-		if !hasPanelID(lanes, span.Lane) || (span.To != 0 && span.To < span.From) {
-			return fmt.Errorf("%s.spans[%d]: requires a known lane and ordered bounds", path, i)
-		}
+	if err := validateLaneSpans(block.Spans, lanes, path); err != nil {
+		return err
 	}
 	for i, mark := range block.Marks {
 		if !hasPanelID(lanes, mark.Lane) || (mark.Label == "" && mark.Ref == "") {
@@ -291,11 +290,37 @@ func validateLanes(block *protocol.PanelBlock, path string) error {
 	return validateLaneConnectors(block, lanes, path)
 }
 
+func validTimelineTimestamp(ms int64) bool {
+	const maxDateMillis = 8_640_000_000_000_000
+	return ms >= -maxDateMillis && ms <= maxDateMillis
+}
+
+func validateLaneSpans(spans []protocol.PanelSpan, lanes map[string]struct{}, path string) error {
+	ids := make(map[string]bool, len(spans))
+	for i := range spans {
+		span := &spans[i]
+		if !hasPanelID(lanes, span.Lane) || (span.To != 0 && span.To < span.From) ||
+			!validTimelineTimestamp(span.From) || !validTimelineTimestamp(span.To) {
+			return fmt.Errorf("%s.spans[%d]: requires a known lane and ordered epoch millisecond bounds", path, i)
+		}
+		if span.ID != "" {
+			if ids[span.ID] {
+				return fmt.Errorf("%s.spans[%d].id: duplicate %q", path, i, span.ID)
+			}
+			ids[span.ID] = true
+		}
+	}
+	return nil
+}
+
 func validateLaneConnectors(block *protocol.PanelBlock, lanes map[string]struct{}, path string) error {
 	if _, err := panelIDs(block.Arcs, path+".arcs", func(a protocol.PanelLaneArc) string { return a.ID }); err != nil {
 		return err
 	}
 	for i, arc := range block.Arcs {
+		if !validTimelineTimestamp(arc.At) {
+			return fmt.Errorf("%s.arcs[%d].at: invalid epoch milliseconds", path, i)
+		}
 		if !hasPanelID(lanes, arc.FromLane) || !hasPanelID(lanes, arc.ToLane) ||
 			(arc.Kind != "handoff" && arc.Kind != "return") {
 			return fmt.Errorf("%s.arcs[%d]: requires known lanes and a handoff or return kind", path, i)
@@ -309,6 +334,9 @@ func validateLaneConnectors(block *protocol.PanelBlock, lanes map[string]struct{
 		return err
 	}
 	for i, mark := range block.Milestones {
+		if !validTimelineTimestamp(mark.At) {
+			return fmt.Errorf("%s.milestones[%d].at: invalid epoch milliseconds", path, i)
+		}
 		if !hasPanelID(lanes, mark.Lane) || mark.Label == "" {
 			return fmt.Errorf("%s.milestones[%d]: requires a known lane and label", path, i)
 		}

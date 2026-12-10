@@ -8,6 +8,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -93,7 +94,7 @@ func render(state, run string) (contracts.Panel, error) {
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		return contracts.Panel{}, err
 	}
-	return speccycle.RenderPanelOffline(root, specDir, facts)
+	return speccycle.RenderPanelOffline(context.Background(), root, specDir, facts)
 }
 
 func isDir(path string) bool {
