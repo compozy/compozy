@@ -55,7 +55,8 @@ func TestAddSaga(t *testing.T) {
 			}
 			input.Brief = "Changed on retry."
 			result, err := freshProvider().add(t.Context(), c, input)
-			if err != nil || result.SessionID != "sess-api" || result.BriefSeq != 2 {
+			if err != nil || result.SessionID != "sess-api" || result.BriefSeq != 2 ||
+				!strings.Contains(result.Next, "#2") || !strings.Contains(result.Next, "api") {
 				t.Fatalf("add = %#v, %v", result, err)
 			}
 			if len(h.children) != 1 || len(h.prompts) != 1 ||
@@ -108,8 +109,13 @@ func TestAddInputs(t *testing.T) {
 		swarm := startTestSwarm(t, p, c)
 		result, err := p.add(t.Context(), c, addTestInput("api"))
 		if err != nil || result.Worktree == nil || result.Worktree.BaseCommit != "abc" || result.Grant != "applied" ||
-			result.Uncommitted != 2 {
+			result.Uncommitted != 2 || !strings.Contains(result.Next, "#2") ||
+			!strings.Contains(result.Next, "api") || !strings.Contains(result.Next, "Do not poll") {
 			t.Fatalf("own result = %#v, %v", result, err)
+		}
+		replay, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil || replay.Next != result.Next {
+			t.Fatalf("own replay = %#v, %v", replay, err)
 		}
 		params := h.creates[0]
 		short := swarm.SwarmID[3:]
@@ -263,8 +269,17 @@ func TestAddHelpers(t *testing.T) {
 		if _, err := changeLimits(ctx, c, limitsInput{LiveMembers: new(2), Helpers: new(true)}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.add(ctx, api, helper); err != nil {
+		addedHelper, err := p.add(ctx, api, helper)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(addedHelper.Next, "@api") || !strings.Contains(addedHelper.Next, "worker") ||
+			!strings.Contains(addedHelper.Next, "ext__swarm__done") {
+			t.Fatalf("helper next hint = %q", addedHelper.Next)
+		}
+		replayHelper, err := p.add(ctx, api, helper)
+		if err != nil || replayHelper.Next != addedHelper.Next {
+			t.Fatalf("helper replay = %#v, %v", replayHelper, err)
 		}
 		roster, err := readStatus(ctx, c.db, id)
 		if err != nil || len(roster.Members) != 3 || roster.Members[2].Kind != roleHelper ||

@@ -119,8 +119,9 @@ Use `ext__swarm__stop` to pause and stop running member turns, or
 
 Retire stops and archives the member and its helpers. It removes a clean
 working copy when its commits are in the lead's checkout, or in the member's
-checkout for a helper. The result includes the path and reason for a kept
-copy. Finish retires the remaining members and leaves the feed readable.
+checkout for a helper. The result includes the path, reason, and `next`
+guidance for a kept copy. Finish retires the remaining members and leaves the
+feed readable.
 
 Use `ext__swarm__set_runtime` with the member's name and runtime selection to
 save its runtime for upcoming turns. Use `ext__swarm__limits` to change the

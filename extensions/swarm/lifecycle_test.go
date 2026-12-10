@@ -173,7 +173,7 @@ func testRetireShared(t *testing.T) {
 		worktree_path = '/lead' WHERE name = 'api'`)
 	for range 2 {
 		result, err := retire(t.Context(), c, retireInput{Name: "api"})
-		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) {
+		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) || result.Next != "" {
 			t.Fatalf("shared retirement = %#v, %v", result, err)
 		}
 	}
@@ -328,6 +328,16 @@ func testRetireWorktree(t *testing.T) {
 			}
 			if err != nil || r.State != stateRetired || r.Worktree != want {
 				t.Fatalf("retire = %#v, %v, want worktree %#v", r, err, want)
+			}
+			wantNext := map[string]string{
+				"worktree_dirty_requires_force":    "uncommitted",
+				"worktree_unmerged":                "commits",
+				"worktree_unpushed_requires_force": "commits",
+				"worktree_status_unreadable":       "worktree_status_unreadable",
+			}[code]
+			if (wantNext == "" && r.Next != "") ||
+				(wantNext != "" && (!strings.Contains(r.Next, "/current") || !strings.Contains(r.Next, wantNext))) {
+				t.Fatalf("retire next hint for %q = %q", code, r.Next)
 			}
 			again, err := retire(t.Context(), c, retireInput{Name: "api"})
 			methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,

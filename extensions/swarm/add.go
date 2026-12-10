@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -40,6 +41,7 @@ type addResult struct {
 	Worktree    *contracts.SessionChildWorktreeInfo `json:"worktree,omitempty"`
 	Uncommitted int                                 `json:"uncommitted_in_caller"`
 	Grant       string                              `json:"grant"`
+	Next        string                              `json:"next,omitempty"`
 }
 
 type addIntent struct {
@@ -77,7 +79,7 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 	}
 	switch intent.state {
 	case stateLive:
-		return intent.addResult, nil
+		return intent.result(), nil
 	case stateAddFailed:
 		return addResult{}, addFailure(intent.failureCode)
 	case stateRetired:
@@ -117,7 +119,29 @@ func runAdd(ctx context.Context, c call, m *addIntent) (addResult, error) {
 	if err != nil {
 		return addResult{}, repairFencedAdd(ctx, c, m, err)
 	}
-	return m.addResult, nil
+	return m.result(), nil
+}
+
+func (m *addIntent) result() addResult {
+	res := m.addResult
+	res.Next = addNextHint(m.actor, m.Name, m.BriefSeq)
+	return res
+}
+
+func addNextHint(a actor, name string, briefSeq int) string {
+	if a.role == roleMember {
+		return fmt.Sprintf(
+			"Swarm recorded brief #%d. Helper %s starts now. "+
+				"Tell @%s to mention @%s in its report if the brief omits that. "+
+				"Land its work in your checkout. Retire %s before you call ext__swarm__done.",
+			briefSeq, name, name, a.name, name,
+		)
+	}
+	return fmt.Sprintf(
+		"Swarm recorded brief #%d. %s starts now. "+
+			"Add any other members, then end your turn. Wait for its report. Do not poll.",
+		briefSeq, name,
+	)
 }
 
 func provisionChild(ctx context.Context, c call, m *addIntent) error {

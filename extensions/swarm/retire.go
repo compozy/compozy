@@ -27,6 +27,7 @@ type retireResult struct {
 	Name     string             `json:"name"`
 	State    string             `json:"state"`
 	Worktree retirementWorktree `json:"worktree"`
+	Next     string             `json:"next,omitempty"`
 }
 
 type retirementWorktree struct {
@@ -147,8 +148,38 @@ func (m lifecycleMember) retiredResult() retireResult {
 	result := retireResult{Name: m.name, State: stateRetired}
 	if m.workspaceMode == checkoutOwn {
 		result.Worktree = retirementWorktree{Removed: m.step == retireRemoved, Path: m.path, KeptReason: m.keptReason}
+		result.Next = retireNextHint(result.Worktree)
 	}
 	return result
+}
+
+func retireNextHint(wt retirementWorktree) string {
+	if wt.KeptReason == "" {
+		return ""
+	}
+	location := "the working copy"
+	if wt.Path != "" {
+		location = "the working copy at " + wt.Path
+	}
+	switch wt.KeptReason {
+	case "worktree_dirty_requires_force":
+		return fmt.Sprintf(
+			"Swarm kept %s because it has uncommitted changes. "+
+				"Commit or discard those changes, then remove the worktree.",
+			location,
+		)
+	case "worktree_unmerged", "worktree_unpushed_requires_force":
+		return fmt.Sprintf(
+			"Swarm kept %s because its commits did not land. "+
+				"Merge or cherry-pick the needed commits, then remove the worktree.",
+			location,
+		)
+	default:
+		return fmt.Sprintf(
+			"Swarm kept %s (%s). Inspect its changes, land any needed commits, and remove the worktree.",
+			location, wt.KeptReason,
+		)
+	}
 }
 
 func retireMembers(ctx context.Context, c call, id, parent string) error {
@@ -190,7 +221,7 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 	if err != nil {
 		return retireResult{}, err
 	}
-	return retireResult{Name: m.name, State: stateRetired, Worktree: worktree},
+	return retireResult{Name: m.name, State: stateRetired, Worktree: worktree, Next: retireNextHint(worktree)},
 		recordRetirement(ctx, c.db, id, m, worktree)
 }
 
