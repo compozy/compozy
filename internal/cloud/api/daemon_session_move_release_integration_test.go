@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -60,6 +61,32 @@ func writeMoveFixtureFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func setMoveReleaseScopes(
+	t *testing.T, lab moveDaemonLab, controller daemonAccountFixture, deviceID string, scopes ...remoteproto.Scope,
+) {
+	t.Helper()
+	lab.target.uds(t, http.MethodPatch, contract.AccountDevicesPath+"/"+deviceID, remoteproto.AccountDevicePatch{
+		Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{lab.sourceID: scopes},
+	}).expect(t, http.StatusOK, deviceID)
+	want := slices.Sorted(slices.Values(scopes))
+	testutil.Eventually(t, "source observes the new checkout release scopes", 10*time.Second, func() bool {
+		return slices.ContainsFunc(remoteDaemonDevices(t, lab.source), func(device contract.RemoteDeviceResponse) bool {
+			return string(device.ID) == deviceID && slices.Equal(device.Scopes, want)
+		})
+	})
+	// Reconnect after the host applies the grant so the controller mints a credential for that grant.
+	for _, enabled := range []bool{false, true} {
+		controller.uds(t, http.MethodPatch, computerAPI(lab.sourceID), contract.PatchComputerRequest{
+			Enabled: new(enabled),
+		}).expect(t, http.StatusOK, string(lab.sourceID))
+	}
+	testutil.Eventually(t, "controller reconnects with the new checkout release scopes", 10*time.Second, func() bool {
+		view := readControllerComputer(t, controller, lab.sourceID)
+		return view.RouteInUse != nil && view.RouteInUse.Kind == remoteproto.RouteDirect &&
+			slices.Equal(view.Scopes, want)
+	})
 }
 
 // IT-006. Real capture and release across the local API, CLI, native tools and a scoped device.
@@ -128,22 +155,9 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			t,
 			controller.uds(t, http.MethodGet, contract.AccountPath, nil),
 		)
-		devicePath := contract.AccountDevicesPath + "/" + status.Device.ID
-		lab.target.uds(t, http.MethodPatch, devicePath, remoteproto.AccountDevicePatch{
-			Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{
-				lab.sourceID: {remoteproto.ScopeSessions, remoteproto.ScopeFilesR},
-			},
-		}).expect(t, http.StatusOK, status.Device.ID)
-		lab.cloud.clock.Advance(3 * time.Second)
-		testutil.Eventually(t, "device can preview but cannot release with read scope", 8*time.Second, func() bool {
-			reply := controller.uds(
-				t,
-				http.MethodPost,
-				remote,
-				contract.ReleaseCheckoutRequest{PreviewDigest: "different"},
-			)
-			return reply.StatusCode == http.StatusForbidden && bytes.Contains(reply.body, []byte("remote_scope_denied"))
-		})
+		setMoveReleaseScopes(t, lab, controller, status.Device.ID, remoteproto.ScopeFilesR, remoteproto.ScopeSessions)
+		controller.uds(t, http.MethodPost, remote, contract.ReleaseCheckoutRequest{PreviewDigest: "different"}).
+			expect(t, http.StatusForbidden, "remote_scope_denied")
 		remotePreview = fixtureReleasePreview(t, controller, remote)
 		toolInput, err := json.Marshal(map[string]string{"session_id": item.ID})
 		if err != nil {
@@ -153,22 +167,17 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 		controller.uds(t, http.MethodPost, bridgeAPI(lab.sourceID, remoteTool), contract.ToolInvokeRequest{Input: toolInput}).
 			expect(t, http.StatusForbidden, "remote_scope_denied")
 
-		lab.target.uds(t, http.MethodPatch, devicePath, remoteproto.AccountDevicePatch{
-			Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{
-				lab.sourceID: {remoteproto.ScopeSessions, remoteproto.ScopeFilesR, remoteproto.ScopeFilesW},
-			},
-		}).expect(t, http.StatusOK, status.Device.ID)
-		lab.cloud.clock.Advance(3 * time.Second)
-		testutil.Eventually(t, "device can release after its scope changes", 8*time.Second, func() bool {
-			reply := controller.uds(
-				t,
-				http.MethodPost,
-				remote,
-				contract.ReleaseCheckoutRequest{PreviewDigest: "different"},
-			)
-			return reply.StatusCode == http.StatusConflict &&
-				bytes.Contains(reply.body, []byte("release_preview_stale"))
-		})
+		setMoveReleaseScopes(
+			t,
+			lab,
+			controller,
+			status.Device.ID,
+			remoteproto.ScopeFilesR,
+			remoteproto.ScopeFilesW,
+			remoteproto.ScopeSessions,
+		)
+		controller.uds(t, http.MethodPost, remote, contract.ReleaseCheckoutRequest{PreviewDigest: "different"}).
+			expect(t, http.StatusConflict, "release_preview_stale")
 		reply := controller.uds(
 			t,
 			http.MethodPost,
