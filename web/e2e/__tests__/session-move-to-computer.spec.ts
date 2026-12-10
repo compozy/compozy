@@ -380,7 +380,9 @@ test.describe("Continue on another computer", () => {
       .getByRole("dialog", { name: "Fork session" })
       .getByRole("button", { name: "Fork session" })
       .click();
-    await expect(session.getByTestId("session-inherited-conversation")).toBeVisible({
+    // The fork opens in this window, so the window now shows the child under its own key.
+    const child = appWindow(page, "session");
+    await expect(child.getByTestId("session-inherited-conversation")).toBeVisible({
       timeout: MOVE_TIMEOUT,
     });
   });
