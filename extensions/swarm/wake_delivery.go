@@ -55,7 +55,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	}
 	params := contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
-		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: "queue",
+		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue,
 		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
 			w.swarmID, w.firstUnread, w.author),
 	}

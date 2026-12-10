@@ -40,7 +40,7 @@ func sendWakeNotice(ctx context.Context, c call, id string, now time.Time) error
 	defer cancel()
 	_, err = c.host.PromptSession(noticeCtx, contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: notice.session, Message: notice.message, IdempotencyKey: key,
-		MessageID: key, Wait: waitForAdmission, WhenBusy: "queue", RefuseIfStoppedBy: []string{stopActorHuman},
+		MessageID: key, Wait: waitForAdmission, WhenBusy: whenBusyQueue, RefuseIfStoppedBy: []string{stopActorHuman},
 	})
 	if err != nil {
 		return err

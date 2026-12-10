@@ -11,6 +11,7 @@ import (
 
 const (
 	waitForAdmission     = "admission"
+	whenBusyQueue        = "queue"
 	promptStateUnknown   = "unknown"
 	promptStateQueued    = "queued"
 	turnStateRunning     = "running"
@@ -82,7 +83,7 @@ func sendFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 	}
 	result, err := c.host.PromptSession(ctx, contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: m.SessionID, IdempotencyKey: key, MessageID: key,
-		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: "queue", Message: firstPromptText(m),
+		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue, Message: firstPromptText(m),
 	})
 	if err != nil {
 		if admitted, lookupErr := recoverFirstPrompt(ctx, c, m); lookupErr != nil || !admitted {
