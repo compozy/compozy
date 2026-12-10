@@ -24,8 +24,8 @@ lint:
           files:
             - ${config-path}/*.go
             - ${config-path}/**/*.go
-            - '!${config-path}/sdk/**/*.go'
-            - '!${config-path}/internal/extension/testdata/**/*.go'
+            - "!${config-path}/sdk/**/*.go"
+            - "!${config-path}/internal/extension/testdata/**/*.go"
           deny:
             - pkg: github.com/google/uuid
               desc: Use stdlib uuid.NewV4().String() (stdlib_uuid, Go 1.27).
@@ -34,8 +34,8 @@ lint:
         otel-sdk-telemetry-only:
           files:
             - ${config-path}/**/*.go
-            - '!${config-path}/internal/telemetry/*.go'
-            - '!$test'
+            - "!${config-path}/internal/telemetry/*.go"
+            - "!$test"
           deny:
             - pkg: go.opentelemetry.io/otel/sdk
               desc: Only internal/telemetry may build OpenTelemetry providers (sanitizing exporter boundary).
@@ -63,18 +63,18 @@ lint:
     - linters:
         - gosec
       path: ^magefiles/
-      text: 'G(101|122|306|702|703):'
+      text: "G(101|122|306|702|703):"
     # The catalog publisher only touches paths its operator passes on the command line.
     - linters:
         - gosec
       path: ^cmd/compozy-catalog/
-      text: 'G703:'
+      text: "G703:"
     # These shared E2E helpers accept trusted fixture/lab paths and loopback URLs,
     # including the CI bootstrap manifest. They have the same boundary as *_test.go.
     - linters:
         - gosec
       path: ^internal/testutil/e2e/(artifacts_(files|storage)|runtime_harness(_sessions|_transport)?)\.go$
-      text: 'G70[34]:'
+      text: "G70[34]:"
     - linters:
         - dupl
         - errcheck
@@ -96,13 +96,13 @@ lint:
     - linters:
         - gocritic
       path: ^sdk/go/panel/blocks\.go$
-      text: 'hugeParam:'
+      text: "hugeParam:"
     - linters:
         - max-line-length
       source: "//\t@"
     - linters:
         - max-line-length
-      source: '`.*`'
+      source: "`.*`"
     - linters:
         - max-line-length
       source: ^// @
@@ -128,13 +128,13 @@ lint:
       text: should have a package comment
     - linters:
         - gosec
-      text: 'G103: Use of unsafe calls should be audited'
+      text: "G103: Use of unsafe calls should be audited"
     - linters:
         - gosec
-      text: 'G204: Subprocess launched with variable'
+      text: "G204: Subprocess launched with variable"
     - linters:
         - gosec
-      text: 'G304: Potential file inclusion via variable'
+      text: "G304: Potential file inclusion via variable"
     - linters:
         - govet
       text: possible misuse of unsafe\.Pointer
@@ -149,7 +149,7 @@ lint:
       text: G104
     - linters:
         - gosec
-      text: '(?:G301|G302|G307): Expect (?:directory permissions to be 0750|file permissions to be 0600) or less'
+      text: "(?:G301|G302|G307): Expect (?:directory permissions to be 0750|file permissions to be 0600) or less"
     - linters:
         - errcheck
       text: (?i:Error return value of .(?:(?:stdout\.|stderr\.|os\.stdout\.|os\.stderr\.).*|.*(?:close|flush|print|printf|println)|(?:os\.remove|os\.removeall|os\.setenv|os\.unsetenv)). is not checked)
