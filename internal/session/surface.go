@@ -221,8 +221,27 @@ func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) er
 	if turnID == "" {
 		turnID = "surface-ref:" + childSessionID
 	}
+	eventID := a2ui.SurfaceRefEventID(childSessionID, surfaceID, ref.Revision)
+	// A retried publish must not depend on a fresh timestamp: the durable event
+	// identity includes it, so read the deterministic id first and reuse the
+	// stored revision instead of colliding.
+	existing, err := m.Events(ctx, sessionID, store.EventQuery{ID: eventID})
+	if err != nil {
+		return fmt.Errorf("session: read surface reference %q: %w", eventID, err)
+	}
+	if len(existing) > 0 {
+		if existing[0].Content != string(content) {
+			return a2ui.Errorf(
+				a2ui.ReasonIntegrityError,
+				"/surface_id",
+				"surface reference %q already exists with different content",
+				eventID,
+			)
+		}
+		return nil
+	}
 	persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
-		ID:        a2ui.SurfaceRefEventID(childSessionID, surfaceID, ref.Revision),
+		ID:        eventID,
 		SessionID: sessionID,
 		TurnID:    turnID,
 		Type:      a2ui.SurfaceRefEventType,
