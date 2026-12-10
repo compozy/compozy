@@ -12,48 +12,39 @@ import (
 	"testing"
 )
 
-func TestGolangCILintCacheDir(t *testing.T) {
+func TestGoLintCacheDir(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should preserve explicit isolation", func(t *testing.T) {
+	t.Run("Should create and absolutize an explicit cache override", func(t *testing.T) {
 		t.Parallel()
 
 		want := filepath.Join(t.TempDir(), "isolated-lint-cache")
-		got, err := golangCILintCacheDir("  "+want+"  ", "ignored-project-root")
+		got, err := goLintCacheDir("  " + want + "  ")
 		if err != nil {
-			t.Fatalf("golangCILintCacheDir() error = %v", err)
+			t.Fatalf("goLintCacheDir() error = %v", err)
 		}
 		if got != want {
-			t.Fatalf("golangCILintCacheDir() = %q, want %q", got, want)
+			t.Fatalf("goLintCacheDir() = %q, want %q", got, want)
+		}
+		if info, err := os.Stat(got); err != nil || !info.IsDir() {
+			t.Fatalf("goLintCacheDir() did not create %q: %v", got, err)
 		}
 	})
 
-	t.Run("Should isolate the implicit cache by project root", func(t *testing.T) {
+	t.Run("Should leave the shared vxlint default cache when unset", func(t *testing.T) {
 		t.Parallel()
 
-		root := t.TempDir()
-		first, err := golangCILintCacheDir("", root)
+		got, err := goLintCacheDir(" \t")
 		if err != nil {
-			t.Fatalf("golangCILintCacheDir() first error = %v", err)
+			t.Fatalf("goLintCacheDir() error = %v", err)
 		}
-		repeated, err := golangCILintCacheDir("", root)
-		if err != nil {
-			t.Fatalf("golangCILintCacheDir() repeated error = %v", err)
-		}
-		other, err := golangCILintCacheDir("", t.TempDir())
-		if err != nil {
-			t.Fatalf("golangCILintCacheDir() other error = %v", err)
-		}
-		if first != repeated {
-			t.Fatalf("golangCILintCacheDir() = %q, want stable %q", repeated, first)
-		}
-		if first == other {
-			t.Fatalf("golangCILintCacheDir() reused %q across project roots", first)
+		if got != "" {
+			t.Fatalf("goLintCacheDir() = %q, want empty for the vxlint default", got)
 		}
 	})
 }
 
-func TestGolangciLintScopes(t *testing.T) {
+func TestGoLintScopes(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Should lint the whole module when no scopes are set", func(t *testing.T) {
@@ -70,8 +61,8 @@ func TestGolangciLintScopes(t *testing.T) {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				if got := golangciLintScopes(testCase.raw); !reflect.DeepEqual(got, []string{"./..."}) {
-					t.Fatalf("golangciLintScopes(%q) = %v, want [./...]", testCase.raw, got)
+				if got := goLintScopes(testCase.raw); !reflect.DeepEqual(got, []string{"./..."}) {
+					t.Fatalf("goLintScopes(%q) = %v, want [./...]", testCase.raw, got)
 				}
 			})
 		}
@@ -80,138 +71,15 @@ func TestGolangciLintScopes(t *testing.T) {
 	t.Run("Should narrow the lint run to the explicit scopes", func(t *testing.T) {
 		t.Parallel()
 
-		got := golangciLintScopes("  ./internal/api/...   ./cmd/... ")
+		got := goLintScopes("  ./internal/api/...   ./cmd/... ")
 		want := []string{"./internal/api/...", "./cmd/..."}
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("golangciLintScopes() = %v, want %v", got, want)
+			t.Fatalf("goLintScopes() = %v, want %v", got, want)
 		}
 	})
 }
 
-func TestGolangciEnabledLinters(t *testing.T) {
-	t.Parallel()
-
-	writeConfig := func(t *testing.T, content string) string {
-		t.Helper()
-		path := filepath.Join(t.TempDir(), "golangci.yml")
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("write fixture config: %v", err)
-		}
-		return path
-	}
-
-	t.Run("Should mirror the enable list with entries trimmed", func(t *testing.T) {
-		t.Parallel()
-
-		path := writeConfig(
-			t,
-			"linters:\n  default: none\n  enable:\n    - errcheck\n    - '  staticcheck '\n    - unused\n",
-		)
-		got, err := golangciEnabledLinters(path)
-		if err != nil {
-			t.Fatalf("golangciEnabledLinters() error = %v", err)
-		}
-		want := []string{"errcheck", "staticcheck", "unused"}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("golangciEnabledLinters() = %v, want %v", got, want)
-		}
-	})
-
-	t.Run("Should fail loud when the enable list is empty", func(t *testing.T) {
-		t.Parallel()
-
-		path := writeConfig(t, "linters:\n  default: none\n")
-		if _, err := golangciEnabledLinters(path); err == nil {
-			t.Fatal("golangciEnabledLinters() expected an error for an empty enable list")
-		}
-	})
-
-	t.Run("Should fail loud on unparseable config", func(t *testing.T) {
-		t.Parallel()
-
-		path := writeConfig(t, "linters: [broken")
-		if _, err := golangciEnabledLinters(path); err == nil {
-			t.Fatal("golangciEnabledLinters() expected an error for invalid yaml")
-		}
-	})
-
-	t.Run("Should fail loud when the config file is missing", func(t *testing.T) {
-		t.Parallel()
-
-		if _, err := golangciEnabledLinters(filepath.Join(t.TempDir(), "absent.yml")); err == nil {
-			t.Fatal("golangciEnabledLinters() expected an error for a missing file")
-		}
-	})
-}
-
-func TestFormattersMode(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name     string
-		explicit string
-		ci       string
-		want     bool
-	}{
-		{name: "Should keep formatters in run when explicitly requested", explicit: "run", ci: "", want: true},
-		{name: "Should split even in CI when explicitly requested", explicit: "split", ci: "true", want: false},
-		{name: "Should default to run inside CI", explicit: "", ci: "true", want: true},
-		{name: "Should default to split locally", explicit: "", ci: "", want: false},
-		{name: "Should fall back to the CI default on invalid values", explicit: "bogus", ci: "true", want: true},
-		{name: "Should fall back to the local default on invalid values", explicit: "bogus", ci: "", want: false},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			if got := formattersMode(testCase.explicit, testCase.ci); got != testCase.want {
-				t.Fatalf("formattersMode(%q, %q) = %v, want %v", testCase.explicit, testCase.ci, got, testCase.want)
-			}
-		})
-	}
-}
-
-func TestFilterFmtTargets(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should keep existing Go files across modules, sorted and deduped", func(t *testing.T) {
-		t.Parallel()
-
-		existing := map[string]bool{
-			"internal/loop/action.go": true,
-			"cmd/compozy/main.go":     true,
-			"magefiles/deps_lint.go":  true,
-			"sdk/go/client.go":        true,
-		}
-		paths := []string{
-			"internal/loop/action.go",
-			"  cmd/compozy/main.go  ",
-			"internal/loop/action.go",
-			"internal/loop/deleted.go",
-			"sdk/go/client.go",
-			"web/src/app.tsx",
-			"README.md",
-			"",
-			"magefiles/deps_lint.go",
-		}
-		got := filterFmtTargets(paths, func(path string) bool { return existing[path] })
-		want := []string{"cmd/compozy/main.go", "internal/loop/action.go", "magefiles/deps_lint.go", "sdk/go/client.go"}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("filterFmtTargets() = %v, want %v", got, want)
-		}
-	})
-
-	t.Run("Should return an empty set when nothing qualifies", func(t *testing.T) {
-		t.Parallel()
-
-		got := filterFmtTargets([]string{"docs/readme.md"}, func(string) bool { return true })
-		if len(got) != 0 {
-			t.Fatalf("filterFmtTargets() = %v, want empty", got)
-		}
-	})
-}
-
-func TestGolangciLintConcurrencyFor(t *testing.T) {
+func TestGoLintConcurrencyFor(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -229,9 +97,9 @@ func TestGolangciLintConcurrencyFor(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := golangciLintConcurrencyFor(testCase.effectiveCPU); got != testCase.want {
+			if got := goLintConcurrencyFor(testCase.effectiveCPU); got != testCase.want {
 				t.Fatalf(
-					"golangciLintConcurrencyFor(%d) = %d, want %d",
+					"goLintConcurrencyFor(%d) = %d, want %d",
 					testCase.effectiveCPU,
 					got,
 					testCase.want,
@@ -241,7 +109,7 @@ func TestGolangciLintConcurrencyFor(t *testing.T) {
 	}
 }
 
-func TestGolangciLintTargets(t *testing.T) {
+func TestGoLintTargets(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, raw string
@@ -271,8 +139,91 @@ func TestGolangciLintTargets(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := golangciLintTargets(tc.raw); !reflect.DeepEqual(got, tc.want) {
+			if got := goLintTargets(tc.raw); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("targets = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVXLintArgs(t *testing.T) {
+	t.Parallel()
+
+	base := []string{
+		"-c", filepath.FromSlash("/repo/vxc.yml"),
+		"-delegate=false",
+		"-timeout", goLintTimeout,
+		"-workers", "8",
+		"-cache-dir", "/cache",
+	}
+	for _, tc := range []struct {
+		name, tags, scope string
+		defaultCache      bool
+		want              []string
+	}{
+		{name: "Should lint the default build with the root config and no delegation", scope: "./...", want: append(
+			slices.Clone(base), "./...",
+		)},
+		{name: "Should map a recursive package pattern to its directory tree", scope: "./internal/config/...", want: append(
+			slices.Clone(base), "./internal/config",
+		)},
+		{name: "Should keep a single directory scope", scope: ".", want: append(slices.Clone(base), ".")},
+		{name: "Should use the vxlint default cache without an override", defaultCache: true, scope: "./...", want: append(
+			slices.Clone(base[:len(base)-2]), "./...",
+		)},
+		{name: "Should pass the mage build tag through", tags: "mage", scope: "./...", want: append(
+			slices.Clone(base), "-build-tags", "mage", "./...",
+		)},
+		{name: "Should narrow the integration pass to the policy linters", tags: "integration", scope: "./...", want: append(
+			slices.Clone(base),
+			"-build-tags", "integration",
+			"-rules", "import-policy",
+			"-typed", "modernize,forbidigo,copyloopvar",
+			"./...",
+		)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cacheDir := "/cache"
+			if tc.defaultCache {
+				cacheDir = ""
+			}
+			if got := vxlintArgs(
+				filepath.FromSlash("/repo"),
+				cacheDir,
+				"8",
+				tc.tags,
+				tc.scope,
+			); !reflect.DeepEqual(
+				got,
+				tc.want,
+			) {
+				t.Fatalf("vxlintArgs() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReportsVersion(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, output, tool, want string
+		match                    bool
+	}{
+		{name: "Should accept a vxc tool banner", output: "vxlint v0.4.0\n", tool: "vxlint", want: "v0.4.0", match: true},
+		{
+			name: "Should accept a version-prefixed banner", output: "gotestsum version v1.13.0\n",
+			tool: "gotestsum", want: "v1.13.0", match: true,
+		},
+		{name: "Should reject another release", output: "vxlint v0.4.1\n", tool: "vxlint", want: "v0.4.0"},
+		{name: "Should reject a prerelease of the pin", output: "vxlint v0.4.0-rc1\n", tool: "vxlint", want: "v0.4.0"},
+		{name: "Should reject a version named by another tool", output: "vxfmt v0.4.0\n", tool: "vxlint", want: "v0.4.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := reportsVersion([]byte(tc.output), tc.tool, tc.want); got != tc.match {
+				t.Fatalf("reportsVersion(%q, %q, %q) = %v, want %v", tc.output, tc.tool, tc.want, got, tc.match)
 			}
 		})
 	}
@@ -287,7 +238,7 @@ func TestGoLintFixtureWorkspace(t *testing.T) {
 		original := "module fixture\n\ngo 1.26.4\n\nrequire github.com/compozy/compozy/sdk/go v99.0.0+incompatible\n"
 		writeTestFile(t, root, module+"/go.mod", original)
 		writeTestFile(t, root, "sdk/go/go.mod", "module github.com/compozy/compozy/sdk/go\n\ngo 1.27.1\n")
-		env, cleanup, err := goLintModuleEnv(root, module, map[string]string{"GOLANGCI_LINT_CACHE": "preserved"})
+		env, cleanup, err := goLintModuleEnv(root, module, map[string]string{goLintCacheEnvVar: "preserved"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,7 +264,7 @@ func TestGoLintFixtureWorkspace(t *testing.T) {
 		if got := readTestFile(t, root, module+"/go.mod"); got != original {
 			t.Fatalf("fixture module changed: %s", got)
 		}
-		if env["GOLANGCI_LINT_CACHE"] != "preserved" {
+		if env[goLintCacheEnvVar] != "preserved" {
 			t.Fatal("lint cache override was lost")
 		}
 		cleanup()

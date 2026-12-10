@@ -5,8 +5,8 @@ package main
 import "errors"
 
 const (
-	golangciLintVersion       = "v2.15.0"
-	golangciLintTimeout       = "40m"
+	vxcVersion                = "v0.4.0"
+	goLintTimeout             = "40m"
 	goUnitTestTimeout         = "30m"
 	goIntegrationPackageLimit = "2"
 	goIntegrationTestTimeout  = "20m"

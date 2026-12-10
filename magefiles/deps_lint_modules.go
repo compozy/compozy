@@ -30,8 +30,8 @@ type goLintTarget struct {
 }
 
 // Repository-relative scopes select nested modules explicitly; ./... selects every target.
-func golangciLintTargets(raw string) []goLintTarget {
-	scopes := golangciLintScopes(raw)
+func goLintTargets(raw string) []goLintTarget {
+	scopes := goLintScopes(raw)
 	modules := append(slices.Clone(goLintModules), "magefiles")
 	root := goLintTarget{dir: "."}
 	var targets []goLintTarget
@@ -79,43 +79,61 @@ func golangciLintTargets(raw string) []goLintTarget {
 	return targets
 }
 
-func runGolangciTarget(root string, env map[string]string, target goLintTarget, formatters bool) error {
-	args := []string{"run", "--config", filepath.Join(root, golangciConfigPath),
-		"--allow-parallel-runners", "--timeout", golangciLintTimeout,
-		"--concurrency", golangciLintConcurrency()}
-	if target.tags != "" {
-		args = append(args, "--build-tags", target.tags)
-	}
-	if target.tags == "integration" {
-		args = append(args, "--enable-only", "modernize,forbidigo,depguard,copyloopvar")
-	} else if !formatters {
-		linters, err := golangciEnabledLinters(filepath.Join(root, golangciConfigPath))
-		if err != nil {
-			return err
-		}
-		args = append(args, "--enable-only", strings.Join(linters, ","))
-	}
-	args = append(args, target.scopes...)
-	targetEnv, cleanup, err := goLintModuleEnv(root, target.dir, env)
+// goLintIntegrationRules and goLintIntegrationTyped narrow the `integration`
+// build-tag pass to the policy linters (depguard, modernize, forbidigo,
+// copyloopvar); the default pass already owns every other linter.
+const (
+	goLintIntegrationRules = "import-policy"
+	goLintIntegrationTyped = "modernize,forbidigo,copyloopvar"
+)
+
+func runGoLintTarget(root string, cacheDir string, target goLintTarget) error {
+	targetEnv, cleanup, err := goLintModuleEnv(root, target.dir, nil)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	fmt.Printf("go-lint module: %s (%s), build tags: %q\n", target.dir, strings.Join(target.scopes, " "), target.tags)
-	if err := runGolangciCommandInDir(filepath.Join(root, target.dir), targetEnv, args...); err != nil {
-		return fmt.Errorf("lint %s: %w", target.dir, err)
+	// vxlint lints one directory tree per run.
+	for _, scope := range target.scopes {
+		args := vxlintArgs(root, cacheDir, goLintConcurrency(), target.tags, scope)
+		if err := runVXC(filepath.Join(root, target.dir), targetEnv, vxlintTool, args...); err != nil {
+			return fmt.Errorf("lint %s %s: %w", target.dir, scope, err)
+		}
 	}
 	return nil
 }
 
-func runGolangciCommandInDir(dir string, env map[string]string, args ...string) error {
-	if hasPinnedTool("golangci-lint", golangciLintVersion, "version") {
-		return runCommandInDirWithEnv(context.Background(), dir, env, "golangci-lint", args...)
+func vxlintArgs(root, cacheDir, workers, tags, scope string) []string {
+	args := []string{
+		"-c", filepath.Join(root, vxcConfigPath),
+		"-delegate=false",
+		"-timeout", goLintTimeout,
+		"-workers", workers,
 	}
-	goArgs := append(
-		[]string{"run", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@" + golangciLintVersion},
-		args...)
-	return runCommandInDirWithEnv(context.Background(), dir, env, "go", goArgs...)
+	if cacheDir != "" {
+		args = append(args, "-cache-dir", cacheDir)
+	}
+	if tags != "" {
+		args = append(args, "-build-tags", tags)
+	}
+	if tags == "integration" {
+		args = append(args, "-rules", goLintIntegrationRules, "-typed", goLintIntegrationTyped)
+	}
+	return append(args, vxlintScope(scope))
+}
+
+// vxlintScope maps a Go package pattern to the directory tree vxlint reads:
+// `./x/...` and `./x` both lint the tree rooted at ./x.
+func vxlintScope(scope string) string {
+	if scope == "./..." || scope == "..." {
+		return "./..."
+	}
+	trimmed := strings.TrimSuffix(scope, "/...")
+	if trimmed == "" {
+		return "."
+	}
+	return trimmed
 }
 
 // A disposable workspace resolves fixtures against the same local SDK used by authoring tests.
