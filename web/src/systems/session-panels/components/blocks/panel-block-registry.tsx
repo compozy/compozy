@@ -12,8 +12,9 @@ import { FormBlock } from "./form-block";
 import { GraphBlock } from "./graph-block-lazy";
 import { HeaderBlock } from "./header-block";
 import { ListBlock } from "./list-block";
-import { BannerBlock, SectionBlock, SplitBlock, TabsBlock } from "./layout-blocks";
+import { BannerBlock, SplitBlock, TabsBlock } from "./layout-blocks";
 import { MediaStripBlock } from "./media-strip-block";
+import { SectionBlock } from "./section-block";
 import { TextBlock } from "./text-block";
 import { LanesBlock, TimelineBlock } from "./timeline-block";
 import {

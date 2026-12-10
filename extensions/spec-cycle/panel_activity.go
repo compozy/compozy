@@ -24,11 +24,14 @@ func (m *panelModel) activity(limit int, page *activityPage) (string, []contract
 	var data activityData
 	data.addSessions(m.source)
 	data.addTransitions(m)
-	if data.first == 0 && len(data.entries) == 0 && page == nil {
-		return "There is no run activity to show yet.",
-			[]contracts.PanelBlock{panel.Empty(contracts.PanelBlock{Title: "No activity yet"})}, false
-	}
 	var blocks []contracts.PanelBlock
+	if now := m.rightNow(); now.Type != "" {
+		blocks = append(blocks, now)
+	}
+	if data.first == 0 && len(data.entries) == 0 && page == nil {
+		blocks = append(blocks, panel.Empty(contracts.PanelBlock{Title: "No activity yet"}))
+		return "There is no run activity to show yet.", blocks, false
+	}
 	if data.first > 0 {
 		blocks = append(blocks, data.timeline())
 	}
@@ -37,9 +40,48 @@ func (m *panelModel) activity(limit int, page *activityPage) (string, []contract
 	if page != nil {
 		entries, more = page.entries, page.more
 	}
-	blocks = append(blocks, panel.ActivityLog(contracts.PanelBlock{Title: "Activity log", Entries: entries},
-		activityFallback(entries)))
+	log := contracts.PanelBlock{Title: "History", Subtitle: historyHelp, Entries: entries}
+	blocks = append(blocks, panel.ActivityLog(log, activityFallback(entries)))
 	return "Follow the work across sessions, from dispatch through integration.", blocks, more
+}
+
+// rightNow lists the parts in progress and the reviewers at work. A live session binds its row.
+func (m *panelModel) rightNow() contracts.PanelBlock {
+	var rows []contracts.PanelRow
+	for _, part := range m.parts {
+		if part.status != running && part.status != attention {
+			continue
+		}
+		row := contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: "Building"}
+		switch {
+		case part.status == attention:
+			row.Subtitle, row.SecondaryState = "Waiting for your reply", statusLabel(attention)
+		case part.run.State == "repairing":
+			row.Subtitle = "Fixing what was sent back"
+		case part.run.State == integrating:
+			row.Subtitle = "Landing on the shared branch"
+		}
+		if part.session.Available {
+			row.SessionID = part.session.ID
+		}
+		rows = append(rows, row)
+	}
+	for i, reviewer := range m.source.Run.Reviewers {
+		if reviewer.State == "complete" || reviewer.State == failed {
+			continue
+		}
+		row := contracts.PanelRow{ID: reviewer.Session, Title: fmt.Sprintf("Reviewer %d", i+1),
+			Subtitle: "Checking the combined changes"}
+		if session := m.source.Sessions[reviewer.Session]; session.Available {
+			row.SessionID = session.ID
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		return contracts.PanelBlock{}
+	}
+	groups := []contracts.PanelRowGroup{{Title: "Right now", Count: len(rows), Rows: rows}}
+	return panel.List(contracts.PanelBlock{Title: "Right now", Subtitle: rightNowHelp, Groups: groups})
 }
 
 func (a *activityData) addSessions(source *snapshot) {
@@ -130,7 +172,7 @@ func (a *activityData) timeline() contracts.PanelBlock {
 	slices.SortFunc(spans, func(a, b contracts.PanelSpan) int { return cmp.Compare(b.From, a.From) })
 	bounds := &contracts.PanelRange{From: a.first, To: max(a.first+1, a.last)}
 	base := contracts.PanelBlock{
-		Title: "Session activity", Lanes: a.lanes, Spans: spans[:min(len(spans), 120)],
+		Title: "Timeline", Subtitle: timelineHelp, Lanes: a.lanes, Spans: spans[:min(len(spans), 120)],
 		Range: bounds, Marks: a.marks, Replay: true,
 	}
 	rich := base

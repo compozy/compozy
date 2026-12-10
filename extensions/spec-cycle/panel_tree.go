@@ -1,12 +1,10 @@
 package speccycle
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -49,7 +47,7 @@ type panelModel struct {
 	story    string
 	landed   int
 	needs    []contracts.PanelBlock
-	handled  []contracts.PanelBlock
+	notices  []notice
 	delivery deliveryView
 }
 
@@ -62,22 +60,7 @@ func buildPanel(source *snapshot, tab string, limit int) (contracts.Panel, int) 
 }
 
 func (m *panelModel) tree(tab string, limit int, page *activityPage) (contracts.Panel, bool) {
-	count := len(m.needs)
-	header := contracts.PanelBlock{
-		Title: cmp.Or(m.source.Title, panelTitle),
-		State: &contracts.PanelState{Word: phases[m.phase], Tone: neutralTone},
-	}
-	if len(m.parts) > 0 {
-		header.Subtitle = fmt.Sprintf("%d of %d parts done", m.landed, len(m.parts))
-	}
-	if count > 0 {
-		header.Metrics = []contracts.PanelMetric{metric("Needs you", count)}
-		header.State.Tone = attention
-	}
-	if m.state == failed {
-		header.State.Tone = "destructive"
-	}
-
+	header := m.header()
 	var content []contracts.PanelTab
 	var more bool
 	for i, id := range tabs {
@@ -87,10 +70,31 @@ func (m *panelModel) tree(tab string, limit int, page *activityPage) (contracts.
 		label := []string{"Overview", "Parts", "Activity", integrationLabel, reviewLabel, deliveryLabel}[i]
 		blocks, hasMore := m.tab(id, limit, page)
 		more = more || hasMore
-		content = append(content, panel.Tab(id, label, blocks...))
+		item := panel.Tab(id, label, blocks...)
+		if count := m.tabAttention(id); count > 0 {
+			item.Badge = new(count)
+		}
+		content = append(content, item)
 	}
 	tree := panel.New(panel.Header(header), panel.Tabs(content...))
 	return fitPanel(tree, more, page != nil)
+}
+
+// tabAttention counts what is still open on a tab: must-fix findings and failed checks.
+func (m *panelModel) tabAttention(id string) int {
+	switch id {
+	case reviewTab:
+		return len(m.openBlockers())
+	case deliveryTab:
+		count := 0
+		for _, check := range m.delivery.checks {
+			if check.Status == failed {
+				count++
+			}
+		}
+		return count
+	}
+	return 0
 }
 
 func derivePanel(source *snapshot) panelModel {
@@ -143,14 +147,11 @@ func blockedPartStops(source *snapshot) []contracts.PanelBlock {
 			continue
 		}
 		title := id
-		for _, planned := range source.Plan {
-			if planned.ID == id {
-				title = planned.Title
-				break
-			}
+		if i := slices.IndexFunc(source.Plan, func(planned partPlan) bool { return planned.ID == id }); i >= 0 {
+			title = source.Plan[i].Title
 		}
-		stops = append(stops, needsInput(title, part.Reason, sessionLink(source.Sessions[part.Session]),
-			details(textBlock(id))))
+		stops = append(stops, needsInput("Part blocked", title, part.Reason, sessionLink(source.Sessions[part.Session]),
+			details(blockerFacts(id, source.Plan)...)))
 	}
 	return stops
 }
@@ -172,18 +173,14 @@ func (m *panelModel) deriveState() {
 		m.state, m.story = waiting, "Waiting for the conductor to attach the spec."
 	case s.Run.Plan == planProposed:
 		m.phase, m.state, m.story = 1, attention, "The build plan is ready for your review."
-		var titles []string
-		for _, part := range m.parts {
-			titles = append(titles, part.Title)
-		}
-		m.needs = append(m.needs, needsInput("Review the build plan", strings.Join(titles, " · ")))
+		m.needs = append(m.needs, m.planNeeds())
 	case m.delivery.state == deliveryMerged:
-		m.phase, m.state, m.story = 5, done, "The pull request was merged."
+		m.phase, m.state, m.story = 5, done, m.delivery.story
 	case m.delivery.ready:
 		m.phase, m.state, m.story = 5, attention, "The work is ready for you to merge."
 		m.needs = append(
 			m.needs,
-			needsInput("Ready for you to merge", m.delivery.story, tabLink(deliveryTab, "View delivery")),
+			m.mergeNeeds(tabLink(deliveryTab, "View delivery")),
 		)
 	case len(m.needs) > 0:
 		m.phase, m.state, m.story = 2, attention, "A part needs your input before work can continue."
@@ -204,9 +201,27 @@ func (m *panelModel) deriveState() {
 			m.phase, m.story = 1, "Some build plan details are unavailable."
 		}
 	default:
-		m.phase, m.story = 2, "The parts are being built and checked."
+		m.phase, m.story = 2, m.buildStory()
 	}
 	m.deriveNotices()
+}
+
+// buildStory counts finished and active parts: "4 of 9 parts are done and 3 are being built".
+func (m *panelModel) buildStory() string {
+	active := 0
+	for _, part := range m.parts {
+		if part.status == running {
+			active++
+		}
+	}
+	if active == 0 {
+		return "The parts are being built and checked."
+	}
+	building := "1 is being built right now."
+	if active > 1 {
+		building = fmt.Sprintf("%d are being built right now.", active)
+	}
+	return fmt.Sprintf("%d of %d parts are done and %s", m.landed, len(m.parts), building)
 }
 
 func (m *panelModel) hasOpenOverlap() bool {
@@ -219,41 +234,6 @@ func openCheckpointOverlap(run *checkpoint) bool {
 	})
 }
 
-func (m *panelModel) deriveNotices() {
-	if m.hasOpenOverlap() {
-		m.handled = append(m.handled, conductorNotice(
-			"Combining overlapping changes",
-			"The conductor is resolving changes that touch the same files.",
-			integrationTab,
-			"View integration",
-		))
-	}
-	if slices.ContainsFunc(m.source.Findings, func(f locatedFinding) bool {
-		return isOpenBlocker(f.value)
-	}) {
-		m.handled = append(
-			m.handled,
-			conductorNotice(
-				"Review found work to fix",
-				"The conductor is handling the findings.",
-				reviewTab,
-				"View findings",
-			),
-		)
-	}
-	if m.delivery.state == deliveryCIRed {
-		m.handled = append(
-			m.handled,
-			conductorNotice(
-				"A check failed",
-				"The conductor is handling the failed check.",
-				deliveryTab,
-				"View checks",
-			),
-		)
-	}
-}
-
 func (m *panelModel) tab(id string, limit int, page *activityPage) ([]contracts.PanelBlock, bool) {
 	var story string
 	var more bool
@@ -263,11 +243,16 @@ func (m *panelModel) tab(id string, limit int, page *activityPage) ([]contracts.
 		story = m.story
 		blocks = append(blocks, m.stageTrack())
 		blocks = append(blocks, m.needs...)
-		blocks = append(blocks, m.handled...)
+		for _, n := range m.notices {
+			blocks = append(blocks, n.card(true))
+		}
+		if merged := m.mergedCard(); merged.Type != "" {
+			blocks = append(blocks, merged)
+		}
 		blocks = append(blocks, m.criticalPath(), m.budget())
 	case partsTab:
 		story, blocks = "See which parts are ready and which depend on earlier work.", []contracts.PanelBlock{m.dag()}
-		if m.source.Run.Plan == planProposed || m.state == attention && m.phase == 2 {
+		if m.state == attention && m.phase == 2 {
 			blocks = append(blocks, m.needs...)
 		}
 	case activityTab:
@@ -307,29 +292,6 @@ func details(blocks ...contracts.PanelBlock) contracts.PanelBlock {
 	return panel.Section(contracts.PanelBlock{Title: "Technical details", Collapsed: true, Blocks: blocks})
 }
 
-func (m *panelModel) technicalDetails() contracts.PanelBlock {
-	source := m.source
-	var blocks []contracts.PanelBlock
-	for _, item := range []struct{ label, value string }{
-		{"Spec folder", source.Attachment.SpecDir},
-		{"Integration branch", source.Run.Branch},
-		{"Head", source.Git.Head},
-	} {
-		if item.value != "" {
-			blocks = append(blocks, textBlock(item.label+" · "+item.value))
-		}
-	}
-	if len(source.Partial) > 0 {
-		items := slices.Clone(source.Partial)
-		slices.Sort(items)
-		blocks = append(blocks, textBlock("Unavailable · "+strings.Join(slices.Compact(items), ", ")))
-	}
-	if len(blocks) == 0 {
-		return contracts.PanelBlock{}
-	}
-	return details(blocks...)
-}
-
 func sessionLink(session sessionFacts) contracts.PanelBlock {
 	if !session.Available {
 		return contracts.PanelBlock{}
@@ -341,27 +303,4 @@ func sessionLink(session sessionFacts) contracts.PanelBlock {
 
 func tabLink(tab, label string) contracts.PanelBlock {
 	return panel.Text(contracts.PanelBlock{Spans: []contracts.PanelSpan{{Type: "tab", ID: tab, Text: label}}})
-}
-
-func needsInput(title, reason string, extras ...contracts.PanelBlock) contracts.PanelBlock {
-	var content []contracts.PanelBlock
-	if reason != "" {
-		content = append(content, textBlock(reason))
-	}
-	for i := range extras {
-		if extras[i].Type != "" {
-			content = append(content, extras[i])
-		}
-	}
-	content = append(content, textBlock("Reply in the chat to continue."))
-	return panel.Section(
-		contracts.PanelBlock{Title: "Needs your input", Subtitle: title, Tone: attention, Blocks: content},
-	)
-}
-
-func conductorNotice(title, message, tab, label string) contracts.PanelBlock {
-	return panel.Section(contracts.PanelBlock{
-		Title: conductorNoticeTitle, Subtitle: title,
-		Blocks: []contracts.PanelBlock{textBlock(message), tabLink(tab, label)},
-	})
 }

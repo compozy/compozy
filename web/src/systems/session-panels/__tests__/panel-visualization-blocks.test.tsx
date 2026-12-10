@@ -3,7 +3,8 @@
 // production renderer, never its fallback, when the host supports it. Its pure adapter maps
 // wire fields to component props and drops data the wire contract cannot place (unknown lanes,
 // stages or unsafe links). A kind the host does not know walks its fallback chain. The DAG keeps
-// a keyboard-reachable List view, pressed rows and an Open session action on the selected node.
+// a keyboard-reachable List view, pressed rows and an Open session action on the selected node,
+// with the producer's technical detail folded under Technical details.
 // Boundary IN: registry, block view, renderers and adapters with the shared wire fixtures, the
 // graph canvas library mocked at its render boundary.
 // Boundary OUT: transport and frames (panel session suite), component internals (packages/ui).
@@ -17,6 +18,7 @@ import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { panelDagModel } from "../lib/panel-dag-layout";
 import {
+  branchGraphModel,
   criticalPathModel,
   formatBudgetValue,
   panelVizLink,
@@ -83,6 +85,55 @@ describe("visualization block adapters", () => {
     expect(panelVizLink({ label: "Bad", url: "javascript:alert(1)" })).toBeUndefined();
     expect(panelVizLink({ label: "Plain", url: "http://example.com" })).toBeUndefined();
     expect(panelVizLink({ label: "Proto", url: "//example.com" })).toBeUndefined();
+  });
+
+  it("Should parse each link and drop control characters, backslashes and credentials", () => {
+    for (const url of [
+      "/agents\n/a",
+      "/\tagents/a",
+      "\u0000/agents/a",
+      "https://github.com/o/r\u0085",
+      "/\\example.com/a",
+      "/agents\\a",
+      "//example.com/a",
+      " javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "https://user:secret@github.com/o/r",
+      "https://user@github.com/o/r",
+    ]) {
+      expect(panelVizLink({ label: "Open", url }), url).toBeUndefined();
+    }
+    expect(panelVizLink({ label: "Open", url: "/@example.com" })).toEqual({
+      label: "Open",
+      href: "/@example.com",
+    });
+  });
+
+  it("Should shorten full commit hashes and keep the overlap count of each commit", () => {
+    const head = "f42a9109d2c4e8b1a7f3c6d5e4b3a2918f7e6d5c";
+    const model = branchGraphModel({
+      type: "branch_graph",
+      branch: "feat/export",
+      head,
+      commits: [
+        {
+          id: "s4",
+          title: "Add export endpoints",
+          author: "Builder",
+          status: "conflict",
+          sha: head,
+          source_sha: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0",
+          conflict_count: 2,
+        },
+      ],
+      fallback: { type: "text", text: "Integration history" },
+    });
+    expect(model.headSha).toBe("f42a910");
+    expect(model.commits[0]).toMatchObject({
+      sha: "f42a910",
+      sourceSha: "a1b2c3d",
+      conflictCount: 2,
+    });
   });
 
   it("Should format budget totals as money or compact counts", () => {
@@ -248,6 +299,13 @@ describe("visualization block renderers", () => {
 
     const detail = screen.getByRole("region", { name: "Queue details" });
     expect(within(detail).getByRole("button", { name: /^Writer/ })).toBeInTheDocument();
+    // The plain summary sits on the surface; the producer's detail folds under Technical details.
+    expect(within(detail).getByText("Async export queue runner and retry policy")).toBeVisible();
+    expect(
+      within(detail).queryByText("Async export queue runner and retry policy.")
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole("button", { name: "Technical details" }));
+    expect(within(detail).getByText("Async export queue runner and retry policy.")).toBeVisible();
     fireEvent.click(within(detail).getByRole("button", { name: "Open session" }));
     expect(onOpenSession).toHaveBeenCalledWith("sess-s5");
 

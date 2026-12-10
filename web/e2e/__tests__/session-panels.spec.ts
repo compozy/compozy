@@ -669,13 +669,15 @@ test("a panel of rich visualization blocks draws every kind with its production 
 
     await test.step("Parts draws the dependency map", async () => {
       await openTab("Parts");
-      await expect(kind("dag").getByText("Queue").first()).toBeVisible();
+      await expect(
+        kind("dag").getByText("Async export queue runner and retry policy").first()
+      ).toBeVisible();
     });
 
     await test.step("Activity draws the lanes and the history", async () => {
       await openTab("Activity");
       await expect(kind("lanes")).toContainText("Conductor");
-      await expect(kind("activity_log")).toContainText("Sent back for a fix");
+      await expect(kind("activity_log")).toContainText("sent back for a fix");
     });
 
     await test.step("Integration draws the branch graph and the file overlaps", async () => {
@@ -690,7 +692,7 @@ test("a panel of rich visualization blocks draws every kind with its production 
       await openTab("Review");
       await expect(
         kind("findings").getByRole("button", {
-          name: /Expired download links return an empty file/,
+          name: /Expired download links return a server error/,
         })
       ).toBeVisible();
     });

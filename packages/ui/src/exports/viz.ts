@@ -92,6 +92,7 @@ export {
   RunTransit,
   type RunTransitEnd,
   type RunTransitLink,
+  type RunTransitLinkSlotProps,
   type RunTransitProps,
   type RunTransitStatus,
 } from "../components/custom/run-transit";

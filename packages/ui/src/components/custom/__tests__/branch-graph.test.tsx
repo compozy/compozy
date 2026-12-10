@@ -26,6 +26,7 @@ const COMMITS: readonly BranchGraphCommit[] = [
     files: 3,
     added: 40,
     removed: 2,
+    conflictCount: 2,
     detail: "Adds the export table view.",
   },
   { id: "base", title: "Initial schema", status: "landed", sha: "a1b2c3d" },
@@ -83,6 +84,7 @@ describe("BranchGraph", () => {
     expect(onSelectCommit).toHaveBeenLastCalledWith("web");
     expect(screen.getByText("Adds the export table view.")).toBeVisible();
     expect(screen.getByText("3 files (+40 -2)")).toBeInTheDocument();
+    expect(screen.getByText("2 overlapping files")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy commit" })).toBeInTheDocument();
     expect(screen.getByText("Web worker")).toBeInTheDocument();
   });

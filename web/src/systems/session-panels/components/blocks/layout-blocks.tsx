@@ -1,8 +1,10 @@
-import { cn, Eyebrow, LaneTabs, StateGlyph } from "@compozy/ui";
-import { AlertCircle, ChevronRight, Info } from "@compozy/ui/icons";
-import { useState } from "react";
+import { cn, LaneTabs, StateGlyph } from "@compozy/ui";
+import { AlertCircle, Info } from "@compozy/ui/icons";
+import { use, useState } from "react";
 
+import { PanelSectionContext } from "../../contexts/panel-block-context";
 import { panelSignalTone } from "../../lib/panel-format";
+import { panelNoticeGlyph } from "../../lib/panel-viz-status";
 import type { PanelBlock, PanelTab } from "../../types";
 import { GraphTabs } from "./graph-tabs";
 import { PanelActionButton } from "./panel-action-button";
@@ -50,61 +52,39 @@ function SectionTabs({ label, tabs }: { label?: string; tabs: readonly PanelTab[
   );
 }
 
-/** `section`: a flat hairline section with an optional collapsible title. */
-export function SectionBlock({ block }: { block: PanelBlock }) {
-  const { renderBlocks } = usePanelBlockHost();
-  const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
-  return (
-    <section
-      className="flex min-w-0 flex-col gap-1.5 border-t border-line-soft pt-2.5 first:border-t-0 first:pt-0"
-      data-slot="panel-section-block"
-    >
-      {block.title ? (
-        <button
-          aria-expanded={!collapsed}
-          className="group flex w-full items-center gap-1.5 rounded-sm text-left outline-none focus-visible:shadow-focus-ring"
-          onClick={() => setCollapsed(previous => !previous)}
-          type="button"
-        >
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 text-subtle transition-transform duration-fast ease-out motion-reduce:transition-none",
-              !collapsed && "rotate-90"
-            )}
-          />
-          <Eyebrow className="text-muted-foreground group-hover:text-fg">{block.title}</Eyebrow>
-          {block.subtitle ? (
-            <span className="ml-auto text-micro text-subtle">{block.subtitle}</span>
-          ) : null}
-        </button>
-      ) : null}
-      {collapsed ? null : (
-        <div className="flex min-w-0 flex-col gap-2">{renderBlocks(block.blocks)}</div>
-      )}
-    </section>
-  );
+function BannerMark({ block }: { block: PanelBlock }) {
+  if (block.status) {
+    const glyph = panelNoticeGlyph(block);
+    return <StateGlyph size="sm" state={glyph} still={glyph !== "running"} />;
+  }
+  const tone = panelSignalTone(block.tone);
+  if (tone === "danger") {
+    return <AlertCircle aria-hidden="true" className="size-3.5 text-destructive" />;
+  }
+  if (tone === "attention") return <StateGlyph size="sm" state="attention" still />;
+  return <Info aria-hidden="true" className="size-3.5 text-subtle" />;
 }
 
-/** `banner`: a flat row on the canvas with a tone glyph, wrapping text and its actions. */
+/**
+ * `banner`: a flat row on the canvas with a glyph, wrapping text and its actions. A `status`
+ * picks the state glyph (a live `running` line). Inside a notice card it is a quiet live line.
+ */
 export function BannerBlock({ block }: { block: PanelBlock }) {
+  const { card } = use(PanelSectionContext);
   const tone = panelSignalTone(block.tone);
   const actions = block.actions ?? [];
   return (
     <div
-      className="flex items-start gap-2 border-b border-line py-1.5 text-small-body text-fg"
+      className={cn(
+        "flex items-start gap-2",
+        card ? "text-xs text-fg-2" : "border-b border-line py-1.5 text-small-body text-fg"
+      )}
       data-slot="panel-banner-block"
       data-tone={tone}
       role={tone === "danger" ? "alert" : "status"}
     >
-      <span className="mt-0.5 shrink-0">
-        {tone === "danger" ? (
-          <AlertCircle aria-hidden="true" className="size-3.5 text-destructive" />
-        ) : tone === "attention" ? (
-          <StateGlyph size="sm" state="attention" still />
-        ) : (
-          <Info aria-hidden="true" className="size-3.5 text-subtle" />
-        )}
+      <span className={cn("shrink-0", card ? "mt-px" : "mt-0.5")}>
+        <BannerMark block={block} />
       </span>
       <p className="m-0 min-w-0 flex-1 leading-snug">{block.text}</p>
       {actions.length > 0 ? (

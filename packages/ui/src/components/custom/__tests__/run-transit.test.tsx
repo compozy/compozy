@@ -51,6 +51,28 @@ describe("RunTransit", () => {
     expect(screen.getByText("Updated 2m ago")).toBeInTheDocument();
   });
 
+  it("Should draw the link through the host's link slot with the same label and href", () => {
+    render(
+      <RunTransit
+        from={FROM}
+        link={{ label: "View delivery", href: "/sessions/s1" }}
+        progress={0.6}
+        renderLink={({ link, className, children }) => (
+          <a className={className} data-router="host" href={link.href}>
+            {children}
+          </a>
+        )}
+        status="waiting"
+        to={TO}
+      />
+    );
+
+    const link = screen.getByRole("link", { name: "View delivery" });
+    expect(link).toHaveAttribute("href", "/sessions/s1");
+    expect(link).toHaveAttribute("data-router", "host");
+    expect(link).not.toHaveAttribute("target");
+  });
+
   it("Should render no control without a link", () => {
     render(<RunTransit from={FROM} progress={0.6} status="waiting" to={TO} />);
 

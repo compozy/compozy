@@ -8,7 +8,7 @@ import {
 } from "../../lib/panel-viz-adapters";
 import type { PanelBlock } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
-import { PanelVizHelp, PanelVizLinkScope } from "./panel-viz-parts";
+import { PanelVizHelp, PanelVizLink } from "./panel-viz-parts";
 
 /** `stage_track`: ordered stages on one rail with folded return arcs; click opens the detail. */
 export function StageTrackBlock({ block }: { block: PanelBlock }) {
@@ -76,13 +76,12 @@ export function RunTransitBlock({ block }: { block: PanelBlock }) {
   const model = runTransitModel(block);
   return (
     <div className="min-w-0" data-slot="panel-run-transit-block">
-      <PanelVizLinkScope>
-        <RunTransit
-          {...model}
-          headerAccessory={<PanelVizHelp block={block} />}
-          title={block.title ?? ""}
-        />
-      </PanelVizLinkScope>
+      <RunTransit
+        {...model}
+        headerAccessory={<PanelVizHelp block={block} />}
+        renderLink={PanelVizLink}
+        title={block.title ?? ""}
+      />
     </div>
   );
 }

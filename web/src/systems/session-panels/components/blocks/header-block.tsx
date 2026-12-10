@@ -15,7 +15,7 @@ import { Check, ChevronDown, ChevronUp } from "@compozy/ui/icons";
 import { Fragment, useState } from "react";
 
 import { panelKeyedEntries } from "../../lib/panel-keys";
-import { panelMetricValue, panelSignalTone, panelToneTextClass } from "../../lib/panel-format";
+import { panelMetricValue, panelSignalTone } from "../../lib/panel-format";
 import type { PanelAction, PanelBlock, PanelMetric } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
@@ -34,23 +34,71 @@ function stateGlyph(tone: string | undefined) {
 }
 
 function stateWordClass(tone: string | undefined): string {
-  return panelSignalTone(tone) === "neutral" ? "text-muted-foreground" : panelToneTextClass(tone);
+  return panelSignalTone(tone) === "danger" ? "font-medium text-destructive" : "text-fg-2";
 }
 
-/** The header's state word with its glyph. Draws nothing without a word. */
-function HeaderStateWord({ state }: { state: PanelBlock["state"] }) {
+/** The leading state glyph before the title. Draws nothing without a state word. */
+function HeaderGlyph({ state }: { state: PanelBlock["state"] }) {
   if (!state?.word) return null;
   const glyph = stateGlyph(state.tone);
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-micro",
-        stateWordClass(state.tone)
-      )}
-    >
-      <StateGlyph size="sm" state={glyph} still={glyph !== "running"} />
-      <span className="font-medium">{state.word}</span>
-    </span>
+    <StateGlyph
+      aria-hidden="true"
+      className="shrink-0"
+      size="sm"
+      state={glyph}
+      still={glyph !== "running"}
+    />
+  );
+}
+
+/** The header's state word. Draws nothing without a word. */
+function HeaderStateWord({ state }: { state: PanelBlock["state"] }) {
+  if (!state?.word) return null;
+  return <span className={cn("shrink-0", stateWordClass(state.tone))}>{state.word}</span>;
+}
+
+/** The longest finished summary that still reads as one meta-row fact. */
+const INLINE_SUMMARY_LIMIT = 80;
+
+function isLongSummary(subtitle: string | undefined): boolean {
+  return Boolean(subtitle && (subtitle.includes("\n") || subtitle.length > INLINE_SUMMARY_LIMIT));
+}
+
+/**
+ * The meta row under the title: `<state word> · <subtitle>` on one line. A finished header
+ * with a long or multi-line summary keeps it as its own scrolling paragraph below the word.
+ */
+function HeaderMeta({ block }: { block: PanelBlock }) {
+  const summary = block.state?.tone === "success" && isLongSummary(block.subtitle);
+  const inline = block.subtitle && !summary ? block.subtitle : undefined;
+  const hasWord = Boolean(block.state?.word);
+  return (
+    <>
+      {hasWord || inline ? (
+        <div className="flex min-w-0 items-center gap-x-2 text-meta text-muted-foreground tabular-nums">
+          <HeaderStateWord state={block.state} />
+          {hasWord && inline ? (
+            <span aria-hidden="true" className="text-faint">
+              ·
+            </span>
+          ) : null}
+          {inline ? (
+            <span className="min-w-0 truncate" title={inline}>
+              {inline}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {summary && block.subtitle ? (
+        <p
+          className="m-0 max-h-24 overflow-y-auto text-meta whitespace-pre-wrap text-muted-foreground"
+          title={block.subtitle}
+        >
+          {block.subtitle}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -139,8 +187,8 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
 }
 
 /**
- * `header`: title, state word, metrics and controls. Off the first tab it condenses to one
- * 44 px row that expands in place.
+ * `header`: a leading state glyph and the title, the `<state word> · <subtitle>` meta row,
+ * metrics and controls. Off the first tab it condenses to one 44 px row that expands in place.
  */
 export function HeaderBlock({ block }: { block: PanelBlock }) {
   const { headerCondensed, renderBlocks } = usePanelBlockHost();
@@ -150,8 +198,13 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
   const topRow = (
     <div className={cn("flex items-center gap-2", condensed ? "h-11 px-4" : "min-h-7")}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
+        <HeaderGlyph state={block.state} />
         <HeaderTitle block={block} />
-        <HeaderStateWord state={block.state} />
+        {condensed ? (
+          <span className="text-micro">
+            <HeaderStateWord state={block.state} />
+          </span>
+        ) : null}
       </div>
       <HeaderControls
         block={block}
@@ -177,19 +230,7 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
       data-slot="panel-header-block"
     >
       {topRow}
-      {block.subtitle ? (
-        <p
-          className={cn(
-            "m-0 text-meta text-muted-foreground",
-            block.state?.tone === "success"
-              ? "max-h-24 overflow-y-auto whitespace-pre-wrap"
-              : "truncate"
-          )}
-          title={block.subtitle}
-        >
-          {block.subtitle}
-        </p>
-      ) : null}
+      <HeaderMeta block={block} />
       <HeaderMetrics metrics={block.metrics ?? NO_METRICS} />
       {renderBlocks(block.blocks?.filter(child => child.type !== "form"))}
     </header>
@@ -200,7 +241,7 @@ function HeaderTitle({ block }: { block: PanelBlock }) {
   const { sendEvent } = usePanelBlockHost();
   const title = (
     <span
-      className="min-w-0 truncate text-item-title font-semibold tracking-tight text-fg-strong"
+      className="min-w-0 truncate text-item-title font-medium text-fg-strong"
       title={block.title}
     >
       {block.title}

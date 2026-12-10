@@ -28,6 +28,13 @@ export const CHECK_STATUS_WORD: Record<CheckTrackStatus, string> = {
 
 /** Shared column template of the header and every row: label, waterfall bar, time. */
 export const CHECKS_GRID_CLASS = "grid-cols-[minmax(122px,44%)_minmax(0,1fr)_58px]";
+/** Rows without a time axis: the label wraps and the status sits at the end. */
+export const CHECKS_UNTIMED_GRID_CLASS = "grid-cols-[minmax(0,1fr)_auto]";
+
+/** True when any check reports a start or a duration, so the time axis has data to show. */
+export function hasCheckTiming(items: readonly CheckTrackItem[]): boolean {
+  return items.some(item => item.startMs !== undefined || item.durationMs !== undefined);
+}
 
 const AXIS_STEP_MS = 30_000;
 const MIN_AXIS_MS = 60_000;

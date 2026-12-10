@@ -24,6 +24,13 @@ export interface RunTransitLink {
   external?: boolean;
 }
 
+/** What a host link slot receives to draw the header link with its own router. */
+export interface RunTransitLinkSlotProps {
+  link: RunTransitLink;
+  className: string;
+  children: ReactNode;
+}
+
 export interface RunTransitProps {
   /** Optional sentence-case heading above the bar. */
   title?: string;
@@ -40,6 +47,11 @@ export interface RunTransitProps {
   meta?: string;
   /** Optional navigation link on the header row. The component renders no mutating actions. */
   link?: RunTransitLink;
+  /**
+   * Draws the header link. A host passes a router-aware link here. The default is a plain anchor
+   * that opens an external target in a new tab.
+   */
+  renderLink?: (props: RunTransitLinkSlotProps) => ReactNode;
   className?: string;
 }
 
@@ -54,6 +66,20 @@ const STATUS_WORD: Record<RunTransitStatus, string> = {
   done: "Done",
   failed: "Failed",
 };
+
+function DefaultRunTransitLink({ link, className, children }: RunTransitLinkSlotProps) {
+  return (
+    <a
+      className={className}
+      data-slot="run-transit-link"
+      href={link.href}
+      rel={link.external ? "noreferrer" : undefined}
+      target={link.external ? "_blank" : undefined}
+    >
+      {children}
+    </a>
+  );
+}
 
 function RunTransitStatusMark({ status }: { status: RunTransitStatus }) {
   if (status === "done") return <Check aria-hidden="true" className="size-3 text-fg-2" />;
@@ -72,6 +98,7 @@ export function RunTransit({
   badge,
   meta,
   link,
+  renderLink = DefaultRunTransitLink,
   className,
 }: RunTransitProps) {
   const badgeText = badge ?? STATUS_WORD[status];
@@ -93,18 +120,18 @@ export function RunTransit({
           ) : null}
           {headerAccessory}
         </div>
-        {link ? (
-          <a
-            className={buttonVariants({ size: "xs", variant: "quiet" })}
-            data-slot="run-transit-link"
-            href={link.href}
-            rel={link.external ? "noreferrer" : undefined}
-            target={link.external ? "_blank" : undefined}
-          >
-            <span>{link.label}</span>
-            <ArrowRight aria-hidden="true" className="size-3" />
-          </a>
-        ) : null}
+        {link
+          ? renderLink({
+              link,
+              className: buttonVariants({ size: "xs", variant: "quiet" }),
+              children: (
+                <>
+                  <span>{link.label}</span>
+                  <ArrowRight aria-hidden="true" className="size-3" />
+                </>
+              ),
+            })
+          : null}
       </div>
 
       <div className="flex flex-col gap-3.5 rounded-lg border border-line bg-canvas-soft p-4">

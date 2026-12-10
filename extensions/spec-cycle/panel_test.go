@@ -17,89 +17,100 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		setup              func(*snapshot)
 		phase, block, text string
 		badge              int
+		// badgeTab is the one tab that counts open items for the operator, with badgeTab count.
+		badgeTab string
+		tabCount int
 	}{
 		{name: "Should show attaching state", setup: func(s *snapshot) { *s = snapshot{} },
-			phase: "Spec", block: "stage_track", text: "Waiting for the conductor to attach"},
+			phase: "Starting", block: "stage_track", text: "Waiting for the conductor to attach"},
 		{name: "Should show authoring state", setup: func(s *snapshot) { s.Plan, s.PlanComplete = nil, false },
-			phase: "Spec", block: "stage_track", text: "writing the spec"},
+			phase: "Planning", block: "stage_track", text: "writing the spec"},
 		{name: "Should show proposed plan as an operator stop", setup: func(s *snapshot) { s.Run.Plan = "proposed" },
-			phase: "Plan", block: "dag", text: "Review the build plan", badge: 1},
+			phase: "Waiting on you", block: "dag", text: "Review the build plan", badge: 1},
 		{name: "Should show build without intervention", setup: func(*snapshot) {},
-			phase: "Build", block: "critical_path", text: "being built"},
+			phase: "Building", block: "critical_path", text: "being built"},
 		{name: "Should show a child decision as an operator stop", setup: func(s *snapshot) {
 			s.Run.Parts["S2"] = partRun{Session: "sess-part", State: "blocked", Reason: "Choose the export format."}
-		}, phase: "Build", block: "dag", text: "Choose the export format.", badge: 1},
+		}, phase: "Waiting on you", block: "dag", text: "Choose the export format.", badge: 1},
 		{name: "Should show a terminal builder failure without intervention", setup: func(s *snapshot) {
 			s.Run.Parts["S2"] = partRun{State: failed}
-		}, phase: "Build", block: "stage_track", text: "Work stopped"},
+		}, phase: "Stopped", block: "stage_track", text: "Work stopped"},
 		{name: "Should display conflict ranges as conductor work", setup: func(s *snapshot) {
 			s.Git.Conflicts = []string{"export.go"}
 			s.Run.Overlaps = []overlap{{Path: "export.go", Part: "S2", State: "open", First: 4, Last: 8}}
-		}, phase: "Combine", block: "conflict_matrix", text: "Handled by conductor"},
+		}, phase: "Combining", block: "conflict_matrix", text: "Handled by conductor"},
 		{name: "Should display review findings as conductor work", setup: func(s *snapshot) {
 			s.Run.Reviewers = []reviewerRun{{Session: "sess-review", State: running}}
 			s.Findings = parseFindings("# Blockers\n## B1: Duplicate export", "sess-review")
-		}, phase: "Review", block: "findings", text: "Duplicate export"},
+		}, phase: "Reviewing", block: "findings", text: "Duplicate export", badgeTab: reviewTab, tabCount: 1},
 		{name: "Should show a failed check without an operator stop", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.StatusCheckRollup[0].Conclusion = "FAILURE"
-		}, phase: "Ship", block: "checks", text: "A check failed"},
+		}, phase: "A check failed", block: "checks", text: "Verify failed", badgeTab: deliveryTab, tabCount: 1},
 		{name: "Should show checks in progress", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.StatusCheckRollup[0].Conclusion, s.PR.StatusCheckRollup[0].Status = "", "IN_PROGRESS"
-		}, phase: "Ship", block: "checks", text: "Checks are running"},
+		}, phase: "Shipping", block: "checks", text: "Checks are running"},
 		{name: "Should show merge authorization only for verified current work", setup: setReadyDelivery,
-			phase: "Ship", block: "run_transit", text: "Ready for you to merge", badge: 1},
+			phase: "Ready to merge", block: "run_transit", text: "Pull request #418 is ready for you to merge", badge: 1},
 		{name: "Should expose the merge stop when human review is required", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.ReviewDecision = "REVIEW_REQUIRED"
-		}, phase: "Ship", block: "run_transit", text: "Ready for you to merge", badge: 1},
+		}, phase: "Ready to merge", block: "run_transit", text: "Pull request #418 is ready for you to merge", badge: 1},
 		{name: "Should keep a sent back landing blocked", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.Run.Parts["S2"] = partRun{State: partBlocked, Reason: "Choose the export format."}
-		}, phase: "Build", block: "branch_graph", text: "Choose the export format.", badge: 1},
+		}, phase: "Waiting on you", block: "branch_graph", text: "Choose the export format.", badge: 1},
 		{name: "Should keep merge authorization during partial plan parsing", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PlanComplete = false
-		}, phase: "Ship", block: "run_transit", text: "Ready for you to merge", badge: 1},
+		}, phase: "Ready to merge", block: "run_transit", text: "Pull request #418 is ready for you to merge", badge: 1},
 		{name: "Should keep merge authorization paused during outstanding repairs", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.Run.Parts["S2"] = partRun{State: partRepairing}
-		}, phase: "Ship", block: "run_transit", text: "verifying the work"},
+		}, phase: "Shipping", block: "run_transit", text: "verifying the work"},
 		{name: "Should clear merge attention when the integration head changes", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.Git.Head = "new-head"
-		}, phase: "Ship", block: "run_transit", text: "have not reached the pull request"},
+		}, phase: "Shipping", block: "run_transit", text: "have not reached the pull request"},
 		{name: "Should leave requested changes with the conductor", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.ReviewDecision = "CHANGES_REQUESTED"
-		}, phase: "Ship", block: "run_transit", text: "waiting for review"},
+		}, phase: "Shipping", block: "run_transit", text: "waiting for review"},
 		{name: "Should leave pending bots with the conductor", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			bot := forgeReview{State: "PENDING"}
 			bot.Author.Login = "reviewer[bot]"
 			s.PR.LatestReviews = []forgeReview{bot}
-		}, phase: "Ship", block: "checks", text: "Automated reviews"},
+		}, phase: "Shipping", block: "checks", text: "Automated reviews"},
 		{name: "Should show ongoing verification of product journeys", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.Run.Journeys = []milestone{{Label: "Download an export", State: checkPending}}
-		}, phase: "Ship", block: "checks", text: "verifying the product journeys"},
+		}, phase: "Shipping", block: "checks", text: "verifying the product journeys"},
 		{name: "Should show a closed pull request without attention", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.State = "CLOSED"
-		}, phase: "Ship", block: "run_transit", text: "The pull request is closed"},
+		}, phase: "Shipping", block: "run_transit", text: "The pull request is closed"},
 		{name: "Should show a merged run without attention", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.State = "MERGED"
-		}, phase: "Ship", block: "run_transit", text: "The pull request was merged"},
+			s.Run.Reviewers = []reviewerRun{{Session: "sess-review", State: "complete"}}
+		}, phase: "Shipped", block: "run_transit", text: "Merged pull request #418"},
+		{name: "Should name review bots by their product", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.PR.State = "MERGED"
+			review := forgeReview{State: "APPROVED"}
+			review.Author.Login, review.Author.IsBot = "coderabbitai[bot]", true
+			s.PR.LatestReviews = []forgeReview{review}
+		}, phase: "Shipped", block: "checks", text: `"label":"CodeRabbit"`},
 		{name: "Should show no forge without inferring readiness", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR = forgePR{}
-		}, phase: "Ship", block: "run_transit", text: "Pull request status is unavailable"},
+		}, phase: "Shipping", block: "run_transit", text: "Pull request status is unavailable"},
 		{name: "Should show local merge authorization from a verified branch", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.Run.PR, s.Run.Delivery, s.PR = 0, "local-ready", forgePR{}
-		}, phase: "Ship", block: "run_transit", text: "Ready for you to merge the local branch", badge: 1},
+		}, phase: "Ready to merge", block: "run_transit", text: "Local branch is ready for you to merge", badge: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -119,6 +130,13 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			}
 			for _, tab := range tree.Tabs {
 				assertReadOnlyBlocks(t, tab.Blocks)
+				want := 0
+				if tab.ID == test.badgeTab {
+					want = test.tabCount
+				}
+				if got := tab.Badge; (got == nil) != (want == 0) || got != nil && *got != want {
+					t.Errorf("tab %q badge = %v, want %d", tab.ID, got, want)
+				}
 			}
 		})
 	}

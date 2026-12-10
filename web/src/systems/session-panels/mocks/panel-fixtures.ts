@@ -197,9 +197,10 @@ export {
   VIZ_FIXTURE_NOW,
 } from "./panel-history-fixtures";
 export {
-  REVIEW_CYCLE_BLOCK,
-  RIGHT_NOW_BLOCK,
+  SPEC_CYCLE_STATES,
+  type SpecCycleState,
   specCyclePanelTree,
+  specCycleStateTree,
   VISUALIZATION_FIXTURES,
 } from "./panel-spec-cycle-tree";
 export {

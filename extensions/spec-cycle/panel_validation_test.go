@@ -101,10 +101,16 @@ func TestSpecCyclePanelSize(t *testing.T) {
 		model := derivePanel(&source)
 		headless, more := model.tree("", maxPanelWindow, page)
 		assertDaemonPanelRead(t, &headless, more)
-		log := headless.Tabs[2].Blocks[1]
-		if !more || log.Type != activityBlockType || len(log.Entries) == 0 ||
-			len(log.Entries) == maxPanelWindow || log.Entries[len(log.Entries)-1].ID != "item-119" {
-			t.Fatalf("headless activity = %d entries, more = %t", len(log.Entries), more)
+		blocks := headless.Tabs[2].Blocks
+		var entries []contracts.PanelLogEntry
+		for i := range blocks {
+			if blocks[i].Type == activityBlockType {
+				entries = blocks[i].Entries
+				break
+			}
+		}
+		if !more || len(entries) == 0 || len(entries) == maxPanelWindow || entries[len(entries)-1].ID != "item-119" {
+			t.Fatalf("headless activity = %d entries, more = %t", len(entries), more)
 		}
 	})
 }

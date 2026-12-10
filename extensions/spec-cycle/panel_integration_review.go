@@ -1,6 +1,7 @@
 package speccycle
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -63,35 +64,27 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 		rows = append(rows, contracts.PanelRow{ID: commit.SHA, Title: title, Subtitle: "Landed"})
 	}
 	story := "See which parts landed on the integration branch and in what order."
-	blocks := []contracts.PanelBlock{
-		panel.BranchGraph(contracts.PanelBlock{
-			Title: integrationHistoryLabel, Branch: source.Run.Branch, Head: source.Git.Head, Commits: commits,
-		}, listBlock(integrationHistoryLabel, rows)),
-	}
-	if len(source.Git.Conflicts) > 0 {
+	var blocks []contracts.PanelBlock
+	if m.hasOpenOverlap() {
 		story = "The conductor is combining changes that touch the same files."
-		info := details(textBlock(strings.Join(source.Git.Conflicts, ", ")))
-		blocks = append(
-			blocks,
-			panel.Section(
-				contracts.PanelBlock{
-					Title:    conductorNoticeTitle,
-					Subtitle: "Resolving file overlaps",
-					Blocks:   []contracts.PanelBlock{info},
-				},
-			),
-		)
+		blocks = append(blocks, m.noticeFor(integrationTab)...)
 	}
 	if matrix, ok := m.conflictMatrix(); ok {
 		blocks = append(blocks, matrix)
 	}
+	blocks = append(blocks, panel.BranchGraph(contracts.PanelBlock{
+		Title: "Landed changes", Subtitle: landedHelp, Branch: source.Run.Branch, Head: source.Git.Head, Commits: commits,
+	}, listBlock(integrationHistoryLabel, rows)))
 	return story, blocks
 }
 
 func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
+	// Only the parts that edit an overlapping file get a column, so the matrix fits a narrow panel.
 	var columns []contracts.PanelNode
 	for _, part := range m.parts {
-		columns = append(columns, contracts.PanelNode{ID: part.ID, Title: part.Title, Status: part.status})
+		if slices.ContainsFunc(m.source.Run.Overlaps, func(row overlap) bool { return row.Part == part.ID }) {
+			columns = append(columns, contracts.PanelNode{ID: part.ID, Title: part.Title, Status: part.status})
+		}
 	}
 	var files []contracts.PanelFileEdits
 	for _, row := range m.source.Run.Overlaps {
@@ -124,7 +117,8 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 			},
 		)
 	}
-	return panel.ConflictMatrix(contracts.PanelBlock{Title: "Overlapping changes", Columns: columns, Files: files},
+	matrix := contracts.PanelBlock{Title: "Overlapping files", Subtitle: overlapHelp, Columns: columns, Files: files}
+	return panel.ConflictMatrix(matrix,
 		listBlock("Overlapping changes", rows)), true
 }
 
@@ -169,15 +163,16 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 		actors = append(actors, actor)
 	}
 	blocks := []contracts.PanelBlock{m.reviewTrack(actors, activeRepair, openBlockers)}
-	story := "See what reviewers checked and where they found the same issue."
+	story := "Reviewers are checking the combined work for issues."
+	if !slices.ContainsFunc(actors, func(a contracts.PanelActor) bool { return a.Status != done }) {
+		story = "Reviewers finished checking the combined work. No must-fix issue is open."
+	}
 	if openBlockers {
 		story = "The conductor is handling the findings that need a fix."
-		blocks = append(blocks, panel.Section(contracts.PanelBlock{
-			Title: conductorNoticeTitle, Subtitle: "Review found work to fix",
-		}))
+		blocks = append(blocks, m.noticeFor(reviewTab)...)
 	}
 	rich := panel.Findings(
-		contracts.PanelBlock{Title: "Findings", Actors: actors, Findings: findings},
+		contracts.PanelBlock{Title: "Reviewers and findings", Subtitle: findingsHelp, Actors: actors, Findings: findings},
 		listBlock("Findings", rows),
 	)
 	if len(findings) == 0 && !slices.ContainsFunc(m.source.Run.Reviewers, func(r reviewerRun) bool {
@@ -199,11 +194,13 @@ func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, op
 	if slices.ContainsFunc(actors, func(a contracts.PanelActor) bool { return a.Status != done }) {
 		reviewStatus = running
 	}
-	repairStatus := queued
+	repairStatus, repairMeta := queued, ""
 	if activeRepair {
 		repairStatus = running
 	} else if len(reasons) > 0 && !openBlockers {
 		repairStatus = done
+	} else if reviewStatus == done && !openBlockers {
+		repairMeta = statusLabel(checkSkipped)
 	}
 	var loops []contracts.PanelLoop
 	if len(reasons) > 0 {
@@ -218,12 +215,12 @@ func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, op
 			},
 		}
 	}
-	progress := contracts.PanelBlock{Title: "Review and repair", Stages: []contracts.PanelStage{
+	progress := contracts.PanelBlock{Title: "Review cycle", Subtitle: reviewCycleHelp, Stages: []contracts.PanelStage{
 		{ID: reviewTab, Label: reviewLabel, Status: reviewStatus},
-		{ID: repairStage, Label: repairLabel, Status: repairStatus},
+		{ID: repairStage, Label: repairLabel, Status: repairStatus, Meta: repairMeta},
 	}, Loops: loops}
 	return panel.StageTrack(progress, listBlock("Review and repair", []contracts.PanelRow{
 		{ID: reviewTab, Title: reviewLabel, Subtitle: statusLabel(reviewStatus)},
-		{ID: repairStage, Title: repairLabel, Subtitle: statusLabel(repairStatus)},
+		{ID: repairStage, Title: repairLabel, Subtitle: cmp.Or(repairMeta, statusLabel(repairStatus))},
 	}))
 }

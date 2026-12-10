@@ -68,10 +68,11 @@ func hasOutstandingWork(run *checkpoint) bool {
 }
 
 func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliveryView {
-	result.link = httpsLink("Open pull request", s.PR.URL)
+	result.link = httpsLink(fmt.Sprintf("Open #%d", s.Run.PR), s.PR.URL)
 	result.progress = 0.5
 	if s.PR.State == "MERGED" {
-		result.state, result.story, result.progress = deliveryMerged, "The pull request was merged.", 1
+		result.state, result.progress = deliveryMerged, 1
+		result.story = fmt.Sprintf("Pull request #%d was merged. No further action is needed.", s.Run.PR)
 	}
 	if s.PR.State == "CLOSED" {
 		result.state, result.story = deliveryClosed, "The pull request is closed."
@@ -159,9 +160,20 @@ func (d *deliveryView) readForge(pr forgePR) {
 			status = checkSkipped
 		}
 		d.bots = append(d.bots, contracts.PanelItem{
-			ID: fmt.Sprintf("review-%d", i), Label: clip(review.Author.Login), Status: status,
+			ID: fmt.Sprintf("review-%d", i), Label: clip(botName(review.Author.Login)), Status: status,
 		})
 	}
+}
+
+// botName reads a review bot login as its product name: `coderabbitai[bot]` is CodeRabbit.
+func botName(login string) string {
+	name := strings.TrimSuffix(login, "[bot]")
+	if known, ok := map[string]string{
+		"coderabbitai": "CodeRabbit", "greptile-apps": "Greptile", "copilot-pull-request-reviewer": "Copilot",
+	}[name]; ok {
+		return known
+	}
+	return name
 }
 
 func checkStatus(check forgeCheck) string {
@@ -181,10 +193,10 @@ func checkStatus(check forgeCheck) string {
 
 func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 	d := m.delivery
-	to := contracts.PanelStop{Code: "Ship", Label: deliveryLabel}
+	to := contracts.PanelStop{Code: "Main branch", Label: "Local merge"}
 	badge, status := "Waiting", waiting
 	if m.source.Run.PR > 0 {
-		to = contracts.PanelStop{Code: fmt.Sprintf("#%d", m.source.Run.PR), Label: "Pull request"}
+		to = contracts.PanelStop{Code: fmt.Sprintf("Pull request #%d", m.source.Run.PR), Label: "Waiting for merge"}
 	}
 	switch d.state {
 	case deliveryMerged:
@@ -205,7 +217,8 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 		badge, status = "Ready to merge", waiting
 	}
 	transit := panel.RunTransit(contracts.PanelBlock{
-		Title: deliveryLabel, From: &contracts.PanelStop{Code: "Combined", Label: integrationLabel}, To: &to,
+		Title: "Merge readiness", Subtitle: mergeHelp, To: &to,
+		From:     &contracts.PanelStop{Code: "Combined work", Label: fmt.Sprintf("%d parts landed", m.landed)},
 		Progress: &d.progress, Status: status, Badge: badge, Link: d.link,
 	}, panel.Progress(contracts.PanelBlock{
 		Title: deliveryLabel, Label: badge, Total: 1,
@@ -213,24 +226,19 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 	}))
 	blocks := []contracts.PanelBlock{transit}
 	if d.ready {
-		blocks = append(blocks, needsInput("Ready for you to merge", d.story))
+		blocks = append(blocks, m.mergeNeeds())
 	}
-	if d.state == deliveryCIRed {
-		message := "The conductor is handling the failed check."
-		if repair, ok := m.latestRepair(shipStage); ok {
-			message = repair.Reason
-		}
-		blocks = append(blocks, panel.Section(contracts.PanelBlock{
-			Title: conductorNoticeTitle, Subtitle: "A check failed", Blocks: []contracts.PanelBlock{textBlock(message)},
-		}))
-	}
+	blocks = append(blocks, m.noticeFor(deliveryTab)...)
 	if len(d.checks) > 0 {
 		blocks = append(
 			blocks,
-			panel.Checks(contracts.PanelBlock{Title: "Checks", Items: d.checks}, checkList("Checks", d.checks)),
+			panel.Checks(contracts.PanelBlock{
+				Title: "Automated checks", Subtitle: checksHelp, Summary: checkSummary(d.checks, "passed"),
+				Items: d.checks,
+			}, checkList("Automated checks", d.checks)),
 		)
-	} else {
-		blocks = append(blocks, panel.Empty(contracts.PanelBlock{Title: "No checks available"}))
+	} else if m.source.Run.PR > 0 || m.source.Run.Delivery != "local-ready" {
+		blocks = append(blocks, panel.Empty(contracts.PanelBlock{Title: "No checks yet"}))
 	}
 	var journeys []contracts.PanelItem
 	for i, journey := range m.source.Run.Journeys {
@@ -242,20 +250,41 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 		}
 	}
 	for _, group := range []struct {
-		title string
-		items []contracts.PanelItem
-	}{{"Product journeys", journeys}, {"Automated reviews", d.bots}} {
+		title, help, word string
+		items             []contracts.PanelItem
+	}{{"Product journeys", journeysHelp, "verified", journeys}, {"Automated reviews", botsHelp, "approved", d.bots}} {
 		if len(group.items) > 0 {
 			blocks = append(
 				blocks,
 				panel.Checks(
-					contracts.PanelBlock{Title: group.title, Items: group.items},
+					contracts.PanelBlock{
+						Title: group.title, Subtitle: group.help, Summary: checkSummary(group.items, group.word),
+						Items: group.items,
+					},
 					checkList(group.title, group.items),
 				),
 			)
 		}
 	}
 	return d.story, blocks
+}
+
+// checkSummary counts the passed items, and the failed ones when any failed.
+func checkSummary(items []contracts.PanelItem, word string) string {
+	var passed, failures int
+	for _, item := range items {
+		switch item.Status {
+		case checkPassed:
+			passed++
+		case failed:
+			failures++
+		}
+	}
+	summary := fmt.Sprintf("%d of %d %s", passed, len(items), word)
+	if failures > 0 {
+		summary += fmt.Sprintf(" · %d failed", failures)
+	}
+	return summary
 }
 
 func checkList(title string, items []contracts.PanelItem) contracts.PanelBlock {
@@ -273,4 +302,20 @@ func (m *panelModel) latestRepair(stage string) (repair, bool) {
 		}
 	}
 	return repair{}, false
+}
+
+// mergedCard closes the Overview with the merged pull request and what verified it.
+func (m *panelModel) mergedCard() contracts.PanelBlock {
+	if m.delivery.state != deliveryMerged {
+		return contracts.PanelBlock{}
+	}
+	body := "Every part landed and the pull request is on the main branch."
+	if len(m.delivery.checks) > 0 {
+		body = "Automated checks: " + checkSummary(m.delivery.checks, "passed") + "."
+	}
+	return panel.Section(contracts.PanelBlock{
+		Tone: "success", Status: done, Label: "Shipped",
+		Subtitle: fmt.Sprintf("Merged pull request #%d", m.source.Run.PR),
+		Blocks:   []contracts.PanelBlock{textBlock(body), tabLink(deliveryTab, "View delivery")},
+	})
 }

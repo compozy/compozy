@@ -1,6 +1,7 @@
-// The full spec-cycle panel tree (`_uiux.md` S5 parity): six tabs that follow the approved
-// prototype in its running state, built from the per-kind visualization fixtures plus the v1
-// blocks the prototype shows beside them, and every per-kind fixture keyed by its kind.
+// The spec-cycle panel trees (`_uiux.md` S5, S9 parity). `panel-spec-cycle-states.json` is the
+// output of the Go producer for one sample run in each prototype state. Regenerate it from
+// extensions/spec-cycle with `go run ./scripts/dump-panel.go -out <this folder>/panel-spec-cycle-states.json`.
+// Every per-kind fixture stays keyed by its kind for the renderer suites.
 // Stories, the e2e entry and parity captures share them.
 
 import type { PanelBlock, PanelTree } from "../types";
@@ -11,6 +12,7 @@ import {
   FINDINGS_BLOCK,
   LANES_BLOCK,
 } from "./panel-history-fixtures";
+import states from "./panel-spec-cycle-states.json";
 import {
   BUDGET_METER_BLOCK,
   CHECKS_BLOCK,
@@ -35,148 +37,49 @@ export const VISUALIZATION_FIXTURES: Readonly<Record<string, PanelBlock>> = {
   run_transit: RUN_TRANSIT_BLOCK,
 };
 
-/** The builders at work right now, as a v1 list (the prototype's "Right now"). */
-export const RIGHT_NOW_BLOCK: PanelBlock = {
-  type: "list",
-  groups: [
-    {
-      title: "Right now",
-      count: 3,
-      rows: [
-        {
-          id: "S5",
-          title: "Async export queue runner and retry policy",
-          subtitle: "Guarding the idempotency key on storage retries",
-        },
-        {
-          id: "S6",
-          title: "Export dialog with format and range controls",
-          subtitle: "Wiring CSV and Parquet format controls",
-        },
-        {
-          id: "S8",
-          title: "Billing settings export permissions panel",
-          subtitle: "Adding the workspace export role toggle",
-        },
-      ],
-    },
-  ],
-};
+/** The prototype states, in run order, that the Go producer draws for the sample run. */
+export const SPEC_CYCLE_STATES = [
+  "plan-waiting",
+  "running",
+  "blocked",
+  "conflict",
+  "review",
+  "ci-red",
+  "ready-to-merge",
+  "merged",
+  "no-forge",
+] as const;
 
-/** The review rounds as a stage track: round 1, the fix, round 2 and verification. */
-export const REVIEW_CYCLE_BLOCK: PanelBlock = {
-  type: "stage_track",
-  id: "review-cycle",
-  title: "Review cycle",
-  subtitle: "Each review round, the fixes it sent back and the final verification.",
-  stages: [
-    {
-      id: "round-1",
-      label: "Round 1",
-      status: "done",
-      detail: "Two reviewers found 2 must-fix issues.",
-    },
-    { id: "fix", label: "Fix", status: "done", detail: "The conductor sent both issues back." },
-    { id: "round-2", label: "Review · round 2", status: "running", progress: 0.8 },
-    { id: "verified", label: "Verified", status: "queued" },
-  ],
-  loops: [{ id: "review-fix", from: "round-2", to: "fix", count: 1, label: "Sent back for a fix" }],
-  fallback: {
-    type: "progress",
-    label: "Review",
-    total: 4,
-    segments: [{ label: "Done", tone: "neutral", value: 2 }],
-  },
-};
+export type SpecCycleState = (typeof SPEC_CYCLE_STATES)[number];
 
-const story = (text: string): PanelBlock => ({ type: "text", text });
+const STATE_TREES = states as unknown as Readonly<Record<SpecCycleState, PanelTree>>;
+
+/** The panel tree the Go producer draws for the sample run in one state. */
+export function specCycleStateTree(state: SpecCycleState): PanelTree {
+  return STATE_TREES[state];
+}
+
+function stateTab(state: SpecCycleState, id: string) {
+  const tab = STATE_TREES[state].tabs?.find(candidate => candidate.id === id);
+  if (!tab) throw new Error(`the ${state} tree has no ${id} tab`);
+  return tab;
+}
 
 /**
- * The full spec-cycle panel in its running state: six tabs led by a story sentence, the header
- * with phase, one progress fact and attention, and Technical details folded at the bottom.
+ * One tree that holds every visualization kind, cut from the producer trees: the conflict run for
+ * Overview to Integration, the open review for Review and the failed check for Delivery.
  */
 export function specCyclePanelTree(): PanelTree {
+  const conflict = STATE_TREES.conflict;
   return {
-    protocol_version: 1,
-    header: {
-      type: "header",
-      title: "Billing export",
-      subtitle: "4 of 9 parts done",
-      state: { tone: "neutral", word: "Building" },
-    },
+    ...conflict,
     tabs: [
-      {
-        id: "overview",
-        title: "Overview",
-        blocks: [
-          story(
-            "4 of 9 parts are done and 3 are being built in parallel right now. Everything is moving smoothly."
-          ),
-          STAGE_TRACK_BLOCK,
-          CRITICAL_PATH_BLOCK,
-          BUDGET_METER_BLOCK,
-          {
-            type: "section",
-            title: "Technical details",
-            collapsed: true,
-            blocks: [
-              {
-                type: "metric_grid",
-                metrics: [
-                  { label: "Branch", value: "feat/billing-export" },
-                  { label: "Latest commit", value: "e12f94b" },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      {
-        id: "parts",
-        title: "Parts",
-        blocks: [story("4 of 9 parts are done and 3 are being built in parallel."), DAG_BLOCK],
-      },
-      {
-        id: "activity",
-        title: "Activity",
-        blocks: [
-          story("3 builders are working in parallel while 4 finished parts have already landed."),
-          RIGHT_NOW_BLOCK,
-          LANES_BLOCK,
-          ACTIVITY_LOG_BLOCK,
-        ],
-      },
-      {
-        id: "integration",
-        title: "Integration",
-        blocks: [
-          story("4 of 9 parts have landed cleanly, and one more is combining right now."),
-          BRANCH_GRAPH_BLOCK,
-          CONFLICT_MATRIX_BLOCK,
-        ],
-      },
-      {
-        id: "review",
-        title: "Review",
-        blocks: [
-          story(
-            "Two reviewers are checking the combined work (second round). Two must-fix issues are being repaired before shipping."
-          ),
-          REVIEW_CYCLE_BLOCK,
-          FINDINGS_BLOCK,
-        ],
-      },
-      {
-        id: "delivery",
-        title: "Delivery",
-        blocks: [
-          story(
-            "A check failed before shipping. The conductor sent it back to Export history for a fix."
-          ),
-          RUN_TRANSIT_BLOCK,
-          CHECKS_BLOCK,
-        ],
-      },
+      stateTab("conflict", "overview"),
+      stateTab("conflict", "parts"),
+      stateTab("conflict", "activity"),
+      stateTab("conflict", "integration"),
+      stateTab("review", "review"),
+      stateTab("ci-red", "delivery"),
     ],
   };
 }

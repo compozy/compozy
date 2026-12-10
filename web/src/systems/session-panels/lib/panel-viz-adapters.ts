@@ -21,7 +21,7 @@ import type {
 } from "@compozy/ui";
 
 import type { PanelBlock, PanelFileEdit, PanelLink } from "../types";
-import { isSameOriginPath } from "./panel-format";
+import { panelSafeHref } from "./panel-format";
 import {
   activityStatus,
   actorStatus,
@@ -86,10 +86,12 @@ export function formatBudgetValue(value: number, unit: string | undefined): stri
  * outside it. Anything else is dropped.
  */
 export function panelVizLink(link: PanelLink | null | undefined): RunTransitProps["link"] {
-  if (!link?.url || !link.label) return undefined;
-  if (isSameOriginPath(link.url)) return { label: link.label, href: link.url };
-  if (/^https:\/\//i.test(link.url)) return { label: link.label, href: link.url, external: true };
-  return undefined;
+  if (!link?.label) return undefined;
+  const safe = panelSafeHref(link.url);
+  if (!safe) return undefined;
+  return safe.external
+    ? { label: link.label, href: safe.href, external: true }
+    : { label: link.label, href: safe.href };
 }
 
 export function stageTrackModel(block: PanelBlock): {
@@ -249,6 +251,12 @@ export function laneMilestonesModel(block: PanelBlock): LaneChartMilestone[] {
   return out;
 }
 
+/** A full commit hash in the short form the branch graph shows (`e12f94b`); other text as given. */
+export function shortCommitSha(sha: string | undefined): string | undefined {
+  if (!sha) return undefined;
+  return /^[0-9a-f]{8,64}$/i.test(sha) ? sha.slice(0, 7) : sha;
+}
+
 export function branchGraphModel(block: PanelBlock): {
   branch: string;
   headSha?: string;
@@ -257,8 +265,8 @@ export function branchGraphModel(block: PanelBlock): {
   const commits = (block.commits ?? []).map(commit =>
     defined<BranchGraphCommit>({
       id: commit.id,
-      sha: commit.sha,
-      sourceSha: commit.source_sha,
+      sha: shortCommitSha(commit.sha),
+      sourceSha: shortCommitSha(commit.source_sha),
       baseCommitId: commit.base_commit_id,
       conflictsWithId: commit.conflicts_with_id,
       tag: commit.tag,
@@ -271,11 +279,12 @@ export function branchGraphModel(block: PanelBlock): {
       files: finite(commit.files),
       added: finite(commit.added),
       removed: finite(commit.removed),
+      conflictCount: finite(commit.conflict_count),
       conflictSummary: commit.conflict_summary,
       detail: commit.body,
     })
   );
-  return defined({ branch: block.branch ?? "", headSha: block.head, commits });
+  return defined({ branch: block.branch ?? "", headSha: shortCommitSha(block.head), commits });
 }
 
 function fileEdits(

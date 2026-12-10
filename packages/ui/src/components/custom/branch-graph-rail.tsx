@@ -30,6 +30,8 @@ export interface BranchGraphCommit {
   files?: number;
   added?: number;
   removed?: number;
+  /** Count of files that overlap with other work during the squash, shown when expanded. */
+  conflictCount?: number;
   /** Technical note about the overlap with `conflictsWithId`, shown when expanded. */
   conflictSummary?: string;
   /** Plain-language explanation shown first when expanded. */

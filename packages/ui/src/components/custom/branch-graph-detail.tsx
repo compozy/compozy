@@ -12,9 +12,16 @@ function changeSizeText(commit: BranchGraphCommit): string | null {
   return `${files} (+${commit.added} -${commit.removed})`;
 }
 
-/** Technical facts of one commit: tag, source branch, SHA pair, size, author and trailer. */
+function conflictCountText(commit: BranchGraphCommit): string | null {
+  const count = commit.conflictCount ?? 0;
+  if (count <= 0) return null;
+  return `${count} ${count === 1 ? "overlapping file" : "overlapping files"}`;
+}
+
+/** Technical facts of one commit: tag, source branch, SHA pair, size, overlaps and author. */
 function CommitFacts({ commit }: { commit: BranchGraphCommit }) {
   const sizeText = changeSizeText(commit);
+  const conflictText = conflictCountText(commit);
   return (
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs">
       {commit.tag ? (
@@ -42,6 +49,7 @@ function CommitFacts({ commit }: { commit: BranchGraphCommit }) {
         </span>
       ) : null}
       {sizeText ? <span className="tabular-nums">{sizeText}</span> : null}
+      {conflictText ? <span className="tabular-nums text-fg-2">{conflictText}</span> : null}
       {commit.author ? (
         <span className="inline-flex items-center gap-1.5 text-subtle">
           {commit.authorAvatar}

@@ -88,8 +88,12 @@ function criticalSummaryText(layout: CriticalPathLayout): string {
 
 function CriticalPathHeading({ title, accessory }: { title: string; accessory: ReactNode }) {
   return (
-    <div className="flex items-center gap-1">
-      {title ? <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3> : null}
+    <div className="flex shrink-0 items-center gap-1">
+      {title ? (
+        <h3 className="m-0 text-meta font-medium whitespace-nowrap text-muted-foreground">
+          {title}
+        </h3>
+      ) : null}
       {accessory}
     </div>
   );
@@ -214,8 +218,8 @@ export function CriticalPath({
       className={cn("@container/critical-path flex min-w-0 flex-col gap-2.5", className)}
       data-slot="critical-path"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <CriticalPathHeading accessory={headerAccessory} title={title} />
           <span className="truncate text-xs text-subtle tabular-nums">{summaryText}</span>
         </div>

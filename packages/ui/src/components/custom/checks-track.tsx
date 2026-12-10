@@ -8,6 +8,7 @@ import {
   findSlowestPassedId,
   formatCheckTime,
   hasCheckDetail,
+  hasCheckTiming,
   resolveCheckScaleMs,
   type CheckTrackItem,
 } from "./checks-track-model";
@@ -34,6 +35,7 @@ export interface ChecksTrackProps {
  * Time-axis check run track ported from AffectUI `trace-waterfall-clean.tsx` and
  * `decision-pipeline-clean.tsx`. Calm >= 40 px rows, un-truncated times, single destructive
  * glyph on failures, and an inline detail card. Read-only: rows only expand and collapse.
+ * Checks without any timing (product journeys, review bots) drop the time axis and wrap labels.
  */
 export function ChecksTrack({
   title = "Automated checks",
@@ -55,6 +57,7 @@ export function ChecksTrack({
     },
   });
 
+  const timed = hasCheckTiming(items);
   const scaleMs = resolveCheckScaleMs(items, totalDurationMs);
   const slowestId = findSlowestPassedId(items);
 
@@ -78,21 +81,23 @@ export function ChecksTrack({
         <p className="m-0 text-small-body text-muted-foreground">{emptyMessage}</p>
       ) : (
         <div className="flex flex-col overflow-hidden rounded-lg border border-line bg-canvas">
-          <div
-            aria-hidden="true"
-            className={cn(
-              "grid items-center gap-2.5 border-b border-line-soft bg-canvas-soft px-3 py-2 text-xs text-subtle tabular-nums",
-              CHECKS_GRID_CLASS
-            )}
-          >
-            <span>Check</span>
-            <div className="flex items-center justify-between">
-              <span>0s</span>
-              <span>{formatCheckTime(scaleMs / 2)}</span>
-              <span>{formatCheckTime(scaleMs)}</span>
+          {timed ? (
+            <div
+              aria-hidden="true"
+              className={cn(
+                "grid items-center gap-2.5 border-b border-line-soft bg-canvas-soft px-3 py-2 text-xs text-subtle tabular-nums",
+                CHECKS_GRID_CLASS
+              )}
+            >
+              <span>Check</span>
+              <div className="flex items-center justify-between">
+                <span>0s</span>
+                <span>{formatCheckTime(scaleMs / 2)}</span>
+                <span>{formatCheckTime(scaleMs)}</span>
+              </div>
+              <span className="text-right">Time</span>
             </div>
-            <span className="text-right">Time</span>
-          </div>
+          ) : null}
 
           <ol
             className="m-0 flex list-none flex-col divide-y divide-line-soft p-0"
@@ -114,6 +119,7 @@ export function ChecksTrack({
                   rowRef={roving.registerRow(idx)}
                   scaleMs={scaleMs}
                   tabIndex={roving.tabIndexFor(idx)}
+                  timed={timed}
                 />
               );
             })}

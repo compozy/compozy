@@ -3,6 +3,7 @@ package speccycle
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 				Count: len(reasons), Label: "Fixes", Reasons: reasons})
 		}
 	}
-	return panel.StageTrack(contracts.PanelBlock{Title: "Progress", Stages: stages, Loops: loops},
+	return panel.StageTrack(contracts.PanelBlock{Title: "Progress", Subtitle: progressHelp, Stages: stages, Loops: loops},
 		panel.Progress(contracts.PanelBlock{Title: "Progress", Total: float64(len(phases)), Segments: segments}))
 }
 
@@ -61,7 +62,7 @@ func (m *panelModel) criticalPath() contracts.PanelBlock {
 		if layers[part.Layer] == "" {
 			id := "layer-" + strconv.Itoa(len(lanes)+1)
 			layers[part.Layer] = id
-			lanes = append(lanes, contracts.PanelNode{ID: id, Title: part.Layer})
+			lanes = append(lanes, contracts.PanelNode{ID: id, Title: layerLabel(part.Layer)})
 		}
 		span := contracts.PanelSpan{
 			ID: part.ID, Label: part.Title, Lane: layers[part.Layer], Status: part.status, Deps: part.Dependencies,
@@ -73,7 +74,8 @@ func (m *panelModel) criticalPath() contracts.PanelBlock {
 		spans = append(spans, span)
 		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: statusLabel(part.status)})
 	}
-	return panel.CriticalPath(contracts.PanelBlock{Title: "Path to finish", Lanes: lanes, Spans: spans},
+	path := contracts.PanelBlock{Title: "Path to finish", Subtitle: pathHelp, Lanes: lanes, Spans: spans}
+	return panel.CriticalPath(path,
 		listBlock("Path to finish", rows))
 }
 
@@ -108,7 +110,7 @@ func (m *panelModel) dag() contracts.PanelBlock {
 	var edges []contracts.PanelEdge
 	for _, part := range m.parts {
 		node := contracts.PanelNode{
-			ID: part.ID, Title: part.Title, Group: part.Layer, Status: part.status, Critical: critical[part.ID],
+			ID: part.ID, Title: part.Title, Group: layerLabel(part.Layer), Status: part.status, Critical: critical[part.ID],
 			Detail: partDetail(part),
 		}
 		if part.session.Available {
@@ -139,7 +141,10 @@ func (m *panelModel) dag() contracts.PanelBlock {
 		}
 		return listBlock(partsGraphLabel, rows)
 	}
-	return panel.DAG(contracts.PanelBlock{Title: partsGraphLabel, Nodes: nodes, Edges: edges, TableFallback: true},
+	graph := contracts.PanelBlock{
+		Title: partsGraphLabel, Subtitle: partsHelp, Nodes: nodes, Edges: edges, TableFallback: true,
+	}
+	return panel.DAG(graph,
 		panel.Graph(contracts.PanelBlock{Title: partsGraphLabel, Nodes: nodes, Edges: edges}))
 }
 
@@ -218,13 +223,13 @@ func (m *panelModel) budget() contracts.PanelBlock {
 			total += float64(role.tokens)
 			segments = append(segments, contracts.PanelSegment{
 				ID: role.role, Label: role.label, Value: float64(role.tokens), Tone: role.tone,
-				Formatted: strconv.FormatInt(role.tokens, 10) + " tokens",
+				Formatted: compactCount(float64(role.tokens)),
 			})
 			metrics = append(metrics, metric(role.label, int(role.tokens)))
 		}
 	}
 	complete := len(missing) == 0 && len(m.source.Sessions) > 0
-	label := fmt.Sprintf("%.0f tokens", total)
+	label := compactCount(total)
 	if cost := m.usageCost(); cost != "" {
 		label += " · " + cost
 	}
@@ -232,13 +237,13 @@ func (m *panelModel) budget() contracts.PanelBlock {
 		label += " · Partial"
 	}
 	meter := contracts.PanelBlock{
-		Title: "Usage", Unit: "tokens", Total: total, Complete: &complete, MissingSources: missing,
+		Title: "Usage", Subtitle: usageHelp, Unit: "tokens", Total: total, Complete: &complete, MissingSources: missing,
 		Segments: segments, FormattedTotal: label,
 	}
 	children := []contracts.PanelBlock{panel.MetricGrid(contracts.PanelBlock{Title: label, Metrics: metrics})}
 	if limit := m.source.Run.Budget; limit > 0 {
 		meter.Limit = new(limit)
-		meter.FormattedLimit = fmt.Sprintf("%.0f tokens", limit)
+		meter.FormattedLimit = compactCount(limit)
 		children = append(children, panel.Progress(contracts.PanelBlock{Total: limit, Segments: segments}))
 	}
 	return panel.BudgetMeter(meter, panel.Section(contracts.PanelBlock{Title: "Usage", Blocks: children}))
@@ -258,7 +263,33 @@ func (m *panelModel) usageCost() string {
 	if currency == "" {
 		return ""
 	}
+	if currency == "USD" {
+		return fmt.Sprintf("$%.2f", total)
+	}
 	return fmt.Sprintf("%s %.2f", currency, total)
+}
+
+// layerLabel shows a plan layer as a label: `backend` reads as Backend.
+func layerLabel(layer string) string {
+	if layer == "" {
+		return layer
+	}
+	return strings.ToUpper(layer[:1]) + layer[1:]
+}
+
+// compactCount reads a token count the way the meter shows it: 935k, 1.23M, 2M.
+func compactCount(value float64) string {
+	trim := func(number float64, unit string) string {
+		text := strings.TrimRight(strings.TrimRight(strconv.FormatFloat(number, 'f', 2, 64), "0"), ".")
+		return text + unit
+	}
+	switch {
+	case value >= 1e6:
+		return trim(value/1e6, "M")
+	case value >= 1e3:
+		return trim(math.Round(value/1e3), "k")
+	}
+	return strconv.FormatFloat(value, 'f', 0, 64)
 }
 
 func statusLabel(status string) string {

@@ -1,44 +1,5 @@
-import { Tooltip, TooltipContent, TooltipTrigger, cn, formatAbsoluteTime } from "@compozy/ui";
-
+import { TimeTooltip } from "../swarm-shared/swarm-time";
 import { SPEC_CYCLE_NOW_MS, formatPinnedElapsed, formatPinnedRelative } from "./fixtures/time";
-
-const TIME_TRIGGER_CLASS =
-  "cursor-default rounded-xxs font-sans tabular-nums outline-none focus-visible:shadow-focus-ring";
-
-function TimeTooltip({
-  iso,
-  text,
-  focusable = true,
-  className,
-}: {
-  iso: string;
-  text: string;
-  focusable?: boolean;
-  className?: string;
-}) {
-  return (
-    <Tooltip>
-      {focusable ? (
-        <TooltipTrigger
-          render={<button className={cn(TIME_TRIGGER_CLASS, className)} type="button" />}
-        >
-          <time data-slot="time" dateTime={iso}>
-            {text}
-          </time>
-        </TooltipTrigger>
-      ) : (
-        <TooltipTrigger
-          render={
-            <time className={cn(TIME_TRIGGER_CLASS, className)} data-slot="time" dateTime={iso} />
-          }
-        >
-          {text}
-        </TooltipTrigger>
-      )}
-      <TooltipContent>{formatAbsoluteTime(iso)}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 export interface PinnedElapsedProps {
   iso: string;

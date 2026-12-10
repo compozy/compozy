@@ -18,6 +18,9 @@ import type {
   TickMeterTone,
 } from "@compozy/ui";
 
+import type { PanelBlock } from "../types";
+import { panelSignalTone } from "./panel-format";
+
 function pick<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
   const word = (value ?? "").trim().toLowerCase();
   return (allowed as readonly string[]).includes(word) ? (word as T) : fallback;
@@ -147,5 +150,27 @@ export function transitStatus(value: string | undefined): RunTransitStatus {
   if (FAILED.has(status)) return "failed";
   if (DONE.has(status)) return "done";
   if (NEEDS_YOU.has(status) || status === "waiting") return "waiting";
+  return "running";
+}
+
+/** The glyph of a notice card: its `status` when set, else its `tone`. */
+export function panelNoticeGlyph(block: PanelBlock): StateGlyphState {
+  switch (block.status) {
+    case "running":
+    case "working":
+      return "running";
+    case "done":
+      return "done";
+    case "failed":
+      return "failed";
+    case "attention":
+      return "attention";
+    case "idle":
+    case "waiting":
+      return "idle";
+  }
+  const signal = panelSignalTone(block.tone);
+  if (signal === "attention") return "attention";
+  if (signal === "danger") return "failed";
   return "running";
 }

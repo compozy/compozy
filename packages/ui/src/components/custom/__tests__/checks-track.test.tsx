@@ -94,6 +94,28 @@ describe("ChecksTrack", () => {
     expect(rows[2]).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("Should drop the time axis and keep full labels when no check has timing", () => {
+    const { container } = render(
+      <ChecksTrack
+        items={[
+          {
+            id: "j1",
+            label: "Export 5,000 invoices to CSV and verify column totals",
+            status: "passed",
+          },
+          { id: "j2", label: "Deny export for a workspace role", status: "pending" },
+        ]}
+        title="Product journeys"
+      />
+    );
+
+    expect(
+      screen.getByRole("button", { name: /Export 5,000 invoices to CSV and verify column totals/ })
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="checks-track-bar-rail"]')).toBeNull();
+    expect(screen.queryByText("Time")).not.toBeInTheDocument();
+  });
+
   it("Should show the empty message without the track", () => {
     render(<ChecksTrack emptyMessage="Checks have not started." items={[]} />);
 

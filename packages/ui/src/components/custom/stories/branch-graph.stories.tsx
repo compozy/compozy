@@ -102,6 +102,7 @@ export const OverlapResolving: Story = {
         ...COMMITS[0]!,
         status: "conflict",
         conflictsWithId: "web",
+        conflictCount: 1,
         conflictSummary: "routes.go lines 40 to 58 changed in both branches.",
       },
       ...COMMITS.slice(1),

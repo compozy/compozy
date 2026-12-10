@@ -1,8 +1,7 @@
-import { HelpTip } from "@compozy/ui";
+import { HelpTip, type RunTransitLinkSlotProps } from "@compozy/ui";
 import { useRouter } from "@tanstack/react-router";
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent } from "react";
 
-import { isSameOriginPath } from "../../lib/panel-format";
 import type { PanelBlock } from "../../types";
 
 /**
@@ -20,24 +19,28 @@ export function PanelVizHelp({ block }: { block: PanelBlock }) {
 }
 
 /**
- * Keeps a same-origin link inside the app: a click on an `<a href="/…">` that a component draws
- * goes through the router instead of reloading the page. External links keep their own target.
+ * A visualization link (`panelVizLink`). An external target opens in a new tab. A same-origin
+ * path navigates through the router and keeps the page. A modified click keeps the browser
+ * behavior, and outside a router (an isolated story or test) the link is a plain anchor.
  */
-export function PanelVizLinkScope({ children }: { children: ReactNode }) {
-  // Outside a router (an isolated story or test) a link keeps its plain browser behavior.
+export function PanelVizLink({ link, className, children }: RunTransitLinkSlotProps) {
   const router: ReturnType<typeof useRouter> | null = useRouter({ warn: false });
-  const onClickCapture = (event: MouseEvent<HTMLElement>) => {
+  if (link.external) {
+    return (
+      <a className={className} href={link.href} rel="noreferrer" target="_blank">
+        {children}
+      </a>
+    );
+  }
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!router || event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const anchor = (event.target as HTMLElement).closest("a[href]");
-    const href = anchor?.getAttribute("href") ?? undefined;
-    if (!anchor || anchor.getAttribute("target") === "_blank" || !isSameOriginPath(href)) return;
     event.preventDefault();
-    router.history.push(href);
+    router.history.push(link.href);
   };
   return (
-    <div className="contents" onClickCapture={onClickCapture}>
+    <a className={className} href={link.href} onClick={onClick}>
       {children}
-    </div>
+    </a>
   );
 }

@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import {
   CHECK_STATUS_WORD,
   CHECKS_GRID_CLASS,
+  CHECKS_UNTIMED_GRID_CLASS,
   checkBarGeometry,
   checkTimeLabel,
   hasCheckDetail,
@@ -133,6 +134,7 @@ export function CheckTrackRow({
   rowRef,
   onToggle,
   onKeyDown,
+  timed = true,
 }: {
   item: CheckTrackItem;
   scaleMs: number;
@@ -142,6 +144,8 @@ export function CheckTrackRow({
   rowRef: (element: HTMLButtonElement | null) => void;
   onToggle: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  /** False drops the waterfall bar and lets the label wrap. */
+  timed?: boolean;
 }) {
   const hasDetail = hasCheckDetail(item);
 
@@ -151,7 +155,7 @@ export function CheckTrackRow({
         aria-expanded={hasDetail ? expanded : undefined}
         className={cn(
           "grid min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left outline-none",
-          CHECKS_GRID_CLASS,
+          timed ? CHECKS_GRID_CLASS : CHECKS_UNTIMED_GRID_CLASS,
           "transition-colors duration-fast focus-visible:shadow-focus-ring",
           hasDetail && "hover:bg-surface-2",
           expanded && "bg-selected"
@@ -168,7 +172,11 @@ export function CheckTrackRow({
         <span className="flex min-w-0 items-center gap-2">
           <CheckStatusMark status={item.status} />
           <span
-            className={cn("min-w-0 truncate text-meta", labelToneClass(item.status))}
+            className={cn(
+              "min-w-0 text-meta",
+              timed ? "truncate" : "leading-snug text-pretty",
+              labelToneClass(item.status)
+            )}
             title={item.label}
           >
             {item.label}
@@ -185,7 +193,7 @@ export function CheckTrackRow({
           ) : null}
         </span>
 
-        <CheckWaterfallBar isSlowest={isSlowest} item={item} scaleMs={scaleMs} />
+        {timed ? <CheckWaterfallBar isSlowest={isSlowest} item={item} scaleMs={scaleMs} /> : null}
 
         <span
           className={cn(
