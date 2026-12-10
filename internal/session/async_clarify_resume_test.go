@@ -58,22 +58,23 @@ var _ HostedMCPLauncher = (*resumeFakeHostedMCP)(nil)
 // resumeFakeStarter records the external-turn sink request and returns an
 // open event channel that the resume pump consumes until session shutdown.
 type resumeFakeStarter struct {
-	mu           sync.Mutex
-	begun        []resumeBeginCall
-	err          error
-	events       chan acp.AgentEvent
-	closeOnce    sync.Once
-	onFinish     func()
-	finishCnt    int
-	activeTurnID string
+	mu              sync.Mutex
+	begun           []resumeBeginCall
+	err             error
+	events          chan acp.AgentEvent
+	closeOnce       sync.Once
+	onFinish        func()
+	finishCnt       int
+	activeTurnID    string
+	activeAdmission bool
 }
 
-// ActivePromptTurnID implements activeTurnProbe so a test can simulate a live
+// ActivePromptState implements activeTurnProbe so a test can simulate a live
 // ACP sink that will receive the answer via turn/steer.
-func (f *resumeFakeStarter) ActivePromptTurnID() string {
+func (f *resumeFakeStarter) ActivePromptState() (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.activeTurnID
+	return f.activeTurnID, f.activeAdmission
 }
 
 type resumeBeginCall struct {
@@ -281,6 +282,30 @@ func TestHandleAsyncClarifyResumeSkipsLiveTurnSteer(t *testing.T) {
 	hosted.mu.Unlock()
 	if bindCount != 0 {
 		t.Fatalf("BindRun calls = %d, want 0 for a live turn", bindCount)
+	}
+}
+
+// TestHandleAsyncClarifyResumeClosedProbeStillAttaches locks the snapshot race
+// mitigation: a published sink whose terminal admission is already closed is
+// ending, not a valid steer target, so attachment must proceed rather than skip.
+func TestHandleAsyncClarifyResumeClosedProbeStillAttaches(t *testing.T) {
+	t.Parallel()
+
+	starter := &resumeFakeStarter{activeTurnID: "ending-turn", activeAdmission: true}
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	t.Cleanup(func() {
+		starter.closeEvents()
+		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = h.manager.WaitForPromptDrains(drainCtx)
+	})
+
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
+		t.Fatalf("handleAsyncClarifyResume() error = %v, want attachment for a closing sink", err)
+	}
+	if starter.beginCount() != 1 {
+		t.Fatalf("BeginExternalTurn calls = %d, want 1 when the probed sink is closing", starter.beginCount())
 	}
 }
 

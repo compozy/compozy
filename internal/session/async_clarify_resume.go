@@ -24,18 +24,26 @@ const (
 )
 
 // activeTurnProbe is implemented by the concrete ACP process to report its
-// currently published sink. Test fakes may implement it to simulate a live turn.
+// current sink and whether terminal admission is already closed. Test fakes may
+// implement it to simulate a live turn.
 type activeTurnProbe interface {
-	ActivePromptTurnID() string
+	ActivePromptState() (turnID string, admissionClosed bool)
 }
 
-// asyncActiveTurnID returns the starter's live prompt turn id, or "" when the
-// starter exposes no probe or no active sink.
-func asyncActiveTurnID(starter externalTurnStarter) string {
-	if probe, ok := starter.(activeTurnProbe); ok {
-		return strings.TrimSpace(probe.ActivePromptTurnID())
+// asyncLiveTurnID returns the starter's live, still-admitting prompt turn id,
+// or "" when there is no probe, no sink, or the published sink has already
+// closed admission (its terminal event committed and it is detaching), in which
+// case an answer must go through the idle/new-turn attachment path (#2220).
+func asyncLiveTurnID(starter externalTurnStarter) string {
+	probe, ok := starter.(activeTurnProbe)
+	if !ok {
+		return ""
 	}
-	return ""
+	id, closed := probe.ActivePromptState()
+	if closed {
+		return ""
+	}
+	return strings.TrimSpace(id)
 }
 
 // errAsyncResumeLiveTurn signals that the accepted answer joins a turn that is
@@ -53,7 +61,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	starter externalTurnStarter,
 	answerText string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
-	if asyncActiveTurnID(starter) != "" {
+	if asyncLiveTurnID(starter) != "" {
 		return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 	}
 	if m.asyncResumeWaitEntered != nil {
@@ -63,7 +71,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
 	}
 	for {
-		if asyncActiveTurnID(starter) != "" {
+		if asyncLiveTurnID(starter) != "" {
 			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 		}
 		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText)

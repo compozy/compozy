@@ -45,15 +45,28 @@ func (p *AgentProcess) BeginExternalTurn(
 // uses it to distinguish an async answer that joins a live turn via turn/steer
 // from one that starts a new turn after the session went idle.
 func (p *AgentProcess) ActivePromptTurnID() string {
+	id, _ := p.ActivePromptState()
+	return id
+}
+
+// ActivePromptState reports the current sink's turn id and whether terminal
+// admission has already been closed (the terminal event committed but the sink
+// may not yet be detached). A closed sink is ending even if still published, so
+// an async answer must not assume it can steer into it (#2220 review).
+func (p *AgentProcess) ActivePromptState() (string, bool) {
 	if p == nil {
-		return ""
+		return "", false
 	}
 	p.promptMu.RLock()
-	defer p.promptMu.RUnlock()
-	if p.activePrompt == nil {
-		return ""
+	active := p.activePrompt
+	p.promptMu.RUnlock()
+	if active == nil {
+		return "", false
 	}
-	return p.activePrompt.turnID
+	active.sendMu.Lock()
+	closed := active.closed
+	active.sendMu.Unlock()
+	return active.turnID, closed
 }
 
 // StartExternalTurnStartupClock anchors the unarmed startup deadline for the
