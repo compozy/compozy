@@ -223,23 +223,26 @@ type SessionListQuery struct {
 	AnnotationFilter *SessionAnnotationFilter
 	// ExcludeReplaced omits predecessor rows from the public catalog.
 	ExcludeReplaced bool
-	IDs             []string
-	Subagents       string
-	ReadScope       ReadScope
-	ID              string
-	State           string
-	AgentName       string
-	WorkspaceID     string
-	WorktreeID      string
-	SessionType     string
-	ParentSessionID string
-	RootSessionID   string
-	SpawnRole       string
-	LineageKind     LineageKind
-	Resumable       bool
-	Archive         SessionArchiveFilter
-	Sort            string
-	Limit           int
+	// IncludeMoveTargets keeps preparing and prepared move targets. Catalog reads hide them.
+	// Owner proofs read them by ID, because the move gate must see the target to refuse writes.
+	IncludeMoveTargets bool
+	IDs                []string
+	Subagents          string
+	ReadScope          ReadScope
+	ID                 string
+	State              string
+	AgentName          string
+	WorkspaceID        string
+	WorktreeID         string
+	SessionType        string
+	ParentSessionID    string
+	RootSessionID      string
+	SpawnRole          string
+	LineageKind        LineageKind
+	Resumable          bool
+	Archive            SessionArchiveFilter
+	Sort               string
+	Limit              int
 }
 
 // SessionTranscriptEpochUpdate advances a session transcript epoch after destructive transcript resets.
