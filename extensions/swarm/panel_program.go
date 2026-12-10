@@ -17,6 +17,8 @@ const (
 	panelEventRange  = "range"
 	panelEventFocus  = "focus"
 	panelEventFilter = "filter"
+	// panelEventTabSelect selects the visible Swarm panel tab.
+	panelEventTabSelect = "tab.select"
 )
 
 const panelHistoryFilter = "history"
@@ -78,16 +80,8 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
-	if event.Name == "tab.select" {
-		if len(event.Args) != 1 || event.Seq <= view.tabSeq {
-			return nil
-		}
-		if _, ok := event.Args[0].(string); !ok {
-			return nil
-		}
-		// Requests can execute out of admission order. Keep the latest tab intent
-		// even when the current selection already matches it.
-		view.tabSeq = event.Seq
+	if event.Name == panelEventTabSelect && !view.acceptTabEvent(event) {
+		return nil
 	}
 	if handled, err := view.activityProgressEvent(ctx, event); handled {
 		return err
@@ -108,23 +102,43 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 			visible, ok := event.Args[0].(bool)
 			view.hidden = ok && !visible
 		}
-	case "tab.select":
-		if len(event.Args) == 1 {
-			if tab, ok := event.Args[0].(string); ok {
-				input := view.input
-				input.Tab = tab
-				if tab != view.input.Tab {
-					if tab == messagesTab {
-						input.messages = panelMessageQuery{}
-					}
-					if tab == messagesTab || panelTabWasReduced(view.tree, tab) {
-						return view.updateInput(ctx, input, event.Updates)
-					}
-				}
-				view.input = input
-			}
+	case panelEventTabSelect:
+		return view.selectTab(ctx, event)
+	}
+	return nil
+}
+
+// acceptTabEvent reports whether a tab selection is the newest valid intent.
+// Requests can execute out of admission order. The latest tab intent wins even
+// when the current selection already matches it.
+func (v *swarmPanelView) acceptTabEvent(event sdk.PanelEvent) bool {
+	if len(event.Args) != 1 || event.Seq <= v.tabSeq {
+		return false
+	}
+	if _, ok := event.Args[0].(string); !ok {
+		return false
+	}
+	v.tabSeq = event.Seq
+	return true
+}
+
+// selectTab applies a tab selection after acceptTabEvent admits it.
+func (v *swarmPanelView) selectTab(ctx context.Context, event sdk.PanelEvent) error {
+	tab, ok := event.Args[0].(string)
+	if !ok {
+		return nil
+	}
+	input := v.input
+	input.Tab = tab
+	if tab != v.input.Tab {
+		if tab == messagesTab {
+			input.messages = panelMessageQuery{}
+		}
+		if tab == messagesTab || panelTabWasReduced(v.tree, tab) {
+			return v.updateInput(ctx, input, event.Updates)
 		}
 	}
+	v.input = input
 	return nil
 }
 

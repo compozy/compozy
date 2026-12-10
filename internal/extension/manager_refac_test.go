@@ -547,9 +547,18 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
 			env := newRegistryTestEnv(t)
-			fixture := createManagerTestExtension(t, managerTestManifest("default-crash", managerManifestOptions{}), nil)
+			fixture := createManagerTestExtension(
+				t,
+				managerTestManifest("default-crash", managerManifestOptions{}),
+				nil,
+			)
 			scope := InstallationScope{ProfileID: store.DefaultProfileID}
-			if err := env.registry.Install(fixture.manifest, fixture.dir, fixture.checksum, WithInstallScope(scope)); err != nil {
+			if err := env.registry.Install(
+				fixture.manifest,
+				fixture.dir,
+				fixture.checksum,
+				WithInstallScope(scope),
+			); err != nil {
 				t.Fatal(err)
 			}
 			key := InstanceKey{Name: fixture.manifest.Name, ProfileID: store.DefaultProfileID}

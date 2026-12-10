@@ -44,8 +44,8 @@ func testPanelTabSequence(t *testing.T) {
 	selectTab := func(tab string, sequence int64) {
 		t.Helper()
 		err := p.panelEvent(t.Context(), sdk.PanelEvent{
-			ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: sequence, Args: []any{tab}},
-			Name:      "tab.select", Updates: &panelTestUpdates{},
+			ViewSession: "view", Seq: sequence, Args: []any{tab},
+			Name: panelEventTabSelect, Updates: &panelTestUpdates{},
 		})
 		if err != nil {
 			t.Fatal(err)

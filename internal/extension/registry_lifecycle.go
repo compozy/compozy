@@ -132,7 +132,12 @@ func rotateEnabledLifecycleToken(ctx context.Context, tx *store.WriteTx, name, p
 		}
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE extensions SET lifecycle_token = ? WHERE name = ?`, token, name); err != nil {
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE extensions SET lifecycle_token = ? WHERE name = ?`,
+		token,
+		name,
+	); err != nil {
 		return fmt.Errorf("extension: rotate lifecycle token for %q: %w", name, err)
 	}
 	return nil

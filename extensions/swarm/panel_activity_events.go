@@ -42,7 +42,7 @@ func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.Pa
 		if decodeSwarmPanelEvent(event.Args, &args) && (args.Block == activityGraph || args.Block == progressCaptures) {
 			return true, v.focusSwarmPanel(ctx, event, args)
 		}
-	case "tab.select":
+	case panelEventTabSelect:
 		if len(event.Args) == 1 && v.input.selection.ref != 0 {
 			if tab, ok := event.Args[0].(string); ok && tab != messagesTab {
 				input := v.panelSelectionInput()
