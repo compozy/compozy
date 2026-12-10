@@ -14,7 +14,7 @@ func TestValidateName(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"", "Compact", "a b", "a.b", "-run", "run\n",
+		"", "Compact", "a b", "a.b", "-run", "/compact", "run\n",
 		strings.Repeat("a", 107),
 	} {
 		if err := ValidateName(name); !errors.Is(err, ErrInvalidName) {
@@ -30,6 +30,9 @@ func TestCatalogLookup(t *testing.T) {
 		[]AgentSpec{{Name: "compact", SourceID: "coder"}, {Name: "goal", SourceID: "coder"}},
 		[]SkillSpec{{
 			Name: "review", Available: true,
+			Source: Source{Kind: "workspace", Scope: "workspace"},
+		}, {
+			Name: "stale", Available: false,
 			Source: Source{Kind: "workspace", Scope: "workspace"},
 		}},
 	)
@@ -70,6 +73,19 @@ func TestCatalogLookup(t *testing.T) {
 		descriptor, ok := catalog.Lookup("review")
 		if !ok || descriptor.Lane != LaneSkill {
 			t.Fatalf("Lookup(review) = (%#v, %t), want skill", descriptor, ok)
+		}
+	})
+
+	t.Run("Should report withheld names without exposing unavailable skill rows", func(t *testing.T) {
+		t.Parallel()
+		if descriptor, ok := catalog.Lookup("stale"); ok {
+			t.Fatalf("Lookup(stale) = %#v, want absent", descriptor)
+		}
+		if !catalog.IsWithheld("stale") || !catalog.IsWithheld("/run") {
+			t.Fatal("stale skill and reserved run must be withheld")
+		}
+		if catalog.IsWithheld("review") || catalog.IsWithheld("compact") {
+			t.Fatal("visible commands must not be withheld")
 		}
 	})
 }

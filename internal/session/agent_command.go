@@ -125,7 +125,7 @@ func (m *Manager) normalizeAgentCommandRequest(request AgentCommandRequest) (str
 	if err := request.Caller.Validate(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrCommandIngressForbidden, err)
 	}
-	name := commandpkg.NormalizeName(request.Name)
+	name := request.Name
 	if err := commandpkg.ValidateName(name); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalidCommand, err)
 	}
@@ -176,7 +176,7 @@ func (m *Manager) dispatchAgentCommand(
 		)
 	}
 	if advertised && isCompactionCommand(name) {
-		return m.requestAdvertisedCompaction(ctx, session.ID, request)
+		return m.requestAdvertisedCompaction(WithOperatorCompaction(ctx), session.ID, request)
 	}
 	return m.submitForcedAgentCommand(ctx, session, name, request, advertised)
 }
@@ -246,6 +246,7 @@ func (m *Manager) requestAdvertisedCompaction(
 	compaction, events, err := m.RequestCompactionWithOpts(ctx, sessionID, CompactionRequestOpts{
 		MessageID:      request.MessageID,
 		IdempotencyKey: request.IdempotencyKey,
+		Args:           request.Args,
 	})
 	if err != nil {
 		return AgentCommandResult{}, err
@@ -256,6 +257,7 @@ func (m *Manager) requestAdvertisedCompaction(
 		Delivery:        PromptDeliveryMaintenance,
 		ResolvedCommand: compaction.Command,
 		Advertised:      true,
+		Replayed:        compaction.Replayed,
 		Events:          events,
 	}, nil
 }

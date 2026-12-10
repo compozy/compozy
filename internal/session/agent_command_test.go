@@ -73,6 +73,28 @@ func TestResolveAgentCommandScope(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse an unavailable skill the catalog withheld", func(t *testing.T) {
+		t.Parallel()
+		hiddenCatalog, err := commandpkg.BuildCatalog(
+			commandpkg.DefaultBuiltins(),
+			[]commandpkg.AgentSpec{{Name: "compact", SourceID: "coder"}},
+			[]commandpkg.SkillSpec{{
+				Name: "stale", Available: false,
+				Source: commandpkg.Source{Kind: "workspace", Scope: "workspace"},
+			}},
+		)
+		if err != nil {
+			t.Fatalf("BuildCatalog() error = %v", err)
+		}
+		descriptor, visible := hiddenCatalog.Lookup("stale")
+		if _, err := resolveAgentCommandScope(descriptor, visible, "stale", info); !errors.Is(
+			err,
+			ErrCommandNotAgentScoped,
+		) {
+			t.Fatalf("scope stale error = %v, want command_not_agent_scoped", err)
+		}
+	})
+
 	t.Run("Should treat an unlisted name as not advertised", func(t *testing.T) {
 		t.Parallel()
 		descriptor, visible := catalog.Lookup("unknown")
@@ -154,6 +176,16 @@ func TestAgentCommandRequestValidation(t *testing.T) {
 			want:    ErrInvalidCommand,
 		},
 		{
+			name:    "canonical slash in name",
+			request: AgentCommandRequest{Name: "/compact", Caller: human},
+			want:    ErrInvalidCommand,
+		},
+		{
+			name:    "padded name",
+			request: AgentCommandRequest{Name: " compact ", Caller: human},
+			want:    ErrInvalidCommand,
+		},
+		{
 			name: "message id without idempotency key",
 			request: AgentCommandRequest{
 				Name: "compact", MessageID: "msg-1", Caller: human,
@@ -182,7 +214,7 @@ func TestAgentCommandRequestValidation(t *testing.T) {
 	t.Run("Should accept a bounded name and paired identity", func(t *testing.T) {
 		t.Parallel()
 		name, err := manager.normalizeAgentCommandRequest(AgentCommandRequest{
-			Name: "/compact", MessageID: "msg-1", IdempotencyKey: "key-1", Caller: human,
+			Name: "compact", MessageID: "msg-1", IdempotencyKey: "key-1", Caller: human,
 		})
 		if err != nil || name != "compact" {
 			t.Fatalf("normalize = (%q, %v), want compact", name, err)

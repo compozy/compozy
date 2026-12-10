@@ -47,11 +47,18 @@ func (h *BaseHandlers) InvokeSessionCommand(c *gin.Context) {
 		)
 		return
 	}
+	source := "http"
+	if strings.HasPrefix(c.Request.UserAgent(), operatorCLIUserAgent) {
+		source = operatorViaCLI
+	} else if strings.HasPrefix(c.GetHeader("X-Compozy-Client-ID"), "web-") {
+		source = operatorViaWeb
+	}
+	requestCtx := session.WithCompactionRequestedBy(context.WithoutCancel(c.Request.Context()), source)
 	result, err := manager.RequestAgentCommand(
-		context.WithoutCancel(c.Request.Context()),
+		requestCtx,
 		sessionID,
 		session.AgentCommandRequest{
-			Name:                    strings.TrimSpace(c.Param("name")),
+			Name:                    c.Param("name"),
 			Args:                    request.Args,
 			AllowUnadvertised:       request.AllowUnadvertised,
 			ExpectedCatalogRevision: request.ExpectedCatalogRevision,

@@ -18,12 +18,17 @@ type CompactionRequestResult struct {
 	SessionID string
 	PromptID  string
 	Command   string
+	// Replayed reports that a retried admission identity resolved to an existing turn.
+	Replayed bool
 }
 
 // CompactionRequestOpts carries the durable admission identity of one compaction.
 type CompactionRequestOpts struct {
 	MessageID      string
 	IdempotencyKey string
+	// Args is the verbatim operator suffix sent after the resolved command. It is
+	// never shell-parsed; the daemon forwards it as text.
+	Args string
 }
 
 const sessionCompactionRequestedEvent = "session.compaction.requested"
@@ -96,7 +101,10 @@ func (m *Manager) RequestCompactionWithOpts(
 	req, err := m.parsePromptRequest(
 		ctx,
 		target,
-		PromptOpts{Message: "/" + command, Delivery: PromptDeliveryMaintenance},
+		PromptOpts{
+			Message:  agentCommandMessage(command, strings.TrimSpace(opts.Args)),
+			Delivery: PromptDeliveryMaintenance,
+		},
 	)
 	if err != nil {
 		return CompactionRequestResult{}, nil, err
@@ -114,28 +122,38 @@ func (m *Manager) RequestCompactionWithOpts(
 		m.attachDaemonLocalBudgetAdmission(ctx, &req)
 	}
 	if req.hasPromptAdmissionIdentity() {
-		result, err := m.submitAdmittedPromptByTarget(ctx, sendPromptPreparation{
-			request: req,
-			mode:    BusyInputModeSteer,
-		})
-		if err != nil {
-			return CompactionRequestResult{}, nil, err
-		}
-		turnID := strings.TrimSpace(result.NewTurnID)
-		if turnID == "" {
-			turnID = req.turnID
-		}
-		return CompactionRequestResult{
-			SessionID: target,
-			PromptID:  turnID,
-			Command:   command,
-		}, result.Events, nil
+		return m.submitAdmittedCompaction(ctx, target, command, req)
 	}
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {
 		return CompactionRequestResult{}, nil, err
 	}
 	return CompactionRequestResult{SessionID: target, PromptID: req.turnID, Command: command}, events, nil
+}
+
+func (m *Manager) submitAdmittedCompaction(
+	ctx context.Context,
+	target string,
+	command string,
+	req promptRequest,
+) (CompactionRequestResult, <-chan acp.AgentEvent, error) {
+	result, err := m.submitAdmittedPromptByTarget(ctx, sendPromptPreparation{
+		request: req,
+		mode:    BusyInputModeSteer,
+	})
+	if err != nil {
+		return CompactionRequestResult{}, nil, err
+	}
+	turnID := strings.TrimSpace(result.NewTurnID)
+	if turnID == "" {
+		turnID = req.turnID
+	}
+	return CompactionRequestResult{
+		SessionID: target,
+		PromptID:  turnID,
+		Command:   command,
+		Replayed:  result.Replayed,
+	}, result.Events, nil
 }
 
 func (m *Manager) recordCompactionRequest(ctx context.Context, session *Session, req promptRequest) error {
@@ -158,7 +176,11 @@ func (m *Manager) recordCompactionRequest(ctx context.Context, session *Session,
 		SessionID   string `json:"session_id"`
 		Command     string `json:"command"`
 		RequestedBy string `json:"requested_by"`
-	}{SessionID: session.ID, Command: strings.TrimPrefix(req.message, "/"), RequestedBy: source})
+	}{
+		SessionID:   session.ID,
+		Command:     strings.TrimPrefix(firstCommandToken(req.message), "/"),
+		RequestedBy: source,
+	})
 	if err != nil {
 		return err
 	}
