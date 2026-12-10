@@ -67,6 +67,9 @@ func seedDatabase(ctx context.Context, db *globaldb.GlobalDB, state *scenario) (
 	if err := registerWorkspaces(ctx, db, state); err != nil {
 		return Result{}, err
 	}
+	if err := writeProjectFiles(state); err != nil {
+		return Result{}, err
+	}
 	if err := writeAgentDefinitions(state); err != nil {
 		return Result{}, err
 	}

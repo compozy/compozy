@@ -40,6 +40,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	flags.SetOutput(stderr)
 	homeDir := flags.String("home", defaultHome, "CompozyOS home to populate")
 	replace := flags.Bool("replace", false, "replace only the existing Northstar Pay scenario")
+	port := flags.Int("recording-port", 0, "configure the seeded home for recording on this HTTP port")
 	jsonOutput := flags.Bool("json", false, "print the result as JSON")
 	live := flags.Bool("live", false, "start the daemon on a seeded home and hold live session states until Ctrl-C")
 	compozyBinary := flags.String("compozy", "bin/compozy", "compozy binary for --live")
@@ -52,6 +53,9 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		return fmt.Errorf("demo seed: unexpected arguments: %v", flags.Args())
 	}
 
+	if *port < 0 || *port > 65535 || (*live && *port != 0) {
+		return errors.New("demo seed: use --recording-port with an offline seed and a port from 1 to 65535")
+	}
 	paths, err := config.ResolveHomePathsFrom(*homeDir)
 	if err != nil {
 		return fmt.Errorf("demo seed: resolve home: %w", err)
@@ -80,6 +84,11 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	result, err := demoseed.Seed(ctx, demoseed.Options{HomeDir: paths.HomeDir, Replace: *replace})
 	if err != nil {
 		return err
+	}
+	if *port != 0 {
+		if err := configureRecordingHome(paths, *port); err != nil {
+			return err
+		}
 	}
 	if *jsonOutput {
 		encoder := json.NewEncoder(stdout)

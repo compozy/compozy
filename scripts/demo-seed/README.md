@@ -30,6 +30,7 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 
 | Project           | Session                                                | State                                              |
 | ----------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| checkout-web      | Review the Pix checkout                                | Swarm with two assignments and a layout decision   |
 | payments-platform | Cut settlement reads over to ledger v2                 | Waiting on three running subagents with live cards |
 | payments-platform | Ship the Mexico partial-refund fix                     | Waiting, with two running child sessions           |
 | payments-platform | Investigate the rc-2026.11.3 settlement-replay failure | Working                                            |
@@ -42,6 +43,23 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 
 Permission and clarify asks time out, so the driver sends them again when they end.
 
-A restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock. Ctrl-C stops the daemon and restores the file.
+A live restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock. Ctrl-C stops the daemon and restores the file.
 
 Flags: `--compozy` (default `bin/compozy`), `--mock-driver` (default `bin/acpmock-driver`), `--web-dist` (default `web/dist`).
+
+## Record the Pix checkout Swarm
+
+1. Run `make demo-seed`, then `make demo-live` with the same `DEMO_HOME`.
+2. Open the Web app on `DEMO_PORT` (default `2124`). Select the `checkout-web` project.
+3. Open **Review the Pix checkout**. The lead assigns the layout comparison and the Brazil replay review.
+4. Open **Members** to see both assignments. Open **Activity** to see their turns and mentions.
+5. Open **Progress** and select **Compare**. Move the divider to compare both checkout captures.
+6. In **Overview**, answer the layout question. In **Messages**, send `@layout Use the revised checkout for the Brazil canary.`
+7. Pause the swarm, then resume it. Send `Close the Pix review.` in the lead transcript.
+8. Open **Messages** to read the final summary. The finished swarm retains its feed and captures.
+
+To film the start, create a fresh Checkout Engineer session in `checkout-web` while live mode runs.
+Send `/swarm Review the Pix checkout before the Brazil canary.` in that session.
+
+The mock provider scripts the dialogue and replay sample. The bundled Swarm extension creates the members,
+stores the messages and captures, and handles operator actions.

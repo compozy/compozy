@@ -3,9 +3,11 @@
 package demoseed
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,33 +84,42 @@ func TestSeed(t *testing.T) {
 		}
 	})
 
-	t.Run("Should refuse to overwrite a feed the seed does not own", func(t *testing.T) {
-		t.Parallel()
+	for _, fixture := range []struct{ key, file string }{
+		{workspaceKeyRisk, riskAlertsFeed},
+		{workspaceKeyCheckout, "captures/pix-baseline.png"},
+	} {
+		t.Run("Should preserve an unowned project file in "+fixture.key, func(t *testing.T) {
+			t.Parallel()
 
-		ctx := t.Context()
-		now := time.Date(2026, 7, 27, 20, 0, 0, 0, time.UTC)
-		homeDir := filepath.Join(t.TempDir(), "home")
-		if _, err := Seed(ctx, Options{HomeDir: homeDir, Now: now}); err != nil {
-			t.Fatalf("Seed(first) error = %v", err)
-		}
-		root := filepath.Join(homeDir, "workspaces", "northstar-pay", workspaceKeyRisk)
-		marker, err := readSeedMarker(root)
-		if err != nil {
-			t.Fatalf("readSeedMarker() error = %v", err)
-		}
-		marker.Manifest = slices.DeleteFunc(marker.Manifest, func(path string) bool { return path == riskAlertsFeed })
-		raw, err := json.Marshal(marker)
-		if err != nil {
-			t.Fatalf("Marshal(marker) error = %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(seedMarkerRelative)), raw, 0o600); err != nil {
-			t.Fatalf("WriteFile(marker) error = %v", err)
-		}
-		_, err = Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
-		if err == nil || !strings.Contains(err.Error(), "unowned feed") {
-			t.Fatalf("Seed(replace) error = %v, want the unowned feed refusal", err)
-		}
-	})
+			ctx := t.Context()
+			now := time.Date(2026, 7, 27, 20, 0, 0, 0, time.UTC)
+			homeDir := filepath.Join(t.TempDir(), "home")
+			if _, err := Seed(ctx, Options{HomeDir: homeDir, Now: now}); err != nil {
+				t.Fatalf("Seed(first) error = %v", err)
+			}
+			root := filepath.Join(homeDir, "workspaces", "northstar-pay", fixture.key)
+			marker, err := readSeedMarker(root)
+			if err != nil {
+				t.Fatalf("readSeedMarker() error = %v", err)
+			}
+			marker.Manifest = slices.DeleteFunc(marker.Manifest, func(path string) bool { return path == fixture.file })
+			raw, err := json.Marshal(marker)
+			if err != nil {
+				t.Fatalf("Marshal(marker) error = %v", err)
+			}
+			if err := os.WriteFile(
+				filepath.Join(root, filepath.FromSlash(seedMarkerRelative)),
+				raw,
+				0o600,
+			); err != nil {
+				t.Fatalf("WriteFile(marker) error = %v", err)
+			}
+			_, err = Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
+			if err == nil || !strings.Contains(err.Error(), "unowned project file") {
+				t.Fatalf("Seed(replace) error = %v, want the unowned project file refusal", err)
+			}
+		})
+	}
 
 	t.Run("Should persist one coherent scenario and replace it without duplication", func(t *testing.T) {
 		t.Parallel()
@@ -142,6 +153,16 @@ func TestSeed(t *testing.T) {
 		replaced, err := Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now.Add(time.Hour)})
 		if err != nil {
 			t.Fatalf("Seed(replace) error = %v", err)
+		}
+		checkout := filepath.Join(homeDir, "workspaces", "northstar-pay", workspaceKeyCheckout)
+		for _, name := range []string{"pix-baseline.png", "pix-revised.png"} {
+			raw, err := os.ReadFile(filepath.Join(checkout, "captures", name))
+			if err != nil {
+				t.Fatalf("ReadFile(%s) error = %v", name, err)
+			}
+			if _, err := png.Decode(bytes.NewReader(raw)); err != nil {
+				t.Fatalf("Decode(%s) after replace error = %v", name, err)
+			}
 		}
 		if replaced.WorkspaceID != first.WorkspaceID {
 			t.Fatalf("Seed(replace).WorkspaceID = %q, want stable %q", replaced.WorkspaceID, first.WorkspaceID)
@@ -362,7 +383,10 @@ func assertWorkspaceRecords(t *testing.T, ctx context.Context, db *globaldb.Glob
 		t.Fatalf("ListSessions() error = %v", err)
 	}
 	if len(sessions) != 12 {
-		t.Fatalf("len(ListSessions()) = %d, want 12 launch sessions (scenario, board, tree root, always-on mains)", len(sessions))
+		t.Fatalf(
+			"len(ListSessions()) = %d, want 12 launch sessions (scenario, board, tree root, always-on mains)",
+			len(sessions),
+		)
 	}
 	for _, sessionRecord := range sessions {
 		wantState := "stopped"

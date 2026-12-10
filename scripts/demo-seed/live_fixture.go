@@ -4,6 +4,7 @@ import "encoding/json"
 
 // Live behaviors: what a session does once its prompt arrives through the mock provider.
 const (
+	liveSwarm    = "swarm"
 	liveHold     = "hold"
 	liveAsk      = "permission"
 	liveClarify  = "clarify"
@@ -42,6 +43,8 @@ type liveScenario struct {
 type liveTask struct{ title, agent, task string }
 
 var liveScenarios = []liveScenario{
+	{key: "pix-swarm", project: "checkout-web", agent: agentCheckout, name: "Review the Pix checkout",
+		prompt: "/swarm " + pixObjective, behavior: liveSwarm},
 	{
 		key: "cutover", project: projectPayments, agent: agentCheckout,
 		name:     "Cut settlement reads over to ledger v2",
@@ -195,8 +198,11 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 }
 
 func mockTurns() []map[string]any {
-	turns := []map[string]any{}
+	turns := pixSwarmTurns()
 	for _, scenario := range liveScenarios {
+		if scenario.behavior == liveSwarm {
+			continue
+		}
 		turns = append(turns, map[string]any{
 			fieldName: scenario.key, fieldMatch: matchText(scenario.prompt), fieldSteps: scenarioTurnSteps(scenario),
 		})
@@ -226,11 +232,15 @@ func configOption(id, name, current string, values ...string) map[string]any {
 }
 
 func mockAgent(name, provider, model string) map[string]any {
+	modes := []string{"default", "plan", "bypassPermissions"}
+	if provider == "codex" {
+		modes = []string{"default", "plan", "agent", "agent-full-access"}
+	}
 	return map[string]any{
 		fieldName: name, "provider": provider, "permissions": "approve-reads",
 		"config_options": []map[string]any{
 			configOption("model", "Model", model, mockClaudeModel, mockOpusModel, mockCodexModel),
-			configOption("mode", "Mode", "default", "default", "plan"),
+			configOption("mode", "Mode", "default", modes...),
 			configOption("reasoning_effort", "Effort", "medium", "low", "medium", "high", "xhigh"),
 		},
 		"turns": mockTurns(),

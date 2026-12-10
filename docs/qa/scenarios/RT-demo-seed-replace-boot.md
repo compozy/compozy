@@ -30,3 +30,8 @@ successive replacements. The live-daemon walk remains owned by CI under the host
 Historical migration-prefix repositories have no telemetry store: workspace registration must still
 work before the telemetry schema exists. `TestGlobalDBSessionPromptAdmissionMigration` owns that
 upgrade fixture path; current-schema replacement retains the telemetry ownership checks above.
+
+The Pix recording uses the live companion after the offline seed. Follow the
+[Swarm recording sequence](../../../scripts/demo-seed/README.md#record-the-pix-checkout-swarm).
+Verify that both captures open after replacement, the operator can answer the question,
+and the finished feed retains the final summary.

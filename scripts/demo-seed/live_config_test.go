@@ -7,10 +7,40 @@ import (
 	"testing"
 
 	"github.com/kballard/go-shellquote"
+
+	"github.com/compozy/compozy/internal/config"
 )
 
 func TestLiveConfig(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should configure the recording home before the daemon starts", func(t *testing.T) {
+		t.Parallel()
+
+		paths, err := config.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(paths.ConfigFile, []byte("[defaults]\nprovider = \"claude\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := configureRecordingHome(paths, 47931); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(paths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, err := decodeConfig(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		http, _ := lookupTable(values, "http")
+		defaults, _ := lookupTable(values, "defaults")
+		if http["port"] != int64(47931) || defaults["provider"] != "claude" {
+			t.Fatalf("recording config = %v, want port 47931 and the existing provider", values)
+		}
+	})
 
 	overrides := func() []liveOverride {
 		return []liveOverride{{table: []string{"providers", "claude"}, key: "command", injected: "mock"}}

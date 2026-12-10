@@ -121,21 +121,21 @@ func validateWorkspaceConflicts(ctx context.Context, db *globaldb.GlobalDB, stat
 		if err := validateSeedManifest(root, marker); err != nil {
 			return err
 		}
-		if err := refuseUnownedFeeds(root, story.Key, marker); err != nil {
+		if err := refuseUnownedFiles(root, story.Key, marker); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// refuseUnownedFeeds stops a replace before it would overwrite a file the seed never wrote.
-func refuseUnownedFeeds(root string, workspaceKey string, marker seedMarker) error {
-	for _, feed := range sourceFeedPaths(workspaceKey) {
-		if slices.Contains(marker.Manifest, feed) {
+// refuseUnownedFiles stops a replace before it would overwrite a file the seed never wrote.
+func refuseUnownedFiles(root string, workspaceKey string, marker seedMarker) error {
+	for _, path := range projectFilePaths(workspaceKey) {
+		if slices.Contains(marker.Manifest, path) {
 			continue
 		}
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(feed))); err == nil {
-			return fmt.Errorf("demo seed: refusing to overwrite unowned feed %q in %s", feed, root)
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); err == nil {
+			return fmt.Errorf("demo seed: refusing to overwrite unowned project file %q in %s", path, root)
 		}
 	}
 	return nil

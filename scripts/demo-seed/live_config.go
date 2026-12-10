@@ -9,6 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
@@ -120,4 +121,22 @@ func writeConfigAtomically(path string, content []byte) error {
 		mode = info.Mode().Perm()
 	}
 	return fileutil.AtomicWriteFile(path, content, mode)
+}
+
+// configureRecordingHome sets the recording defaults before the daemon starts.
+func configureRecordingHome(paths config.HomePaths, port int) error {
+	target, err := config.ResolveConfigWriteTarget(paths, "", config.WriteScopeUser, "")
+	if err != nil {
+		return err
+	}
+	_, err = config.EditConfigOverlay(paths, "", target, func(editor *config.OverlayEditor) error {
+		if err := editor.SetValue([]string{"http", "port"}, port); err != nil {
+			return err
+		}
+		if err := editor.SetValue([]string{"shell", "sessions", "group_by"}, "project"); err != nil {
+			return err
+		}
+		return editor.SetValue([]string{"agents", "always_on", "max_active_instances"}, 40)
+	})
+	return err
 }
