@@ -331,8 +331,13 @@ export function SessionMoveNotes({
   sourceName: string;
   targetName: string;
 }) {
+  // EC-7: the dialog says before confirm that ignored files are not copied, so this note stays
+  // visible instead of inside a help tip.
   const quiet = notes.filter(
-    note => note.kind === "pull-request" || note.kind === "monitors-cancelled"
+    note =>
+      note.kind === "ignored-not-copied" ||
+      note.kind === "pull-request" ||
+      note.kind === "monitors-cancelled"
   );
   if (quiet.length === 0) return null;
   return (
