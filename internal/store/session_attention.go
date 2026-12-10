@@ -106,7 +106,11 @@ type PendingInteractionPayload struct {
 	Resource  string   `json:"resource,omitempty"`
 	Choices   []string `json:"choices,omitempty"`
 	Decisions []string `json:"decisions,omitempty"`
-	ToolID    string   `json:"tool_id,omitempty"`
+	// ChoicesOnly marks a clarify question that refuses free-text answers.
+	ChoicesOnly bool `json:"choices_only,omitempty"`
+	// Multiple marks a clarify question answered with a set of choices.
+	Multiple bool   `json:"multiple,omitempty"`
+	ToolID   string `json:"tool_id,omitempty"`
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`

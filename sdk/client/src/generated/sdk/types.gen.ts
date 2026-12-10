@@ -1703,6 +1703,7 @@ export type Chip = {
 
 export type ClarificationAnswerRequest = {
   choice_index?: number | null;
+  choice_indices?: Array<number>;
   text?: string;
 };
 
@@ -1712,9 +1713,11 @@ export type ClarificationPendingPayload = {
   choices?: Array<string>;
   choices_only: boolean;
   deadline: string | null;
+  multiple: boolean;
   question: string;
   request_id: string;
   session_id: string;
+  truncated_choices: number;
 };
 
 export type ClarificationsResponse = {
@@ -1723,6 +1726,7 @@ export type ClarificationsResponse = {
 
 export type ClarifyAnswer = {
   choice: number | null;
+  choice_indices: Array<number>;
   fallback: boolean;
   text: string;
 };

@@ -2377,6 +2377,95 @@ func TestSessionClarifyAnswerTranslatesOneBasedChoiceAtCLIBoundary(t *testing.T)
 	}
 }
 
+func TestSessionClarifyAnswerTranslatesOneBasedChoiceSetAtCLIBoundary(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		answerSessionClarificationFn: func(
+			_ context.Context,
+			sessionID string,
+			requestID string,
+			request ClarificationAnswerRequest,
+		) (ClarificationAnswerRecord, error) {
+			if sessionID != "sess-1" || requestID != "req-1" {
+				t.Fatalf("answer target = %q/%q, want sess-1/req-1", sessionID, requestID)
+			}
+			if request.ChoiceIndex != nil || !slices.Equal(request.ChoiceIndices, []int{0, 2, 4}) {
+				t.Fatalf("answer request = %#v, want zero-based indices [0 2 4]", request)
+			}
+			if request.Text != "" {
+				t.Fatalf("answer text = %q, want empty", request.Text)
+			}
+			return ClarificationAnswerRecord{
+				ChoiceIndices:  []int{0, 2, 4},
+				Outcome:        "answered",
+				RequestID:      requestID,
+				ResolvedAnswer: "One, Three, Five",
+			}, nil
+		},
+	})
+
+	stdout, _, err := executeRootCommand(
+		t,
+		deps,
+		"session",
+		sessionClarifyCommandUse,
+		"answer",
+		"sess-1",
+		"req-1",
+		"--choices",
+		"1,3,5",
+		"-o",
+		"json",
+	)
+	if err != nil {
+		t.Fatalf("executeRootCommand(session clarify answer) error = %v", err)
+	}
+	var got ClarificationAnswerRecord
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("json.Unmarshal(session clarify answer) error = %v", err)
+	}
+	if !slices.Equal(got.ChoiceIndices, []int{0, 2, 4}) || got.Outcome != "answered" {
+		t.Fatalf("clarification answer = %#v, want the marked set", got)
+	}
+}
+
+func TestSessionClarifyAnswerRendersTheChoiceSet(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		answerSessionClarificationFn: func(
+			_ context.Context,
+			_ string,
+			requestID string,
+			_ ClarificationAnswerRequest,
+		) (ClarificationAnswerRecord, error) {
+			return ClarificationAnswerRecord{
+				ChoiceIndices: []int{1, 3},
+				Outcome:       "answered",
+				RequestID:     requestID,
+			}, nil
+		},
+	})
+	stdout, _, err := executeRootCommand(
+		t,
+		deps,
+		"session",
+		sessionClarifyCommandUse,
+		"answer",
+		"sess-1",
+		"req-1",
+		"--choices",
+		"2,4",
+	)
+	if err != nil {
+		t.Fatalf("executeRootCommand(session clarify answer) error = %v", err)
+	}
+	if !strings.Contains(stdout, "2, 4") {
+		t.Fatalf("output = %q, want the rendered choice set", stdout)
+	}
+}
+
 func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 	t.Parallel()
 
@@ -2387,17 +2476,32 @@ func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 	}{
 		{
 			name:    "Should reject a missing answer",
-			wantErr: "exactly one of --choice or --text is required",
+			wantErr: "exactly one of --choice, --choices or --text is required",
 		},
 		{
 			name:    "Should reject both answer forms",
 			args:    []string{"--choice", "1", "--text", "staging"},
-			wantErr: "exactly one of --choice or --text is required",
+			wantErr: "exactly one of --choice, --choices or --text is required",
+		},
+		{
+			name:    "Should reject a choice set together with a single choice",
+			args:    []string{"--choice", "1", "--choices", "1,2"},
+			wantErr: "exactly one of --choice, --choices or --text is required",
 		},
 		{
 			name:    "Should reject a zero choice",
 			args:    []string{"--choice", "0"},
 			wantErr: "--choice must be at least 1",
+		},
+		{
+			name:    "Should reject a non-numeric choice set",
+			args:    []string{"--choices", "1,x"},
+			wantErr: "--choices values must be numbers",
+		},
+		{
+			name:    "Should reject a zero in the choice set",
+			args:    []string{"--choices", "0,2"},
+			wantErr: "--choices values are one-based",
 		},
 		{
 			name:    "Should reject blank text",

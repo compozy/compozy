@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,80 @@ func TestClarifyBridgeLifecycle(t *testing.T) {
 			awaitClarifyResult(t, result)
 		})
 	}
+
+	t.Run("Should project the multiple mode and truncation count", func(t *testing.T) {
+		t.Parallel()
+
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Second, publisher)
+		scope := testClarifyScope()
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{
+			Question:         "Which checks?",
+			Choices:          []string{"Lint", "Unit", "E2E"},
+			Multiple:         true,
+			TruncatedChoices: 2,
+		})
+		event := publisher.await(t)
+		encoded, err := json.Marshal(event)
+		if err != nil {
+			t.Fatalf("marshal pending event: %v", err)
+		}
+		for _, leaked := range []string{"multiple", "truncated_choices"} {
+			if strings.Contains(string(encoded), leaked) {
+				t.Fatalf("pending event leaked %q: %s", leaked, encoded)
+			}
+		}
+		pending := awaitPendingClarification(t, bridge, scope)
+		if !pending[0].Multiple || pending[0].TruncatedChoices != 2 {
+			t.Fatalf("Pending() = %#v, want multiple with 2 truncated", pending[0])
+		}
+		answer, err := bridge.Answer(
+			testutil.Context(t),
+			scope,
+			pending[0].RequestID,
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2, 0}},
+		)
+		if err != nil {
+			t.Fatalf("Answer(choice set) error = %v", err)
+		}
+		if !slices.Equal(answer.ChoiceIndices, []int{2, 0}) || answer.ResolvedAnswer != "Lint, E2E" {
+			t.Fatalf("Answer(choice set) = %#v", answer)
+		}
+		got := awaitClarifyResult(t, result)
+		if got.err != nil || !slices.Equal(got.answer.ChoiceIndices, []int{2, 0}) {
+			t.Fatalf("Ask() = %#v, want the marked set", got)
+		}
+		resolved := publisher.await(t)
+		if resolved.Status != toolspkg.ClarifyStatusResolved || resolved.Answer == nil ||
+			!slices.Equal(resolved.Answer.ChoiceIndices, []int{2, 0}) {
+			t.Fatalf("resolved event = %#v, want the marked set", resolved)
+		}
+	})
+
+	t.Run("Should reject the wrong answer shape for the projected mode", func(t *testing.T) {
+		t.Parallel()
+
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Second, publisher)
+		scope := testClarifyScope()
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{
+			Question: "Which checks?",
+			Choices:  []string{"Lint", "Unit"},
+			Multiple: true,
+		})
+		publisher.await(t)
+		pending := awaitPendingClarification(t, bridge, scope)
+		if _, err := bridge.Answer(
+			testutil.Context(t),
+			scope,
+			pending[0].RequestID,
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: new(0)},
+		); !errors.Is(err, toolspkg.ErrClarifyInvalid) {
+			t.Fatalf("Answer(single index) error = %v, want %v", err, toolspkg.ErrClarifyInvalid)
+		}
+		bridge.CancelSession(scope.SessionID)
+		awaitClarifyResult(t, result)
+	})
 
 	t.Run("Should resolve a bounded choice and release the blocked caller", func(t *testing.T) {
 		t.Parallel()

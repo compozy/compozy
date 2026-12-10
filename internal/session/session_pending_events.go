@@ -230,7 +230,9 @@ func (m *Manager) commitPendingClarification(
 		TurnID:            "clarify:" + requestID,
 		Title:             event.Request.Question,
 		Payload: store.PendingInteractionPayload{
-			Choices: event.Request.Choices,
+			Choices:     event.Request.Choices,
+			ChoicesOnly: event.Request.ChoicesOnly,
+			Multiple:    event.Request.Multiple,
 		},
 		CreatedAt: event.At,
 		ExpiresAt: clarifyDeadline(event.Request.Deadline),

@@ -50,6 +50,9 @@ export function useClarificationDock({
   const requestId = clarification.request_id;
   const choices = clarification.choices ?? [];
   const hasChoices = choices.length > 0;
+  const multiple = clarification.multiple === true;
+  const freeTextAllowed = !hasChoices || clarification.choices_only === false;
+  const [selectedIndices, setSelectedIndices] = useState<readonly number[]>([]);
   const isSubmitting = answerMutation.isPending;
 
   const submit = (body: AnswerClarificationBody) => {
@@ -75,6 +78,23 @@ export function useClarificationDock({
     submit({ choice_index: index });
   };
 
+  /** Toggles one choice of a multiple question. Nothing is sent while marking. */
+  const toggleChoice = (index: number) => {
+    if (isSubmitting) return;
+    setSelectedIndices(previous =>
+      previous.includes(index) ? previous.filter(marked => marked !== index) : [...previous, index]
+    );
+  };
+
+  const canSubmitChoices = !isSubmitting && selectedIndices.length > 0;
+  const submitChoices = () => {
+    if (!canSubmitChoices) return;
+    submit({
+      choice_indices: [...selectedIndices],
+      ...(freeTextAllowed && trimmed.length > 0 ? { text: trimmed } : {}),
+    });
+  };
+
   const trimmed = text.trim();
   const submitText = () => {
     if (trimmed.length === 0) return;
@@ -90,6 +110,12 @@ export function useClarificationDock({
     if (!Number.isInteger(index) || index < 0 || index >= keyedChoices) {
       return;
     }
+    if (multiple) {
+      // Multi-select semantics: a digit toggles a mark and must not erase the
+      // operator's typed free-text draft.
+      toggleChoice(index);
+      return;
+    }
     event.preventDefault();
     submitChoice(index);
   });
@@ -103,8 +129,13 @@ export function useClarificationDock({
   return {
     choices,
     hasChoices,
-    freeTextAllowed: !hasChoices || clarification.choices_only === false,
+    multiple,
+    freeTextAllowed,
     choiceKeyLimit: CHOICE_KEY_LIMIT,
+    selectedIndices,
+    toggleChoice,
+    canSubmitChoices,
+    submitChoices,
     isSubmitting,
     errorMessage: retryableErrorMessage(answerMutation.error),
     submittedChoice,

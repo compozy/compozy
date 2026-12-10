@@ -72,6 +72,53 @@ func TestHostAPIClarifyAskDerivesScopeFromActiveInvocation(t *testing.T) {
 	assertRPCErrorCode(t, err, HostAPINotFoundCode)
 }
 
+func TestHostAPIClarifyAskForwardsMultipleAndReturnsTheSet(t *testing.T) {
+	t.Parallel()
+
+	env := newHostAPITestEnv(t)
+	sess := env.createSession(t)
+	broker := &hostAPIClarifyBrokerStub{
+		askFn: func(
+			_ context.Context,
+			_ toolspkg.Scope,
+			question toolspkg.ClarifyQuestion,
+		) (toolspkg.ClarifyAnswer, error) {
+			if !question.Multiple {
+				t.Fatalf("clarification question = %#v, want a multiple question", question)
+			}
+			return toolspkg.ClarifyAnswer{ChoiceIndices: []int{2, 0}}, nil
+		},
+	}
+	handler := NewHostAPIHandler(
+		env.sessions,
+		nil,
+		nil,
+		WithHostAPICapabilityChecker(env.checker),
+		WithHostAPIClarify(broker),
+		WithHostAPIRateLimit(1000, 1000),
+	)
+	env.grant("question-tool", []string{hostAPIClarifyAskPath}, nil)
+	invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "question-tool", sess.ID)
+	if err != nil {
+		t.Fatalf("BeginExtensionToolCall() error = %v", err)
+	}
+	defer finish()
+
+	result, err := callHostAPIClarify(t, handler, "question-tool", extensioncontract.ClarifyAskParams{
+		InvocationID: invocationID,
+		Question:     "Which checks?",
+		Choices:      []string{"Lint", "Unit", "E2E"},
+		Multiple:     true,
+	})
+	if err != nil {
+		t.Fatalf("Handle(clarify/ask) error = %v", err)
+	}
+	answer, ok := result.(toolspkg.ClarifyAnswer)
+	if !ok || !reflect.DeepEqual(answer.ChoiceIndices, []int{2, 0}) {
+		t.Fatalf("Handle(clarify/ask) = %#v, want the marked set", result)
+	}
+}
+
 func TestHostAPIClarifyAskRejectsForeignInvocationAndUndeclaredFields(t *testing.T) {
 	t.Parallel()
 

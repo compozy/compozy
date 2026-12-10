@@ -213,20 +213,23 @@ type Chip struct {
 
 // ClarificationAnswerRequest is a daemon API value.
 type ClarificationAnswerRequest struct {
-	ChoiceIndex *int   `json:"choice_index,omitzero"`
-	Text        string `json:"text,omitempty"`
+	ChoiceIndex   *int   `json:"choice_index,omitzero"`
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
 }
 
 // ClarificationPendingPayload is a daemon API value.
 type ClarificationPendingPayload struct {
-	RequestID   string     `json:"request_id"`
-	SessionID   string     `json:"session_id"`
-	AgentName   string     `json:"agent_name"`
-	Question    string     `json:"question"`
-	Choices     []string   `json:"choices,omitempty"`
-	ChoicesOnly bool       `json:"choices_only"`
-	AskedAt     time.Time  `json:"asked_at"`
-	Deadline    *time.Time `json:"deadline"`
+	RequestID        string     `json:"request_id"`
+	SessionID        string     `json:"session_id"`
+	AgentName        string     `json:"agent_name"`
+	Question         string     `json:"question"`
+	Choices          []string   `json:"choices,omitempty"`
+	Multiple         bool       `json:"multiple"`
+	ChoicesOnly      bool       `json:"choices_only"`
+	TruncatedChoices int        `json:"truncated_choices"`
+	AskedAt          time.Time  `json:"asked_at"`
+	Deadline         *time.Time `json:"deadline"`
 }
 
 // ClarificationsResponse is a daemon API value.
@@ -236,9 +239,10 @@ type ClarificationsResponse struct {
 
 // ClarifyAnswer is a daemon API value.
 type ClarifyAnswer struct {
-	Choice   *int   `json:"choice"`
-	Text     string `json:"text"`
-	Fallback bool   `json:"fallback"`
+	Choice        *int   `json:"choice"`
+	ChoiceIndices []int  `json:"choice_indices"`
+	Text          string `json:"text"`
+	Fallback      bool   `json:"fallback"`
 }
 
 // ClearTaskBlockRequest is a daemon API value.

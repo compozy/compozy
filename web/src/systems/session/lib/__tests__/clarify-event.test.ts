@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentEventPayload } from "../../types";
-import { formatClarifyDeadline, parseClarifyEvent } from "../clarify-event";
+import { clarifyAnswerLabel, formatClarifyDeadline, parseClarifyEvent } from "../clarify-event";
 
 function pendingPayload(deadline: string | null): AgentEventPayload {
   return {
@@ -44,6 +44,28 @@ describe("parseClarifyEvent", () => {
     const view = parseClarifyEvent(pendingPayload(7 as unknown as string));
 
     expect(view).toBeNull();
+  });
+
+  it("labels a resolved multiple answer with the marked choice labels", () => {
+    const payload: AgentEventPayload = {
+      type: "clarify",
+      raw: {
+        status: "resolved",
+        request: {
+          request_id: "req-clarify-02",
+          session_id: "sess-9f2c",
+          question: "Which checks block the release?",
+          choices: ["Lint", "Unit", "E2E"],
+        },
+        answer: { choice: null, choice_indices: [2, 0], text: "", fallback: false },
+        at: "2026-09-17T10:01:00Z",
+      },
+    };
+
+    const view = parseClarifyEvent(payload);
+
+    expect(view?.answer?.choice_indices).toEqual([2, 0]);
+    expect(clarifyAnswerLabel(view!)).toBe("Lint, E2E");
   });
 });
 

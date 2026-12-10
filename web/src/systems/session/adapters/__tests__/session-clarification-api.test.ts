@@ -26,6 +26,8 @@ describe("fetchSessionClarifications", () => {
       asked_at: "2026-07-16T00:00:00Z",
       choices: ["Fast", "Safe"],
       choices_only: false,
+      multiple: false,
+      truncated_choices: 0,
       deadline: "2026-07-16T00:05:00Z",
       question: "Which path?",
       request_id: "req-1",
@@ -74,13 +76,13 @@ describe("fetchSessionClarifications", () => {
 
 describe("answerSessionClarification", () => {
   it("posts a zero-based choice_index to the request path and returns the structured answer", async () => {
-    mockJsonResponse({ choice: 1, fallback: false, text: "" });
+    mockJsonResponse({ choice: 1, choice_indices: [], fallback: false, text: "" });
 
     const result = await answerSessionClarification(WORKSPACE_ID, SESSION_ID, "req-1", {
       choice_index: 1,
     });
 
-    expect(result).toEqual({ choice: 1, fallback: false, text: "" });
+    expect(result).toEqual({ choice: 1, choice_indices: [], fallback: false, text: "" });
     await expectFetchRequest({
       body: { choice_index: 1 },
       method: "POST",
@@ -89,17 +91,37 @@ describe("answerSessionClarification", () => {
   });
 
   it("posts a trimmed free-text answer", async () => {
-    mockJsonResponse({ choice: null, fallback: false, text: "ship it" });
+    mockJsonResponse({ choice: null, choice_indices: [], fallback: false, text: "ship it" });
 
     const result = await answerSessionClarification(WORKSPACE_ID, SESSION_ID, "req-2", {
       text: "ship it",
     });
 
-    expect(result).toEqual({ choice: null, fallback: false, text: "ship it" });
+    expect(result).toEqual({ choice: null, choice_indices: [], fallback: false, text: "ship it" });
     await expectFetchRequest({
       body: { text: "ship it" },
       method: "POST",
       path: "/api/workspaces/ws_alpha/sessions/sess-001/clarifications/req-2/answer",
+    });
+  });
+
+  it("posts a zero-based choice set for a multiple question", async () => {
+    mockJsonResponse({ choice: null, choice_indices: [2, 0], fallback: false, text: "" });
+
+    const result = await answerSessionClarification(WORKSPACE_ID, SESSION_ID, "req-3", {
+      choice_indices: [2, 0],
+    });
+
+    expect(result).toEqual({
+      choice: null,
+      choice_indices: [2, 0],
+      fallback: false,
+      text: "",
+    });
+    await expectFetchRequest({
+      body: { choice_indices: [2, 0] },
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/clarifications/req-3/answer",
     });
   });
 

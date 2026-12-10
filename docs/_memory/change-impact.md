@@ -1,3 +1,39 @@
+## Clarification multi-select and degraded provider forms (`multiselect-clarify`)
+
+- **Domain, native tools and interfaces.** `ClarifyQuestion` carries `multiple` (accepted from the
+  `compozy__clarify` tool input) and an internal truncation count; `ClarifyAnswer` carries
+  `choice_indices` in the operator's marking order, and `ClarifyPending` exposes `Multiple` and
+  `TruncatedChoices` on the live projection only. Answer validation now requires the shape that
+  matches the question (`choice_index` for single-select, a non-empty `choice_indices` set for
+  multi-select, plus optional text only when the question allows free text). The model-authored
+  choice cap rises from 4 to 8; provider forms above 8 render the first 8 and report
+  `truncated_choices`.
+- **HTTP / UDS & OpenAPI contracts (additive only).** `ClarificationAnswerRequest` accepts
+  `choice_indices`; `ClarificationPendingPayload` always carries `multiple`, `choices_only` and
+  `truncated_choices`; `ClarifyAnswer` always carries `choice_indices`. Generated Go/TypeScript
+  SDKs and `openapi/compozy.json` co-ship via `make codegen`. The durable `ClarifyEvent` does not
+  gain `multiple` or `truncated_choices`.
+- **ACP elicitation.** `items.anyOf` arrays render as multi-select and return the marked provider
+  consts in the provider's declared order; the `_custom` companion still carries free text. A field
+  this client cannot render is dropped (logged as `elicitation.fields_dropped`) instead of
+  declining the form; the form declines only when nothing is renderable, with the named cause in
+  the ACP `decline._meta` (`reason`, `error`). Generic arrays, numeric/boolean fields, and enum
+  fields without `oneOf` remain unsupported.
+- **Extension SDK and CLI.** `clarify/ask` and the Go SDK accept `multiple` and return
+  `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
+  with one-based presentation converted to zero-based indices; `--choice`, `--choices` and
+  `--text` are mutually exclusive. `make cli-docs` regenerates the CLI reference.
+- **Workspace isolation, config, and storage.** No config key, hook, or SQLite schema changes. The
+  restart-durable attention payload gains optional `choices_only`/`multiple` flags so a rebuilt
+  orphan request validates the same answer shape; existing rows stay readable and resolved text
+  keeps the joined labels.
+- **Web, docs and QA.** The clarification dock marks choices and confirms explicitly
+  (`aria-pressed`, disabled submit without a mark), keeps digit keys as toggles on multi-select,
+  shows the truncation warning linked through `aria-describedby`, and sends
+  `{choice_indices}` (with optional text) through the existing adapter. The composer does not
+  offer text for a choices-only multi-select question. Stories add `Multiple`, `MultipleWithText`
+  and `Truncated`; `RT-session-clarification-roundtrip.md` owns the walk.
+
 ## Outside-collaborator bug batch (#2154, #2147, #2139, #2135, #2134, #2125, #2091, #2087, #2086, #1969; Refs #1813, #2012)
 
 - **HTTP / UDS & OpenAPI contracts (additive only):**

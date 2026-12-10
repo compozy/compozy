@@ -174,3 +174,15 @@ QA impact 2026-12-01 — clarify-text: verify the pending GET always includes a 
 `choices_only`, and answer a question with choices using custom text when false. Verify a
 choices-only provider rejects text, and durable clarification events do not expose the field.
 Integration QA owns this walk.
+
+QA impact 2026-12-09 (clarification multi-select): an ACP `items.anyOf` array now renders as a
+multi-select dock question, marks choices with `aria-pressed`, and confirms through an explicit
+"Send answer" button; digits toggle instead of submitting. The provider receives the marked
+consts in its declared order and an optional `_custom` text. A mixed form drops unrenderable
+fields instead of declining, and more than 8 provider options truncate to the first 8 with a
+visible warning. Answer a real provider `question` with `multiple: true` in both the dock and the
+CLI (`--choices`), confirm the pending projection carries `multiple`/`truncated_choices`, and
+verify a generic array or numeric-only form still declines with the named `_meta` cause. Reset to
+`untested`; automated evidence lives in `internal/acp/elicitation_test.go`,
+`internal/tools/clarify_test.go`, `internal/daemon/clarify_bridge_test.go`,
+`internal/api/core/clarify_test.go`, and the Web dock/hook suites.

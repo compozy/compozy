@@ -84,17 +84,81 @@ function ClarificationFreeText({ dock }: { dock: ClarificationDockState }) {
   );
 }
 
+/** Informational note for provider options the choice cap dropped. */
+function ClarificationTruncatedNotice({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <p
+      id="clarification-dock-truncated"
+      data-testid="clarification-dock-truncated"
+      className="mt-2 px-2 text-small-body text-muted-foreground"
+    >
+      {count} more options weren’t shown.
+    </p>
+  );
+}
+
 /** Choices with the trailing "Something else…" row, or the plain free-text form. */
 function ClarificationAnswers({
   dock,
   freeTextOpen,
   onToggleFreeText,
+  truncatedChoices,
 }: {
   dock: ClarificationDockState;
   freeTextOpen: boolean;
   onToggleFreeText: () => void;
+  truncatedChoices: number;
 }) {
   if (!dock.hasChoices) return <ClarificationFreeText dock={dock} />;
+
+  if (dock.multiple) {
+    const selected = new Set(dock.selectedIndices);
+    return (
+      <>
+        <ChoiceList aria-label="Answer choices" data-testid="clarification-dock-choices">
+          {indexedChoices(dock.choices).map(({ choice, index, key }) => (
+            <ChoiceRow
+              key={key}
+              data-testid="clarification-dock-choice"
+              data-choice-index={index}
+              aria-pressed={selected.has(index)}
+              disabled={dock.isSubmitting}
+              onClick={() => dock.toggleChoice(index)}
+            >
+              {index < dock.choiceKeyLimit ? <ChoiceKey>{index + 1}</ChoiceKey> : null}
+              {choice}
+            </ChoiceRow>
+          ))}
+        </ChoiceList>
+        <ClarificationTruncatedNotice count={truncatedChoices} />
+        {dock.freeTextAllowed ? (
+          <ChoiceFree id="clarification-dock-free" data-testid="clarification-dock-free">
+            <ChoiceFreeTextarea
+              aria-label="Add your own answer"
+              data-testid="clarification-dock-text-input"
+              disabled={dock.isSubmitting}
+              onChange={event => dock.setText(event.target.value)}
+              placeholder="Add your own answer…"
+              rows={2}
+              value={dock.text}
+            />
+          </ChoiceFree>
+        ) : null}
+        <ChoiceFreeBar className="mt-2">
+          <span className="flex-1" />
+          <Button
+            variant="primary"
+            data-testid="clarification-dock-submit"
+            disabled={!dock.canSubmitChoices}
+            onClick={dock.submitChoices}
+          >
+            Send answer
+          </Button>
+        </ChoiceFreeBar>
+      </>
+    );
+  }
 
   return (
     <>
@@ -124,6 +188,7 @@ function ClarificationAnswers({
           </ChoiceRow>
         ) : null}
       </ChoiceList>
+      <ClarificationTruncatedNotice count={truncatedChoices} />
       {dock.freeTextAllowed && freeTextOpen ? <ClarificationFreeText dock={dock} /> : null}
     </>
   );
@@ -161,6 +226,7 @@ export function ClarificationDock({
     onResolved,
   });
   const deadlineHint = formatClarifyDeadline(clarification.deadline);
+  const truncatedChoices = clarification.truncated_choices ?? 0;
 
   const [expanded, setExpanded] = useState(true);
   const [freeTextOpen, setFreeTextOpen] = useState(false);
@@ -196,6 +262,7 @@ export function ClarificationDock({
             <Dock.Title
               multiline
               data-testid="clarification-dock-question"
+              aria-describedby={truncatedChoices > 0 ? "clarification-dock-truncated" : undefined}
               className="col-start-2 row-start-1 min-h-0 self-stretch overflow-y-auto py-1"
             >
               {clarification.question}
@@ -203,6 +270,7 @@ export function ClarificationDock({
           ) : (
             <Dock.Title
               data-testid="clarification-dock-question"
+              aria-describedby={truncatedChoices > 0 ? "clarification-dock-truncated" : undefined}
               className="col-start-2 row-start-1 min-w-0 truncate py-1"
             >
               {questionSummary(clarification.question)}
@@ -233,6 +301,7 @@ export function ClarificationDock({
             dock={dock}
             freeTextOpen={freeTextOpen}
             onToggleFreeText={toggleFreeText}
+            truncatedChoices={truncatedChoices}
           />
         </CollapsibleContent>
       </Collapsible>

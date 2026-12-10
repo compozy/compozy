@@ -17,6 +17,9 @@ compozy session clarify answer <session-id> <request-id> [flags]
   # Answer with the first offered choice
   compozy session clarify answer sess_123 req_123 --choice 1
 
+  # Answer a multiple question with a set of choices
+  compozy session clarify answer sess_123 req_123 --choices 1,3,5
+
   # Answer a free-text question
   compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"
 ```
@@ -24,9 +27,10 @@ compozy session clarify answer <session-id> <request-id> [flags]
 ### Options
 
 ```
-      --choice int    One-based choice number
-  -h, --help          help for answer
-      --text string   Free-text answer
+      --choice int       One-based choice number
+      --choices string   Comma-separated one-based choice numbers for a multiple question
+  -h, --help             help for answer
+      --text string      Free-text answer
 ```
 
 ### Options inherited from parent commands

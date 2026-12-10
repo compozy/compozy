@@ -1154,6 +1154,7 @@ export interface AutonomyObservationPatch {
 
 export interface ClarifyAnswer {
   choice?: number;
+  choice_indices: number[];
   text: string;
   fallback: boolean;
 }
@@ -1162,6 +1163,7 @@ export interface ClarifyAskParams {
   invocation_id: string;
   question: string;
   choices?: string[];
+  multiple?: boolean;
 }
 
 export interface CmdPaletteArgument {

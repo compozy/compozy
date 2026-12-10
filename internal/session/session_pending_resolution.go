@@ -230,8 +230,10 @@ func (m *Manager) ResolveOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
 	question := toolspkg.ClarifyQuestion{
-		Question: interaction.Title,
-		Choices:  append([]string(nil), interaction.Payload.Choices...),
+		Question:    interaction.Title,
+		Choices:     append([]string(nil), interaction.Payload.Choices...),
+		ChoicesOnly: interaction.Payload.ChoicesOnly,
+		Multiple:    interaction.Payload.Multiple,
 	}
 	answer, err := request.Normalize(question)
 	if err != nil {
@@ -270,10 +272,10 @@ func answerForStoredResolution(
 	}
 	for index, choice := range question.Choices {
 		if strings.TrimSpace(choice) == value {
-			return toolspkg.ClarifyAnswer{Choice: new(index)}
+			return toolspkg.ClarifyAnswer{Choice: new(index), ChoiceIndices: []int{}}
 		}
 	}
-	return toolspkg.ClarifyAnswer{Text: value}
+	return toolspkg.ClarifyAnswer{ChoiceIndices: []int{}, Text: value}
 }
 
 func (m *Manager) resolveOrphanedInteraction(

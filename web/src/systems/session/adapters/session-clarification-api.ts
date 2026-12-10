@@ -51,8 +51,9 @@ export async function fetchSessionClarifications(
 }
 
 /**
- * Resolve one live clarification. The body carries exactly one of a zero-based `choice_index` or a
- * non-empty `text`; the daemon returns the frozen `{choice, text, fallback}` structured answer.
+ * Resolve one live clarification. The body carries exactly one of a zero-based `choice_index`, a
+ * non-empty list of zero-based `choice_indices` for a multiple question, or a non-empty `text`; the
+ * daemon returns the frozen `{choice, choice_indices, text, fallback}` structured answer.
  */
 export async function answerSessionClarification(
   workspaceId: string,

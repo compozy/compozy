@@ -220,6 +220,7 @@ export type ClarifyStatus = "pending" | "resolved" | "timed_out" | "canceled";
 
 export interface ClarifyEventAnswer {
   choice: number | null;
+  choice_indices?: number[];
   text: string;
   fallback: boolean;
 }

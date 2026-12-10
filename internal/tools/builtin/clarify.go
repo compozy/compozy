@@ -13,19 +13,21 @@ const clarifyInputSchema = `{
 		"question":{"type":"string","minLength":1},
 		"choices":{
 			"type":"array",
-			"maxItems":4,
+			"maxItems":8,
 			"uniqueItems":true,
 			"items":{"type":"string","minLength":1}
-		}
+		},
+		"multiple":{"type":"boolean","default":false}
 	},
 	"additionalProperties":false
 }`
 
 const clarifyOutputSchema = `{
 	"type":"object",
-	"required":["choice","text","fallback"],
+	"required":["choice","choice_indices","text","fallback"],
 	"properties":{
 		"choice":{"type":["integer","null"],"minimum":0},
+		"choice_indices":{"type":"array","items":{"type":"integer","minimum":0}},
 		"text":{"type":"string"},
 		"fallback":{"type":"boolean"}
 	},

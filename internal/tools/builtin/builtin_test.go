@@ -802,7 +802,9 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 			Required             []string `json:"required"`
 			AdditionalProperties bool     `json:"additionalProperties"`
 			Properties           map[string]struct {
-				MaxItems int `json:"maxItems"`
+				Type     string `json:"type"`
+				MaxItems int    `json:"maxItems"`
+				Default  *bool  `json:"default"`
 			} `json:"properties"`
 		}
 		if err := json.Unmarshal(descriptor.InputSchema, &input); err != nil {
@@ -811,8 +813,12 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		if !slices.Equal(input.Required, []string{"question"}) || input.AdditionalProperties {
 			t.Fatalf("clarify input schema = %s, want closed question contract", descriptor.InputSchema)
 		}
-		if got, want := input.Properties["choices"].MaxItems, toolspkg.MaxClarifyChoices; got != want {
+		if got, want := input.Properties["choices"].MaxItems, 8; got != want {
 			t.Fatalf("clarify choices maxItems = %d, want %d", got, want)
+		}
+		multiple := input.Properties["multiple"]
+		if multiple.Type != "boolean" || multiple.Default == nil || *multiple.Default {
+			t.Fatalf("clarify multiple schema = %#v, want a boolean defaulting to false", multiple)
 		}
 	})
 
