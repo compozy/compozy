@@ -91,7 +91,7 @@ func sendFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 		}
 		return nil
 	}
-	return settleFirstPrompt(ctx, c.db, key, string(result.Disposition), result.TurnID, result.QueueEntryID)
+	return settleFirstPrompt(ctx, c.db, key, string(result.Disposition), admittedTurnID(result), result.QueueEntryID)
 }
 
 func claimFirstPrompt(ctx context.Context, db *swarmStore, m *addIntent) error {
