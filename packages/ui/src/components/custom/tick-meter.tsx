@@ -136,7 +136,6 @@ export function TickMeter({
   // Hover and focus preview one part. A click pins it until the next click.
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  const focusedId = previewId ?? pinnedId;
   const reduced = useReducedMotionConfig() === true;
 
   if (!complete) {
@@ -160,6 +159,11 @@ export function TickMeter({
 
   const allocation = computeTickAllocation(segments, ticks, limit, warnAt, live && !reduced);
   const visibleSegments = segments.filter(seg => safeNonNegative(seg.value) > 0);
+  // A live update can drop the pinned or previewed part. Its saved ID then selects nothing.
+  const isVisibleId = (id: string | null) =>
+    id !== null && visibleSegments.some(seg => seg.id === id);
+  const activePinnedId = isVisibleId(pinnedId) ? pinnedId : null;
+  const focusedId = (isVisibleId(previewId) ? previewId : null) ?? activePinnedId;
   const limitPct = limitLinePercent(allocation);
 
   return (
@@ -213,6 +217,7 @@ export function TickMeter({
                 fillClass,
                 slot.isLiveEdge && !mutedByFilter && "animate-pulse motion-reduce:animate-none"
               )}
+              data-muted={mutedByFilter ? "true" : undefined}
               data-over={slot.overLimit ? "true" : undefined}
               data-segment={slot.segmentId ?? undefined}
               key={slot.key}
@@ -234,7 +239,7 @@ export function TickMeter({
           focusedId={focusedId}
           onPreview={setPreviewId}
           onTogglePin={id => setPinnedId(prev => (prev === id ? null : id))}
-          pinnedId={pinnedId}
+          pinnedId={activePinnedId}
           segments={visibleSegments}
           usedTotal={allocation.usedTotal}
         />

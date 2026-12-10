@@ -175,4 +175,18 @@ describe("TickMeter", () => {
     await user.click(building!);
     expect(building).toHaveAttribute("aria-pressed", "false");
   });
+
+  it("Should ignore a pinned part that a live update removed", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(<TickMeter segments={SEGMENTS} totalLabel="1,000" />);
+
+    await user.click(screen.getByText("Coordinating").closest("button")!);
+    expect(container.querySelectorAll("[data-muted]").length).toBeGreaterThan(0);
+
+    rerender(<TickMeter segments={SEGMENTS.slice(0, 2)} totalLabel="900" />);
+    expect(container.querySelectorAll("[data-muted]")).toHaveLength(0);
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toHaveAttribute("aria-pressed", "false");
+    }
+  });
 });
