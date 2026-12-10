@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -289,8 +290,8 @@ func (p *provider) repairOrphans(
 		case roleLead:
 			result = errors.Join(result, p.clearOrphanLead(ctx, c, row))
 		case roleMember:
-			if row.CreatedByExtension && !row.Archived {
-				result = errors.Join(result, retireOrphan(ctx, c, row))
+			if row.CreatedByExtension {
+				result = errors.Join(result, retireOrphan(ctx, c, row, catalog[row.ParentSessionID]))
 			}
 		}
 	}
@@ -298,11 +299,11 @@ func (p *provider) repairOrphans(
 }
 
 func (p *provider) clearOrphanLead(ctx context.Context, c call, row contracts.AnnotatedSessionSummary) error {
-	lock := p.intentLock("start\x00" + c.workspace + "\x00" + row.ID)
-	if !lock.TryLock() {
+	unlock, locked := p.intents.tryLock("start\x00" + c.workspace + "\x00" + row.ID)
+	if !locked {
 		return nil
 	}
-	defer lock.Unlock()
+	defer unlock()
 	var exists bool
 	err := c.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM swarms WHERE id = ? AND lead_session_id = ?)",
 		row.Annotation.Key, row.ID).Scan(&exists)
@@ -318,7 +319,7 @@ func (p *provider) clearOrphanLead(ctx context.Context, c call, row contracts.An
 	return err
 }
 
-func retireOrphan(ctx context.Context, c call, row contracts.AnnotatedSessionSummary) error {
+func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
 	var exists bool
 	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE swarm_id = ?
 		AND ((session_id = ? AND (state <> 'add_failed' OR retire_step >= ?)) OR (name = ? AND state = 'adding')))`,
@@ -326,14 +327,25 @@ func retireOrphan(ctx context.Context, c call, row contracts.AnnotatedSessionSum
 	if err != nil || exists {
 		return err
 	}
-	for _, method := range []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive} {
-		var reply struct{}
-		if err := c.host.Request(ctx, method, target(c, row.ID), &reply); err != nil {
-			if isMissingWakeSession(err) {
-				return nil
+	if !row.Archived {
+		for _, method := range []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive} {
+			var reply struct{}
+			if err := c.host.Request(ctx, method, target(c, row.ID), &reply); err != nil {
+				if isMissingWakeSession(err) {
+					break
+				}
+				return err
 			}
-			return err
 		}
+	}
+	if parent.ID != "" && row.WorktreeID != "" && row.WorktreeID != parent.WorktreeID {
+		removed, err := removeRetiredCheckout(ctx, c, row.WorktreeID, parent.ID)
+		if !removed && !row.Archived {
+			code, _ := hostError(err)
+			slog.WarnContext(ctx, "Swarm kept an orphan member checkout", "session_id", row.ID,
+				"worktree_id", row.WorktreeID, "reason", firstNonempty(code, "worktree_removal_failed"))
+		}
+		return ctx.Err()
 	}
 	return nil
 }

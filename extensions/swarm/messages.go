@@ -68,6 +68,7 @@ type postReceipt struct {
 	Targets  []postTarget   `json:"targets"`
 	Warnings []string       `json:"warnings"`
 	Worktree worktreeReport `json:"worktree"`
+	created  bool
 }
 
 type postTarget struct {
@@ -158,8 +159,15 @@ func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (w
 func dispatchMessage(
 	ctx context.Context, c call, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
 ) (postResult, worktreeReport, error) {
+	captures, releaseCaptures, err := prepareCaptures(ctx, c, a, draft)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
 	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
 	if err != nil {
+		if releaseCaptures != nil {
+			releaseCaptures(false)
+		}
 		return postResult{}, worktreeReport{}, err
 	}
 	defer unlock()
@@ -167,9 +175,12 @@ func dispatchMessage(
 	var reserved []int64
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
-		receipt, reserved, err = recordPost(ctx, tx, c, a, draft, worktree, now)
+		receipt, reserved, err = recordPost(ctx, tx, a, draft, captures, worktree, now)
 		return err
 	})
+	if releaseCaptures != nil {
+		releaseCaptures(err == nil && receipt.created)
+	}
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
@@ -200,9 +211,19 @@ func validateMessage(draft messageDraft) error {
 		return invalid(field, "provide a message")
 	case len(draft.body) > maxMessageBytes:
 		return tooLarge(field, "bytes", maxMessageBytes, len(draft.body))
-	default:
-		return requireRequestID(draft.requestID)
 	}
+	if len(draft.captures) > maxCaptures {
+		return captureRejected("too_many_captures", maxCaptures)
+	}
+	for _, item := range draft.captures {
+		if len(item.Caption) > maxCaptionBytes {
+			return captureRejected("caption_too_long", maxCaptionBytes)
+		}
+		if len(item.Series) > maxSeriesBytes {
+			return captureRejected("series_too_long", maxSeriesBytes)
+		}
+	}
+	return requireRequestID(draft.requestID)
 }
 
 func authorizeMessage(a actor, kind string) error {

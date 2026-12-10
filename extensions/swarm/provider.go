@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io"
 	"os"
 	"sync"
@@ -32,8 +31,7 @@ type sessionHost interface {
 
 type provider struct {
 	stores       *stores
-	locks        [64]sync.Mutex
-	seed         maphash.Seed
+	intents      swarmLocks
 	changes      chan sdk.SessionChangedNotification
 	panelChanges chan string
 	panelViews   sync.Map
@@ -118,7 +116,7 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 		stores: &stores{
 			paths: config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
 		},
-		seed: maphash.MakeSeed(), changes: make(chan sdk.SessionChangedNotification, 32),
+		changes:      make(chan sdk.SessionChangedNotification, 32),
 		panelChanges: make(chan string, 32),
 	}
 	defer func() { err = errors.Join(err, p.stores.close()) }()
@@ -130,16 +128,6 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 		return p.runReconciliation(ctx, host)
 	})
 	return ext.Run(ctx)
-}
-
-func (p *provider) lockIntent(key string) func() {
-	lock := p.intentLock(key)
-	lock.Lock()
-	return lock.Unlock
-}
-
-func (p *provider) intentLock(key string) *sync.Mutex {
-	return &p.locks[maphash.String(p.seed, key)%uint64(len(p.locks))]
 }
 
 func register[I, O any](

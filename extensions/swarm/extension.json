@@ -151,6 +151,7 @@
                         },
                         "captures": {
                             "type": "array",
+                            "maxItems": 8,
                             "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
@@ -163,11 +164,13 @@
                                     },
                                     "caption": {
                                         "type": "string",
-                                        "description": "Short caption shown with the capture in the feed and Progress tab."
+                                        "maxLength": 500,
+                                        "description": "Short caption (up to 500 bytes) shown in the feed and Progress tab."
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Series name that groups successive captures of the same screen in the Progress tab."
+                                        "maxLength": 64,
+                                        "description": "Series name (up to 64 bytes) that groups captures of the same screen in the Progress tab."
                                     }
                                 }
                             }
@@ -406,6 +409,7 @@
                         },
                         "captures": {
                             "type": "array",
+                            "maxItems": 8,
                             "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
@@ -418,11 +422,13 @@
                                     },
                                     "caption": {
                                         "type": "string",
-                                        "description": "Short caption shown with the capture in the feed and Progress tab."
+                                        "maxLength": 500,
+                                        "description": "Short caption (up to 500 bytes) shown in the feed and Progress tab."
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Series name that groups successive captures of the same screen in the Progress tab."
+                                        "maxLength": 64,
+                                        "description": "Series name (up to 64 bytes) that groups captures of the same screen in the Progress tab."
                                     }
                                 }
                             }

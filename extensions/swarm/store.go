@@ -7,7 +7,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -32,42 +31,47 @@ var errSchemaAhead = errors.New("swarm database schema_ahead")
 var migrations embed.FS
 
 type stores struct {
-	paths   config.HomePaths
-	profile string
-	mu      sync.Mutex
-	opened  map[string]*swarmStore
-	closed  bool
+	paths    config.HomePaths
+	profile  string
+	mu       sync.Mutex
+	opening  swarmLocks
+	inFlight sync.WaitGroup
+	opened   map[string]*swarmStore
+	closed   bool
 }
 
 type swarmStore struct {
 	*sql.DB
 	readOnly bool
 	dir      string
-	gateSeed maphash.Seed
-	gates    [64]chan struct{}
+	gates    swarmLocks
+	assets   swarmLocks
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it
 // cancellable because a host stop can cancel a member waiting inside a tool call.
 func (s *swarmStore) lockLifecycle(ctx context.Context, id string) (func(), error) {
-	gate := s.gates[maphash.String(s.gateSeed, id)%uint64(len(s.gates))]
-	select {
-	case gate <- struct{}{}:
-		return func() { <-gate }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return s.gates.lock(ctx, id)
 }
 
 func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error) {
+	unlock, err := s.opening.lock(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return nil, sql.ErrConnDone
 	}
 	if db := s.opened[workspace]; db != nil {
+		s.mu.Unlock()
 		return db, nil
 	}
+	s.inFlight.Add(1)
+	s.mu.Unlock()
+	defer s.inFlight.Done()
 	dir, err := s.paths.ExtensionDataPath(Name, workspace, s.profile)
 	if err != nil {
 		return nil, err
@@ -81,16 +85,30 @@ func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error
 			return nil, errors.Join(err, db.Close())
 		}
 	}
-	s.opened[workspace] = db
+	s.mu.Lock()
+	closed := s.closed
+	if !closed {
+		if s.opened == nil {
+			s.opened = make(map[string]*swarmStore)
+		}
+		s.opened[workspace] = db
+	}
+	s.mu.Unlock()
+	if closed {
+		return nil, errors.Join(sql.ErrConnDone, db.Close())
+	}
 	return db, nil
 }
 
 func (s *stores) close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.closed = true
+	opened := s.opened
+	s.opened = nil
+	s.mu.Unlock()
+	s.inFlight.Wait()
 	var err error
-	for _, db := range s.opened {
+	for _, db := range opened {
 		err = errors.Join(err, db.Close())
 	}
 	return err
@@ -114,11 +132,7 @@ func openStore(ctx context.Context, dir string) (*swarmStore, error) {
 			return nil, errors.Join(err, db.Close())
 		}
 	}
-	result := &swarmStore{DB: db, readOnly: readOnly, dir: dir, gateSeed: maphash.MakeSeed()}
-	for i := range result.gates {
-		result.gates[i] = make(chan struct{}, 1)
-	}
-	return result, nil
+	return &swarmStore{DB: db, readOnly: readOnly, dir: dir}, nil
 }
 
 func openSQLite(path string, readOnly bool) (*sql.DB, error) {

@@ -17,7 +17,8 @@ const (
 )
 
 func recordPost(
-	ctx context.Context, tx *sql.Tx, c call, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
+	ctx context.Context, tx *sql.Tx, a actor, draft messageDraft, captures []stagedCapture,
+	worktree worktreeReport, now time.Time,
 ) (postReceipt, []int64, error) {
 	state, err := messageSwarmState(ctx, tx, a.swarmID)
 	if err != nil {
@@ -74,9 +75,10 @@ func recordPost(
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
-	if err := ingestCaptures(ctx, tx, c, a, seq, draft.captures); err != nil {
+	if err := storeCaptures(ctx, tx, a, seq, captures); err != nil {
 		return postReceipt{}, nil, err
 	}
+	receipt.created = true
 	return receipt, reserved, nil
 }
 

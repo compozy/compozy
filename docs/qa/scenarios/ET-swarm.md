@@ -119,6 +119,13 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     catalog, verify Stop returns a warning. If one member fails to stop
     during Finish, verify the remaining members stop and retire and that
     the failed member remains visible as retiring until a retry succeeds.
+19. Post an image from a member's working copy while another member reads
+    the feed. Verify the read completes and that a rejected post leaves no
+    accessible capture. Open an older message that exceeds the read budget
+    and verify the returned sequence can be passed as `after`.
+20. Reconcile an orphan member with an owned checkout whose commits are
+    integrated. Verify guarded removal uses the parent's landing checkout.
+    Repeat with a shared or unmerged checkout and verify it is retained.
 
 S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,

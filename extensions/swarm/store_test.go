@@ -2,11 +2,13 @@ package swarm
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/pressly/goose/v3"
@@ -21,6 +23,7 @@ func closeStore(t *testing.T, db *swarmStore) {
 
 func TestStoreMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should serialize one workspace's open independently of other workspaces", testStoreOpenScopes)
 	t.Run("Should preserve legacy messages and cursors during the messaging upgrade", testMessageStoreUpgrade)
 	t.Run("Should migrate, reopen without loss and refuse an ahead schema without writing", func(t *testing.T) {
 		t.Parallel()
@@ -92,6 +95,44 @@ func TestStoreMigration(t *testing.T) {
 			}
 		}
 	})
+}
+
+func testStoreOpenScopes(t *testing.T) {
+	t.Parallel()
+	s := stores{paths: config.HomePaths{ExtensionDataRoot: t.TempDir()}, profile: "00000000000000000000000000"}
+	t.Cleanup(func() {
+		if err := s.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	unlock, err := s.opening.lock(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.open(t.Context(), "b")
+		done <- err
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	unlock()
+	if err != nil {
+		t.Fatalf("unrelated workspace open = %v", err)
+	}
+	first, err := s.open(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.open(ctx, "a")
+	if err != nil || again != first {
+		t.Fatalf("cached workspace handle differs: %v", err)
+	}
 }
 
 func testMessageStoreUpgrade(t *testing.T) {

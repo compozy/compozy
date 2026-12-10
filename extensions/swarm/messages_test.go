@@ -235,8 +235,25 @@ func TestReadAndDone(t *testing.T) {
 	t.Run("Should page, filter and keep a single-message lookup out of the cursor", testFeedRead)
 	t.Run("Should allow a named nonparticipant read without a cursor", testNonparticipantRead)
 	t.Run("Should include the wire envelope in the read budget [UT-018]", testReadWireLimit)
+	t.Run("Should return the sequence of an oversize historical message and continue paging", testReadOversizeMessage)
 	t.Run("Should replace the done report and reopen the assignment on a lead mention", testDoneReport)
 	t.Run("Should take done checkout facts from the Host API", testDoneWorktree)
+}
+
+func testReadOversizeMessage(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 1`, strings.Repeat("界", maxReadBytes/2), id)
+	second := requirePost(t, c, postInput{Text: "Following message", RequestID: "following"})
+	member := memberCall(c, "api")
+	page, err := read(t.Context(), member, readInput{Limit: new(1)})
+	if err != nil || len(page.Messages) != 1 || !page.Messages[0].Truncated || page.Messages[0].Seq != 1 || !page.More {
+		t.Fatalf("oversize history page = %#v, %v", page, err)
+	}
+	following, err := read(t.Context(), member, readInput{After: &page.Messages[0].Seq})
+	if err != nil || len(following.Messages) != 1 || following.Messages[0].Seq != second.Seq {
+		t.Fatalf("following page = %#v, %v", following, err)
+	}
 }
 
 func testFeedRead(t *testing.T) {

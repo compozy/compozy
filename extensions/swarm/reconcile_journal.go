@@ -65,11 +65,11 @@ func loadMemberChecks(ctx context.Context, db *swarmStore, id string) (members [
 func (p *provider) recoverStart(
 	ctx context.Context, c call, s swarmCheck, row contracts.AnnotatedSessionSummary, now time.Time,
 ) error {
-	lock := p.intentLock("start\x00" + c.workspace + "\x00" + s.lead)
-	if !lock.TryLock() {
+	unlock, locked := p.intents.tryLock("start\x00" + c.workspace + "\x00" + s.lead)
+	if !locked {
 		return nil
 	}
-	defer lock.Unlock()
+	defer unlock()
 	var current string
 	err := c.db.QueryRowContext(ctx, "SELECT state FROM swarms WHERE id = ?", s.id).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != stateStarting) {
@@ -110,11 +110,11 @@ func (p *provider) recoverAdd(
 	row, parent contracts.AnnotatedSessionSummary,
 	now time.Time,
 ) error {
-	lock := p.intentLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
-	if !lock.TryLock() {
+	unlock, locked := p.intents.tryLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
+	if !locked {
 		return nil
 	}
-	defer lock.Unlock()
+	defer unlock()
 	intent, err := findAdd(ctx, c.db, actor{swarmID: s.id, name: m.addedBy}, m.requestID)
 	if err != nil || intent.state != stateAdding {
 		return err

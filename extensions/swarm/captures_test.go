@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extensionassets"
@@ -54,7 +55,71 @@ func TestMessageCaptures(t *testing.T) {
 	t.Run("Should retain an immutable copy and 480 pixel thumbnail for a done message [UT-030]",
 		testCaptureFromWorkingCopy)
 	t.Run("Should discard unreferenced blobs after a partial registration failure", testCaptureRegistrationFailure)
+	t.Run("Should let reads proceed during registration and release assets if the post can no longer commit", testCaptureCommitFence)
+	t.Run("Should reject capture count and encoded caption and series overflows", testCaptureLimits)
 	t.Run("Should create a thumbnail from the first animated WebP frame", testAnimatedWebPCapture)
+}
+
+func testCaptureCommitFence(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	c = memberCall(c, "api")
+	c.workspaceRoot = t.TempDir()
+	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "capture.png"), 40, 30)
+	assets := newCaptureTestHost(t, &c, host)
+	arrived, proceed := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	assets.beforeRegister = func(ctx context.Context) error {
+		close(arrived)
+		select {
+		case <-proceed:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := post(ctx, c, postInput{Text: "Evidence", RequestID: "fenced-capture",
+			Captures: []captureInput{{Path: "capture.png"}}})
+		result <- err
+	}()
+	select {
+	case <-arrived:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := read(ctx, c, readInput{}); err != nil {
+		t.Fatalf("read during capture registration = %v", err)
+	}
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'api'")
+	close(proceed)
+	select {
+	case err := <-result:
+		wantCode(t, err, "not_a_participant")
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if assets.lastAsset == "" {
+		t.Fatal("capture was never registered")
+	}
+	if _, _, err := assets.scope.Read(assets.lastAsset); !errors.Is(err, extensionassets.ErrNotFound) {
+		t.Fatalf("rejected post kept the registered asset: %v", err)
+	}
+}
+
+func testCaptureLimits(t *testing.T) {
+	t.Parallel()
+	c, _, _ := messageFixture(t)
+	for _, inputs := range [][]captureInput{
+		make([]captureInput, maxCaptures+1),
+		{{Caption: string(bytes.Repeat([]byte("é"), maxCaptionBytes/2+1))}},
+		{{Series: string(bytes.Repeat([]byte("é"), maxSeriesBytes/2+1))}},
+	} {
+		_, err := post(t.Context(), c, postInput{Text: "Evidence", RequestID: "too-many-bytes", Captures: inputs})
+		wantCode(t, err, "capture_rejected")
+	}
 }
 
 func rejectedCaptureFixture(t *testing.T, c call, id, reason string) string {
@@ -218,10 +283,11 @@ func testAnimatedWebPCapture(t *testing.T) {
 
 type captureTestHost struct {
 	*testHost
-	scope         extensionassets.Scope
-	registrations int
-	failAt        int
-	lastAsset     string
+	scope          extensionassets.Scope
+	registrations  int
+	failAt         int
+	lastAsset      string
+	beforeRegister func(context.Context) error
 }
 
 func (h *captureTestHost) Request(ctx context.Context, method sdk.HostAPIMethod, params, result any) error {
@@ -234,6 +300,11 @@ func (h *captureTestHost) Request(ctx context.Context, method sdk.HostAPIMethod,
 		return errors.New("invalid asset registration")
 	}
 	h.registrations++
+	if h.beforeRegister != nil {
+		if err := h.beforeRegister(ctx); err != nil {
+			return err
+		}
+	}
 	if h.registrations == h.failAt {
 		return errInterrupted
 	}

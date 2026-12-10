@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
+	"unicode/utf8"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 )
@@ -36,14 +37,15 @@ type readResult struct {
 }
 
 type feedMessage struct {
-	Seq      int           `json:"seq"`
-	Time     string        `json:"time"`
-	Author   messageAuthor `json:"author"`
-	Kind     string        `json:"kind"`
-	Text     string        `json:"text"`
-	Mentions []string      `json:"mentions"`
-	Cites    []int         `json:"cites"`
-	Captures []capture     `json:"captures,omitempty"`
+	Seq       int           `json:"seq"`
+	Time      string        `json:"time"`
+	Author    messageAuthor `json:"author"`
+	Kind      string        `json:"kind"`
+	Text      string        `json:"text"`
+	Mentions  []string      `json:"mentions"`
+	Cites     []int         `json:"cites"`
+	Captures  []capture     `json:"captures,omitempty"`
+	Truncated bool          `json:"truncated,omitempty"`
 }
 
 type messageAuthor struct {
@@ -189,16 +191,47 @@ func collectReadPage(rows *sql.Rows, result *readResult) error {
 			size++ // comma between messages
 		}
 		if size+len(encoded) > maxReadBytes {
-			if len(result.Messages) == 0 {
-				return tooLarge("encoded message", "bytes", maxReadBytes, size+len(encoded))
+			if len(result.Messages) > 0 {
+				result.More = true
+				break
 			}
-			result.More = true
-			break
+			message = truncateFeedMessage(message)
+			encoded, err = json.Marshal(message)
+			if err != nil {
+				return err
+			}
 		}
 		size += len(encoded)
 		result.Messages = append(result.Messages, message)
 	}
 	return rows.Err()
+}
+
+func truncateFeedMessage(message feedMessage) feedMessage {
+	message.Truncated = true
+	// Limit historical metadata first. Preserve the message number so callers can page past it.
+	message.Text = feedExcerpt(message.Text, 8*1024)
+	message.Captures = message.Captures[:min(maxCaptures, len(message.Captures))]
+	for i := range message.Captures {
+		message.Captures[i].Caption = feedExcerpt(message.Captures[i].Caption, maxCaptionBytes)
+		message.Captures[i].Series = feedExcerpt(message.Captures[i].Series, maxSeriesBytes)
+	}
+	message.Mentions = message.Mentions[:min(len(message.Mentions), 64)]
+	for i := range message.Mentions {
+		message.Mentions[i] = feedExcerpt(message.Mentions[i], maxSeriesBytes)
+	}
+	message.Cites = message.Cites[:min(len(message.Cites), 64)]
+	return message
+}
+
+func feedExcerpt(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	for !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit]
 }
 
 func readPageOverhead(result *readResult) (int, error) {

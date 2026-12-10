@@ -44,10 +44,13 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	if err := validateStart(in); err != nil {
 		return startResult{}, err
 	}
-	unlock := p.lockIntent("start\x00" + c.workspace + "\x00" + c.caller.SessionID)
+	unlock, err := p.intents.lock(ctx, "start\x00"+c.workspace+"\x00"+c.caller.SessionID)
+	if err != nil {
+		return startResult{}, err
+	}
 	defer unlock()
 	var intent startIntent
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		intent, err = reserveStart(ctx, tx, c, in)
 		return err

@@ -20,6 +20,7 @@ func TestLifecycle(t *testing.T) {
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
+	t.Run("Should treat a checkout already gone before retirement as removed [UT-033]", testRetireMissingWorktree)
 	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
 	t.Run("Should retire a shared member without touching the inherited checkout [UT-033]", testRetireShared)
 	t.Run("Should stop only a working live member under the caller's authority [UT-061]", testStopMember)
@@ -408,6 +409,26 @@ func testRetireWorktree(t *testing.T) {
 				t.Fatalf("retire replay = %#v, %v, methods = %v", again, err, calls)
 			}
 		})
+	}
+}
+
+func testRetireMissingWorktree(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'own', worktree_id = 'wt-api',
+		worktree_path = '/removed' WHERE name = 'api'`)
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodWorktreesGet:
+			return true, hostFailure(codeWorktreeNotFound, "")
+		case sdk.HostAPIMethodWorktreesRemove:
+			t.Fatal("the provider attempted to remove a missing checkout")
+		}
+		return false, nil
+	}
+	got, err := retire(t.Context(), c, retireInput{Name: "api"})
+	if err != nil || !got.Worktree.Removed || got.Worktree.KeptReason != "" || got.Next != "" {
+		t.Fatalf("missing checkout retirement = %#v, %v", got, err)
 	}
 }
 

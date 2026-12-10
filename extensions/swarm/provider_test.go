@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"errors"
-	"hash/maphash"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -198,7 +197,7 @@ func newTestSwarm(t *testing.T) (*provider, call, *testHost) {
 }
 
 func freshProvider() *provider {
-	return &provider{seed: maphash.MakeSeed()}
+	return &provider{}
 }
 
 func startTestSwarm(t *testing.T, p *provider, c call) startResult {
@@ -245,6 +244,23 @@ func number(t *testing.T, q rowQuery, query string, args ...any) int {
 
 func TestStart(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		unlock, err := p.intents.lock(t.Context(), "start\x00"+c.workspace+"\x00"+c.caller.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = p.start(ctx, c, startInput{RequestID: "canceled", Objective: "Canceled start"})
+		if !errors.Is(err, context.Canceled) || number(t, c.db, "SELECT COUNT(*) FROM swarms") != 0 {
+			t.Fatalf("canceled start = %v", err)
+		}
+		c.workspace = "another-workspace"
+		startTestSwarm(t, p, c)
+	})
 	t.Run("Should replay a start and keep previous finished swarms", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)

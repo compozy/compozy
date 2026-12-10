@@ -303,6 +303,9 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
 		WorkspaceID: c.workspace, WorktreeID: m.worktreeID,
 	}, &facts)
+	if code, _ := hostError(err); code == codeWorktreeNotFound {
+		return retirementWorktree{Removed: true}, nil
+	}
 	if err == nil {
 		m.path = firstNonempty(facts.Path, m.path)
 		_, err = c.db.ExecContext(ctx, "UPDATE members SET retire_step = ? WHERE swarm_id = ? AND name = ?",
@@ -312,28 +315,27 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 		}
 		m.step = retireRemoving
 	}
-	var result contracts.WorktreesRemoveResult
-	err = c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
-		WorkspaceID: c.workspace, WorktreeID: m.worktreeID,
-		LandedIn: &contracts.WorktreeLandedIn{SessionID: m.landedIn},
-	}, &result)
+	removed, err := removeRetiredCheckout(ctx, c, m.worktreeID, m.landedIn)
 	if ctx.Err() != nil {
 		return retirementWorktree{}, ctx.Err()
 	}
-	if result.Removed && err == nil {
+	if removed {
 		return retirementWorktree{Removed: true}, nil
 	}
 	code, _ := hostError(err)
-	if code == codeWorktreeNotFound && m.step == retireRemoving && archivedMemberExists(ctx, c, m.sessionID) {
-		return retirementWorktree{Removed: true}, nil
-	}
 	return retirementWorktree{Path: m.path, KeptReason: firstNonempty(code, "worktree_removal_failed")}, nil
 }
 
-func archivedMemberExists(ctx context.Context, c call, sessionID string) bool {
-	var row contracts.SessionStatus
-	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target(c, sessionID), &row)
-	return err == nil && row.ArchivedAt != nil
+func removeRetiredCheckout(ctx context.Context, c call, worktreeID, landedIn string) (bool, error) {
+	var result contracts.WorktreesRemoveResult
+	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
+		WorkspaceID: c.workspace, WorktreeID: worktreeID,
+		LandedIn: &contracts.WorktreeLandedIn{SessionID: landedIn},
+	}, &result)
+	if code, _ := hostError(err); code == codeWorktreeNotFound {
+		return true, nil
+	}
+	return result.Removed && err == nil, err
 }
 
 func recordRetirement(

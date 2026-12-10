@@ -20,6 +20,7 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should preserve members when the lead leaves the catalog and finish on confirmed deletion", testMissingLead)
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
+	t.Run("Should remove only an orphan checkout with a distinct landing checkout", testReconcileOrphanCheckout)
 	t.Run("Should adopt a matching child with a durable first prompt", testReconcileAdopt)
 	t.Run("Should clean up a shared child after its create reply was lost", testReconcileSharedAdd)
 	t.Run("Should retry a helper cascade after an external member retirement", testReconcileExternalCascade)
@@ -195,6 +196,32 @@ func testReconcileJournal(t *testing.T) {
 	}
 }
 
+func testReconcileOrphanCheckout(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.WorktreeID = "wt-lead"
+	owned := snapshot(id, "sess-orphan", roleMember, "orphan", "idle")
+	owned.CreatedByExtension, owned.ParentSessionID, owned.WorktreeID = true, lead.ID, "wt-owned"
+	shared := snapshot(id, "sess-shared", roleMember, "shared", "idle")
+	shared.CreatedByExtension, shared.ParentSessionID, shared.WorktreeID = true, lead.ID, lead.WorktreeID
+	setReconcileCatalog(t, host, lead, owned, shared)
+	var removals []contracts.WorktreesRemoveParams
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodWorktreesRemove {
+			return false, nil
+		}
+		removals = append(removals, in.(contracts.WorktreesRemoveParams))
+		out.(*contracts.WorktreesRemoveResult).Removed = true
+		return true, nil
+	}
+	requireReconciliation(t, p, c, time.Now())
+	if len(removals) != 1 || removals[0].WorkspaceID != c.workspace || removals[0].WorktreeID != owned.WorktreeID ||
+		removals[0].LandedIn == nil || removals[0].LandedIn.SessionID != lead.ID {
+		t.Fatalf("orphan checkout removals = %+v", removals)
+	}
+}
+
 func testReconcileIncomplete(t *testing.T) {
 	t.Parallel()
 	p, c, id, host := reconciliationFixture(t)
@@ -241,7 +268,7 @@ func testReconcileStall(t *testing.T) {
 	requireReconciliation(t, p, c, now)
 	requireReconciliation(t, p, c, now.Add(5*time.Minute))
 	// A replacement provider consults the same journal rather than restarting the quiet period.
-	restarted := &provider{stores: p.stores, seed: p.seed}
+	restarted := &provider{stores: p.stores}
 	requireReconciliation(t, restarted, c, now.Add(10*time.Minute))
 	requireReconciliation(t, restarted, c, now.Add(11*time.Minute))
 	r, err := readStatus(t.Context(), c.db, id)
