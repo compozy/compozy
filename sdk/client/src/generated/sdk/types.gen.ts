@@ -42487,7 +42487,7 @@ export type InvokeSessionCommandData = {
 
 export type InvokeSessionCommandErrors = {
   /**
-   * invalid_command
+   * invalid_command, or session_not_promptable for a stopped session
    */
   400: ErrorPayload;
   /**
@@ -42503,7 +42503,7 @@ export type InvokeSessionCommandErrors = {
    */
   409: ErrorPayload;
   /**
-   * command_not_agent_scoped
+   * command_not_agent_scoped or command_agent_mismatch
    */
   422: ErrorPayload;
   /**

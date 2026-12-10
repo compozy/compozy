@@ -62154,7 +62154,7 @@ export interface operations {
           "application/json": components["schemas"]["SessionCommandInvokeResponse"];
         };
       };
-      /** @description invalid_command */
+      /** @description invalid_command, or session_not_promptable for a stopped session */
       400: {
         headers: {
           [name: string]: unknown;
@@ -62190,7 +62190,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description command_not_agent_scoped */
+      /** @description command_not_agent_scoped or command_agent_mismatch */
       422: {
         headers: {
           [name: string]: unknown;
