@@ -1,3 +1,26 @@
+## Active profile config layer for effective runtime — 2026-12-09
+
+Owner: profile-runtime, branch `spec/profile-runtime`.
+
+- **Runtime / native tools / CLI / HTTP / UDS:** no route, flag, config key, DTO, OpenAPI, SDK,
+  native tool ID or output shape changes. The daemon active config now loads the remembered
+  profile's config layer, so global `agent info`/`agent list` project the same
+  `effective_runtime` a profile preset declares, and the active generation hash covers that
+  layer. `--profile` keeps selecting the resource catalog. `config get|show` and
+  `profile use|list|create|delete` are unchanged.
+- **Config / compatibility / isolation:** layer precedence stays global → profile → workspace →
+  workspace profile. The remembered profile is read per request, so `profile use` applies to the
+  next read without a restart or reload; the `default` profile and a failed profile lookup keep
+  the global-only config. A profile config edit remains a restart-required apply, as before.
+  No SQLite shape, secret, or workspace-boundary change.
+- **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
+  profile is also a config layer for effective runtime reads. QA scenarios are unchanged because
+  the observable surfaces and payloads keep their shapes.
+- **Tests:** `internal/settings/config_apply_state_test.go` covers the profile layer, default,
+  no-profile and hash/generation behavior; `internal/api/core/agent_handlers_test.go` covers the
+  global, `--profile` and workspace reads; `agent_conversions_test.go` pins config-get parity;
+  `internal/cli/config_display_test.go` guards the CLI profile-scope read.
+
 ## Windows desktop distribution — 2026-11-04
 
 Production signing reuses the organization Azure identity. Repository access to the existing `AZURE_*` secrets and the public endpoint/publisher variables must be available before a signed release.

@@ -33,6 +33,13 @@ type ProfileResolver interface {
 	AvailableProfileID(ctx context.Context, name string) (string, error)
 }
 
+// ActiveProfileResolver names the installation-wide profile whose config layer is active.
+// The daemon reads it per request, so `compozy profile use` applies to the next config read
+// instead of waiting for a restart or a new generation.
+type ActiveProfileResolver interface {
+	ActiveProfileName(ctx context.Context) (string, error)
+}
+
 // AttentionWorkspaceMuteStore persists workspace mutes by stable profile owner.
 type AttentionWorkspaceMuteStore interface {
 	ListAttentionWorkspaceMutes(ctx context.Context, profileID string) ([]string, error)
@@ -198,6 +205,7 @@ type Dependencies struct {
 	ShellScopeRevisions         ShellScopeRevisionStore
 	WorkspaceResolver           WorkspaceResolver
 	ProfileResolver             ProfileResolver
+	ActiveProfileResolver       ActiveProfileResolver
 	AttentionWorkspaceMutes     AttentionWorkspaceMuteStore
 	GeneralRuntime              GeneralRuntimeProvider
 	SkillsRuntime               SkillsRuntime
@@ -244,6 +252,7 @@ type service struct {
 	homePaths                   compozyconfig.HomePaths
 	workspaceResolver           WorkspaceResolver
 	profileResolver             ProfileResolver
+	activeProfileResolver       ActiveProfileResolver
 	attentionWorkspaceMutes     AttentionWorkspaceMuteStore
 	generalRuntime              GeneralRuntimeProvider
 	skillsRuntime               SkillsRuntime
@@ -313,6 +322,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		homePaths:                   homePaths,
 		workspaceResolver:           deps.WorkspaceResolver,
 		profileResolver:             deps.ProfileResolver,
+		activeProfileResolver:       deps.ActiveProfileResolver,
 		attentionWorkspaceMutes:     deps.AttentionWorkspaceMutes,
 		shellScopeRevisions:         deps.ShellScopeRevisions,
 		generalRuntime:              deps.GeneralRuntime,

@@ -19,6 +19,23 @@ func (m *Manager) ListSelections(ctx context.Context) ([]Selection, error) {
 	return m.selections.List(ctx)
 }
 
+// ActiveProfileName returns the installation-wide profile whose config layer is active.
+// The default profile owns no layer and an archived remembered choice falls back to it, so
+// both answer with an empty name. Callers that load config layers skip WithProfile then.
+func (m *Manager) ActiveProfileName(ctx context.Context) (string, error) {
+	if ctx == nil {
+		return "", errors.New("profile: active profile context is required")
+	}
+	resolved, err := m.Resolve(ctx, ResolveInput{Lens: Lens{Kind: SelectionLensGlobal}})
+	if err != nil {
+		return "", err
+	}
+	if resolved.Source == ResolutionSourceDefault || resolved.Profile.ID == defaultProfileID {
+		return "", nil
+	}
+	return strings.TrimSpace(resolved.Profile.Name), nil
+}
+
 func (m *Manager) PutSelection(ctx context.Context, selection Selection) error {
 	return m.selections.Put(ctx, selection)
 }

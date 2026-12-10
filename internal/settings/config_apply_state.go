@@ -16,9 +16,12 @@ import (
 )
 
 func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, error) {
+	// The active profile is read per request: `compozy profile use` must apply to the next
+	// config read, and the cached generation is only reusable while it names the same profile.
+	profileName := s.activeProfileName(ctx)
 	s.activeConfig.mu.Lock()
 	defer s.activeConfig.mu.Unlock()
-	if s.activeConfig.initialized {
+	if s.activeConfig.initialized && s.activeConfig.profileName == profileName {
 		return activeSnapshot{
 			hash:                  s.activeConfig.hash,
 			generation:            s.activeConfig.generation,
@@ -27,15 +30,34 @@ func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, 
 		}, nil
 	}
 
-	hash, cfg, err := s.currentDesiredConfigHash()
+	generation, hash, cfg, err := s.desiredActiveConfig(ctx, profileName)
 	if err != nil {
 		return activeSnapshot{}, err
+	}
+	s.activeConfig.initialized = true
+	s.activeConfig.hash = hash
+	s.activeConfig.generation = generation
+	s.activeConfig.config = cfg
+	s.activeConfig.profileName = profileName
+	return activeSnapshot{hash: hash, generation: generation, config: cloneActiveConfig(&cfg)}, nil
+}
+
+// desiredActiveConfig loads the config for one profile layer and derives its generation. An
+// initialized state whose profile changed keeps a strictly newer generation, because its
+// active content changed even when no apply record names the new snapshot yet.
+func (s *service) desiredActiveConfig(
+	ctx context.Context,
+	profileName string,
+) (int64, string, compozyconfig.Config, error) {
+	hash, cfg, err := s.desiredConfigHashForProfile(profileName)
+	if err != nil {
+		return 0, "", compozyconfig.Config{}, err
 	}
 	generation := int64(0)
 	if s.applyRecords != nil {
 		latest, latestErr := s.applyRecords.LatestAppliedRecord(ctx)
 		if latestErr != nil {
-			return activeSnapshot{}, latestErr
+			return 0, "", compozyconfig.Config{}, latestErr
 		}
 		if latest != nil {
 			generation = latest.Generation
@@ -45,11 +67,12 @@ func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, 
 			}
 		}
 	}
-	s.activeConfig.initialized = true
-	s.activeConfig.hash = hash
-	s.activeConfig.generation = generation
-	s.activeConfig.config = cfg
-	return activeSnapshot{hash: hash, generation: generation, config: cloneActiveConfig(&cfg)}, nil
+	// A profile switch changes the active content without an apply record, so its generation
+	// must still advance past the cached one.
+	if s.activeConfig.initialized && generation <= s.activeConfig.generation {
+		generation = s.activeConfig.generation + 1
+	}
+	return generation, hash, cfg, nil
 }
 
 type activeSnapshot struct {
@@ -68,8 +91,20 @@ func (s *service) advanceActiveConfig(cfg *compozyconfig.Config, hash string, ge
 	s.activeConfig.generation = generation
 }
 
-func (s *service) currentDesiredConfigHash() (string, compozyconfig.Config, error) {
-	cfg, err := compozyconfig.LoadForHome(s.homePaths)
+// currentDesiredConfigHash loads the desired config with the active profile layer, so the
+// hash and every consumer of the desired snapshot see the same effective config.
+func (s *service) currentDesiredConfigHash(ctx context.Context) (string, compozyconfig.Config, error) {
+	return s.desiredConfigHashForProfile(s.activeProfileName(ctx))
+}
+
+func (s *service) desiredConfigHashForProfile(
+	profileName string,
+) (string, compozyconfig.Config, error) {
+	options := make([]compozyconfig.LoadOption, 0, 1)
+	if profileName != "" {
+		options = append(options, compozyconfig.WithProfile(profileName))
+	}
+	cfg, err := compozyconfig.LoadForHome(s.homePaths, options...)
 	if err != nil {
 		return "", compozyconfig.Config{}, fmt.Errorf("settings: load desired config: %w", err)
 	}
@@ -78,6 +113,27 @@ func (s *service) currentDesiredConfigHash() (string, compozyconfig.Config, erro
 		return "", compozyconfig.Config{}, err
 	}
 	return hash, cfg, nil
+}
+
+// activeProfileName resolves the installation profile that contributes a config layer. The
+// default profile and a failed lookup both mean "no layer": the global config stays readable
+// instead of taking the daemon down when the profile store is unavailable.
+func (s *service) activeProfileName(ctx context.Context) string {
+	if s.activeProfileResolver == nil || ctx == nil {
+		return ""
+	}
+	name, err := s.activeProfileResolver.ActiveProfileName(ctx)
+	if err != nil {
+		return ""
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || name == compozyconfig.DefaultProfileDirName {
+		return ""
+	}
+	if err := compozyconfig.ValidateResourceProfileName(name); err != nil {
+		return ""
+	}
+	return name
 }
 
 func hashConfigSnapshot(cfg *compozyconfig.Config) (string, error) {

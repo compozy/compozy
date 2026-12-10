@@ -51,3 +51,13 @@ qa-impact: 2026-10-18 issue #792. The remembered selection is one global slot (l
 slots resolve in the CLI with a deprecation warning until v0.5.0), and agent-created sessions bind the
 caller's profile. Steps 1 and 4 changed;
 re-walk them.
+
+QA impact 2026-12-09 (profile-runtime): the remembered profile is also the daemon's config layer for
+effective runtime reads. With `compozy profile use pv1`, `compozy agent info <agent> -o json` and
+`compozy agent list -o json` must report the model/provider `compozy config get --scope profile`
+returns for `pv1`, without a daemon restart; `--profile pv2` keeps selecting the resource catalog
+and must not swap the runtime layer; `--workspace` keeps the workspace and workspace-profile layers
+above the remembered one; `default` adds no layer. Automated coverage lives in
+`internal/settings/config_apply_state_test.go`, `internal/api/core/agent_handlers_test.go`,
+`internal/api/core/agent_conversions_test.go`, and `internal/cli/config_display_test.go`. The live
+walk of this addition remains owned by the next QA cycle.

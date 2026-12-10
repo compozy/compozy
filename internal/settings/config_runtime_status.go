@@ -9,7 +9,7 @@ func (s *service) HasPendingConfigRestart(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	desiredHash, _, err := s.currentDesiredConfigHash()
+	desiredHash, _, err := s.currentDesiredConfigHash(ctx)
 	if err != nil {
 		return false, err
 	}

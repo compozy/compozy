@@ -38,7 +38,7 @@ func (s *service) recordMutationApply(ctx context.Context, result MutationResult
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desiredHash, desiredConfig, err := s.currentDesiredConfigHash(ctx)
 	if err != nil {
 		return ApplyResult{}, err
 	}
@@ -67,7 +67,7 @@ func (s *service) recordFailedApply(
 	if configLifecycle == "" {
 		configLifecycle = lifecycle.RestartRequired
 	}
-	desiredHash, _, hashErr := s.currentDesiredConfigHash()
+	desiredHash, _, hashErr := s.currentDesiredConfigHash(ctx)
 	if hashErr != nil {
 		desiredHash = state.hash
 	}

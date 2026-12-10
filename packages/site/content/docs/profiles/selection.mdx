@@ -28,6 +28,29 @@ An archived profile cannot be selected. If a remembered choice is archived, reso
 `default` and reports `archived_remembered_fallback`. The `daemon`, `doctor`, and `update` command groups
 ignore profile selection because they manage the machine rather than profile-owned work.
 
+## The remembered profile is also a config layer
+
+The remembered choice (step 3 above) is not only a resource scope. The daemon reads the remembered
+profile's `config.toml` layer whenever it resolves an agent's effective runtime, so the model, provider,
+reasoning effort, permissions and fallback chain that `compozy agent info` reports match the preset
+`compozy config get --scope profile` reads for that profile:
+
+```bash
+compozy profile use pv1
+compozy config set agents.overrides.librarian.model PROFILE-MODEL --scope profile --profile pv1
+compozy agent info librarian -o json   # effective_runtime.model == "PROFILE-MODEL"
+```
+
+The daemon reads the remembered profile on every config read, so `compozy profile use` applies to the
+next read; it does not need `compozy daemon restart` or `compozy config reload` to take effect. The
+profile layer sits between the global config and the workspace overlays, as in the layer order, so a
+workspace bound to its own profile keeps its workspace config and workspace-profile layer over the
+remembered one.
+
+The root `--profile` flag stays a resource scope: it selects which agents exist for that command, not
+which config layer their runtime resolves from. The `default` profile has no layer of its own, and
+`compozy config set --scope profile` keeps refusing it.
+
 HTTP and UDS selection reads (`GET /api/profiles/selection`) keep `profile` set to the effective
 `default` and include `note: "archived_remembered_fallback"` in this case. Unarchiving restores the
 remembered choice; reading the fallback does not overwrite it.

@@ -19,7 +19,7 @@ func (s *service) recordProviderModelsMutationApply(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desiredHash, desiredConfig, err := s.currentDesiredConfigHash(ctx)
 	if err != nil {
 		return ApplyResult{}, err
 	}

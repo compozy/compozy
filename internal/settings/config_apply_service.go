@@ -21,6 +21,9 @@ type activeConfigState struct {
 	hash        string
 	generation  int64
 	config      compozyconfig.Config
+	// profileName is the installation profile layer the cached config was loaded with. A
+	// different active profile invalidates the cached generation on the next read.
+	profileName string
 	// Scoped overlays are outside the global config hash and become active on daemon boot.
 	scopedRestartRequired bool
 }
@@ -128,7 +131,7 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desiredHash, desiredConfig, err := s.currentDesiredConfigHash(ctx)
 	if err != nil {
 		return s.recordFailedApply(ctx, "", ScopeUser, "", lifecycle.RestartRequired, err)
 	}
