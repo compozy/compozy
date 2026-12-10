@@ -61,7 +61,7 @@ func (m *Manager) enqueueBusyPrompt(
 	// The active turn can settle after busy classification but before this
 	// durable enqueue. Kick the selector here as the other half of that handoff;
 	// ClaimNext keeps concurrent turn-end kicks at-most-once.
-	m.startNextQueuedInputPrompt(session.ID)
+	m.startNextQueuedInputPromptWithContext(ctx, session.ID)
 	return SendPromptResult{
 		Status:          store.SessionPromptResultStatusQueued,
 		Mode:            BusyInputModeQueue,

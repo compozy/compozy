@@ -32,6 +32,12 @@ func decodeJSONValue(raw string) any {
 	return trimmed
 }
 
+func hostAPICodedError(code int, message, reason string, err error) error {
+	return hostAPIStatusRPCError(code, message, map[string]string{
+		hostAPIErrorCodeKey: reason, extensionStateError: err.Error(),
+	})
+}
+
 func invalidParamsRPCError(err error) error {
 	if err == nil {
 		return subprocess.NewRPCError(HostAPIInvalidParamsCode, "Invalid params", nil)

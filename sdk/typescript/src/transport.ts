@@ -14,6 +14,7 @@ import type { JSONRPCID, JSONRPCRequestEnvelope, JSONRPCResponseEnvelope } from 
 export const DEFAULT_MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 export const JSON_RPC_VERSION = "2.0";
 export const JSON_RPC_CANCEL_METHOD = "$/cancelRequest";
+export const SESSION_CHANGED_METHOD = "sessions/changed";
 
 export type TransportHandler = (
   params: unknown,
@@ -250,7 +251,10 @@ export class StdioTransport implements TransportLike {
         this.cancelInbound(parsed.params);
         return;
       }
-      if (!("id" in parsed) || parsed.id === undefined || parsed.id === null) {
+      if (parsed.id === undefined || parsed.id === null) {
+        if (parsed.id === undefined && parsed.method === SESSION_CHANGED_METHOD) {
+          void this.dispatchNotification(parsed);
+        }
         return;
       }
       this.startRequest(parsed);
@@ -262,6 +266,17 @@ export class StdioTransport implements TransportLike {
     }
 
     this.fail(new InvalidRequestError("invalid json-rpc envelope"));
+  }
+
+  private async dispatchNotification(notification: RequestFrame): Promise<void> {
+    const handler = this.handlers.get(notification.method.trim());
+    if (handler) {
+      try {
+        await handler(notification.params, notification, new AbortController().signal);
+      } catch {
+        // A notification has no response slot. SDK service handlers report their own errors.
+      }
+    }
   }
 
   private startRequest(request: RequestFrame): void {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/core"
+	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/session"
 )
 
@@ -23,6 +24,8 @@ type hostAPISessionManagerAdapter struct {
 
 	archive          core.SessionArchiveManager
 	runtimeSelection core.SessionRuntimeSelectionManager
+	promptOrigin     extensionpkg.HostAPIPromptOriginManager
+	promptStatus     extensionpkg.HostAPIPromptAdmissionStatusManager
 }
 
 type hostAPISessionAcceptance struct {
@@ -35,11 +38,13 @@ type hostAPIAcceptanceSessionManagerAdapter struct {
 }
 
 var (
-	_ hostAPIPromptOptsSessionManager           = (*hostAPISessionManagerAdapter)(nil)
-	_ core.SessionArchiveManager                = (*hostAPISessionManagerAdapter)(nil)
-	_ core.SessionRuntimeSelectionManager       = (*hostAPISessionManagerAdapter)(nil)
-	_ core.SessionAcceptanceManager             = (*hostAPIAcceptanceSessionManagerAdapter)(nil)
-	_ core.SessionWorktreeForkAcceptanceManager = (*hostAPIAcceptanceSessionManagerAdapter)(nil)
+	_ hostAPIPromptOptsSessionManager                  = (*hostAPISessionManagerAdapter)(nil)
+	_ core.SessionArchiveManager                       = (*hostAPISessionManagerAdapter)(nil)
+	_ core.SessionRuntimeSelectionManager              = (*hostAPISessionManagerAdapter)(nil)
+	_ extensionpkg.HostAPIPromptOriginManager          = (*hostAPISessionManagerAdapter)(nil)
+	_ extensionpkg.HostAPIPromptAdmissionStatusManager = (*hostAPISessionManagerAdapter)(nil)
+	_ core.SessionAcceptanceManager                    = (*hostAPIAcceptanceSessionManagerAdapter)(nil)
+	_ core.SessionWorktreeForkAcceptanceManager        = (*hostAPIAcceptanceSessionManagerAdapter)(nil)
 )
 
 func newHostAPISessionManagerAdapter(sessions SessionManager) SessionManager {
@@ -49,6 +54,12 @@ func newHostAPISessionManagerAdapter(sessions SessionManager) SessionManager {
 	}
 	if runtimeSelection, ok := sessions.(core.SessionRuntimeSelectionManager); ok {
 		adapter.runtimeSelection = runtimeSelection
+	}
+	if promptOrigin, ok := sessions.(extensionpkg.HostAPIPromptOriginManager); ok {
+		adapter.promptOrigin = promptOrigin
+	}
+	if promptStatus, ok := sessions.(extensionpkg.HostAPIPromptAdmissionStatusManager); ok {
+		adapter.promptStatus = promptStatus
 	}
 	acceptance, supportsAcceptance := sessions.(core.SessionAcceptanceManager)
 	acceptanceAdapter := hostAPISessionAcceptance{acceptance: acceptance}
@@ -117,6 +128,36 @@ func (a hostAPISessionManagerAdapter) ClearRuntimeSelection(
 		return nil, errors.New("daemon: session manager does not support runtime selection")
 	}
 	return a.runtimeSelection.ClearRuntimeSelection(ctx, id, expectedRevision)
+}
+
+func (a hostAPISessionManagerAdapter) SessionMessageOrigin(
+	ctx context.Context,
+	req session.MessageOriginRequest,
+) (*acp.PromptOriginMeta, error) {
+	if a.promptOrigin == nil {
+		return nil, errors.New("daemon: session manager does not support prompt origins")
+	}
+	return a.promptOrigin.SessionMessageOrigin(ctx, req)
+}
+
+func (a hostAPISessionManagerAdapter) PromptAdmissionReplayOrigin(
+	ctx context.Context,
+	workspaceID, sessionID, messageID, idempotencyKey string,
+) (bool, *acp.PromptOriginMeta, error) {
+	if a.promptOrigin == nil {
+		return false, nil, errors.New("daemon: session manager does not support prompt origins")
+	}
+	return a.promptOrigin.PromptAdmissionReplayOrigin(ctx, workspaceID, sessionID, messageID, idempotencyKey)
+}
+
+func (a hostAPISessionManagerAdapter) PromptAdmissionStatus(
+	ctx context.Context,
+	workspaceID, sessionID, idempotencyKey string,
+) (session.PromptAdmissionStatus, error) {
+	if a.promptStatus == nil {
+		return session.PromptAdmissionStatus{}, extensionpkg.ErrPromptAdmissionStatusUnsupported
+	}
+	return a.promptStatus.PromptAdmissionStatus(ctx, workspaceID, sessionID, idempotencyKey)
 }
 
 func (a hostAPISessionAcceptance) CreateAccepted(

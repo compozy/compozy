@@ -210,6 +210,7 @@ func cloneSkill(skill *Skill) *Skill {
 func cloneSkillMeta(meta SkillMeta) SkillMeta {
 	clone := meta
 	clone.Metadata = cloneMetadataMap(meta.Metadata)
+	clone.AllowedTools = append([]string(nil), meta.AllowedTools...)
 	return clone
 }
 

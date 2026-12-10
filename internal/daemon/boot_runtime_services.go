@@ -43,6 +43,7 @@ func (d *Daemon) bootRuntimeServices(
 	if err := d.bootMarketplace(ctx, state, cleanup); err != nil {
 		return err
 	}
+	state.componentLifetimeID = newComponentLifetimeID()
 	hostedMCP, err := d.buildHostedMCPService(state)
 	if err != nil {
 		return err

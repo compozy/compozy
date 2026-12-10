@@ -5,7 +5,11 @@ import { Empty } from "@compozy/ui";
 
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
-import type { SessionThreadModel } from "../../lib/session-list-threads";
+import {
+  threadCollapsed,
+  threadRevealed,
+  type SessionThreadModel,
+} from "../../lib/session-list-threads";
 import type { SessionListTarget, SessionPayload } from "../../types";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 import {
@@ -17,11 +21,11 @@ import {
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionListThread } from "./session-list-thread";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 
 export interface SessionListThreadListProps {
   threads: readonly SessionThreadModel[];
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   /** Resolves each row's owner. Absent in a scoped list. */
@@ -85,7 +89,10 @@ export function SessionListThreadList({
             currentSessionId={currentSessionId}
             owner={ownerOf?.(thread.session)}
             ownerOf={ownerOf}
-            collapsed={collapsedThreads.has(rowKey)}
+            collapsed={threadCollapsed(thread, collapsedThreads)}
+            foldsByDefault={thread.foldsByDefault}
+            revealed={threadRevealed(thread, collapsedThreads)}
+            threadFolds={collapsedThreads}
             subagentThreads={subagentThreads}
             onThreadBranchChange={onThreadBranchChange}
             onSelectSession={onSelectSession}

@@ -3,9 +3,11 @@ package contract
 import (
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 var sdkHostControlTypes = []NamedType{
+	{Name: "SessionChangedNotification", Value: SessionChangedNotification{}},
 	{Name: "LoopExecutionRecord", Value: execution.Record{}},
 	{Name: "LoopExecutionKind", Value: execution.Kind("")},
 	{Name: "LoopExecutionStatus", Value: execution.Status("")},
@@ -26,6 +28,14 @@ var sdkHostControlTypes = []NamedType{
 	{Name: "ExtensionManifestSummary", Value: ExtensionManifestSummary{}},
 	{Name: "ExtensionValidatePayload", Value: ExtensionValidatePayload{}},
 	{Name: "CmdPaletteConfig", Value: CmdPaletteConfig{}},
+	{Name: "ComponentRenderRequest", Value: ComponentRenderRequest{}},
+	{Name: "ComponentRenderResponse", Value: ComponentRenderResponse{}},
+	{Name: "TranscriptBlock", Value: transcriptblock.Block{}},
+	{Name: "TranscriptNode", Value: transcriptblock.Node{}},
+	{Name: "TranscriptNodeType", Value: transcriptblock.NodeType("")},
+	{Name: "TranscriptOrigin", Value: transcriptblock.Origin("")},
+	{Name: "TranscriptAction", Value: transcriptblock.Action{}},
+	{Name: "TranscriptActionKind", Value: transcriptblock.ActionKind("")},
 }
 
 // SDKRootTypes returns a defensive copy of every canonical generated SDK contract root.

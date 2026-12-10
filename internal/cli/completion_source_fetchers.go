@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 )
 
@@ -306,6 +307,20 @@ func (r *completionRuntime) extensions(ctx context.Context) []completionCandidat
 		}
 		description := cmp.Or(strings.TrimSpace(item.Description), strings.TrimSpace(item.Version))
 		candidates = append(candidates, completionCandidate{value: name, description: description})
+	}
+	return candidates
+}
+
+func (r *completionRuntime) extensionComponents(ctx context.Context, workspaceID string) []completionCandidate {
+	response, err := r.client.ListExtensionComponents(ctx, "", workspaceID)
+	if err != nil {
+		return nil
+	}
+	candidates := make([]completionCandidate, 0, len(response.Components))
+	for _, component := range response.Components {
+		if component.Status != contract.ExtensionComponentInactive {
+			candidates = append(candidates, completionCandidate{value: component.ID, description: component.Title})
+		}
 	}
 	return candidates
 }

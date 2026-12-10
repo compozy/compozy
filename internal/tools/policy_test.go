@@ -960,3 +960,71 @@ func TestMCPConsentPolicy(t *testing.T) {
 	}
 	requireDecisionReason(t, decision, ReasonSessionDenied)
 }
+
+// Invariant [UT-024]: a session grant crosses only its own publisher's agent allow-list check.
+// Owner and suite: the effective tool policy evaluator.
+func TestSessionToolGrantPolicy(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve restrictions independent of the agent allow list", func(t *testing.T) {
+		t.Parallel()
+		deny, err := ParseToolPattern("ext__swarm__start")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name     string
+			change   func(*PolicyInputs, *Descriptor)
+			callable bool
+			approval bool
+		}{
+			{name: "same publisher", callable: true},
+			{name: "session ceiling", change: func(i *PolicyInputs, _ *Descriptor) { i.Session.Enforced = true }},
+			{name: "instance ceiling", change: func(i *PolicyInputs, _ *Descriptor) {
+				i.Session.Enforced, i.AlwaysOnLineage = true, true
+			}},
+			{name: "agent deny", change: func(i *PolicyInputs, _ *Descriptor) {
+				i.Agent.DenyTools = []ToolPattern{deny}
+			}},
+			{name: "registry deny", change: func(i *PolicyInputs, _ *Descriptor) { i.DenyTools = []ToolPattern{deny} }},
+			{name: "operator visibility", change: func(_ *PolicyInputs, d *Descriptor) {
+				d.Visibility = VisibilityOperator
+			}},
+			{name: "another publisher", change: func(i *PolicyInputs, _ *Descriptor) {
+				i.SessionToolGrants[0].Publisher = "other"
+			}},
+			{name: "no active grant", change: func(i *PolicyInputs, _ *Descriptor) { i.SessionToolGrants = nil }},
+			{name: "source policy", change: func(i *PolicyInputs, _ *Descriptor) {
+				i.ExternalDefault = ExternalDefaultDisabled
+			}},
+			{name: "approval", callable: true, approval: true, change: func(i *PolicyInputs, _ *Descriptor) {
+				i.ExternalDefault = ExternalDefaultAsk
+			}},
+		} {
+			t.Run("Should evaluate "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				descriptor := validDescriptor()
+				descriptor.ID = "ext__swarm__start"
+				descriptor.Source = SourceRef{Kind: SourceExtension, Owner: "swarm", RawToolName: "start"}
+				descriptor.Backend = BackendRef{Kind: BackendExtensionHost, ExtensionID: "swarm", Handler: "start"}
+				inputs := PolicyInputs{
+					SystemPermissionMode: PermissionModeApproveAll, ApprovalAvailable: true,
+					ExternalDefault: ExternalDefaultEnabled, Agent: AgentToolPolicy{Enforced: true},
+					SessionToolGrants: []SessionToolGrant{{Publisher: "swarm", Pattern: "ext__swarm__*"}},
+				}
+				if tc.change != nil {
+					tc.change(&inputs, &descriptor)
+				}
+				evaluator, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{descriptor.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				decision, err := evaluator.Evaluate(t.Context(), Scope{}, descriptor)
+				if err != nil || decision.Callable != tc.callable || decision.ApprovalRequired != tc.approval {
+					t.Fatalf("decision = %+v, %v; want callable %t, approval %t",
+						decision, err, tc.callable, tc.approval)
+				}
+			})
+		}
+	})
+}

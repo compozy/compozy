@@ -4,6 +4,37 @@ package client
 
 import "time"
 
+// AgentMemoryRollbackRequest is a daemon API value.
+type AgentMemoryRollbackRequest struct {
+	Revision string `json:"revision"`
+}
+
+// AgentMemorySearchRequest is a daemon API value.
+type AgentMemorySearchRequest struct {
+	Query           string `json:"query"`
+	IncludeSessions bool   `json:"include_sessions,omitempty"`
+}
+
+// AgentMemorySearchResponse is a daemon API value.
+type AgentMemorySearchResponse struct {
+	Results []AgentMemorySearchResult `json:"results"`
+}
+
+// AgentMemorySearchResult is a daemon API value.
+type AgentMemorySearchResult struct {
+	Source    string  `json:"source"`
+	Text      string  `json:"text"`
+	File      string  `json:"file,omitempty"`
+	Line      int     `json:"line,omitempty"`
+	Score     float64 `json:"score,omitempty"`
+	SessionID string  `json:"session_id,omitempty"`
+}
+
+// AgentMemoryValidateRequest is a daemon API value.
+type AgentMemoryValidateRequest struct {
+	Content string `json:"content"`
+}
+
 // AgentMemoryValidateResponse is a daemon API value.
 type AgentMemoryValidateResponse struct {
 	Valid       bool     `json:"valid"`
@@ -413,37 +444,4 @@ type AgentWorkspacePayload struct {
 // AgentsResponse is a daemon API value.
 type AgentsResponse struct {
 	Agents []AgentPayload `json:"agents"`
-}
-
-// AppTokenIssuedResponse is a daemon API value.
-type AppTokenIssuedResponse struct {
-	AppToken AppTokenPayload `json:"app_token"`
-	Token    string          `json:"token"`
-}
-
-// AppTokenPayload is a daemon API value.
-type AppTokenPayload struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Origins    []string   `json:"origins"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
-}
-
-// AppTokenResponse is a daemon API value.
-type AppTokenResponse struct {
-	AppToken AppTokenPayload `json:"app_token"`
-}
-
-// AppTokenRevokeResponse is a daemon API value.
-type AppTokenRevokeResponse struct {
-	AppToken AppTokenPayload `json:"app_token"`
-	Changed  bool            `json:"changed"`
-	Canceled int             `json:"canceled"`
-}
-
-// AppTokensResponse is a daemon API value.
-type AppTokensResponse struct {
-	AppTokens []AppTokenPayload `json:"app_tokens"`
 }

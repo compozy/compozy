@@ -91,7 +91,7 @@ func subagentPayload(s *session.Subagent) map[string]any {
 		"origin":            s.Origin,
 		"title":             s.Title,
 		"role":              s.Role,
-		"status":            s.Status,
+		daemonStatusField:   s.Status,
 		"work_state":        s.WorkState,
 		"progress":          s.Progress,
 		"runtime": subagentRuntimePayload(

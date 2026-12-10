@@ -1,6 +1,6 @@
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 
 import {
   sessionScopedDetailOptions,
@@ -66,6 +66,26 @@ export function useSession(id: string, explicitComputerId?: ComputerId) {
       }
     )
   );
+}
+
+/**
+ * Several sessions by id in one read, each on `useSession`'s cache entry. A surface that lists
+ * the asks of many sessions reads them here, so the list keeps one stable order.
+ */
+export function useSessionDetails(ids: readonly string[], explicitComputerId?: ComputerId) {
+  const computerId = useCurrentComputerId(explicitComputerId);
+  const { params } = useProfileReadScope();
+  return useQueries({
+    queries: ids.map(id =>
+      sessionScopedDetailOptions(
+        id,
+        isRemoteComputerId(computerId) ? { all_profiles: true } : params,
+        {
+          computerId,
+        }
+      )
+    ),
+  });
 }
 
 /**

@@ -10,8 +10,6 @@ import { SessionListCreateMenu } from "@/systems/session/components/session-list
 import { SessionListFolder } from "@/systems/session/components/session-list/session-list-folder";
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
-import { SessionRowActions } from "@/systems/session/components/session-row-actions";
-import { SessionRowContextMenu } from "@/systems/session/components/session-row-context-menu";
 import { SessionListBadgeContext } from "@/systems/session/lib/session-list-row-badge";
 import { boardRuntimeFixture } from "@/systems/session/mocks/sessions-board-view-fixtures";
 import {
@@ -21,6 +19,10 @@ import {
 import type { SessionPayload } from "@/systems/session/types";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
+import {
+  DraftSessionRowActions,
+  DraftSessionRowContextMenu,
+} from "../always-on-agents-shared/draft-session-row-menus";
 import {
   PROJECT_FOLDERS,
   SESSION_FOLDERS,
@@ -55,13 +57,15 @@ export function Row({ session }: { session: SessionPayload }) {
       dragging={session.id === look.dragging}
       onSelect={noop}
       preloadHandlers={SESSION_ENTRY_PRELOAD_FIXTURE}
-      rowActions={<SessionRowActions actions={actions} session={session} />}
+      rowActions={<DraftSessionRowActions actions={actions} session={session} />}
       runtime={boardRuntimeFixture(session)}
       selection={selection}
       session={session}
       sessionActions={actions}
       testIdPrefix="draft"
-      wrapRow={row => <SessionRowContextMenu actions={actions} render={row} session={session} />}
+      wrapRow={row => (
+        <DraftSessionRowContextMenu actions={actions} render={row} session={session} />
+      )}
     />
   );
 }

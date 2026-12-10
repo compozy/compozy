@@ -285,7 +285,7 @@ func agentBundle(record *AgentRecord) outputBundle {
 				"layer",
 				"shadows",
 				"definition_digest",
-				"tools",
+				cliToolsKey,
 				configPermissionsKey,
 				"effective_permissions",
 				"effective_permissions_source",

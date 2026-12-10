@@ -5,8 +5,8 @@ title: Context sidebar opens and closes from the composer
 persona: Bruno
 journey: J-14
 expected: A fresh session defaults to the full-width thread. The composer context button is the one control that opens and closes the Context sidebar, and it reads pressed (`aria-pressed`, held plate) while the sidebar is open; an ordinary session's head has no context toggle, except a read-only superseded session, which has no composer and keeps it. An always-on main has no composer context control, so its head keeps a Close context sidebar toggle only while the sidebar is open. Open/closed preference persists per sessionId; inline rail at 1440px and drawer below; Escape or drawer dismissal updates the shared preference. No Usage, Memory, Files or Vault tabs remain.
-entry_points: web session window composer context control; SessionInspector; localStorage key compozy:session:inspector:v2
-qa_status: pass
+entry_points: web session window composer context control; SessionInspector; localStorage key compozy:session:right-region:v1 (reads compozy:session:inspector:v2 once when absent)
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -32,3 +32,9 @@ QA 2026-09-12: session-context final feature pass; runtime, focused integration/
 QA impact 2026-11-11 (#1487): the topbar PanelRight toggle left an ordinary session's head; the composer context control now toggles the sidebar (before, a second click did nothing) and carries the pressed state. An always-on main keeps the head toggle only as the close control of a sidebar left open. Below 1440px the sidebar is a drawer over the window, dismissed by its own close button or Escape, as before.
 
 2026-11-11 isolated-lab walk (branch daemon and web bundle, acpmock provider, temporary `COMPOZY_HOME`): at 1600px the composer control opened the inline sidebar (`aria-pressed=true`) and a second click closed it (`aria-pressed=false`); the head showed no context toggle. On the always-on main, a sidebar left open showed Close context sidebar in the head, and it closed the sidebar. At 1280px the drawer opened from the composer and closed with Escape. The same walk on the base bundle left the sidebar open after the second click. Unit coverage: `session-inspector.test.tsx` (keyboard open/close, pressed state, shared preference) and `use-session-topbar-slot.test.tsx` (no head toggle). Verdict: pass.
+
+2026-12-09 swarm S18 impact flag: the Inspector open flag moved into the per-session right region
+(`compozy:session:right-region:v1`, ADR-011). The store reads the old `compozy:session:inspector:v2`
+key once when the new key is absent and never writes or removes it. Retest: an Inspector left open
+by the previous release stays open after upgrade; opening Review or an extension panel closes the
+Inspector; the old key stays unchanged. Reset to untested for the next QA cycle.

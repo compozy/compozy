@@ -47,7 +47,10 @@ func TestGetSessionByIDReportsOrphanedCatalogRow(t *testing.T) {
 		},
 		SessionFolderFn: func(context.Context, string) (string, error) { return "", nil },
 	}, testutil.StubObserver{}, testutil.StubWorkspaceService{ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-		return workspacepkg.ResolvedWorkspace{WorkspaceID: orphaned.WorkspaceID, Workspace: workspacepkg.Workspace{ID: orphaned.WorkspaceID}}, nil
+		return workspacepkg.ResolvedWorkspace{
+			WorkspaceID: orphaned.WorkspaceID,
+			Workspace:   workspacepkg.Workspace{ID: orphaned.WorkspaceID},
+		}, nil
 	}})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/sessions/sess-orphan", http.NoBody)
@@ -75,18 +78,29 @@ func TestGetSessionByIDReportsOrphanedCatalogRow(t *testing.T) {
 
 	for _, path := range []string{"/sessions", "/workspaces/ws-orphan/sessions/sess-orphan"} {
 		response = httptest.NewRecorder()
-		fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
+		fixture.Engine.ServeHTTP(
+			response,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody),
+		)
 		if response.Code != http.StatusOK {
 			t.Fatalf("GET %s: status = %d, body = %s", path, response.Code, response.Body.String())
 		}
 		if path == "/sessions" {
 			var catalog contract.SessionCatalogResponse
-			if err := json.Unmarshal(response.Body.Bytes(), &catalog); err != nil || len(catalog.Sessions) != 1 || catalog.Sessions[0].State != payload.Session.State {
+			if err := json.Unmarshal(
+				response.Body.Bytes(),
+				&catalog,
+			); err != nil || len(catalog.Sessions) != 1 ||
+				catalog.Sessions[0].State != payload.Session.State {
 				t.Fatalf("catalog = %+v, error = %v", catalog, err)
 			}
 		} else {
 			var detail contract.SessionResponse
-			if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || detail.Session.State != payload.Session.State {
+			if err := json.Unmarshal(
+				response.Body.Bytes(),
+				&detail,
+			); err != nil ||
+				detail.Session.State != payload.Session.State {
 				t.Fatalf("workspace detail = %+v, error = %v", detail, err)
 			}
 			found = false
@@ -99,7 +113,15 @@ func TestGetSessionByIDReportsOrphanedCatalogRow(t *testing.T) {
 		}
 	}
 	response = httptest.NewRecorder()
-	fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/workspaces/ws-orphan/sessions/sess-orphan", http.NoBody))
+	fixture.Engine.ServeHTTP(
+		response,
+		httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodDelete,
+			"/workspaces/ws-orphan/sessions/sess-orphan",
+			http.NoBody,
+		),
+	)
 	if response.Code != http.StatusNoContent || !deleted {
 		t.Fatalf("DELETE status = %d, deleted = %v, body = %s", response.Code, deleted, response.Body.String())
 	}

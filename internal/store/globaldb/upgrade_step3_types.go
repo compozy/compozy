@@ -28,6 +28,7 @@ const (
 	upgradeStatusClaimed        = "claimed"
 	upgradeStatusStarting       = "starting"
 	upgradeStatusRunning        = "running"
+	upgradeStatusFailed         = "failed"
 	upgradeStatusNeedsAttention = "needs_attention"
 	upgradeActorKindDaemon      = "daemon"
 
@@ -410,7 +411,7 @@ func isOpenNonLoopRunStatus(status string) bool {
 func isValidExecutionStatus(status string) bool {
 	switch status {
 	case upgradeStatusQueued, upgradeStatusClaimed, upgradeStatusStarting, upgradeStatusRunning,
-		"completed", "failed", "canceled", upgradeStatusNeedsAttention:
+		"completed", upgradeStatusFailed, "canceled", upgradeStatusNeedsAttention:
 		return true
 	default:
 		return false

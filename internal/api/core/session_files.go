@@ -19,7 +19,6 @@ const (
 	maxSessionFilesLimit     = contract.SessionFilesMaxLimit
 
 	sessionFilesInvalidRequestCode  = "invalid_request"
-	sessionFilesSessionNotFoundCode = "session_not_found"
 	sessionDirectoryUnavailableCode = "session_directory_unavailable"
 )
 
@@ -47,7 +46,7 @@ func (h *BaseHandlers) SearchSessionFiles(c *gin.Context) {
 			h.respondError(c, status, err)
 			return
 		}
-		h.respondSessionFilesError(c, http.StatusNotFound, sessionFilesSessionNotFoundCode, notFound)
+		h.respondSessionFilesError(c, http.StatusNotFound, sessionNotFoundCode, notFound)
 		return
 	}
 	readScope, err := h.resolveProfileReadScope(c)
@@ -56,7 +55,7 @@ func (h *BaseHandlers) SearchSessionFiles(c *gin.Context) {
 		return
 	}
 	if !readScope.Matches(info.ProfileID) {
-		h.respondSessionFilesError(c, http.StatusNotFound, sessionFilesSessionNotFoundCode, notFound)
+		h.respondSessionFilesError(c, http.StatusNotFound, sessionNotFoundCode, notFound)
 		return
 	}
 	limit, err := parseSessionFilesLimit(c.Query("limit"))

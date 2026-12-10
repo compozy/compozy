@@ -26,6 +26,19 @@ type projectionSQLResolver struct {
 	db projectionDB
 }
 
+func (r projectionSQLResolver) ComponentClaimEntryIdentity(
+	ctx context.Context, blockID string,
+) (transcript.EntryIdentity, bool, error) {
+	key, err := sqlcgen.New(r.db).GetComponentClaimEntryKey(ctx, store.ComponentClaimEventID(blockID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return transcript.EntryIdentity{}, false, nil
+	}
+	if err != nil {
+		return transcript.EntryIdentity{}, false, fmt.Errorf("store: query component claim entry: %w", err)
+	}
+	return r.EntryIdentity(ctx, key)
+}
+
 func (r projectionSQLResolver) EntryIdentity(
 	ctx context.Context,
 	key string,

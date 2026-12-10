@@ -22,7 +22,6 @@ export {
   type SessionSidePanelBodyState,
 } from "./components/side-chat/session-side-panel-body";
 export { SessionSideThreadBoundary } from "./components/side-chat/session-side-thread-boundary";
-export { SessionSideToggle } from "./components/side-chat/session-side-toggle";
 export { useCloseSideChat } from "./hooks/use-close-side-chat";
 export {
   newSideChatKey,
@@ -42,6 +41,7 @@ export {
   openSideChats,
   parseSideCommand,
   SIDE_CHAT_COPY,
+  SIDE_CHAT_PANEL_TOGGLE,
   sideChatHostRefusal,
   type SideMainStatus,
   type SideMainStatusKind,

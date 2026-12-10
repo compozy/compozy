@@ -121,6 +121,7 @@ const (
 	EntryKindMarker     EntryKind = "marker"
 	EntryKindCompaction EntryKind = "compaction"
 	EntryKindReport     EntryKind = "report"
+	EntryKindComponent  EntryKind = "component"
 )
 
 // EntryIdentity is the stable metadata for one logical transcript segment.
@@ -141,6 +142,7 @@ type ProjectionResolver interface {
 	EntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	ToolEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	LatestAssistantIdentity(context.Context, string) (EntryIdentity, bool, error)
+	ComponentClaimEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 }
 
 // DecodedEvent caches the decoded representation of one SessionEvent between

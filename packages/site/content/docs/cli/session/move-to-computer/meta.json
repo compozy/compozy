@@ -1,0 +1,4 @@
+{
+    "title": "Move To Computer",
+    "pages": ["index", "cancel", "confirm", "dismiss", "list", "status"]
+}

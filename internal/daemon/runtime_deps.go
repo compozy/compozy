@@ -4,10 +4,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/udsapi"
@@ -31,7 +34,9 @@ type RuntimeDeps struct {
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
+	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
+	SessionComponents   core.SessionComponentService
 	Config              compozyconfig.Config
 	AgentProbeConfig    *agentProbeConfigState
 	HomePaths           compozyconfig.HomePaths
@@ -52,6 +57,7 @@ type RuntimeDeps struct {
 	ToolApprovals       toolspkg.ApprovalTokenIssuer
 	ApprovalCoordinator toolspkg.ApprovalCoordinator
 	CmdPalette          cmdpalette.Registry
+	SessionPanels       *sessionpanel.Service
 	ApprovalGrants      toolspkg.ApprovalGrantStore
 	Clarify             toolspkg.ClarifyBroker
 	HostedMCP           *mcppkg.HostedService

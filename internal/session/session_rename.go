@@ -33,6 +33,11 @@ func (m *Manager) Rename(
 	if err != nil {
 		return nil, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, target, moveMetadata)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	normalizedName, err := normalizeManualSessionName(name)
 	if err != nil {
 		return nil, err

@@ -143,12 +143,16 @@ func (s *Service) checkStagedRemoval(
 	status := s.collectStatus(ctx, item)
 	risk, err := s.removalRiskFromStatus(ctx, item, &status)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrSafetyCheckFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	if mode.keepBranch {
 		risk.UnpushedCommits = 0
 	}
-	return classifyRemovalRisk(risk, false)
+	refused, err := classifyRemovalRisk(risk, false)
+	if err != nil || refused != nil {
+		return refused, err
+	}
+	return nil, s.checkLandedRemoval(ctx, item, mode)
 }
 
 func (s *Service) releaseTrash(path string) {

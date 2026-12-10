@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Streamdown, type Components } from "streamdown";
+import { Streamdown, type BlockProps, type Components } from "streamdown";
 
 import { cn } from "../../lib/utils";
 import { STREAMDOWN_SAFE_CONFIG } from "./markdown-config";
@@ -47,6 +47,13 @@ export interface MarkdownProps extends Omit<React.ComponentProps<"div">, "childr
   components?: Partial<Components>;
   /** Trusted parser plugins from `extendSafeMarkdownPlugins`; the safe-mode defaults still run. */
   plugins?: SafeMarkdownPlugins;
+  /**
+   * Splits the source into the blocks streamdown renders. It must call streamdown's
+   * `parseMarkdownIntoBlocks` and keep one identity across renders.
+   */
+  parseBlocks?: (markdown: string) => string[];
+  /** Renders each block. It must render streamdown's `Block` with the same props. */
+  blockComponent?: React.ComponentType<BlockProps>;
 }
 
 const PROSE_BASE = [
@@ -122,6 +129,8 @@ function MarkdownInner({
   streaming = false,
   components,
   plugins,
+  parseBlocks,
+  blockComponent,
   className,
   ...props
 }: MarkdownProps) {
@@ -145,6 +154,8 @@ function MarkdownInner({
         remarkPlugins={plugins?.remark}
         rehypePlugins={plugins?.rehype}
         components={mergedComponents}
+        parseMarkdownIntoBlocksFn={parseBlocks}
+        BlockComponent={blockComponent}
       >
         {children}
       </Streamdown>

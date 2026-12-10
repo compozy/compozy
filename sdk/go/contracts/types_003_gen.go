@@ -44,12 +44,46 @@ type AgentStoppedPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+type AnnotatedSessionSummary struct {
+	Turn               *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy          string                   `json:"stopped_by,omitempty"`
+	StopSeq            int64                    `json:"stop_seq"`
+	ID                 string                   `json:"id"`
+	Name               string                   `json:"name,omitempty"`
+	Agent              string                   `json:"agent"`
+	Runtime            SessionRuntimePayload    `json:"runtime"`
+	Workspace          string                   `json:"workspace,omitempty"`
+	State              State                    `json:"state"`
+	ArchivedAt         *time.Time               `json:"archived_at"`
+	CreatedAt          time.Time                `json:"created_at"`
+	Annotation         SessionAnnotationPayload `json:"annotation"`
+	Activity           string                   `json:"activity"`
+	Archived           bool                     `json:"archived"`
+	Released           bool                     `json:"released"`
+	Pending            SessionAnnotationPending `json:"pending"`
+	CreatedByExtension bool                     `json:"created_by_extension,omitempty"`
+	ParentSessionID    string                   `json:"parent_session_id,omitempty"`
+	WorktreeID         string                   `json:"worktree_id,omitempty"`
+	LastProviderError  string                   `json:"last_provider_error,omitempty"`
+}
+
 type ArtifactRef struct {
 	URI      string `json:"uri"`
 	Name     string `json:"name,omitempty"`
 	MIMEType string `json:"mime_type,omitempty"`
 	Bytes    int64  `json:"bytes,omitempty"`
 	SHA256   string `json:"sha256,omitempty"`
+}
+
+type AssetsRegisterParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	Path        string `json:"path"`
+	ThumbPath   string `json:"thumb_path,omitempty"`
+}
+
+type AssetsRegisterResult struct {
+	Asset      string `json:"asset"`
+	ThumbAsset string `json:"thumb_asset,omitempty"`
 }
 
 type AuthoredContextActorPayload struct {
@@ -181,26 +215,4 @@ type AutomationJobsParams struct {
 type AutomationJobsResult struct {
 	Jobs []Job                    `json:"jobs"`
 	Page CountedCursorPagePayload `json:"page"`
-}
-
-type AutomationLastRunPayload struct {
-	ID         string              `json:"id"`
-	Status     RunStatus           `json:"status"`
-	StartedAt  *time.Time          `json:"started_at,omitzero"`
-	EndedAt    *time.Time          `json:"ended_at,omitzero"`
-	SkipReason SchedulerSkipReason `json:"skip_reason,omitempty"`
-}
-
-type AutomationObservationPatch struct{}
-
-type AutomationRunCompletedPayload struct {
-	ProfileID   string `json:"profile_id,omitempty"`
-	RunID       string `json:"run_id"`
-	JobID       string `json:"job_id,omitempty"`
-	TriggerID   string `json:"trigger_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	Attempt     int    `json:"attempt,omitempty"`
-	DurationMS  int64  `json:"duration_ms,omitempty"`
 }

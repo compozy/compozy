@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { subscribeSessionSideToggle } from "@/systems/session";
+import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import { paletteClientOp } from "../cmd-palette-client-ops";
 import { opContext, tabBarFixture } from "./cmd-palette-dispatch-fixtures";
@@ -216,6 +217,23 @@ describe("cmd-palette client-op table — navigation v2", () => {
     try {
       void run("session.side.toggle", opContext(tabBarFixture(), "w-2"));
       void run("session.side.toggle", opContext(null, null));
+
+      expect(focused).toHaveBeenCalledOnce();
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      stopFocused();
+      stopOther();
+    }
+  });
+
+  it("Should toggle the session panel in the focused session window only", () => {
+    const focused = vi.fn();
+    const other = vi.fn();
+    const stopFocused = subscribeSessionPanelToggle("w-2", focused);
+    const stopOther = subscribeSessionPanelToggle("w-3", other);
+    try {
+      void run("session.panel.toggle", opContext(tabBarFixture(), "w-2"));
+      void run("session.panel.toggle", opContext(null, null));
 
       expect(focused).toHaveBeenCalledOnce();
       expect(other).not.toHaveBeenCalled();

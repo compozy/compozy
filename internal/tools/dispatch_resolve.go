@@ -26,6 +26,14 @@ func (r *RuntimeRegistry) resolveDispatchTarget(
 			ReasonToolUnknown,
 		)
 	}
+	if req.ExpectedExtension != "" &&
+		(entry.descriptor.Source.Kind != SourceExtension || entry.descriptor.Source.Owner != req.ExpectedExtension ||
+			entry.descriptor.Backend.Kind != BackendExtensionHost ||
+			entry.descriptor.Backend.ExtensionID != req.ExpectedExtension) {
+		return dispatchTarget{}, NewToolError(
+			ErrorCodeDenied, id, "tool ownership changed", ErrToolDenied, ReasonPolicyDenied,
+		)
+	}
 	evaluator, err := r.evaluatorFor(ctx, scope, universe)
 	if err != nil {
 		return dispatchTarget{}, err

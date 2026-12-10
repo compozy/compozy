@@ -46,7 +46,7 @@ func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) err
 		return nil
 	}
 	cause := recoveredStopCause(info)
-	if err := m.StopWithCause(ctx, info.ID, cause, info.StopDetail); err != nil {
+	if err := m.StopWithCause(WithDaemonStopActor(ctx), info.ID, cause, info.StopDetail); err != nil {
 		// Confirmed corruption is diagnosed and isolated. The session keeps its
 		// residual history, and the daemon must still boot.
 		if errors.Is(err, store.ErrSQLiteCorrupt) {

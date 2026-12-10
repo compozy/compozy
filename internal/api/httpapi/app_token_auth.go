@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/requestorigin"
 
 	"github.com/compozy/compozy/internal/api/core"
@@ -158,6 +159,16 @@ func (s *Server) authenticateAppToken(
 		failed = true
 		s.warnAppTokenAccess(c, "app_token.origin_denied", source, token.ID)
 		core.RespondAppTokenError(c, apptoken.ErrOriginNotAllowed, true)
+		return apptoken.Token{}, false
+	}
+	if c.Request.Method == http.MethodPost &&
+		(c.FullPath() == "/api/session-moves" || c.FullPath() == "/api/session-moves/preflight" ||
+			c.FullPath() == "/api/session-moves/:move_id/cancel" || c.FullPath() == "/api/session-moves/:move_id/confirm" ||
+			c.FullPath() == "/api/session-moves/requests/:request_id/dismiss") {
+		c.AbortWithStatusJSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "move_operator_only", Error: "Only the operator can move a session."},
+		)
 		return apptoken.Token{}, false
 	}
 	if foreign && (s.appAccess == nil || !s.appAccess(c.Request.Method, c.FullPath())) {

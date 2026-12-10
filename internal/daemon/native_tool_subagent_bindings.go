@@ -49,7 +49,8 @@ func (n *daemonNativeTools) subagentCaller(
 		}
 		return session.SubagentCaller{}, err
 	}
-	if parent.State == session.StateStopping || parent.State == session.StateStopped || parent.State == session.StateOrphaned {
+	if parent.State == session.StateStopping || parent.State == session.StateStopped ||
+		parent.State == session.StateOrphaned {
 		return session.SubagentCaller{}, session.ErrSubagentParentNotActive
 	}
 	active, err := n.deps.Sessions.ActivePromptRun(ctx, id)
@@ -197,5 +198,8 @@ func (n *daemonNativeTools) subagentCancel(
 	if err != nil {
 		return subagentFailure(err, input.SubagentID)
 	}
-	return structuredResult(map[string]any{nativeSubagentIDKey: result.ID, "status": result.Status}, result.Status)
+	return structuredResult(
+		map[string]any{nativeSubagentIDKey: result.ID, daemonStatusField: result.Status},
+		result.Status,
+	)
 }

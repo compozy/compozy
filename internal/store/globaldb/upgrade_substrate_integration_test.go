@@ -29,6 +29,16 @@ import (
 	"github.com/gofrs/flock"
 )
 
+func assertUpgradeFixtureAtStreamHead(t *testing.T, db *sql.DB) {
+	t.Helper()
+	stream := MigrationStream()
+	status, err := store.Status(globalMigrationTestContext(t), db, stream)
+	if err != nil {
+		t.Fatalf("read upgraded schema status: %v", err)
+	}
+	assertCompleteMigrationStream(t, status, stream)
+}
+
 func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 	t.Parallel()
 
@@ -57,9 +67,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			}
 			defer closeGlobalDBForTest(t, db)
 
-			if got := queryUpgradeFixtureSchemaVersion(t, db.DB()); got != loopSubstrateMigrationVersion {
-				t.Fatalf("upgraded schema version = %d, want %d", got, loopSubstrateMigrationVersion)
-			}
+			assertUpgradeFixtureAtStreamHead(t, db.DB())
 			assertUpgradeFixtureIntegrity(t, db.DB())
 			assertConfigBytesUnchanged(t, fixture.ConfigPath, configBytesBefore)
 			assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionHashesBefore)
@@ -219,9 +227,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			}
 			defer closeGlobalDBForTest(t, db)
 
-			if got := queryUpgradeFixtureSchemaVersion(t, db.DB()); got != loopSubstrateMigrationVersion {
-				t.Fatalf("pre-00152 upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
-			}
+			assertUpgradeFixtureAtStreamHead(t, db.DB())
 			// Home-root workspace migrated SQL rows to user scope ('') and queued registration removal
 			// with all discovered profiles (IT-052); verify store checks and complete removal.
 			pendingMigrations, err := db.PendingUserScopeMigrations(ctx)
@@ -319,9 +325,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		}
 		defer closeGlobalDBForTest(t, db)
 
-		if got := queryUpgradeFixtureSchemaVersion(t, db.DB()); got != loopSubstrateMigrationVersion {
-			t.Fatalf("pre-00190 upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
-		}
+		assertUpgradeFixtureAtStreamHead(t, db.DB())
 		assertRelocatedTelemetryMaxSeq(ctx, t, fixture.DBPath, fixture.EventSummaryMaxSeq)
 		assertRepairedSessionCost(ctx, t, db.DB(), fixture.CostRepairSessionID, fixture.ExpectedRepairedCost)
 		if got := queryUpgradeFixtureCount(
@@ -342,7 +346,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		)
 		assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionsBefore1A)
 
-		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db -> 239.
+		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db.
 		paths1B := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths1B.DatabaseFile, "00190_freeze_telemetry_export.sql")
 		seedGlobalTelemetryAt(t, paths1B.DatabaseFile, 190)
@@ -373,13 +377,11 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			WithDaemonUpgradeAuthority(paths1B),
 		)
 		if err != nil {
-			t.Fatalf("OpenGlobalDB(Bucket 1B 190->239) error = %v", err)
+			t.Fatalf("OpenGlobalDB(Bucket 1B from 190) error = %v", err)
 		}
 		defer closeGlobalDBForTest(t, db1B)
 
-		if got := queryUpgradeFixtureSchemaVersion(t, db1B.DB()); got != loopSubstrateMigrationVersion {
-			t.Fatalf("Bucket 1B upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
-		}
+		assertUpgradeFixtureAtStreamHead(t, db1B.DB())
 		telBackups, err := filepath.Glob(filepath.Join(paths1B.BackupsDir, "compozy-00190-*.db.telemetry.db"))
 		if err != nil || len(telBackups) != 1 {
 			t.Fatalf("Bucket 1B telemetry backups = %v, %v; want 1", telBackups, err)
@@ -442,7 +444,9 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			directErr := store.Apply(ctx, directDB, MigrationStream())
 			closeUpgradeFixtureDB(t, directDB)
 			if directErr == nil {
-				t.Fatal("direct store.Apply(00239) on DB with parked Tasks and zero task_runs succeeded, want guard error")
+				t.Fatal(
+					"direct store.Apply(00239) on DB with parked Tasks and zero task_runs succeeded, want guard error",
+				)
 			}
 
 			// Copy-then-swap upgrade via OpenGlobalDB succeeds and archives + retires the parked task.
@@ -455,9 +459,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("OpenGlobalDB(parked task zero runs) error = %v", err)
 			}
 			defer closeGlobalDBForTest(t, upgraded)
-			if got := queryUpgradeFixtureSchemaVersion(t, upgraded.DB()); got != loopSubstrateMigrationVersion {
-				t.Fatalf("upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
-			}
+			assertUpgradeFixtureAtStreamHead(t, upgraded.DB())
 			if got := queryUpgradeFixtureCount(
 				t, upgraded.DB(), "SELECT COUNT(*) FROM archived_tasks WHERE id = 'task-parked-zero-runs'",
 			); got != 1 {
@@ -517,8 +519,11 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			if quarantined != 1 ||
 				!strings.Contains(quarantineJSON, upgradeQuarantineReasonUnclassified) ||
 				!strings.Contains(quarantineJSON, "invalid_terminal_command") {
-				t.Fatalf("step_stopping control = (quarantined=%d, %q), want upgrade_unclassified/invalid_terminal_command",
-					quarantined, quarantineJSON)
+				t.Fatalf(
+					"step_stopping control = (quarantined=%d, %q), want upgrade_unclassified/invalid_terminal_command",
+					quarantined,
+					quarantineJSON,
+				)
 			}
 
 			// Verbatim raw row preserved in archived_task_run_terminal_commands.
@@ -641,9 +646,7 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 						t.Fatalf("retry OpenGlobalDB() after %s failure error = %v", tc.wantStep, err)
 					}
 					defer closeGlobalDBForTest(t, db)
-					if got := queryUpgradeFixtureSchemaVersion(t, db.DB()); got != loopSubstrateMigrationVersion {
-						t.Fatalf("retried schema version = %d, want %d", got, loopSubstrateMigrationVersion)
-					}
+					assertUpgradeFixtureAtStreamHead(t, db.DB())
 				})
 			}
 		})
@@ -864,9 +867,7 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 				t.Fatalf("OpenGlobalDB(pre-existing live-table FK orphan) error = %v, want success", err)
 			}
 			defer closeGlobalDBForTest(t, upgradedPre)
-			if got := queryUpgradeFixtureSchemaVersion(t, upgradedPre.DB()); got != loopSubstrateMigrationVersion {
-				t.Fatalf("upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
-			}
+			assertUpgradeFixtureAtStreamHead(t, upgradedPre.DB())
 
 			// 2. A NEW live-table FK violation introduced after baseline MUST still fail Step 5.
 			pathsNew := testUpgradeHomePaths(t)
@@ -1811,7 +1812,13 @@ func assertRestoredTelemetryIdentityBinding(
 	}
 	matched, err := liveCoreReferencesTelemetryIdentity(ctx, coreBackupPath, identity)
 	if err != nil || !matched {
-		t.Fatalf("liveCoreReferencesTelemetryIdentity(%q, %q) = %t, %v; want true", coreBackupPath, identity, matched, err)
+		t.Fatalf(
+			"liveCoreReferencesTelemetryIdentity(%q, %q) = %t, %v; want true",
+			coreBackupPath,
+			identity,
+			matched,
+			err,
+		)
 	}
 }
 

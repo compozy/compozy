@@ -15,6 +15,7 @@
 - Profile selection environment
 - Automation schedules
 - Session rebuild bounds
+- Session moves
 - Host load management
 - Stdio MCP server processes
 - Runtime MCP switch and external tool policy
@@ -378,6 +379,19 @@ default; the value is forwarded on new, load and resume. This is independent of 
 requested through the surfaces in
 `references/runtime-operations.md`. Changes to `session.*` keys are restart-required and do not mutate
 the policy bound to the running daemon.
+
+## Session Moves
+
+`[session.move]` bounds "Continue on another computer": `max_bundle_bytes` (200 MiB, 1 MiB–2 GiB),
+`max_transcript_bytes` (8 MiB, 64 KiB–64 MiB), `retention` (`336h`, `0s` deletes the sent copy at
+completion), `phase_timeout` (`10m`, `1m`–`15m`; read on the source and the controller),
+`writer_stop_timeout` (`10s`, `1s`–`2m`), `clone_root` (`~/Code`, absolute after `~` expansion; read
+on the target) and `ignored_regenerable` (plain top-level folder names such as `node_modules`; they
+are left out of the deleted-files warning and the release preview, but removal still deletes them).
+The keys are global: `compozy config set session.move.<key> <value>` and `compozy__config_set` write
+the user config, and a workspace scope returns `session.move must be set in user config`. Changes
+are restart-required. The wait for a running turn is not counted in `phase_timeout`; the target's
+`worktrees.setup_timeout` is added to the source deadline while setup runs.
 
 ## Host Load Management
 

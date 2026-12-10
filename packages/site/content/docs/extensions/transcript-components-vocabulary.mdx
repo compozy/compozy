@@ -1,0 +1,379 @@
+---
+title: Transcript component vocabulary
+description: One example for each built-in node of a TranscriptBlock v1.
+---
+
+> Experimental in this release: names and shapes may change in the next release without a deprecation window. Pin the exact version.
+
+Each example is one node. Put it in the `children` of a `card` or a `stack`, or use it as the
+block `root`. CompozyOS draws the node with the shared component block in light and dark themes
+and at narrow widths. Snapshots render without animation.
+
+<section id="node-examples">
+
+### card
+
+The root of most blocks. The title is the card heading. A nested card is drawn as a section with a
+hairline above it, not as a second card.
+
+```json
+{
+  "type": "card",
+  "props": {
+    "title": "ENG-142 Fix the login redirect loop",
+    "subtitle": "Web · Cycle 24",
+    "icon": "issue",
+    "badge": { "label": "In progress", "tone": "info" }
+  },
+  "children": []
+}
+```
+
+### stack
+
+Lays out children in a column, a row, or a grid. A grid has one column when the card is narrower
+than 420 px. A horizontal stack of `stat` nodes is drawn as one stat strip.
+
+```json
+{
+  "type": "stack",
+  "props": { "direction": "horizontal", "gap": "md", "columns": 3 },
+  "children": []
+}
+```
+
+### text
+
+Plain text. `variant: "callout"` draws a one-line tinted notice in `tone`.
+
+```json
+{
+  "type": "text",
+  "props": {
+    "content": "Rollback window closes at 18:00.",
+    "tone": "warning",
+    "variant": "callout"
+  }
+}
+```
+
+### markdown
+
+Safe Markdown without HTML. `[n]` markers link to item `n` of a sibling `sources` node.
+
+```json
+{ "type": "markdown", "props": { "content": "Retention rose **6 points** after the change [1]." } }
+```
+
+### badge
+
+```json
+{ "type": "badge", "props": { "label": "Canary", "tone": "warning" } }
+```
+
+### metadata
+
+Label and value pairs. `image` is an `https:` URL shown as a small avatar. `icon` is an icon token.
+
+```json
+{
+  "type": "metadata",
+  "props": {
+    "items": [
+      { "label": "Assignee", "value": "Ana Souza", "image": "https://example.com/ana.png" },
+      { "label": "Due", "value": "Jun 14", "icon": "clock" }
+    ]
+  }
+}
+```
+
+### table
+
+Columns set the cell kind and format. CompozyOS adds a "Copy as spreadsheet" action that copies
+the table as tab-separated values.
+
+```json
+{
+  "type": "table",
+  "props": {
+    "columns": [
+      { "key": "campaign", "label": "Campaign" },
+      {
+        "key": "spend",
+        "label": "Spend",
+        "kind": "number",
+        "format": "currency:USD",
+        "align": "end"
+      },
+      { "key": "change", "label": "Change", "kind": "delta", "format": "percent", "align": "end" },
+      { "key": "trend", "label": "Trend", "kind": "sparkline" }
+    ],
+    "rows": [
+      {
+        "cells": {
+          "campaign": "Spring launch",
+          "spend": 12400,
+          "change": 8.2,
+          "trend": [3, 4, 6, 5, 7, 9]
+        }
+      },
+      {
+        "cells": {
+          "campaign": "Retargeting",
+          "spend": 8100,
+          "change": -3.1,
+          "trend": [6, 6, 5, 5, 4, 4]
+        }
+      }
+    ],
+    "totals": { "cells": { "campaign": "Total", "spend": 20500 } },
+    "highlight": 0
+  }
+}
+```
+
+### stat
+
+One number. With `previous`, CompozyOS shows the change, for example "−6". `goodWhen` sets the
+color of the change: with `"down"`, a decrease is green.
+
+```json
+{
+  "type": "stat",
+  "props": {
+    "label": "Open bugs",
+    "value": 47,
+    "previous": 53,
+    "goodWhen": "down",
+    "spark": [58, 55, 53, 50, 47]
+  }
+}
+```
+
+### progress
+
+`value` from 0 to 1, or `null` while the amount is not known. At or above `warnAt` the bar uses the
+warning tone. At 1 it reads "Limit reached".
+
+```json
+{ "type": "progress", "props": { "value": 0.86, "label": "API calls", "warnAt": 0.8 } }
+```
+
+### image
+
+Only `https:` URLs draw. An image without a valid URL is dropped.
+
+```json
+{
+  "type": "image",
+  "props": {
+    "url": "https://example.com/graph.png",
+    "alt": "Traffic after the rollout",
+    "aspect": "wide"
+  }
+}
+```
+
+### actions
+
+Buttons. `url` actions open a link and `copy` actions copy text. Other kinds show only where the
+host can run them.
+
+```json
+{
+  "type": "actions",
+  "props": {
+    "items": [
+      {
+        "id": "open",
+        "title": "Open in Linear",
+        "kind": "url",
+        "url": "https://linear.app/acme/issue/ENG-142",
+        "primary": true
+      },
+      {
+        "id": "copy",
+        "title": "Copy link",
+        "kind": "copy",
+        "content": "https://linear.app/acme/issue/ENG-142"
+      }
+    ]
+  }
+}
+```
+
+### chart
+
+`line`, `area`, `bar`, `stacked`, `sparkline`, or `heatmap`. `previous` values draw a dashed line.
+`null` is a gap. `limit` draws a dashed reference line.
+
+```json
+{
+  "type": "chart",
+  "props": {
+    "kind": "line",
+    "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "series": [
+      {
+        "label": "Visits",
+        "values": [820, 900, null, 1010, 1180],
+        "previous": [700, 760, 790, 810, 820]
+      }
+    ],
+    "format": "compact",
+    "limit": { "value": 1100, "label": "Capacity" },
+    "caption": "Dashed line: the previous week."
+  }
+}
+```
+
+### breakdown
+
+Parts of a whole as a bar or a ring. Use it in place of a pie chart.
+
+```json
+{
+  "type": "breakdown",
+  "props": {
+    "format": "currency:USD",
+    "items": [
+      { "label": "Compute", "value": 4200 },
+      { "label": "Storage", "value": 1800 },
+      { "label": "Overage", "value": 400, "tone": "warning" }
+    ]
+  }
+}
+```
+
+### list
+
+Rows with an optional lead and trailing value. Rows after `max` are behind an "N more" control.
+
+```json
+{
+  "type": "list",
+  "props": {
+    "max": 3,
+    "items": [
+      {
+        "title": "Ana Souza",
+        "subtitle": "Web",
+        "lead": { "kind": "rank", "value": 1 },
+        "trailing": { "kind": "value", "value": 38 }
+      },
+      {
+        "title": "Leo Park",
+        "lead": { "kind": "avatar", "value": "Leo Park" },
+        "trailing": { "kind": "delta", "value": 4.2, "format": "percent" }
+      }
+    ]
+  }
+}
+```
+
+### timeline
+
+`steps` for a process and `agenda` for a schedule.
+
+```json
+{
+  "type": "timeline",
+  "props": {
+    "variant": "steps",
+    "entries": [
+      { "time": "09:10", "title": "Build", "state": "done" },
+      { "time": "09:15", "title": "Integration tests", "state": "failed", "detail": "2 failures" },
+      { "title": "Publish", "state": "upcoming" }
+    ]
+  }
+}
+```
+
+### gallery
+
+Image cards in 2 or 3 columns.
+
+```json
+{
+  "type": "gallery",
+  "props": {
+    "columns": 2,
+    "items": [
+      {
+        "image": "https://example.com/hero.png",
+        "title": "Hero banner",
+        "badge": { "label": "Approved", "tone": "success" }
+      },
+      {
+        "image": "https://example.com/social.png",
+        "title": "Social card",
+        "meta": ["1200×630", "PNG"]
+      }
+    ]
+  }
+}
+```
+
+### draft
+
+A message for the operator to send. A `copy` or `prompt_session` action with
+`"content": "$active_draft"` uses the variant the operator selected.
+
+```json
+{
+  "type": "draft",
+  "props": {
+    "kind": "email",
+    "fields": [{ "label": "To", "value": "ops@acme.com" }],
+    "body": "Hi team, the fix ships today.",
+    "variants": [
+      { "id": "short", "label": "Short", "body": "Hi team, the fix ships today." },
+      {
+        "id": "warm",
+        "label": "Warm",
+        "body": "Hello everyone, thanks for the patience. The fix ships today."
+      }
+    ]
+  }
+}
+```
+
+### sources
+
+Numbered sources for the `[n]` markers in sibling Markdown.
+
+```json
+{
+  "type": "sources",
+  "props": {
+    "items": [
+      {
+        "id": "memo",
+        "title": "Onboarding change memo",
+        "site": "notion.so",
+        "url": "https://notion.so/acme/onboarding"
+      }
+    ]
+  }
+}
+```
+
+### choice
+
+A question with 2 to 5 options. When the operator selects an option, CompozyOS asks for
+confirmation and then sends the option title to the same session.
+
+```json
+{
+  "type": "choice",
+  "props": {
+    "question": "What should the agent do next?",
+    "options": [
+      { "id": "deep", "title": "Break the lift down by plan", "recommended": true },
+      { "id": "stop", "title": "Stop here" }
+    ]
+  }
+}
+```
+
+</section>

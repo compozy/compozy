@@ -30,7 +30,7 @@ func terminalSignalBundle(id, signal string) outputBundle {
 }
 
 func terminalInputRequestsBundle(requests TerminalInputRequests) outputBundle {
-	value := map[string]any{"pending": requests.Pending, "resolved": requests.Resolved}
+	value := map[string]any{statusOTelPending: requests.Pending, "resolved": requests.Resolved}
 	return outputBundle{
 		jsonValue: value,
 		json:      terminalHTTPJSON(value),

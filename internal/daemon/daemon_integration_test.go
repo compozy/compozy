@@ -3296,7 +3296,11 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := store.SessionDBFile(dir)
-		history, err := sessiondb.OpenSessionDB(ctx, store.SessionDBOwner{SessionID: meta.ID, WorkspaceID: workspace.ID}, path)
+		history, err := sessiondb.OpenSessionDB(
+			ctx,
+			store.SessionDBOwner{SessionID: meta.ID, WorkspaceID: workspace.ID},
+			path,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3308,7 +3312,8 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		var ownerPage, pageSize int
-		if err := db.QueryRowContext(ctx, "SELECT rootpage FROM sqlite_master WHERE name = 'session_db_owner'").Scan(&ownerPage); err != nil {
+		if err := db.QueryRowContext(ctx, "SELECT rootpage FROM sqlite_master WHERE name = 'session_db_owner'").
+			Scan(&ownerPage); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {

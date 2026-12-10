@@ -4200,6 +4200,11 @@ func TestRepositoryCheckReady(t *testing.T) {
 }
 
 func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
+	t.Run("Should atomically store and filter workspace-scoped annotations", func(t *testing.T) {
+		t.Parallel()
+		testSessionAnnotationStore(t)
+	})
+
 	t.Run("Should retain Global sessions without exposing them in project listings", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -4410,6 +4415,91 @@ func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
 			t.Fatalf("sessions[0].ACPSessionID = %#v, want acp-123", sessions[0].ACPSessionID)
 		}
 	})
+}
+
+// UT-023: the annotation writer and both durable catalog reads share the same identity rules.
+func testSessionAnnotationStore(t *testing.T) {
+	t.Helper()
+	ctx, db := t.Context(), openTestGlobalDB(t)
+	alpha := registerWorkspaceForGlobalTests(t, db, "annotation-alpha", t.TempDir())
+	beta := registerWorkspaceForGlobalTests(t, db, "annotation-beta", t.TempDir())
+	at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	annotation := store.SessionAnnotation{Namespace: "team", Key: " group ", Kind: "member", Name: "worker", Fold: true}
+	for _, row := range []struct {
+		id, workspace string
+		annotation    *store.SessionAnnotation
+	}{
+		{id: "owner", workspace: alpha, annotation: &annotation},
+		{id: "candidate", workspace: alpha},
+		{id: "plain", workspace: alpha},
+		{id: "other-workspace", workspace: beta, annotation: &annotation},
+	} {
+		info := sessionInfoForWorkspaceStateIndexTest(row.id, row.workspace, "stopped", at)
+		info.Annotation = row.annotation
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := store.SessionAnnotationUpdate{
+		SessionID: "candidate", WorkspaceID: alpha, ProfileID: store.DefaultProfileID, Namespace: "team",
+		Annotation: &store.SessionAnnotation{Namespace: "team"},
+	}
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationInvalid) {
+		t.Fatalf("partial annotation error = %v", err)
+	}
+	update.Annotation = &annotation
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+		t.Fatalf("duplicate annotation error = %v", err)
+	}
+	lens := store.ReadScope{ProfileID: store.DefaultProfileID}
+	rows, err := db.ListSessions(ctx, SessionListQuery{ReadScope: lens, WorkspaceID: alpha})
+	if err != nil || len(rows) != 3 || slices.ContainsFunc(rows, func(row store.SessionInfo) bool {
+		return (row.ID == "owner") != (row.Annotation != nil)
+	}) {
+		t.Fatalf("workspace annotations after refused writes = %+v, %v", rows, err)
+	}
+	filter := &store.SessionAnnotationFilter{Namespace: annotation.Namespace, Key: annotation.Key}
+	page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+		ReadScope: lens, WorkspaceID: alpha, AnnotationFilter: filter, Limit: 1, Sort: sessionCatalogSortRecent,
+	})
+	if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != "owner" ||
+		page.Sessions[0].Annotation == nil || *page.Sessions[0].Annotation != annotation {
+		t.Fatalf("annotation catalog page = %+v, %v", page, err)
+	}
+	rows, err = db.ListSessions(ctx, SessionListQuery{ReadScope: lens, WorkspaceID: beta, AnnotationFilter: filter})
+	if err != nil || len(rows) != 1 || rows[0].ID != "other-workspace" {
+		t.Fatalf("annotation lookup in other workspace = %+v, %v", rows, err)
+	}
+	assertSessionAnnotationCAS(t, db, alpha, &annotation)
+}
+
+func assertSessionAnnotationCAS(t *testing.T, db *GlobalDB, workspace string, annotation *store.SessionAnnotation) {
+	t.Helper()
+	ctx := t.Context()
+	update := store.SessionAnnotationUpdate{
+		SessionID: "owner", WorkspaceID: workspace, ProfileID: store.DefaultProfileID,
+		Namespace: "another-extension", ExpectedKey: annotation.Key,
+	}
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+		t.Fatalf("foreign clear error = %v", err)
+	}
+	update.Namespace = annotation.Namespace
+	update.ExpectedKey = ""
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+		t.Fatalf("stale clear error = %v", err)
+	}
+	update.ExpectedKey = annotation.Key
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	update.SessionID, update.ExpectedKey, update.Annotation = "candidate", "", annotation
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := db.SessionAnnotationsByIDs(ctx, []string{"owner", "candidate"})
+	if err != nil || len(entries) != 1 || entries["candidate"].Annotation != *annotation {
+		t.Fatalf("annotations after clear and reassign = %+v, %v", entries, err)
+	}
 }
 
 func TestGlobalDBRegisterSessionUpsertsProvider(t *testing.T) {
@@ -5911,6 +6001,14 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"failure_seen_at",
 				"pinned_at",
 				"pin_position",
+				"annotation_namespace",
+				"annotation_key",
+				"annotation_kind",
+				"annotation_name",
+				"annotation_fold",
+				"annotation_intent",
+				"stop_actor",
+				"stop_seq",
 			},
 		)
 	})

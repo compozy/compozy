@@ -120,6 +120,13 @@ func sideDispatchMessage(s *Session, req *promptRequest, replay, question string
 		meta.ImportedContext.Consumed == nil && req.delivery == PromptDeliveryNormal {
 		question = sideBoundary + "\n\n" + question
 	}
+	if meta.Lineage != nil && meta.Lineage.Kind == store.LineageKindMove && replay != "" &&
+		strings.HasPrefix(question, "<compozy-environment-change>") {
+		const closeNotice = "</compozy-environment-change>"
+		if notice, continuation, found := strings.Cut(question, closeNotice); found {
+			return notice + closeNotice + "\n\n" + promptWithResumeReplay(replay, continuation)
+		}
+	}
 	return promptWithResumeReplay(replay, question)
 }
 

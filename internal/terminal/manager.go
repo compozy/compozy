@@ -41,24 +41,25 @@ type tombstone struct {
 
 // Service is the daemon-owned terminal domain authority.
 type Service struct {
-	pty             terminalpty.PTY
-	workspaces      WorkspaceResolver
-	executionRoot   ExecutionRootResolver
-	worktreeRoot    WorktreeRootResolver
-	profileNames    ProfileNameResolver
-	settings        SettingsProvider
-	environment     EnvironmentProvider
-	profiles        ProfileGuard
-	execApprovals   ExecAuthorizer
-	registerProcess processRegister
-	events          *Notifier
-	journal         Journal
-	logger          *slog.Logger
-	now             func() time.Time
-	entropy         io.Reader
-	inputRequestTTL time.Duration
-	agentNiceness   int
-	accountShell    AccountShellResolver
+	sessionWriteGuard func(context.Context, string) (context.Context, func(), error)
+	pty               terminalpty.PTY
+	workspaces        WorkspaceResolver
+	executionRoot     ExecutionRootResolver
+	worktreeRoot      WorktreeRootResolver
+	profileNames      ProfileNameResolver
+	settings          SettingsProvider
+	environment       EnvironmentProvider
+	profiles          ProfileGuard
+	execApprovals     ExecAuthorizer
+	registerProcess   processRegister
+	events            *Notifier
+	journal           Journal
+	logger            *slog.Logger
+	now               func() time.Time
+	entropy           io.Reader
+	inputRequestTTL   time.Duration
+	agentNiceness     int
+	accountShell      AccountShellResolver
 
 	mu                  sync.RWMutex
 	terminals           map[terminalKey]*session

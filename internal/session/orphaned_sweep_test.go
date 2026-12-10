@@ -153,7 +153,8 @@ func TestSweepOrphanedSessions(t *testing.T) {
 	if len(result.RetainedInstanceMain) != 1 || result.RetainedInstanceMain[0] != mainSessionID {
 		t.Fatalf("retained instance main = %v, want [sess-main]", result.RetainedInstanceMain)
 	}
-	if !catalog.has(budgetSessionID) || !catalog.has(mainSessionID) || !catalog.has(live.ID) || !catalog.has(emptySessionID) {
+	if !catalog.has(budgetSessionID) || !catalog.has(mainSessionID) || !catalog.has(live.ID) ||
+		!catalog.has(emptySessionID) {
 		t.Fatal("sweep removed a retained or live row")
 	}
 	if catalog.has(removeSessionID) {
@@ -192,7 +193,8 @@ func TestSweepOrphanedSessionsRequiresOwnershipReader(t *testing.T) {
 		}
 		h := newHarness(t, WithSessionCatalog(catalog))
 		result, err := h.manager.SweepOrphanedSessions(t.Context())
-		if err == nil || !strings.Contains(err.Error(), "token ownership reader is unavailable") || len(result.Removed) != 0 {
+		if err == nil || !strings.Contains(err.Error(), "token ownership reader is unavailable") ||
+			len(result.Removed) != 0 {
 			t.Fatalf("SweepOrphanedSessions() = %+v, %v, want refusal", result, err)
 		}
 		if _, ok := catalog.get(orphanSessionID); !ok {

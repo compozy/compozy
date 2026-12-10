@@ -89,6 +89,6 @@ and two stories; production floating windows use `--shadow-elevated`, which
 `Accordion`/`Collapsible`, `Avatar*`, `Tooltip`, `Toast (Sonner)`,
 `DataSurface`, `Filters` builder menus, `Timeline`, `OwnerAvatar` palette,
 `Dock` (decision dock — NOT the OS dock; naming collision, disambiguate in
-prose), chart family (`DayAreaChart`, `DayStackedBars`, `QueueHealthSparkline`,
+prose), chart family (`Chart` — line, area, bar, stacked, sparkline, heatmap — `QueueHealthSparkline`,
 `StatusBreakdown`, `PriorityBars`), `QrCode`, `Logo`, ~35 brand logos.
 When a prototype needs one, mirror the production contract here first.

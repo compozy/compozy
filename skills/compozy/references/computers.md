@@ -26,6 +26,19 @@ can combine computers in one view or scope a window to one computer. Each folder
 
 Call native tools with a declared `remote_scope` using an optional `computer` name or ID. `compozy__session_list` with `{"computer":"devbox"}` lists sessions in User on the destination. Supply the destination's workspace name or ID in `workspace` to list a project. The source session policy, pre-call hooks and approvals apply before the destination checks the device's scopes and its own operator policy. The result is the destination's result and `_meta.computer_id` identifies where it ran. A session confined to workspace paths receives `tool_forward_denied`. Session-bound Goal reports and controller-local tools return `tool_not_forwardable` when given `computer`.
 
+## Move a session to another computer
+
+The controller moves a running session, with its conversation and code, between any two linked
+computers, including back to this computer: `compozy session move-to-computer <session> --to <name|id|local>`
+(`--computer` selects a remote source). It needs Compozy Pro, `session_move/1` in each computer's
+`GET /api/status/identity` `capabilities`, a connected target with `local_run_agents` on, and the
+source's `signing_jwk` and `signing_kid` in the account computer list
+(`move_source_key_unavailable` otherwise). The controller's device needs `sessions:operate`,
+`terminal:operate` and `files:write` on the source and `sessions:operate` and `files:write` on the
+target (`move_scope_missing`). A browser on a hosted route can read move status only. Agents
+propose with `compozy__session_computer_move_propose` and never start a move. Flow, states and
+errors: `references/runtime-operations.md` "Continue on another computer".
+
 ## Automatic session placement
 
 - Read `GET /api/host/resources` locally or through a computer's bridge. It reports logical CPUs, CPU utilization, physical memory in bytes, and a sample timestamp. Auto uses samples up to 15 seconds old and falls back to weight when all eligible computers lack usable samples.

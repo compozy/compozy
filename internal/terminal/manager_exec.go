@@ -74,6 +74,12 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err != nil {
 		return nil, err
 	}
+	ctx, releaseMove, err := m.guardSessionWrite(ctx, request.Actor.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	releaseMove = sync.OnceFunc(releaseMove)
+	defer releaseMove()
 	lease := releaseWorktree
 	releaseWorktree = nil
 	run, err := m.startExec(ctx, request, argv, lease)
@@ -93,6 +99,7 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 		m.trackUnpublishedExec(run)
 	}
 	m.startExecLifecycle(run, request, argv)
+	releaseMove()
 	return m.awaitExecResult(ctx, run, request, yield)
 }
 

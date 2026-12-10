@@ -68,6 +68,7 @@ type hostedCloud interface {
 }
 
 type HostOptions struct {
+	MoveKeyRetirement    func(context.Context, remoteproto.ComputerID, func() error) error
 	Now                  func() time.Time
 	Clock                clockwork.Clock
 	Logger               *slog.Logger

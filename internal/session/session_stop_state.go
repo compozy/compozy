@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -137,11 +138,11 @@ func (s *Session) finishPromptSetup() {
 }
 
 func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bool, <-chan struct{}, error) {
-	return s.prepareStopWithIdleGuard(now, cause, detail, false)
+	return s.prepareStopWithIdleGuard(now, cause, detail, false, stopActorForRequest(context.Background(), cause))
 }
 
 func (s *Session) prepareStopWithIdleGuard(
-	now time.Time, cause StopCause, detail string, idleOnly bool,
+	now time.Time, cause StopCause, detail string, idleOnly bool, actor string,
 ) (bool, <-chan struct{}, error) {
 	if s == nil {
 		return false, nil, errors.New("session: session is required")
@@ -180,6 +181,7 @@ func (s *Session) prepareStopWithIdleGuard(
 			return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 		}
 		s.applyStopCauseLocked(cause, detail)
+		s.pendingStopActor = actor
 		s.State = StateStopping
 		s.stopStartedAt = now
 		if !now.IsZero() {

@@ -33,7 +33,9 @@ Also read the applicable references below before the operation. Paths are relati
 - Loop executions, quarantine recovery, scheduler controls, session orchestration, subagent delegation, safe spawn, and archived Task export: references/tasks-and-orchestration.md.
 - Loops and Goals: author, run, approve, observe, stop and `/goal`: references/loops.md.
 - Extension install, build, dev, publish, remove, kits, secrets and hooks: references/extensions.md.
+- Start and inspect a Swarm, add member sessions, and configure defaults: references/swarm.md.
 - Extension code, manifests, permissions, SDK declarations and palette contributions: references/extension-authoring.md; references/extensions.md.
+- Discover, read and develop session panels: references/session-panels.md.
 - Config keys/defaults/scopes/apply lifecycle, including `runtime_mcp` and `external_default`; Automations and suggestions: references/configuration.md.
 - For Remote Computers cloud readiness, verification keys and sign-in policy, read references/computers.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.

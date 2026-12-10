@@ -93,6 +93,8 @@ func renderHookContracts(specs []extensioncontract.HookContractSpec) ([]byte, er
 
 func renderCapabilityContracts(contracts []extensioncontract.ProvideCapabilityContract) ([]byte, error) {
 	file := newGeneratedFile()
+	file.Const().Id("TranscriptComponentsFloor").Op("=").Lit(extensioncontract.TranscriptComponentsFloor)
+	file.Line()
 	requiredMethods := jen.Dict{}
 	for _, contract := range contracts {
 		methods := make([]jen.Code, 0, len(contract.Methods))

@@ -122,7 +122,7 @@ func jsonValueHasMCPAuthReason(value any, depth int) bool {
 
 func jsonReasonFieldHasMCPAuthReason(key string, value any) bool {
 	switch strings.TrimSpace(key) {
-	case jsonReasonFieldReason, "reason_code", "reason_codes", "code", "diagnostic_code":
+	case jsonReasonFieldReason, "reason_code", "reason_codes", reportEvidenceCodeKey, "diagnostic_code":
 	default:
 		return false
 	}
