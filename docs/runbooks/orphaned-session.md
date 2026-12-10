@@ -62,4 +62,5 @@ telemetry `event_summaries` remains the audit-log safety net for the missing his
   idempotency, instance-main and budget retention, and subagent export.
 - `internal/api/core/session_detail_orphaned_test.go` covers the `200` + diagnostic detail read.
 - `internal/daemon/boot_orphan_sessions_test.go` covers the non-fatal sweep and corruption
-  classification.
+  classification; `internal/daemon/daemon_integration_test.go` covers boot with a real corrupt
+  `events.db`.

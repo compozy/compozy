@@ -30,6 +30,10 @@ func (m *Manager) registerChildSettleWake(ctx context.Context, info *Info) error
 	if err != nil {
 		return err
 	}
+	// An orphaned parent has no directory left to append the registration event to.
+	if parent.State == StateOrphaned {
+		return nil
+	}
 	if parent.InstanceID == "" || parent.WorkspaceID != info.WorkspaceID || parent.ProfileID != info.ProfileID {
 		return nil
 	}
@@ -55,6 +59,10 @@ func (m *Manager) automaticChildWake(ctx context.Context, info *Info) (bool, err
 	}
 	if err != nil {
 		return false, err
+	}
+	// An orphaned parent has no directory left to read the wake coverage from.
+	if parent.State == StateOrphaned {
+		return false, nil
 	}
 	// Enrollment and coverage belong to the original parent, including an archived
 	// predecessor. The bridge resolves and checks the instance's current main.
