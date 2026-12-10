@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, http, HttpResponse } from "msw";
+import { userEvent, within } from "storybook/test";
 
 import { storybookMswParameters } from "@/storybook/msw";
 import {
@@ -7,7 +8,8 @@ import {
   StorybookWorkspaceSetup,
   appRouteParameters,
 } from "@/storybook/route-story-meta";
-import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+import { accountStatusStoryFixture } from "@/systems/account/mocks/handlers";
+import { DEFAULT_COMPUTERS_LIST, DEFAULT_REMOTE_STATUS } from "@/systems/computers/mocks/handlers";
 
 const meta: Meta<typeof StorybookRouteCanvas> = {
   title: "systems/settings/routes/SettingsComputers",
@@ -81,6 +83,76 @@ export const Error: Story = {
       settings: [
         http.get("/api/computers", () =>
           HttpResponse.json({ error: "Failed to load computers" }, { status: 500 })
+        ),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const RemoteLinkActivation: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/settings/computers"),
+    ...storybookMswParameters({
+      settings: [
+        http.get("/api/account", () =>
+          HttpResponse.json({
+            ...accountStatusStoryFixture,
+            state: "signed_out",
+            signed_in: false,
+            source: null,
+            email: "",
+            device: null,
+            installation_linked: false,
+          })
+        ),
+        http.get("/api/remote", () =>
+          HttpResponse.json({
+            ...DEFAULT_REMOTE_STATUS,
+            computer_id: "",
+            enabled: false,
+            control_link: "disconnected",
+            entitlement: null,
+          })
+        ),
+        http.post("/api/remote/link", () =>
+          HttpResponse.json({
+            attempt_id: "att_story_link",
+            verification_uri: "https://cloud.compozy.com/activate",
+            user_code: "QHXT-WLMP",
+            expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+          })
+        ),
+        http.get(
+          "/api/account/sign-in/events",
+          () =>
+            new HttpResponse(new ReadableStream(), {
+              headers: { "Content-Type": "text/event-stream" },
+            })
+        ),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("switch", { name: "Remote access" })
+    );
+  },
+};
+
+export const CloudUnavailable: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/settings/computers"),
+    ...storybookMswParameters({
+      settings: [
+        http.get("/api/computers/available", () =>
+          HttpResponse.json(
+            { code: "account_cloud_unreachable", error: "Can't reach Compozy Cloud." },
+            { status: 503 }
+          )
         ),
       ],
     }),
