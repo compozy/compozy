@@ -1,16 +1,22 @@
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, ChevronRight } from "@compozy/ui/icons";
+import { AlertTriangle, ChevronRight, Repeat2 } from "@compozy/ui/icons";
 
 import {
   Button,
+  cn,
   Empty,
+  Eyebrow,
   Panel,
-  Pill,
   Section,
   SkeletonRegion,
   StateGlyph,
   Surface,
 } from "@compozy/ui";
+
+import { useAgentIdentityView } from "@/systems/agent";
+import { AgentIdentityMark } from "@/systems/agent/components/agent-identity-mark";
+import { useSessionCreateActions } from "@/systems/session";
+import { WorkspaceBadge } from "@/systems/workspace";
 
 import { useElapsedNowSeconds } from "../hooks/use-elapsed-ticker";
 import { formatHomeDurationSeconds } from "../lib/home-formatters";
@@ -19,29 +25,29 @@ import {
   HOME_RUN_ROW_CLASS,
   HOME_RUN_SUBTITLE_CLASS,
   HOME_RUN_TITLE_CLASS,
+  HOME_ZONE_PAIR_CLASS,
 } from "./home-zone-shape";
 import { HomeWorkingNowSkeleton } from "./home-zone-skeletons";
-import { useAgentIdentityView } from "@/systems/agent";
-import { AgentIdentityMark } from "@/systems/agent/components/agent-identity-mark";
-import { useSessionCreateActions } from "@/systems/session";
-import { WorkspaceBadge } from "@/systems/workspace";
 
 export interface HomeWorkingNowProps {
   cards: HomeRunCardModel[];
+  sessions?: HomeRunCardModel[];
+  loops?: HomeRunCardModel[];
+  sessionCount?: number;
+  loopCount?: number;
   total: number;
   status: HomeWorkingNowStatus;
   errorMessage?: string | null;
   liveEnabled?: boolean;
 }
 
-function HomeRunCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
+function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
   // An unnamed session falls back to its agent, which reads by label, never by slug.
   const { label } = useAgentIdentityView(card.agentName, card.agentScope);
   const title = card.title === card.agentName ? label : card.title;
   const ticked =
     card.elapsedBaseSeconds + Math.max(0, nowSeconds - Math.floor(card.baseAtMs / 1000));
 
-  // One row of the shared live-work card: rows divide, the card carries the edge.
   const body = (
     <div
       className={`${HOME_RUN_ROW_CLASS} transition-colors duration-base hover:bg-surface-2`}
@@ -58,11 +64,6 @@ function HomeRunCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds:
             state="working"
           />
           <span className="truncate">{title}</span>
-          {card.kind === "task_run" ? (
-            <Pill size="xs" tone="neutral">
-              task run
-            </Pill>
-          ) : null}
         </div>
         <p className={HOME_RUN_SUBTITLE_CLASS}>
           {card.project ? (
@@ -93,19 +94,119 @@ function HomeRunCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds:
       </Link>
     );
   }
-  if (card.runLink) {
+  return body;
+}
+
+function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
+  const ticked =
+    card.elapsedBaseSeconds + Math.max(0, nowSeconds - Math.floor(card.baseAtMs / 1000));
+  const stepsTotal = card.stepsTotal ?? 0;
+  const stepsDone = card.stepsDone ?? 0;
+  const share = stepsTotal > 0 ? Math.min(1, stepsDone / stepsTotal) : 0;
+
+  const body = (
+    <div
+      className={`${HOME_RUN_ROW_CLASS} transition-colors duration-base hover:bg-surface-2`}
+      data-slot="home-loop-card"
+    >
+      <div className="min-w-0">
+        <div className={HOME_RUN_TITLE_CLASS}>
+          <StateGlyph state={card.loopStatus === "waiting" ? "attention" : "running"} />
+          <Repeat2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{card.title}</span>
+        </div>
+        <p className={HOME_RUN_SUBTITLE_CLASS}>
+          {card.project ? (
+            <WorkspaceBadge
+              className="max-w-40 shrink-[1000]"
+              data-testid={`home-run-card-project-${card.key}`}
+              identity={card.project.badge}
+            />
+          ) : null}
+          <span className="min-w-0 truncate">{card.subtitle}</span>
+        </p>
+      </div>
+      <span className="flex items-center gap-3">
+        {stepsTotal > 0 ? (
+          <span
+            aria-hidden="true"
+            className="h-1 w-14 overflow-hidden rounded-pill bg-surface-2 max-[760px]:hidden"
+          >
+            <span
+              className="block h-full rounded-pill bg-viz-bar"
+              style={{ width: `${Math.round(share * 100)}%` }}
+            />
+          </span>
+        ) : null}
+        <span className="text-meta tabular-nums text-muted-foreground">
+          {formatHomeDurationSeconds(ticked, "clock")}
+        </span>
+      </span>
+    </div>
+  );
+
+  if (card.loopRunLink) {
+    const workspace = card.project?.binding ?? card.loopRunLink.workspaceId;
     return (
       <Link
         className="block min-w-0 focus-visible:shadow-focus-inset focus-visible:outline-none"
-        params={{ id: card.runLink.taskId, runId: card.runLink.runId }}
-        search={card.project ? { workspace: card.project.binding } : undefined}
-        to="/tasks/$id/runs/$runId"
+        params={{ runId: card.loopRunLink.runId }}
+        search={workspace ? { workspace } : undefined}
+        to="/loop-runs/$runId"
       >
         {body}
       </Link>
     );
   }
   return body;
+}
+
+function HomeWorkingColumn({
+  label,
+  total,
+  items,
+  showHead,
+  viewAllTo,
+  nowSeconds,
+}: {
+  label: string;
+  total: number;
+  items: readonly HomeRunCardModel[];
+  showHead: boolean;
+  viewAllTo: "/sessions" | "/loop-runs";
+  nowSeconds: number;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {showHead ? (
+        <Eyebrow className="flex items-center gap-1.5 px-1 text-subtle">
+          {label} <span className="font-mono text-micro text-faint">{total}</span>
+        </Eyebrow>
+      ) : null}
+      <Panel
+        bodyClassName="p-0"
+        className="overflow-hidden"
+        foot={
+          total > items.length ? (
+            <Button nativeButton={false} render={<Link to={viewAllTo} />} size="sm" variant="link">
+              View all {total}
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="divide-y divide-line-soft">
+          {items.map(card =>
+            card.kind === "loop_run" ? (
+              <HomeLoopCard card={card} key={card.key} nowSeconds={nowSeconds} />
+            ) : (
+              <HomeSessionCard card={card} key={card.key} nowSeconds={nowSeconds} />
+            )
+          )}
+        </div>
+      </Panel>
+    </div>
+  );
 }
 
 function HomeWorkingNowEmpty({ onStartSession }: { onStartSession: () => void }) {
@@ -119,8 +220,8 @@ function HomeWorkingNowEmpty({ onStartSession }: { onStartSession: () => void })
   );
 }
 
-// A source failed while others returned cards: the list is shown but flagged
-// incomplete so a dropped session/run is never passed off as "all of it".
+// A source failed while another returned cards: the list is shown but flagged
+// incomplete so a dropped session or Loop is never passed off as "all of it".
 function HomeWorkingNowPartialNote() {
   return (
     <div
@@ -133,21 +234,107 @@ function HomeWorkingNowPartialNote() {
   );
 }
 
-/**
- * Zone 3a — live run cards for active sessions and task runs; a single shared
- * ticker keeps every elapsed timer in lockstep. A failed read renders an error
- * (not a false "nothing here"), and a partial read shows what loaded but flags
- * the gap.
- */
-export function HomeWorkingNow({
-  cards,
-  total,
+function resolveWorkingNowGroups(props: HomeWorkingNowProps): {
+  sessions: HomeRunCardModel[];
+  loops: HomeRunCardModel[];
+  sessionTotal: number;
+  loopTotal: number;
+  both: boolean;
+  headerLinkTo: "/loop-runs" | "/sessions";
+  headerLinkLabel: string;
+} {
+  const sessions = props.sessions ?? props.cards.filter(card => card.kind === "session");
+  const loops = props.loops ?? props.cards.filter(card => card.kind === "loop_run");
+  const sessionTotal = props.sessionCount ?? sessions.length;
+  const loopTotal = props.loopCount ?? loops.length;
+  const both = sessions.length > 0 && loops.length > 0;
+  const loopsOnly = sessions.length === 0 && loops.length > 0;
+  return {
+    sessions,
+    loops,
+    sessionTotal,
+    loopTotal,
+    both,
+    headerLinkTo: loopsOnly ? "/loop-runs" : "/sessions",
+    headerLinkLabel: loopsOnly ? "Open Loop runs" : "Open sessions",
+  };
+}
+
+function HomeWorkingNowBody({
   status,
   errorMessage,
-  liveEnabled = true,
-}: HomeWorkingNowProps) {
+  cardsLength,
+  sessions,
+  loops,
+  sessionTotal,
+  loopTotal,
+  both,
+  nowSeconds,
+  onStartSession,
+}: {
+  status: HomeWorkingNowStatus;
+  errorMessage?: string | null;
+  cardsLength: number;
+  sessions: readonly HomeRunCardModel[];
+  loops: readonly HomeRunCardModel[];
+  sessionTotal: number;
+  loopTotal: number;
+  both: boolean;
+  nowSeconds: number;
+  onStartSession: () => void;
+}) {
+  if (status === "error") {
+    return (
+      <Empty
+        data-slot="home-working-now-error"
+        description={errorMessage ?? "Try again in a moment."}
+        icon={AlertTriangle}
+        title="Couldn't load live work"
+      />
+    );
+  }
+  if (cardsLength === 0) {
+    return <HomeWorkingNowEmpty onStartSession={onStartSession} />;
+  }
+  return (
+    <>
+      {status === "partial" ? <HomeWorkingNowPartialNote /> : null}
+      <div className={both ? cn(HOME_ZONE_PAIR_CLASS, "items-start") : undefined}>
+        {sessions.length > 0 ? (
+          <HomeWorkingColumn
+            items={sessions}
+            label="Sessions"
+            nowSeconds={nowSeconds}
+            showHead={both}
+            total={sessionTotal}
+            viewAllTo="/sessions"
+          />
+        ) : null}
+        {loops.length > 0 ? (
+          <HomeWorkingColumn
+            items={loops}
+            label="Loops"
+            nowSeconds={nowSeconds}
+            showHead={both}
+            total={loopTotal}
+            viewAllTo="/loop-runs"
+          />
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Zone 3 — live work cards for active sessions and live Loop runs; a single
+ * shared ticker keeps every elapsed timer in lockstep. Sessions and Loops sit
+ * side by side when both are active, and take full width when only one runs.
+ */
+export function HomeWorkingNow(props: HomeWorkingNowProps) {
+  const { cards, total, status, errorMessage, liveEnabled = true } = props;
   const nowSeconds = useElapsedNowSeconds(liveEnabled);
   const sessionCreate = useSessionCreateActions();
+  const groups = resolveWorkingNowGroups(props);
 
   // Its own read is still out: the zone in its loading shape, not a count of zero.
   if (status === "loading" && cards.length === 0) {
@@ -160,38 +347,34 @@ export function HomeWorkingNow({
 
   return (
     <Section
-      className="flex min-h-full flex-col"
       bodyClassName="flex flex-1 flex-col gap-2.5"
+      className="flex min-h-full flex-col"
       count={total}
       label="Working now"
       right={
-        <Button nativeButton={false} render={<Link to="/agents" />} size="sm" variant="link">
-          View agents
+        <Button
+          nativeButton={false}
+          render={<Link to={groups.headerLinkTo} />}
+          size="sm"
+          variant="link"
+        >
+          {groups.headerLinkLabel}
           <ChevronRight aria-hidden="true" />
         </Button>
       }
     >
-      {status === "error" ? (
-        <Empty
-          data-slot="home-working-now-error"
-          description={errorMessage ?? "Try again in a moment."}
-          icon={AlertTriangle}
-          title="Couldn't load live work"
-        />
-      ) : cards.length === 0 ? (
-        <HomeWorkingNowEmpty onStartSession={() => sessionCreate.openForAgent("")} />
-      ) : (
-        <>
-          {status === "partial" ? <HomeWorkingNowPartialNote /> : null}
-          <Panel bodyClassName="p-0" className="overflow-hidden">
-            <div className="divide-y divide-line-soft">
-              {cards.map(card => (
-                <HomeRunCard card={card} key={card.key} nowSeconds={nowSeconds} />
-              ))}
-            </div>
-          </Panel>
-        </>
-      )}
+      <HomeWorkingNowBody
+        both={groups.both}
+        cardsLength={cards.length}
+        errorMessage={errorMessage}
+        loopTotal={groups.loopTotal}
+        loops={groups.loops}
+        nowSeconds={nowSeconds}
+        onStartSession={() => sessionCreate.openForAgent("")}
+        sessionTotal={groups.sessionTotal}
+        sessions={groups.sessions}
+        status={status}
+      />
     </Section>
   );
 }

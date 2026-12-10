@@ -21,10 +21,7 @@ func TestRolesCommands(t *testing.T) {
 		provider := "anthropic"
 		model := "claude-opus-4-1"
 		roles := []RoleRecord{
-			{Role: "auto_title", Enabled: true, ResolutionMode: contract.RoleResolutionModeInherit,
-				FallbackChain: []contract.RoleFallbackStatus{}, Provenance: map[string]string{},
-				Diagnostics: []contract.RoleDiagnostic{}},
-			{Role: "coordinator", Enabled: true, ResolutionMode: contract.RoleResolutionModeBuiltin,
+			{Role: "auto_title", Enabled: true, ResolutionMode: contract.RoleResolutionModeBuiltin,
 				Provider: &provider, Model: &model,
 				FallbackChain: []contract.RoleFallbackStatus{{
 					Provider: "backup", Model: "backup-model", ReasoningEffort: "low",

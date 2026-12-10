@@ -1086,7 +1086,7 @@ func TestCollectDigest(t *testing.T) {
 		}
 	})
 
-	t.Run("Should use all five collectors when the policy omits context", func(t *testing.T) {
+	t.Run("Should use all four collectors when the policy omits context", func(t *testing.T) {
 		t.Parallel()
 		root, source := heartbeatWorkspace(t)
 		policy, err := Parse(
@@ -1104,9 +1104,6 @@ func TestCollectDigest(t *testing.T) {
 		now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 		scope := CollectorScope{ProfileID: "p", MainSessionID: "main", Now: now}
 		facts := CollectorFacts{
-			Tasks: []TaskFact{
-				{ID: "task", ProfileID: "p", OwnerKind: "agent_session", OwnerSessionID: "main", Status: "blocked"},
-			},
 			Sessions: []SessionFact{
 				{ID: "session", ProfileID: "p", Health: "stale", LastEventAt: now.Add(-2 * time.Hour), LastSeq: 1},
 			},
@@ -1121,10 +1118,17 @@ func TestCollectDigest(t *testing.T) {
 		for _, item := range digest.Items {
 			keys = append(keys, item.Key)
 		}
-		for _, key := range []string{"task:task:blocked", "health:session:stale", "idle:session:1", "auto:auto", "monitor:monitor"} {
+		for _, key := range []string{"health:session:stale", "idle:session:1", "auto:auto", "monitor:monitor"} {
 			if !slices.Contains(keys, key) {
 				t.Fatalf("missing %s in %v", key, keys)
 			}
+		}
+		retired, err := CollectDigest(scope, facts, []string{"task"}, "policy", "Check pending work.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(retired.Diagnostics, "unknown context.include: task") {
+			t.Fatalf("retired task collector diagnostics = %v, want unknown context.include: task", retired.Diagnostics)
 		}
 	})
 	t.Run("Should enforce scope and exclude the instance chain and hidden sessions", func(t *testing.T) {
@@ -1132,11 +1136,6 @@ func TestCollectDigest(t *testing.T) {
 		now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 		scope := CollectorScope{ProfileID: "p", MainSessionID: "main", ChainSessionIDs: []string{"old"}, Now: now}
 		facts := CollectorFacts{
-			Tasks: []TaskFact{
-				{ID: "owned", ProfileID: "p", OwnerKind: "agent_session", OwnerSessionID: "old", Status: "blocked"},
-				{ID: "pool", ProfileID: "p", Status: "blocked"},
-				{ID: "foreign", ProfileID: "q", OwnerKind: "agent_session", OwnerSessionID: "old", Status: "blocked"},
-			},
 			Sessions: []SessionFact{
 				{ID: "main", ProfileID: "p", Health: "dead"},
 				{ID: "old", ProfileID: "p", Health: "dead"},
@@ -1157,7 +1156,6 @@ func TestCollectDigest(t *testing.T) {
 			{Key: "health:visible:stale"},
 			{Key: "idle:visible:4"},
 			{Key: "monitor:own"},
-			{Key: "task:owned:blocked"},
 		}
 		if !slices.Equal(got.Items, want) {
 			t.Fatalf("items=%v want=%v", got.Items, want)

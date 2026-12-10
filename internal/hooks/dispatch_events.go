@@ -136,14 +136,6 @@ func CorrelationFromPayload(payload any) DispatchCorrelation {
 		return correlationFromTaskContext(typed.TaskContext)
 	case TaskStatusChangedPayload:
 		return correlationFromTaskContext(typed.TaskContext)
-	case TaskRunEnqueuedPayload:
-		return correlationFromTaskRunContext(typed.TaskRunContext)
-	case TaskRunPreClaimPayload:
-		return correlationFromTaskRunContext(typed.taskRunContextSnapshot())
-	case TaskRunPostClaimPayload:
-		return correlationFromTaskRunContext(typed.TaskRunContext)
-	case TaskRunLeasePayload:
-		return correlationFromTaskRunContext(typed.TaskRunContext)
 	case LoopLifecyclePayload:
 		return correlationFromLoopContext(typed.LoopContext)
 	case LoopGenerationPayload:
@@ -177,19 +169,6 @@ func correlationFromTaskContext(ctx TaskContext) DispatchCorrelation {
 		ActorKind:     strings.TrimSpace(ctx.ActorKind),
 		ActorID:       strings.TrimSpace(ctx.ActorID),
 		ReleaseReason: strings.TrimSpace(ctx.ReleaseReason),
-	}
-}
-
-func correlationFromTaskRunContext(ctx TaskRunContext) DispatchCorrelation {
-	return DispatchCorrelation{
-		TaskID:               strings.TrimSpace(ctx.TaskID),
-		RunID:                strings.TrimSpace(ctx.RunID),
-		LoopRunID:            strings.TrimSpace(ctx.LoopRunID),
-		WorkflowID:           strings.TrimSpace(ctx.WorkflowID),
-		ActorKind:            strings.TrimSpace(ctx.ActorKind),
-		ActorID:              strings.TrimSpace(ctx.ActorID),
-		ReleaseReason:        strings.TrimSpace(ctx.ReleaseReason),
-		CoordinatorSessionID: strings.TrimSpace(ctx.SessionID),
 	}
 }
 

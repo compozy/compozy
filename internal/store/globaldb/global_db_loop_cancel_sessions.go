@@ -20,7 +20,7 @@ type cancellationSessionSource struct {
 
 func listRunCancellationSessions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) ([]string, error) {
 	return listAndEnqueueCancellationSessions(
@@ -33,7 +33,7 @@ func listRunCancellationSessions(
 
 func listNodeCancellationSessions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) ([]string, error) {
 	return listAndEnqueueCancellationSessions(ctx, exec, mutation, looppkg.SessionCleanupCauseStop)
@@ -41,7 +41,7 @@ func listNodeCancellationSessions(
 
 func listAndEnqueueCancellationSessions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	cause looppkg.SessionCleanupCause,
 ) ([]string, error) {
@@ -54,7 +54,7 @@ func listAndEnqueueCancellationSessions(
 
 func enqueueCancellationSessions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	cause looppkg.SessionCleanupCause,
 	sources []cancellationSessionSource,
@@ -114,7 +114,7 @@ func enqueueCancellationSessions(
 
 func queryCancellationSessionSources(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) ([]cancellationSessionSource, error) {
 	bindingQuery := `SELECT 0 AS priority, binding.session_id, 'goal-binding' AS source_kind,
@@ -126,11 +126,11 @@ func queryCancellationSessionSources(
 	bindingArgs := []any{mutation.RunID, mutation.WorkspaceID}
 	if mutation.NodeID != "" {
 		bindingQuery += ` AND EXISTS (
-			SELECT 1 FROM task_runs AS task_run
+			SELECT 1 FROM loop_executions AS exec_row
 			JOIN loop_generation_outputs AS output
-			  ON output.loop_run_id = task_run.loop_run_id AND output.task_run_id = task_run.id
-			WHERE task_run.loop_run_id = binding.loop_run_id
-			  AND json_extract(task_run.metadata_json, '$.session_handle') = binding.handle
+			  ON output.loop_run_id = exec_row.loop_run_id AND output.execution_id = exec_row.id
+			WHERE exec_row.loop_run_id = binding.loop_run_id
+			  AND json_extract(exec_row.metadata_json, '$.session_handle') = binding.handle
 			  AND output.node_id = ?`
 		bindingArgs = append(bindingArgs, mutation.NodeID)
 		if mutation.ItemIndex != nil {
@@ -140,19 +140,21 @@ func queryCancellationSessionSources(
 		bindingQuery += `)`
 	}
 
-	taskQuery := `SELECT 1 AS priority, task_run.session_id, 'task-run' AS source_kind,
-		task_run.id AS source_id, 0 AS source_epoch, task_run.queued_at AS source_created_at
-		FROM task_runs AS task_run
-		JOIN loop_runs AS run ON run.id = task_run.loop_run_id
-		WHERE task_run.loop_run_id = ? AND task_run.workspace_id = ? AND task_run.run_kind = 'worker'
-		  AND length(trim(COALESCE(task_run.session_id, ''))) > 0
-		  AND task_run.session_id != COALESCE(run.origin_session_id, '')`
+	taskQuery := `SELECT 1 AS priority, exec_row.session_id, 'task-run' AS source_kind,
+		exec_row.id AS source_id, 0 AS source_epoch, exec_row.queued_at AS source_created_at
+		FROM loop_executions AS exec_row
+		JOIN loop_runs AS run ON run.id = exec_row.loop_run_id
+		WHERE exec_row.loop_run_id = ? AND exec_row.workspace_id = ?
+		  AND exec_row.kind IN ('worker', 'goal_segment')
+		  AND length(trim(COALESCE(exec_row.session_id, ''))) > 0
+		  AND exec_row.session_id != COALESCE(run.origin_session_id, '')`
 	taskArgs := []any{mutation.RunID, mutation.WorkspaceID}
 	if mutation.NodeID != "" {
-		taskQuery += ` AND json_extract(task_run.metadata_json, '$.node_id') = ?`
+		taskQuery += ` AND COALESCE(exec_row.node_id, json_extract(exec_row.metadata_json, '$.node_id')) = ?`
 		taskArgs = append(taskArgs, mutation.NodeID)
 		if mutation.ItemIndex != nil {
-			taskQuery += ` AND CAST(json_extract(task_run.metadata_json, '$.item_index') AS INTEGER) = ?`
+			taskQuery += ` AND COALESCE(exec_row.item_index,` +
+				` CAST(json_extract(exec_row.metadata_json, '$.item_index') AS INTEGER)) = ?`
 			taskArgs = append(taskArgs, *mutation.ItemIndex)
 		}
 	}

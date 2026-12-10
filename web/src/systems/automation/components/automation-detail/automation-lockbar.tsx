@@ -6,7 +6,7 @@ import { cn } from "@compozy/ui";
 import type { AutomationView } from "../../lib/automation-view";
 
 interface AutomationLockbarProps extends Omit<ComponentProps<"div">, "children"> {
-  view: Pick<AutomationView, "kind" | "name" | "source">;
+  view: Pick<AutomationView, "kind" | "name" | "source" | "retiredNote">;
 }
 
 /**
@@ -31,13 +31,17 @@ export function AutomationLockbar({ view, className, ...props }: AutomationLockb
       <Lock aria-hidden="true" className="mt-1 size-3 shrink-0 text-subtle" />
       {view.source === "config" ? (
         <p>
-          This automation is defined in configuration files. You can only turn it on or off here.
-          Lives in <code className="font-mono text-form-hint text-fg">config.toml</code> —{" "}
+          {view.retiredNote
+            ? "This automation is defined in configuration files and uses a retired task target. Switch it to an agent or Loop target in "
+            : "This automation is defined in configuration files. You can only turn it on or off here. Lives in "}
+          <code className="font-mono text-form-hint text-fg">config.toml</code> —{" "}
           <code className="font-mono text-form-hint text-fg">{`[[${table}]] name = "${view.name}"`}</code>
         </p>
       ) : (
         <p>
-          This automation is provided by an installed package. You can only turn it on or off here.
+          {view.retiredNote
+            ? "This automation is provided by an installed package and uses a retired task target."
+            : "This automation is provided by an installed package. You can only turn it on or off here."}
         </p>
       )}
     </div>

@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-
-	"github.com/compozy/compozy/internal/task"
 )
 
 func writeGenerationAttempt(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	generation int,
 	attempt NodeAttempt,

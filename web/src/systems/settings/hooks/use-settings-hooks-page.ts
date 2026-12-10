@@ -3,9 +3,12 @@ import { useRef, useState } from "react";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
+  buildHooksDisplayRows,
   SettingsApiError,
+  type HookCatalogEntry,
   type SettingsHookEntry,
   type SettingsHookRequest,
+  useHookCatalog,
   usePutSettingsHook,
   useSettingsHooks,
   useSettingsHooksExtensions,
@@ -37,6 +40,9 @@ export function useSettingsHooksPage() {
           workspace_id: activeWorkspaceId ?? undefined,
         } as const);
   const query = useSettingsHooks(filter);
+  const catalogQuery = useHookCatalog(
+    activeWorkspaceId ? { workspace: activeWorkspaceId } : undefined
+  );
   const capabilityQuery = useSettingsHooksExtensions();
   const hookMutation = usePutSettingsHook();
   const page = useSettingsPage({ currentSlug: "hooks" });
@@ -54,6 +60,11 @@ export function useSettingsHooksPage() {
     pending?.profile === destination && pending.workspaceId === pendingWorkspaceId;
 
   const hooks: SettingsHookEntry[] = query.data?.hooks ?? [];
+  const catalogHooks: HookCatalogEntry[] = catalogQuery.data?.hooks ?? [];
+  const displayRows = buildHooksDisplayRows(hooks, catalogHooks);
+  const liveRows = displayRows.filter(row => row.retirement === null);
+  const retiredCount = displayRows.length - liveRows.length;
+
   const toggleHookEnabled = (entry: SettingsHookEntry, enabled: boolean) => {
     const pending = pendingItem(entry.name);
     setPendingHook(pending);
@@ -71,14 +82,17 @@ export function useSettingsHooksPage() {
   };
   return {
     canMutateHooks: capabilityQuery.data?.transport_parity?.settings_http !== false,
+    catalogHooks,
     envelope: query.data ?? null,
     error: query.error ?? capabilityQuery.error,
-    handleRetry: () => void Promise.all([query.refetch(), capabilityQuery.refetch()]),
+    handleRetry: () =>
+      void Promise.all([query.refetch(), catalogQuery.refetch(), capabilityQuery.refetch()]),
     hookError: errorMessage(hookMutation.error),
     hooks,
     hooksCounts: {
-      enabled: hooks.filter(entry => entry.declaration.enabled !== false).length,
-      total: hooks.length,
+      enabled: liveRows.filter(row => row.enabled).length,
+      retired: retiredCount,
+      total: liveRows.length,
     },
     isLoading: query.isLoading || capabilityQuery.isLoading,
     pendingHookName: pendingHook && isPendingInCurrentScope(pendingHook) ? pendingHook.name : null,

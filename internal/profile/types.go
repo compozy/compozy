@@ -75,7 +75,7 @@ type RemovalSummary struct {
 	Agents, Skills, Loops, MCPServers, ConfigKeys, CredentialOverrides int
 	DesktopPartitions                                                  int
 	PaletteUsage, PaletteQueryHits, PalettePins, TerminalApprovals     int
-	EventSummaries                                                     int
+	EventSummaries, ArchivedTaskRecords                                int
 }
 
 type RenameResult struct {

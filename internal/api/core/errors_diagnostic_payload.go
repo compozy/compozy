@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/heartbeat/source"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
@@ -16,7 +17,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -24,7 +24,7 @@ import (
 const successorSessionIDKey = "successor_session_id"
 
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
-	message = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(message))
+	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 		payload.Code = "session_replaced"
@@ -41,7 +41,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 		return payload
 	}
 	if refusal, ok := errors.AsType[*session.MCPReloadError](err); ok {
-		payload.Error = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(refusal.Error()))
+		payload.Error = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(refusal.Error()))
 		payload.Code, payload.Retryable = session.MCPReloadFailedCode, true
 		payload.ClientMessageID = refusal.ClientMessageID
 		payload.ProviderError = diagnosticspkg.RedactAndBound(refusal.Cause.Error(), 2048)
@@ -199,7 +199,7 @@ func enrichWorktreeError(payload *contract.ErrorPayload, err error) {
 		payload.Code = "session_worktree_conflict"
 	}
 	if refusal, ok := errors.AsType[*worktree.RefusalError](err); ok && refusal.Detail != "" {
-		detail := diagnosticspkg.Redact(taskpkg.RedactClaimTokens(refusal.Detail))
+		detail := diagnosticspkg.Redact(actorpkg.RedactClaimTokens(refusal.Detail))
 		payload.Details = map[string]string{"detail": detail}
 		if errors.Is(err, worktree.ErrBranchHeld) {
 			payload.Details["worktree_path"] = detail
@@ -265,7 +265,7 @@ func lifecycleReasonDetails(meta map[string]string) map[string]string {
 	}
 	details := make(map[string]string, len(meta))
 	for key, value := range meta {
-		details[key] = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(value))
+		details[key] = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(value))
 	}
 	return details
 }
@@ -309,10 +309,10 @@ func enrichWorkspaceConfigError(payload *contract.ErrorPayload, err error) {
 	if errors.Is(err, compozyconfig.ErrWorkspaceConfigInvalid) {
 		payload.Code = "workspace_config_invalid"
 		if unknown, ok := errors.AsType[*compozyconfig.UnknownKeysError](err); ok {
-			payload.ConfigPath = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(unknown.Path))
+			payload.ConfigPath = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(unknown.Path))
 			payload.UnknownKeys = make([]string, len(unknown.Keys))
 			for i, key := range unknown.Keys {
-				payload.UnknownKeys[i] = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(key))
+				payload.UnknownKeys[i] = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(key))
 			}
 		}
 	}
@@ -332,7 +332,7 @@ func enrichProviderEnabledError(payload *contract.ErrorPayload, err error) {
 func enrichDefinitionError(payload *contract.ErrorPayload, err error) {
 	if failure, ok := errors.AsType[*runtimemcp.ImportError](err); ok {
 		payload.Code = failure.Code
-		payload.Error = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(failure.Message))
+		payload.Error = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(failure.Message))
 	}
 	if approval, ok := errors.AsType[*settingspkg.MCPApprovalError](err); ok {
 		payload.Code = approval.Code

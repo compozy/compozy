@@ -16,7 +16,7 @@
 
 ## Operating Model
 
-CompozyOS is a local-first daemon that starts ACP-compatible agents as managed subprocesses, records events, and exposes runtime control through CLI, HTTP/SSE, UDS, and agent tools. Treat the daemon as the source of truth for sessions, events, task state, skills, and extension resources.
+CompozyOS is a local-first daemon that starts ACP-compatible agents as managed subprocesses, records events, and exposes runtime control through CLI, HTTP/SSE, UDS, and agent tools. Treat the daemon as the source of truth for sessions, events, Loop runs and executions, skills, and extension resources.
 
 Do not manage runtime state by editing SQLite databases, process internals, or generated projections. Use public CompozyOS surfaces with structured output.
 
@@ -50,7 +50,7 @@ manual replacement recommendation. The same release cannot succeed through anoth
 
 ## Daemon Drain
 
-Use `compozy drain -o json` (or `POST /api/drain` over HTTP/UDS) to close daemon-global new-work admission while admitted prompts and claimed runs finish. The stable response is `{"state":"draining"}`; repeated calls are no-ops. New session/prompt, task-run enqueue, retry/recover, and run-claim attempts return 503 with `daemon is draining; new work admission is closed`, while cancellation, terminal transitions, and teardown remain available.
+Use `compozy drain -o json` (or `POST /api/drain` over HTTP/UDS) to close daemon-global new-work admission while admitted prompts and claimed Loop executions finish. The stable response is `{"state":"draining"}`; repeated calls are no-ops. New session/prompt and Loop execution enqueue or dispatch attempts return 503 with `daemon is draining; new work admission is closed`, while cancellation, terminal transitions, and teardown remain available.
 
 Use `compozy drain --status -o json` or `GET /api/drain` over HTTP or UDS to read the same snapshot
 without changing admission. `safe_to_stop` requires completed boot recovery, closed admission,
@@ -89,16 +89,17 @@ For native session reads, pass `result_view: "full"` to inspect runtime catalogs
 `runtime.acp_caps` (absent while unbound) includes `supports_load_session`, `supports_fork_session`,
 and `supports_resume_session`; each is `true` only when the bound agent advertised it.
 
-Session types include user sessions and daemon-managed sessions such as system, coordinator, worker, and reviewer sessions. Do not infer authority from a session type alone. Use the session context and daemon tools to confirm what the current session may do.
+Session types include user sessions and daemon-managed sessions such as `system` and `spawned` sessions. Historical pre-v0.9.0 `coordinator` sessions remain readable in transcripts but cannot be resumed or prompted. Do not infer authority from a session type alone. Use the session context and daemon tools to confirm what the current session may do.
 
-The Web composer accepts prompts for public `user`, `system`, `coordinator`, and `spawned` sessions.
+The Web composer accepts prompts for public `user`, `system`, and `spawned` sessions.
 When one is busy, operators can queue, steer, interrupt, or stop the active generation. This prompt
 authority does not grant lifecycle authority: daemon-managed sessions keep rename, clear, attach,
-delete, and whole-session stop unavailable. Hidden maintenance sessions remain read-only.
+delete, and whole-session stop unavailable. Hidden maintenance sessions and historical `coordinator`
+sessions remain read-only.
 
-The daemon owns `coordinator` and `spawned` classification. A `session.pre_create` hook cannot change
-a session into or out of either type, and later lifecycle hooks cannot change any persisted session
-type or workspace identity.
+The daemon owns `spawned` classification. A `session.pre_create` hook cannot change a session into
+or out of `spawned`, and later lifecycle hooks cannot change any persisted session type or workspace
+identity.
 
 With `roles.auto_title.enabled = true`, an unnamed user session receives at most one daemon-owned durable title after its first assistant response is persisted. Configure its agent, provider, model, reasoning, and fallback routes under `[roles.auto_title]`. An explicit session name wins any race; daemon-managed session types are ineligible. Treat the persisted session name as catalog identity and leave the session unnamed when generation is disabled or fails. A failed attempt records `role.auto_title.failed` and retries on a later turn, at most three attempts per session.
 
@@ -214,7 +215,7 @@ apply. It has no worktrees.
   terminals, window manager) and behave as on a project. Query selectors accept
   `workspace_id=@user` or `workspace=@user`.
 - Session payloads carry `scope` (`"workspace"` or `"user"`) and `effective_workspace_access`. User
-  items have `workspace_id` absent or empty; test for both. Task and automation `scope` values stay
+  items have `workspace_id` absent or empty; test for both. Automation `scope` values stay
   `"global"` for User rows. Their scope inputs additionally accept `"user"` and `"@user"`;
   updates keep scope immutable. Stored and emitted `"global"` values keep their meaning.
 - `@user` resolves to the User scope of the request's profile (`profile=` or the acting profile).
@@ -682,7 +683,7 @@ deleted or can no longer be read; the CLI resolves the source only through read-
 
 When a user session's turn fails as `rate_limited` or `not_authenticated`, the error event's
 `provider_error.next_action` is `handoff` with guidance naming `compozy session continue <id> --agent
-<name>`. It is an offer only; nothing continues automatically. Spawned, coordinator, and system
+<name>`. It is an offer only; nothing continues automatically. Spawned and system
 sessions keep `retry` / `login`.
 
 `session fork` (`POST …/sessions/<id>/fork`, `compozy__session_fork`) starts a new session with the
@@ -725,8 +726,8 @@ Held permissions prevent inactivity termination. Expiry denies and records an in
 restart interruption records its report once. Read current state before answering a stale request.
 
 Session badges have one daemon-owned precedence order. `waiting` means the session has no active
-prompt but still owns fresh child sessions, replies, Loop runs, task leases, scheduled waits, or
-active/delivering monitors. Its `waiting_on` reason is `sessions` for child/reply/Loop/task work,
+prompt but still owns fresh child sessions, replies, Loop runs, Loop execution leases, scheduled waits, or
+active/delivering monitors. Its `waiting_on` reason is `sessions` for child/reply/Loop work,
 or `monitor` for monitors and scheduled waits; session work wins when both exist. Running,
 degraded health, pending interactions, and terminal states outrank `waiting`. Unknown supervision
 sources yield `needs-attention`, never a false completion. Closing the last waiting signal emits
@@ -804,7 +805,7 @@ never wait on forge calls.
 `GET /api/sessions` and `/api/sessions/facets` accept `exclude_finished_automation=true`, which the
 Web list and board send. It hides a settled automation family: a job or trigger ran the root session
 directly, that run did not fail, and every hierarchy member is plainly `stopped` with no operator
-prompt. Loop and Task sessions are never hidden. The rows are not archived. `q`, `type`, `parent`,
+prompt. Loop sessions are never hidden. The rows are not archived. `q`, `type`, `parent`,
 `root`, `archive=only` and `later=only` reads ignore the flag, and facets keep the flag under search.
 `compozy session list` and `compozy__session_list` do not send it, so agents still see every run.
 
@@ -812,7 +813,7 @@ prompt. Loop and Task sessions are never hidden. The rows are not archived. `q`,
 any state, starting, running, waiting, failed or finished, unless the operator prompted one of its
 members. The root is recognized from the moment it exists, before its run records the session link.
 The Web list, board and dock launcher send it unless the window turns on **Show automation runs**.
-The same reads ignore it, and Loop and Task sessions are never hidden.
+The same reads ignore it, and Loop sessions are never hidden.
 
 ### Waiting for session state
 
@@ -969,9 +970,10 @@ If a CompozyOS-native session tool is visible, prefer the tool because it is pol
 
 ## Background Roles
 
-CompozyOS routes two daemon-owned background responsibilities through the closed `[roles]` roster:
-`coordinator` and `auto_title`. Inspect the effective global or workspace projection with structured
-output:
+CompozyOS routes daemon-owned background responsibilities through `[roles]`, currently `auto_title`
+(the `coordinator` role was retired in CompozyOS v0.9.0; saved `[roles.coordinator]` blocks remain
+tolerated and ignored without rewriting `config.toml`). Inspect the effective global or workspace
+projection with structured output:
 
     compozy roles list -o json
     compozy roles list --workspace <id|name|path> -o json
@@ -983,8 +985,7 @@ reports `enabled`, `resolution_mode`, nullable agent/provider/model/reasoning/sp
 current `diagnostics`. Preserve nulls: `resolution_mode=inherit` means the invoking context decides at
 invocation, not that a client should substitute `[defaults]`.
 
-`coordinator` is a virtual builtin identity and never a fleet entry. A
-configured authored agent that cannot be resolved produces `role_agent_not_found`; an unknown role
+A configured authored agent that cannot be resolved produces `role_agent_not_found`; an unknown role
 returns `role_unknown`. The reads are diagnostic only and never simulate a provider invocation.
 
 Scalar role keys can be written through `compozy config set roles.<role>.<field> <value> -o json` or the
@@ -1014,9 +1015,8 @@ command fingerprint, and otherwise restarts on the primary route with context re
 
 Session-backed roles accept `enabled`, `agent`, `provider`, `model`, `reasoning_effort`, `speed`,
 `acp_options`, and `fallback_chain`. ACP option entries require `id` and exactly one of `value_id` or
-`bool_value`; fallback routes may set the same runtime fields. Coordinator additionally owns `ttl`, `max_children`, and
-`max_active_sessions_per_workspace`. Do not move Loop runtime defaults/rules,
-TaskExecutionProfile selectors, automation resources, or subsystem policy into `[roles]`.
+`bool_value`; fallback routes may set the same runtime fields. Do not move Loop runtime defaults/rules,
+automation resources, or subsystem policy into `[roles]`.
 
 ### Usage cost truth
 
@@ -1223,7 +1223,7 @@ rolled back to the unarchived original on a checkout of its branch. Archived ses
 that checkout. Refusals return HTTP 409 with a `session_move_to_profile_*` code: `same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_changed`, `recovery_incomplete`.
 `compozy session move` is unrelated: it only places a session in a folder.
 
-The session catalog is counted and workspace-scoped. Internal auto-title sessions never appear in catalog results. HTTP and UDS clients can filter exact public session type with `type=user|system|coordinator|spawned`; the CLI exposes the same filter as `--type`. Browser integrations should subscribe once to `/api/sessions/catalog-stream`, route each wake signal by its authoritative `workspace_id`, and refetch that workspace's catalog page instead of incrementing local counters.
+The session catalog is counted and workspace-scoped. Internal auto-title sessions never appear in catalog results. HTTP and UDS clients can filter exact public session type with `type=user|system|spawned` (historical `coordinator` sessions remain readable by direct ID); the CLI exposes the same filter as `--type`. Browser integrations should subscribe once to `/api/sessions/catalog-stream`, route each wake signal by its authoritative `workspace_id`, and refetch that workspace's catalog page instead of incrementing local counters.
 
 For document-wide subscriptions, the session catalog, worktree catalog, and `/api/logs/stream`
 also accept WebSocket upgrades. Each text message is one complete SSE frame, preserving named
@@ -1434,8 +1434,8 @@ stdio. It infers the workspace through the shared context chain; pass
 `--workspace <id|name|path>` only when the client's launch directory is not the intended workspace.
 The command is a foreground relay to the running daemon; it does not start another daemon or open
 stores directly. Published names use `compozy_host__<family>__<verb>`, not the native `compozy__*`
-namespace. Sessions, workspace-safe task operations, and resources are included;
-target-only task mutations and unrelated Host API families are excluded.
+namespace. Sessions and resources are included; retired `tasks/*` methods (`host_api_retired`) and
+unrelated Host API families (including `loops/executions/*`) are excluded from MCP projection.
 
 The resolved workspace binding is injected into every call. Conflicting caller workspace fields are
 rejected, so a relay bound to one workspace cannot read another workspace's data. Stdio has no
@@ -1631,10 +1631,12 @@ and known runtime failures take precedence over a previous successful probe.
 Inspect `.subprocess_health` in `compozy status -o json` and run
 `compozy doctor --only runtime.subprocess_health -o json` for active ACP subprocess verdicts. With the
 default `daemon.subprocess_health_escalation_threshold = 3`, three consecutive failed checks—or an
-unexpected ACP process exit—move the exact linked nonterminal task run to `needs_attention` once.
-Terminal runs stay terminal. After repairing the provider or command, use
-`compozy task run recover <run-id> --reason <reason> -o json`; CompozyOS never restarts the subprocess
-automatically. Set the threshold to `0` and restart to keep diagnostics without task mutation.
+unexpected ACP process exit—quarantine or park the exact linked nonterminal Loop execution once.
+Terminal executions stay terminal. After repairing the provider or command, inspect the execution
+with `compozy loop executions --run-id <run-id> -o json` and recover the node with
+`compozy loop node requeue --run-id <run-id> --node <node-id> -o json`; CompozyOS never restarts
+the subprocess automatically. Set the threshold to `0` and restart to keep diagnostics without
+execution mutation.
 
 For workspace-scoped MCP servers, `compozy doctor -o json` also reports durable dead-runtime
 marks with the workspace, entity, redacted reason, and mark time. A mark follows five consecutive
@@ -1652,6 +1654,15 @@ Repeated listing warnings are summarized and backed off for five minutes when un
 new failures are reported on the next scan. Doctor does not validate session event databases.
 
 Event summaries live in the sibling `compozy.db.telemetry.db`, independently of the core writer. The lossless upgrade copies and verifies bounded batches and resumes after interruption. Preserve both files and their sidecars together; missing, uninitialized or mismatched telemetry identity is a startup error, not permission to create or rebind a database. Restore the complete matching family from a cold backup.
+
+For major schema upgrades such as `v0.8.x` -> `v0.9.0`, CompozyOS performs an automatic atomic
+copy-then-swap SQLite upgrade under an exclusive lock: it stages the new database in
+`$COMPOZY_HOME/upgrade/compozy.db`, writes a verified pre-upgrade backup to
+`$COMPOZY_HOME/backups/compozy-<schema>-<ts>.db` with a `.ok` marker (plus an optional matching
+`.telemetry.db` backup), and swaps the upgraded database in atomically. While the upgrade runs,
+`GET /api/status` reports `database_upgrade_pending` or `database_upgrade_in_progress`. Pre-upgrade
+database backups in `backups/` are excluded from support bundles. Historical Task tables remain
+archived read-only and can be exported offline with `compozy tasks-archive export --out <file>`.
 
 For `legacy_database`, stop CompozyOS and preserve a cold copy of the complete containing `COMPOZY_HOME` or workspace `.compozy` family. Identify the originating release and a supported lossless upgrade path; if none exists, report the migration gap instead of resetting released user state. Preserve every sibling database and SQLite sidecar together; never edit migration history or move one live file. For `schema_ahead`, first use a newer compatible CompozyOS binary against the stopped, intact family—the state-preserving recovery. A separate fresh home is not recovery of the existing data; data loss requires the operator's explicit recorded decision. If CompozyOS reports SQLite corruption, stop it and cold-copy the complete containing family before inspection. CompozyOS leaves the named database and its `-wal` and `-shm` sidecars unchanged instead of quarantining or recreating them; diagnose a copy, then restore a complete known-good family and preserve retained state while an explicit recovery/migration decision is made. Stopped-daemon provider-auth, extension, and MCP-auth direct opens emit one JSON error document with `diagnostic.code` set to `legacy_database` or `schema_ahead`; use its surface and canonical-path evidence instead of parsing prose. `compozy doctor -o json` runs diagnostic probes; `--only`, `--exclude`, and `--quiet` bound the probe set for agents. Its `runtime.memory` item reports the latest daemon-owned heap, goroutine, uptime, and resident-memory snapshot. Treat `resident_memory_kind=peak` as a high-water mark, not current use. When `enabled=false`, set `daemon.memory_report_interval` above zero and restart the daemon; there is no native doctor tool.
 
@@ -1697,7 +1708,7 @@ Read `supervision.work_signals`, `supervision.sources`, and `supervision.quiet_w
 session resource/status or `compozy__session_describe` with `result_view: "full"`. Provider updates
 restart the quiet window. Verified tools,
 children starting, stopping, running a turn or waiting on current work, unfinished subagent
-delegations, reconciled Loop runs, future task leases, future scheduled waits, active/delivering
+delegations, reconciled Loop runs, active Loop execution leases, future scheduled waits, active/delivering
 monitors until their deadline, and awaited
 replies (`awaiting_reply`: an armed `notify_on_complete` watch whose target is live, or a fired
 watch not yet delivered) prevent inactivity termination; an armed watch stops counting once it expires
@@ -1748,34 +1759,30 @@ redacted diagnostics.
 The deprecated `session.limits.timeout` key is not enforced and ends no session; see
 `references/configuration.md`.
 
-After verified process-tree exit, the durable stop receipt settles authoritative task work before
-session reuse. Each owned run settles independently, so replay can finish remaining candidates
-without duplicating successors already committed. A remaining task attempt queues one linked run
-with `previous_run_id`, preserving
-profile, workspace, worktree, capabilities, and metadata. Existing lease recovery
-counts remain charged. `max_attempts = 1` disables retry; exhaustion leaves `needs_attention` with
-`supervised_silence_exhausted`. Recovery emits `task.run_recovered` with reason `supervised_silence`
-and action `requeue`, contributing to the existing Requeued total without a daemon-boot label.
-Explicit cancellation and sessions without authoritative task ownership never create retry work.
-Committed files remain in place. A replacement worker must reconcile partial external effects and
-use operation-specific idempotency; recovery does not guarantee exactly-once side effects.
+After verified process-tree exit, the durable stop receipt settles owned Loop execution work before
+session reuse. Each owned execution settles independently, so replay can finish remaining candidates
+without duplicating successors already committed. A remaining attempt queues one linked execution
+attempt, preserving profile, workspace, worktree, and node metadata. Existing lease recovery counts
+remain charged. `max_attempts = 1` disables retry; exhaustion quarantines the node with
+`supervised_silence_exhausted`. Explicit cancellation and sessions without owned execution state
+never create retry work. Committed files remain in place. A replacement worker must reconcile
+partial external effects and use operation-specific idempotency; recovery does not guarantee
+exactly-once side effects.
 
 Expiryless event waits use the pinned admission horizon (default 168h), including upgrade from
 their original creation time. Live's aggregate wall budget defaults to zero; per-wake, count,
 token and depth limits remain independent. Old inactivity config keys remain deprecated through
 v0.4; new timing keys select the current zero semantics.
 
-`compozy scheduler status -o json` includes cumulative `counters` since daemon boot, including
-wake attempts, skipped, succeeded, failed, capacity waiting observations, spawns and attention.
-A skipped/coalesced/rate-limited heartbeat never counts as sent or arms cooldown; its pending-task
-fallback may still run. Old capacity-waiting runs escalate once through bounded fan-out, coalesced
-spawn, `scheduler.capacity_waiting_escalated`, and needs_attention. Recover parked work through
-the existing task-run recovery command after resolving capacity.
+`compozy scheduler status -o json` includes cumulative `counters` since daemon boot for Loop
+execution dispatch, capacity waiting, and attention. A skipped/coalesced/rate-limited heartbeat
+never counts as sent or arms cooldown. Recover quarantined Loop nodes through
+`compozy loop node requeue` (or bulk `--reason`) after resolving capacity or underlying failures.
 
 A scheduled automation fire blocked by the shared concurrency gate retains its original fire/run
 identity with `durable.deferred_until`. Gate release wakes the existing schedule loop. Restart
 retries that fire before applying catch-up policy to later missed times. Replacing or removing the
-schedule cancels the superseded reservation. No additional task-run claimer is introduced.
+schedule cancels the superseded reservation.
 
 ### Recovering a live session view
 

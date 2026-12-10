@@ -131,20 +131,11 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.retention != nil {
 		appendWrappedError(errs, "daemon: shutdown observability retention", targets.retention.ShutdownRetention(ctx))
 	}
-	if targets.scheduler != nil {
-		appendWrappedError(errs, "daemon: shutdown scheduler", targets.scheduler.stopLoop(ctx))
-	}
 	if targets.spawnReaper != nil {
 		appendWrappedError(errs, "daemon: shutdown spawn reaper", targets.spawnReaper.shutdown(ctx))
 	}
-	if targets.coordinator != nil {
-		appendWrappedError(errs, "daemon: shutdown coordinator runtime", targets.coordinator.shutdown(ctx))
-	}
-	if targets.scheduler != nil {
-		appendWrappedError(errs, "daemon: shutdown scheduler wake dispatcher", targets.scheduler.shutdownWaker(ctx))
-	}
-	if targets.tasks != nil {
-		appendWrappedError(errs, "daemon: shutdown task runtime", targets.tasks.shutdown(ctx))
+	if targets.loops != nil {
+		appendWrappedError(errs, "daemon: shutdown Loop runtime", targets.loops.shutdown(ctx))
 	}
 	if targets.sessionProcesses != nil {
 		targets.sessionProcesses.Shutdown()

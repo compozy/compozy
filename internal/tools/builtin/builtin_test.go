@@ -17,6 +17,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -36,14 +37,7 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 	t.Run("Should advertise enums without empty strings", func(t *testing.T) {
 		t.Parallel()
 		for _, descriptor := range nativeDescriptors {
-			switch descriptor.ID {
-			case "compozy__task_execution_profile_set",
-				"compozy__task_run_review_list",
-				"compozy__task_run_review_request":
-				// These task inputs are removed with the loop substrate.
-			default:
-				assertNoEmptySchemaEnum(t, descriptor.ID, "input", descriptor.InputSchema)
-			}
+			assertNoEmptySchemaEnum(t, descriptor.ID, "input", descriptor.InputSchema)
 			assertNoEmptySchemaEnum(t, descriptor.ID, "output", descriptor.OutputSchema)
 			if views := descriptor.ResultViews(); views != nil {
 				assertNoEmptySchemaEnum(t, descriptor.ID, "full output", views.Full.Schema)
@@ -353,49 +347,6 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 			if _, ok := snapshot.Properties[field]; !ok {
 				t.Fatalf("Goal control snapshot schema omits %q", field)
 			}
-		}
-	})
-
-	t.Run("Should expose bounded execution management and worktree schemas", func(t *testing.T) {
-		t.Parallel()
-
-		var profileInput nativeObjectSchema
-		profileDescriptor := descriptors[toolspkg.ToolIDTaskExecutionProfileSet]
-		if err := json.Unmarshal(profileDescriptor.InputSchema, &profileInput); err != nil {
-			t.Fatalf("%s input schema unmarshal error = %v", profileDescriptor.ID, err)
-		}
-		var profile nativeObjectSchema
-		if err := json.Unmarshal(profileInput.Properties["profile"], &profile); err != nil {
-			t.Fatalf("%s profile schema unmarshal error = %v", profileDescriptor.ID, err)
-		}
-		var worktreePolicy nativeObjectSchema
-		if err := json.Unmarshal(profile.Properties["worktree"], &worktreePolicy); err != nil {
-			t.Fatalf("%s worktree schema unmarshal error = %v", profileDescriptor.ID, err)
-		}
-		assertClosedObjectSchema(
-			t,
-			profileDescriptor.ID.String()+" worktree",
-			worktreePolicy,
-			[]string{"mode", "worktree_ref"},
-		)
-		worktreeDescriptor := descriptors[toolspkg.ToolIDTaskWorktreePolicySet]
-		var worktreeInput nativeObjectSchema
-		if err := json.Unmarshal(worktreeDescriptor.InputSchema, &worktreeInput); err != nil {
-			t.Fatalf("%s input schema unmarshal error = %v", worktreeDescriptor.ID, err)
-		}
-		assertClosedObjectSchema(
-			t,
-			worktreeDescriptor.ID.String(),
-			worktreeInput,
-			[]string{"mode", "task_id", "worktree_ref"},
-		)
-
-		var taskListSchema nativeObjectSchema
-		if err := json.Unmarshal(descriptors[toolspkg.ToolIDTaskList].InputSchema, &taskListSchema); err != nil {
-			t.Fatalf("%s input schema unmarshal error = %v", toolspkg.ToolIDTaskList, err)
-		}
-		if _, ok := taskListSchema.Properties["worktree"]; !ok {
-			t.Fatalf("%s input schema omits worktree", toolspkg.ToolIDTaskList)
 		}
 	})
 
@@ -787,8 +738,55 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 				t.Fatalf("extensions_publish schema contains forbidden credential field %q", forbidden)
 			}
 		}
-		if got := descriptors[toolspkg.ToolIDTaskRunReviewSubmit].Backend.NativeName; got != "submit_run_review" {
-			t.Fatalf("submit review native name = %q, want submit_run_review", got)
+	})
+
+	t.Run("Should accept bounded execution inputs and exact read payloads", func(t *testing.T) {
+		t.Parallel()
+		for _, testCase := range []struct {
+			id     toolspkg.ToolID
+			inputs []string
+			output any
+		}{
+			{
+				id: toolspkg.ToolIDLoopExecutions,
+				inputs: []string{
+					`{}`,
+					`{"run_id":"run-a","node_id":"build","kind":["worker","goal_segment"],` +
+						`"status":"failed","cursor":"next","limit":200}`,
+				},
+				output: execution.List{
+					Executions: []execution.Record{{ID: "exec-a", Kind: execution.KindWorker, Status: execution.StatusCompleted}},
+					Page:       execution.Page{Total: 1, Limit: 50},
+				},
+			},
+			{
+				id: toolspkg.ToolIDLoopExecutionResult,
+				inputs: []string{
+					`{"run_id":"run-a","execution_id":"exec-a"}`,
+					`{"run_id":"run-a","execution_id":"exec-a","offset":65536,"limit":65536}`,
+				},
+				output: execution.ResultPage{DataBase64: "YQ==", NextOffset: 1, EOF: true, TotalBytes: 1},
+			},
+		} {
+			descriptor := descriptors[testCase.id]
+			if !descriptor.ReadOnly || descriptor.Risk != toolspkg.RiskRead {
+				t.Fatalf("execution descriptor = %#v", descriptor)
+			}
+			inputSchema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+			for _, input := range testCase.inputs {
+				value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+				if err != nil {
+					t.Fatalf("decode input: %v", err)
+				}
+				if err := inputSchema.Validate(value); err != nil {
+					t.Fatalf("%s input %s: %v", testCase.id, input, err)
+				}
+			}
+			output, err := json.Marshal(testCase.output)
+			if err != nil {
+				t.Fatalf("encode read payload: %v", err)
+			}
+			assertNativeOutputSchemaAccepts(t, descriptor, string(output))
 		}
 	})
 	t.Run("Should expose the closed clarification contract without approval recursion", func(t *testing.T) {
@@ -1649,6 +1647,16 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__loop_delete", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: false},
+		{id: "compozy__loop_executions", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__loop_execution_result", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__loop_nodes_requeue", risk: toolspkg.RiskMutating,
+			readOnly: false, destructive: false, openWorld: false},
+		{id: "compozy__loop_nodes_cancel", risk: toolspkg.RiskDestructive,
+			readOnly: false, destructive: true, openWorld: false},
+		{id: "compozy__loop_nodes_amend", risk: toolspkg.RiskMutating,
+			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__loop_inspect", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__loop_list", risk: toolspkg.RiskRead,
@@ -1844,58 +1852,6 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__skill_view", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_block", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_blocks", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_cancel", risk: toolspkg.RiskDestructive,
-			readOnly: false, destructive: true, openWorld: false},
-		{id: "compozy__task_child_create", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_create", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_execution_profile_delete", risk: toolspkg.RiskDestructive,
-			readOnly: false, destructive: true, openWorld: false},
-		{id: "compozy__task_execution_profile_get", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_execution_profile_set", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_worktree_policy_set", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_fanout_runs", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_list", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_read", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_recover", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_claim_next", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_complete", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_fail", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_heartbeat", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_list", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_result", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_release", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_list", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_request", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_show", risk: toolspkg.RiskRead,
-			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__task_run_review_submit", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_unblock", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__task_update", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__terminal_close", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: true},
 		{id: "compozy__terminal_exec", risk: toolspkg.RiskDestructive,
@@ -3519,41 +3475,6 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			t.Fatalf("clarify expansion = %#v, want %#v", clarify, want)
 		}
 
-		tasks, err := catalog.Expand(toolspkg.ToolsetIDTasks, universe)
-		if err != nil {
-			t.Fatalf("Expand(tasks) error = %v", err)
-		}
-		if !slices.Contains(tasks, toolspkg.ToolIDTaskChildCreate) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskBlock) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskUnblock) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskBlocks) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRecover) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRunReviewRequest) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRunReviewList) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskRunReviewShow) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskExecutionProfileGet) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskExecutionProfileSet) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskWorktreePolicySet) ||
-			!slices.Contains(tasks, toolspkg.ToolIDTaskExecutionProfileDelete) ||
-
-			slices.Contains(tasks, toolspkg.ToolIDTaskRunClaimNext) {
-			t.Fatalf("task toolset expansion = %#v, want bounded task scope", tasks)
-		}
-		autonomy, err := catalog.Expand(toolspkg.ToolsetIDAutonomy, universe)
-		if err != nil {
-			t.Fatalf("Expand(autonomy) error = %v", err)
-		}
-		if want := []toolspkg.ToolID{
-			toolspkg.ToolIDTaskRunClaimNext,
-			toolspkg.ToolIDTaskRunComplete,
-			toolspkg.ToolIDTaskRunFail,
-			toolspkg.ToolIDTaskRunHeartbeat,
-			toolspkg.ToolIDTaskRunRelease,
-			toolspkg.ToolIDTaskRunReviewSubmit,
-		}; !slices.Equal(autonomy, want) {
-			t.Fatalf("autonomy expansion = %#v, want %#v", autonomy, want)
-		}
-
 		sessions, err := catalog.Expand(toolspkg.ToolsetIDSessions, universe)
 		if err != nil {
 			t.Fatalf("Expand(sessions) error = %v", err)
@@ -3999,21 +3920,6 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__subagent_rename",
 			"compozy__subagent_status",
 			"compozy__subagent_unarchive",
-			"compozy__task_block",
-			"compozy__task_child_create",
-			"compozy__task_create",
-			"compozy__task_fanout_runs",
-			"compozy__task_recover",
-			"compozy__task_run_claim_next",
-			"compozy__task_run_complete",
-			"compozy__task_run_fail",
-			"compozy__task_run_heartbeat",
-			"compozy__task_run_release",
-			"compozy__task_run_review_request",
-			"compozy__task_run_review_submit",
-			"compozy__task_unblock",
-			"compozy__task_update",
-			"compozy__task_worktree_policy_set",
 			"compozy__terminal_request_input",
 			"compozy__window_activate",
 			"compozy__window_float",
@@ -4218,6 +4124,9 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__loop_node_pause":                   false,
 			"compozy__loop_node_requeue":                 false,
 			"compozy__loop_node_resume":                  false,
+			"compozy__loop_nodes_amend":                  false,
+			"compozy__loop_nodes_cancel":                 false,
+			"compozy__loop_nodes_requeue":                false,
 			"compozy__loop_pause":                        false,
 			"compozy__loop_rerun":                        false,
 			"compozy__loop_respond":                      false,
@@ -4275,24 +4184,6 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__subagent_unarchive":                false,
 			"compozy__subagent_rename":                   false,
 			"compozy__subagent_delete":                   false,
-			"compozy__task_block":                        false,
-			"compozy__task_cancel":                       false,
-			"compozy__task_child_create":                 false,
-			"compozy__task_create":                       false,
-			"compozy__task_execution_profile_delete":     false,
-			"compozy__task_execution_profile_set":        false,
-			"compozy__task_fanout_runs":                  false,
-			"compozy__task_recover":                      false,
-			"compozy__task_run_claim_next":               false,
-			"compozy__task_run_complete":                 false,
-			"compozy__task_run_fail":                     false,
-			"compozy__task_run_heartbeat":                false,
-			"compozy__task_run_release":                  false,
-			"compozy__task_run_review_request":           false,
-			"compozy__task_run_review_submit":            false,
-			"compozy__task_unblock":                      false,
-			"compozy__task_update":                       false,
-			"compozy__task_worktree_policy_set":          false,
 			"compozy__terminal_close":                    false,
 			"compozy__terminal_exec":                     false,
 			"compozy__terminal_open":                     false,

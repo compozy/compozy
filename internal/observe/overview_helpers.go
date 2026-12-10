@@ -97,22 +97,22 @@ func (o *Observer) overviewFreshness(
 	readScope store.ReadScope,
 	workspaceID string,
 	now time.Time,
-) (TaskDashboardFreshness, error) {
+) (OverviewFreshness, error) {
 	latest, err := overviewStore.LatestEventSummaryAt(ctx, store.OverviewWorkspaceQuery{
 		ReadScope: readScope, WorkspaceID: workspaceID,
 	})
 	if err != nil {
-		return TaskDashboardFreshness{}, fmt.Errorf("observe: query latest activity: %w", err)
+		return OverviewFreshness{}, fmt.Errorf("observe: query latest activity: %w", err)
 	}
 
 	hasLiveWork := o.hasLiveWorkspaceWork(readScope, workspaceID)
 
-	staleAfter := max(o.taskDashboardConfig.staleAfter, 0)
+	staleAfter := max(o.freshnessStaleAfter, 0)
 	observedAt := now.UTC()
 	age := safeSince(observedAt, latest)
 
-	status, stale := classifyTaskDashboardFreshness(latest, hasLiveWork, age, staleAfter)
-	return TaskDashboardFreshness{
+	status, stale := classifyOverviewFreshness(latest, hasLiveWork, age, staleAfter)
+	return OverviewFreshness{
 		ObservedAt:       observedAt,
 		LatestActivityAt: latest,
 		AgeMilli:         age.Milliseconds(),

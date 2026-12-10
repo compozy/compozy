@@ -1,7 +1,6 @@
 package spec
 
 const (
-	specAgentTaskClaimNextPath = "/api/agent/tasks/claim-next"
 	specAutomationJobsPath     = "/api/automation/jobs"
 	specAutomationTriggersPath = "/api/automation/triggers"
 

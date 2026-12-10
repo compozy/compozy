@@ -81,7 +81,7 @@ export const automationStoryJobs: AutomationJob[] = [
     name: "dependency-review",
     agent_name: "",
     prompt: "",
-    target_kind: "agent",
+    target_kind: "retired_target",
     task: {
       title: "Review dependency updates",
       owner: { kind: "pool", ref: "reviewers" },

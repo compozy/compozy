@@ -138,7 +138,7 @@ export const List: Story = {
   },
 };
 
-export const TasksZeroMatch: Story = {
+export const LoopsZeroMatch: Story = {
   args: {
     content: listContent({
       rows: [],
@@ -154,7 +154,7 @@ export const TasksZeroMatch: Story = {
       ),
       empty: (
         <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-          No tasks are failed.
+          No loops are failed.
         </p>
       ),
     }),
@@ -166,7 +166,7 @@ export const ColdLoading: Story = {
   args: {
     content: listContent({
       rows: [],
-      empty: <OsPaletteRowsSkeleton count={5} label="Loading tasks" />,
+      empty: <OsPaletteRowsSkeleton count={5} label="Loading loops" />,
     }),
   },
 };

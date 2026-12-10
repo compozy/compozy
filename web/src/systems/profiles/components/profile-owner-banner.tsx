@@ -11,7 +11,7 @@ export interface ProfileOwnerBannerProps extends Omit<
   "title" | "actions" | "icon"
 > {
   owner: ProfileOwner;
-  /** What the operator opened, in the register of the surface: "session", "task". */
+  /** What the operator opened, in the register of the surface: "session", "loop". */
   noun: string;
   onSwitch: () => void;
   switchPending?: boolean;

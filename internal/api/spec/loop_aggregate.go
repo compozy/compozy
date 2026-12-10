@@ -20,7 +20,9 @@ func loopAggregateOperations() []OperationSpec {
 	)
 	requests := loopRequestOperations()[0]
 	requests.Path, requests.OperationID = "/api/loop-requests", "listLoopRequestsAggregate"
-	operations := []OperationSpec{definitions, runs, requests}
+	nodes := listLoopNodesOperation()
+	nodes.Path, nodes.OperationID = "/api/loop-nodes", "listLoopNodesAggregate"
+	operations := []OperationSpec{definitions, runs, requests, nodes}
 	for index := range operations {
 		op := &operations[index]
 		op.AppAccess = AppAccessDenied

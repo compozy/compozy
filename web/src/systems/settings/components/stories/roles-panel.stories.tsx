@@ -116,10 +116,10 @@ const meta: Meta<typeof RolesPanelHarness> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Default read: two collapsed rows carrying name, resolution, route and switch. */
+/** Default read: collapsed role row carrying name, resolution, route and switch. */
 export const Collapsed: Story = {};
 
-/** Every role expanded, showing the two routing decisions and role policy fields. */
+/** Role expanded, showing the routing decisions and fallback controls. */
 export const Expanded: Story = { args: { expanded: true } };
 
 /** Auto title routed at a missing catalog agent — the row opens itself on the warning. */

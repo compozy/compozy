@@ -175,6 +175,7 @@ BEGIN
 	DELETE FROM loop_ui_annotations WHERE workspace_id = OLD.id;
 	DELETE FROM loop_session_bindings WHERE workspace_id = OLD.id;
 	DELETE FROM loop_run_events WHERE workspace_id = OLD.id;
+	DELETE FROM loop_executions WHERE workspace_id = OLD.id;
 	DELETE FROM loop_runs WHERE workspace_id = OLD.id;
 	DELETE FROM loop_goal_session_outbox WHERE workspace_id = OLD.id;
 	DELETE FROM loop_session_cleanup WHERE workspace_id = OLD.id;
@@ -224,3 +225,58 @@ CREATE TRIGGER tool_approval_pending_workspace_update_guard
 BEFORE UPDATE OF workspace_id ON tool_approval_pending
 WHEN NEW.workspace_id <> '' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = NEW.workspace_id)
 BEGIN SELECT RAISE(ABORT, 'workspace not found'); END;
+
+CREATE TRIGGER loop_executions_workspace_insert_guard
+BEFORE INSERT ON loop_executions
+WHEN NEW.workspace_id <> '' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = NEW.workspace_id)
+BEGIN SELECT RAISE(ABORT, 'workspace not found'); END;
+
+CREATE TRIGGER loop_executions_workspace_update_guard
+BEFORE UPDATE OF workspace_id ON loop_executions
+WHEN NEW.workspace_id <> OLD.workspace_id
+BEGIN SELECT RAISE(ABORT, 'workspace_owner_immutable'); END;
+
+CREATE TRIGGER workspace_archive_cleanup_before_delete
+BEFORE DELETE ON workspaces
+BEGIN
+	UPDATE archived_task_runs
+	SET parent_run_id = NULL
+	WHERE parent_run_id IN (
+		SELECT id FROM archived_task_runs
+		WHERE workspace_id = OLD.id
+		   OR task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id)
+	);
+	UPDATE archived_task_runs
+	SET review_id = NULL
+	WHERE review_id IN (
+		SELECT review_id FROM archived_task_run_reviews
+		WHERE task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id)
+		   OR run_id IN (SELECT id FROM archived_task_runs WHERE workspace_id = OLD.id)
+	);
+	UPDATE archived_task_runs
+	SET review_request_id = NULL
+	WHERE review_request_id IN (
+		SELECT review_id FROM archived_task_run_reviews
+		WHERE task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id)
+		   OR run_id IN (SELECT id FROM archived_task_runs WHERE workspace_id = OLD.id)
+	);
+	UPDATE archived_tasks
+	SET parent_task_id = NULL
+	WHERE parent_task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id);
+	UPDATE archived_tasks
+	SET current_run_id = NULL
+	WHERE workspace_id = OLD.id
+	   OR current_run_id IN (SELECT id FROM archived_task_runs WHERE workspace_id = OLD.id);
+	DELETE FROM archived_task_run_terminal_commands
+	WHERE workspace_id = OLD.id
+	   OR task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id)
+	   OR run_id IN (SELECT id FROM archived_task_runs WHERE workspace_id = OLD.id);
+	DELETE FROM archived_task_blocks
+	WHERE workspace_id = OLD.id
+	   OR task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id);
+	DELETE FROM archived_task_runs
+	WHERE workspace_id = OLD.id
+	   OR task_id IN (SELECT id FROM archived_tasks WHERE workspace_id = OLD.id);
+	DELETE FROM archived_tasks WHERE workspace_id = OLD.id;
+	DELETE FROM task_retirement_log WHERE workspace_id = OLD.id;
+END;

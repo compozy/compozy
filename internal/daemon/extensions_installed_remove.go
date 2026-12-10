@@ -5,18 +5,18 @@ import (
 	"errors"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensionmcp"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const extensionRemovalStatusRemoved = "removed"
 
 // removeInstalledExtension holds the package lock across attachment selection and compensation.
 func (s *daemonExtensionService) removeInstalledExtension(
-	ctx context.Context, name string, actor taskpkg.ActorContext, workspaceID string, permanent bool,
+	ctx context.Context, name string, actor actorpkg.Context, workspaceID string, permanent bool,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	var item contract.ManagedExtensionRemovePayload
 	err := s.lifecycle.withPackageMutation(ctx, []string{name}, func() error {
@@ -29,7 +29,7 @@ func (s *daemonExtensionService) removeInstalledExtension(
 
 // Missing attachments authorize orphan recovery only with explicit operator-global intent.
 func (s *daemonExtensionService) removeInstalledExtensionLocked(
-	ctx context.Context, name string, actor taskpkg.ActorContext, workspaceID string, permanent bool,
+	ctx context.Context, name string, actor actorpkg.Context, workspaceID string, permanent bool,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	profileID := actor.ReadScope.ProfileID
 	if profileID == "" {
@@ -94,7 +94,7 @@ func (s *daemonExtensionService) validatePermanentRemoval(name string, attachmen
 
 // Detaching one scope keeps the shared package and compensates failed publication.
 func (s *daemonExtensionService) detachInstalledExtension(
-	ctx context.Context, name string, actor taskpkg.ActorContext, scope extensionpkg.InstallationScope,
+	ctx context.Context, name string, actor actorpkg.Context, scope extensionpkg.InstallationScope,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	info, err := s.registry.Get(name)
 	if err != nil {
@@ -144,7 +144,7 @@ func (s *daemonExtensionService) detachInstalledExtension(
 
 // retireDetachedMCPAllocations keeps reservations still reachable through another attachment.
 func (s *daemonExtensionService) retireDetachedMCPAllocations(
-	ctx context.Context, name string, actor taskpkg.ActorContext, workspaceID string,
+	ctx context.Context, name string, actor actorpkg.Context, workspaceID string,
 ) error {
 	summary, err := s.extensionRemovalSummary(actor, name, workspaceID)
 	if err != nil {

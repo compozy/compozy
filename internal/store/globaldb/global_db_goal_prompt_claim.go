@@ -26,7 +26,7 @@ func (g *GoalRepo) ClaimPreparedWorkPrompt(
 	}
 	var claimed goal.ClaimedPrompt
 	var budgetBlocked *store.DailyBudgetTurnBlockedError
-	err := g.withTaskImmediateTransaction(ctx, "claim prepared Goal work prompt", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "claim prepared Goal work prompt", func(exec globalSQLExecutor) error {
 		var err error
 		budgetBlocked = nil
 		claimed, err = g.claimPreparedWorkPromptWithExecutor(ctx, exec, req, g.now().UTC(), &budgetBlocked)
@@ -43,7 +43,7 @@ func (g *GoalRepo) ClaimPreparedWorkPrompt(
 
 func (g *GoalRepo) claimPreparedWorkPromptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ClaimPreparedWorkPromptRequest,
 	now time.Time,
 	budgetBlocked **store.DailyBudgetTurnBlockedError,
@@ -54,7 +54,7 @@ func (g *GoalRepo) claimPreparedWorkPromptWithExecutor(
 		req.Key,
 		req.ExpectedControlEpoch,
 		req.BindingEpoch,
-		req.TaskRunID,
+		req.ExecutionID,
 		req.QueueEntryID,
 		req.PromptID,
 		req.SessionID,
@@ -118,7 +118,7 @@ func (g *GoalRepo) claimPreparedWorkPromptWithExecutor(
 
 func insertOpenGoalTurn(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ClaimPreparedWorkPromptRequest,
 	row *goalPromptRow,
 	sequence int64,
@@ -142,7 +142,7 @@ func insertOpenGoalTurn(
 
 func startGoalWorkCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ClaimPreparedWorkPromptRequest,
 	turn int,
 	now time.Time,
@@ -151,7 +151,7 @@ func startGoalWorkCheckpoint(
 		TurnsUsed: int64(turn), UpdatedAt: store.FormatTimestamp(now), LoopRunID: string(req.Key.LoopRunID),
 		Generation: int64(req.Key.Generation), NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 		ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.BindingEpoch),
-		TaskRunID: goalNullableString(req.TaskRunID), QueueEntryID: goalNullableString(req.QueueEntryID),
+		ExecutionID: goalNullableString(req.ExecutionID), QueueEntryID: goalNullableString(req.QueueEntryID),
 		PromptID: goalNullableString(req.PromptID),
 	})
 	if err != nil {
@@ -162,7 +162,7 @@ func startGoalWorkCheckpoint(
 
 func appendGoalTurnStartedEvent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ClaimPreparedWorkPromptRequest,
 	row *goalPromptRow,
 	turn int,
@@ -204,7 +204,7 @@ func (g *GoalRepo) ClaimPreparedCompaction(
 	}
 	var claimed goal.ClaimedPrompt
 	var budgetBlocked *store.DailyBudgetTurnBlockedError
-	err := g.withTaskImmediateTransaction(ctx, "claim prepared Goal compaction", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "claim prepared Goal compaction", func(exec globalSQLExecutor) error {
 		var claimErr error
 		budgetBlocked = nil
 		claimed, claimErr = claimPreparedGoalCompactionWithExecutor(ctx, exec, req, g.now().UTC(), &budgetBlocked)
@@ -221,7 +221,7 @@ func (g *GoalRepo) ClaimPreparedCompaction(
 
 func claimPreparedGoalCompactionWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ClaimPreparedCompactionRequest,
 	now time.Time,
 	budgetBlocked **store.DailyBudgetTurnBlockedError,
@@ -232,7 +232,7 @@ func claimPreparedGoalCompactionWithExecutor(
 		req.Key,
 		req.ExpectedControlEpoch,
 		req.BindingEpoch,
-		req.TaskRunID,
+		req.ExecutionID,
 		req.QueueEntryID,
 		req.PromptID,
 		req.SessionID,
@@ -273,7 +273,7 @@ func claimPreparedGoalCompactionWithExecutor(
 		UpdatedAt: store.FormatTimestamp(now), LoopRunID: string(req.Key.LoopRunID),
 		Generation: int64(req.Key.Generation), NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 		ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.BindingEpoch),
-		TaskRunID: goalNullableString(req.TaskRunID), QueueEntryID: goalNullableString(req.QueueEntryID),
+		ExecutionID: goalNullableString(req.ExecutionID), QueueEntryID: goalNullableString(req.QueueEntryID),
 		PromptID: goalNullableString(req.PromptID),
 	})
 	if err != nil {
@@ -296,11 +296,11 @@ func goalUsageSequenceMatches(left *int64, right *int64) bool {
 
 func validatePreparedGoalClaim(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	controlEpoch int64,
 	bindingEpoch int64,
-	taskRunID string,
+	executionID string,
 	queueEntryID string,
 	promptID string,
 	sessionID string,
@@ -322,7 +322,7 @@ func validatePreparedGoalClaim(
 		checkpoint,
 		controlEpoch,
 		bindingEpoch,
-		taskRunID,
+		executionID,
 		queueEntryID,
 		promptID,
 		sessionID,
@@ -350,7 +350,7 @@ func validatePreparedGoalClaim(
 	if err != nil {
 		return goal.Checkpoint{}, goalPromptRow{}, err
 	}
-	if err := requireGoalPromptOwner(&row, key, taskRunID, queueEntryID, bindingEpoch); err != nil {
+	if err := requireGoalPromptOwner(&row, key, executionID, queueEntryID, bindingEpoch); err != nil {
 		return goal.Checkpoint{}, goalPromptRow{}, err
 	}
 	if err := validatePreparedGoalFence(checkpoint, &row, decision); err != nil {
@@ -366,7 +366,7 @@ func preparedGoalCheckpointOwnerMatches(
 	checkpoint goal.Checkpoint,
 	controlEpoch int64,
 	bindingEpoch int64,
-	taskRunID string,
+	executionID string,
 	queueEntryID string,
 	promptID string,
 	sessionID string,
@@ -376,7 +376,7 @@ func preparedGoalCheckpointOwnerMatches(
 		checkpoint.BindingEpoch == bindingEpoch &&
 		checkpoint.Phase == goalCheckpointPhaseQueued &&
 		checkpoint.Status == goalStatusActive &&
-		checkpoint.TaskRunID == strings.TrimSpace(taskRunID) &&
+		checkpoint.ExecutionID == strings.TrimSpace(executionID) &&
 		checkpoint.QueueEntryID == strings.TrimSpace(queueEntryID) &&
 		checkpoint.PromptID == strings.TrimSpace(promptID) &&
 		checkpoint.SessionID == strings.TrimSpace(sessionID) &&
@@ -422,7 +422,7 @@ func validatePreparedGoalFence(
 
 func claimGoalQueueRow(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	row *goalPromptRow,
 	controlEpoch int64,
 	usageBase int64,
@@ -446,7 +446,7 @@ func claimGoalQueueRow(
 	return requireGoalAffectedCount(affected, "claim prepared Goal queue row")
 }
 
-func nextGoalTurnSequence(ctx context.Context, exec taskSQLExecutor, runID looppkg.RunID) (int64, error) {
+func nextGoalTurnSequence(ctx context.Context, exec globalSQLExecutor, runID looppkg.RunID) (int64, error) {
 	seq, err := sqlcgen.New(exec).GetNextGoalTurnSequence(ctx, string(runID))
 	if err != nil {
 		return 0, fmt.Errorf("store: allocate Goal turn sequence: %w", err)

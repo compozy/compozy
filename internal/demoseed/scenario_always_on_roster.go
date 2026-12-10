@@ -142,7 +142,7 @@ func rosterDefinition(def rosterAgent, workspace string) agentStory {
 	return agentStory{
 		Name: def.name, WorkspaceKey: workspace, Kind: agentKindAlwaysOn, DisplayName: def.display,
 		Description: def.description, Appearance: faceAppearance(def.name+"-face", def.color),
-		Provider: def.provider, Model: model, Permissions: approveReads, Tools: []string{toolTaskRead},
+		Provider: def.provider, Model: model, Permissions: approveReads, Tools: []string{toolLoopStatus},
 		CategoryPath: []string{categoryEngineering, "Always-on"},
 		Prompt:       def.description + " Keep reports short and name the evidence every time.",
 		Heartbeat:    rosterHeartbeat(def.description, def.watch),

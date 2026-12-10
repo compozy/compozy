@@ -69,7 +69,6 @@ func TestRoleStatusProjection(t *testing.T) {
 		}
 		want := []string{
 			"auto_title",
-			"coordinator",
 		}
 		if !reflect.DeepEqual(roles, want) {
 			t.Fatalf("RoleStatuses() roles = %#v, want %#v", roles, want)

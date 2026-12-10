@@ -37,12 +37,12 @@ type configOverlay struct {
 	Automation    automationOverlay          `toml:"automation"`
 	Loops         loopsOverlay               `toml:"loops"`
 	Goals         goalsOverlay               `toml:"goals"`
-	Task          taskOverlay                `toml:"task"`
 	Hooks         hooksOverlay               `toml:"hooks"`
 	Remote        remoteOverlay              `toml:"remote"`
 	Computers     computersOverlay           `toml:"computers"`
-	Autonomy      autonomyOverlay            `toml:"autonomy"`
 	Worktrees     worktreesOverlay           `toml:"worktrees"`
+
+	legacyMaxActiveRunsPerWorkspace *int
 }
 
 func (o *configOverlay) Apply(dst *Config) error {
@@ -96,12 +96,14 @@ func (o *configOverlay) Apply(dst *Config) error {
 	if err := o.Automation.Apply(&dst.Automation); err != nil {
 		return err
 	}
-	o.Loops.Apply(&dst.Loops)
+	loops := o.Loops
+	if loops.MaxActiveExecutionsPerWorkspace == nil && o.legacyMaxActiveRunsPerWorkspace != nil {
+		loops.MaxActiveExecutionsPerWorkspace = new(*o.legacyMaxActiveRunsPerWorkspace)
+	}
+	loops.Apply(&dst.Loops)
 	o.Goals.Apply(&dst.Goals)
-	o.Task.Apply(&dst.Task)
 	o.Remote.Apply(&dst.Remote)
 	o.Computers.apply(&dst.Computers)
-	o.Autonomy.Apply(&dst.Autonomy)
 	o.Worktrees.Apply(&dst.Worktrees)
 	return o.Hooks.Apply(&dst.Hooks)
 }

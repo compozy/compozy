@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	core "github.com/compozy/compozy/internal/api/core"
-	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 )
 
@@ -47,23 +46,25 @@ func terminalPromptRunEndNotifier(terminals terminalSessionRunEnder) session.Tur
 	}
 }
 
-func (o *terminalRunLifecycleObserver) OnTaskRunTerminal(
+func (o *terminalRunLifecycleObserver) endExecutionSessionRun(
 	ctx context.Context,
-	payload hookspkg.TaskRunLeasePayload,
+	workspaceID string,
+	profileID string,
+	executionID string,
+	sessionID string,
 ) error {
 	if o == nil || o.terminals == nil || o.sessions == nil {
 		return errors.New("daemon: terminal run lifecycle dependencies are unavailable")
 	}
-	sessionID := strings.TrimSpace(payload.SessionID)
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(payload.TargetSessionID)
-	}
+	sessionID = strings.TrimSpace(sessionID)
 	// Mechanical actions and coordinators have no session resources to release.
 	if sessionID == "" {
 		return nil
 	}
-	if strings.TrimSpace(payload.ProfileID) == "" ||
-		strings.TrimSpace(payload.WorkspaceID) == "" || strings.TrimSpace(payload.RunID) == "" {
+	workspaceID = strings.TrimSpace(workspaceID)
+	profileID = strings.TrimSpace(profileID)
+	executionID = strings.TrimSpace(executionID)
+	if profileID == "" || workspaceID == "" || executionID == "" {
 		return errors.New("daemon: terminal run lifecycle identity is incomplete")
 	}
 	info, err := o.sessions.Status(ctx, sessionID)
@@ -75,10 +76,10 @@ func (o *terminalRunLifecycleObserver) OnTaskRunTerminal(
 	}
 	o.terminals.SessionRunEnded(
 		ctx,
-		strings.TrimSpace(payload.WorkspaceID),
-		strings.TrimSpace(payload.ProfileID),
+		workspaceID,
+		profileID,
 		sessionID,
-		strings.TrimSpace(payload.RunID),
+		executionID,
 		info.RuntimeGeneration,
 	)
 	return nil

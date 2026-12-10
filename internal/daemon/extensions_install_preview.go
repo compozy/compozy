@@ -5,15 +5,15 @@ import (
 	"errors"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) PreviewInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (_ contract.ExtensionInstallPreviewPayload, resultErr error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionInstallPreviewPayload{}, err
@@ -92,7 +92,7 @@ func (s *daemonExtensionService) PreviewInstall(
 // previewDependencies resolves the graph from the acquired packages (D15) without mutating anything.
 func (s *daemonExtensionService) previewDependencies(
 	ctx context.Context, prepared preparedDaemonExtensionInstall, req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (_ []contract.ExtensionDependencyPayload, resultErr error) {
 	graph, err := s.resolveDependencies(ctx, prepared.manifest, prepared.sourceDir, prepared.target, req.Dependencies,
 		actor)

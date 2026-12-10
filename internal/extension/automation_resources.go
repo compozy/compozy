@@ -71,7 +71,9 @@ func LoadAutomationResources(
 				))
 			}
 			projected := projectExtensionJob(extensionName, normalized)
-			if err := projected.Validate("automation.jobs"); err != nil {
+			jobOwner := "extension:" + strings.TrimSpace(extensionName) + "/" + normalized.Name
+			projected.ApplyRetiredTaskTargetOnLoad(jobOwner)
+			if err := projected.ValidateLoaded("automation.jobs"); err != nil {
 				return nil, nil, wrapResourceValidationError(
 					file,
 					fmt.Errorf("%w: automation resource: %w", ErrManifestInvalid, err),
@@ -231,6 +233,9 @@ func validateAutomationAgentTargets(
 	}
 	shipped := sortedKeys(available)
 	for _, job := range jobs {
+		if job.IsRetiredTaskTarget() && strings.TrimSpace(job.AgentName) == "" {
+			continue
+		}
 		if _, ok := available[job.AgentName]; !ok {
 			return fmt.Errorf(
 				"%w: automation job %q targets unshipped agent %q; shipped agents: %v",

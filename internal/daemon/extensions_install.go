@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	marketplacepkg "github.com/compozy/compozy/internal/marketplace"
 	registrygit "github.com/compozy/compozy/internal/registry/gitsrc"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // preparedExtensionReplacement is the reinstall transaction shared by published
@@ -63,7 +63,7 @@ func (p preparedDaemonExtensionInstall) Close() error {
 func (s *daemonExtensionService) prepareExtensionInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	installedBy string,
 	target extensionMutationTarget,
 ) (preparedDaemonExtensionInstall, error) {
@@ -94,7 +94,7 @@ func (s *daemonExtensionService) installPrepared(
 	ctx context.Context,
 	prepared preparedDaemonExtensionInstall,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	event extensionpkg.LifecycleEvent,
 ) (contract.ExtensionPayload, error) {
 	var item contract.ExtensionPayload
@@ -150,7 +150,7 @@ func normalizedInstallSource(source contract.InstallExtensionSource) contract.In
 func (s *daemonExtensionService) prepareLocalExtensionInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	installedBy string,
 	target extensionMutationTarget,
 ) (preparedDaemonExtensionInstall, error) {
@@ -228,7 +228,7 @@ func (s *daemonExtensionService) prepareLocalExtensionInstall(
 func (s *daemonExtensionService) preparePublishedExtensionInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	installedBy string,
 	target extensionMutationTarget,
 ) (preparedDaemonExtensionInstall, error) {

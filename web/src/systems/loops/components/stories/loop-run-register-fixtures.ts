@@ -97,7 +97,7 @@ function base(overrides: Partial<LoopRunStoryScenario> = {}): LoopRunStoryScenar
     rosterNodes: [
       node("review", "succeeded", {
         session_id: "ses-77120a3f",
-        cell_task_id: "task_review",
+        latest_execution_id: "exec_review",
         started_at: storyAt(14),
         ended_at: storyAt(10),
         usage: { tokens: 31_200 },

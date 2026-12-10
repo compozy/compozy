@@ -10,23 +10,13 @@ import "time"
 type LoopWatchEventKind string
 
 const (
-	LoopWatchEventTaskStatusChanged LoopWatchEventKind = "task.status_changed"
-	LoopWatchEventTaskBlocked       LoopWatchEventKind = "task.blocked"
-	LoopWatchEventTaskUnblocked     LoopWatchEventKind = "task.unblocked"
-	LoopWatchEventTaskNeedsAttn     LoopWatchEventKind = "task.needs_attention"
-	LoopWatchEventTaskRecovered     LoopWatchEventKind = "task.recovered"
-	LoopWatchEventTaskRunCompleted  LoopWatchEventKind = "task.run.completed" // #nosec G101 -- event enum.
-	LoopWatchEventTaskRunFailed     LoopWatchEventKind = "task.run.failed"
-	LoopWatchEventLoopTerminal      LoopWatchEventKind = "loop.terminal"
-	LoopWatchEventLoopNodeTerminal  LoopWatchEventKind = "loop.node.terminal"       // #nosec G101 -- event enum.
-	LoopWatchEventAutomationDone    LoopWatchEventKind = "automation.run.completed" // #nosec G101 -- event enum.
-	LoopWatchEventAutomationFailed  LoopWatchEventKind = "automation.run.failed"    // #nosec G101 -- event enum.
-
-	LoopWatchEventCoordinatorSpawn  LoopWatchEventKind = "coordinator.spawned"
-	LoopWatchEventCoordinatorDecide LoopWatchEventKind = "coordinator.decision"
-	LoopWatchEventCoordinatorStop   LoopWatchEventKind = "coordinator.stopped"
-	LoopWatchEventCoordinatorFail   LoopWatchEventKind = "coordinator.failed"
-	LoopWatchEventPostRecord        LoopWatchEventKind = "event.post_record" // #nosec G101 -- event enum.
+	LoopWatchEventLoopTerminal       LoopWatchEventKind = "loop.terminal"
+	LoopWatchEventLoopNodeTerminal   LoopWatchEventKind = "loop.node.terminal" // #nosec G101 -- event enum.
+	LoopWatchEventExecutionCompleted LoopWatchEventKind = "loop.execution.completed"
+	LoopWatchEventExecutionFailed    LoopWatchEventKind = "loop.execution.failed"
+	LoopWatchEventAutomationDone     LoopWatchEventKind = "automation.run.completed" // #nosec G101 -- event enum.
+	LoopWatchEventAutomationFailed   LoopWatchEventKind = "automation.run.failed"    // #nosec G101 -- event enum.
+	LoopWatchEventPostRecord         LoopWatchEventKind = "event.post_record"        // #nosec G101 -- event enum.
 )
 
 // LoopWatchEventKindValues returns the closed watch-events kind vocabulary in
@@ -35,21 +25,12 @@ const (
 // hand-authors the enum in TypeScript.
 func LoopWatchEventKindValues() []string {
 	return []string{
-		string(LoopWatchEventTaskStatusChanged),
-		string(LoopWatchEventTaskBlocked),
-		string(LoopWatchEventTaskUnblocked),
-		string(LoopWatchEventTaskNeedsAttn),
-		string(LoopWatchEventTaskRecovered),
-		string(LoopWatchEventTaskRunCompleted),
-		string(LoopWatchEventTaskRunFailed),
 		string(LoopWatchEventLoopTerminal),
 		string(LoopWatchEventLoopNodeTerminal),
+		string(LoopWatchEventExecutionCompleted),
+		string(LoopWatchEventExecutionFailed),
 		string(LoopWatchEventAutomationDone),
 		string(LoopWatchEventAutomationFailed),
-		string(LoopWatchEventCoordinatorSpawn),
-		string(LoopWatchEventCoordinatorDecide),
-		string(LoopWatchEventCoordinatorStop),
-		string(LoopWatchEventCoordinatorFail),
 		string(LoopWatchEventPostRecord),
 	}
 }

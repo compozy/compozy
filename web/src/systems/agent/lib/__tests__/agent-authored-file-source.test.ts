@@ -56,7 +56,7 @@ describe("agent-authored-file-source", () => {
           active_hours: [{ timezone: "America/Sao_Paulo", start: "08:00", end: "20:00" }],
           quiet_windows: [{ timezone: "America/Sao_Paulo", start: "22:00", end: "08:00" }],
         },
-        context: { include: ["self", "session_health", "task"] },
+        context: { include: ["self", "session_health", "work_log"] },
       },
       guidance_markdown: "# Wake checks\n\nSurface failed sessions.",
     } as AgentHeartbeatPayload;

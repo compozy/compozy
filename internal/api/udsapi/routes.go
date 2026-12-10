@@ -7,6 +7,7 @@ import (
 
 // RegisterRoutes registers the shared Compozy API routes on the supplied Gin router.
 func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
+	router.Use(core.RetiredTaskRoutesMiddleware())
 	signIn := core.NewSignInRoutes(router, handlers.BaseHandlers)
 	api := router.Group("/api")
 	api.Use(handlers.WorkspaceReferenceGuard)
@@ -51,8 +52,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerToolRoutes(api, handlers)
 		registerAutomationRoutes(api, handlers)
 		registerLoopRoutes(api, handlers)
-		registerTaskRoutes(api, handlers)
-		registerTaskRunRoutes(api, handlers)
+		registerSchedulerRoutes(api, handlers)
 		registerMarketplaceRoutes(api, handlers)
 		registerSkillRoutes(api, handlers)
 		registerExtensionRoutes(api, handlers)
@@ -147,12 +147,6 @@ func registerObserveRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/permissions", handlers.PermissionEntries)
 	observe := api.Group("/observe")
 	observe.GET("/overview", handlers.ObserveOverview)
-
-	taskObserve := observe.Group("/tasks")
-	{
-		taskObserve.GET("/dashboard", handlers.TaskDashboard)
-		taskObserve.GET("/inbox", handlers.TaskInbox)
-	}
 }
 
 func registerHookRoutes(api gin.IRouter, handlers *Handlers) {
@@ -212,84 +206,13 @@ func registerToolRoutes(api gin.IRouter, handlers *Handlers) {
 	}
 }
 
-func registerTaskRoutes(api gin.IRouter, handlers *Handlers) {
-	tasks := api.Group("/tasks")
-	{
-		tasks.POST("", handlers.CreateTask)
-		tasks.GET("", handlers.ListTasks)
-		tasks.GET("/:id", handlers.GetTask)
-		tasks.GET("/:id/inspect", handlers.InspectTask)
-		tasks.DELETE("/:id", handlers.DeleteTask)
-		tasks.PATCH("/:id", handlers.UpdateTask)
-		tasks.GET("/:id/execution-profile", handlers.GetTaskExecutionProfile)
-		tasks.PUT("/:id/execution-profile", handlers.SetTaskExecutionProfile)
-		tasks.PATCH("/:id/execution-profile/worktree", handlers.SetTaskWorktreePolicy)
-		tasks.DELETE("/:id/execution-profile", handlers.DeleteTaskExecutionProfile)
-		tasks.GET("/:id/reviews", handlers.ListTaskReviews)
-		tasks.POST("/:id/publish", handlers.PublishTask)
-		tasks.POST("/:id/start", handlers.StartTask)
-		tasks.POST("/:id/cancel", handlers.CancelTask)
-		tasks.POST("/:id/pause", handlers.PauseTask)
-		tasks.POST("/:id/resume", handlers.ResumeTask)
-		tasks.POST("/:id/blocks", handlers.BlockTask)
-		tasks.GET("/:id/blocks", handlers.ListTaskBlocks)
-		tasks.POST("/:id/blocks/:block_id/clear", handlers.ClearTaskBlock)
-		tasks.POST("/:id/recover", handlers.RecoverTask)
-		tasks.POST("/:id/children", handlers.CreateChildTask)
-		tasks.POST("/:id/dependencies", handlers.AddTaskDependency)
-		tasks.DELETE("/:id/dependencies/:depends_on_id", handlers.RemoveTaskDependency)
-		tasks.GET("/:id/timeline", handlers.TaskTimeline)
-		tasks.GET("/:id/stream", handlers.StreamTask)
-		tasks.GET("/:id/tree", handlers.TaskTree)
-		tasks.POST("/:id/approve", handlers.ApproveTask)
-		tasks.POST("/:id/reject", handlers.RejectTask)
-		tasks.POST("/:id/triage/read", handlers.MarkTaskRead)
-		tasks.POST("/:id/triage/archive", handlers.ArchiveTask)
-		tasks.POST("/:id/triage/dismiss", handlers.DismissTask)
-		tasks.POST("/:id/runs", handlers.EnqueueTaskRun)
-		tasks.POST("/:id/runs/fan-out", handlers.FanOutTaskRuns)
-		tasks.GET("/:id/runs", handlers.ListTaskRuns)
-	}
-}
-
-func registerTaskRunRoutes(api gin.IRouter, handlers *Handlers) {
-	taskRuns := api.Group("/task-runs")
-	{
-		taskRuns.GET("/:id", handlers.GetTaskRun)
-		taskRuns.GET("/:id/result", handlers.ReadTaskRunResult)
-		taskRuns.POST("/:id/reviews", handlers.RequestTaskRunReview)
-		taskRuns.GET("/:id/reviews", handlers.ListTaskRunReviews)
-		taskRuns.POST("/:id/start", handlers.StartTaskRun)
-		taskRuns.POST("/:id/attach-session", handlers.AttachTaskRunSession)
-		taskRuns.POST("/:id/complete", handlers.CompleteTaskRun)
-		taskRuns.POST("/:id/fail", handlers.FailTaskRun)
-		taskRuns.POST("/:id/cancel", handlers.CancelTaskRun)
-	}
-
-	runs := api.Group("/runs")
-	{
-		runs.POST("/bulk/release", handlers.BulkForceReleaseTaskRuns)
-		runs.POST("/bulk/fail", handlers.BulkForceFailTaskRuns)
-		runs.GET("/:id/inspect", handlers.InspectRun)
-		runs.POST("/:id/release", handlers.ForceReleaseTaskRun)
-		runs.POST("/:id/fail", handlers.ForceFailTaskRun)
-		runs.POST("/:id/retry", handlers.RetryTaskRun)
-		runs.POST("/:id/recover", handlers.RecoverTaskRun)
-	}
-
+func registerSchedulerRoutes(api gin.IRouter, handlers *Handlers) {
 	scheduler := api.Group("/scheduler")
 	{
 		scheduler.GET("", handlers.GetScheduler)
-		scheduler.GET("/backlog", handlers.GetSchedulerBacklog)
 		scheduler.POST("/pause", handlers.PauseScheduler)
 		scheduler.POST("/resume", handlers.ResumeScheduler)
 		scheduler.POST("/drain", handlers.DrainScheduler)
-	}
-
-	taskReviews := api.Group("/task-reviews")
-	{
-		taskReviews.GET("/:id", handlers.GetTaskRunReview)
-		taskReviews.POST("/:id/verdict", handlers.SubmitTaskRunReviewVerdict)
 	}
 }
 

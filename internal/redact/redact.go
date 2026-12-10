@@ -1,7 +1,11 @@
 // Package redact provides the process-wide canonical secret redactor.
 package redact
 
-import "strings"
+import (
+	"strings"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
+)
 
 // Marker is the canonical replacement for secret material in public text.
 const Marker = "[REDACTED]"
@@ -57,7 +61,7 @@ func exactRedactStringWithSecrets(value string, secrets []string) string {
 	}
 	if strings.IndexByte(redacted, '_') >= 0 {
 		if containsASCIIFold(redacted, "compozy_claim_") {
-			redacted = ClaimTokens(redacted)
+			redacted = actorpkg.RedactClaimTokens(redacted)
 		}
 		if containsASCIIFold(redacted, "cpz_gw") {
 			redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
@@ -192,22 +196,14 @@ func rangeInsideRedactionMarker(start int, end int, ranges []redactionMarkerRang
 	return false
 }
 
-// ClaimTokens removes raw task-claim bearer tokens without applying other redaction rules.
+// ClaimTokens removes raw execution-claim bearer tokens without applying other redaction rules.
 func ClaimTokens(value string) string {
-	if !containsASCIIFold(value, "compozy_claim_") {
-		return value
-	}
-	return claimTokenPattern.ReplaceAllString(value, "compozy_claim_"+Marker)
+	return actorpkg.RedactClaimTokens(value)
 }
 
-// ContainsRawClaimToken reports whether value contains a concrete task-claim bearer token.
+// ContainsRawClaimToken reports whether value contains a concrete execution-claim bearer token.
 func ContainsRawClaimToken(value string) bool {
-	for _, token := range claimTokenPattern.FindAllString(strings.TrimSpace(value), -1) {
-		if !strings.EqualFold(token, "compozy_claim_token") {
-			return true
-		}
-	}
-	return false
+	return actorpkg.ContainsRawClaimToken(value)
 }
 
 func redactShellFlag(match string) string {

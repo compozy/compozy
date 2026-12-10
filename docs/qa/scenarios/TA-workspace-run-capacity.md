@@ -1,12 +1,12 @@
 ---
 id: TA-workspace-run-capacity
 area: TA
-title: Defer and drain workspace runs at the active-run limit
+title: Defer and drain workspace Loop executions at the active-execution limit
 persona: Ada
 journey: J-operate-bounded-task-capacity
-expected: A full workspace returns typed capacity deferral while preserving queued work, other workspaces and global work remain claimable, and the deferred run claims when capacity opens.
-entry_points: `compozy config set task.orchestration.max_active_runs_per_workspace`; `compozy task next --wait -o json`; `POST /api/agent/tasks/claim-next`; `compozy__task_run_claim_next`
-qa_status: skipped
+expected: A workspace at `loops.max_active_executions_per_workspace` (or translated per-layer from saved `task.orchestration.max_active_runs_per_workspace`) keeps excess Loop executions queued while other workspaces and `@user` executions remain dispatchable, and deferred executions dispatch once active capacity opens.
+entry_points: `compozy config set loops.max_active_executions_per_workspace`; `compozy loop executions --status queued -o json`; `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -28,6 +28,8 @@ Forensic evidence contract (SD-006) — each item cites timestamp, exact command
 
 - Fan-out saturation run showing bounded admission waves and the typed capacity deferral.
 - Deferred-then-drained run rows (durably enqueued, claimed as capacity frees, attempt unchanged).
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Workspace execution capacity moved to `[loops] max_active_executions_per_workspace` (default `16`, `0` disables, restart-required, `@user` exempt) with automatic per-layer fallback from saved `task.orchestration.max_active_runs_per_workspace` without rewriting `config.toml`. Retired `compozy task next` and `compozy__task_run_claim_next` were removed; inspect queued and claimed Loop executions via `compozy loop executions`. Reset to `untested`.
 - The one-slot concurrency race admitting exactly one claim, and the workspace-B isolation probe.
 
 2026-09-27 scope update: retired product surfaces were removed from this active scenario. Historical evidence remains in the dated reports; this revised contract requires a fresh walk.

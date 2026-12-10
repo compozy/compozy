@@ -6,59 +6,67 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
-func seedOverviewTask(
+func seedOverviewLoopRun(
 	t *testing.T,
 	globalDB *GlobalDB,
-	taskID string,
-	workspaceID any,
-	status string,
-	closedAt any,
+	loopRunID string,
+	workspaceID string,
 ) {
 	t.Helper()
 	createdAt := store.FormatTimestamp(time.Now().Add(-48 * time.Hour))
-	scope := "global"
-	if workspaceID != nil {
-		scope = "workspace"
-	}
 	if _, err := globalDB.db.ExecContext(
 		testutil.Context(t),
-		`INSERT INTO tasks (
-			id, profile_id, scope, workspace_id, title, status, created_by_kind, created_by_ref,
-			origin_kind, origin_ref, created_at, updated_at, closed_at
-		) VALUES (?, ?, ?, ?, ?, ?, 'human', 'tester', 'cli', 'test', ?, ?, ?)`,
-		taskID, store.DefaultProfileID, scope, workspaceID, "Task "+taskID, status, createdAt, createdAt, closedAt,
+		`INSERT INTO loop_runs (
+			id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json
+		) VALUES (?, ?, ?, ?, 'running', ?, '{}')`,
+		loopRunID, store.DefaultProfileID, workspaceID, "loop-"+loopRunID, createdAt,
 	); err != nil {
-		t.Fatalf("seed task %q error = %v", taskID, err)
+		t.Fatalf("seed loop run %q error = %v", loopRunID, err)
 	}
 }
 
-func seedOverviewRun(
+func seedOverviewExecution(
 	t *testing.T,
 	globalDB *GlobalDB,
-	runID string,
-	taskID string,
-	workspaceID any,
-	status string,
-	runKind string,
-	endedAt any,
+	execID string,
+	loopRunID string,
+	workspaceID string,
+	status execution.Status,
+	kind execution.Kind,
+	endedAt time.Time,
 ) {
 	t.Helper()
-	queuedAt := store.FormatTimestamp(time.Now().Add(-47 * time.Hour))
-	if _, err := globalDB.db.ExecContext(
-		testutil.Context(t),
-		`INSERT INTO task_runs (
-			id, task_id, workspace_id, status, attempt, origin_kind, origin_ref,
-			run_kind, queued_at, ended_at
-		) VALUES (?, ?, ?, ?, 1, 'cli', 'test', ?, ?, ?)`,
-		runID, taskID, workspaceID, status, runKind, queuedAt, endedAt,
-	); err != nil {
-		t.Fatalf("seed run %q error = %v", runID, err)
+	exec := &execution.Execution{
+		ID:          execID,
+		ProfileID:   store.DefaultProfileID,
+		WorkspaceID: workspaceID,
+		LoopRunID:   loopRunID,
+		Kind:        kind,
+		Attempt:     1,
+		Status:      status,
+		QueuedAt:    time.Now().Add(-47 * time.Hour).UTC(),
+		EndedAt:     endedAt,
 	}
+	if kind != execution.KindCoordinator {
+		gen := int64(1)
+		itemIdx := int64(0)
+		nodeID := "node-" + execID
+		exec.Generation = &gen
+		exec.NodeID = &nodeID
+		exec.ItemIndex = &itemIdx
+		if kind == execution.KindGoalSegment {
+			goalEpoch := int64(1)
+			exec.GoalControlEpoch = &goalEpoch
+		}
+	}
+	seedLoopExecutionForTest(testutil.Context(t), t, globalDB, exec)
 }
 
 func seedOverviewSession(
@@ -530,10 +538,10 @@ func TestObserveOverviewTokenUsageDaily(t *testing.T) {
 	})
 }
 
-func TestObserveOverviewRunAndTaskBuckets(t *testing.T) {
+func TestObserveOverviewExecutionAndSessionBuckets(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should bucket terminal worker run outcomes by daemon-local day", func(t *testing.T) {
+	t.Run("Should bucket terminal worker and goal-segment outcomes by daemon-local day", func(t *testing.T) {
 		t.Parallel()
 		globalDB := openTestGlobalDB(t)
 		ctx := testutil.Context(t)
@@ -543,95 +551,220 @@ func TestObserveOverviewRunAndTaskBuckets(t *testing.T) {
 		yesterday := store.LocalDayStart(now, 1).Add(3 * time.Hour)
 		outside := store.LocalDayStart(now, 20)
 
-		seedOverviewTask(t, globalDB, "task-out-1", nil, "completed", nil)
-		seedOverviewRun(t, globalDB, "run-1", "task-out-1", nil, "completed", "worker",
-			store.FormatTimestamp(today))
-		seedOverviewRun(t, globalDB, "run-2", "task-out-1", nil, "failed", "worker", store.FormatTimestamp(today))
-		seedOverviewRun(
-			t, globalDB, "run-3", "task-out-1", nil, "canceled", "worker", store.FormatTimestamp(yesterday),
-		)
-		seedOverviewRun(
-			t, globalDB, "run-4", "task-out-1", nil, "completed", "coordinator", store.FormatTimestamp(today),
-		)
-		seedOverviewRun(t, globalDB, "run-5", "task-out-1", nil, "completed", "worker",
-			store.FormatTimestamp(outside))
-		seedOverviewRun(t, globalDB, "run-6", "task-out-1", nil, "running", "worker", nil)
+		seedOverviewLoopRun(t, globalDB, "loop-out-1", "")
+		seedOverviewExecution(t, globalDB, "exec-1", "loop-out-1", "", execution.StatusCompleted,
+			execution.KindWorker, today)
+		seedOverviewExecution(t, globalDB, "exec-2", "loop-out-1", "", execution.StatusFailed,
+			execution.KindGoalSegment, today)
+		seedOverviewExecution(t, globalDB, "exec-3", "loop-out-1", "", execution.StatusCanceled,
+			execution.KindWorker, yesterday)
+		seedOverviewExecution(t, globalDB, "exec-4", "loop-out-1", "", execution.StatusCompleted,
+			execution.KindCoordinator, today)
+		seedOverviewExecution(t, globalDB, "exec-5", "loop-out-1", "", execution.StatusCompleted,
+			execution.KindWorker, outside)
+		seedOverviewExecution(t, globalDB, "exec-6", "loop-out-1", "", execution.StatusRunning,
+			execution.KindWorker, time.Time{})
 
-		days, err := globalDB.CountTaskRunOutcomesByDay(ctx, store.OverviewSinceQuery{
+		days, err := globalDB.CountLoopExecutionOutcomesByDay(ctx, store.OverviewSinceQuery{
 			ReadScope: store.ReadScope{AllProfiles: true},
 			Since:     store.LocalDayStart(now, 13),
 		})
 		if err != nil {
-			t.Fatalf("CountTaskRunOutcomesByDay() error = %v", err)
+			t.Fatalf("CountLoopExecutionOutcomesByDay() error = %v", err)
 		}
 		if len(days) != 2 {
-			t.Fatalf("CountTaskRunOutcomesByDay() days = %+v, want 2 buckets", days)
+			t.Fatalf("CountLoopExecutionOutcomesByDay() days = %+v, want 2 buckets", days)
 		}
 		if days[0].Day != store.LocalDay(yesterday) || days[0].Canceled != 1 {
-			t.Fatalf("CountTaskRunOutcomesByDay()[0] = %+v, want yesterday canceled bucket", days[0])
+			t.Fatalf("CountLoopExecutionOutcomesByDay()[0] = %+v, want yesterday canceled bucket", days[0])
 		}
 		if days[1].Day != store.LocalDay(today) || days[1].Completed != 1 || days[1].Failed != 1 {
-			t.Fatalf("CountTaskRunOutcomesByDay()[1] = %+v, want today completed+failed", days[1])
+			t.Fatalf("CountLoopExecutionOutcomesByDay()[1] = %+v, want today completed+failed", days[1])
 		}
 	})
 
-	t.Run("Should scope run outcomes by workspace", func(t *testing.T) {
+	t.Run("Should scope execution outcomes by workspace", func(t *testing.T) {
 		t.Parallel()
 		globalDB := openTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		workspaceID := registerSessionForGlobalTests(t, globalDB, "sess-overview-scope")
 
 		now := time.Now()
-		endedAt := store.FormatTimestamp(store.LocalDayStart(now, 0).Add(time.Hour))
-		seedOverviewTask(t, globalDB, "task-global", nil, "completed", nil)
-		seedOverviewTask(t, globalDB, "task-scoped", workspaceID, "completed", nil)
-		seedOverviewRun(t, globalDB, "run-global", "task-global", nil, "completed", "worker", endedAt)
-		seedOverviewRun(t, globalDB, "run-scoped", "task-scoped", workspaceID, "completed", "worker", endedAt)
+		endedAt := store.LocalDayStart(now, 0).Add(time.Hour)
+		seedOverviewLoopRun(t, globalDB, "loop-global", "")
+		seedOverviewLoopRun(t, globalDB, "loop-scoped", workspaceID)
+		seedOverviewExecution(t, globalDB, "exec-global", "loop-global", "", execution.StatusCompleted,
+			execution.KindWorker, endedAt)
+		seedOverviewExecution(t, globalDB, "exec-scoped", "loop-scoped", workspaceID, execution.StatusCompleted,
+			execution.KindWorker, endedAt)
 
-		all, err := globalDB.CountTaskRunOutcomesByDay(ctx, store.OverviewSinceQuery{
+		all, err := globalDB.CountLoopExecutionOutcomesByDay(ctx, store.OverviewSinceQuery{
 			ReadScope: store.ReadScope{AllProfiles: true},
 			Since:     store.LocalDayStart(now, 1),
 		})
 		if err != nil {
-			t.Fatalf("CountTaskRunOutcomesByDay(all) error = %v", err)
+			t.Fatalf("CountLoopExecutionOutcomesByDay(all) error = %v", err)
 		}
 		if len(all) != 1 || all[0].Completed != 2 {
-			t.Fatalf("CountTaskRunOutcomesByDay(all) = %+v, want 2 completed", all)
+			t.Fatalf("CountLoopExecutionOutcomesByDay(all) = %+v, want 2 completed", all)
 		}
 
-		scoped, err := globalDB.CountTaskRunOutcomesByDay(ctx, store.OverviewSinceQuery{
+		scoped, err := globalDB.CountLoopExecutionOutcomesByDay(ctx, store.OverviewSinceQuery{
 			ReadScope:   store.ReadScope{AllProfiles: true},
 			WorkspaceID: workspaceID,
 			Since:       store.LocalDayStart(now, 1),
 		})
 		if err != nil {
-			t.Fatalf("CountTaskRunOutcomesByDay(scoped) error = %v", err)
+			t.Fatalf("CountLoopExecutionOutcomesByDay(scoped) error = %v", err)
 		}
 		if len(scoped) != 1 || scoped[0].Completed != 1 {
-			t.Fatalf("CountTaskRunOutcomesByDay(scoped) = %+v, want 1 completed", scoped)
+			t.Fatalf("CountLoopExecutionOutcomesByDay(scoped) = %+v, want 1 completed", scoped)
 		}
 	})
 
-	t.Run("Should count only completed tasks closed inside the window", func(t *testing.T) {
+	t.Run("Should summarize only normal finished sessions inside the window", func(t *testing.T) {
 		t.Parallel()
 		globalDB := openTestGlobalDB(t)
 		ctx := testutil.Context(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "overview-finished", t.TempDir())
 
 		now := time.Now()
-		closedToday := store.FormatTimestamp(store.LocalDayStart(now, 0).Add(4 * time.Hour))
-		seedOverviewTask(t, globalDB, "task-closed", nil, "completed", closedToday)
-		seedOverviewTask(t, globalDB, "task-canceled", nil, "canceled", closedToday)
-		seedOverviewTask(t, globalDB, "task-open", nil, "in_progress", nil)
+		finishedToday := store.LocalDayStart(now, 0).Add(4 * time.Hour)
+		startedToday := store.LocalDayStart(now, 0).Add(time.Hour)
+		oldEnded := store.LocalDayStart(now, 2).Add(2 * time.Hour)
 
-		days, err := globalDB.CountTasksClosedByDay(ctx, store.OverviewSinceQuery{
-			ReadScope: store.ReadScope{AllProfiles: true},
-			Since:     store.LocalDayStart(now, 0),
+		seedOverviewSession(t, globalDB, "sess-finished", workspaceID, "writer", "user", startedToday, finishedToday)
+		seedOverviewSessionWithState(
+			t, globalDB, "sess-active", workspaceID, "writer", "user", "active", startedToday, finishedToday,
+		)
+		seedOverviewSession(t, globalDB, "sess-triage", workspaceID, "writer", "triage", startedToday, finishedToday)
+		seedOverviewSession(t, globalDB, "sess-old", workspaceID, "writer", "user", oldEnded.Add(-time.Hour), oldEnded)
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`INSERT INTO sessions (
+				id, profile_id, agent_name, workspace_id, session_type, spawn_role, state, created_at, updated_at
+			) VALUES ('sess-autotitle', ?, 'writer', ?, 'agent', 'auto-title', 'stopped', ?, ?)`,
+			store.DefaultProfileID,
+			workspaceID,
+			store.FormatTimestamp(startedToday),
+			store.FormatTimestamp(finishedToday),
+		); err != nil {
+			t.Fatalf("seed auto-title session error = %v", err)
+		}
+
+		summary, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:     actor.ReadScope{AllProfiles: true},
+			AllWorkspaces: true,
+			EndedSince:    store.LocalDayStart(now, 0),
 		})
 		if err != nil {
-			t.Fatalf("CountTasksClosedByDay() error = %v", err)
+			t.Fatalf("SummarizeFinishedSessions() error = %v", err)
 		}
-		if len(days) != 1 || days[0].Closed != 1 || days[0].Day != store.LocalDay(now) {
-			t.Fatalf("CountTasksClosedByDay() = %+v, want one completed closure today", days)
+		if len(summary.Days) != 1 || summary.Days[0].Finished != 1 || summary.Days[0].Date != store.LocalDay(now) {
+			t.Fatalf("SummarizeFinishedSessions() = %+v, want one finished session today", summary)
+		}
+
+		scoped, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  store.LocalDayStart(now, 0),
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(scoped) error = %v", err)
+		}
+		if len(scoped.Days) != 1 || scoped.Days[0].Finished != 1 || scoped.Days[0].Date != store.LocalDay(now) {
+			t.Fatalf("SummarizeFinishedSessions(scoped) = %+v, want one finished session today", scoped)
+		}
+	})
+
+	t.Run("Should bucket finished sessions by IANA timezone across 14-day DST transitions", func(t *testing.T) {
+		t.Parallel()
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "overview-finished-tz", t.TempDir())
+
+		// America/New_York DST fall-back is 2026-11-01 02:00 EDT -> 01:00 EST:
+		// 2026-10-30T04:30:00Z is 2026-10-30 00:30 EDT (must NOT shift to 2026-10-29 under EST offset).
+		// 2026-11-02T05:30:00Z is 2026-11-02 00:30 EST.
+		// America/New_York DST spring-forward is 2026-03-08 02:00 EST -> 03:00 EDT:
+		// 2026-03-07T05:30:00Z is 2026-03-07 00:30 EST; 2026-03-09T04:30:00Z is 2026-03-09 00:30 EDT.
+		beforeFallBack := time.Date(2026, 10, 30, 4, 30, 0, 0, time.UTC)
+		afterFallBack := time.Date(2026, 11, 2, 5, 30, 0, 0, time.UTC)
+		beforeSpring := time.Date(2026, 3, 7, 5, 30, 0, 0, time.UTC)
+		afterSpring := time.Date(2026, 3, 9, 4, 30, 0, 0, time.UTC)
+
+		seedOverviewSession(
+			t, globalDB, "sess-finished-spring-pre", workspaceID, "writer", "user",
+			beforeSpring.Add(-time.Hour), beforeSpring,
+		)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-spring-post", workspaceID, "writer", "user",
+			afterSpring.Add(-time.Hour), afterSpring,
+		)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-fall-pre", workspaceID, "writer", "user",
+			beforeFallBack.Add(-time.Hour), beforeFallBack,
+		)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-fall-post", workspaceID, "writer", "user",
+			afterFallBack.Add(-time.Hour), afterFallBack,
+		)
+
+		fallBack, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
+			TimeZone:    "America/New_York",
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(fall-back NY) error = %v", err)
+		}
+		if len(fallBack.Days) != 2 ||
+			fallBack.Days[0].Date != "2026-10-30" || fallBack.Days[0].Finished != 1 ||
+			fallBack.Days[1].Date != "2026-11-02" || fallBack.Days[1].Finished != 1 {
+			t.Fatalf("SummarizeFinishedSessions(fall-back NY) = %+v, want [2026-10-30:1, 2026-11-02:1]",
+				fallBack.Days)
+		}
+
+		spring, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+			TimeZone:    "America/New_York",
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(spring NY) error = %v", err)
+		}
+		if len(spring.Days) < 2 ||
+			spring.Days[0].Date != "2026-03-07" || spring.Days[0].Finished != 1 ||
+			spring.Days[1].Date != "2026-03-09" || spring.Days[1].Finished != 1 {
+			t.Fatalf("SummarizeFinishedSessions(spring NY) = %+v, want [2026-03-07:1, 2026-03-09:1, ...]",
+				spring.Days)
+		}
+
+		// Also confirm negative-offset boundary shift (2026-10-30T04:30:00Z -> 2026-10-29 in America/Los_Angeles).
+		pacific, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
+			TimeZone:    "America/Los_Angeles",
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(LA) error = %v", err)
+		}
+		if len(pacific.Days) != 2 || pacific.Days[0].Date != "2026-10-29" || pacific.Days[1].Date != "2026-11-01" {
+			t.Fatalf("SummarizeFinishedSessions(LA) = %+v, want [2026-10-29, 2026-11-01]", pacific.Days)
+		}
+
+		for _, invalid := range []string{"Invalid/Zone", "Local", "UTC+5"} {
+			if _, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+				ReadScope:   actor.ReadScope{AllProfiles: true},
+				WorkspaceID: workspaceID,
+				EndedSince:  beforeFallBack.Add(-24 * time.Hour),
+				TimeZone:    invalid,
+			}); err == nil {
+				t.Fatalf("SummarizeFinishedSessions(%q) error = nil, want validation error", invalid)
+			}
 		}
 	})
 }

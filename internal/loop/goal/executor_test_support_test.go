@@ -524,7 +524,7 @@ func (b *fakeManagedBinder) PrepareActionPrompt(
 	b.requestByID[req.PromptID] = req
 	b.mu.Unlock()
 	b.store.mu.Lock()
-	b.store.checkpoint.TaskRunID = req.Owner.TaskRunID
+	b.store.checkpoint.ExecutionID = req.Owner.ExecutionID
 	b.store.checkpoint.QueueEntryID = "queue:" + req.PromptID
 	b.store.checkpoint.PromptID = req.PromptID
 	b.store.checkpoint.PromptKind = req.Kind

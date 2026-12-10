@@ -4,13 +4,13 @@ import (
 	"context"
 	"slices"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) enableTargetUnlocked(
-	ctx context.Context, name string, actor taskpkg.ActorContext,
+	ctx context.Context, name string, actor actorpkg.Context,
 	target extensionMutationTarget,
 	additionalTargets ...extensionMutationTarget,
 ) (contract.ExtensionEnableResult, error) {

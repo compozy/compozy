@@ -9,17 +9,17 @@ import (
 	"sync"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
-
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -56,6 +56,7 @@ type loopProfileNameResolver interface {
 type daemonLoopAPIService struct {
 	aggregate         looppkg.Service
 	persistence       loopAPIPersistence
+	executions        execution.Reader
 	catalogRuns       looppkg.CatalogRunReader
 	goalPersistence   loopGoalAPIPersistence
 	resolver          looppkg.DefinitionResolver
@@ -86,7 +87,7 @@ func (s *daemonLoopAPIService) Start(
 	ws looppkg.WorkspaceID,
 	name string,
 	inputs looppkg.Inputs,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (*looppkg.Run, error) {
 	if s == nil || s.aggregate == nil {
 		return nil, errors.New("daemon: loop aggregate is unavailable")
@@ -146,9 +147,14 @@ func newDaemonLoopAPIService(
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create loop aggregate api service: %w", err)
 	}
+	var execReader execution.Reader
+	if candidate, ok := state.registry.(execution.Reader); ok {
+		execReader = candidate
+	}
 	return &daemonLoopAPIService{
 		aggregate:         aggregate,
 		persistence:       persistence,
+		executions:        execReader,
 		catalogRuns:       persistence,
 		goalPersistence:   goalPersistenceFromRegistry(state.registry),
 		resolver:          resolver,
@@ -195,8 +201,8 @@ func loopAPIServiceOptions(
 	}
 	if revoker, ok := state.sessions.(loopManagedInputLeaseRevoker); ok {
 		var judges *loopGateJudgeRunner
-		if state.tasks != nil {
-			judges = state.tasks.loopJudges
+		if state.loops != nil {
+			judges = state.loops.judges
 		}
 		options = append(options, looppkg.WithGoalPromptLeaseRevoker(loopGoalPromptLeaseRevoker{
 			sessions: revoker,
@@ -481,7 +487,7 @@ func (s *daemonLoopAPIService) RunLoop(
 	if err != nil {
 		return contract.RunLoopResponse{}, err
 	}
-	payload, err := loopRunPayload(*run)
+	payload, err := loopRunPayload(run)
 	if err != nil {
 		return contract.RunLoopResponse{}, err
 	}

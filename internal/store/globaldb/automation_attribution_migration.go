@@ -9,7 +9,12 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func applyGlobalMigrations(ctx context.Context, db *sql.DB, path string, progress MigrationProgressFunc) error {
+func applyGlobalMigrations(
+	ctx context.Context,
+	db *sql.DB,
+	path, homeDir string,
+	progress MigrationProgressFunc,
+) error {
 	status, err := store.Status(ctx, db, MigrationStream())
 	if err != nil {
 		return fmt.Errorf("globaldb: inspect migration status: %w", err)
@@ -17,7 +22,7 @@ func applyGlobalMigrations(ctx context.Context, db *sql.DB, path string, progres
 	if err := applyTelemetryRelocation(ctx, db, path, status.Version, progress); err != nil {
 		return err
 	}
-	if err := repairUsageCosts(ctx, db, path, progress); err != nil {
+	if err := repairUsageCosts(ctx, db, homeDir, progress); err != nil {
 		return err
 	}
 	if status.Version >= 149 {

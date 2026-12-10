@@ -191,7 +191,13 @@ describe("AutomationDetailPanel", () => {
 
     it.each([
       {
-        entity: dependencyReviewJob,
+        entity: makeDetailJob({
+          id: "paused-digest",
+          name: "paused-digest",
+          enabled: false,
+          next_run: null,
+          scheduler: { job_id: "paused-digest", registered: false },
+        }),
         pause: "Off. It won't run on its schedule until you turn it on.",
       },
       {
@@ -208,7 +214,13 @@ describe("AutomationDetailPanel", () => {
     });
 
     it("Should drop the next run everywhere while a schedule is Off (UT-061)", () => {
-      renderPanel(dependencyReviewJob);
+      renderPanel(
+        makeDetailJob({
+          enabled: false,
+          next_run: null,
+          scheduler: { job_id: "morning-digest", registered: false },
+        })
+      );
 
       expect(screen.getByTestId("automation-detail-subhead")).toHaveTextContent("No next run");
       expect(screen.queryByTestId("automation-next-runs")).not.toBeInTheDocument();
@@ -321,13 +333,20 @@ describe("AutomationDetailPanel", () => {
       );
     });
 
-    it("Should name a task's title and owner, and give a link its endpoint and signed example (UT-068)", async () => {
+    it("Should preserve a retired task target read-only, and give a link its endpoint and signed example (UT-068)", async () => {
       const user = userEvent.setup();
       const { rerenderPanel } = renderPanel(dependencyReviewJob);
 
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Retired task target");
       const task = screen.getByTestId("automation-task-details");
       expect(task).toHaveTextContent("TitleReview dependency updates");
       expect(task).toHaveTextContent("ForAgent pool reviewers");
+      expect(screen.getByTestId("automation-pause-line")).toHaveTextContent(
+        "Retired task target — no longer runs. Switch to an agent or Loop target."
+      );
+      expect(screen.queryByTestId("automation-enable-switch")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("automation-run-now-btn")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("automation-edit-btn")).not.toBeInTheDocument();
 
       rerenderPanel(deployWebhookTrigger);
       const endpoint = screen.getByTestId("automation-webhook-endpoint");
@@ -394,7 +413,7 @@ describe("AutomationDetailPanel", () => {
       );
     });
 
-    it("Should open what each run produced: session, loop run or task (UT-072)", () => {
+    it("Should open what each run produced: session or loop run, and keep archived tasks read-only (UT-072)", () => {
       const { rerenderPanel } = renderPanel(rerunDeliveryTrigger, { runs: rerunDeliveryRuns });
 
       fireEvent.click(screen.getByTestId("automation-run-run_handed_off"));
@@ -414,11 +433,13 @@ describe("AutomationDetailPanel", () => {
           }),
         ],
       });
-      fireEvent.click(screen.getByTestId("automation-run-run_task"));
-      expect(screen.getByTestId("automation-run-open-run_task")).toHaveAttribute(
-        "href",
-        "/tasks/task_42"
+      const archivedRow = screen.getByTestId("automation-run-run_task");
+      expect(archivedRow).toHaveTextContent("Archived tasktask_42");
+      fireEvent.click(archivedRow);
+      expect(screen.getByTestId("automation-run-drawer-run_task")).toHaveTextContent(
+        "Created a historical task record. Past run details stay readable here."
       );
+      expect(screen.queryByTestId("automation-run-open-run_task")).not.toBeInTheDocument();
 
       rerenderPanel(morningDigestJob, { runs: morningDigestRuns });
       fireEvent.click(screen.getByTestId("automation-run-run_001"));
@@ -451,7 +472,13 @@ describe("AutomationDetailPanel", () => {
 
   describe("actions", () => {
     it("Should offer Run now for schedules only, Starting… while pending, disabled when unavailable (UT-074)", () => {
-      const { onRunNow, rerenderPanel } = renderPanel(dependencyReviewJob);
+      const { onRunNow, rerenderPanel } = renderPanel(
+        makeDetailJob({
+          enabled: false,
+          next_run: null,
+          scheduler: { job_id: "morning-digest", registered: false },
+        })
+      );
 
       fireEvent.click(screen.getByRole("button", { name: "Run now" }));
       expect(onRunNow).toHaveBeenCalledOnce();

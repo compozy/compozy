@@ -298,31 +298,6 @@ func TestHookMatcherMatchesAutonomyPayloads(t *testing.T) {
 		t.Fatal("MatchesCoordinator() = false, want true")
 	}
 
-	taskRunMatcher := HookMatcher{
-		WorkspaceID: "ws-1",
-		Autonomy: &AutonomyMatcher{
-			TaskID:        "task-1",
-			RunID:         "run-1",
-			ReleaseReason: "timeout",
-		},
-	}
-	if !taskRunMatcher.MatchesTaskRun(TaskRunContext{
-		WorkspaceID:   "ws-1",
-		TaskID:        "task-1",
-		RunID:         "run-1",
-		ReleaseReason: "timeout",
-	}) {
-		t.Fatal("MatchesTaskRun() = false, want true")
-	}
-	if taskRunMatcher.MatchesTaskRun(TaskRunContext{
-		WorkspaceID:   "ws-1",
-		TaskID:        "task-1",
-		RunID:         "run-2",
-		ReleaseReason: "timeout",
-	}) {
-		t.Fatal("MatchesTaskRun() = true, want false for run mismatch")
-	}
-
 	taskMatcher := HookMatcher{
 		WorkspaceID: "ws-1",
 		Autonomy: &AutonomyMatcher{
@@ -401,27 +376,33 @@ func TestMatcherFieldAllowedForEvent(t *testing.T) {
 			want:  true,
 		},
 		{
-			name:  "Should allow workspace id for task-run enqueued hook",
-			event: HookTaskRunEnqueued,
+			name:  "Should allow workspace id for loop execution enqueued hook",
+			event: HookLoopExecutionEnqueued,
 			field: "workspace_id",
 			want:  true,
 		},
 		{
-			name:  "Should allow task id for task blocked hook",
-			event: HookTaskBlocked,
-			field: "task_id",
+			name:  "Should allow loop run id for loop execution enqueued hook",
+			event: HookLoopExecutionEnqueued,
+			field: "loop_run_id",
 			want:  true,
 		},
 		{
-			name:  "Should deny workspace root for task blocked hook",
-			event: HookTaskBlocked,
+			name:  "Should deny retired task id for loop execution enqueued hook",
+			event: HookLoopExecutionEnqueued,
+			field: "task_id",
+			want:  false,
+		},
+		{
+			name:  "Should deny workspace root for loop execution enqueued hook",
+			event: HookLoopExecutionEnqueued,
 			field: "workspace_root",
 			want:  false,
 		},
 		{
-			name:  "Should deny workspace root for task-run enqueued hook",
-			event: HookTaskRunEnqueued,
-			field: "workspace_root",
+			name:  "Should deny retired hook event matcher fields",
+			event: HookTaskBlocked,
+			field: "workspace_id",
 			want:  false,
 		},
 		{

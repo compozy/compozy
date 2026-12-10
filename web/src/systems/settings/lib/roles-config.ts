@@ -7,17 +7,15 @@ import type { RoleFallbackEntry, RoleName, SettingsRolesConfig } from "../types"
  * Fixed product display order, independent of the API's lexical sort
  * (`GET /api/roles` returns roles sorted by name).
  */
-export const ROLE_ORDER: readonly RoleName[] = ["coordinator", "auto_title"];
+export const ROLE_ORDER: readonly RoleName[] = ["auto_title"];
 
 /** Sentence-case role names for panel headers. */
 export const ROLE_LABELS: Record<RoleName, string> = {
-  coordinator: "Coordinator",
   auto_title: "Auto title",
 };
 
 /** One-line description of what each background role does. */
 export const ROLE_DESCRIPTIONS: Record<RoleName, string> = {
-  coordinator: "Orchestrates managed sessions.",
   auto_title: "Names new sessions from their first exchange.",
 };
 
@@ -38,38 +36,12 @@ export interface RoleFieldDescriptor {
 
 const NO_FIELDS: readonly RoleFieldDescriptor[] = [];
 
-const COORDINATOR_FIELDS: readonly RoleFieldDescriptor[] = [
-  {
-    key: "ttl",
-    label: "Session TTL",
-    description: "Coordinator session lifetime.",
-    kind: "text",
-    placeholder: "2h",
-    mono: true,
-  },
-  {
-    key: "max_children",
-    label: "Max children",
-    description: "Safe-spawn child cap.",
-    kind: "number",
-    min: 1,
-  },
-  {
-    key: "max_active_sessions_per_workspace",
-    label: "Max active sessions",
-    description: "Managed-session cap per workspace.",
-    kind: "number",
-    min: 1,
-  },
-];
-
 /**
  * Editable policy fields per role. Routing (`enabled`, `agent`, `provider`,
  * `model`, `reasoning_effort`) is not listed here — it is owned by the role
  * header switch, the agent picker, and the runtime selector.
  */
 export const ROLE_FIELDS: Record<RoleName, readonly RoleFieldDescriptor[]> = {
-  coordinator: COORDINATOR_FIELDS,
   auto_title: NO_FIELDS,
 };
 

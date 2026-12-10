@@ -62,6 +62,7 @@ type LoopRunFormEmitted = {
 
 interface LoopRunFormScope {
   loopName: string;
+  profile: string;
   workspaceId: string;
 }
 
@@ -71,8 +72,8 @@ interface LoopRunFormStateInput {
   scope: LoopRunFormScope;
 }
 
-function scopeKey({ loopName, workspaceId }: LoopRunFormScope): string {
-  return `${workspaceId}\u0000${loopName}`;
+function scopeKey({ loopName, profile, workspaceId }: LoopRunFormScope): string {
+  return `${workspaceId}\u0000${profile}\u0000${loopName}`;
 }
 
 function draftChanged(current: LoopRunFormState): LoopRunFormState {

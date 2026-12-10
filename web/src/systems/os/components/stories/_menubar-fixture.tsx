@@ -52,13 +52,12 @@ export const WORKSPACES: WorkspacePayload[] = [
 ];
 
 const ATTENTION: OsAttentionModel = {
-  badges: { sessions: 1, tasks: 1 },
+  badges: { sessions: 1, loops: 1 },
   notificationCount: 2,
   sections: { needsYou: [], finished: [] },
   sessions: [],
   attentionSessionsDisconnected: false,
   sessionsDisconnected: false,
-  tasksDisconnected: false,
   loopRequestsDisconnected: false,
   loading: false,
 };

@@ -60,21 +60,6 @@ func TestHookContractsResolveDescriptors(t *testing.T) {
 			patch   string
 		}{
 			{
-				event:   hooks.HookCoordinatorPreSpawn,
-				payload: "CoordinatorPreSpawnPayload",
-				patch:   "CoordinatorSpawnPatch",
-			},
-			{
-				event:   hooks.HookTaskStatusChanged,
-				payload: "TaskStatusChangedPayload",
-				patch:   "TaskObservationPatch",
-			},
-			{
-				event:   hooks.HookTaskRunPreClaim,
-				payload: "TaskRunPreClaimPayload",
-				patch:   "TaskRunPreClaimPatch",
-			},
-			{
 				event:   hooks.HookLoopGenerationPre,
 				payload: "LoopGenerationPrePayload",
 				patch:   "LoopGenerationPrePatch",

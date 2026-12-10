@@ -33,18 +33,20 @@ type HookEventsQuery struct {
 
 // HookCatalogPayload is the shared resolved-hook catalog response payload.
 type HookCatalogPayload struct {
-	Order        int                  `json:"order"`
-	Name         string               `json:"name"`
-	Event        string               `json:"event"`
-	Source       string               `json:"source"`
-	SkillSource  string               `json:"skill_source,omitempty"`
-	Mode         string               `json:"mode"`
-	Required     bool                 `json:"required"`
-	Priority     int                  `json:"priority"`
-	TimeoutMS    int64                `json:"timeout_ms,omitzero"`
-	ExecutorKind string               `json:"executor_kind,omitempty"`
-	Matcher      hookspkg.HookMatcher `json:"matcher"`
-	Metadata     map[string]string    `json:"metadata,omitempty"`
+	Order                 int                  `json:"order"`
+	Name                  string               `json:"name"`
+	Event                 string               `json:"event"`
+	Source                string               `json:"source"`
+	SkillSource           string               `json:"skill_source,omitempty"`
+	Mode                  string               `json:"mode"`
+	Required              bool                 `json:"required"`
+	Priority              int                  `json:"priority"`
+	TimeoutMS             int64                `json:"timeout_ms,omitzero"`
+	ExecutorKind          string               `json:"executor_kind,omitempty"`
+	Matcher               hookspkg.HookMatcher `json:"matcher"`
+	Metadata              map[string]string    `json:"metadata,omitempty"`
+	Retired               bool                 `json:"retired,omitzero"`
+	RetirementReplacement string               `json:"retirement_replacement,omitempty"`
 }
 
 // HookRunPayload is the shared hook execution history response payload.

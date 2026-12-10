@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 func (s *service) revokeGoalPromptLeases(
@@ -29,7 +29,7 @@ func (s *service) revokeGoalPromptLeases(
 				"post-commit Goal runtime revocation failed",
 				"cause", cause,
 				"loop_run_id", lease.LoopRunID,
-				"task_run_id", lease.TaskRunID,
+				"execution_id", lease.ExecutionID,
 				"judge_attempt_id", lease.JudgeAttemptID,
 				"error", err,
 			)
@@ -37,7 +37,7 @@ func (s *service) revokeGoalPromptLeases(
 	}
 }
 
-func (s *service) pauseSessionGoal(ctx context.Context, run Run, actor task.ActorContext) error {
+func (s *service) pauseSessionGoal(ctx context.Context, run Run, actor actorpkg.Context) error {
 	if run.Status == StatusPaused || run.Status == StatusNeedsApproval {
 		return nil
 	}

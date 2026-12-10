@@ -46,6 +46,9 @@ export type LoopRunGenerationOutput = LoopRunGeneration["outputs"][number];
 // Parked watch-events node read-model (present only while a loop is dormant on events).
 export type LoopWatchEventsState = NonNullable<LoopRunDetail["watch_events"]>;
 export type LoopWatchEventSubscription = LoopWatchEventsState["subscriptions"][number];
+export type LoopWatchEventOverride = NonNullable<
+  OperationRequestBody<"amendLoopNode">["events"]
+>[number];
 
 /** Server-owned attention summary on a runs-list row (needs-you marker + count). */
 export type LoopRunAttention = NonNullable<LoopRun["attention"]>;
@@ -143,12 +146,33 @@ export type LoopControlProvenance = NonNullable<LoopNodeControl["pause_provenanc
 export type LoopNodeInventoryResponse = OperationResponse<"listLoopNodes", 200>;
 export type LoopNodeInventoryItem = LoopNodeInventoryResponse["items"][number];
 export type LoopNodeInventoryFilter = OperationQuery<"listLoopNodes">;
+export type LoopNodeInventoryAggregateFilter = OperationQuery<"listLoopNodesAggregate">;
 /** The closed workspace inventory vocabulary (`waiting|quarantined|attention|retrying`). */
 export type LoopNodeInventoryState = LoopNodeInventoryItem["state"];
 
 export type LoopNodePauseRequest = OperationRequestBody<"pauseLoopNode">;
 export type LoopNodeResumeRequest = OperationRequestBody<"resumeLoopNode">;
 export type LoopNodeMutationRequest = OperationRequestBody<"cancelLoopNode">;
+
+export type LoopBulkNodeReasonRequest = OperationRequestBody<"bulkRequeueLoopNodes">;
+export type LoopBulkNodeAmendRequest = OperationRequestBody<"bulkAmendLoopNodes">;
+export type LoopBulkNodeResponse = OperationResponse<"bulkRequeueLoopNodes", 200>;
+export type LoopBulkNodeResultItem = LoopBulkNodeResponse["results"][number];
+
+// Executions ----------------------------------------------------------------
+
+export type LoopExecutionListResponse = OperationResponse<"listLoopExecutions", 200>;
+export type LoopExecution = LoopExecutionListResponse["executions"][number];
+export type LoopExecutionPage = LoopExecutionListResponse["page"];
+export type LoopExecutionFilter = OperationQuery<"listLoopExecutions">;
+export type LoopExecutionStableFilter = Omit<LoopExecutionFilter, "cursor">;
+export type LoopExecutionAggregateFilter = OperationQuery<"listLoopExecutionsAggregate">;
+export type LoopExecutionDetail = OperationResponse<"getLoopExecution", 200>;
+export type LoopExecutionResultPage = OperationResponse<"readLoopExecutionResult", 200>;
+export type LoopExecutionResultQuery = OperationQuery<"readLoopExecutionResult">;
+export type LoopExecutionSummary = OperationResponse<"summarizeLoopExecutions", 200>;
+export type LoopExecutionSummaryFilter = OperationQuery<"summarizeLoopExecutions">;
+export type LoopExecutionDay = LoopExecutionSummary["days"][number];
 
 export type LoopRequestListResult = OperationResponse<"listLoopRequests", 200>;
 export type LoopRequestFilter = OperationQuery<"listLoopRequests">;

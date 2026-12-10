@@ -5,30 +5,30 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func (r *CoordinatorRunner) buildPendingRequeuePlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun *execution.Execution,
 	run Run,
 	graph dsl.Graph,
 	currentOutputs []GenerationOutput,
-) (task.CoordinatorCompletionPlan, bool, error) {
+) (CoordinatorCompletionPlan, bool, error) {
 	if r.controls == nil {
-		return task.CoordinatorCompletionPlan{}, false, nil
+		return CoordinatorCompletionPlan{}, false, nil
 	}
 	controls, err := r.controls.ListNodeControls(ctx, run.WorkspaceID, run.ID)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, fmt.Errorf("list node controls for requeue: %w", err)
+		return CoordinatorCompletionPlan{}, false, fmt.Errorf("list node controls for requeue: %w", err)
 	}
 	nextGeneration := run.Generation + 1
 	nodeIDs, err := pendingRequeueNodes(controls, nextGeneration)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	if len(nodeIDs) == 0 {
-		return task.CoordinatorCompletionPlan{}, false, nil
+		return CoordinatorCompletionPlan{}, false, nil
 	}
 	if terminal := iterationCapTerminal(run, nextGeneration); terminal != nil {
 		plan := coordinatorFinisherPlan(run, run.Generation, currentOutputs, nil)
@@ -57,7 +57,7 @@ func (r *CoordinatorRunner) buildPendingRequeuePlan(
 			rerun[generationOutputKey{nodeID: output.NodeID, itemIndex: output.ItemIndex}] = struct{}{}
 		}
 		if !found {
-			return task.CoordinatorCompletionPlan{}, false, fmt.Errorf(
+			return CoordinatorCompletionPlan{}, false, fmt.Errorf(
 				"%w: requeued node %q has no generation output",
 				ErrValidation,
 				nodeID,
@@ -78,10 +78,10 @@ func (r *CoordinatorRunner) buildPendingRequeuePlan(
 		nil,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	if err := applyGenerationIntent(&plan, intent); err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	r.dispatchGenerationPost(ctx, taskRun, run, intent)
 	return plan, true, nil

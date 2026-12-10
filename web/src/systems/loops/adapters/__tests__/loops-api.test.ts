@@ -11,6 +11,9 @@ import {
   amendLoopNode,
   approveLoopRun,
   buildLoopStreamUrl,
+  bulkAmendLoopNodes,
+  bulkCancelLoopNodes,
+  bulkRequeueLoopNodes,
   createLoop,
   deleteLoop,
   diffLoopRun,
@@ -18,11 +21,13 @@ import {
   getLoop,
   getLoopAnnotations,
   getLoopConfig,
+  getLoopExecution,
   getLoopRequest,
   getLoopRun,
   getLoopRunBriefing,
   getLoopRunRoster,
   getLoopRunTimeline,
+  listLoopExecutions,
   listLoopRequests,
   listLoopRequestsAggregate,
   listGoalTurns,
@@ -34,6 +39,7 @@ import {
   pauseLoopRun,
   putLoopAnnotations,
   putLoopConfig,
+  readLoopExecutionResult,
   rerunLoopRun,
   respondLoopRequest,
   resumeLoopRun,
@@ -104,7 +110,7 @@ describe("loops-api (request construction + error mapping)", () => {
       )
     ).toEqual(page);
     const request = await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loop-runs/run_1/turns?node=goal&item=1&after_seq=3&limit=50",
+      path: "/api/workspaces/ws_1/loop-runs/run_1/turns?node=goal&item=1&after_seq=3&limit=50&profile=default",
     });
     controller.abort();
     expect(request.signal.aborted).toBe(true);
@@ -158,7 +164,11 @@ describe("loops-api (request construction + error mapping)", () => {
     const body: CreateLoopRequest = { fork_from_name: "implement-tasks" };
     mockJsonResponse({ loop: { name: "implement-tasks" } }, { status: 201 });
     await createLoop(WS, body);
-    await expectFetchRequest({ path: "/api/workspaces/ws_1/loops", method: "POST", body });
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loops?profile=default",
+      method: "POST",
+      body,
+    });
 
     mockJsonResponse({ error: "exists" }, { status: 409 });
     await expect(createLoop(WS, body)).rejects.toMatchObject({ status: 409 });
@@ -173,7 +183,7 @@ describe("loops-api (request construction + error mapping)", () => {
       message: expect.stringContaining("modified by another editor"),
     });
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loops/implement-tasks",
+      path: "/api/workspaces/ws_1/loops/implement-tasks?profile=default",
       method: "PATCH",
       body,
     });
@@ -183,7 +193,7 @@ describe("loops-api (request construction + error mapping)", () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 204 }));
     await expect(deleteLoop(WS, "implement-tasks")).resolves.toBeUndefined();
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loops/implement-tasks",
+      path: "/api/workspaces/ws_1/loops/implement-tasks?profile=default",
       method: "DELETE",
     });
   });
@@ -200,7 +210,7 @@ describe("loops-api (request construction + error mapping)", () => {
     });
     await putLoopConfig(WS, "implement-tasks", { config: { iteration_cap: 8 } });
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loops/implement-tasks/config",
+      path: "/api/workspaces/ws_1/loops/implement-tasks/config?profile=default",
       method: "PUT",
       body: { config: { iteration_cap: 8 } },
     });
@@ -328,7 +338,7 @@ describe("loops-api (request construction + error mapping)", () => {
     mockJsonResponse({ annotations: [{ node_id: "execute_task", x: 1, y: 2 }] });
     await getLoopAnnotations(WS, "implement-tasks");
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loops/implement-tasks/annotations",
+      path: "/api/workspaces/ws_1/loops/implement-tasks/annotations?profile=default",
       method: "GET",
     });
 
@@ -336,7 +346,7 @@ describe("loops-api (request construction + error mapping)", () => {
     mockJsonResponse(body);
     await putLoopAnnotations(WS, "implement-tasks", body);
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loops/implement-tasks/annotations",
+      path: "/api/workspaces/ws_1/loops/implement-tasks/annotations?profile=default",
       method: "PUT",
       body,
       callIndex: 1,
@@ -744,5 +754,86 @@ describe("loop requests + time travel (request construction + error mapping)", (
     await expect(
       forkLoopRun({ workspaceId: WS, runId: "run_1" }, { generation: 1 })
     ).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("Should read loop executions, execution detail, and paged results", async () => {
+    mockJsonResponse({
+      executions: [],
+      page: { has_more: false, limit: 50, next_cursor: "", total: 0 },
+    });
+    await listLoopExecutions(WS, "run_1", { node_id: "review", status: "completed", limit: 25 });
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loop-runs/run_1/executions?node_id=review&status=completed&limit=25&profile=default",
+      method: "GET",
+    });
+
+    mockJsonResponse({ id: "exec_1", status: "completed" });
+    await getLoopExecution({ workspaceId: WS, runId: "run_1", executionId: "exec_1" });
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loop-runs/run_1/executions/exec_1?profile=default",
+      method: "GET",
+      callIndex: 1,
+    });
+
+    mockJsonResponse({
+      offset: 0,
+      next_offset: 5,
+      total_bytes: 5,
+      eof: true,
+      data_base64: "aGVsbG8=",
+    });
+    await readLoopExecutionResult(
+      { workspaceId: WS, runId: "run_1", executionId: "exec_1" },
+      { offset: 0, limit: 65536 }
+    );
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loop-runs/run_1/executions/exec_1/result?offset=0&limit=65536&profile=default",
+      method: "GET",
+      callIndex: 2,
+    });
+  });
+
+  it("Should POST bulk quarantine requeue, cancel, and watch amend requests", async () => {
+    const bulkBody = { action: "requeue", succeeded: 2, skipped: 0, failed: 0, results: [] };
+    mockJsonResponse(bulkBody);
+    await bulkRequeueLoopNodes(
+      { workspaceId: WS, runId: "run_1" },
+      { reason: "upgrade_unclassified" }
+    );
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loop-runs/run_1/nodes/requeue?profile=default",
+      method: "POST",
+      body: { reason: "upgrade_unclassified" },
+    });
+
+    mockJsonResponse({ ...bulkBody, action: "cancel" });
+    await bulkCancelLoopNodes(
+      { workspaceId: WS, runId: "run_1" },
+      { reason: "retired_task_gate", node_ids: ["gate_a", "gate_b"] }
+    );
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loop-runs/run_1/nodes/cancel?profile=default",
+      method: "POST",
+      body: { reason: "retired_task_gate", node_ids: ["gate_a", "gate_b"] },
+      callIndex: 1,
+    });
+
+    mockJsonResponse({ ...bulkBody, action: "amend" });
+    await bulkAmendLoopNodes(
+      { workspaceId: WS, runId: "run_1" },
+      {
+        reason: "retired_watch_event",
+        events: [{ kind: "loop.execution.completed" }],
+      }
+    );
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_1/loop-runs/run_1/nodes/amend?profile=default",
+      method: "POST",
+      body: {
+        reason: "retired_watch_event",
+        events: [{ kind: "loop.execution.completed" }],
+      },
+      callIndex: 2,
+    });
   });
 });

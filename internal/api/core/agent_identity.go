@@ -15,15 +15,11 @@ import (
 )
 
 const (
-	agentActionMe              = "agent.me"
-	agentActionCoordinatorRole = "agent.coordinator.config"
-	agentActionSessionCreate   = "session.create"
+	agentActionMe            = "agent.me"
+	agentActionSessionCreate = "session.create"
 )
 
-var (
-	errAgentIdentityUnavailable = errors.New("api: session service is not configured")
-	errCoordinatorRoleMissing   = errors.New("api: coordinator role resolver is not configured")
-)
+var errAgentIdentityUnavailable = errors.New("api: session service is not configured")
 
 // StatusForAgentIdentityError maps agent identity failures to transport statuses.
 func StatusForAgentIdentityError(err error) int {
@@ -56,20 +52,6 @@ func (h *BaseHandlers) AgentMe(c *gin.Context) {
 	payload := agentMePayloadFromCaller(caller)
 	h.enrichAgentMePayload(c.Request.Context(), caller, &payload)
 	c.JSON(http.StatusOK, contract.AgentMeResponse{Me: contract.NormalizeAgentMePayload(payload)})
-}
-
-// AgentCoordinatorRole returns the resolved coordinator policy for the caller workspace.
-func (h *BaseHandlers) AgentCoordinatorRole(c *gin.Context) {
-	caller, ok := h.requireAgentCaller(c, agentActionCoordinatorRole)
-	if !ok {
-		return
-	}
-	payload, err := h.agentCoordinatorConfigPayload(c.Request.Context(), caller.Session.WorkspaceID)
-	if err != nil {
-		h.respondError(c, statusForCoordinatorRoleError(err), err)
-		return
-	}
-	c.JSON(http.StatusOK, contract.AgentCoordinatorConfigResponse{Coordinator: payload})
 }
 
 func (h *BaseHandlers) requireAgentCaller(
@@ -108,7 +90,7 @@ func (h *BaseHandlers) resolveAgentCallerForWorkspace(
 	caller, err := agentidentity.Resolve(ctx, agentidentity.ResolveOptions{
 		Credentials: credentials,
 		Lookup:      h.agentSessionLookup,
-		OriginKind:  taskOriginKindForTransport(h.transportName()),
+		OriginKind:  originKindForTransport(h.transportName()),
 		OriginRef:   strings.TrimSpace(action),
 	})
 	if err != nil {
@@ -220,30 +202,4 @@ func agentMePayloadFromCaller(caller agentidentity.Caller) contract.AgentMePaylo
 		},
 	}
 	return contract.NormalizeAgentMePayload(payload)
-}
-
-func (h *BaseHandlers) agentCoordinatorConfigPayload(
-	ctx context.Context,
-	workspaceID string,
-) (contract.CoordinatorConfigPayload, error) {
-	if h == nil || h.CoordinatorRole == nil {
-		return contract.CoordinatorConfigPayload{}, errCoordinatorRoleMissing
-	}
-	trimmedWorkspaceID := strings.TrimSpace(workspaceID)
-	cfg, err := h.CoordinatorRole.ResolveCoordinatorRole(ctx, trimmedWorkspaceID)
-	if err != nil {
-		return contract.CoordinatorConfigPayload{}, fmt.Errorf("resolve coordinator config: %w", err)
-	}
-	source := contract.CoordinatorConfigSourceGlobal
-	if trimmedWorkspaceID != "" {
-		source = contract.CoordinatorConfigSourceWorkspace
-	}
-	return CoordinatorConfigPayloadFromConfig(cfg, source, trimmedWorkspaceID), nil
-}
-
-func statusForCoordinatorRoleError(err error) int {
-	if errors.Is(err, errCoordinatorRoleMissing) {
-		return http.StatusServiceUnavailable
-	}
-	return http.StatusInternalServerError
 }

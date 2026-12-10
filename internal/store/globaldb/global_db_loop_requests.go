@@ -199,7 +199,7 @@ func (g *LoopRepo) RespondRequest(
 		return looppkg.RespondResult{}, err
 	}
 	var result looppkg.RespondResult
-	err := g.withTaskImmediateTransaction(ctx, "respond to Loop request", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "respond to Loop request", func(exec globalSQLExecutor) error {
 		return g.respondRequestWithExecutor(ctx, exec, input, &result)
 	})
 	if err != nil {
@@ -318,7 +318,7 @@ func requestAllowsDecision(decisions []string, decision string) bool {
 
 func resolvedRequestOutcome(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	stored *storedRequest,
 	decision string,
 	payload json.RawMessage,

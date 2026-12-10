@@ -105,8 +105,9 @@ Operator fallback is `compozy tool artifact read <artifact-uri> --workspace <wor
 and paging metadata. A `result_persistence_failed` tool error preserves a bounded partial result but
 does not promise a durable artifact; inspect the partial result and do not fabricate or retry a URI.
 
-A task-run `result_ref` is a different resource. Resolve `compozy__task_run_result` and page it by
-run ID; never pass a task-run reference to `compozy__tool_artifact_read`.
+A Loop execution `result_ref` is a different resource. Resolve `compozy__loop_execution_result` and
+page it by run ID and execution ID; never pass an execution reference to
+`compozy__tool_artifact_read`.
 
 ## Tool Presentation Metadata
 

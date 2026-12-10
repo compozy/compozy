@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func TestRosterContract(t *testing.T) {
@@ -30,7 +31,7 @@ func TestRosterContract(t *testing.T) {
 			page.Nodes[2].State != NodeStatePending {
 			t.Fatalf("states = %#v", page.Nodes)
 		}
-		if page.Nodes[1].SessionID != "session-1" || page.Nodes[1].CellTaskID == "" ||
+		if page.Nodes[1].SessionID != "session-1" || page.Nodes[1].LatestExecutionID != "exec-1" ||
 			len(page.Nodes[1].Attempts) != 1 {
 			t.Fatalf("running links/history = %#v", page.Nodes[1])
 		}
@@ -39,7 +40,7 @@ func TestRosterContract(t *testing.T) {
 		t.Parallel()
 		source := rosterFixture(time.Now().UTC())
 		source.Outputs[1].Status = generationOutputEnqueued
-		source.Outputs[1].TaskRunStatus = task.TaskRunStatusRunning
+		source.Outputs[1].ExecutionStatus = execution.StatusRunning
 		source.Attempts = nil
 
 		page, err := ProjectRoster(&source, RosterQuery{State: NodeStateFilterAll})
@@ -55,7 +56,7 @@ func TestRosterContract(t *testing.T) {
 		t.Parallel()
 		source := rosterFixture(time.Now().UTC())
 		source.Outputs[1].Status = generationOutputEnqueued
-		source.Outputs[1].TaskRunStatus = task.TaskRunStatusCompleted
+		source.Outputs[1].ExecutionStatus = execution.StatusCompleted
 		source.Attempts = nil
 
 		page, err := ProjectRoster(&source, RosterQuery{State: NodeStateFilterAll})
@@ -70,7 +71,7 @@ func TestRosterContract(t *testing.T) {
 	t.Run("Should project retained task-run usage on the owning row", func(t *testing.T) {
 		t.Parallel()
 		source := rosterFixture(time.Now().UTC())
-		source.Outputs[0].TaskRunTokensUsed = 22
+		source.Outputs[0].ExecutionTokensUsed = 22
 
 		page, err := ProjectRoster(&source, RosterQuery{State: NodeStateFilterAll})
 		if err != nil {
@@ -585,7 +586,7 @@ func rosterFixture(now time.Time) RosterSource {
 			LoopName:   "demo",
 			Status:     StatusRunning,
 			Generation: 1,
-			StartedBy:  task.ActorIdentity{},
+			StartedBy:  actor.Identity{},
 		},
 		Graph: dsl.Graph{Nodes: []dsl.Node{
 			{ID: "done", Class: dsl.NodeClassAction},
@@ -595,12 +596,12 @@ func rosterFixture(now time.Time) RosterSource {
 		Outputs: []GenerationOutput{
 			{Generation: 1, NodeID: "done", Status: "succeeded", Attempt: 1},
 			{
-				Generation: 1,
-				NodeID:     "live",
-				Status:     "running",
-				Attempt:    1,
-				SessionID:  "session-1",
-				TaskRunID:  "task-run-1",
+				Generation:  1,
+				NodeID:      "live",
+				Status:      "running",
+				Attempt:     1,
+				SessionID:   "session-1",
+				ExecutionID: "exec-1",
 			},
 		},
 		Attempts: []NodeAttempt{{

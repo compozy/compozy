@@ -11,7 +11,7 @@ import (
 
 // newBootLoopActionRegistry wires Loop actions to daemon-owned sessions, judges, and worktree leases.
 func newBootLoopActionRegistry(
-	store taskStore,
+	store loopRuntimeStore,
 	state *bootState,
 	toolRegistry lazyToolRegistry,
 	policyGate *loopSessionPolicyGate,

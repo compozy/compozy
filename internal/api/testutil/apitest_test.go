@@ -1,14 +1,9 @@
 package testutil
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
-
-	storepkg "github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestNewHomeConfig(t *testing.T) {
@@ -164,56 +159,6 @@ func TestParseSSE(t *testing.T) {
 		}
 		if got := string(records[0].Data); got != largeData {
 			t.Fatalf("record data length = %d, want %d", len(got), len(largeData))
-		}
-	})
-}
-
-func TestStubTaskManagerFallbacks(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should preserve filtered catalog continuation metadata", func(t *testing.T) {
-		t.Parallel()
-
-		now := time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)
-		stub := &StubTaskManager{ListTasksFn: func(
-			_ context.Context,
-			gotQuery taskpkg.Query,
-			_ taskpkg.ActorContext,
-		) ([]taskpkg.Summary, error) {
-			if gotQuery.ReadScope != (storepkg.ReadScope{ProfileID: storepkg.DefaultProfileID}) {
-				t.Fatalf("ListTasks() read scope = %#v, want default profile", gotQuery.ReadScope)
-			}
-			return []taskpkg.Summary{
-				{
-					ID: "task-1", Priority: taskpkg.PriorityHigh, LastActivityAt: now,
-					ActiveRun: &taskpkg.RunSummary{},
-				},
-				{
-					ID: "task-2", Priority: taskpkg.PriorityMedium, LastActivityAt: now.Add(-time.Minute),
-					ActiveRun: &taskpkg.RunSummary{},
-				},
-			}, nil
-		}}
-		query := taskpkg.CatalogQuery{
-			ReadScope: storepkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
-			Scope:     taskpkg.CatalogScopeGlobal,
-			Sort:      taskpkg.CatalogSortRecent,
-			Limit:     1,
-		}
-		page, err := stub.ListTaskCatalog(t.Context(), query, taskpkg.ActorContext{})
-		if err != nil {
-			t.Fatalf("ListTaskCatalog() error = %v", err)
-		}
-		if got, want := len(page.Tasks), 1; got != want {
-			t.Fatalf("len(page.Tasks) = %d, want %d", got, want)
-		}
-		if page.Total != 2 || !page.HasMore || page.NextCursor == "" {
-			t.Fatalf("page metadata = %#v, want total two with continuation", page)
-		}
-		cursorQuery := query
-		cursorQuery.Cursor = page.NextCursor
-		if _, err := taskpkg.DecodeCatalogCursor(cursorQuery); err != nil {
-			t.Fatalf("DecodeCatalogCursor() error = %v", err)
 		}
 	})
 }

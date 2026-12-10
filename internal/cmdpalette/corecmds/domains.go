@@ -11,7 +11,6 @@ type domainDefinition struct {
 
 var sharedAppViewDomains = []domainDefinition{
 	{id: coreAppAgents, title: "Agents", icon: "bot"},
-	{id: coreAppTasks, title: "Tasks", icon: "list-checks"},
 	{id: coreAppLoops, title: "Loops", icon: "repeat-2"},
 	{id: coreAppAutomations, title: "Automations", icon: coreIconZap,
 		keywords: []string{"jobs", "triggers", coreStartSchedule, coreKeywordWebhook, coreStartEvent}},

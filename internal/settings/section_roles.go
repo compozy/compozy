@@ -8,27 +8,7 @@ import (
 )
 
 func diffRolesSettings(current *compozyconfig.RolesConfig, desired *compozyconfig.RolesConfig) []string {
-	var changed []string
-	changed = append(changed, diffCoordinatorRoleSettings(current.Coordinator, desired.Coordinator)...)
-	return append(changed, diffRoleSettings(compozyconfig.RoleAutoTitle, current.AutoTitle, desired.AutoTitle)...)
-}
-
-func diffCoordinatorRoleSettings(
-	current compozyconfig.CoordinatorRoleConfig,
-	desired compozyconfig.CoordinatorRoleConfig,
-) []string {
-	changed := diffRoleSettings(compozyconfig.RoleCoordinator, current.RoleConfig, desired.RoleConfig)
-	prefix := "roles." + string(compozyconfig.RoleCoordinator) + "."
-	if current.TTL != desired.TTL {
-		changed = append(changed, prefix+"ttl")
-	}
-	if current.MaxChildren != desired.MaxChildren {
-		changed = append(changed, prefix+"max_children")
-	}
-	if current.MaxActiveSessionsPerWorkspace != desired.MaxActiveSessionsPerWorkspace {
-		changed = append(changed, prefix+"max_active_sessions_per_workspace")
-	}
-	return changed
+	return diffRoleSettings(compozyconfig.RoleAutoTitle, current.AutoTitle, desired.AutoTitle)
 }
 
 func diffRoleSettings(
@@ -66,19 +46,7 @@ func diffRoleSettings(
 }
 
 func applyRolesSettings(editor *compozyconfig.OverlayEditor, roles *compozyconfig.RolesConfig) error {
-	tables := []struct {
-		role   compozyconfig.RoleName
-		values map[string]any
-	}{
-		{role: compozyconfig.RoleCoordinator, values: coordinatorRoleTable(roles.Coordinator)},
-		{role: compozyconfig.RoleAutoTitle, values: roleTable(roles.AutoTitle)},
-	}
-	for _, table := range tables {
-		if err := editor.SetTable([]string{"roles", string(table.role)}, table.values); err != nil {
-			return err
-		}
-	}
-	return nil
+	return editor.SetTable([]string{"roles", string(compozyconfig.RoleAutoTitle)}, roleTable(roles.AutoTitle))
 }
 
 func roleTable(role compozyconfig.RoleConfig) map[string]any {
@@ -92,14 +60,6 @@ func roleTable(role compozyconfig.RoleConfig) map[string]any {
 		sectionsACPOptionsKey:      roleACPOptionTables(role.ACPOptions),
 		sectionsFallbackChainKey:   roleFallbackTables(role.FallbackChain),
 	}
-}
-
-func coordinatorRoleTable(role compozyconfig.CoordinatorRoleConfig) map[string]any {
-	table := roleTable(role.RoleConfig)
-	table["ttl"] = role.TTL.String()
-	table["max_children"] = role.MaxChildren
-	table["max_active_sessions_per_workspace"] = role.MaxActiveSessionsPerWorkspace
-	return table
 }
 
 func roleFallbackTables(fallbacks []compozyconfig.RoleFallback) []map[string]any {

@@ -21,10 +21,10 @@ func (s *Server) handlerConfig(staticFS fs.FS) *handlerConfig {
 
 func (s *Server) handlerDependencies() handlerConfig {
 	config := handlerConfig{
-		taskDesignations:      s.taskDesignations,
 		skillExposureStore:    s.skillExposureStore,
 		skillExposureEvents:   s.skillExposureEvents,
-		tasks:                 s.tasks,
+		scheduler:             s.scheduler,
+		finishedSessions:      s.finishedSessions,
 		observer:              s.observer,
 		schemaStreams:         s.schemaStreams,
 		resources:             s.resources,
@@ -61,7 +61,6 @@ func (s *Server) handlerDependencies() handlerConfig {
 		providerUsage:         s.providerUsage,
 		marketplaceCatalog:    s.marketplaceCatalog,
 		agentContext:          s.agentContext,
-		coordinatorRole:       s.coordinatorRole,
 		roles:                 s.roles,
 		soulAuthoring:         s.soulAuthoring,
 		agentMemory:           s.agentMemory,

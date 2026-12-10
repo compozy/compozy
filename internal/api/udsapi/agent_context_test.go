@@ -10,13 +10,12 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
-	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
 type agentContextServiceFunc func(context.Context, *session.Info) (contract.AgentContextPayload, error)
-type agentCoordinatorRoleResolverFunc func(context.Context, string) (compozyconfig.ResolvedCoordinatorRole, error)
 
 func TestAgentContextReturnsSituationPayload(t *testing.T) {
 	t.Parallel()
@@ -45,10 +44,18 @@ func TestAgentContextReturnsSituationPayload(t *testing.T) {
 						CreatedAt: info.CreatedAt,
 						UpdatedAt: info.UpdatedAt,
 					},
-					Task: contract.AgentTaskContextPayload{Available: true},
-
+					LoopExecution: contract.AgentLoopExecutionContextPayload{
+						Available:   true,
+						ExecutionID: "exec-1",
+						LoopRunID:   "run-1",
+						NodeID:      "node-1",
+						Status:      "running",
+					},
 					Capabilities: contract.AgentCapabilitySectionPayload{},
-					Limits:       contract.AgentLimitsPayload{ContextSectionLimit: 20},
+					Limits: contract.AgentLimitsPayload{
+						ContextSectionLimit:      20,
+						MaxActiveExecutionLeases: 4,
+					},
 					Provenance: contract.AgentContextProvenancePayload{
 						GeneratedAt: time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
 						Source:      "test",
@@ -74,36 +81,22 @@ func TestAgentContextReturnsSituationPayload(t *testing.T) {
 		decodeJSONResponse(t, recorder, &response)
 		if response.Context.Self.SessionID != "sess-agent" ||
 			response.Context.Workspace.ID != "ws-1" ||
-			!response.Context.Task.Available {
+			!response.Context.LoopExecution.Available ||
+			response.Context.LoopExecution.ExecutionID != "exec-1" ||
+			response.Context.Limits.MaxActiveExecutionLeases != 4 {
 			t.Fatalf("context = %#v, want validated situation payload", response.Context)
 		}
 	})
 }
 
-func TestAgentCoordinatorRoleRouteReturnsResolvedPayload(t *testing.T) {
+func TestAgentCoordinatorConfigRouteReturnsGone(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should return resolved workspace coordinator payload", func(t *testing.T) {
+	t.Run("Should return 410 task_surface_removed for retired coordinator config", func(t *testing.T) {
 		t.Parallel()
 
 		manager := activeAgentSessionManager(t)
 		handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
-		handlers.CoordinatorRole = agentCoordinatorRoleResolverFunc(
-			func(_ context.Context, workspaceID string) (compozyconfig.ResolvedCoordinatorRole, error) {
-				if workspaceID != "ws-1" {
-					t.Fatalf("ResolveCoordinatorRole() workspaceID = %q, want ws-1", workspaceID)
-				}
-				return compozyconfig.ResolvedCoordinatorRole{
-					Enabled:                       true,
-					AgentName:                     "coordinator",
-					Provider:                      "codex",
-					Model:                         "gpt-4o",
-					TTL:                           45 * time.Minute,
-					MaxChildren:                   5,
-					MaxActiveSessionsPerWorkspace: 5,
-				}, nil
-			},
-		)
 		engine := newTestRouter(t, handlers)
 
 		recorder := performAgentKernelRequest(
@@ -114,18 +107,14 @@ func TestAgentCoordinatorRoleRouteReturnsResolvedPayload(t *testing.T) {
 			nil,
 			agentKernelHeaders(),
 		)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+		if recorder.Code != http.StatusGone {
+			t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusGone, recorder.Body.String())
 		}
 
-		var response contract.AgentCoordinatorConfigResponse
+		var response contract.RetiredSurfaceErrorPayload
 		decodeJSONResponse(t, recorder, &response)
-		if !response.Coordinator.Enabled ||
-			response.Coordinator.AgentName != "coordinator" ||
-			response.Coordinator.DefaultTTLSeconds != 2700 ||
-			response.Coordinator.Source != contract.CoordinatorConfigSourceWorkspace ||
-			response.Coordinator.WorkspaceID != "ws-1" {
-			t.Fatalf("coordinator = %#v, want workspace coordinator payload", response.Coordinator)
+		if response.Code != core.RetiredTaskSurfaceCode || response.Replacement == "" {
+			t.Fatalf("payload = %#v, want %s with replacement", response, core.RetiredTaskSurfaceCode)
 		}
 	})
 }
@@ -135,13 +124,6 @@ func (f agentContextServiceFunc) ContextForSession(
 	info *session.Info,
 ) (contract.AgentContextPayload, error) {
 	return f(ctx, info)
-}
-
-func (f agentCoordinatorRoleResolverFunc) ResolveCoordinatorRole(
-	ctx context.Context,
-	workspaceID string,
-) (compozyconfig.ResolvedCoordinatorRole, error) {
-	return f(ctx, workspaceID)
 }
 
 func activeAgentSessionManager(t *testing.T) *stubSessionManager {

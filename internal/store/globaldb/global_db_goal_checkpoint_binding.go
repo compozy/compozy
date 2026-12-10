@@ -20,7 +20,7 @@ func (g *GoalRepo) BindCheckpoint(ctx context.Context, req goal.BindCheckpointRe
 		return goal.Checkpoint{}, err
 	}
 	var updated goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "bind Goal checkpoint", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "bind Goal checkpoint", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
 		}
@@ -31,7 +31,7 @@ func (g *GoalRepo) BindCheckpoint(ctx context.Context, req goal.BindCheckpointRe
 		if checkpoint.ControlEpoch != req.ExpectedControlEpoch || checkpoint.BindingEpoch != req.ExpectedBindingEpoch ||
 			checkpoint.Phase != req.ExpectedPhase ||
 			(checkpoint.Status != goalStatusActive && checkpoint.Status != goalStatusWaiting) ||
-			checkpoint.TaskRunID != req.TaskRunID {
+			checkpoint.ExecutionID != req.ExecutionID {
 			return goalControlStaleError("Goal checkpoint binding owner changed")
 		}
 		if err := validateActiveGoalPromptBinding(
@@ -76,7 +76,7 @@ func validateBindCheckpointRequest(req goal.BindCheckpointRequest) error {
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 0 || req.BindingEpoch < 1 ||
-		!goalCheckpointPhaseValid(req.ExpectedPhase) || strings.TrimSpace(req.TaskRunID) == "" ||
+		!goalCheckpointPhaseValid(req.ExpectedPhase) || strings.TrimSpace(req.ExecutionID) == "" ||
 		strings.TrimSpace(req.SessionID) == "" || strings.TrimSpace(req.BindingHandle) == "" {
 		return fmt.Errorf("%w: Goal checkpoint binding identity is invalid", looppkg.ErrValidation)
 	}

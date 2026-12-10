@@ -68,7 +68,7 @@ pre-operation control points, CompozyOS returns the event-specific denial error 
 
 Session lifecycle patches can set `session_name`, `session_type`, `agent_name`, `workspace_id`,
 or `workspace`. `session.pre_create` cannot change a session into or out of the daemon-owned
-`coordinator` and `spawned` types. After creation, hooks cannot change the session type or workspace
+`spawned` type. After creation, hooks cannot change the session type or workspace
 identity. Pre-create, pre-resume, and pre-stop hooks can also deny the operation.
 `session.attention.changed` is observation-only and carries `from`, `to`, `class`, and `at`; hook
 failure does not change the committed session state.
@@ -116,65 +116,38 @@ stored event record from that patch.
 Automation pre-fire patches can replace `prompt` or set `cancel = true`. Observation patches are
 empty structs and are used only to record hook execution.
 
-## Autonomy Events
+## Loop Execution, Spawn, And Subagent Events
 
-Autonomy hooks cover coordinator bootstrap, task-run leases, and safe child-session spawn. They do
-not replace the authority of task-run leases or spawn policy. A hook can deny or narrow the exposed
-pre-operation payload where a control patch exists, but it cannot mint raw claim tokens, complete a
-task run through prompt text, bypass TTL, widen permissions, or bypass child depth and child
-count limits.
+Loop execution hooks observe and gate daemon-owned Loop execution lifecycles (`coordinator`,
+`worker`, and `goal_segment` attempts), and spawn hooks govern safe child-session creation. Hooks
+never replace lease or spawn-policy authority: a `loop.execution.pre_claim` hook can deny a claim
+or narrow its criteria, but hooks cannot mint raw claim tokens, complete an execution through prompt
+text, bypass TTL, widen child permissions, or bypass depth and child count limits.
 
-### Coordinator
+### Loop Execution
 
-| Event                   | Sync | Payload                      | Patch                         | Fires when                                                   |
-| ----------------------- | ---- | ---------------------------- | ----------------------------- | ------------------------------------------------------------ |
-| `coordinator.pre_spawn` | yes  | `CoordinatorPreSpawnPayload` | `CoordinatorSpawnPatch`       | Before CompozyOS creates a managed coordinator session.      |
-| `coordinator.spawned`   | yes  | `CoordinatorSpawnedPayload`  | `CoordinatorObservationPatch` | After a managed coordinator session is created.              |
-| `coordinator.decision`  | yes  | `CoordinatorDecisionPayload` | `CoordinatorObservationPatch` | When a coordinator records a semantic coordination decision. |
-| `coordinator.stopped`   | yes  | `CoordinatorStoppedPayload`  | `CoordinatorObservationPatch` | After a managed coordinator session stops.                   |
-| `coordinator.failed`    | yes  | `CoordinatorFailedPayload`   | `CoordinatorObservationPatch` | After coordinator bootstrap or lifecycle handling fails.     |
+| Event                            | Sync | Payload                              | Patch                        | Fires when                                                       |
+| -------------------------------- | ---- | ------------------------------------ | ---------------------------- | ---------------------------------------------------------------- |
+| `loop.execution.enqueued`        | yes  | `LoopExecutionEnqueuedPayload`       | `LoopObservationPatch`       | After a Loop execution reservation commits.                      |
+| `loop.execution.pre_claim`       | yes  | `LoopExecutionPreClaimPayload`       | `LoopExecutionPreClaimPatch` | Before a Loop execution claim transaction commits.               |
+| `loop.execution.claimed`         | yes  | `LoopExecutionClaimedPayload`        | `LoopObservationPatch`       | After a Loop execution claim commits.                            |
+| `loop.execution.lease_extended`  | yes  | `LoopExecutionLeaseExtendedPayload`  | `LoopObservationPatch`       | After a daemon heartbeat extends an active Loop execution lease. |
+| `loop.execution.lease_expired`   | yes  | `LoopExecutionLeaseExpiredPayload`   | `LoopObservationPatch`       | After an active Loop execution lease reaches expiry.             |
+| `loop.execution.lease_recovered` | yes  | `LoopExecutionLeaseRecoveredPayload` | `LoopObservationPatch`       | After lease recovery requeues or exhausts an expired execution.  |
+| `loop.execution.released`        | yes  | `LoopExecutionReleasedPayload`       | `LoopObservationPatch`       | After a Loop execution lease is released.                        |
+| `loop.execution.completed`       | yes  | `LoopExecutionTerminalPayload`       | `LoopObservationPatch`       | After a Loop execution settles as completed.                     |
+| `loop.execution.failed`          | yes  | `LoopExecutionTerminalPayload`       | `LoopObservationPatch`       | After a Loop execution settles as failed.                        |
 
-`CoordinatorSpawnPatch` may deny coordinator spawn or replace `agent_name`, `provider`, and
-`model`. Observation patches are empty and record hook execution only.
+`loop.execution.*` payloads carry `profile_id`, `workspace_id`, `execution_id`, `loop_run_id`,
+`loop_name`, `node_id`, `kind`, `attempt`, `session_id`, `agent_name`, and actor/origin metadata.
+`LoopExecutionPreClaimPatch` may deny the claim (`deny`, `deny_reason`), add
+`add_required_capabilities`, or raise `priority_min` monotonically. A denied execution stays queued
+until an activation trigger (enqueue, node requeue, or daemon boot recovery). Raw bearer claim
+tokens never appear in hook payloads.
 
-### Task
-
-These are task-level state transitions, deliberately outside the run-level `task.run.*` namespace —
-they describe the task's blocking and escalation state, not a run's lifecycle.
-
-| Event                  | Sync | Payload                     | Patch                  | Fires when                                                  |
-| ---------------------- | ---- | --------------------------- | ---------------------- | ----------------------------------------------------------- |
-| `task.blocked`         | yes  | `TaskBlockedPayload`        | `TaskObservationPatch` | After a typed block is created on a task.                   |
-| `task.unblocked`       | yes  | `TaskUnblockedPayload`      | `TaskObservationPatch` | After a block is cleared explicitly or by transient expiry. |
-| `task.needs_attention` | yes  | `TaskNeedsAttentionPayload` | `TaskObservationPatch` | After the unblock-loop breaker escalates a task.            |
-| `task.recovered`       | yes  | `TaskRecoveredPayload`      | `TaskObservationPatch` | After an operator or agent recovers an escalated task.      |
-
-`TaskBlockedPayload` and `TaskUnblockedPayload` carry `block_id`, `kind`, `reason`, opaque
-`details`, and (on unblock) `cleared_at` / `clear_note`. `TaskNeedsAttentionPayload` and
-`TaskRecoveredPayload` carry the escalation `reason` / recovery `note` plus `at`. All four share the
-`TaskContext` fields (`task_id`, `workspace_id`, `task_status`, actor/origin identity, and — when a
-run was parked — `run_id` and `claim_token_hash`). `TaskObservationPatch` is empty; these hooks may
-annotate or deny but cannot mint claim tokens or bypass the breaker. The raw bearer lease token never
-appears in these payloads. See the [block lifecycle](/docs/autonomy/task-runs-and-leases#typed-task-blocks-and-the-unblock-loop-breaker)
-for the operator and agent surfaces that drive these transitions.
-
-### Task Run
-
-| Event                      | Sync | Payload                        | Patch                     | Fires when                                                     |
-| -------------------------- | ---- | ------------------------------ | ------------------------- | -------------------------------------------------------------- |
-| `task.run.enqueued`        | yes  | `TaskRunEnqueuedPayload`       | `TaskRunObservationPatch` | After a task run is enqueued and its audit event is committed. |
-| `task.run.pre_claim`       | yes  | `TaskRunPreClaimPayload`       | `TaskRunPreClaimPatch`    | Before a task-run claim transaction commits.                   |
-| `task.run.post_claim`      | yes  | `TaskRunPostClaimPayload`      | `TaskRunObservationPatch` | After a task-run claim and audit event commit.                 |
-| `task.run.lease_extended`  | yes  | `TaskRunLeaseExtendedPayload`  | `TaskRunObservationPatch` | After a token-fenced heartbeat extends a task-run lease.       |
-| `task.run.lease_expired`   | yes  | `TaskRunLeaseExpiredPayload`   | `TaskRunObservationPatch` | After a task-run lease reaches expiry.                         |
-| `task.run.lease_recovered` | yes  | `TaskRunLeaseRecoveredPayload` | `TaskRunObservationPatch` | After lease recovery requeues or finalizes expired work.       |
-| `task.run.released`        | yes  | `TaskRunReleasedPayload`       | `TaskRunObservationPatch` | After a token-fenced task-run lease release.                   |
-| `task.run.completed`       | yes  | `TaskRunCompletedPayload`      | `TaskRunObservationPatch` | After a token-fenced task-run completion.                      |
-| `task.run.failed`          | yes  | `TaskRunFailedPayload`         | `TaskRunObservationPatch` | After a token-fenced task-run failure.                         |
-
-`TaskRunPreClaimPatch` may deny the claim, add required capabilities, or raise `priority_min`. It
-cannot remove task-run requirements or change the selected run after the claim transaction commits.
-The raw bearer lease token never appears in these hook payloads.
+Saved declarations on retired `task.*` or `coordinator.*` events remain listed in
+`compozy hooks list` as `retired` and never fire; creating new hooks on retired events returns
+`hook_event_retired`. See [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
 
 ### Spawn
 
@@ -489,7 +462,8 @@ GET /api/workspaces/ws_checkout/hooks/runs?session=sess_9f4a&event=permission.re
 Related references:
 
 - [Hook Declaration Format](/docs/hooks/declaration)
-- [Runtime Autonomy](/docs/autonomy)
+- [Loop Executions and Recovery](/docs/loops/executions)
+- [Safe Spawn](/docs/sessions/safe-spawn)
 - [Hooks CLI Reference](/docs/cli/hooks)
 - [Automations on events (triggers)](/docs/automation/events)
 

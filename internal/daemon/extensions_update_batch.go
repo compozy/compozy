@@ -5,15 +5,15 @@ import (
 	"errors"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) finalizeMarketplaceUpdateBatch(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	items []extensionpkg.MarketplaceUpdateResult,
 	updateErr error,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
@@ -75,7 +75,7 @@ func (s *daemonExtensionService) scopedMarketplaceUpdateNames(
 }
 
 func (s *daemonExtensionService) configureUpdateProfileGate(
-	ctx context.Context, request *extensionpkg.MarketplaceUpdateRequest, actor taskpkg.ActorContext,
+	ctx context.Context, request *extensionpkg.MarketplaceUpdateRequest, actor actorpkg.Context,
 ) {
 	previousCommitCandidate := request.CommitCandidate
 	request.CommitCandidate = func(

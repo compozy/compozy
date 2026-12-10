@@ -63,6 +63,8 @@ var timelineTiers = map[RunEventKind]TimelineTier{
 	RunEventTargetBreaker:        TimelineNotable,
 	RunEventStaleScheduleDropped: TimelineChatter,
 	RunEventLateArrival:          TimelineChatter,
+	RunEventExecutionCompleted:   TimelineChatter,
+	RunEventExecutionFailed:      TimelineChatter,
 	RunEventRequestOpened:        TimelineNotable,
 	RunEventRequestAnswered:      TimelineNotable,
 	RunEventRequestExpired:       TimelineNotable,
@@ -445,6 +447,10 @@ func timelineSystemActivityTitle(kind RunEventKind) (string, bool) {
 		return "A stale schedule was ignored", true
 	case RunEventLateArrival:
 		return "A late result arrived", true
+	case RunEventExecutionCompleted:
+		return "An execution completed", true
+	case RunEventExecutionFailed:
+		return "An execution failed", true
 	default:
 		return "", false
 	}

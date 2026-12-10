@@ -35,7 +35,7 @@ export {
   mcpAuthNoticeMatches,
   mcpAuthNoticeTargetFromSearch,
   mcpAuthNoticeWorkspaceId,
-} from "./lib/mcp-auth-notice-target";
+} from "./lib/mcp-sign-in-notice-target";
 export type {
   MCPAuthorizeLabel,
   MCPAuthStatus,

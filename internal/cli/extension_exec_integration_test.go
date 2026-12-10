@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
 	compozyconfig "github.com/compozy/compozy/internal/config"
-	"github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -39,7 +39,6 @@ func TestExtensionExecInvokesCanonicalToolExactlyOnceAcrossOutputFormatsIntegrat
 		udsapi.WithSocketPath(cfg.Daemon.Socket),
 		udsapi.WithLogger(discardLogger()),
 		udsapi.WithSessionManager(&testutil.StubSessionManager{}),
-		udsapi.WithTaskService(&testutil.StubTaskManager{}),
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(testutil.StubWorkspaceService{
 			ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
@@ -190,9 +189,9 @@ func (s *commandIntegrationExtensionService) Commands(
 func (s *commandIntegrationExtensionService) CommandsScoped(
 	_ context.Context,
 	filter string,
-	actor task.ActorContext,
+	caller actor.Context,
 ) (contract.ExtensionCommandsResponse, error) {
-	if filter != "cmd-fixture" || actor.Scope.WorkspaceID != "ws-1" {
+	if filter != "cmd-fixture" || caller.Scope.WorkspaceID != "ws-1" {
 		return contract.ExtensionCommandsResponse{}, nil
 	}
 	return s.response, nil

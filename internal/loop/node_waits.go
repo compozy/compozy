@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const (
@@ -56,7 +56,7 @@ type WaitResumeMutation struct {
 // WaitResumeResult reports the winning provenance and committed coordinator wake.
 type WaitResumeResult struct {
 	Wait        NodeWait
-	Coordinator *task.Run
+	Coordinator *execution.Execution
 	Won         bool
 }
 

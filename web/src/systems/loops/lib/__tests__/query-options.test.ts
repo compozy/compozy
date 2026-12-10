@@ -6,8 +6,10 @@ import type { LoopAggregateBreadth } from "../../types";
 
 import {
   goalTurnsOptions,
+  loopAnnotationsOptions,
   loopConfigOptions,
   loopDetailOptions,
+  loopNodeExistsOptions,
   loopNodeInventoryOptions,
   loopRequestDetailOptions,
   loopRequestAttentionOptions,
@@ -24,6 +26,50 @@ import {
 } from "../query-options";
 
 describe("loop query-options", () => {
+  it("Should isolate definition overlays and node probes in both cache and transport", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const requests: URL[] = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL((input as Request).url);
+      requests.push(url);
+      const profile = url.searchParams.get("profile");
+      if (url.pathname.endsWith("/config")) {
+        return Response.json({ config: { iteration_cap: profile === "engineering" ? 3 : 7 } });
+      }
+      if (url.pathname.endsWith("/annotations")) {
+        return Response.json({ annotations: [{ node_id: profile, x: 0, y: 0 }] });
+      }
+      if (url.pathname.endsWith("/loop-nodes")) {
+        return Response.json({ items: [{ node_id: profile }] });
+      }
+      return Response.json({ loop: { name: profile } });
+    });
+    const read = (profile: string) =>
+      Promise.all([
+        client.fetchQuery(loopDetailOptions("ws_a", "delivery", true, { profile })),
+        client.fetchQuery(loopConfigOptions("ws_a", "delivery", true, { profile })),
+        client.fetchQuery(loopAnnotationsOptions("ws_a", "delivery", true, { profile })),
+        client.fetchQuery(loopNodeExistsOptions("ws_a", "waiting", true, { profile })),
+      ]);
+    try {
+      const engineering = await read("engineering");
+      const studio = await read("studio");
+      expect(engineering[0].name).toBe("engineering");
+      expect(engineering[1].config?.iteration_cap).toBe(3);
+      expect(engineering[2][0]?.node_id).toBe("engineering");
+      expect(engineering[3].items[0]?.node_id).toBe("engineering");
+      expect(studio[0].name).toBe("studio");
+      expect(studio[1].config?.iteration_cap).toBe(7);
+      expect(studio[2][0]?.node_id).toBe("studio");
+      expect(studio[3].items[0]?.node_id).toBe("studio");
+      expect(await read("engineering")).toEqual(engineering);
+      expect(requests).toHaveLength(8);
+    } finally {
+      client.clear();
+      fetch.mockRestore();
+    }
+  });
+
   it("Should retain the catalog profile through pagination and isolate its cached population", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const requests: URL[] = [];
@@ -110,11 +156,21 @@ describe("loop query-options", () => {
       expect(requests).toHaveLength(2);
 
       await client.fetchInfiniteQuery(goalTurnsOptions("ws_b", "run_1"));
-      await client.fetchInfiniteQuery(goalTurnsOptions("ws_a", "run_1", true, false, "other"));
-      expect(requests).toHaveLength(4);
+      await client.fetchInfiniteQuery(
+        goalTurnsOptions("ws_a", "run_1", true, false, { profile: "other" })
+      );
+      await client.fetchInfiniteQuery(
+        goalTurnsOptions("ws_a", "run_1", true, false, { all_profiles: true })
+      );
+      expect(requests).toHaveLength(5);
+      expect(requests[0]?.searchParams.get("profile")).toBe("default");
+      expect(requests[1]?.searchParams.get("profile")).toBe("default");
       expect(requests[2]?.pathname).toBe("/api/workspaces/ws_b/loop-runs/run_1/turns");
       expect(requests[2]?.searchParams.has("after_seq")).toBe(false);
       expect(requests[3]?.searchParams.has("after_seq")).toBe(false);
+      expect(requests[3]?.searchParams.get("profile")).toBe("other");
+      expect(requests[4]?.searchParams.get("all_profiles")).toBe("true");
+      expect(requests[4]?.searchParams.has("profile")).toBe(false);
       expect(client.getQueryData(options.queryKey)).toEqual(result.data);
     } finally {
       observer.destroy();
@@ -206,6 +262,7 @@ describe("loop query-options", () => {
       "detail",
       "ws_a",
       "delivery",
+      { profile: "default" },
     ]);
     expect(loopRunDetailOptions("ws_a", "run_1").queryKey).toEqual([
       "computer",

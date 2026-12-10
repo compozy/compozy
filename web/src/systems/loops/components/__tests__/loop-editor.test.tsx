@@ -9,6 +9,7 @@ import { storyWorkspaceIds } from "@/storybook/fintech-scenario";
 import { worktreeBehindFixture } from "@/systems/workspace/mocks";
 import { worktreeHandlers } from "@/systems/workspace/mocks/worktree-handlers";
 import { createMswFetch } from "@/test/msw-fetch";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import {
   LOOP_EDITOR_CHROME_STORAGE_KEY,
@@ -171,6 +172,7 @@ function openInspectorRail() {
 
 describe("LoopEditor", () => {
   beforeEach(() => {
+    resetProfileViews();
     window.localStorage.removeItem(LOOP_EDITOR_CHROME_STORAGE_KEY);
     loopEditorChromeStore.trigger.chromeVisibilityChanged({
       palette: false,
@@ -180,8 +182,53 @@ describe("LoopEditor", () => {
   });
   afterEach(() => {
     cleanup();
+    resetProfileViews();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  // Invariant: an editor draft and its publish request belong to one profile/workspace.
+  // Owner: the mounted editor and its real query/mutation hooks; canonical suite: this file.
+  it("Should replace a foreign profile draft before publishing in the newly selected profile", async () => {
+    setProfileView({ kind: "profile", profile: "engineering" });
+    const published: { profile: string | null; goal: string }[] = [];
+    const detail = http.get("/api/workspaces/:workspaceId/loops/:name", ({ request }) => {
+      const profile = new URL(request.url).searchParams.get("profile");
+      return HttpResponse.json({
+        loop: {
+          ...deliveryDetail,
+          definition: {
+            ...deliveryDetail.definition,
+            contract: { ...deliveryDetail.definition.contract, goal: `${profile} baseline` },
+          },
+        },
+      });
+    });
+    const publish = http.patch("/api/workspaces/:workspaceId/loops/:name", async ({ request }) => {
+      const body = (await request.json()) as { definition: { contract: { goal: string } } };
+      published.push({
+        profile: new URL(request.url).searchParams.get("profile"),
+        goal: body.definition.contract.goal,
+      });
+      return HttpResponse.json({ loop: deliveryDetail });
+    });
+    renderEditor("quality-gate-demo", [detail, publish]);
+    await screen.findByTestId("loop-editor");
+    openInspectorRail();
+    fireEvent.change(screen.getByRole("textbox", { name: "Goal" }), {
+      target: { value: "Engineering draft" },
+    });
+    expect(screen.getByTestId("loop-editor-dirty-chip")).toBeInTheDocument();
+    act(() => setProfileView({ kind: "profile", profile: "studio" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("studio baseline")
+    );
+    expect(screen.queryByTestId("loop-editor-dirty-chip")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Goal" }), {
+      target: { value: "Studio draft" },
+    });
+    fireEvent.click(screen.getByTestId("loop-editor-publish"));
+    await waitFor(() => expect(published).toEqual([{ profile: "studio", goal: "Studio draft" }]));
   });
 
   // Regression: a suspended window disables the Loop read; with no data yet the

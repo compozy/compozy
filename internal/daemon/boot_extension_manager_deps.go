@@ -5,6 +5,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 )
 
@@ -26,6 +27,10 @@ func (d *Daemon) extensionManagerDeps(
 	if reader, ok := any(state.registry).(extensionLoopRunReader); ok {
 		loopRuns = reader
 	}
+	var loopExecutions execution.Reader
+	if reader, ok := any(state.registry).(execution.Reader); ok {
+		loopExecutions = reader
+	}
 	return extensionManagerDeps{
 		Registry:   extRegistry,
 		HomePaths:  d.homePaths,
@@ -35,7 +40,7 @@ func (d *Daemon) extensionManagerDeps(
 		Automation: func() extensionpkg.HostAPIAutomationManager {
 			return state.automation
 		},
-		Tasks:             state.deps.Tasks,
+		LoopExecutions:    loopExecutions,
 		ModelCatalog:      state.modelCatalog,
 		Observer:          state.observer,
 		SkillsRegistry:    state.skillsRegistry,

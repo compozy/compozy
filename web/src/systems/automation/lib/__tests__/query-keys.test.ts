@@ -85,7 +85,7 @@ describe("automationKeys", () => {
         loop: "delivery",
         q: "review",
         source: "package",
-        target: "task",
+        target: "loop",
       })
     ).toEqual([
       "computer",
@@ -97,7 +97,7 @@ describe("automationKeys", () => {
       "",
       "",
       "package",
-      "task",
+      "loop",
       "false",
       "review",
       "25",

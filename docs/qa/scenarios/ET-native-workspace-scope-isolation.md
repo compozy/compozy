@@ -4,8 +4,8 @@ area: ET
 title: Bind native tool calls to the caller workspace before policy
 persona: Ada
 journey: J-operate-workspace-context
-expected: A workspace-bound session omits workspace input for same-workspace native operations, while a foreign workspace reference is canonicalized and sent through the shared cross-workspace policy before automation, workspace, hook, or task-claim handlers execute; policy denial prevents every handler-visible read or write, and global/all scope remains operator-only for workspace-bound sessions.
-entry_points: compozy__workspace_info; compozy__automation_*; compozy__hooks_*; compozy__task_run_claim_next
+expected: A workspace-bound session omits workspace input for same-workspace native operations, while a foreign workspace reference is canonicalized and sent through the shared cross-workspace policy before automation, workspace, hook, or Loop execution handlers execute; policy denial prevents every handler-visible read or write, and global/all scope remains operator-only for workspace-bound sessions.
+entry_points: compozy__workspace_info; compozy__automation_*; compozy__hooks_*; compozy__loop_executions
 qa_status: pass
 bug_ids: BUG-20261003-task-catalog-replaces-authorized-workspace; BUG-20260729-nearest-workspace-case-alias; BUG-20261002-native-approval-input-mismatch; BUG-20261002-hook-tool-matcher-docs; BUG-20261002-native-workspace-identity-boundaries; BUG-20261002-native-hook-dispatch-missing; BUG-20261002-native-task-filter-error
 fix_status: fixed
@@ -110,3 +110,5 @@ See [the CI1 report](../reports/2026-10-21-all-projects-ci1.md). This does not r
 
 For HTTP/UDS workspace detail, select a profile and then use operator `all_profiles=true`;
 verify each response includes only authorized sessions and the registry ID remains authoritative.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): `compozy__task_*` tools (including `compozy__task_run_claim_next` and `compozy__task_list`) were removed; historical task-claim receipts above remain historical, and `compozy__loop_executions` joins the surviving workspace-bound native families.
