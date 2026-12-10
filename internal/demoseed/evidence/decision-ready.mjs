@@ -5,7 +5,18 @@ if (!session) throw new Error("Run the decision check in the Swarm lead session.
 const command = process.env.COMPOZY_BIN || "compozy";
 const raw = execFileSync(
   command,
-  ["tool", "invoke", "ext__swarm__status", "--session", session, "--input", "{}", "--json"],
+  [
+    "tool",
+    "invoke",
+    "ext__swarm__status",
+    "--workspace",
+    process.cwd(),
+    "--session",
+    session,
+    "--input",
+    "{}",
+    "--json",
+  ],
   { encoding: "utf8" }
 );
 const status = JSON.parse(raw).result?.structured;
