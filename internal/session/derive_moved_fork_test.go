@@ -86,6 +86,9 @@ func TestForkMovedSession(t *testing.T) {
 		t.Parallel()
 		f := newMovedForkFixture(t, true, nil)
 		f.complete(t)
+		if moved, err := f.s.Journal(t.Context(), moveTestID); err == nil {
+			t.Logf("moved checkout disposition=%q reason=%q", moved.WorktreeDisposition, moved.WorktreeReason)
+		}
 		f.write(t, f.checkout.Path, "a.txt", "v2")
 		result, bundle := f.fork(t, "prior-hop", worktree.ForkCodeBundle)
 		assertMoveRecoveryFile(t, filepath.Join(bundle.Path, "a.txt"), "v1\n")
