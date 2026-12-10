@@ -52,6 +52,6 @@ Walk the Sessions view with E2E-003. Walk the terminal and provider views with E
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
 
-For a repeatable three-computer walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
-Verify that Build Station and QA Station have separate session lists under one controller.
-Move the canary session with its uncommitted policy change. Confirm that the destination retains the change and conversation.
+For a reproducible laptop and VM walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
+Start the indexer on Cloud VM. Publish a guide while viewing Laptop, then inspect the updated report on the VM.
+Move the Sidecar session with its uncommitted prefix-search change. Confirm the command returns the same guide on the destination.

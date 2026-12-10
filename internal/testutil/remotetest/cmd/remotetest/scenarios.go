@@ -65,9 +65,12 @@ type scenarioManifest struct {
 	HostedURL          string           `json:"hosted_url,omitempty"`
 	StripeURL          string           `json:"stripe_url,omitempty"`
 	// Session move fixtures: the source session's managed worktree and its project on the target.
-	SourceComputer string `json:"source_computer,omitempty"`
-	SourceWorktree string `json:"source_worktree,omitempty"`
-	TargetProject  string `json:"target_project,omitempty"`
+	SourceComputer    string `json:"source_computer,omitempty"`
+	SourceWorktree    string `json:"source_worktree,omitempty"`
+	TargetProject     string `json:"target_project,omitempty"`
+	RemoteProject     string `json:"remote_project,omitempty"`
+	RemoteSessionID   string `json:"remote_session_id,omitempty"`
+	RemoteWorkspaceID string `json:"remote_workspace_id,omitempty"`
 	// BarrierDir holds the session move fixture barriers: the E2E test creates their files.
 	BarrierDir string `json:"barrier_dir,omitempty"`
 }
@@ -349,21 +352,18 @@ func prepareAccountHost(f *fixture, db *remotetest.Database, cloudURL, mock stri
 
 func configureLocalAgent(f *fixture, host daemonInstance, mock string) {
 	f.Helper()
-	configureLabAgents(f, host, mock, remotetest.SSHAgent)
+	configureLabAgent(f, host, mock, remotetest.SSHAgent)
 }
 
-func configureLabAgents(f *fixture, host daemonInstance, mock string, agents ...string) {
+func configureLabAgent(f *fixture, host daemonInstance, mock, name string) {
 	f.Helper()
 	paths, err := config.ResolveHomePathsFrom(host.Home)
 	if err != nil {
 		f.Fatal(err)
 	}
-	var registered acpmock.Registration
-	for _, name := range agents {
-		registered, err = acpmock.Register(paths, acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: name})
-		if err != nil {
-			f.Fatal(err)
-		}
+	registered, err := acpmock.Register(paths, acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: name})
+	if err != nil {
+		f.Fatal(err)
 	}
 	provider := acpmock.ProviderConfig(registered.DriverPath)
 	path := filepath.Join(host.Home, "config.toml")

@@ -84,39 +84,47 @@ Both outcomes record a decision in the demo workspace. The fixture uses syntheti
 
 ## Record Remote Computers
 
-Start the lab from a macOS or Linux checkout with Go and Docker.
+Start the lab from a macOS or Linux checkout with Go and Docker. Keep this terminal open during the walkthrough.
 
 ```sh
-./scripts/demo-seed/remote-computers.sh
+./scripts/demo-seed/remote-computers.sh > /tmp/sidecar-demo.json
 ```
 
-The launcher creates a private Docker network with Postgres, a local Cloud service and three independent Linux daemons.
-The account, Pro subscription, workload and agent replies are demo data.
-The computers use direct connections on the private network. Each computer has its own workspace, account credentials and session history.
-The launcher exposes only the controller Web UI on a random localhost port.
+The launcher creates a private Docker network with Postgres, a local Cloud service and two independent Linux daemons.
+**Laptop** and **Cloud VM** use separate homes and direct connections. Each has a clone of the Sidecar search app.
+Only **Cloud VM** has the **docs-indexer** project. Its indexer reads Markdown and writes a search catalog.
+The agent replies and Pro account are fixtures. The agents execute Node commands in the selected workspace.
+The launcher exposes the Laptop Web UI on a random loopback port. The Status panel reports the harness version, `0.8.0`.
+The Web UI uses the assets pinned in this checkout.
 
-The Status panel shows the harness version, `0.8.0`. The Web UI uses the assets pinned for this checkout.
+### Run a project on Cloud VM
 
-The runner prints a JSON manifest when the fleet is ready. Keep the launcher running during the recording.
-
-1. Open `controller.web_url` from the manifest. Select **Settings → Computers**.
-2. Inspect **Build Station** and **QA Station**. Open **Routes** to see each direct connection.
-3. Open **Sessions**. Select **Together**. The build session monitors a package receipt, and QA requests approval to record a mobile recovery receipt.
-4. Open **Storefront 2.14 · canary handoff** on **Northstar Studio**. Inspect the release conversation and the change to `canary-policy.json`.
-5. Select **Move → Continue on another computer…**. Choose **Build Station** and continue after the preflight.
-6. Open the destination copy. Compare the conversation and the 5% traffic setting with the source.
-7. Inspect the source copy and its link to the destination. Use the destination for subsequent prompts.
-8. Press Ctrl-C in the launcher to stop the fleet and remove its temporary data.
-
-The QA approval expires after five minutes. To request it again, open the QA replay session and send this prompt.
-
-```text
-Record the mobile recovery replay receipt in the release matrix.
-```
-
-The manifest includes the destination project, source worktree, session ID, peer workspace IDs and sockets.
-Use `runtime_container` and `controller.home` from the manifest for direct CLI access.
+1. Open the manifest's `controller.web_url`. In **Settings → Computers**, inspect **Cloud VM** and its direct route.
+2. Open **docs-indexer** on **Cloud VM**. Open **Rebuild the docs search index** and inspect the first three indexed guides.
+3. Send `Rebuild the docs index.` The agent starts a terminal on Cloud VM and waits for the incoming guide.
+4. Switch to **sidecar** on **Laptop**. In another terminal, publish the new guide on the VM.
 
 ```sh
-docker exec -e COMPOZY_HOME="<controller.home>" "<runtime_container>" /demo/bin/compozy computer list
+manifest=/tmp/sidecar-demo.json
+container=$(jq -r .runtime_container "$manifest")
+indexer=$(jq -r .remote_project "$manifest")
+docker exec "$container" sh -c 'cd "$1" && cp incoming/terminal-sessions.md guides/.incoming && mv guides/.incoming guides/terminal-sessions.md' sh "$indexer"
+```
+
+5. Return to the remote session. Open `reports/index-summary.md` in **Files**. It lists four guides, including **Terminal sessions**.
+
+### Continue work from Laptop
+
+1. Open **Add prefix search to Sidecar** on **Laptop**. Inspect the `search.js` change in the `prefix-search` worktree.
+2. Read the conversation. The command `node search.js term` returns **Terminal sessions**.
+3. Select **Move → Continue on another computer…**. Choose **Cloud VM** and continue after the preflight.
+4. Open the destination copy. The agent reruns the search and reports the result in the conversation.
+5. Inspect the source copy and its link to the destination.
+6. Press Ctrl-C in the launcher to remove the containers, network and temporary data.
+
+The manifest identifies the source session and worktree, destination project, remote indexer workspace and remote indexer session.
+The following command queries the Laptop CLI in the running container.
+
+```sh
+docker exec -e COMPOZY_HOME="$(jq -r .controller.home "$manifest")" "$container" /demo/bin/compozy computer list
 ```

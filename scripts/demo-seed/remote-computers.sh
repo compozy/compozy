@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start three isolated Linux daemons and expose the controller Web UI on this computer.
+# Start the Sidecar laptop and VM and expose the controller Web UI on this computer.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -32,7 +32,7 @@ if [[ -z ${COMPOZY_WEB_DIST_DIR:-} ]]; then
   COMPOZY_WEB_DIST_DIR="$(go list -m -f '{{.Dir}}' "$assets")/dist"
 fi
 
-network=$(docker network create "northstar-${lab##*.}")
+network=$(docker network create "sidecar-${lab##*.}")
 pg_password=$(od -An -N24 -tx1 /dev/urandom | tr -d '[:space:]')
 database=$(docker run --detach --rm --network "$network" --network-alias database \
   -e "POSTGRES_PASSWORD=$pg_password" postgres:17-alpine)
