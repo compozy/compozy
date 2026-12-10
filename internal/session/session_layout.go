@@ -105,6 +105,11 @@ func (m *Manager) MoveSession(
 	sessionID string,
 	folderID string,
 ) error {
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveMetadata)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
 	if err := m.refuseSideOperation(ctx, sessionID, ErrSideFixedParent); err != nil {
 		return err
 	}

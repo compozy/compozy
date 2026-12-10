@@ -141,10 +141,10 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 		}
 	})
 	t.Run("provenance", func(t *testing.T) {
-		env.handler.clarify = &hostAPIClarifyRuntime{
-			invocations: map[string]hostAPIClarifyInvocation{
-				"foreign": {extensionName: "other", sessionID: "parent"},
-				"valid":   {extensionName: "judge", sessionID: "parent"},
+		env.handler.toolInvocations = hostAPIToolInvocations{
+			invocations: map[string]hostAPIToolInvocation{
+				"foreign": {instance: GlobalInstanceKey("other"), sessionID: "parent"},
+				"valid":   {instance: GlobalInstanceKey("judge"), sessionID: "parent"},
 			},
 		}
 		before := len(m.creates)

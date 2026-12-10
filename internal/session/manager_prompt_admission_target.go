@@ -164,7 +164,7 @@ func mergePromptReplayRuntime(defaults, requested *RuntimeSelection) (*RuntimeSe
 }
 
 func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (bool, error) {
-	if req.meta.Origin == nil && req.meta.Synthetic == nil {
+	if !req.meta.Origin.IsSessionMessage() && req.meta.Synthetic == nil {
 		return false, nil
 	}
 	reader, ok := m.promptAdmissionStore.(interface {
@@ -175,6 +175,49 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	}
 	id, err := reader.SessionLineageInstanceID(ctx, req.target)
 	return id != "", err
+}
+
+func (m *Manager) checkPromptAdmissionGuards(
+	ctx context.Context,
+	target *promptAdmissionTarget,
+	sessionID, sender string,
+	found bool,
+) error {
+	if err := checkPromptStopActor(
+		ctx,
+		State(target.meta.State),
+		target.meta.StopActor,
+		target.meta.PendingStopActor,
+	); err != nil {
+		return err
+	}
+	if !found && sender != "" {
+		if err := m.checkSessionMessageBudget(ctx, sender, sessionID); err != nil {
+			return err
+		}
+	}
+	return m.checkPromptAdmissionTarget(ctx, sessionID, target)
+}
+
+func (m *Manager) preparePromptAdmissionDelivery(
+	ctx context.Context,
+	target *promptAdmissionTarget,
+	request *promptRequest,
+	admission *store.SessionPromptAdmissionRequest,
+	found bool,
+) error {
+	if !found {
+		if err := m.canonicalizeAdmissionPromptAttachments(
+			ctx,
+			target.workspaceID,
+			request.target,
+			request,
+			admission,
+		); err != nil {
+			return err
+		}
+	}
+	return m.validateRuntimeModelAtAdmission(ctx, target.session, *target.runtime, &target.meta)
 }
 
 func (m *Manager) checkPromptAdmissionTarget(ctx context.Context, id string, target *promptAdmissionTarget) error {
@@ -188,6 +231,18 @@ func (m *Manager) checkPromptAdmissionTarget(ctx context.Context, id string, tar
 	}
 	if m.promptAdmissionStore == nil {
 		return errPromptAdmissionStoreUnavailable
+	}
+	return nil
+}
+
+func (m *Manager) checkPromptAdmissionSuperseded(ctx context.Context, sessionID string) error {
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return err
+	}
+	if reader, ok := m.promptAdmissionStore.(interface {
+		CheckSessionSuperseded(context.Context, string) error
+	}); ok {
+		return reader.CheckSessionSuperseded(ctx, sessionID)
 	}
 	return nil
 }

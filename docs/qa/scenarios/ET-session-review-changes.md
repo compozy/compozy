@@ -6,7 +6,7 @@ persona: Dora
 journey: J-14
 expected: The Review panel shows only Changes (no tab strip): the session root's diff against its base with scope, head → base, totals and a changed-files tree; sensitive sides stay gated, generated files collapse, split/unified persists; Uncommitted drops committed files; any git-resolvable base works and a missing one shows "Base <ref> not found" with Choose base; agent edits appear without a manual refresh and external edits appear on Refresh; a turn's changed-file row focuses that file; diffs over 200 files or 20,000 lines show one file at a time; a file too large to expand says so instead of failing silently; a saved missing base falls back to the default with a notice; focusing the session window from another in-app window refreshes the summary.
 entry_points: web session Review panel (Changes toggle in the session head); PR chip menu Review changes; a turn's Changed files rows; compozy session changes
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -161,3 +161,10 @@ while obtaining fingerprints and if denial appears during sensitivity or untrack
 In the desktop app, each changed (not deleted) file header gains a **More actions** menu after Copy
 path: the shared file menu led by **Open in Files**. Its walk lives in `APP-open-in-targets` step 5;
 browser tabs show no such menu, so this scenario's browser walk is unchanged.
+
+2026-12-09 swarm S18 impact flag: the Review panel open state, width and Changes options
+(`diffMode`, `scope`, `base`, `changesTree`) moved into the per-session right region
+(`compozy:session:right-region:v1`, ADR-011). The store reads `compozy:session:review-panel:v1`
+once when the new key is absent and never writes or removes it. Retest: a Review panel left open
+with a custom width, split diffs, a scope and a base keeps all of them after upgrade; two windows of
+one session show the same state; opening an extension panel closes Review. Reset to untested.

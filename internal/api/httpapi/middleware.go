@@ -204,6 +204,10 @@ func requestBodyLimitMiddlewareWithUploadLimit(maxBytes int64, uploadMaxBytes in
 			uploadMaxBytes > 0 {
 			limit = uploadMaxBytes
 		}
+		if c.Request.Method == http.MethodPost && c.FullPath() == "/api/session-moves/peer/:move_id/prepare" {
+			// Maximum configured bundle and transcript, plus the bounded multipart envelope.
+			limit = (2 << 30) + (64 << 20) + (4 << 20)
+		}
 		if c.Request.ContentLength > limit {
 			core.RespondError(c, http.StatusRequestEntityTooLarge, errRequestBodyTooLarge, false)
 			c.Abort()

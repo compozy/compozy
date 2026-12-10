@@ -19,6 +19,7 @@ const (
 	permissionHeartbeatRead   = "heartbeat.read"
 	permissionHeartbeatWrite  = "heartbeat.write"
 	permissionLoopRead        = "loop.read"
+	permissionPanelWrite      = "panels.write"
 	permissionSessionVerdict  = "session.verdict"
 	permissionSessionRead     = "session.read"
 	permissionSessionWrite    = "session.write"
@@ -68,8 +69,13 @@ var consentByHostAPIMethod = map[string]string{
 	"logs/list":                  "logs.read",
 	"loops/usage":                permissionLoopRead,
 	"observe/health":             "observe.read",
+	"worktrees/get":              permissionSessionRead,
+	"worktrees/remove":           permissionSessionWrite,
 	"sessions/verdict":           permissionSessionVerdict,
 	"sessions/usage":             permissionSessionRead,
+	"sessions/usage/summary":     permissionSessionRead,
+	"sessions/children/create":   permissionSessionWrite,
+	"sessions/annotate":          permissionSessionWrite,
 	"sessions/create":            permissionSessionWrite,
 	"sessions/events":            permissionSessionRead,
 	"sessions/health/get":        permissionSessionRead,
@@ -79,6 +85,7 @@ var consentByHostAPIMethod = map[string]string{
 	"sessions/inputs/replace":    permissionSessionWrite,
 	"sessions/list":              permissionSessionRead,
 	"sessions/prompt":            permissionSessionWrite,
+	"sessions/prompt/status":     permissionSessionRead,
 	"sessions/read":              permissionSessionRead,
 	"sessions/runtime/clear":     permissionSessionWrite,
 	"sessions/runtime/set":       permissionSessionWrite,
@@ -90,6 +97,8 @@ var consentByHostAPIMethod = map[string]string{
 	"sessions/unarchive":         permissionSessionWrite,
 	"skills/list":                "skills.read",
 	"clarify/ask":                "clarify.ask",
+	"assets/register":            permissionPanelWrite,
+	"panels/badge":               permissionPanelWrite,
 	"view/patch":                 "view.write",
 }
 

@@ -93,7 +93,7 @@ func TestWorktreeOwnerProjection(t *testing.T) {
 	t.Run("Should project the complete owner label", func(t *testing.T) {
 		t.Parallel()
 
-		payload := WorktreePayloadFromInspection(worktree.Inspection{Worktree: worktree.Worktree{
+		payload := WorktreePayloadFromInspection(&worktree.Inspection{Worktree: worktree.Worktree{
 			ID: "wt-profile-owner", ProfileID: "profile-owner", ProfileName: "Platform",
 			ProfileColor: "#5FBF85", ProfileIcon: "circle", ProfileEmoji: "🛠️", ProfileArchived: true,
 		}})

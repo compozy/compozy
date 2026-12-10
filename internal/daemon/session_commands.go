@@ -10,6 +10,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -33,10 +34,13 @@ type sessionCommandSkills interface {
 // ACP-advertised agent commands, and source-qualified skill commands) and expands invoked skill
 // markers into their content, implementing session.CommandService.
 type sessionCommandService struct {
-	registry          sessionCommandSkills
-	agentResolver     func() session.AgentResolver
-	workspaceResolver func() promptSkillsWorkspaceResolver
-	profileNames      session.ProfileNameResolver
+	registry             sessionCommandSkills
+	agentResolver        func() session.AgentResolver
+	workspaceResolver    func() promptSkillsWorkspaceResolver
+	profileNames         session.ProfileNameResolver
+	grantTools           func(context.Context, toolspkg.Scope) ([]toolspkg.Descriptor, error)
+	grantPolicy          *nativeToolPolicyResolver
+	invalidateGrantTools func()
 }
 
 var _ session.CommandService = (*sessionCommandService)(nil)

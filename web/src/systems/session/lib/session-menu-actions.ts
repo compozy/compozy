@@ -10,6 +10,7 @@ import {
   GitFork,
   Hash,
   MessageSquarePlus,
+  MonitorUp,
   Pencil,
   Pin,
   PinOff,
@@ -44,6 +45,7 @@ export const SESSION_MENU_ACTIONS = {
   pin: { label: "Pin to top", icon: Pin },
   unpin: { label: "Unpin", icon: PinOff },
   "move-to-profile": { label: "Move to profile", icon: UserRound },
+  "move-to-computer": { label: "Continue on another computer…", icon: MonitorUp },
   "move-under": { label: "Move under…", icon: CornerDownRight },
   "make-top-level": {
     label: "Make top-level",

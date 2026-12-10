@@ -9,7 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -34,6 +37,7 @@ type BaseHandlerConfig struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -55,6 +59,7 @@ type BaseHandlerConfig struct {
 	ApprovalCoordinator          toolspkg.ApprovalCoordinator
 	ApprovalGrants               ToolApprovalGrantService
 	CmdPalette                   cmdpalette.Registry
+	SessionPanels                *sessionpanel.Service
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
@@ -111,6 +116,7 @@ type BaseHandlerConfig struct {
 	Account                     AccountService
 	Remote                      RemoteHostService
 	Computers                   ComputersService
+	MoveCoordinator             *sessionmove.Coordinator
 	Ingress                     IngressService
 	MigrationNotices            MigrationNoticeStore
 	HomePaths                   compozyconfig.HomePaths
@@ -134,6 +140,7 @@ type BaseHandlers struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -155,6 +162,7 @@ type BaseHandlers struct {
 	ApprovalCoordinator          toolspkg.ApprovalCoordinator
 	ApprovalGrants               ToolApprovalGrantService
 	CmdPalette                   cmdpalette.Registry
+	SessionPanels                *sessionpanel.Service
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
@@ -209,6 +217,7 @@ type BaseHandlers struct {
 	Account                      AccountService
 	Remote                       RemoteHostService
 	Computers                    ComputersService
+	MoveCoordinator              *sessionmove.Coordinator
 	Ingress                      IngressService
 	MigrationNotices             MigrationNoticeStore
 	HomePaths                    compozyconfig.HomePaths
@@ -243,6 +252,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
+	handlers.MoveCoordinator = cfg.MoveCoordinator
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices
 	handlers.applyAuthoredContextConfig(cfg)
@@ -268,6 +278,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		Subagents:                    cfg.Subagents,
 		SessionMonitors:              cfg.SessionMonitors,
 		SessionProcesses:             cfg.SessionProcesses,
+		SessionComponents:            cfg.SessionComponents,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,
@@ -286,6 +297,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ApprovalCoordinator:          cfg.ApprovalCoordinator,
 		ApprovalGrants:               cfg.ApprovalGrants,
 		CmdPalette:                   cfg.CmdPalette,
+		SessionPanels:                cfg.SessionPanels,
 		Clarify:                      cfg.Clarify,
 		Automation:                   cfg.Automation,
 		Loops:                        cfg.Loops,

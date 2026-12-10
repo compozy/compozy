@@ -1,0 +1,339 @@
+---
+title: Session Panels
+description: Build a session panel with the Go or TypeScript extension SDK.
+---
+
+A session panel is an experimental extension contribution. CompozyOS shows its toggle when a session
+has a matching annotation. The same panel is available as structured data through the CLI and native
+tools. Go and TypeScript providers send a typed tree that CompozyOS renders with its own components.
+
+## Build an activity panel
+
+Start with the Go template from a registered workspace. Use a copy of the Go SDK that exports
+`SessionPanel`, such as the SDK in the CompozyOS source tree.
+
+```bash
+compozy extension init activity
+cd activity
+go mod edit -replace github.com/compozy/compozy/sdk/go=/path/to/compozy/sdk/go
+```
+
+Replace `main.go` with this example. The read tool and the live program share the same rendering
+function. The enable tool applies the annotation to the session that invoked it.
+
+```go
+package main
+
+import (
+    "context"
+    "encoding/json"
+    "log"
+    "sync"
+
+    sdk "github.com/compozy/compozy/sdk/go"
+    "github.com/compozy/compozy/sdk/go/contracts"
+    "github.com/compozy/compozy/sdk/go/panel"
+)
+
+func render(sessionID string) sdk.Panel {
+    return panel.New(
+        panel.Header(contracts.PanelBlock{Title: "Activity", Subtitle: sessionID}),
+        panel.Text(contracts.PanelBlock{Text: "Activity tracking is enabled."}),
+    )
+}
+
+func main() {
+    extension := sdk.NewExtension(sdk.ExtensionDefinition{
+        Name: "activity", Version: "0.1.0",
+        Subprocess: sdk.DescribeSubprocess{Command: "./bin"},
+        Permissions: sdk.PermissionsConfig{Requires: []sdk.HostAPIMethod{
+            sdk.HostAPIMethodSessionsAnnotate, "view/patch",
+        }},
+        Resources: sdk.DescribeResources{SessionPanels: []contracts.SessionPanelManifest{{
+            ID: "activity", Title: "Activity", Icon: "activity", Program: true,
+            Activation: &contracts.PanelActivation{Annotation: contracts.PanelAnnotationMatch{
+                Namespace: "activity", Kinds: []string{"tracked"},
+            }},
+            Source: contracts.PanelSource{Tool: "ext__activity__panel_read"},
+        }}},
+    })
+    schema := json.RawMessage(`{"type":"object"}`)
+    check(sdk.Tool[sdk.PanelReadRequest](extension, "panel_read", sdk.ToolOptions{
+        Description: "Read activity panel data", ReadOnly: true, InputSchema: schema,
+    }, func(_ context.Context, req sdk.ToolRequest[sdk.PanelReadRequest]) (sdk.ToolResult, error) {
+        tree := render(req.Input.SessionID)
+        return sdk.StructuredResult(contracts.PanelSourceResult{Tree: &tree})
+    }))
+    check(sdk.Tool[struct{}](extension, "enable", sdk.ToolOptions{
+        Description: "Enable the activity panel for this session", InputSchema: schema,
+    }, func(ctx context.Context, req sdk.ToolRequest[struct{}]) (sdk.ToolResult, error) {
+        _, err := req.Host.AnnotateSession(ctx, contracts.SessionsAnnotateParams{
+            InvocationID: req.InvocationID,
+            Annotation: &contracts.SessionAnnotationPayload{
+                Namespace: "activity", Key: req.SessionID, Kind: "tracked", Name: "activity",
+            },
+        })
+        return sdk.TextResult("Activity panel enabled"), err
+    }))
+    var sessions sync.Map
+    check(extension.SessionPanel("activity", sdk.PanelHandlers{
+        Open: func(_ context.Context, req sdk.PanelOpenRequest) (sdk.Panel, error) {
+            tree := render(req.Session.ID)
+            sessions.Store(req.ViewSession, tree)
+            return tree, nil
+        },
+        Event: func(_ context.Context, ev sdk.PanelEvent) error {
+            if ev.Name == "resync" {
+                if tree, ok := sessions.Load(ev.ViewSession); ok {
+                    return ev.Updates.Reset(tree.(sdk.Panel))
+                }
+            }
+            return nil
+        },
+        Close: func(_ context.Context, viewSession string) error {
+            sessions.Delete(viewSession)
+            return nil
+        },
+    }))
+    check(extension.Run(context.Background()))
+}
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+From the workspace root, run `compozy extension dev activity --watch`. Accept the requested Host API
+permissions, open a session in that workspace, and ask its agent to call `ext__activity__enable` with
+`{}`. Use a fresh session so the enable tool's compare-and-set can match an empty annotation. Open the
+**Activity** toggle in that session. You can also read the same panel without a UI.
+
+```bash
+compozy session panel list "$session_id" -o json
+compozy session panel read "$session_id" ext.activity.activity -o json
+```
+
+With the panel open, edit the text in `render` and save. The dev watcher builds and activates a new
+generation. The view stream is tied to the provider generation, so the host opens a new view session
+when that generation changes. The next open renders the new text.
+
+## Publish updates and serve ranges
+
+The open request includes the daemon-stamped session annotation and the host's supported blocks and
+capabilities. Return the first tree from `Open`. Keep `req.Updates` if you need to publish changes from
+elsewhere in the provider, and release it from your `Close` handler. Use `ev.Updates` for a response
+inside an event callback so the host can correlate it with the triggering event.
+
+- Use `panel.Diff(previous, next)` with `Updates.Patch(ops...)` for tree changes. Patch paths start at
+  the tree root, for example `/header/state/word`. Include both the items and the window metadata
+  in one patch when an update changes them together.
+- When the host advertises `collection`, use `Append`, `Prepend` or `ReplaceRange` to update a
+  feed with a stable block ID. Range bounds are inclusive. `Collection` accepts the generated frame
+  body for a list or feed operation. A list update targets a list with one group.
+- Use `Reset(tree)` after a `resync` event or when the host needs a complete tree.
+- Read-only source requests carry `session_id`, `tab`, `after` and `limit`. Return a bounded tree
+  with `more: true` when another page is available. For an open view, handle the host's `range`
+  event and send the requested window. The event handler also receives `tab.select`, `filter`,
+  `search`, `focus`, `replay`, `visibility` and `resync` events.
+- Declare the `view/patch` permission for live updates. The host validates frames before delivery.
+  Keep each frame within 256 KiB and each feed or list window within 200 items. A panel can have
+  up to 1,500 blocks and eight tabs. A view session delivers up to ten ordinary frames per second.
+  If a publication arrives early, it waits for the next slot and is checked against the current
+  session revision before delivery. A full tree answering `resync` can arrive immediately.
+- Declare `panels/badge` in `permissions.requires` to update your extension's panel badge. The
+  permission appears under Panels in extension consent.
+
+A panel action identifies a tool owned by the extension. Bind the input in the tree and declare
+which values a form or composer may add. CompozyOS handles confirmation and invokes a tool against
+the revision the operator saw. The action continues if the request disconnects. Retry with the same
+idempotency key to retrieve the result. Use registered asset IDs in media blocks.
+
+In a headless read, the host fills `attention` blocks with scoped pending question and approval
+summaries, including their choices, in `attention.pending` and the text rendering. Unavailable
+session bindings contribute only to a count.
+
+## TypeScript and React SDKs
+
+In TypeScript, put the declaration in `resources.session_panels` on the extension definition and
+register a read-only tool that returns `structured: { tree, more }` in its tool result. Use
+`PanelReadRequest` for the tool input. Register the live program with `extension.sessionPanel`.
+The React extension package re-exports the same builders and types.
+
+```ts
+import { panel, panelBlocks } from "@compozy/extension-sdk";
+
+const render = (sessionID: string) =>
+  panel(
+    panelBlocks.header({ title: "Activity", subtitle: sessionID }),
+    panelBlocks.text({ text: "Activity tracking is enabled." })
+  );
+
+extension.sessionPanel("activity", {
+  open: ({ session }) => render(session.id),
+});
+```
+
+TypeScript update handles expose `patch`, `append`, `prepend`, `replaceRange`, `collection`
+and `reset`. Await each call to observe acceptance or rejection by the host.
+
+## Block catalog
+
+| Block         | Use                                                                           |
+| ------------- | ----------------------------------------------------------------------------- |
+| `header`      | Title, subtitle, state, metrics and top-level actions.                        |
+| `tabs`        | Named views with a stable ID, title and blocks.                               |
+| `section`     | Titled or collapsible group of blocks.                                        |
+| `banner`      | Notice with a tone and optional actions.                                      |
+| `split`       | Primary content beside secondary content.                                     |
+| `metric_grid` | Labeled values with optional hints.                                           |
+| `progress`    | Segmented progress with labels and a total.                                   |
+| `list`        | Groups of rows with optional session binding and nested detail.               |
+| `feed`        | A window of ordered items, with optional filters and search.                  |
+| `timeline`    | Lanes, spans and marks across a range.                                        |
+| `graph`       | Nodes and weighted edges.                                                     |
+| `media_strip` | Series of registered media assets.                                            |
+| `compare`     | A before-and-after asset pair.                                                |
+| `text`        | Text and spans for mentions, citations, sessions, code and same-origin links. |
+| `form`        | Text, number, select, toggle or runtime fields submitted to a tool.           |
+| `action`      | A single bound tool action.                                                   |
+| `menu`        | A group of tool actions.                                                      |
+| `composer`    | A text input with mentions and a bound submit action.                         |
+| `attention`   | Session references and items that need attention.                             |
+| `empty`       | An empty state with optional hint and action.                                 |
+
+Every block may have an ID and a fallback block. A panel can declare `requires` for the protocol
+features or blocks it needs. Use the host capabilities from the open request to choose what to send.
+
+Two optional hints change how the web host presents a block. The host reads only the hint, never
+the extension name. A host that does not know a hint draws the block as usual.
+
+| Hint     | Block  | Effect                                                                                                                |
+| -------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| `roster` | `list` | The tab shows its `roster` lists as a roster with a list view, a grid view and a state filter. The list needs an `id` |
+| `rail`   | `feed` | The feed shows a position rail with one mark per numbered item. A mark jumps to its item                              |
+
+The daemon rejects `roster` on a block that is not a `list` and `rail` on a block that is not a
+`feed`.
+
+A header can use `filters` to offer alternate views of the same subject. Set the header ID to
+the selected option's ID. The host sends a `filter` event with `["history", option_id]` when
+the operator selects an option. Header child blocks sit below the metrics. Direct `form` children
+appear after the header's menu actions and open in host dialogs. Their submit bindings use the
+same revision and declared fields as any other form action.
+
+A text span of type `time` displays the ISO timestamp in its `text` field in the viewer's time
+zone. A span of type `tab` uses its `id` to link to a root tab when that tab is available.
+
+## In the session window
+
+The session head shows one toggle for each panel, after **Side chats**. Toggles are in order of
+extension name, then panel ID. A toggle shows the badge count, and an attention badge adds the
+needs-you mark. A panel whose extension does not run shows a muted toggle with the reason in its
+tooltip. Press <kbd>⌘</kbd><kbd>⌥</kbd><kbd>P</kbd> (<kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd> on
+Linux and Windows) to toggle the last panel you used.
+
+The panel opens in the right region of the window, in place of Review or the context sidebar. It
+opens at the manifest `default_size`, or at 45% without one, and is at least 420 px wide. Below a
+window width of 900 px, the panel opens as a drawer over the session. Each session keeps the open
+panel, its width and its tab for every window that shows the session. A badge with `open_once`
+opens the panel one time per session, and only when the right region is empty.
+
+The web host sends the block types that it can draw in the open request. A block that the host
+cannot draw shows its `fallback`, or a quiet placeholder without one. A block that fails to draw
+shows an error in its place, and the other blocks stay live. When the extension stops, the panel
+keeps its last tree and reconnects. If the extension does not come back, the panel shows an error
+band with **Retry** above the dimmed tree. The session itself keeps running.
+
+The host draws the confirmation for an action with `confirm`. An action runs one time per press. A
+denied tool shows the action as unavailable with the reason. After `action_stale`, the panel loads
+the current tree and the action shows "This changed. Try again."
+
+### Feed events
+
+The web host draws a `feed` as a virtual list, oldest item first. It opens at the item of
+`unread_from` with an unread divider above it, or at the newest item. Long bodies clamp with **Show
+more**. New items do not move the list when the operator scrolled up. **Go to newest** shows when
+the list overflows and new items are below the view. Each window keeps its own filter, search,
+scroll and marked item. The host sends these events with one argument object. `block` is the feed
+block ID:
+
+| Event    | Argument                        | When                                                         |
+| -------- | ------------------------------- | ------------------------------------------------------------ |
+| `range`  | `{block, first, last}`          | **Load earlier**, or a citation to an item before the window |
+| `filter` | `{block, filters: [id]}`        | The operator selects a filter chip. An empty list clears it  |
+| `search` | `{block, query}`                | 250 ms after the last keystroke. An empty query clears it    |
+| `focus`  | `{block, read_through: number}` | **Mark read** or **Go to newest**                            |
+
+Range bounds are inclusive item numbers. Answer `range` with `Prepend` or `ReplaceRange`. Answer
+`filter` and `search` with the matching items and set `window.total` to the number of matches. The
+host shows that number beside the search field and marks the query in the item bodies. The host
+shows a filter as a member chip when its ID or label names an item author. It shows other filters
+in a kind menu. The `filters` list holds the selected member and the selected kind. A `cite` span
+with a numeric `ref` jumps to that item, flashes it once and marks it. When the item is not in the
+window, the host clears the filter and search and asks for the range.
+
+### Timeline, graph and media events
+
+Times in `timeline` blocks (`spans[].from`, `spans[].to`, `marks[].at` and `range`) are Unix
+milliseconds. A `timeline` with `replay: true` shows a replay control. The replay never advances
+unless the operator presses Play. A `graph` lays out its nodes in the host. Above 16 nodes it uses
+a compact layout, and in a narrow panel it shows avatars only. Its **Table** view lists every edge
+with its count, and `table_label` names that table. The host sends these events with one argument
+object:
+
+| Event    | Argument                    | When                                                      |
+| -------- | --------------------------- | --------------------------------------------------------- |
+| `replay` | `{block, at, live}`         | The replay position changes. `at` is in Unix milliseconds |
+| `focus`  | `{block, node}`             | The operator selects a graph node                         |
+| `focus`  | `{block, edge: {from, to}}` | The operator selects a graph edge or a table row          |
+| `focus`  | `{block}`                   | The graph selection clears                                |
+| `focus`  | `{block, ref}`              | The operator selects the `ref` of a media item            |
+| `range`  | `{block, first, last}`      | The operator selects **Earlier** or **Later**             |
+
+A `timeline`, `graph`, or `media_strip` with an ID and a partial `window` offers range navigation.
+Use one-based inclusive positions in the block's displayed order. Answer with a tree patch that
+updates the block's data and `window`. The timeline's time axis stays in `range`, in Unix milliseconds.
+
+Answer `replay` with the state at that time, for example the graph edges up to `at`. Set the
+timeline's `playhead` to the paused time in Unix milliseconds so the host can restore it on remount.
+To answer a media reference with a message jump, include the message in the target tab's feed and
+set `focus: {tab, ref}` at the tree root, with the tab ID and numeric message number.
+
+`media_strip` and `compare` load images only from your extension's registered assets. Use thumbnail
+IDs in the media items and list the original asset IDs in `series[].originals` in the same order.
+The viewer and comparison use the originals. Include an ISO 8601 `time` on a media item to show
+the time in the operator's locale. Other asset references show a placeholder.
+
+## Icon tokens
+
+Use a lowercase Lucide token. The registry includes `activity`, `arrow-down`, `arrow-left`,
+`arrow-right`, `arrow-up`, `bell`, `bot`, `boxes`, `brain`, `chevron-left`, `chevron-right`,
+`clock-3`, `columns-2`, `columns-3`, `combine`, `command`, `cpu`, `folder`, `folder-tree`,
+`gauge`, `globe`, `history`, `home`, `keyboard`, `key-round`, `layout-grid`, `layout-panel-left`,
+`list`, `list-checks`, `maximize-2`, `messages-square`, `minus-square`, `monitor`, `network`,
+`notebook-pen`, `palette`, `panel-left`, `panel-top`, `panels-top-left`, `picture-in-picture`,
+`pin`, `pin-off`, `plus`, `puzzle`, `radio`, `redo-2`, `repeat-2`, `rotate-ccw`, `route`,
+`rows-2`, `scale`, `settings`, `sliders-horizontal`, `square-stack`, `square-terminal`, `store`,
+`text-cursor-input`, `trash-2`, `undo-2`, `waypoints`, `webhook`, `wrench`, `x-square` and `zap`.
+An unrecognized token uses `puzzle`.
+
+See the [Extension Manifest](/docs/extensions/manifest#session-panels) for the declaration fields.
+
+## Panel images
+
+The experimental `assets/register` Host API permission lets an extension put
+images in its panel. Stage a PNG, JPEG, WebP or GIF of at most 10 MiB in the
+extension's data directory for the target workspace and profile. Call
+`assets/register` with `{ workspace_id, path, thumb_path? }`. The daemon checks
+the file contents and moves the image and optional thumbnail to `assets/`. The
+Go SDK exposes `host.RegisterAsset`. Use the returned `asset` and optional
+`thumb_asset` IDs in media and compare blocks.
+
+The image endpoint is
+`GET /api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}` over
+HTTP or UDS. It looks in the selected profile and requires the remote
+`sessions:operate` scope. IDs from another workspace, profile or extension
+return `404 asset_not_found`. The endpoint refuses cross-origin browser fetches
+and returns `415 asset_type_not_allowed` for disallowed image content.

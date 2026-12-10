@@ -31,6 +31,23 @@ export function pendingInteractions(session: SessionPayload): SessionPendingInte
   );
 }
 
+/**
+ * A pending permission row as the dock's request. Decisions go to the session and request that
+ * asked, so any surface that shows another session's ask answers it in place.
+ */
+export function pendingInteractionPermission(ask: SessionPendingInteraction): PermissionRequest {
+  return {
+    requestId: ask.provider_request_id,
+    ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
+    toolName: ask.tool_id || ask.title || "unknown",
+    toolInput: {},
+    action: "",
+    resource: "",
+    supportedDecisions: ask.decisions,
+    turnId: ask.turn_id,
+  };
+}
+
 function countOfKind(session: SessionPayload, kind: string): number {
   return pendingInteractions(session).filter(interaction => interaction.kind === kind).length;
 }

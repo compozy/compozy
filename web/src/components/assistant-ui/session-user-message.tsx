@@ -20,6 +20,12 @@ import {
 } from "@/systems/session/lib/attachment-kinds";
 
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
+import { SessionMoveArrivalNotice } from "@/systems/session/components/session-move-arrival-notice";
+import {
+  parseSessionMoveArrival,
+  sessionMoveArrivalBubbleText,
+} from "@/systems/session/lib/session-move-arrival";
+import { ComponentMessageVia, componentMessageOrigin } from "@/systems/session";
 
 import {
   agentMentionDirectives,
@@ -44,7 +50,8 @@ function SessionTextPart({
 }) {
   return (
     <SessionDirectiveText
-      text={text}
+      // A move's arrival block reads as the arrival notice above the bubble (session-machine-handoff S4).
+      text={sessionMoveArrivalBubbleText(text)}
       directives={directives}
       mentions={mentions}
       streaming={status?.type === "running"}
@@ -143,23 +150,43 @@ export function UserMessage() {
     computerId
   );
   const hasText = userMessageHasText(message.content);
+  const arrival = parseSessionMoveArrival(firstText(message.content));
   // How this message reached the turn, bound by the daemon's explicit
   // message_id on its steer markers (VC-07) through this message's authored
   // identity — never by position, text, or the rendered (possibly uniquified) id.
   const steer = useSteerProvenance().forMessage(message);
   const superseded = steer?.kind === "superseded";
+  const component = componentMessageOrigin(message.metadata);
   return (
     <MessagePrimitive.Root
-      className="group/message flex w-full min-w-0 justify-end pt-1 pb-transcript-turn-gap"
+      className={cn(
+        "group/message flex w-full min-w-0 pt-1 pb-transcript-turn-gap",
+        arrival ? "flex-col gap-3" : "justify-end"
+      )}
       data-steer={steer?.kind}
     >
-      <div className="flex max-w-[80%] min-w-0 flex-col items-end gap-transcript-meta-gap">
+      {arrival ? (
+        <SessionMoveArrivalNotice
+          capture={arrival.capture}
+          cwd={arrival.cwd}
+          lines={arrival.lines}
+          source={arrival.source}
+          target={arrival.target}
+        />
+      ) : null}
+      <div
+        className={cn(
+          "flex max-w-[80%] min-w-0 flex-col items-end gap-transcript-meta-gap",
+          arrival ? "self-end" : null
+        )}
+      >
         {attachments.length > 0 ? <SessionAttachmentGallery items={attachments} /> : null}
         {hasText ? (
           <UserMessageBubble subdued={superseded}>
             <UserMessageParts />
           </UserMessageBubble>
         ) : null}
+        {component ? <ComponentMessageVia origin={component} /> : null}
         {steer ? (
           <SessionUserSteerMeta
             kind={steer.kind}
@@ -170,4 +197,15 @@ export function UserMessage() {
       </div>
     </MessagePrimitive.Root>
   );
+}
+
+/** The first text part of a user message: where the daemon writes a move's arrival block. */
+function firstText(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  for (const part of content) {
+    if (typeof part === "object" && part !== null && "type" in part && part.type === "text") {
+      return "text" in part && typeof part.text === "string" ? part.text : "";
+    }
+  }
+  return "";
 }

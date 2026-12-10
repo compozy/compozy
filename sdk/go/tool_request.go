@@ -18,7 +18,9 @@ type ToolRequest[TInput any] struct {
 	// SessionID is the caller session, or empty for calls without a session.
 	SessionID string
 	// InvocationID is the host-assigned invocation, if present.
-	InvocationID string
+	InvocationID     string
+	Caller           ToolCaller
+	SubjectSessionID string
 	// TrustedWorkspace is the daemon-authenticated workspace scope for this invocation.
 	TrustedWorkspace *ExtensionToolWorkspaceScope
 }
@@ -33,6 +35,8 @@ type rawToolRequest struct {
 	handler          string
 	sessionID        string
 	invocationID     string
+	caller           ToolCaller
+	subjectSessionID string
 	trustedWorkspace *ExtensionToolWorkspaceScope
 }
 

@@ -59,6 +59,11 @@ func (m *Manager) ReplacePendingInput(
 	if err := validateCommandIngress(opts.AllowCommands, opts.Caller); err != nil {
 		return PendingInput{}, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return PendingInput{}, err
+	}
+	defer releaseMove()
 	session, err := m.lookupPromptSession(ctx, id)
 	if err != nil {
 		return PendingInput{}, err
@@ -106,10 +111,21 @@ func (m *Manager) PromotePendingInputToSteer(
 	if err := validateCommandIngress(opts.AllowCommands, opts.Caller); err != nil {
 		return SendPromptResult{}, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
 	session, err := m.lookupPromptSession(ctx, id)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	return m.promoteSteeringInput(ctx, session, entryID, opts)
+}
+
+func (m *Manager) promoteSteeringInput(
+	ctx context.Context, session *Session, entryID string, opts PromotePendingInputOpts,
+) (SendPromptResult, error) {
 	targetTurnID := strings.TrimSpace(opts.ExpectedTurnID)
 	request, err := m.prepareSteeringPromotion(ctx, session.ID, opts)
 	if err != nil {

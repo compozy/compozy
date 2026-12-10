@@ -7,197 +7,238 @@ import (
 	"time"
 )
 
-type ResultTrust string
-
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
+type PermissionRequestPatch struct {
+	Deny          bool    `json:"deny,omitempty"`
+	DenyReason    string  `json:"deny_reason,omitempty"`
+	Decision      *string `json:"decision,omitempty"`
+	DecisionClass *string `json:"decision_class,omitempty"`
+	Reason        *string `json:"reason,omitempty"`
 }
 
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
+type PermissionRequestPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
+	Options         []PermissionOption `json:"options,omitempty"`
 }
 
-type RetentionHealth struct {
-	Enabled                  bool       `json:"enabled"`
-	RetentionDays            int        `json:"retention_days"`
-	SweepIntervalSeconds     int64      `json:"sweep_interval_seconds"`
-	LastSweepStatus          string     `json:"last_sweep_status"`
-	LastSweepAt              *time.Time `json:"last_sweep_at,omitempty"`
-	LastCutoffAt             *time.Time `json:"last_cutoff_at,omitempty"`
-	LastSweepError           string     `json:"last_sweep_error,omitempty"`
-	DeletedEventSummaries    int64      `json:"deleted_event_summaries"`
-	DeletedTokenStats        int64      `json:"deleted_token_stats"`
-	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
-	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
+type PermissionResolutionPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
 }
 
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
+type PermissionResolvedPatch struct{}
+
+type PermissionResolvedPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
 }
 
-type RetryStrategy string
-
-type RiskClass string
-
-type Row struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Subtitle    string            `json:"subtitle,omitempty"`
-	Icon        string            `json:"icon,omitempty"`
-	Badge       *ViewBadge        `json:"badge,omitempty"`
-	Keywords    []string          `json:"keywords,omitempty"`
-	Accessories []string          `json:"accessories,omitempty"`
-	Detail      *DetailBody       `json:"detail,omitempty"`
-	Actions     []RowAction       `json:"actions,omitempty"`
-	Requires    map[string]string `json:"requires,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
+type PermissionSet struct {
+	Tools          []string `json:"tools,omitempty"`
+	Skills         []string `json:"skills,omitempty"`
+	MCPServers     []string `json:"mcp_servers,omitempty"`
+	WorkspacePaths []string `json:"workspace_paths,omitempty"`
 }
 
-type RowAction struct {
-	Title        string            `json:"title"`
-	Icon         string            `json:"icon,omitempty"`
-	Section      string            `json:"section,omitempty"`
-	Primary      bool              `json:"primary,omitempty"`
-	Destructive  bool              `json:"destructive,omitempty"`
-	Confirmation *Confirmation     `json:"confirmation,omitempty"`
-	Shortcut     string            `json:"shortcut,omitempty"`
-	Action       *Action           `json:"action,omitempty"`
-	Handler      string            `json:"handler,omitempty"`
-	SubmitForm   bool              `json:"submit_form,omitempty"`
-	Requires     map[string]string `json:"requires,omitempty"`
-	Fallback     string            `json:"fallback,omitempty"`
+type PermissionToolCall struct {
+	ID        string         `json:"id,omitempty"`
+	Kind      string         `json:"kind,omitempty"`
+	Title     string         `json:"title,omitempty"`
+	Status    string         `json:"status,omitempty"`
+	Locations []ToolLocation `json:"locations,omitempty"`
 }
 
-type Run struct {
-	WorkspaceID     *string        `json:"workspace_id,omitempty"`
-	Attribution     string         `json:"attribution"`
-	ID              string         `json:"id"`
+type PersistenceHealth struct {
+	Status             string `json:"status"`
+	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
+}
+
+type PickFilesEffect struct {
+	Directories bool `json:"directories,omitempty"`
+}
+
+type ProbeResult struct {
+	AgentName  string    `json:"agent_name,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Executable string    `json:"executable,omitempty"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+	DurationMS int64     `json:"duration_ms"`
+}
+
+type ProfileLens struct {
+	ID   ProfileLensID `json:"profile_lens_id"`
+	Name string        `json:"profile_name"`
+}
+
+type ProfileLensID string
+
+type PromptAdmissionState string
+
+type PromptDelivery string
+
+type PromptMode string
+
+type PromptPatch struct {
+	Deny          bool           `json:"deny,omitempty"`
+	DenyReason    string         `json:"deny_reason,omitempty"`
+	Prompt        *string        `json:"prompt,omitempty"`
+	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+}
+
+type PromptPayload struct {
+	Event           HookEvent      `json:"event"`
+	Timestamp       time.Time      `json:"timestamp"`
+	LineageKind     string         `json:"lineage_kind,omitempty"`
+	ParentSessionID string         `json:"parent_session_id,omitempty"`
 	ProfileID       string         `json:"profile_id,omitempty"`
-	JobID           string         `json:"job_id,omitempty"`
-	TriggerID       string         `json:"trigger_id,omitempty"`
 	SessionID       string         `json:"session_id,omitempty"`
-	TaskID          string         `json:"task_id,omitempty"`
-	TaskRunID       string         `json:"task_run_id,omitempty"`
-	LoopRunID       string         `json:"loop_run_id,omitempty"`
-	FireID          string         `json:"fire_id,omitempty"`
-	Status          RunStatus      `json:"status"`
-	Attempt         int            `json:"attempt"`
-	ScheduledAt     *time.Time     `json:"scheduled_at,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	EndedAt         *time.Time     `json:"ended_at,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	DeliveryError   string         `json:"delivery_error,omitempty"`
-	DeliveryErrorAt *time.Time     `json:"delivery_error_at,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
+	SessionName     string         `json:"session_name,omitempty"`
+	SessionType     string         `json:"session_type,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	WorkspaceID     string         `json:"workspace_id,omitempty"`
+	Workspace       string         `json:"workspace,omitempty"`
+	WorktreeID      string         `json:"worktree_id,omitempty"`
+	ACPSessionID    string         `json:"acp_session_id,omitempty"`
+	State           string         `json:"state,omitempty"`
+	SoulSnapshotID  string         `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string         `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+	TurnID          string         `json:"turn_id,omitempty"`
+	InputClass      string         `json:"input_class,omitempty"`
+	Prompt          string         `json:"prompt,omitempty"`
+	ContextBlocks   []ContextBlock `json:"context_blocks,omitempty"`
 }
 
-type RunStatus string
-
-type RuntimeSelectionPayload struct {
+type PromptRuntimeSelectionPayload struct {
 	Provider        string                    `json:"provider"`
 	Model           string                    `json:"model,omitempty"`
 	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
 	Speed           Speed                     `json:"speed,omitempty"`
 	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
 }
 
-type ScheduleMode string
+type PromptWait string
 
-type ScheduleSpec struct {
-	Mode                ScheduleMode           `json:"mode"`
-	Expr                string                 `json:"expr,omitempty"`
-	Interval            string                 `json:"interval,omitempty"`
-	Time                string                 `json:"time,omitempty"`
-	CatchUpPolicy       SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
-	MisfireGraceSeconds int                    `json:"misfire_grace_seconds,omitempty"`
+type PromptWhenBusy string
+
+type ProviderModelConfigurationPayload struct {
+	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
+	Fast            *bool   `json:"fast,omitempty"`
+	Thinking        *bool   `json:"thinking,omitempty"`
 }
 
-type SchedulerCatchUpPolicy string
-
-type SchedulerPauseHealth struct {
-	Paused    bool      `json:"paused"`
-	PausedBy  string    `json:"paused_by,omitempty"`
-	PausedAt  time.Time `json:"paused_at,omitzero"`
-	Reason    string    `json:"reason,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitzero"`
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
 }
 
-type SchedulerSkipReason string
-
-type Scope string
-
-type Section struct {
-	Title string `json:"title,omitempty"`
-	Rows  []Row  `json:"rows"`
+type ProviderModelPayload struct {
+	ProviderID             string                              `json:"provider_id"`
+	ModelID                string                              `json:"model_id"`
+	DisplayName            string                              `json:"display_name,omitempty"`
+	Sources                []ModelCatalogSourceRefPayload      `json:"sources"`
+	Available              *bool                               `json:"available"`
+	AvailabilityState      string                              `json:"availability_state"`
+	Stale                  bool                                `json:"stale"`
+	RefreshedAt            string                              `json:"refreshed_at,omitempty"`
+	ContextWindow          *int64                              `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                              `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                              `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                               `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                               `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                            `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                             `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []SessionConfigOptionPayload        `json:"config_options,omitempty"`
+	Configurations         []ProviderModelConfigurationPayload `json:"configurations,omitempty"`
+	Cost                   *ModelCatalogCostPayload            `json:"cost,omitempty"`
+	Curated                bool                                `json:"curated"`
+	Deprecated             bool                                `json:"deprecated"`
+	Hidden                 bool                                `json:"hidden"`
+	Featured               bool                                `json:"featured"`
+	ReleaseDate            string                              `json:"release_date,omitempty"`
+	ReasoningKnown         bool                                `json:"reasoning_known,omitempty"`
+	ReasoningApply         string                              `json:"reasoning_apply,omitempty"`
+	ReasoningSource        ReasoningSource                     `json:"reasoning_source,omitempty"`
+	LastError              string                              `json:"last_error,omitempty"`
 }
 
-type SessionActivityHealth struct {
-	SessionID          string     `json:"session_id"`
-	TurnID             string     `json:"turn_id,omitempty"`
-	TurnSource         string     `json:"turn_source,omitempty"`
-	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
-	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
-	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
-	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
-	CurrentTool        string     `json:"current_tool,omitempty"`
-	ToolCallID         string     `json:"tool_call_id,omitempty"`
-	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
-	IterationCurrent   int        `json:"iteration_current,omitempty"`
-	IterationMax       int        `json:"iteration_max,omitempty"`
-	IdleSeconds        int64      `json:"idle_seconds,omitempty"`
-	ElapsedSeconds     int64      `json:"elapsed_seconds,omitempty"`
-	Status             string     `json:"status"`
-	StallState         string     `json:"stall_state,omitempty"`
-	StallReason        string     `json:"stall_reason,omitempty"`
-}
-
-type SessionAttentionChangedPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	From            string    `json:"from"`
-	To              string    `json:"to"`
-	Class           string    `json:"class"`
-	At              time.Time `json:"at"`
-}
-
-type SessionAttentionObservationPatch struct{}
-
-type SessionConfigOptionPayload struct {
-	ID             string                            `json:"id"`
-	Label          string                            `json:"label,omitempty"`
-	Description    string                            `json:"description,omitempty"`
-	Category       string                            `json:"category,omitempty"`
-	Kind           string                            `json:"kind"`
-	CurrentValueID string                            `json:"current_value_id,omitempty"`
-	CurrentBool    *bool                             `json:"current_bool,omitempty"`
-	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
-}
-
-type SessionConfigOptionValuePayload struct {
-	Value       string `json:"value"`
-	Label       string `json:"label,omitempty"`
-	Description string `json:"description,omitempty"`
-	GroupID     string `json:"group_id,omitempty"`
-	GroupLabel  string `json:"group_label,omitempty"`
+type ProviderModelRefreshResponse struct {
+	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
+	Error   string                            `json:"error,omitempty"`
 }

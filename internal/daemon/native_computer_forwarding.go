@@ -47,6 +47,9 @@ func computerForwarderForBoot(state *bootState) toolspkg.ComputerForwarder {
 func (f *nativeComputerForwarder) ResolveComputer(
 	ctx context.Context, scope toolspkg.Scope, descriptor toolspkg.Descriptor, req toolspkg.CallRequest,
 ) (remoteproto.ComputerID, error) {
+	if req.ToolID == toolspkg.ToolIDSessionComputerMoveReleaseCheckout && !releaseToolOperator(ctx, scope) {
+		return "", releaseToolOperatorError(req.ToolID)
+	}
 	if _, remote := remotehost.PrincipalFromContext(ctx); remote {
 		return "", nativeComputerToolError(
 			req.ToolID,

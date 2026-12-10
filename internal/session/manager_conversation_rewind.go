@@ -77,6 +77,11 @@ func (m *Manager) RewindConversation(
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, request.sessionID, moveWrite)
+	if err != nil {
+		return ConversationRewindResult{}, err
+	}
+	defer releaseMove()
 	if m.isPending(request.sessionID) {
 		return ConversationRewindResult{}, fmt.Errorf("%w: %s", ErrConversationRewindBusy, request.sessionID)
 	}

@@ -24,6 +24,11 @@
             "require": "./dist/cjs/index.js",
             "import": "./dist/esm/index.js"
         },
+        "./transcript": {
+            "types": "./dist/types/transcript/index.d.ts",
+            "require": "./dist/cjs/transcript/index.js",
+            "import": "./dist/esm/transcript/index.js"
+        },
         "./package.json": "./package.json"
     },
     "scripts": {

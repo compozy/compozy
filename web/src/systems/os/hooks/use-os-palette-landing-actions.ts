@@ -9,6 +9,7 @@ import {
   consumeChooseSessionTerminalQuote,
   requestSessionLinkDialog,
   requestSessionParentPicker,
+  requestSessionMoveToComputer,
   requestSessionSameSetup,
   sessionRowKey,
 } from "@/systems/session";
@@ -177,6 +178,10 @@ export function useOsPaletteLandingActions({
     newSessionSameSetup: (sessionId: string) => {
       close();
       requestSessionSameSetup(sessionId);
+    },
+    moveToComputer: (sessionId: string) => {
+      close();
+      requestSessionMoveToComputer(sessionId);
     },
     pickDestination,
     selectWorktree: (entry: OsPaletteWorktreeResult) => {

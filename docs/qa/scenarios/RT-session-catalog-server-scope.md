@@ -49,3 +49,9 @@ pages, workspace resolution and health. Those reads must still complete from ind
 read-only connections, preserving the existing scoped results. The global open suite owns
 the storage invariant; the concurrent-session journey belongs to
 `MS-daemon-host-load-governance`.
+
+Session annotation acceptance. Read a catalog page filtered by `annotation_namespace` and
+`annotation_key` over HTTP and UDS. Verify the exact scoped total and reject a cursor reused with
+another key. On a page containing only the annotated parent, verify that `annotated` counts matching
+unarchived descendants, including grandchildren, and `children` still counts unrelated direct
+children. Verify the parent's `annotation` through `compozy__session_describe`.

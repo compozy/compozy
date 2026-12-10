@@ -35,6 +35,8 @@ type sessionWriteRequest struct {
 	rewind   *store.ConversationRewindRequest
 	baseline *conversationRewindBaselineRefresh
 	result   chan sessionWriteResult
+
+	component *store.ComponentRecord
 }
 
 type sessionWriteResult struct {
@@ -44,6 +46,8 @@ type sessionWriteResult struct {
 	archive  store.EventArchiveResult
 	rewind   store.ConversationRewindResult
 	err      error
+
+	component store.ComponentRecord
 }
 
 type sessionShutdownRequest struct {
@@ -92,6 +96,13 @@ var _ store.ConversationRewindReader = (*SessionDB)(nil)
 
 // OpenSessionDB opens or creates the per-session events database at path.
 func OpenSessionDB(ctx context.Context, owner store.SessionDBOwner, path string) (*SessionDB, error) {
+	return OpenSessionDBWithComponentRecovery(ctx, owner, path, "")
+}
+
+// OpenSessionDBWithComponentRecovery finalizes claims left by an earlier daemon before opening for use.
+func OpenSessionDBWithComponentRecovery(
+	ctx context.Context, owner store.SessionDBOwner, path, lifetimeID string,
+) (*SessionDB, error) {
 	if ctx == nil {
 		return nil, errors.New("store: open session database context is required")
 	}
@@ -133,6 +144,11 @@ func OpenSessionDB(ctx context.Context, owner store.SessionDBOwner, path string)
 		now: func() time.Time {
 			return time.Now().UTC()
 		},
+	}
+	if lifetimeID != "" {
+		if err := sessionDB.recoverComponentBlocks(ctx, lifetimeID); err != nil {
+			return nil, errors.Join(err, checkpointDB.Close(), readDB.Close(), db.Close())
+		}
 	}
 	sessionDB.writerCtx, sessionDB.cancel = context.WithCancel(context.Background())
 	sessionDB.state.Store(sessionStateOpen)

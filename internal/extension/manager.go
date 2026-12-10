@@ -218,8 +218,9 @@ type launchedRuntime struct {
 
 // Manager orchestrates extension loading, subprocess lifecycle, and resource registration.
 type Manager struct {
-	lifecycleMu sync.Mutex
-	mu          sync.RWMutex
+	sessionChanges sessionChangeQueue
+	lifecycleMu    sync.Mutex
+	mu             sync.RWMutex
 
 	registry           *Registry
 	capChecker         *CapabilityChecker

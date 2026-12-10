@@ -10,6 +10,9 @@ import (
 var sessionLimitsTimeoutDeprecation sync.Once
 
 func (o sessionOverlay) Apply(dst *SessionConfig) {
+	if o.ComponentCatalog != nil {
+		dst.ComponentCatalog = *o.ComponentCatalog
+	}
 	o.Restart.Apply(&dst.Restart)
 	o.AuthRecovery.Apply(&dst.AuthRecovery)
 	if o.Stop.CooperativeGrace != nil {
@@ -21,6 +24,7 @@ func (o sessionOverlay) Apply(dst *SessionConfig) {
 	o.Messaging.Apply(&dst.Messaging)
 	o.Attachments.Apply(&dst.Attachments)
 	o.Derive.Apply(&dst.Derive)
+	o.Move.apply(&dst.Move)
 }
 
 func (o sessionLimitsOverlay) Apply(dst *SessionLimitsConfig) {

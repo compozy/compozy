@@ -27,6 +27,7 @@ func (r *RuntimeRegistry) completeDispatch(
 		patched = redactOutsideScopeResult(patched)
 	}
 	finalized, err := r.resultProcessor().Finalize(ctx, scope, target.descriptor, patched)
+	finalized.Component = providerResult.Component
 	if err != nil {
 		return r.failResultProcessing(ctx, scope, target, req, started, finalized, err)
 	}

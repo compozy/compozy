@@ -46,7 +46,11 @@ func TestHostAPIClarifyAskDerivesScopeFromActiveInvocation(t *testing.T) {
 		WithHostAPIRateLimit(1000, 1000),
 	)
 	env.grant("question-tool", []string{hostAPIClarifyAskPath}, nil)
-	invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "question-tool", sess.ID)
+	invocationID, finish, err := handler.BeginExtensionToolCall(
+		t.Context(),
+		GlobalInstanceKey("question-tool"),
+		toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+	)
 	if err != nil {
 		t.Fatalf("BeginExtensionToolCall() error = %v", err)
 	}
@@ -87,7 +91,11 @@ func TestHostAPIClarifyAskRejectsForeignInvocationAndUndeclaredFields(t *testing
 	)
 	env.grant("owner", []string{hostAPIClarifyAskPath}, nil)
 	env.grant("foreign", []string{hostAPIClarifyAskPath}, nil)
-	invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "owner", sess.ID)
+	invocationID, finish, err := handler.BeginExtensionToolCall(
+		t.Context(),
+		GlobalInstanceKey("owner"),
+		toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+	)
 	if err != nil {
 		t.Fatalf("BeginExtensionToolCall() error = %v", err)
 	}
@@ -132,7 +140,11 @@ func TestHostAPIClarifyAskCancelsWithOriginatingToolCall(t *testing.T) {
 		WithHostAPIRateLimit(1000, 1000),
 	)
 	env.grant("question-tool", []string{hostAPIClarifyAskPath}, nil)
-	invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "question-tool", sess.ID)
+	invocationID, finish, err := handler.BeginExtensionToolCall(
+		t.Context(),
+		GlobalInstanceKey("question-tool"),
+		toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+	)
 	if err != nil {
 		t.Fatalf("BeginExtensionToolCall() error = %v", err)
 	}
@@ -199,7 +211,11 @@ func TestHostAPIClarifyAskClassifiesInputAndBrokerFailures(t *testing.T) {
 			WithHostAPIClarify(&hostAPIClarifyBrokerStub{}),
 			WithHostAPIRateLimit(1000, 1000),
 		)
-		invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "question-tool", sess.ID)
+		invocationID, finish, err := handler.BeginExtensionToolCall(
+			t.Context(),
+			GlobalInstanceKey("question-tool"),
+			toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+		)
 		if err != nil {
 			t.Fatalf("BeginExtensionToolCall() error = %v", err)
 		}
@@ -228,7 +244,11 @@ func TestHostAPIClarifyAskClassifiesInputAndBrokerFailures(t *testing.T) {
 			}}),
 			WithHostAPIRateLimit(1000, 1000),
 		)
-		invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "question-tool", sess.ID)
+		invocationID, finish, err := handler.BeginExtensionToolCall(
+			t.Context(),
+			GlobalInstanceKey("question-tool"),
+			toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+		)
 		if err != nil {
 			t.Fatalf("BeginExtensionToolCall() error = %v", err)
 		}

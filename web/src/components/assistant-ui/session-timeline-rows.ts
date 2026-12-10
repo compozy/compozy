@@ -24,7 +24,8 @@ export type SessionRow =
   | SessionTurnFoldRow
   | SessionChangedFilesRow
   | SessionSubagentRow
-  | SessionSentMessageRow;
+  | SessionSentMessageRow
+  | SessionComponentRow;
 
 interface SessionBaseRow {
   id: string;
@@ -70,6 +71,9 @@ export type SessionWorkEntry = SessionTimelineToolPart | SessionTimelineReasonin
 /** Allowed permission parts by the tool call they approved, in arrival order. */
 export type SessionWorkApprovals = ReadonlyMap<string, readonly SessionTimelineDataPart[]>;
 
+/** Tool-origin component parts by the tool call they render, in arrival order. */
+export type SessionWorkComponents = ReadonlyMap<string, readonly SessionTimelineDataPart[]>;
+
 /** Ordered activity with an optional compact disclosure; terminal calls stay inline. */
 export interface SessionWorkRow extends SessionBaseRow {
   kind: "work";
@@ -78,6 +82,8 @@ export interface SessionWorkRow extends SessionBaseRow {
   entries: SessionWorkEntry[];
   /** Receipts of this row's calls; persisted parts stay as they are. */
   approvals?: SessionWorkApprovals;
+  /** Cards of this row's calls, drawn under each tool row. A summary row never carries them. */
+  components?: SessionWorkComponents;
   /** Non-null when the run rests as a collapsed semantic summary line. */
   summary: SessionToolGroupSummary | null;
   expanded: boolean;
@@ -154,4 +160,15 @@ export interface SessionSentMessageRow extends SessionBaseRow {
   kind: "session-message";
   part: SessionTimelineDataPart;
   toolPart: SessionTimelineToolPart | null;
+}
+
+/**
+ * A component card that stands as its own row (`_uiux.md` S2): its part names no
+ * tool call in the flow, or its call sits behind a summary line or a turn fold (D1).
+ */
+export interface SessionComponentRow extends SessionBaseRow {
+  kind: "component";
+  part: SessionTimelineDataPart;
+  /** The call's tool id when the card stands below a collapsed line; the card names it. */
+  toolName?: string;
 }

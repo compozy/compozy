@@ -236,13 +236,15 @@ type OperationSpec struct {
 	// RequestBodyOptional keeps a request body schema documented while allowing empty requests.
 	RequestBodyOptional bool
 	// RequestContentType overrides the request media type; an empty value uses application/json when RequestBody is set.
-	// RequestUploadForm is the only non-JSON value accepted today.
+	// Use RequestUploadForm for file fields or requestMultipartStream for an opaque stream.
 	RequestContentType string
 	Responses          []ResponseSpec
 }
 
 // RequestUploadForm documents a multipart upload carrying one required binary "file" field.
 const RequestUploadForm = "multipart/form-data"
+
+const requestMultipartStream = "multipart/mixed"
 
 // Document builds the canonical OpenAPI specification document.
 func Document() (*openapi3.T, error) {
@@ -296,6 +298,10 @@ func Document() (*openapi3.T, error) {
 	}
 	if err := registerWindowManagerComponentSchemas(doc.Components.Schemas); err != nil {
 		return nil, fmt.Errorf("register window-manager component schemas: %w", err)
+	}
+
+	if err := registerSessionPanelSchemas(doc.Components.Schemas); err != nil {
+		return nil, fmt.Errorf("register session panel schemas: %w", err)
 	}
 
 	operations := Operations()

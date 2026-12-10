@@ -78,6 +78,9 @@ type sessionStartSpec struct {
 	creationIdentityPinned   bool
 	creationIdentityEnabled  bool
 	deferRuntimeValidation   bool
+	annotation               *store.SessionAnnotation
+	annotationIntent         string
+	childToolGrant           *store.ChildToolGrant
 	discardStartFailure      bool
 	discardStartFailureWhen  func(error) bool
 	advertisedCommands       []store.SessionAdvertisedCommand
@@ -93,6 +96,8 @@ type sessionStartSpec struct {
 	clearEventStoreOnOpen    bool
 	createdAt                time.Time
 	acpSessionID             string
+	stopActor                string
+	stopSeq                  int64
 	stopReason               store.StopReason
 	stopDetail               string
 	failure                  *store.SessionFailure

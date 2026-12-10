@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/workspaceaccess"
+
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -53,6 +55,7 @@ func (m *Manager) sessionMCPServers(
 	}
 	hosted, err := m.hostedMCP.Launch(ctx, HostedMCPLaunchRequest{
 		EagerTools:  true,
+		Automation:  spec.initiatorKind == string(workspaceaccess.ActorAutomation),
 		SessionID:   spec.sessionID,
 		ProfileID:   spec.profileID,
 		WorkspaceID: spec.workspace.ID,

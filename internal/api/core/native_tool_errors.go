@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -18,6 +19,12 @@ import (
 func NativeToolError(id toolspkg.ToolID, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	if code := session.MoveErrorCode(err); code != "" {
+		message := sanitizeNativeToolMessage(err.Error())
+		refusal := toolspkg.NewToolError(toolspkg.ErrorCode(code), id, message, err)
+		refusal.HTTPStatus, refusal.PublicMessage = http.StatusConflict, message
+		return refusal
 	}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 		return nativeReplacedSessionError(id, err, replaced)

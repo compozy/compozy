@@ -965,6 +965,7 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 			SessionID:   "sess-1",
 			WorkspaceID: "ws-1",
 			AgentName:   "codex",
+			Automation:  true,
 		})
 		if err != nil {
 			t.Fatalf("Launch() error = %v", err)
@@ -1033,7 +1034,7 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 
 		scope, call := registry.lastCall(t)
 		if scope.SessionID != "sess-1" || scope.WorkspaceID != "ws-1" || scope.AgentName != "codex" ||
-			scope.RunID != "run-1" || scope.Generation != 17 {
+			scope.RunID != "run-1" || scope.Generation != 17 || !scope.Automation {
 			t.Fatalf("registry call scope = %#v, want hosted launch scope", scope)
 		}
 		if call.ToolID != "compozy__alpha" || call.ToolCallID != "call-1" || call.CorrelationID != "corr-1" ||

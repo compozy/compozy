@@ -442,7 +442,7 @@ func (r *spawnReaper) stopChild(
 		// historical timeout classification rather than risk a false clean stop.
 		cause = session.CauseTimeout
 	}
-	err := r.sessions.StopWithCause(ctx, child.ID, cause, "spawn_reaper:"+reason)
+	err := r.sessions.StopWithCause(session.WithDaemonStopActor(ctx), child.ID, cause, "spawn_reaper:"+reason)
 	if errors.Is(err, session.ErrSessionNotFound) {
 		return nil
 	}

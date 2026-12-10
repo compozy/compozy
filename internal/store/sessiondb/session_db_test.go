@@ -41,7 +41,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 12
+const testSessionMigrationHead = 13
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -1518,6 +1518,7 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 
 func TestOpenSessionDBAppliesBaselineAndRepeatedBootIsIdempotent(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve projected parts when upgrading session schema 12 [IT-015]", testComponentMigration)
 
 	t.Run("Should validate and normalize the complete owner before creating files", func(t *testing.T) {
 		t.Parallel()
@@ -2411,6 +2412,9 @@ func readInlineTranscriptFixture(t *testing.T, db *sql.DB) transcript.Page {
 }
 
 func TestSessionDBTranscriptProjection(t *testing.T) {
+	t.Run("Should append tool components without resetting the active entry [IT-029]", testComponentProjection)
+	t.Run("Should preserve block structure when redacting component snapshots [IT-030]", testComponentRedaction)
+
 	t.Run("Should count retained conversation entries before taking the latest window", func(t *testing.T) {
 		t.Parallel()
 		const sessionID = "sess-conversation-tail"
@@ -2557,7 +2561,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			bounded, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
 			candidate := event("candidate", acp.EventTypeAgentMessage, "prepared answer")
-			plan, err := db.prepareTranscriptWrite(bounded, []store.SessionEvent{candidate}, false)
+			plan, err := db.prepareTranscriptWrite(bounded, []store.SessionEvent{candidate}, false, nil)
 			if err != nil {
 				t.Fatalf("prepare with occupied writer: %v", err)
 			}

@@ -241,6 +241,8 @@ export interface RemoteSessionRowEntry extends UnifiedSessionFixture {
   branch?: string;
   needsYouPhrase?: string;
   minutesAgo: number;
+  /** An archived copy of a session that moved to this computer name. */
+  movedTo?: string;
 }
 
 const COMPUTER_LOOKUP = new Map<string, { iconKind: ComputerIconKind; platform: ComputerPlatform }>(

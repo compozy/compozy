@@ -20,7 +20,11 @@ import {
   SessionListComputerContext,
   sessionComputerReadable,
 } from "../../lib/session-list-computer";
-import { buildSessionListThreads } from "../../lib/session-list-threads";
+import {
+  buildSessionListThreads,
+  threadCollapsed,
+  threadRevealed,
+} from "../../lib/session-list-threads";
 import {
   SESSION_LIST_PINNED_FOLD_KEY,
   SessionListPinnedSectionContext,
@@ -29,7 +33,7 @@ import {
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { SessionListLocationContext } from "../../lib/session-row-location";
 import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
@@ -43,7 +47,7 @@ export interface SessionListPinnedProps {
   /** Optional combined multi-computer Pinned read (`Q8`, `R10`). */
   pinnedOverride?: MultiComputerPinnedRead;
   filtering: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -186,7 +190,10 @@ function SessionListPinnedRows({
                 currentSessionId={currentSessionId}
                 owner={ownerOf?.(thread.session)}
                 ownerOf={ownerOf}
-                collapsed={collapsedThreads.has(rowKey)}
+                collapsed={threadCollapsed(thread, collapsedThreads)}
+                foldsByDefault={thread.foldsByDefault}
+                revealed={threadRevealed(thread, collapsedThreads)}
+                threadFolds={collapsedThreads}
                 subagentThreads={subagentThreads}
                 onThreadBranchChange={onThreadBranchChange}
                 onSelectSession={session => {

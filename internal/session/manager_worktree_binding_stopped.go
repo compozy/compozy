@@ -19,13 +19,7 @@ func (m *Manager) changeStoppedWorktreeBinding(
 	if err := validateStoppedWorktreeBinding(&meta); err != nil {
 		return nil, "", false, err
 	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, id); err != nil {
-		return nil, "", false, err
-	}
-	if expected != nil && *expected != meta.WorktreeIDValue() {
-		return nil, "", false, store.ErrSessionWorktreeConflict
-	}
-	if err := m.requireWorktreeBindingIdle(ctx, id); err != nil {
+	if err := m.validateWorktreeBindingChange(ctx, id, &meta, expected); err != nil {
 		return nil, "", false, err
 	}
 	cwd, worktreeID, release, err := m.prepareWorktreeBindingDestination(ctx, &meta, ref)

@@ -13,3 +13,4 @@ export * from "./types";
 export * from "./components";
 export * from "./adapters/marketplace-sources-api";
 export * from "./hooks/use-marketplace-sources";
+export { marketplaceBrandKeyFor, marketplaceBrandRegistry } from "./lib/marketplace-brand-registry";

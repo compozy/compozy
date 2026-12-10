@@ -8,7 +8,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 )
 
 func TestViewPayloadValidation(t *testing.T) {
@@ -469,6 +472,23 @@ func TestViewService(t *testing.T) {
 func TestViewProgramSessions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep only the newest frame for a stalled resync subscriber [UT-027]", func(t *testing.T) {
+		t.Parallel()
+		testViewSessionResync(t)
+	})
+	t.Run("Should validate collection deltas before changing the revision", func(t *testing.T) {
+		t.Parallel()
+		testViewSessionCollection(t)
+	})
+	t.Run("Should keep a hidden view alive through the grace period", func(t *testing.T) {
+		t.Parallel()
+		testViewSessionVisibility(t)
+	})
+	t.Run("Should pace panel updates and deliver resync recovery immediately", func(t *testing.T) {
+		t.Parallel()
+		testPanelViewFrameLimit(t)
+	})
+
 	t.Run("Should emit the correlated programmable-view lifecycle [IT-033]", func(t *testing.T) {
 		t.Parallel()
 		program := newViewProgramProviderStub()
@@ -849,6 +869,213 @@ func TestViewProgramSessions(t *testing.T) {
 	})
 }
 
+func testViewSessionResync(t *testing.T) {
+	t.Helper()
+	program := newViewProgramProviderStub()
+	service, opened, client := openTransportTestView(
+		t,
+		program,
+		[]string{ViewCapabilityResync, ViewCapabilityCollection},
+		0,
+	)
+	_, slow, cancel, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	_, fast, cancelFast, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancelFast()
+
+	extension := SessionToken{ViewSession: client.ViewSession, Extension: "notes"}
+	revision := opened.FirstFrame.Revision
+	for index := 2; index <= 101; index++ {
+		next := testViewCollectionFrame(client.ViewSession, revision, fmt.Sprintf("vr_%d", index))
+		if err := service.PublishFrame(t.Context(), extension, next); err != nil {
+			t.Fatalf("publish %s: %v", next.Revision, err)
+		}
+		revision = next.Revision
+		if frame := readTransportTestFrame(t, fast); frame.Resync || frame.Revision != revision {
+			t.Fatalf("fast subscriber received %+v, want ordinary frame %q", frame, revision)
+		}
+	}
+	if frame := readTransportTestFrame(t, slow); !frame.Resync || frame.Revision != revision {
+		t.Fatalf("slow subscriber received %+v, want resync at %q", frame, revision)
+	}
+	replay, _, cancelReplay, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelReplay()
+	if !replay.Resync || replay.Revision != revision {
+		t.Fatalf("reconnect replay = %+v, want resync at %q", replay, revision)
+	}
+
+	event := ViewEvent{Handler: ViewEventResync, Revision: opened.FirstFrame.Revision, Seq: 1}
+	if err := service.AdmitEvent(t.Context(), client, event); err != nil {
+		t.Fatalf("admit resync from last good revision: %v", err)
+	}
+	call := <-program.events
+	if call.event.Handler != event.Handler || call.event.Revision != event.Revision {
+		t.Fatalf("provider event = %+v, want resync with client revision %q", call.event, event.Revision)
+	}
+	delta := testViewCollectionFrame(client.ViewSession, revision, "vr_102")
+	delta.Generation = call.event.Generation
+	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, delta), "payload")
+
+	full := viewProgramFrame(client.ViewSession, "vr_102", call.event.Generation, call.event.Seq)
+	if err := service.PublishFrame(t.Context(), extension, full); err != nil {
+		t.Fatalf("publish full recovery frame: %v", err)
+	}
+	if frame := readTransportTestFrame(
+		t,
+		slow,
+	); frame.Resync || frame.Payload == nil ||
+		frame.Revision != full.Revision {
+		t.Fatalf("recovered subscriber received %+v, want full frame %q", frame, full.Revision)
+	}
+}
+
+func testViewSessionCollection(t *testing.T) {
+	t.Helper()
+	program := newViewProgramProviderStub()
+	service, opened, _ := openTransportTestView(t, program, []string{ViewCapabilityCollection}, 0)
+	extension := SessionToken{ViewSession: opened.Token.ViewSession, Extension: "notes"}
+	_, frames, cancel, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+
+	frame := testViewCollectionFrame(extension.ViewSession, opened.FirstFrame.Revision, "vr_2")
+	frame.Collection.From = "vr_stale"
+	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, frame), "collection.from")
+	frame.Collection.From = opened.FirstFrame.Revision
+	frame.Collection.Items = []json.RawMessage{json.RawMessage(`"` + strings.Repeat("x", MaxViewWireBytes) + `"`)}
+	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, frame), "collection")
+	frame.Collection.Items = []json.RawMessage{json.RawMessage(`{"seq":1}`)}
+	for index, op := range []ViewCollectionOp{
+		ViewCollectionAppend, ViewCollectionPrepend, ViewCollectionReplaceRange, ViewCollectionReset,
+	} {
+		frame.Collection.Op = op
+		if op == ViewCollectionReplaceRange {
+			frame.Collection.FirstSeq, frame.Collection.LastSeq = new(int64(1)), new(int64(1))
+		}
+		frame.Revision = fmt.Sprintf("vr_%d", index+2)
+		if err := service.PublishFrame(t.Context(), extension, frame); err != nil {
+			t.Fatalf("publish %s: %v", op, err)
+		}
+		if delivered := readTransportTestFrame(t, frames); delivered.Collection == nil ||
+			delivered.Collection.Op != op || delivered.Revision != frame.Revision {
+			t.Fatalf("delivered %+v, want %s at %q", delivered, op, frame.Revision)
+		}
+		frame.Collection.From = frame.Revision
+	}
+}
+
+func testViewSessionVisibility(t *testing.T) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		program := newViewProgramProviderStub()
+		service, opened, client := openTransportTestView(t, program, nil, ViewSessionHiddenTimeout)
+		replay, _, cancel, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		visibility := func(seq int64, visible bool) {
+			t.Helper()
+			if err := service.AdmitEvent(t.Context(), client, ViewEvent{
+				Handler: ViewEventVisibility, Revision: replay.Revision, Seq: seq, Args: []any{visible},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if received := <-program.events; received.event.Args[0] != visible {
+				t.Fatalf("provider visibility = %+v, want %t", received.event, visible)
+			}
+		}
+		visibility(1, false)
+		cancel()
+		time.Sleep(ViewSessionHiddenTimeout / 2)
+		_, frames, cancelReconnect, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+		if err != nil {
+			t.Fatalf("reconnect in the hidden grace period: %v", err)
+		}
+		defer cancelReconnect()
+		visibility(2, true)
+		time.Sleep(ViewSessionHiddenTimeout)
+		if program.closeCount() != 0 {
+			t.Fatal("showing the view failed to cancel expiry")
+		}
+		visibility(3, false)
+		time.Sleep(ViewSessionHiddenTimeout / 2)
+		visibility(4, false)
+		time.Sleep(ViewSessionHiddenTimeout / 2)
+		synctest.Wait()
+		if _, open := <-frames; open {
+			t.Fatal("hidden session still streams after expiry")
+		}
+		if program.closeCount() != 1 {
+			t.Fatal("hidden session must close once at the original expiry")
+		}
+	})
+}
+
+func openTransportTestView(
+	t *testing.T,
+	program ViewProgramProvider,
+	capabilities []string,
+	hiddenTimeout time.Duration,
+) (*Service, ViewSessionOpenResult, SessionToken) {
+	t.Helper()
+	service := testProgramViewService(t, testProgramViewClients("client-a"), program)
+	openCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	opened, err := service.OpenSession(openCtx, ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: "workspace-a", Client: "client-a", AttachmentToken: "token-a",
+		View: "ext.notes.browser", Capabilities: capabilities, HiddenTimeout: hiddenTimeout,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := SessionToken{ViewSession: opened.Token.ViewSession, AttachmentToken: "token-a"}
+	t.Cleanup(func() {
+		if err := service.CloseSession(context.WithoutCancel(t.Context()), token, "test_complete"); err != nil {
+			t.Errorf("close view session: %v", err)
+		}
+	})
+	return service, opened, token
+}
+
+func testViewCollectionFrame(session, from, revision string) ViewFrame {
+	return ViewFrame{
+		ViewSession: session,
+		Revision:    revision,
+		Collection: &ViewCollection{
+			From:  from,
+			Block: "messages",
+			Op:    ViewCollectionAppend,
+			Items: []json.RawMessage{},
+		},
+	}
+}
+
+func readTransportTestFrame(t *testing.T, frames <-chan ViewFrame) ViewFrame {
+	t.Helper()
+	select {
+	case frame, open := <-frames:
+		if !open {
+			t.Fatal("subscriber closed")
+		}
+		return frame
+	default:
+		t.Fatal("subscriber has no pending frame")
+		return ViewFrame{}
+	}
+}
+
 func validListViewPayload() ViewPayload {
 	return ViewPayload{
 		View: ViewContractVersion,
@@ -1013,6 +1240,29 @@ func (s *viewProgramProviderStub) closeCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.closes)
+}
+
+// panelViewProgramStub opens a program panel with a full panel tree.
+type panelViewProgramStub struct {
+	*viewProgramProviderStub
+}
+
+func (s *panelViewProgramStub) OpenProgram(
+	_ context.Context,
+	_ string,
+	request ViewOpenRequest,
+) (ViewFrame, uint64, error) {
+	return testPanelViewFrame(request.ViewSession, "vr_1", 0, 0), s.generation, nil
+}
+
+func testPanelViewFrame(sessionID, revision string, generation uint64, reply int64) ViewFrame {
+	tree := &extensionprotocol.Panel{
+		Blocks: []extensionprotocol.PanelBlock{{Type: "header", ID: "header", Title: "Swarm"}},
+	}
+	return ViewFrame{
+		ViewSession: sessionID, Revision: revision, Generation: generation, InReplyTo: reply,
+		Payload: &ViewPayload{View: ViewContractVersion, Panel: tree},
+	}
 }
 
 func viewProgramFrame(sessionID, revision string, generation uint64, reply int64) ViewFrame {

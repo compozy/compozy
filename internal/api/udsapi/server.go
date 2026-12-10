@@ -10,7 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/agentmemory"
 
@@ -70,6 +73,7 @@ type Server struct {
 	subagents             session.SubagentService
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
+	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -91,6 +95,7 @@ type Server struct {
 	toolApprovals         core.ToolApprovalIssuer
 	approvalGrants        core.ToolApprovalGrantService
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	sessionPanels         *sessionpanel.Service
 	cmdPalette            cmdpalette.Registry
 	clarify               toolspkg.ClarifyBroker
 	settings              core.SettingsService
@@ -108,6 +113,7 @@ type Server struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	agentContext          core.AgentContextService

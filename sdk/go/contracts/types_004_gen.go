@@ -2,6 +2,30 @@
 
 package contracts
 
+import "time"
+
+type AutomationLastRunPayload struct {
+	ID         string              `json:"id"`
+	Status     RunStatus           `json:"status"`
+	StartedAt  *time.Time          `json:"started_at,omitzero"`
+	EndedAt    *time.Time          `json:"ended_at,omitzero"`
+	SkipReason SchedulerSkipReason `json:"skip_reason,omitempty"`
+}
+
+type AutomationObservationPatch struct{}
+
+type AutomationRunCompletedPayload struct {
+	ProfileID   string `json:"profile_id,omitempty"`
+	RunID       string `json:"run_id"`
+	JobID       string `json:"job_id,omitempty"`
+	TriggerID   string `json:"trigger_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Attempt     int    `json:"attempt,omitempty"`
+	DurationMS  int64  `json:"duration_ms,omitempty"`
+}
+
 type AutomationRunFailedPayload struct {
 	ProfileID   string `json:"profile_id,omitempty"`
 	RunID       string `json:"run_id"`
@@ -176,23 +200,4 @@ type ClarifyAskParams struct {
 	InvocationID string   `json:"invocation_id"`
 	Question     string   `json:"question"`
 	Choices      []string `json:"choices,omitempty"`
-}
-
-type ClientID string
-
-type CmdPaletteAction struct {
-	Kind string         `json:"kind"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
-}
-
-type CmdPaletteArgument struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Options     []string `json:"options,omitempty"`
 }

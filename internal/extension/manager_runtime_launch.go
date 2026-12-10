@@ -1,6 +1,7 @@
 package extensionpkg
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/retired"
+	"github.com/compozy/compozy/internal/store"
 
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/toolruntime"
@@ -200,6 +202,13 @@ func (m *Manager) launchConfigFor(
 	)
 	if err != nil {
 		return subprocess.LaunchConfig{}, subprocess.InitializeRuntime{}, 0, nil, err
+	}
+
+	if ext.info.Source == SourceBundled {
+		env = append(env,
+			"COMPOZY_EXTENSION_DATA_ROOT="+m.homePaths.ExtensionDataRoot,
+			"COMPOZY_EXTENSION_PROFILE_ID="+cmp.Or(ext.instanceKey().ProfileID, store.DefaultProfileID),
+		)
 	}
 
 	healthInterval := durationOr(ext.manifest.Subprocess.HealthCheckInterval, defaultHealthCheckInterval)

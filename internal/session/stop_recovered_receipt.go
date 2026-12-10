@@ -20,6 +20,7 @@ type recoveredStopReceipt struct {
 	CreatedAt         time.Time           `json:"created_at"`
 	TurnID            string              `json:"turn_id"`
 	StartedAt         time.Time           `json:"started_at"`
+	StopActor         string              `json:"stop_actor,omitempty"`
 	ActorID           string              `json:"actor_id,omitempty"`
 	Outcome           StopOutcome         `json:"outcome"`
 	Detail            string              `json:"detail,omitempty"`
@@ -37,6 +38,7 @@ func (m *Manager) prepareClassifiedExitSettlement(before, after *store.SessionMe
 		!inactiveProcessExitVerified(before) {
 		return nil
 	}
+	recordMetadataStop(after, stopActorDaemon)
 	turnID, err := m.newPromptTurnID()
 	if err != nil {
 		return err

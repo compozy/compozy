@@ -248,3 +248,17 @@ func WithAccountShellResolver(resolver AccountShellResolver) Option {
 		return nil
 	}
 }
+
+func WithSessionWriteGuard(guard func(context.Context, string) (context.Context, func(), error)) Option {
+	return func(service *Service) error {
+		service.sessionWriteGuard = guard
+		return nil
+	}
+}
+
+func (m *Service) guardSessionWrite(ctx context.Context, id string) (context.Context, func(), error) {
+	if m == nil || m.sessionWriteGuard == nil || id == "" {
+		return ctx, func() {}, nil
+	}
+	return m.sessionWriteGuard(ctx, id)
+}

@@ -417,7 +417,7 @@ func subagentToon(value any) string {
 		}
 		return renderToonObject(
 			"subagent",
-			[]string{subagentIDKey, "title", automationStatusKey, "result"},
+			[]string{subagentIDKey, cliOutputTitleKey, automationStatusKey, "result"},
 			[]string{row.SubagentID, row.Title, row.Status, result},
 		)
 	case contract.SubagentListPayload:

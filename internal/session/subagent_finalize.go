@@ -7,6 +7,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const subagentCheckoutCleanupPending = "pending"
+
 func deriveSubagentWorkState(active bool, queued, live int) string {
 	if active || queued > 0 {
 		return store.SubagentWorkStateWorking
@@ -45,7 +47,7 @@ func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagen
 	if err != nil {
 		return err
 	}
-	if current.WorktreeState().Cleanup == "pending" {
+	if current.WorktreeState().Cleanup == subagentCheckoutCleanupPending {
 		return nil
 	}
 	if store.IsSubagentStatusTerminal(current.Status) {

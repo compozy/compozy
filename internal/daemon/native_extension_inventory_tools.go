@@ -70,6 +70,9 @@ func (n *daemonNativeTools) extensionList(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
 	}
+	if err := service.addNativeExtensionComponents(ctx, actor, items); err != nil {
+		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
+	}
 	if owner != "" {
 		selected := make([]contract.ExtensionPayload, 0, 1)
 		for itemIndex := range items {
@@ -104,19 +107,24 @@ func (n *daemonNativeTools) extensionInfo(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
 	}
-	var item contract.ExtensionPayload
+	service := n.extensionService()
+	items := make([]contract.ExtensionPayload, 1)
+	item := &items[0]
 	if nativeExtensionDefaultRead(actor) {
-		item, err = n.extensionService().Status(ctx, name)
+		*item, err = service.Status(ctx, name)
 	} else {
-		item, err = n.extensionService().StatusScoped(ctx, name, actor)
+		*item, err = service.StatusScoped(ctx, name, actor)
 	}
 	if err != nil {
+		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
+	}
+	if err := service.addNativeExtensionComponents(ctx, actor, items); err != nil {
 		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
 	}
 	return (resultViews[*contract.InstallExtensionResponse]{
 		Compact: compactExtensionRecord,
 		Preview: func(*contract.InstallExtensionResponse) string { return item.Name },
-	}).result(req.View, &contract.InstallExtensionResponse{Extension: item})
+	}).result(req.View, &contract.InstallExtensionResponse{Extension: *item})
 }
 
 func nativeExtensionDefaultRead(actor actorpkg.Context) bool {

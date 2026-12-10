@@ -222,6 +222,8 @@ func registerExtensionRoutes(api gin.IRouter, handlers *Handlers) {
 	extensions.GET("/search", handlers.SearchExtensions)
 	extensions.GET("/removed-builtins", handlers.ListRemovedBuiltinExtensions)
 	extensions.GET("/commands", handlers.ExtensionCommands)
+	extensions.GET("/components", handlers.ListExtensionComponents)
+	extensions.POST("/components/render", privileged, handlers.RenderExtensionComponent)
 	extensions.POST("/preview-install", privileged, handlers.PreviewExtensionInstall)
 	extensions.POST("", privileged, handlers.InstallExtension)
 	extensions.POST("/dev", privileged, handlers.DevExtension)

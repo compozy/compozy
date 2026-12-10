@@ -1,0 +1,340 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const (
+	activityTab   = "activity"
+	activityLanes = "activity-lanes"
+	activityGraph = "activity-graph"
+)
+
+type panelPlayback struct {
+	contracts.PanelRange
+	at     int64
+	window contracts.PanelRange
+}
+
+type panelMention struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type swarmPanelSelection struct {
+	swarmID                                     string
+	replay                                      *panelPlayback
+	node                                        string
+	edge                                        panelMention
+	ref                                         int64
+	activityWindow, progressWindow, graphWindow contracts.PanelRange
+}
+
+func panelActivityTab(
+	ctx context.Context, db *swarmStore, r *statusResult, selection swarmPanelSelection,
+) (contracts.PanelTab, error) {
+	timeline := panel.Timeline(contracts.PanelBlock{ID: activityLanes, Replay: true})
+	graph := panel.Graph(contracts.PanelBlock{
+		ID: activityGraph, TableLabel: "Who mentioned whom", Text: "Nobody has mentioned anyone yet.",
+	})
+	if err := populateActivityTimeline(ctx, db, r, &timeline, selection); err != nil {
+		return contracts.PanelTab{}, err
+	}
+	lanes, nodes, err := activityRoster(r, selection.replay, activityParticipants(&timeline))
+	if err != nil {
+		return contracts.PanelTab{}, err
+	}
+	timeline.Lanes, graph.Nodes = lanes, nodes
+	laneNames := activityNames(lanes)
+	timeline.Spans = slices.DeleteFunc(timeline.Spans, func(span contracts.PanelSpan) bool {
+		_, known := laneNames[span.Lane]
+		return !known
+	})
+	timeline.Marks = slices.DeleteFunc(timeline.Marks, func(mark contracts.PanelMark) bool {
+		_, known := laneNames[mark.Lane]
+		return !known
+	})
+	graph.Edges, graph.Window, err = activityGraphEdges(ctx, db, r.SwarmID, nodes, selection)
+	if err != nil {
+		return contracts.PanelTab{}, err
+	}
+	if err := attachActivityMessages(ctx, db, r.SwarmID, &graph, selection); err != nil {
+		return contracts.PanelTab{}, err
+	}
+	lanesTab := panel.Tab("lanes", "Lanes", activityLaneBlocks(&timeline, nodes)...)
+	tabs := panel.Tabs(lanesTab, panel.Tab("graph", "Graph", graph))
+	tabs.ID = "activity-views-" + r.SwarmID
+	tabs.Label = "Activity view"
+	return panel.Tab(activityTab, "Activity", tabs), nil
+}
+
+func activityLaneBlocks(timeline *contracts.PanelBlock, live []contracts.PanelNode) []contracts.PanelBlock {
+	if len(timeline.Lanes) == len(live) {
+		return []contracts.PanelBlock{*timeline}
+	}
+	retired := panel.Timeline(contracts.PanelBlock{Range: timeline.Range, Playhead: timeline.Playhead})
+	names := activityNames(live)
+	for _, lane := range timeline.Lanes {
+		if _, ok := names[lane.ID]; !ok {
+			retired.Lanes = append(retired.Lanes, lane)
+		}
+	}
+	spans, marks := timeline.Spans, timeline.Marks
+	timeline.Lanes, timeline.Spans, timeline.Marks = live, nil, nil
+	for i := range spans {
+		span := spans[i]
+		if _, ok := names[span.Lane]; ok {
+			timeline.Spans = append(timeline.Spans, span)
+		} else {
+			retired.Spans = append(retired.Spans, span)
+		}
+	}
+	for _, mark := range marks {
+		if _, ok := names[mark.Lane]; ok {
+			timeline.Marks = append(timeline.Marks, mark)
+		} else {
+			retired.Marks = append(retired.Marks, mark)
+		}
+	}
+	return []contracts.PanelBlock{*timeline, panel.Section(contracts.PanelBlock{
+		Title: fmt.Sprintf("Previous members (%d)", len(retired.Lanes)), Collapsed: true,
+		Blocks: []contracts.PanelBlock{retired},
+	})}
+}
+
+func activityRoster(
+	r *statusResult, replay *panelPlayback, seen map[string]struct{},
+) (lanes, nodes []contracts.PanelNode, err error) {
+	for _, member := range r.Members {
+		if member.State != stateLive && member.State != stateRetiring && member.State != stateRetired {
+			continue
+		}
+		if replay != nil && member.addStartedMS > replay.at {
+			continue
+		}
+		retired, err := retiredDuringActivity(member, replay)
+		if err != nil {
+			return nil, nil, err
+		}
+		_, inWindow := seen[member.Name]
+		if retired && !inWindow {
+			continue
+		}
+		node := contracts.PanelNode{ID: member.Name, Title: member.Name, SessionID: member.SessionID}
+		lanes = append(lanes, node)
+		if !retired || (replay == nil && r.State == stateFinished) {
+			nodes = append(nodes, node)
+		}
+	}
+	return lanes, nodes, nil
+}
+
+func retiredDuringActivity(member memberSummary, replay *panelPlayback) (bool, error) {
+	if member.State != stateRetired {
+		return false, nil
+	}
+	if replay == nil || member.retiredAt == nil {
+		return true, nil
+	}
+	retired, err := time.Parse(time.RFC3339Nano, *member.retiredAt)
+	return retired.UnixMilli() <= replay.at, err
+}
+
+func activityParticipants(timeline *contracts.PanelBlock) map[string]struct{} {
+	names := make(map[string]struct{})
+	for _, span := range timeline.Spans {
+		names[span.Lane] = struct{}{}
+	}
+	for _, mark := range timeline.Marks {
+		names[mark.Lane] = struct{}{}
+	}
+	return names
+}
+
+func populateActivityTimeline(
+	ctx context.Context, db *swarmStore, r *statusResult, timeline *contracts.PanelBlock, selection swarmPanelSelection,
+) error {
+	start, err := time.Parse(time.RFC3339Nano, r.createdAt)
+	if err != nil {
+		return err
+	}
+	var total int64
+	err = db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM turn_spans WHERE swarm_id = ? AND started_at IS NOT NULL)
+		+ (SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND author_kind IN ('lead', 'member', 'helper'))`,
+		r.SwarmID, r.SwarmID).
+		Scan(&total)
+	if err != nil {
+		return err
+	}
+	bounds := contracts.PanelRange{From: start.UnixMilli(), To: start.UnixMilli()}
+	window := selection.activityWindow
+	if selection.replay != nil {
+		window = selection.replay.window
+	}
+	timeline.Window = historyWindow(total, window, activityWindowSize)
+	if timeline.Window != nil {
+		bounds, err = loadActivityWindow(ctx, db, r.SwarmID, timeline, bounds, selection.replay)
+		if err != nil {
+			return err
+		}
+	}
+	bounds.To = max(bounds.To, bounds.From+1)
+	if selection.replay != nil {
+		bounds = selection.replay.PanelRange
+		timeline.Playhead = &selection.replay.at
+	}
+	timeline.Range = &bounds
+	return nil
+}
+
+func loadActivityWindow(
+	ctx context.Context, db *swarmStore, id string, block *contracts.PanelBlock,
+	bounds contracts.PanelRange, replay *panelPlayback,
+) (_ contracts.PanelRange, err error) {
+	window := block.Window
+	rows, err := db.QueryContext(ctx, `SELECT lane, ref, started, ended, reason, is_mark FROM (
+		SELECT t.member_name AS lane, t.turn_id AS ref, t.started_at AS started,
+			COALESCE(t.ended_at, m.retired_at, s.finished_at) AS ended, COALESCE(t.end_reason, '') AS reason,
+			0 AS is_mark
+		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
+		JOIN swarms s ON s.id = t.swarm_id WHERE t.swarm_id = ? AND t.started_at IS NOT NULL
+		UNION ALL
+		SELECT author_name, CAST(seq AS TEXT), time, time, '', 1 FROM messages
+		WHERE swarm_id = ? AND author_kind IN ('lead', 'member', 'helper')
+		) ORDER BY julianday(started), is_mark, CASE WHEN is_mark THEN CAST(ref AS INTEGER) END, lane, ref LIMIT ? OFFSET ?`,
+		id, id, window.Last-window.First+1, window.First-1)
+	if err != nil {
+		return bounds, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	now := time.Now().UnixMilli()
+	if window.HasEarlier {
+		bounds.From = math.MaxInt64
+	}
+	for rows.Next() {
+		span, mark, err := scanActivityRow(rows, now)
+		if err != nil {
+			return bounds, err
+		}
+		bounds.From, bounds.To = min(bounds.From, span.From), max(bounds.To, span.To)
+		if replay != nil && span.From > replay.at {
+			continue
+		}
+		if mark {
+			block.Marks = append(block.Marks, contracts.PanelMark{Lane: span.Lane, At: span.From, Ref: span.ID})
+			continue
+		}
+		if replay != nil && span.To > replay.at {
+			span.To, span.Tone = replay.at, activityWorking
+		}
+		block.Spans = append(block.Spans, span)
+	}
+	if bounds.From == math.MaxInt64 {
+		bounds.From = bounds.To
+	}
+	return bounds, rows.Err()
+}
+
+func scanActivityRow(rows *sql.Rows, now int64) (contracts.PanelSpan, bool, error) {
+	var span contracts.PanelSpan
+	var from, reason string
+	var to sql.NullString
+	var mark bool
+	if err := rows.Scan(&span.Lane, &span.ID, &from, &to, &reason, &mark); err != nil {
+		return span, mark, err
+	}
+	span, err := activitySpan(span, from, to, reason, now)
+	return span, mark, err
+}
+
+func activitySpan(span contracts.PanelSpan, from string, to sql.NullString, reason string, now int64) (
+	contracts.PanelSpan, error,
+) {
+	start, err := time.Parse(time.RFC3339Nano, from)
+	if err != nil {
+		return span, err
+	}
+	span.From, span.To, span.Tone = start.UnixMilli(), max(start.UnixMilli(), now), activityWorking
+	if to.Valid {
+		end, err := time.Parse(time.RFC3339Nano, to.String)
+		if err != nil {
+			return span, err
+		}
+		span.To, span.Tone = max(span.From, end.UnixMilli()), kindDone
+		if reason == kindError {
+			span.Tone = "failed"
+		}
+	}
+	return span, nil
+}
+
+func activityNames(nodes []contracts.PanelNode) map[string]struct{} {
+	names := make(map[string]struct{}, len(nodes))
+	for _, node := range nodes {
+		names[node.ID] = struct{}{}
+	}
+	return names
+}
+
+const activityEdgesQuery = `WITH nodes AS (SELECT value AS name FROM json_each(?)), edges AS (
+	SELECT m.author_name AS sender, mentions.value AS recipient, COUNT(*) AS weight
+	FROM messages m JOIN nodes sender ON sender.name = m.author_name
+	JOIN json_each(m.mentions_json) mentions JOIN nodes recipient ON recipient.name = mentions.value
+	WHERE m.swarm_id = ? AND (? IS NULL OR julianday(m.time) <= julianday(?))
+	GROUP BY m.author_name, mentions.value)`
+
+func activityGraphEdges(
+	ctx context.Context, db *swarmStore, id string, nodes []contracts.PanelNode, selection swarmPanelSelection,
+) (edges []contracts.PanelEdge, window *contracts.PanelWindow, err error) {
+	names := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		names = append(names, node.ID)
+	}
+	encoded, err := json.Marshal(names)
+	if err != nil {
+		return nil, nil, err
+	}
+	var through *string
+	if selection.replay != nil {
+		through = new(time.UnixMilli(selection.replay.at).UTC().Format(time.RFC3339Nano))
+	}
+	args := []any{string(encoded), id, through, through}
+	var total int64
+	if err := db.QueryRowContext(ctx, activityEdgesQuery+" SELECT COUNT(*) FROM edges", args...).
+		Scan(&total); err != nil {
+		return nil, nil, err
+	}
+	requested := selection.graphWindow
+	if requested.From == 0 {
+		requested = contracts.PanelRange{From: 1, To: graphWindowSize}
+	}
+	window = historyWindow(total, requested, graphWindowSize)
+	if window == nil {
+		return nil, nil, nil
+	}
+	rows, err := db.QueryContext(ctx, activityEdgesQuery+`
+		SELECT sender, recipient, weight FROM edges ORDER BY sender, recipient LIMIT ? OFFSET ?`,
+		append(args, window.Last-window.First+1, window.First-1)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var edge contracts.PanelEdge
+		if err := rows.Scan(&edge.From, &edge.To, &edge.Weight); err != nil {
+			return nil, nil, err
+		}
+		edges = append(edges, edge)
+	}
+	return edges, window, rows.Err()
+}

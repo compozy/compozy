@@ -430,6 +430,9 @@ const sessionPromptOutputSchema = `{
 				"side":{"type":"object","required":["session_id","seed","source_turn_in_progress"],
  "properties":{"session_id":{"type":"string"},"seed":{"type":"string","enum":["replay","native_fork"]},
  "source_turn_in_progress":{"type":"boolean"}},"additionalProperties":false},
+				"tool_grant":{"type":"object","required":["applied"],"properties":{
+					"applied":{"type":"boolean"},"grant_id":{"type":"string"},"reason":{"type":"string","enum":["session_policy"]}
+				},"additionalProperties":false},
 				"goal":{"type":"object"}
 			},
 			"additionalProperties":false

@@ -11,11 +11,26 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 const enumUnknownValue = "unknown"
 
 var enumValuesRegistry = map[reflect.Type][]string{
+	reflect.TypeFor[extensioncontract.PromptWait](): {
+		string(extensioncontract.PromptWaitTurn), string(extensioncontract.PromptWaitAdmission),
+	},
+	reflect.TypeFor[extensioncontract.PromptWhenBusy](): {string(extensioncontract.PromptWhenBusyQueue)},
+	reflect.TypeFor[session.PromptAdmissionState](): {
+		string(session.PromptAdmissionUnknown), string(session.PromptAdmissionQueued),
+		string(session.PromptAdmissionRunning), string(session.PromptAdmissionCompleted),
+		string(session.PromptAdmissionFailed), string(session.PromptAdmissionCanceled),
+	},
+	reflect.TypeFor[apicontract.ExtensionComponentStatus](): apicontract.ExtensionComponentStatusValues(),
+	reflect.TypeFor[transcriptblock.NodeType]():             transcriptblock.NodeTypeValues(),
+	reflect.TypeFor[transcriptblock.ActionKind]():           transcriptblock.ActionKindValues(),
+	reflect.TypeFor[transcriptblock.Origin]():               transcriptblock.OriginValues(),
+
 	reflect.TypeFor[session.Badge](): {
 		"running",
 		"idle",

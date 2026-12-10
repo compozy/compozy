@@ -246,6 +246,21 @@ export type AddMarketplaceSourceRequest = {
   ref: string;
 };
 
+export type AddProjectRequest = {
+  controller_computer_id: string;
+  origin_url: string;
+  profile_id?: string;
+  protocol: string;
+  repository_key: string;
+};
+
+export type AdmitRequest = {
+  admission: MoveAdmission;
+  controller_computer_id: string;
+  protocol: string;
+  source: MoveIdentity;
+};
+
 export type AdoptWorktreeRequest = {
   path: string;
 };
@@ -1432,6 +1447,12 @@ export type BindingsConfig = {
   top_center: string;
 };
 
+export type Block = {
+  block: string;
+  footer?: string;
+  root: TranscriptblockNode;
+};
+
 export type Blocker = {
   expired?: boolean;
   expires_at?: string | null;
@@ -1507,6 +1528,10 @@ export type BusyInputState = {
     | "interrupt_fallback";
 };
 
+export type CancelComputerMoveResponse = {
+  phase: string;
+};
+
 export type CancelWorktreeExitActionRequest = {
   op_id: string;
 };
@@ -1515,6 +1540,10 @@ export type CatalogMeta = {
   category?: string;
   keywords?: Array<string>;
   use_when?: string;
+};
+
+export type ChainLocation = {
+  next?: ComputerMoveParty | null;
 };
 
 export type ChangeBasePayload = {
@@ -1616,6 +1645,24 @@ export type CheckInsPolicy = {
   max_write_calls?: number | null;
 };
 
+export type CheckTargetRequest = {
+  account_id: string;
+  branch: string;
+  chain_root?: MoveIdentity;
+  controller_computer_id: string;
+  head?: string;
+  known_candidates: Array<string>;
+  move_id: string;
+  origin_url?: string;
+  profile_id: string;
+  protocol: string;
+  repository_key: string;
+  session: MoveSessionSummary;
+  source: MoveIdentity;
+  source_signing_kid: string;
+  target: MoveComputer;
+};
+
 export type Chip = {
   count?: number | null;
   fallback?: string;
@@ -1650,6 +1697,10 @@ export type ClarifyAnswer = {
   choice: number | null;
   fallback: boolean;
   text: string;
+};
+
+export type CloseSessionComponentLiveResponse = {
+  closed: boolean;
 };
 
 export type CmdPaletteClient = {
@@ -1777,6 +1828,7 @@ export type CmdPaletteViewSessionOpenRequest = {
   args?: {
     [key: string]: unknown;
   };
+  capabilities?: Array<string>;
   workspace: string;
 };
 
@@ -1798,6 +1850,16 @@ export type CommandFlag = {
   repeatable: boolean;
   required: boolean;
   type: string;
+};
+
+export type CompleteRequest = {
+  attempt: number;
+  computer_id: string;
+  controller_computer_id: string;
+  move_id: string;
+  prepared_receipt_digest: string;
+  protocol: string;
+  session_id: string;
 };
 
 export type Computer = {
@@ -1829,6 +1891,235 @@ export type ComputerDiagnosis = {
 export type ComputerListResponse = {
   computers: Array<Computer>;
   local: LocalComputer;
+};
+
+export type ComputerMoveBranch = {
+  name: string;
+  state: string;
+  target_name: string;
+};
+
+export type ComputerMoveCapture = {
+  branch: string;
+  estimated_bytes: number;
+  ignored_bytes: number;
+  ignored_bytes_partial: boolean;
+  ignored_entries: number;
+  ignored_regenerable_present: Array<string>;
+  runs_in_workspace_root: boolean;
+  staged_files: number;
+  unpushed_commits: number;
+  unstaged_files: number;
+};
+
+export type ComputerMoveErrorPayload = {
+  code: string;
+  message: string;
+  stopped_writers?: Array<ComputerMoveWriterPayload>;
+};
+
+export type ComputerMoveListResponse = {
+  moves: Array<ComputerMoveStatusResponse>;
+};
+
+export type ComputerMoveLocation = {
+  hops: number;
+  last_seen: boolean;
+  location: ComputerMoveParty;
+};
+
+export type ComputerMoveLocationPayload = {
+  computer_id: string;
+  computer_name: string;
+  session_id: string;
+};
+
+export type ComputerMoveMonitor = {
+  id: string;
+  kind: string;
+  recreate_on_target: boolean;
+};
+
+export type ComputerMoveMonitorResult = {
+  cancelled: Array<string>;
+  recreated: Array<string>;
+};
+
+export type ComputerMoveParty = {
+  computer_id: string;
+  computer_name: string;
+  profile?: string;
+  session_id: string;
+};
+
+export type ComputerMovePayload = {
+  deadline_at?: string | null;
+  error?: ComputerMoveErrorPayload | null;
+  generation: number;
+  move_id: string;
+  pending_reason?: string;
+  phase: string;
+  prepare_step?: string;
+  retained_until?: string | null;
+  role: string;
+  source: ComputerMoveLocationPayload;
+  target: ComputerMoveLocationPayload;
+  updated_at: string;
+  worktree?: ComputerMoveWorktreePayload | null;
+  writers?: ComputerMoveWritersPayload | null;
+};
+
+export type ComputerMovePhaseEntry = {
+  at: string;
+  attempt: number;
+  error?: string;
+  phase: string;
+};
+
+export type ComputerMovePreflightResponse = {
+  capture?: ComputerMoveCapture | null;
+  eligible: boolean;
+  monitors: Array<ComputerMoveMonitor>;
+  refusal: ComputerMoveRefusal | null;
+  source_name?: string;
+  targets: Array<ComputerMovePreflightTarget>;
+  title?: string;
+  writers: Array<ComputerMoveWriterPayload>;
+};
+
+export type ComputerMovePreflightTarget = {
+  branch?: ComputerMoveBranch | null;
+  computer_id: string;
+  computer_name: string;
+  eligible: boolean;
+  fetch?: string;
+  profile?: ComputerMoveProfile | null;
+  project?: ComputerMoveProject | null;
+  refusal?: ComputerMoveRefusal | null;
+  release_preview?: ReleaseCheckoutPreview | null;
+  runtime?: ComputerMoveRuntime | null;
+  setup_timeout?: string;
+  status: string;
+};
+
+export type ComputerMoveProfile = {
+  id: string;
+  name: string;
+};
+
+export type ComputerMoveProgress = {
+  attempt: number;
+  bytes_done: number;
+  bytes_total: number;
+  move_id: string;
+  phase: string;
+  prepare_step: string;
+};
+
+export type ComputerMoveProject = {
+  path: string;
+  workspace_id: string;
+};
+
+export type ComputerMoveRefusal = {
+  can_add_project?: boolean;
+  code: string;
+  computer?: string;
+  message: string;
+  origin_url?: string;
+  scope?: string;
+  status?: string;
+  superseded_by?: string;
+  writers?: Array<ComputerMoveWriterPayload>;
+  writers_revision?: number;
+};
+
+export type ComputerMoveReleaseInput = {
+  preview_digest: string;
+  worktree_id: string;
+};
+
+export type ComputerMoveRequestComputerPayload = {
+  id: string;
+  name: string;
+  status: string;
+};
+
+export type ComputerMoveRequestPayload = {
+  computer?: ComputerMoveRequestComputerPayload | null;
+  continuation_prompt: string;
+  created_at: string;
+  move_id?: string;
+  reason: string;
+  request_id: string;
+  status: string;
+};
+
+export type ComputerMoveRuntime = {
+  fallback: boolean;
+  model: string;
+  provider: string;
+};
+
+export type ComputerMoveSetup = {
+  state: string;
+};
+
+export type ComputerMoveSourceInput = {
+  computer: string;
+  session_id: string;
+};
+
+export type ComputerMoveStatusResponse = {
+  attempt: number;
+  branch?: string;
+  bytes: number;
+  controller: string;
+  deadline_at?: string;
+  error?: ComputerMoveRefusal | null;
+  last_attempt_at?: string;
+  monitors?: ComputerMoveMonitorResult | null;
+  move_id: string;
+  next_attempt_at?: string;
+  pending_reason?: string;
+  phase: string;
+  phase_history: Array<ComputerMovePhaseEntry>;
+  progress: ComputerMoveProgress;
+  retained_until?: string;
+  runtime?: ComputerMoveRuntime | null;
+  setup?: ComputerMoveSetup | null;
+  source: ComputerMoveParty;
+  source_worktree?: ComputerMoveWorktreePayload | null;
+  staged_files: number;
+  stopped: Array<ComputerMoveWriterPayload>;
+  target: ComputerMoveParty;
+  target_branch?: string;
+  unpushed_commits: number;
+  unstaged_files: number;
+  writers?: ComputerMoveWritersPayload | null;
+};
+
+export type ComputerMoveTargetInput = {
+  computer: string;
+  profile?: string;
+};
+
+export type ComputerMoveWorktreePayload = {
+  disposition: string;
+  reason?: string;
+};
+
+export type ComputerMoveWriterPayload = {
+  command?: string;
+  id: string;
+  kind: string;
+  name: string;
+};
+
+export type ComputerMoveWritersPayload = {
+  confirmed: Array<ComputerMoveWriterPayload>;
+  current: Array<ComputerMoveWriterPayload>;
+  revision: number;
 };
 
 export type ComputerPlacementRequest = {
@@ -1952,6 +2243,11 @@ export type ConfigRuntimeStatusPayload = {
   status: string;
   validated: boolean;
   validation_error?: string;
+};
+
+export type ConfirmComputerMoveRequest = {
+  confirmed_writers: Array<string>;
+  writers_revision: number;
 };
 
 export type Confirmation = {
@@ -2403,6 +2699,27 @@ export type DaemonStatusPayload = {
   version?: string;
 };
 
+export type DecideRequest = {
+  controller_computer_id: string;
+  decision: string;
+  error_code?: string;
+  error_message?: string;
+  prepared_receipt?: MovePreparedReceipt;
+  protocol: string;
+};
+
+export type DecisionDelivery = {
+  controller_computer_id: string;
+  protocol: string;
+  token: string;
+};
+
+export type DecisionResponse = {
+  decision: string;
+  kid: string;
+  token: string;
+};
+
 export type DeleteAgentResponse = {
   name: string;
   origin: "global" | "workspace";
@@ -2487,6 +2804,21 @@ export type DiscoveredWorktreePayload = {
   selectable: boolean;
   stale: boolean;
   unavailable: boolean;
+};
+
+export type DismissComputerMoveRequest = {
+  computer?: string;
+  session_id?: string;
+};
+
+export type DismissComputerMoveResponse = {
+  status: string;
+};
+
+export type DismissRequest = {
+  controller_computer_id: string;
+  protocol: string;
+  session_id?: string;
 };
 
 export type DoctorPayload = {
@@ -2639,6 +2971,21 @@ export type ErrorPayload = {
   unknown_keys?: Array<string>;
 };
 
+export type ErrorResponse = {
+  code: string;
+  computer?: string;
+  details?: {
+    [key: string]: string;
+  };
+  error: string;
+  preview?: ReleaseCheckoutPreview | null;
+  scope?: string;
+  status?: string;
+  superseded_by?: string;
+  writers?: Array<ComputerMoveWriterPayload>;
+  writers_revision?: number;
+};
+
 export type ExecutionAttemptSummaryPayload = {
   attempt: number;
   ended_at?: string | null;
@@ -2700,6 +3047,13 @@ export type ExecutionPolicy = {
   single_flight: boolean;
 };
 
+export type ExportRequest = {
+  attempt: number;
+  controller_computer_id: string;
+  protocol: string;
+  self_contained: boolean;
+};
+
 export type ExtensionCommandGroupPayload = {
   extension: string;
   path: string;
@@ -2720,6 +3074,33 @@ export type ExtensionCommandPayload = {
 export type ExtensionCommandsResponse = {
   commands: Array<ExtensionCommandPayload>;
   groups: Array<ExtensionCommandGroupPayload>;
+};
+
+export type ExtensionComponent = {
+  args: Array<string>;
+  description: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentListItem = {
+  args: Array<string>;
+  description: string;
+  extension: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentsResponse = {
+  components: Array<ExtensionComponentListItem>;
 };
 
 export type ExtensionContentsPayload = {
@@ -2940,6 +3321,7 @@ export type ExtensionPayload = {
   restart_backoff_ms: number;
   source: string;
   state: string;
+  transcript_components?: Array<ExtensionComponent>;
   trust?: ExtensionTrustReportPayload | null;
   type: string;
   unmet_dependencies?: Array<ExtensionDependencyPayload>;
@@ -4464,6 +4846,17 @@ export type InputRef = {
   kind: "skill" | "loop" | "worktree" | "session" | "workspace" | "secret";
 };
 
+export type InspectRequest = {
+  controller_computer_id: string;
+  protocol: string;
+  request_id?: string;
+  session_id: string;
+};
+
+export type Inspection = {
+  source_signing_kid: string;
+};
+
 export type InstallExtensionRequest = {
   allow_unverified?: boolean;
   asset?: string;
@@ -4564,6 +4957,11 @@ export type JobTaskOwnership = {
 export type JobsResponse = {
   jobs: Array<JobPayload>;
   page: CountedCursorPagePayload;
+};
+
+export type Journal = {
+  facts: ComputerMoveStatusResponse;
+  row: SessionMove;
 };
 
 export type KindDescriptor = {
@@ -6096,8 +6494,132 @@ export type ModelCatalogSourceStatusPayload = {
   stale: boolean;
 };
 
+export type MoveActivationReceipt = {
+  attempt: number;
+  computer_id: string;
+  move_id: string;
+  prepared_receipt_digest: string;
+  session_id: string;
+};
+
+export type MoveAdmission = {
+  add_project?: boolean;
+  confirmed_writers: Array<MoveWriter>;
+  continuation_prompt: string;
+  known_commits: Array<string>;
+  policy_digest: string;
+  prompt_origin: string;
+  protocol: string;
+  release_retained?: MoveReleaseRetained | null;
+  request_id?: string;
+  runtime: MoveRuntime;
+  setup_allowance_ms: number;
+  target: MoveTarget;
+  target_branch: string;
+};
+
+export type MoveComputer = {
+  computer_id: string;
+  computer_name?: string;
+};
+
+export type MoveGit = {
+  branch: string;
+  head: string;
+  index: string;
+  prerequisites: Array<string>;
+  self_contained: boolean;
+  staged: number;
+  target_branch: string;
+  unpushed_commits: number;
+  unstaged: number;
+  worktree: string;
+};
+
+export type MoveIdentity = {
+  computer_id: string;
+  computer_name?: string;
+  session_id?: string;
+};
+
+export type MoveManifest = {
+  account_id: string;
+  attempt: number;
+  chain_root: MoveIdentity;
+  continuation_prompt: string;
+  generation: number;
+  git: MoveGit;
+  monitors: Array<MoveMonitor>;
+  move_id: string;
+  origin_url: string;
+  parts: Array<MovePart>;
+  policy_digest: string;
+  protocol: string;
+  release_retained?: MoveReleaseRetained | null;
+  repository_key: string;
+  session: MoveSessionSummary;
+  setup_allowance_ms: number;
+  source: MoveIdentity;
+  source_signing_kid: string;
+  stopped_writers: Array<MoveWriter>;
+  target: MoveTarget;
+};
+
+export type MoveMonitor = {
+  branch?: string;
+  id?: string;
+  kind: string;
+  number?: number;
+  repository?: string;
+  summary?: string;
+  undelivered?: boolean;
+};
+
+export type MovePart = {
+  bytes: number;
+  file_name?: string;
+  items?: number;
+  name: string;
+  omitted_count?: number;
+  sha256: string;
+};
+
+export type MovePreparedReceipt = {
+  attempt: number;
+  computer_id: string;
+  manifest_digest: string;
+  move_id: string;
+  policy_digest: string;
+  profile_id: string;
+  session_id: string;
+  source_signing_kid: string;
+};
+
+export type MoveReleaseRetained = {
+  preview_digest: string;
+  worktree_id: string;
+};
+
+export type MoveRuntime = {
+  fallback?: boolean;
+  model: string;
+  provider: string;
+  reasoning_effort?: string;
+  requested_model?: string;
+  speed?: "normal" | "fast";
+};
+
 export type MoveSessionRequest = {
   folder_id?: string;
+};
+
+export type MoveSessionSummary = {
+  agent_name: string;
+  folder?: string;
+  permission_mode?: string;
+  permission_policy: SessionPermissionPolicy;
+  runtime: MoveRuntime;
+  title: string;
 };
 
 export type MoveSessionToLaterRequest = {
@@ -6116,9 +6638,31 @@ export type MoveSessionToProfileResponse = {
   worktree_id?: string;
 };
 
+export type MoveTarget = {
+  computer_id: string;
+  computer_name?: string;
+  profile_id: string;
+  workspace_id: string;
+  workspace_path: string;
+};
+
+export type MoveTargetInspection = {
+  missing_project?: boolean;
+  release_preview?: ReleasePreview | null;
+};
+
 export type MoveWorkspaceRequest = {
   folder_id?: string;
   workspace_id: string;
+};
+
+export type MoveWriter = {
+  command?: string;
+  id: string;
+  kind: string;
+  name: string;
+  pid?: number;
+  started_at?: string;
 };
 
 export type NewSessionWorktreeRequest = {
@@ -6285,6 +6829,13 @@ export type OpenAppEffect = {
   app: string;
 };
 
+export type OpenSessionComponentLiveResponse = {
+  first_frame: SessionComponentLiveFrame;
+  live_token: string;
+  stream_token: string;
+  view_session: string;
+};
+
 export type OpenSessionSideRequest = {
   idempotency_key: string;
   message: string;
@@ -6426,6 +6977,322 @@ export type OverviewUsagePayload = {
 export type Pagination = {
   has_more: boolean;
   page_size?: number;
+};
+
+export type Panel = {
+  blocks?: Array<PanelBlock>;
+  focus?: PanelFocus | null;
+  header?: PanelBlock;
+  protocol_version?: number;
+  requires?: Array<string>;
+  tabs?: Array<PanelTab>;
+};
+
+export type PanelAction = {
+  confirm?: PanelConfirmation | null;
+  fields?: Array<string>;
+  id: string;
+  input: {
+    [key: string]: unknown;
+  };
+  label: string;
+  tone?: string;
+  tool: string;
+};
+
+export type PanelActionRequest = {
+  action_id: string;
+  confirmed?: boolean;
+  fields?: {
+    [key: string]: unknown;
+  };
+  idempotency_key: string;
+  revision: string;
+};
+
+export type PanelActionResponse = {
+  result: ToolResult;
+};
+
+export type PanelAttention = {
+  pending?: Array<PanelAttentionItem>;
+  unavailable_sessions?: number;
+};
+
+export type PanelAttentionItem = {
+  choices?: Array<string>;
+  interaction_id: string;
+  kind: string;
+  session_id: string;
+  text?: string;
+};
+
+export type PanelBadge = {
+  count: number;
+  open_once?: boolean;
+  tone: string;
+};
+
+export type PanelBlock = {
+  action?: PanelAction | null;
+  actions?: Array<PanelAction>;
+  after?: PanelMedia | null;
+  attention?: PanelAttention | null;
+  before?: PanelMedia | null;
+  blocks?: Array<PanelBlock>;
+  collapsed?: boolean;
+  confirm?: PanelConfirmation | null;
+  edges?: Array<PanelEdge>;
+  fallback?: PanelBlock;
+  fields?: Array<PanelField>;
+  filters?: Array<PanelFilter>;
+  groups?: Array<PanelRowGroup>;
+  hint?: string;
+  id?: string;
+  input?: {
+    [key: string]: unknown;
+  };
+  items?: Array<PanelItem>;
+  label?: string;
+  lanes?: Array<PanelNode>;
+  marks?: Array<PanelMark>;
+  mentions?: Array<string>;
+  menu?: Array<PanelAction>;
+  metrics?: Array<PanelMetric>;
+  nodes?: Array<PanelNode>;
+  placeholder?: string;
+  playhead?: number | null;
+  primary?: Array<PanelBlock>;
+  rail?: boolean;
+  range?: PanelRange | null;
+  replay?: boolean;
+  roster?: boolean;
+  search?: boolean;
+  secondary?: Array<PanelBlock>;
+  segments?: Array<PanelSegment>;
+  series?: Array<PanelMediaSeries>;
+  sessions?: Array<string>;
+  spans?: Array<PanelSpan>;
+  state?: PanelState | null;
+  submit?: PanelSubmit | null;
+  subtitle?: string;
+  table_label?: string;
+  tabs?: Array<PanelTab>;
+  text?: string;
+  title?: string;
+  tone?: string;
+  tool?: string;
+  total?: number;
+  type?: string;
+  unread_from?: number | null;
+  window?: PanelWindow | null;
+};
+
+export type PanelConfirmation = {
+  action_label: string;
+  body: string;
+  title: string;
+};
+
+export type PanelDescriptor = {
+  badge?: PanelBadge | null;
+  default_size?: string;
+  extension: string;
+  healthy: boolean;
+  icon: string;
+  id: string;
+  title: string;
+};
+
+export type PanelEdge = {
+  from: string;
+  to: string;
+  weight: number;
+};
+
+export type PanelError = {
+  code: string;
+  details?: {
+    [key: string]: unknown;
+  };
+  message: string;
+};
+
+export type PanelField = {
+  default?: unknown;
+  id: string;
+  label: string;
+  options?: Array<string>;
+  required?: boolean;
+  type: string;
+};
+
+export type PanelFilter = {
+  id: string;
+  label: string;
+};
+
+export type PanelFocus = {
+  ref: number;
+  tab: string;
+};
+
+export type PanelHostCapabilities = {
+  blocks: Array<string>;
+  capabilities: Array<string>;
+  protocol_version: number;
+};
+
+export type PanelItem = {
+  actions?: Array<PanelAction>;
+  author?: string;
+  id?: string;
+  key?: string;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  number?: number | null;
+  since?: string;
+  spans?: Array<PanelSpan>;
+  text?: string;
+  time?: string;
+};
+
+export type PanelListResponse = {
+  panels: Array<PanelDescriptor>;
+};
+
+export type PanelMark = {
+  at: number;
+  lane: string;
+  ref: string;
+};
+
+export type PanelMedia = {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+  time?: string;
+};
+
+export type PanelMediaSeries = {
+  id: string;
+  items: Array<PanelMedia>;
+  originals?: Array<string>;
+  title: string;
+};
+
+export type PanelMetric = {
+  hint?: string;
+  label: string;
+  value: unknown;
+};
+
+export type PanelNode = {
+  id: string;
+  session_id?: string;
+  title: string;
+};
+
+export type PanelOpenRequest = {
+  attachment_token: string;
+  blocks?: Array<string>;
+  capabilities?: Array<string>;
+  protocol_version?: number;
+};
+
+export type PanelOpenResponse = {
+  capabilities: PanelHostCapabilities;
+  first_frame: ViewFrame;
+  missing?: Array<string>;
+  revision: string;
+  stream_token: string;
+  view_session: string;
+};
+
+export type PanelRange = {
+  from: number;
+  to: number;
+};
+
+export type PanelReadResponse = {
+  more: boolean;
+  panel: string;
+  revision: string;
+  text: string;
+  tree: Panel;
+};
+
+export type PanelRow = {
+  actions?: Array<PanelAction>;
+  children?: Array<PanelRow>;
+  detail?: Array<PanelBlock>;
+  id: string;
+  secondary_state?: string;
+  session?: PanelRowSession | null;
+  session_id?: string;
+  subtitle?: string;
+  tags?: Array<string>;
+  title: string;
+};
+
+export type PanelRowGroup = {
+  collapsed?: boolean;
+  count: number;
+  rows: Array<PanelRow>;
+  title: string;
+};
+
+export type PanelRowSession = {
+  available: boolean;
+  last_activity?: string;
+  model?: string;
+  provider?: string;
+  state?: string;
+  worktree_id?: string;
+};
+
+export type PanelSegment = {
+  label: string;
+  tone: string;
+  value: number;
+};
+
+export type PanelSpan = {
+  from?: number;
+  id?: string;
+  lane?: string;
+  name?: string;
+  ref?: string;
+  text?: string;
+  to?: number;
+  tone?: string;
+  type?: string;
+  url?: string;
+};
+
+export type PanelState = {
+  tone: string;
+  word: string;
+};
+
+export type PanelSubmit = {
+  action: PanelAction;
+  field?: string;
+};
+
+export type PanelTab = {
+  badge?: number | null;
+  blocks: Array<PanelBlock>;
+  id: string;
+  title: string;
+};
+
+export type PanelWindow = {
+  first: number;
+  has_earlier: boolean;
+  last: number;
+  total: number;
 };
 
 export type PatchComputerRequest = {
@@ -6618,6 +7485,13 @@ export type ProfileSelection = {
   workspace_id?: string;
 };
 
+export type ProgressRequest = {
+  attempt: number;
+  controller_computer_id: string;
+  protocol: string;
+  step: string;
+};
+
 export type PromoteSessionInputRequest = {
   expected_turn_id?: string;
   idempotency_key: string;
@@ -6636,17 +7510,23 @@ export type PromptAttachmentRef = {
   width: number;
 };
 
-export type PromptOriginMeta = {
-  agent_name?: string;
-  hop: number;
-  in_reply_to?: string;
-  kind: string;
-  notify_on_complete?: boolean;
-  reply_watch_id?: string;
-  session_id: string;
-  title_at_send?: string;
-  workspace_id: string;
-};
+export type PromptOriginMeta =
+  | {
+      agent_name?: string;
+      hop: number;
+      in_reply_to?: string;
+      kind: string;
+      notify_on_complete?: boolean;
+      reply_watch_id?: string;
+      session_id: string;
+      title_at_send?: string;
+      workspace_id: string;
+    }
+  | {
+      kind: "component";
+      provenance: string;
+      title_at_send?: string;
+    };
 
 export type PromptRuntimeSelectionPayload = {
   acp_options?: Array<AgentACPOptionSelection>;
@@ -6991,6 +7871,13 @@ export type RecapSnapshotPayload = {
   transcript_cursor: number;
 };
 
+export type ReconfirmRequest = {
+  confirmed_writers: Array<string>;
+  controller_computer_id: string;
+  protocol: string;
+  writers_revision: number;
+};
+
 export type Redaction = {
   bytes?: number;
   path: string;
@@ -7087,6 +7974,47 @@ export type Ref = {
   script?: string;
   with?: unknown;
 };
+
+export type ReleaseCheckoutDifference = {
+  change: string;
+  path: string;
+};
+
+export type ReleaseCheckoutIgnored = {
+  bytes: number;
+  bytes_partial?: boolean;
+  count: number;
+  entries: Array<ReleaseCheckoutIgnoredEntry>;
+  regenerable_present: Array<string>;
+};
+
+export type ReleaseCheckoutIgnoredEntry = {
+  bytes: number;
+  path: string;
+};
+
+export type ReleaseCheckoutPreview = {
+  bytes: number;
+  bytes_partial?: boolean;
+  differing_count: number;
+  differing_files: Array<ReleaseCheckoutDifference>;
+  ignored: ReleaseCheckoutIgnored;
+  path: string;
+  preview_digest: string;
+  worktree_id: string;
+};
+
+export type ReleaseCheckoutRequest = {
+  preview_digest: string;
+};
+
+export type ReleaseCheckoutResponse = {
+  differing_files: Array<string>;
+  path: string;
+  removed: boolean;
+};
+
+export type ReleasePreview = unknown;
 
 export type ReloadExtensionRequest = {
   generation_hash: string;
@@ -7202,6 +8130,19 @@ export type RenameWorkspaceFolderRequest = {
   name: string;
 };
 
+export type RenderExtensionComponentRequest = {
+  component: string;
+  props: unknown;
+  workspace?: string;
+};
+
+export type RenderExtensionComponentResponse = {
+  block: Block;
+  bytes: number;
+  component: string;
+  nodes: number;
+};
+
 export type ReorderSessionFoldersRequest = {
   folder_ids: Array<string>;
 };
@@ -7260,6 +8201,18 @@ export type Resolution = {
   reason?: "capability_absent" | "capability_ambiguous" | "value_ambiguous" | "provider_rejected";
   requested: "normal" | "fast";
   status: "applied" | "unsupported" | "rejected";
+};
+
+export type ResolveSessionComponentRequest = {
+  component: string;
+  entry_key: string;
+  fence_index: number;
+  node_path: string;
+  props: unknown;
+};
+
+export type ResolveSessionComponentResponse = {
+  record: SessionComponentRecord;
 };
 
 export type ResolveToolApprovalRequest = {
@@ -7547,6 +8500,16 @@ export type RunResponse = {
   run: RunPayload;
 };
 
+export type RunSessionComponentActionRequest = {
+  draft_variant?: string;
+  revision?: string;
+  view_session?: string;
+};
+
+export type RunSessionComponentActionResponse = {
+  result: SessionComponentActionResult;
+};
+
 export type RunUsage = {
   budget_used_pct?: number;
   cost_usd?: number;
@@ -7596,6 +8559,7 @@ export type RuntimeDefaults = {
 };
 
 export type RuntimeIdentityPayload = {
+  capabilities?: Array<string>;
   daemon: DaemonIdentityPayload;
   schema_version: string;
 };
@@ -7788,6 +8752,7 @@ export type SendPromptResultPayload = {
     | "interrupt_fallback";
   target_session_id?: string;
   target_workspace_id?: string;
+  tool_grant?: SessionToolGrantResult | null;
   turn_id?: string;
 };
 
@@ -7845,6 +8810,21 @@ export type SessionAggregatePayload = {
     [key: string]: number;
   };
   total: number;
+};
+
+export type SessionAnnotatedPayload = {
+  needs_you: number;
+  total: number;
+  waiting: number;
+  working: number;
+};
+
+export type SessionAnnotationPayload = {
+  fold: boolean;
+  key: string;
+  kind: string;
+  name: string;
+  namespace: string;
 };
 
 export type SessionApprovalResponse = {
@@ -8073,6 +9053,77 @@ export type SessionCompactionPayload = {
   turn_id: string;
 };
 
+export type SessionComponentActionResult = {
+  app?: string;
+  approval_id?: string;
+  input_id?: string;
+  kind: string;
+  tool_call?: SessionComponentActionToolCall | null;
+};
+
+export type SessionComponentActionToolCall = {
+  status: string;
+};
+
+export type SessionComponentActionsResponse = {
+  available_action_ids: Array<string>;
+};
+
+export type SessionComponentDescriptor = {
+  args: Array<string>;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+};
+
+export type SessionComponentLibraryResponse = {
+  components: Array<SessionComponentDescriptor>;
+  library_schema: unknown;
+  root: string;
+};
+
+export type SessionComponentLiveEventRequest = {
+  ack_effects?: Array<string>;
+  args?: Array<unknown>;
+  effect_result?: EffectResult | null;
+  handler: string;
+  revision: string;
+  seq: number;
+};
+
+export type SessionComponentLiveEventResponse = {
+  accepted: boolean;
+};
+
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
+};
+
+export type SessionComponentRecord = {
+  block?: Block | null;
+  block_id: string;
+  component_id: string;
+  error_code?: string;
+  extension: string;
+  fence_index: number;
+  live: boolean;
+  node_path: string;
+  openui_name: string;
+  origin: string;
+  status: string;
+  title: string;
+};
+
 export type SessionConfigOptionPayload = {
   category?: string;
   current_bool?: boolean | null;
@@ -8177,9 +9228,11 @@ export type SessionConversationRewindResponse = {
 };
 
 export type SessionDerivationPayload = {
+  copy_omitted_count?: number | null;
   first_prompt: string;
+  forked_from_moved?: boolean;
   inherited_message_count?: number | null;
-  kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+  kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
   native_fork_error?: string;
   native_state?: string;
   replace_source?: boolean;
@@ -8214,8 +9267,12 @@ export type SessionDeriveErrorPayload = {
 };
 
 export type SessionDerivePreviewResponse = {
+  branch?: string;
+  code_source?: string;
   cut?: SessionDeriveCutPayload | null;
+  forked_from_moved?: boolean;
   message_count: number;
+  move_note?: string;
   native_fork_possible: boolean;
   native_fork_refusal_reason?: string;
   omitted_count: number;
@@ -8224,6 +9281,7 @@ export type SessionDerivePreviewResponse = {
   source_turn_in_progress: boolean;
   transcript: SessionTranscriptFences;
   truncated: boolean;
+  uncommitted_unavailable?: boolean | null;
 };
 
 export type SessionDeriveResponse = {
@@ -8233,9 +9291,12 @@ export type SessionDeriveResponse = {
 
 export type SessionDerivedPayload = {
   acp_session_id?: string;
+  branch?: string;
   child_deleted?: boolean;
   child_session_id: string;
+  code_source?: string;
   first_prompt: string;
+  forked_from_moved?: boolean;
   kind: string;
   native_fork_error?: string;
   native_state?: string;
@@ -8250,6 +9311,7 @@ export type SessionDerivedPayload = {
   source_turn_in_progress: boolean;
   through_turn_id: string;
   truncated: boolean;
+  uncommitted_unavailable?: boolean | null;
 };
 
 export type SessionEnvBindingPayload = {
@@ -8293,7 +9355,8 @@ export type SessionEventPayload = {
     | "error"
     | "agent_crashed"
     | "hook_stopped"
-    | "shutdown";
+    | "shutdown"
+    | "session_move";
   task_id?: string;
   timestamp: string;
   turn_id: string;
@@ -8566,7 +9629,7 @@ export type SessionLaterPayload = {
 
 export type SessionLineagePayload = {
   auto_stop_on_parent: boolean;
-  kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+  kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
   notify_creator: boolean;
   origin_agent_name?: string;
   origin_message_id?: string;
@@ -8658,15 +9721,23 @@ export type SessionMonitorsResponse = {
   monitors: Array<SessionMonitorPayload>;
 };
 
+export type SessionMove = unknown;
+
 export type SessionOwner = {
   session_id: string;
   workspace_id: string;
   workspace_name: string;
 };
 
+export type SessionPanelErrorResponse = {
+  error: PanelError;
+};
+
 export type SessionPayload = {
   activity?: RuntimeActivityPayload | null;
   agent_name: string;
+  annotated?: SessionAnnotatedPayload | null;
+  annotation?: SessionAnnotationPayload | null;
   archived_at: string | null;
   attach_expires_at?: string | null;
   attachable: boolean;
@@ -8692,6 +9763,8 @@ export type SessionPayload = {
   branch?: string;
   busy_input?: BusyInputState | null;
   children?: SessionChildrenPayload | null;
+  computer_move?: ComputerMovePayload | null;
+  computer_move_request?: ComputerMoveRequestPayload | null;
   created_at: string;
   derivation?: SessionDerivationPayload | null;
   diagnostics?: Array<DiagnosticItem>;
@@ -8742,7 +9815,10 @@ export type SessionPayload = {
     | "error"
     | "agent_crashed"
     | "hook_stopped"
-    | "shutdown";
+    | "shutdown"
+    | "session_move";
+  stop_seq?: number | null;
+  stopped_by?: string;
   subagent_summary?: SubagentSummaryPayload | null;
   supervision: SupervisionState | null;
   supports_source_replacement?: boolean;
@@ -8757,6 +9833,18 @@ export type SessionPayload = {
   workspace_path?: string;
   worktree_binding?: WorktreeBindingAvailability | null;
   worktree_id?: string;
+};
+
+export type SessionPermissionPolicy = {
+  ancestor_mcp_ceiling?: Array<string> | null;
+  materialized_mcp_servers?: boolean;
+  materialized_tools?: boolean;
+  mcp_servers: Array<string>;
+  mcp_servers_mode?: string;
+  skills: Array<string>;
+  tools: Array<string>;
+  tools_mode?: string;
+  workspace_paths: Array<string>;
 };
 
 export type SessionPresenceRequest = {
@@ -9076,6 +10164,30 @@ export type SessionStopPayload = {
   stop_cause?: string;
   stopped_after?: string;
   verified: boolean;
+};
+
+export type SessionToolGrant = {
+  created_at: string;
+  id: string;
+  pattern: string;
+  publisher: string;
+  revoked_at: string | null;
+  source: string;
+};
+
+export type SessionToolGrantListResponse = {
+  grants: Array<SessionToolGrant>;
+};
+
+export type SessionToolGrantResult = {
+  applied: boolean;
+  grant_id?: string;
+  reason?: string;
+};
+
+export type SessionToolGrantRevocation = {
+  id: string;
+  revoked_at: string;
 };
 
 export type SessionTranscriptFences = {
@@ -11161,6 +12273,23 @@ export type StartBinding = {
   kind: string;
 };
 
+export type StartComputerMoveRequest = {
+  add_project?: boolean;
+  confirmed_writers?: Array<string>;
+  idempotency_key?: string;
+  message?: string;
+  release_retained?: ComputerMoveReleaseInput | null;
+  request_id?: string;
+  source: ComputerMoveSourceInput;
+  target: ComputerMoveTargetInput;
+};
+
+export type StartComputerMoveResponse = {
+  move_id: string;
+  phase: string;
+  status_url: string;
+};
+
 export type StatusPayload = {
   automation: AutomationHealthPayload;
   config: ConfigRuntimeStatusPayload;
@@ -12601,6 +13730,13 @@ export type TranscriptMarkerPayload = {
   summary: string;
 };
 
+export type TranscriptblockNode = {
+  children?: Array<TranscriptblockNode>;
+  id?: string;
+  props: unknown;
+  type: string;
+};
+
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
@@ -12924,13 +14060,25 @@ export type ViewChrome = {
   throttle_ms?: number;
 };
 
+export type ViewCollection = {
+  block: string;
+  first_seq?: number | null;
+  from: string;
+  items: Array<unknown>;
+  last_seq?: number | null;
+  op: string;
+};
+
 export type ViewFrame = {
+  block?: Block | null;
+  collection?: ViewCollection | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
   in_reply_to?: number;
   patch?: ViewPatch | null;
   payload?: ViewPayload | null;
+  resync?: boolean;
   revision: string;
   view_session: string;
 };
@@ -12949,6 +14097,7 @@ export type ViewPayload = {
   empty?: EmptyState | null;
   form?: FormBody | null;
   grid?: GridBody | null;
+  panel?: Panel;
   sections?: Array<Section>;
   view: string;
 };
@@ -21934,6 +23083,109 @@ export type ListExtensionCommandsResponses = {
 export type ListExtensionCommandsResponse =
   ListExtensionCommandsResponses[keyof ListExtensionCommandsResponses];
 
+export type ListExtensionComponentsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Filter by exact extension name
+     */
+    extension?: string;
+    /**
+     * Operator workspace reference; omit for the global instance
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components";
+};
+
+export type ListExtensionComponentsErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Extension service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListExtensionComponentsError =
+  ListExtensionComponentsErrors[keyof ListExtensionComponentsErrors];
+
+export type ListExtensionComponentsResponses = {
+  /**
+   * OK
+   */
+  200: ExtensionComponentsResponse;
+};
+
+export type ListExtensionComponentsResponse =
+  ListExtensionComponentsResponses[keyof ListExtensionComponentsResponses];
+
+export type RenderExtensionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: RenderExtensionComponentRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components/render";
+};
+
+export type RenderExtensionComponentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Component extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Unknown component, invalid props, or invalid block
+   */
+  422: ErrorPayload;
+  /**
+   * Component extension is unavailable
+   */
+  503: ErrorPayload;
+  /**
+   * Component render timed out
+   */
+  504: ErrorPayload;
+};
+
+export type RenderExtensionComponentError =
+  RenderExtensionComponentErrors[keyof RenderExtensionComponentErrors];
+
+export type RenderExtensionComponentResponses = {
+  /**
+   * OK
+   */
+  200: RenderExtensionComponentResponse;
+};
+
+export type RenderExtensionComponentResponse2 =
+  RenderExtensionComponentResponses[keyof RenderExtensionComponentResponses];
+
 export type DevExtensionData = {
   /**
    * JSON request body
@@ -27400,6 +28652,1725 @@ export type ResumeSchedulerResponses = {
 
 export type ResumeSchedulerResponse = ResumeSchedulerResponses[keyof ResumeSchedulerResponses];
 
+export type ListComputerMovesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Restrict the list to open moves
+     */
+    state?: "open";
+  };
+  url: "/api/session-moves";
+};
+
+export type ListComputerMovesErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ListComputerMovesError = ListComputerMovesErrors[keyof ListComputerMovesErrors];
+
+export type ListComputerMovesResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveListResponse;
+};
+
+export type ListComputerMovesResponse =
+  ListComputerMovesResponses[keyof ListComputerMovesResponses];
+
+export type StartComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: StartComputerMoveRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves";
+};
+
+export type StartComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type StartComputerMoveError = StartComputerMoveErrors[keyof StartComputerMoveErrors];
+
+export type StartComputerMoveResponses = {
+  /**
+   * Accepted
+   */
+  202: StartComputerMoveResponse;
+};
+
+export type StartComputerMoveResponse2 =
+  StartComputerMoveResponses[keyof StartComputerMoveResponses];
+
+export type AddPeerComputerMoveProjectData = {
+  /**
+   * JSON request body
+   */
+  body: AddProjectRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves/peer/add-project";
+};
+
+export type AddPeerComputerMoveProjectErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AddPeerComputerMoveProjectError =
+  AddPeerComputerMoveProjectErrors[keyof AddPeerComputerMoveProjectErrors];
+
+export type AddPeerComputerMoveProjectResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveProject;
+};
+
+export type AddPeerComputerMoveProjectResponse =
+  AddPeerComputerMoveProjectResponses[keyof AddPeerComputerMoveProjectResponses];
+
+export type CheckComputerMoveTargetData = {
+  /**
+   * JSON request body
+   */
+  body: CheckTargetRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves/peer/check-target";
+};
+
+export type CheckComputerMoveTargetErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type CheckComputerMoveTargetError =
+  CheckComputerMoveTargetErrors[keyof CheckComputerMoveTargetErrors];
+
+export type CheckComputerMoveTargetResponses = {
+  /**
+   * OK
+   */
+  200: MoveTargetInspection;
+};
+
+export type CheckComputerMoveTargetResponse =
+  CheckComputerMoveTargetResponses[keyof CheckComputerMoveTargetResponses];
+
+export type InspectComputerMoveSourceData = {
+  /**
+   * JSON request body
+   */
+  body: InspectRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves/peer/inspect";
+};
+
+export type InspectComputerMoveSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type InspectComputerMoveSourceError =
+  InspectComputerMoveSourceErrors[keyof InspectComputerMoveSourceErrors];
+
+export type InspectComputerMoveSourceResponses = {
+  /**
+   * OK
+   */
+  200: Inspection;
+};
+
+export type InspectComputerMoveSourceResponse =
+  InspectComputerMoveSourceResponses[keyof InspectComputerMoveSourceResponses];
+
+export type ListPeerComputerMovesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves/peer/list-open";
+};
+
+export type ListPeerComputerMovesErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ListPeerComputerMovesError =
+  ListPeerComputerMovesErrors[keyof ListPeerComputerMovesErrors];
+
+export type ListPeerComputerMovesResponses = {
+  /**
+   * OK
+   */
+  200: Array<Journal>;
+};
+
+export type ListPeerComputerMovesResponse =
+  ListPeerComputerMovesResponses[keyof ListPeerComputerMovesResponses];
+
+export type DismissPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DismissRequest;
+  path: {
+    /**
+     * Computer move proposal id
+     */
+    request_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/requests/{request_id}/dismiss";
+};
+
+export type DismissPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DismissPeerComputerMoveError =
+  DismissPeerComputerMoveErrors[keyof DismissPeerComputerMoveErrors];
+
+export type DismissPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: DismissComputerMoveResponse;
+};
+
+export type DismissPeerComputerMoveResponse =
+  DismissPeerComputerMoveResponses[keyof DismissPeerComputerMoveResponses];
+
+export type GetPeerComputerMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}";
+};
+
+export type GetPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type GetPeerComputerMoveError = GetPeerComputerMoveErrors[keyof GetPeerComputerMoveErrors];
+
+export type GetPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: Journal;
+};
+
+export type GetPeerComputerMoveResponse =
+  GetPeerComputerMoveResponses[keyof GetPeerComputerMoveResponses];
+
+export type AbortPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DecisionDelivery;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/abort";
+};
+
+export type AbortPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AbortPeerComputerMoveError =
+  AbortPeerComputerMoveErrors[keyof AbortPeerComputerMoveErrors];
+
+export type AbortPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type ActivatePeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DecisionDelivery;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/activate";
+};
+
+export type ActivatePeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ActivatePeerComputerMoveError =
+  ActivatePeerComputerMoveErrors[keyof ActivatePeerComputerMoveErrors];
+
+export type ActivatePeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: MoveActivationReceipt;
+};
+
+export type ActivatePeerComputerMoveResponse =
+  ActivatePeerComputerMoveResponses[keyof ActivatePeerComputerMoveResponses];
+
+export type AdmitPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AdmitRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/admit";
+};
+
+export type AdmitPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AdmitPeerComputerMoveError =
+  AdmitPeerComputerMoveErrors[keyof AdmitPeerComputerMoveErrors];
+
+export type AdmitPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: Journal;
+};
+
+export type AdmitPeerComputerMoveResponse =
+  AdmitPeerComputerMoveResponses[keyof AdmitPeerComputerMoveResponses];
+
+export type GetPeerComputerMoveChainLocationData = {
+  body?: never;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/chain-location";
+};
+
+export type GetPeerComputerMoveChainLocationErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type GetPeerComputerMoveChainLocationError =
+  GetPeerComputerMoveChainLocationErrors[keyof GetPeerComputerMoveChainLocationErrors];
+
+export type GetPeerComputerMoveChainLocationResponses = {
+  /**
+   * OK
+   */
+  200: ChainLocation;
+};
+
+export type GetPeerComputerMoveChainLocationResponse =
+  GetPeerComputerMoveChainLocationResponses[keyof GetPeerComputerMoveChainLocationResponses];
+
+export type CompletePeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: CompleteRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/complete";
+};
+
+export type CompletePeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type CompletePeerComputerMoveError =
+  CompletePeerComputerMoveErrors[keyof CompletePeerComputerMoveErrors];
+
+export type CompletePeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type DecidePeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DecideRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/decide";
+};
+
+export type DecidePeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DecidePeerComputerMoveError =
+  DecidePeerComputerMoveErrors[keyof DecidePeerComputerMoveErrors];
+
+export type DecidePeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: DecisionResponse;
+};
+
+export type DecidePeerComputerMoveResponse =
+  DecidePeerComputerMoveResponses[keyof DecidePeerComputerMoveResponses];
+
+export type ExportPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: ExportRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/export";
+};
+
+export type ExportPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ExportPeerComputerMoveError =
+  ExportPeerComputerMoveErrors[keyof ExportPeerComputerMoveErrors];
+
+export type ExportPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: MoveManifest;
+};
+
+export type ExportPeerComputerMoveResponse =
+  ExportPeerComputerMoveResponses[keyof ExportPeerComputerMoveResponses];
+
+export type GetPeerComputerMovePayloadData = {
+  body?: never;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query: {
+    /**
+     * Exported transfer attempt
+     */
+    attempt: number;
+  };
+  url: "/api/session-moves/peer/{move_id}/payload";
+};
+
+export type GetPeerComputerMovePayloadErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type GetPeerComputerMovePayloadError =
+  GetPeerComputerMovePayloadErrors[keyof GetPeerComputerMovePayloadErrors];
+
+export type GetPeerComputerMovePayloadResponses = {
+  /**
+   * OK
+   */
+  200: Blob | File;
+};
+
+export type GetPeerComputerMovePayloadResponse =
+  GetPeerComputerMovePayloadResponses[keyof GetPeerComputerMovePayloadResponses];
+
+export type PreparePeerComputerMoveData = {
+  /**
+   * Ordered multipart stream containing the manifest and its payload parts
+   */
+  body: Blob | File;
+  headers: {
+    /**
+     * Controller computer id
+     */
+    "X-Compozy-Move-Controller": string;
+  };
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/prepare";
+};
+
+export type PreparePeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PreparePeerComputerMoveError =
+  PreparePeerComputerMoveErrors[keyof PreparePeerComputerMoveErrors];
+
+export type PreparePeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: MovePreparedReceipt;
+};
+
+export type PreparePeerComputerMoveResponse =
+  PreparePeerComputerMoveResponses[keyof PreparePeerComputerMoveResponses];
+
+export type ReportPeerComputerMoveProgressData = {
+  /**
+   * JSON request body
+   */
+  body: ProgressRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/progress";
+};
+
+export type ReportPeerComputerMoveProgressErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ReportPeerComputerMoveProgressError =
+  ReportPeerComputerMoveProgressErrors[keyof ReportPeerComputerMoveProgressErrors];
+
+export type ReportPeerComputerMoveProgressResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type ReconfirmPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: ReconfirmRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/reconfirm";
+};
+
+export type ReconfirmPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ReconfirmPeerComputerMoveError =
+  ReconfirmPeerComputerMoveErrors[keyof ReconfirmPeerComputerMoveErrors];
+
+export type ReconfirmPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: Journal;
+};
+
+export type ReconfirmPeerComputerMoveResponse =
+  ReconfirmPeerComputerMoveResponses[keyof ReconfirmPeerComputerMoveResponses];
+
+export type PreflightComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: StartComputerMoveRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves/preflight";
+};
+
+export type PreflightComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PreflightComputerMoveError =
+  PreflightComputerMoveErrors[keyof PreflightComputerMoveErrors];
+
+export type PreflightComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMovePreflightResponse;
+};
+
+export type PreflightComputerMoveResponse =
+  PreflightComputerMoveResponses[keyof PreflightComputerMoveResponses];
+
+export type DismissComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DismissComputerMoveRequest;
+  path: {
+    /**
+     * Computer move proposal id
+     */
+    request_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/requests/{request_id}/dismiss";
+};
+
+export type DismissComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DismissComputerMoveError = DismissComputerMoveErrors[keyof DismissComputerMoveErrors];
+
+export type DismissComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: DismissComputerMoveResponse;
+};
+
+export type DismissComputerMoveResponse2 =
+  DismissComputerMoveResponses[keyof DismissComputerMoveResponses];
+
+export type ResolveComputerMoveChainData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Holding computer name or id
+     */
+    computer?: string;
+    /**
+     * Session id at the start of the chain
+     */
+    session_id: string;
+  };
+  url: "/api/session-moves/resolve";
+};
+
+export type ResolveComputerMoveChainErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ResolveComputerMoveChainError =
+  ResolveComputerMoveChainErrors[keyof ResolveComputerMoveChainErrors];
+
+export type ResolveComputerMoveChainResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveLocation;
+};
+
+export type ResolveComputerMoveChainResponse =
+  ResolveComputerMoveChainResponses[keyof ResolveComputerMoveChainResponses];
+
+export type GetComputerMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/{move_id}";
+};
+
+export type GetComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type GetComputerMoveError = GetComputerMoveErrors[keyof GetComputerMoveErrors];
+
+export type GetComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveStatusResponse;
+};
+
+export type GetComputerMoveResponse = GetComputerMoveResponses[keyof GetComputerMoveResponses];
+
+export type CancelComputerMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/{move_id}/cancel";
+};
+
+export type CancelComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type CancelComputerMoveError = CancelComputerMoveErrors[keyof CancelComputerMoveErrors];
+
+export type CancelComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: CancelComputerMoveResponse;
+};
+
+export type CancelComputerMoveResponse2 =
+  CancelComputerMoveResponses[keyof CancelComputerMoveResponses];
+
+export type ConfirmComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: ConfirmComputerMoveRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/{move_id}/confirm";
+};
+
+export type ConfirmComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ConfirmComputerMoveError = ConfirmComputerMoveErrors[keyof ConfirmComputerMoveErrors];
+
+export type ConfirmComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveStatusResponse;
+};
+
+export type ConfirmComputerMoveResponse =
+  ConfirmComputerMoveResponses[keyof ConfirmComputerMoveResponses];
+
 export type ListSessionsData = {
   body?: never;
   path?: never;
@@ -27452,6 +30423,14 @@ export type ListSessionsData = {
      * Filter by exact agent definition name
      */
     agent?: string;
+    /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
     /**
      * Subagent session visibility (default include)
      */
@@ -27753,6 +30732,14 @@ export type ListSessionFacetsData = {
      * Filter by exact agent name
      */
     agent?: string;
+    /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
     /**
      * Subagent session visibility (default include)
      */
@@ -28102,6 +31089,386 @@ export type GetSessionByIDResponses = {
 
 export type GetSessionByIDResponse = GetSessionByIDResponses[keyof GetSessionByIDResponses];
 
+export type GetSessionComponentLibraryData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/library";
+};
+
+export type GetSessionComponentLibraryErrors = {
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentLibraryError =
+  GetSessionComponentLibraryErrors[keyof GetSessionComponentLibraryErrors];
+
+export type GetSessionComponentLibraryResponses = {
+  /**
+   * OK
+   */
+  200: SessionComponentLibraryResponse;
+};
+
+export type GetSessionComponentLibraryResponse =
+  GetSessionComponentLibraryResponses[keyof GetSessionComponentLibraryResponses];
+
+export type ResolveSessionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: ResolveSessionComponentRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/resolve";
+};
+
+export type ResolveSessionComponentErrors = {
+  /**
+   * Aggregate or invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive
+   */
+  409: ErrorPayload;
+  /**
+   * component_unknown, component_props_invalid or component_resolve_limit
+   */
+  422: ErrorPayload;
+};
+
+export type ResolveSessionComponentError =
+  ResolveSessionComponentErrors[keyof ResolveSessionComponentErrors];
+
+export type ResolveSessionComponentResponses = {
+  /**
+   * Finalized snapshot
+   */
+  200: ResolveSessionComponentResponse;
+};
+
+export type ResolveSessionComponentResponse2 =
+  ResolveSessionComponentResponses[keyof ResolveSessionComponentResponses];
+
+export type GetSessionComponentActionsData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions";
+};
+
+export type GetSessionComponentActionsErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Session or component block not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentActionsError =
+  GetSessionComponentActionsErrors[keyof GetSessionComponentActionsErrors];
+
+export type GetSessionComponentActionsResponses = {
+  /**
+   * Available action ids
+   */
+  200: SessionComponentActionsResponse;
+};
+
+export type GetSessionComponentActionsResponse =
+  GetSessionComponentActionsResponses[keyof GetSessionComponentActionsResponses];
+
+export type RunSessionComponentActionData = {
+  /**
+   * JSON request body
+   */
+  body: RunSessionComponentActionRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Action id in the component
+     */
+    action_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}";
+};
+
+export type RunSessionComponentActionErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * component_block_not_found, component_action_not_found or component_live_not_found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive or component_action_stale
+   */
+  409: ErrorPayload;
+  /**
+   * component_action_invalid_input
+   */
+  422: ErrorPayload;
+};
+
+export type RunSessionComponentActionError =
+  RunSessionComponentActionErrors[keyof RunSessionComponentActionErrors];
+
+export type RunSessionComponentActionResponses = {
+  /**
+   * Action completed
+   */
+  200: RunSessionComponentActionResponse;
+  /**
+   * Tool approval pending
+   */
+  202: RunSessionComponentActionResponse;
+};
+
+export type RunSessionComponentActionResponse2 =
+  RunSessionComponentActionResponses[keyof RunSessionComponentActionResponses];
+
+export type OpenSessionComponentLiveData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live";
+};
+
+export type OpenSessionComponentLiveErrors = {
+  /**
+   * Component block or agent session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Component does not support live updates or its extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Live session limit reached
+   */
+  429: ErrorPayload;
+};
+
+export type OpenSessionComponentLiveError =
+  OpenSessionComponentLiveErrors[keyof OpenSessionComponentLiveErrors];
+
+export type OpenSessionComponentLiveResponses = {
+  /**
+   * Live session and first frame
+   */
+  200: OpenSessionComponentLiveResponse;
+};
+
+export type OpenSessionComponentLiveResponse2 =
+  OpenSessionComponentLiveResponses[keyof OpenSessionComponentLiveResponses];
+
+export type CloseSessionComponentLiveData = {
+  body?: never;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}";
+};
+
+export type CloseSessionComponentLiveErrors = {
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+};
+
+export type CloseSessionComponentLiveError =
+  CloseSessionComponentLiveErrors[keyof CloseSessionComponentLiveErrors];
+
+export type CloseSessionComponentLiveResponses = {
+  /**
+   * Live session closed
+   */
+  200: CloseSessionComponentLiveResponse;
+};
+
+export type CloseSessionComponentLiveResponse2 =
+  CloseSessionComponentLiveResponses[keyof CloseSessionComponentLiveResponses];
+
+export type AdmitSessionComponentLiveEventData = {
+  /**
+   * JSON request body
+   */
+  body: SessionComponentLiveEventRequest;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events";
+};
+
+export type AdmitSessionComponentLiveEventErrors = {
+  /**
+   * Invalid event request
+   */
+  400: ErrorPayload;
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Stale frame revision or handler already running
+   */
+  409: ErrorPayload;
+  /**
+   * Live session has closed
+   */
+  410: ErrorPayload;
+};
+
+export type AdmitSessionComponentLiveEventError =
+  AdmitSessionComponentLiveEventErrors[keyof AdmitSessionComponentLiveEventErrors];
+
+export type AdmitSessionComponentLiveEventResponses = {
+  /**
+   * Event accepted
+   */
+  202: SessionComponentLiveEventResponse;
+};
+
+export type AdmitSessionComponentLiveEventResponse =
+  AdmitSessionComponentLiveEventResponses[keyof AdmitSessionComponentLiveEventResponses];
+
 export type ListGlobalSessionEventsData = {
   body?: never;
   path: {
@@ -28343,6 +31710,143 @@ export type RefreshSessionPullRequestResponses = {
 
 export type RefreshSessionPullRequestResponse =
   RefreshSessionPullRequestResponses[keyof RefreshSessionPullRequestResponses];
+
+export type ReleaseCheckoutData = {
+  /**
+   * JSON request body
+   */
+  body: ReleaseCheckoutRequest;
+  path: {
+    /**
+     * Moved session id on the holding computer
+     */
+    session_id: string;
+  };
+  query?: never;
+  url: "/api/sessions/{session_id}/release-checkout";
+};
+
+export type ReleaseCheckoutErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ReleaseCheckoutError = ReleaseCheckoutErrors[keyof ReleaseCheckoutErrors];
+
+export type ReleaseCheckoutResponses = {
+  /**
+   * OK
+   */
+  200: ReleaseCheckoutResponse;
+};
+
+export type ReleaseCheckoutResponse2 = ReleaseCheckoutResponses[keyof ReleaseCheckoutResponses];
+
+export type PreviewReleaseCheckoutData = {
+  body?: never;
+  path: {
+    /**
+     * Moved session id on the holding computer
+     */
+    session_id: string;
+  };
+  query?: never;
+  url: "/api/sessions/{session_id}/release-checkout/preview";
+};
+
+export type PreviewReleaseCheckoutErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PreviewReleaseCheckoutError =
+  PreviewReleaseCheckoutErrors[keyof PreviewReleaseCheckoutErrors];
+
+export type PreviewReleaseCheckoutResponses = {
+  /**
+   * OK
+   */
+  200: ReleaseCheckoutPreview;
+};
+
+export type PreviewReleaseCheckoutResponse =
+  PreviewReleaseCheckoutResponses[keyof PreviewReleaseCheckoutResponses];
 
 export type GetGlobalSessionStatusData = {
   body?: never;
@@ -33890,6 +37394,74 @@ export type DismissAutomationSuggestionResponses = {
 export type DismissAutomationSuggestionResponse =
   DismissAutomationSuggestionResponses[keyof DismissAutomationSuggestionResponses];
 
+export type ReadExtensionAssetData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Extension name
+     */
+    extension: string;
+    /**
+     * Registered asset ID
+     */
+    asset: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}";
+};
+
+export type ReadExtensionAssetErrors = {
+  /**
+   * Asset read failed
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  403: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  415: SessionPanelErrorResponse;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Asset read failed
+   */
+  500: SessionPanelErrorResponse;
+};
+
+export type ReadExtensionAssetError = ReadExtensionAssetErrors[keyof ReadExtensionAssetErrors];
+
+export type ReadExtensionAssetResponses = {
+  /**
+   * Registered image
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadExtensionAssetResponse =
+  ReadExtensionAssetResponses[keyof ReadExtensionAssetResponses];
+
 export type ReadFileContentData = {
   body?: never;
   path: {
@@ -37640,6 +41212,14 @@ export type ListWorkspaceSessionsData = {
      */
     agent?: string;
     /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
+    /**
      * Subagent session visibility (default include)
      */
     subagents?: "include" | "exclude" | "only";
@@ -40827,6 +44407,243 @@ export type MoveSessionToProfileResponses = {
 export type MoveSessionToProfileResponse2 =
   MoveSessionToProfileResponses[keyof MoveSessionToProfileResponses];
 
+export type ListSessionPanelsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels";
+};
+
+export type ListSessionPanelsErrors = {
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type ListSessionPanelsError = ListSessionPanelsErrors[keyof ListSessionPanelsErrors];
+
+export type ListSessionPanelsResponses = {
+  /**
+   * Success
+   */
+  200: PanelListResponse;
+};
+
+export type ListSessionPanelsResponse =
+  ListSessionPanelsResponses[keyof ListSessionPanelsResponses];
+
+export type ReadSessionPanelData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Select one panel tab
+     */
+    tab?: string;
+    /**
+     * Collection sequence cursor
+     */
+    after?: number;
+    /**
+     * Maximum collection items
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}";
+};
+
+export type ReadSessionPanelErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type ReadSessionPanelError = ReadSessionPanelErrors[keyof ReadSessionPanelErrors];
+
+export type ReadSessionPanelResponses = {
+  /**
+   * Success
+   */
+  200: PanelReadResponse;
+};
+
+export type ReadSessionPanelResponse = ReadSessionPanelResponses[keyof ReadSessionPanelResponses];
+
+export type InvokeSessionPanelActionData = {
+  /**
+   * JSON request body
+   */
+  body: PanelActionRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions";
+};
+
+export type InvokeSessionPanelActionErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  403: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  409: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type InvokeSessionPanelActionError =
+  InvokeSessionPanelActionErrors[keyof InvokeSessionPanelActionErrors];
+
+export type InvokeSessionPanelActionResponses = {
+  /**
+   * Success
+   */
+  200: PanelActionResponse;
+};
+
+export type InvokeSessionPanelActionResponse =
+  InvokeSessionPanelActionResponses[keyof InvokeSessionPanelActionResponses];
+
+export type OpenSessionPanelData = {
+  /**
+   * JSON request body
+   */
+  body: PanelOpenRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open";
+};
+
+export type OpenSessionPanelErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  401: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  409: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  504: SessionPanelErrorResponse;
+};
+
+export type OpenSessionPanelError = OpenSessionPanelErrors[keyof OpenSessionPanelErrors];
+
+export type OpenSessionPanelResponses = {
+  /**
+   * Success
+   */
+  201: PanelOpenResponse;
+};
+
+export type OpenSessionPanelResponse = OpenSessionPanelResponses[keyof OpenSessionPanelResponses];
+
 export type ClearSessionParentData = {
   body?: never;
   path: {
@@ -42389,6 +46206,116 @@ export type ListSessionSubagentsResponses = {
 
 export type ListSessionSubagentsResponse =
   ListSessionSubagentsResponses[keyof ListSessionSubagentsResponses];
+
+export type ListSessionToolGrantsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants";
+};
+
+export type ListSessionToolGrantsErrors = {
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session or grant not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session tool grants are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionToolGrantsError =
+  ListSessionToolGrantsErrors[keyof ListSessionToolGrantsErrors];
+
+export type ListSessionToolGrantsResponses = {
+  /**
+   * Success
+   */
+  200: SessionToolGrantListResponse;
+};
+
+export type ListSessionToolGrantsResponse =
+  ListSessionToolGrantsResponses[keyof ListSessionToolGrantsResponses];
+
+export type RevokeSessionToolGrantData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Grant ID
+     */
+    grant: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}";
+};
+
+export type RevokeSessionToolGrantErrors = {
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session or grant not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session tool grants are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeSessionToolGrantError =
+  RevokeSessionToolGrantErrors[keyof RevokeSessionToolGrantErrors];
+
+export type RevokeSessionToolGrantResponses = {
+  /**
+   * Success
+   */
+  200: SessionToolGrantRevocation;
+};
+
+export type RevokeSessionToolGrantResponse =
+  RevokeSessionToolGrantResponses[keyof RevokeSessionToolGrantResponses];
 
 export type ListSessionToolsData = {
   body?: never;

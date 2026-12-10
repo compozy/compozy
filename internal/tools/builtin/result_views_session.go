@@ -18,6 +18,8 @@ const sessionCompactRecordSchema = `{
   "workspace_id": {"type":"string"},
   "worktree_id": {"type":"string"},
   "branch": {"type":"string"},
+  "stopped_by": {"type":"string"},
+  "stop_seq": {"type":"integer"},
   "stop_reason": {"type":"string"},
   "stop_detail": {"type":"string"},
   "stop_cause": {"type":"string"},
@@ -25,6 +27,8 @@ const sessionCompactRecordSchema = `{
   "updated_at": {"type":"string"},
   "permission_mode_degraded": {"type":"boolean"},
   "attention_dismissible": {"type":"boolean"},
+  "computer_move": ` + sessionComputerMoveResultSchema + `,
+  "computer_move_request": ` + sessionComputerMoveRequestSchema + `,
   "runtime": {
    "type": "object",
    "properties": {
@@ -231,6 +235,29 @@ const sessionCompactRecordSchema = `{
     "entries",
     "cap"
    ]
+  },
+  "annotation": {
+    "type": "object",
+    "properties": {
+      "namespace": {"type": "string"},
+      "key": {"type": "string"},
+      "kind": {"type": "string"},
+      "name": {"type": "string"},
+      "fold": {"type": "boolean"}
+    },
+    "required": ["namespace", "key", "kind", "name", "fold"],
+    "additionalProperties": false
+  },
+  "annotated": {
+    "type": "object",
+    "properties": {
+      "total": {"type": "integer"},
+      "working": {"type": "integer"},
+      "waiting": {"type": "integer"},
+      "needs_you": {"type": "integer"}
+    },
+    "required": ["total", "working", "waiting", "needs_you"],
+    "additionalProperties": false
   },
   "children": {
    "type": "object",

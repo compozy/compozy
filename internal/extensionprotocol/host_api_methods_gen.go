@@ -5,7 +5,12 @@ package protocol
 const (
 	HostAPIMethodSessionsList             HostAPIMethod = "sessions/list"
 	HostAPIMethodSessionsCreate           HostAPIMethod = "sessions/create"
+	HostAPIMethodSessionsChildCreate      HostAPIMethod = "sessions/children/create"
+	HostAPIMethodSessionsAnnotate         HostAPIMethod = "sessions/annotate"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
+	HostAPIMethodSessionsPromptStatus     HostAPIMethod = "sessions/prompt/status"
+	HostAPIMethodWorktreesGet             HostAPIMethod = "worktrees/get"
+	HostAPIMethodWorktreesRemove          HostAPIMethod = "worktrees/remove"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"
 	HostAPIMethodSessionsRuntimeClear     HostAPIMethod = "sessions/runtime/clear"
 	HostAPIMethodSessionsInputsList       HostAPIMethod = "sessions/inputs/list"
@@ -23,6 +28,7 @@ const (
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
 	HostAPIMethodSessionsVerdict          HostAPIMethod = "sessions/verdict"
 	HostAPIMethodSessionsUsage            HostAPIMethod = "sessions/usage"
+	HostAPIMethodSessionsUsageSummary     HostAPIMethod = "sessions/usage/summary"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
 	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
@@ -44,6 +50,8 @@ const (
 	HostAPIMethodAgentsHeartbeatRollback  HostAPIMethod = "agents/heartbeat/rollback"
 	HostAPIMethodAgentsHeartbeatStatus    HostAPIMethod = "agents/heartbeat/status"
 	HostAPIMethodAgentsHeartbeatWake      HostAPIMethod = "agents/heartbeat/wake"
+	HostAPIMethodAssetsRegister           HostAPIMethod = "assets/register"
+	HostAPIMethodPanelsBadge              HostAPIMethod = "panels/badge"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
@@ -72,7 +80,12 @@ const (
 var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsList,
 	HostAPIMethodSessionsCreate,
+	HostAPIMethodSessionsChildCreate,
+	HostAPIMethodSessionsAnnotate,
 	HostAPIMethodSessionsPrompt,
+	HostAPIMethodSessionsPromptStatus,
+	HostAPIMethodWorktreesGet,
+	HostAPIMethodWorktreesRemove,
 	HostAPIMethodSessionsRuntimeSet,
 	HostAPIMethodSessionsRuntimeClear,
 	HostAPIMethodSessionsInputsList,
@@ -90,6 +103,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsStatusGet,
 	HostAPIMethodSessionsVerdict,
 	HostAPIMethodSessionsUsage,
+	HostAPIMethodSessionsUsageSummary,
 	HostAPIMethodObserveHealth,
 	HostAPIMethodListLogs,
 	HostAPIMethodLoopsUsage,
@@ -111,6 +125,8 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAgentsHeartbeatRollback,
 	HostAPIMethodAgentsHeartbeatStatus,
 	HostAPIMethodAgentsHeartbeatWake,
+	HostAPIMethodAssetsRegister,
+	HostAPIMethodPanelsBadge,
 	HostAPIMethodViewPatch,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,

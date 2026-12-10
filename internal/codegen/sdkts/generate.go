@@ -86,6 +86,9 @@ func newGenerator() (*generator, error) {
 	rootTypes = append(rootTypes, sdkRootTypes...)
 	for _, spec := range hostSpecs {
 		rootTypes = append(rootTypes, spec.Params, spec.Result)
+		if spec.AlternateResult.Name != "" {
+			rootTypes = append(rootTypes, spec.AlternateResult)
+		}
 	}
 	for _, spec := range hookSpecs {
 		rootTypes = append(rootTypes, spec.Payload, spec.Patch)
@@ -217,10 +220,13 @@ func (g *generator) structFields(t reflect.Type) ([]fieldSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve field %s.%s: %w", t.Name(), field.Name, err)
 		}
+		nullable := field.Tag.Get("typescript") == "nullable"
+		if nullable {
+			tsType += " | null"
+		}
 		fields = append(fields, fieldSpec{
-			Name:     jsonName,
-			Type:     tsType,
-			Optional: optionalJSON || field.Type.Kind() == reflect.Pointer,
+			Name: jsonName, Type: tsType,
+			Optional: optionalJSON || (!nullable && field.Type.Kind() == reflect.Pointer),
 		})
 	}
 	g.fieldSpecs[t] = fields

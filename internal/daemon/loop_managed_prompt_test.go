@@ -99,7 +99,7 @@ func managedGoalProjectionFixture() (looppkg.ActionSessionBinding, looppkg.Actio
 		Message:  "Ship the release",
 		Owner: looppkg.ActionPromptOwner{
 			LoopRunID:    binding.LoopRunID,
-			TaskRunID:    "task-run-goal-projection",
+			ExecutionID:  "task-run-goal-projection",
 			Generation:   1,
 			NodeID:       "converge",
 			ItemIndex:    0,
@@ -282,7 +282,7 @@ func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 			},
 			ControlEpoch:  owner.ControlEpoch,
 			BindingEpoch:  owner.BindingEpoch,
-			TaskRunID:     owner.TaskRunID,
+			ExecutionID:   owner.ExecutionID,
 			QueueEntryID:  "goalq_projection",
 			PromptID:      "prompt-goal-projection",
 			PromptAttempt: owner.PromptAttempt,
@@ -327,7 +327,7 @@ func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 			},
 			ControlEpoch: owner.ControlEpoch,
 			BindingEpoch: owner.BindingEpoch,
-			TaskRunID:    owner.TaskRunID,
+			ExecutionID:  owner.ExecutionID,
 			SessionID:    binding.SessionID,
 		}
 		invalidations := 0

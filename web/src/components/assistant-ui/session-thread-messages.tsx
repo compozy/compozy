@@ -87,7 +87,8 @@ function InheritedBlock({
       inherited={origin.inherited}
       messageComponents={MESSAGE_COMPONENTS}
       onToggle={inherited.toggle}
-      sourceSessionId={origin.origin.parentSessionId}
+      // A moved copy reads its earlier conversation from itself.
+      sourceSessionId={origin.origin?.parentSessionId ?? origin.inherited.sessionId}
     />
   );
 }
@@ -103,7 +104,9 @@ function DerivedChildOrigin({
   return (
     <>
       <InheritedBlock inherited={inherited} origin={origin} />
-      <SessionContinueDivider onOpenSource={origin.onOpenSource} origin={origin.origin} />
+      {origin.origin ? (
+        <SessionContinueDivider onOpenSource={origin.onOpenSource} origin={origin.origin} />
+      ) : null}
     </>
   );
 }
@@ -237,7 +240,9 @@ function DerivedChildPlaceholder({
   isSessionRunning: boolean;
   inherited: InheritedDisclosure;
 }) {
-  if (isSessionRunning) return <DerivedChildOrigin inherited={inherited} origin={origin} />;
+  if (isSessionRunning || !origin.origin) {
+    return <DerivedChildOrigin inherited={inherited} origin={origin} />;
+  }
   return (
     <>
       <InheritedBlock inherited={inherited} origin={origin} />

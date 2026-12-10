@@ -33,7 +33,7 @@ import { SessionWindowPresentationContext } from "../../contexts/session-window-
 import { closeSessionLinkDialog, sessionLinkDialogStore } from "../use-session-link-dialog";
 import type { SessionLinkedWorkModel } from "../use-session-linked-work";
 import { useSessionTopbarSlot } from "../use-session-topbar-slot";
-import { sessionReviewPanelStore } from "../use-session-review-panel-state";
+import { sessionRightRegion } from "@/systems/session-panels/right-region";
 import { SessionTransportChip } from "../../components/session-transport-chip";
 import { SESSION_TRANSPORT_LIVE } from "../../lib/session-transport";
 import {
@@ -391,9 +391,9 @@ describe("useSessionTopbarSlot", () => {
     fireEvent.click(screen.getByTestId("session-pull-request-chip"));
     const menu = await screen.findByTestId("session-pull-request-menu");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Review changes" }));
-    expect(sessionReviewPanelStore.getSnapshot().context.bySession[session.id]).toMatchObject({
-      open: true,
-      scope: "branch",
+    expect(sessionRightRegion(session.id)).toMatchObject({
+      kind: "review",
+      review: { scope: "branch" },
     });
   });
 

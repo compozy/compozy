@@ -124,8 +124,9 @@ type CmdPaletteViewPatch struct {
 }
 
 type CmdPaletteViewSessionOpenRequest struct {
-	Workspace string         `json:"workspace"`
-	Args      map[string]any `json:"args,omitempty"`
+	Workspace    string         `json:"workspace"`
+	Args         map[string]any `json:"args,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
 }
 
 type CmdPaletteViewSessionOpenResponse struct {

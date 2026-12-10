@@ -323,6 +323,7 @@ func (m *Manager) stageSessionDirectoryDeleteWithAttachmentStaging(
 	if err != nil {
 		return stagedSessionDelete{}, fmt.Errorf("session: resolve catalog owner for delete %q: %w", target, err)
 	}
+	info = m.deletedExtensionSessionInfo(ctx, info)
 	capabilities, err := m.acquireSessionDeleteCapabilities(ctx, owner, originalPath)
 	if err != nil {
 		return stagedSessionDelete{}, err

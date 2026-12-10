@@ -245,22 +245,27 @@ func alreadyUnlinked(err error) bool {
 }
 
 func (h *Host) clearLinkedComputer(ctx context.Context, identity Identity, reason string) error {
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := h.retireMoveKey(save, identity, func() error {
+		if err := h.account.ObserveHostLink(save, identity.AccountID, reason); err != nil {
+			return err
+		}
+		if err := h.store.WriteRemote(
+			save,
+			func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) },
+		); err != nil {
+			return err
+		}
+		h.deleteKeys(save, identity)
+		return nil
+	}); err != nil {
+		return err
+	}
 	if h.run != nil {
 		h.run.authority.retire()
 	}
 	h.stopLocked()
-	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := h.account.ObserveHostLink(save, identity.AccountID, reason); err != nil {
-		return err
-	}
-	if err := h.store.WriteRemote(
-		save,
-		func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) },
-	); err != nil {
-		return err
-	}
-	h.deleteKeys(save, identity)
 	h.identity = Identity{}
 	h.setCustomName("")
 	h.wakeRevalidation()

@@ -15,7 +15,10 @@ const (
 // updateViewEventHandlerRoles records semantic handler roles from the current
 // frame. Admission uses these declared roles instead of guessing from event
 // arguments, because controlled selection events also carry numeric counters.
-func updateViewEventHandlerRoles(session *viewSession, frame ViewFrame) error {
+func updateViewEventHandlerRoles(session *viewSession, frame *ViewFrame) error {
+	if session.isTranscript() {
+		return nil
+	}
 	if frame.Payload != nil {
 		replaceViewEventHandlerRoles(session, frame.Payload.Chrome)
 		return nil

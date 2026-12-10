@@ -48,7 +48,9 @@ CompozyOS archives them on load instead of failing; see
 | `[session.limits]`                   | Deprecated. `timeout` has no effect and is removed in v0.5.0.                          | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`              | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.   | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
 | `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
+| `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
+| `[session.move]`                     | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
 | `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
 | `[agents.heartbeat]`                 | Optional `HEARTBEAT.md` policy bounds, wake cadence/limits, and health timing.         | enabled, 32 KiB body, 5 min/30 min intervals, 25 wakes per cycle, 168 h retention                     |
@@ -359,6 +361,17 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.move]
+# Global-only. Limits for "Continue on another computer". Each key is read on the computer that uses it.
+max_bundle_bytes = 209715200      # 200 MiB. Larger git payloads are refused.
+max_transcript_bytes = 8388608    # 8 MiB copied transcript, attachments included.
+retention = "336h"                # How long the source keeps the copy it sent. "0s" deletes it at completion.
+phase_timeout = "10m"             # Max time per phase before an uncommitted move aborts. 1m to 15m.
+writer_stop_timeout = "10s"       # Max wait for a stopped process to exit.
+clone_root = "~/Code"             # Where "Add project and move" clones on the target.
+# Top-level ignored folders left out of the deleted-files warning. Removal still deletes them.
+ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build", ".next", ".turbo", ".cache"]
 
 [subagents]
 # Cap, in characters, of the `result` a subagent returns to its parent (1000–1000000).
@@ -1354,6 +1367,17 @@ and equal warning/stop thresholds. Setting either new timing key selects the new
 explicit new values override the corresponding translated legacy value. With ordinary positive
 legacy thresholds, migrate the warning threshold to `quiet_after` and their difference to `stop_grace`.
 
+## Session component catalog
+
+```toml
+[session]
+component_catalog = true
+```
+
+`session.component_catalog` defaults to `true`. It adds the `openui` authoring instructions and
+available component signatures to the startup prompt of new interactive and managed sessions.
+Set it to `false` to omit that prompt section. Daemon background roles omit it automatically.
+
 ## `[session.derive]`
 
 `[session.derive]` bounds every transcript replay into a new agent session: resuming a session
@@ -1396,6 +1420,48 @@ max_message_bytes = 4096
 ```
 
 A workspace `.compozy/config.toml` may override either key for sessions in that workspace.
+
+## `[session.move]`
+
+`[session.move]` sets the limits and time-outs of
+[Continue on another computer](/docs/sessions#continue-on-another-computer). The keys are global:
+set them in the user `config.toml`. A workspace overlay cannot set them, and `compozy config set`
+refuses a workspace scope with `session.move must be set in user config`. Each computer reads its
+own values: the source reads the size limits, `retention`, `writer_stop_timeout`, and
+`ignored_regenerable`; the target reads `clone_root`; the source and the computer that runs the move
+both read `phase_timeout`.
+
+```toml
+[session.move]
+max_bundle_bytes = 209715200
+max_transcript_bytes = 8388608
+retention = "336h"
+phase_timeout = "10m"
+writer_stop_timeout = "10s"
+clone_root = "~/Code"
+ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build", ".next", ".turbo", ".cache"]
+```
+
+| Field                  | Type            | Default      | Valid values                                  | Description                                                                                      |
+| ---------------------- | --------------- | ------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `max_bundle_bytes`     | integer         | `209715200`  | 1 MiB to 2 GiB.                               | Largest git payload (commits and changes) a move can send. A larger payload refuses the move.    |
+| `max_transcript_bytes` | integer         | `8388608`    | 64 KiB to 64 MiB.                             | Largest copied transcript, attachments included. Older items over the limit are not copied.      |
+| `retention`            | duration        | `336h`       | Zero or positive. `0s` deletes at completion. | How long the source keeps the copy it sent. Fork on the moved copy uses it.                      |
+| `phase_timeout`        | duration        | `10m`        | `1m` to `15m`.                                | Longest time per phase before the source aborts a move that is not committed.                    |
+| `writer_stop_timeout`  | duration        | `10s`        | `1s` to `2m`.                                 | Longest wait for a stopped process to exit before the move fails.                                |
+| `clone_root`           | string          | `~/Code`     | An absolute path after `~` expansion.         | Folder where **Add project and move** clones the project on the target.                          |
+| `ignored_regenerable`  | array of string | nine folders | Plain folder names without `/`.               | Top-level ignored folders left out of the deleted-files count and the release preview inventory. |
+
+The wait for a running turn does not count in `phase_timeout`. The project setup command on the
+target gets its own allowance: the target's `worktrees.setup_timeout` (10 minutes by default) is
+added to the source deadline while setup runs. `ignored_regenerable` changes only the warning count
+and the release preview. Removal of a worktree still deletes those folders. Clone and fetch accept
+only `https` and `ssh` origins, and no key changes that.
+
+Invalid values fail config validation with messages such as
+`session.move.phase_timeout must be between 1m and 15m` or
+`session.move.ignored_regenerable contains an invalid folder name "a/b"`. All `session.move.*`
+changes are `restart-required`.
 
 ## `[subagents]`
 

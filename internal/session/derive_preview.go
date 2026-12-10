@@ -30,6 +30,7 @@ func (m *Manager) DerivePreview(
 		workspaceID: strings.TrimSpace(workspaceID),
 		sourceID:    strings.TrimSpace(sourceSessionID),
 		messageID:   strings.TrimSpace(messageID),
+		preview:     true,
 	}
 	timing := deriveTiming{started: time.Now()}
 	defer func() { m.logDeriveTiming(ctx, spec, "preview", &timing, retErr) }()
@@ -56,11 +57,16 @@ func (m *Manager) DerivePreview(
 		SourceTurnInProgress: imported.SourceTurnInProgress,
 		Epoch:                snapshot.epoch, Generation: snapshot.generation, MaxSequence: snapshot.maxSequence,
 	}
-	if spec.messageID != "" {
+	switch {
+	case snapshot.sealedMove != nil:
+		if err := m.previewMovedFork(ctx, snapshot.sealedMove, &preview); err != nil {
+			return DerivePreview{}, err
+		}
+	case spec.messageID != "":
 		cut := snapshot.cut
 		preview.Cut = &cut
 		preview.NativeForkRefusalReason = nativeForkReasonMessageCut
-	} else {
+	default:
 		decision := m.previewNativeForkDecision(ctx, &snapshot)
 		preview.NativeForkPossible, preview.NativeForkRefusalReason = decision.Eligible, decision.Reason
 	}

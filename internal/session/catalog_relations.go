@@ -14,6 +14,7 @@ func (m *Manager) populateCatalogRelations(
 	page []*Info,
 	active map[string]*Info,
 	repositoryKeys map[string]string, defaultBranches map[string][]string,
+	includeAnnotated bool,
 ) error {
 	if len(page) == 0 {
 		return nil
@@ -45,6 +46,9 @@ func (m *Manager) populateCatalogRelations(
 			query.ContinuedSourceIDs = append(query.ContinuedSourceIDs, continuedSourceSessionID(info))
 		}
 	}
+	if includeAnnotated {
+		populateAnnotatedRelationQuery(&query, page, active, filter)
+	}
 	relations := store.SessionCatalogRelations{
 		Children:     map[string]store.SessionBoardCounts{},
 		ParentTitles: map[string]string{},
@@ -58,6 +62,9 @@ func (m *Manager) populateCatalogRelations(
 	}
 	overlayActiveCatalogRelations(active, filter, &relations)
 	for _, info := range page {
+		if counts, ok := relations.Annotated[info.ID]; ok {
+			info.Annotated = &counts
+		}
 		counts := relations.Children[info.ID]
 		if counts.Total() > 0 {
 			info.Children = &counts

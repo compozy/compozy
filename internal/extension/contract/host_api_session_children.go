@@ -1,0 +1,80 @@
+package contract
+
+import apicontract "github.com/compozy/compozy/internal/api/contract"
+
+type SessionsChildCreateParams struct {
+	InvocationID  string                                     `json:"invocation_id"`
+	Agent         string                                     `json:"agent"`
+	Name          string                                     `json:"name,omitempty"`
+	Runtime       *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Worktree      *SessionChildWorktree                      `json:"worktree,omitempty"`
+	Annotation    apicontract.SessionAnnotationPayload       `json:"annotation"`
+	GrantOwnTools bool                                       `json:"grant_own_tools,omitempty"`
+}
+
+type SessionChildWorktree struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+}
+
+type SessionsChildCreateResult struct {
+	SessionID           string                    `json:"session_id"`
+	Created             bool                      `json:"created"`
+	ParentSessionID     string                    `json:"parent_session_id"`
+	Worktree            *SessionChildWorktreeInfo `json:"worktree,omitempty"`
+	UncommittedInCaller int                       `json:"uncommitted_in_caller"`
+	Grant               string                    `json:"grant,omitempty"`
+}
+
+type SessionChildWorktreeInfo struct {
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch"`
+	BaseCommit string `json:"base_commit"`
+}
+
+type SessionsAnnotateParams struct {
+	RequireChildEligible bool                                  `json:"require_child_eligible,omitempty"`
+	InvocationID         string                                `json:"invocation_id"`
+	WorkspaceID          string                                `json:"workspace_id,omitempty"`
+	SessionID            string                                `json:"session_id,omitempty"`
+	Annotation           *apicontract.SessionAnnotationPayload `json:"annotation,omitempty"`
+	Clear                bool                                  `json:"clear,omitempty"`
+	ExpectKey            *string                               `json:"expect_key"                       typescript:"nullable"`
+}
+
+type SessionsAnnotateResult struct {
+	SessionID  string                                `json:"session_id"`
+	Annotation *apicontract.SessionAnnotationPayload `json:"annotation" typescript:"nullable"`
+}
+
+type SessionAnnotationFilter struct {
+	Namespace string `json:"namespace"`
+	Key       string `json:"key,omitempty"`
+}
+
+type SessionsAnnotatedListResult struct {
+	Sessions   []AnnotatedSessionSummary `json:"sessions"`
+	Complete   bool                      `json:"complete"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
+}
+
+type AnnotatedSessionSummary struct {
+	SessionSummary
+	Annotation         apicontract.SessionAnnotationPayload `json:"annotation"`
+	Activity           string                               `json:"activity"`
+	Archived           bool                                 `json:"archived"`
+	Released           bool                                 `json:"released"`
+	Pending            SessionAnnotationPending             `json:"pending"`
+	CreatedByExtension bool                                 `json:"created_by_extension,omitempty"`
+	ParentSessionID    string                               `json:"parent_session_id,omitempty"`
+	WorktreeID         string                               `json:"worktree_id,omitempty"`
+	LastProviderError  string                               `json:"last_provider_error,omitempty"`
+}
+
+type SessionAnnotationPending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}

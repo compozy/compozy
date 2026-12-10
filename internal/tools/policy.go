@@ -108,8 +108,16 @@ type SessionToolPolicy struct {
 	ExtensionsInherit bool     `json:"extensions_inherit,omitempty"`
 }
 
+// SessionToolGrant permits a same-publisher tool through the agent allow-list.
+type SessionToolGrant struct {
+	Publisher string
+	Pattern   string
+}
+
 // PolicyInputs contains the config-neutral inputs for effective policy.
 type PolicyInputs struct {
+	SessionToolGrants []SessionToolGrant
+
 	MCPReadOnlyTools map[string]bool
 	// MCPResourceNames maps daemon resource IDs to logical config allowlist names.
 	MCPResourceNames     map[string]string

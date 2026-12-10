@@ -128,6 +128,13 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/app-tokens",
 			"GET /api/processes",
 			"POST /api/processes/terminate",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/tool-grants",
+			"DELETE /api/workspaces/:workspace_id/sessions/:session_id/tool-grants/:grant",
+			"GET /api/workspaces/:workspace_id/extensions/:extension/assets/:asset",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/panels",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/panels/:panel",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/panels/:panel/actions",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/panels/:panel/open",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/processes",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/processes/terminate",
 			"GET /api/openapi.json",
@@ -151,6 +158,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"DELETE /api/cmd-palette/personalization",
 			"DELETE /api/cmd-palette/pins/:id",
 			"DELETE /api/cmd-palette/view-sessions/:session",
+			"DELETE /api/sessions/:session_id/components/:block_id/live/:view_session",
 			"DELETE /api/agents/:name/heartbeat",
 			"DELETE /api/agents/:name/soul",
 			"DELETE /api/automation/jobs/:id",
@@ -213,6 +221,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/cmd-palette/views/:id",
 			"GET /api/cmd-palette/views/:id/stream",
 			"GET /api/cmd-palette/view-sessions/:session/stream",
+			"GET /api/sessions/:session_id/components/:block_id/live/:view_session/stream",
 			"GET /api/automation/runs",
 			"GET /api/automation/runs/:id",
 			"GET /api/automation/triggers",
@@ -223,6 +232,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/drain",
 			"POST /api/drain",
 			"GET /api/extensions",
+			"GET /api/extensions/components",
 			"GET /api/extensions/commands",
 			"GET /api/extensions/search",
 			"GET /api/extensions/removed-builtins",
@@ -317,8 +327,18 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/finished-summary",
 			"GET /api/sessions/history-cleanup",
 			"GET /api/sessions/catalog-stream",
+			"GET /api/session-moves",
+			"GET /api/session-moves/:move_id",
+			"GET /api/session-moves/resolve",
+			"POST /api/session-moves",
+			"POST /api/session-moves/preflight",
+			"POST /api/session-moves/:move_id/cancel",
+			"POST /api/session-moves/:move_id/confirm",
+			"POST /api/session-moves/requests/:request_id/dismiss",
 			"GET /api/sessions/:session_id",
 			"GET /api/sessions/:session_id/owner",
+			"GET /api/sessions/:session_id/release-checkout/preview",
+			"POST /api/sessions/:session_id/release-checkout",
 			"GET /api/workspaces/:workspace_id/sessions",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/subagents",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/monitors",
@@ -363,6 +383,10 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/inherited",
 			"GET /api/sessions/:session_id/transcript",
+			"GET /api/sessions/:session_id/components/:block_id/actions",
+			"POST /api/sessions/:session_id/components/:block_id/actions/:action_id",
+			"GET /api/sessions/:session_id/components/library",
+			"POST /api/sessions/:session_id/components/resolve",
 			"GET /api/sessions/:session_id/transcript/inherited",
 			"GET /api/sessions/:session_id/status",
 			"GET /api/sessions/:session_id/events",
@@ -504,6 +528,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/agents/:name/soul/rollback",
 			"POST /api/agents/:name/soul/validate",
 			"POST /api/extensions",
+			"POST /api/extensions/components/render",
 			"POST /api/extensions/preview-install",
 			"POST /api/extensions/:name/reload",
 			"POST /api/extensions/:name/restore",
@@ -608,6 +633,8 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/skills/:name/unexpose",
 			"POST /api/cmd-palette/commands/:id/invoke",
 			"POST /api/cmd-palette/view-sessions/:session/events",
+			"POST /api/sessions/:session_id/components/:block_id/live/:view_session/events",
+			"POST /api/sessions/:session_id/components/:block_id/live",
 			"POST /api/cmd-palette/views/:id/open",
 			"POST /api/cmd-palette/usage",
 			"POST /api/tools/approvals/:id/cancel",
@@ -3604,4 +3631,33 @@ type testRouteRemoteHost struct{ core.RemoteHostService }
 
 func (testRouteRemoteHost) Link(_ context.Context, _ string) (remotehost.LinkResult, error) {
 	return remotehost.LinkResult{ComputerID: remoteproto.ComputerID("cmp_fixture")}, nil
+}
+
+// UT-091 and UT-097. The local socket mounts the same controller operations as HTTP.
+func TestComputerMoveUDSRouteParity(t *testing.T) {
+	t.Run("Should mount every public computer move operation on UDS", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		moves := map[string]bool{
+			"POST /api/session-moves": false, "POST /api/session-moves/preflight": false,
+			"GET /api/session-moves": false, "GET /api/session-moves/:move_id": false,
+			"POST /api/session-moves/:move_id/cancel":                false,
+			"POST /api/session-moves/:move_id/confirm":               false,
+			"POST /api/session-moves/requests/:request_id/dismiss":   false,
+			"GET /api/session-moves/resolve":                         false,
+			"GET /api/sessions/:session_id/release-checkout/preview": false,
+			"POST /api/sessions/:session_id/release-checkout":        false,
+		}
+		for _, route := range router.Routes() {
+			key := route.Method + " " + route.Path
+			if _, exists := moves[key]; exists {
+				moves[key] = true
+			}
+		}
+		for route, registered := range moves {
+			if !registered {
+				t.Errorf("missing UDS route %s", route)
+			}
+		}
+	})
 }
