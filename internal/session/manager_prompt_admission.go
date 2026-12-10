@@ -144,6 +144,15 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
+	if preparation.request.surfaceAction != nil {
+		if err := m.validateSurfaceAdmission(
+			ctx,
+			preparation.request.target,
+			preparation.request.surfaceAction,
+		); err != nil {
+			return SendPromptResult{}, err
+		}
+	}
 	if err := m.checkPromptAdmissionGuards(ctx, &target, preparation.request.target, sender, found); err != nil {
 		return SendPromptResult{}, err
 	}

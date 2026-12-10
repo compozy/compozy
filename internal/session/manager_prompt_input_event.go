@@ -21,6 +21,7 @@ type promptRequest struct {
 	target                 string
 	message                string
 	authoredMessage        string
+	surfaceAction          *SurfaceActionAdmission
 	messageID              string
 	idempotencyKey         string
 	expectedTurnID         string

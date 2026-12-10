@@ -42,14 +42,14 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		if !humanPromptCaller(opts.Caller) || opts.Caller.AppIngress {
 			return SendPromptResult{}, errors.New("session: surface actions require a human caller")
 		}
+		if opts.AllowCommands || opts.InstanceTarget != nil {
+			return SendPromptResult{}, errors.New("session: surface actions cannot target commands or agent instances")
+		}
 		releaseSurface, lockErr := m.lockSurfaces(ctx, id)
 		if lockErr != nil {
 			return SendPromptResult{}, lockErr
 		}
 		defer releaseSurface()
-		if err := m.validateSurfaceAdmission(ctx, id, opts.SurfaceAction); err != nil {
-			return SendPromptResult{}, err
-		}
 	}
 	if len(opts.RefuseIfStoppedBy) != 0 {
 		ctx = context.WithValue(ctx, promptStopActorsKey{}, opts.RefuseIfStoppedBy)
@@ -66,6 +66,11 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	}
 	if commandResult != nil {
 		return *commandResult, nil
+	}
+	if opts.SurfaceAction != nil && !preparation.request.hasPromptAdmissionIdentity() {
+		if err := m.validateSurfaceAdmission(ctx, id, opts.SurfaceAction); err != nil {
+			return SendPromptResult{}, err
+		}
 	}
 	if result, handled, err := m.submitTargetedPrompt(ctx, preparation, opts); handled {
 		return result, err
@@ -191,6 +196,9 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if opts.SurfaceAction != nil && mode != BusyInputModeQueue {
+		return sendPromptPreparation{}, nil, errors.New("session: surface actions require queue mode")
+	}
 	req, err := m.parseSendPromptRequest(ctx, id, opts)
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
@@ -204,6 +212,7 @@ func (m *Manager) prepareSendPrompt(
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
+	req.surfaceAction = opts.SurfaceAction
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
 	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
@@ -215,7 +224,9 @@ func (m *Manager) prepareSendPrompt(
 	req.humanSpawnOrigin = opts.humanSpawnOrigin
 	req.humanIngress = humanPromptCaller(opts.Caller)
 	req.appIngress = opts.Caller.AppIngress
-	m.prepareMentions(ctx, &req)
+	if req.surfaceAction == nil {
+		m.prepareMentions(ctx, &req)
+	}
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}

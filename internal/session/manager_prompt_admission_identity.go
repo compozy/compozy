@@ -176,9 +176,10 @@ func promptAdmissionFingerprintVersion(
 		AttachmentIDs    []string                          `json:"attachment_ids,omitempty"`
 		// InReplyTo and Supersede are omitted when unset, so receipts admitted before they existed keep
 		// their fingerprint.
-		InReplyTo     string `json:"in_reply_to,omitempty"`
-		AfterTurnOnly bool   `json:"after_turn_only,omitempty"`
-		Supersede     bool   `json:"supersede,omitempty"`
+		InReplyTo     string          `json:"in_reply_to,omitempty"`
+		AfterTurnOnly bool            `json:"after_turn_only,omitempty"`
+		Supersede     bool            `json:"supersede,omitempty"`
+		SurfaceAction json.RawMessage `json:"surface_action,omitempty"`
 	}{
 		Version: version, Operation: strings.TrimSpace(operation),
 		MessageID: strings.TrimSpace(req.messageID), AuthoredText: strings.TrimSpace(req.authoredMessage),
@@ -203,6 +204,22 @@ func promptAdmissionFingerprintVersion(
 			canonical.AfterTurnOnly = req.meta.Origin.AfterTurnOnly
 		}
 		canonical.Supersede = req.supersede
+	}
+	if req.surfaceAction != nil {
+		actionIdentity, err := json.Marshal(struct {
+			SurfaceID string          `json:"surface_id"`
+			Revision  int             `json:"revision"`
+			Action    json.RawMessage `json:"action"`
+		}{
+			SurfaceID: req.surfaceAction.SurfaceID,
+			Revision:  req.surfaceAction.ExpectedRevision,
+			Action:    req.surfaceAction.Action,
+		})
+		if err != nil {
+			return "", fmt.Errorf("session: encode surface action identity: %w", err)
+		}
+		canonical.AuthoredText = "compozy-surface-action"
+		canonical.SurfaceAction = actionIdentity
 	}
 	encoded, err := json.Marshal(canonical)
 	if err != nil {
