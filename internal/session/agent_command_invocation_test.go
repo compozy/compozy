@@ -184,8 +184,11 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 
 	t.Run("Should replay a durable admission identity", func(t *testing.T) {
 		t.Parallel()
-		h := newHarness(t)
+		admissionStore := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionPromptAdmissionStore(admissionStore))
+		registerManagerInputQueueWorkspace(t, admissionStore, h)
 		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, admissionStore, h, sess)
 		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 		advertise(t, h, sess, "deploy")
 
