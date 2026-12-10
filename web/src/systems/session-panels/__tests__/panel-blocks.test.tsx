@@ -472,7 +472,8 @@ describe("panel list [UT-044]", () => {
       </UIProvider>
     );
 
-    expect(await screen.findByTestId("panel-count")).toHaveTextContent("1");
+    // The probe draws "0" before the panel list query resolves; wait for the listed panel.
+    await waitFor(() => expect(screen.getByTestId("panel-count")).toHaveTextContent("1"));
     const scope = list.mock.calls.at(-1)?.[0];
     expect(scope).toEqual({ workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" });
     expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
