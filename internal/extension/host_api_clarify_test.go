@@ -102,7 +102,11 @@ func TestHostAPIClarifyAskForwardsMultipleAndReturnsTheSet(t *testing.T) {
 		WithHostAPIRateLimit(1000, 1000),
 	)
 	env.grant("question-tool", []string{hostAPIClarifyAskPath}, nil)
-	invocationID, finish, err := handler.BeginExtensionToolCall(t.Context(), "question-tool", sess.ID)
+	invocationID, finish, err := handler.BeginExtensionToolCall(
+		t.Context(),
+		GlobalInstanceKey("question-tool"),
+		toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+	)
 	if err != nil {
 		t.Fatalf("BeginExtensionToolCall() error = %v", err)
 	}
