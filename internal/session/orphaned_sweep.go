@@ -249,27 +249,7 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		}
 		query.Cursor = page.NextCursor
 	}
-	items := make([]subagentResultExport, 0, len(rows))
-	for _, row := range rows {
-		if row.Result == nil && row.Error == nil {
-			continue
-		}
-		child := ""
-		if row.ChildSessionID != nil {
-			child = strings.TrimSpace(*row.ChildSessionID)
-		}
-		item := subagentResultExport{
-			ID: strings.TrimSpace(row.ID), ChildSessionID: child, Status: row.Status,
-			ResultTruncated: row.ResultTruncated,
-		}
-		if row.Result != nil {
-			item.Result = *row.Result
-		}
-		if row.Error != nil {
-			item.Error = *row.Error
-		}
-		items = append(items, item)
-	}
+	items := subagentResultExports(rows)
 	if len(items) == 0 {
 		return nil
 	}
@@ -297,4 +277,29 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		return fmt.Errorf("session: export subagent results for %q: %w", info.ID, err)
 	}
 	return nil
+}
+
+func subagentResultExports(rows []store.SessionSubagent) []subagentResultExport {
+	items := make([]subagentResultExport, 0, len(rows))
+	for _, row := range rows {
+		if row.Result == nil && row.Error == nil {
+			continue
+		}
+		child := ""
+		if row.ChildSessionID != nil {
+			child = strings.TrimSpace(*row.ChildSessionID)
+		}
+		item := subagentResultExport{
+			ID: strings.TrimSpace(row.ID), ChildSessionID: child, Status: row.Status,
+			ResultTruncated: row.ResultTruncated,
+		}
+		if row.Result != nil {
+			item.Result = *row.Result
+		}
+		if row.Error != nil {
+			item.Error = *row.Error
+		}
+		items = append(items, item)
+	}
+	return items
 }

@@ -47,7 +47,10 @@ func TestGetSessionByIDReportsOrphanedCatalogRow(t *testing.T) {
 		},
 		SessionFolderFn: func(context.Context, string) (string, error) { return "", nil },
 	}, testutil.StubObserver{}, testutil.StubWorkspaceService{ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-		return workspacepkg.ResolvedWorkspace{WorkspaceID: orphaned.WorkspaceID, Workspace: workspacepkg.Workspace{ID: orphaned.WorkspaceID}}, nil
+		return workspacepkg.ResolvedWorkspace{
+			WorkspaceID: orphaned.WorkspaceID,
+			ID:          orphaned.WorkspaceID,
+		}, nil
 	}})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/sessions/sess-orphan", http.NoBody)
@@ -73,13 +76,13 @@ func TestGetSessionByIDReportsOrphanedCatalogRow(t *testing.T) {
 		t.Fatalf("diagnostics = %+v, want %q", payload.Session.Diagnostics, contract.CodeSessionDirectoryMissing)
 	}
 
-	for _, path := range []string{"/sessions", "/workspaces/ws-orphan/sessions/sess-orphan"} {
+	for _, path := range []string{"/sessions?all_workspaces=true", "/workspaces/ws-orphan/sessions/sess-orphan"} {
 		response = httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
 		if response.Code != http.StatusOK {
 			t.Fatalf("GET %s: status = %d, body = %s", path, response.Code, response.Body.String())
 		}
-		if path == "/sessions" {
+		if path == "/sessions?all_workspaces=true" {
 			var catalog contract.SessionCatalogResponse
 			if err := json.Unmarshal(response.Body.Bytes(), &catalog); err != nil || len(catalog.Sessions) != 1 || catalog.Sessions[0].State != payload.Session.State {
 				t.Fatalf("catalog = %+v, error = %v", catalog, err)
