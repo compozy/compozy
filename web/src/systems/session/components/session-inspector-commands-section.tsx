@@ -1,7 +1,21 @@
 import { useState } from "react";
-import { Button, FieldError, Input, Spinner } from "@compozy/ui";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FieldError,
+  Input,
+  Spinner,
+} from "@compozy/ui";
 
+import { SessionApiError } from "../adapters/session-api-errors";
 import { useInvokeSessionCommand } from "../hooks/use-invoke-session-command";
+import { hasActivePrompt } from "../lib/session-running";
 import type { SessionCommandPayload, SessionCommandsResponse, SessionPayload } from "../types";
 import {
   SessionInspectorEmpty,
@@ -23,8 +37,13 @@ interface CommandRowProps {
   pending: boolean;
   receipt?: string;
   error?: string;
+  /** The daemon refused this row as unadvertised; the operator may still opt in. */
+  unadvertised: boolean;
+  /** A turn is running or the session cannot take a command; Run stays inert. */
+  runnable: boolean;
   onArgsChange: (value: string) => void;
   onRun: () => void;
+  onSendAnyway: () => void;
 }
 
 function CommandRow({
@@ -33,10 +52,14 @@ function CommandRow({
   pending,
   receipt,
   error,
+  unadvertised,
+  runnable,
   onArgsChange,
   onRun,
+  onSendAnyway,
 }: CommandRowProps) {
-  const canRun = command.lane === "agent" && command.available;
+  const isAgentCommand = command.lane === "agent" && command.available;
+  const canRun = isAgentCommand && runnable;
   return (
     <li
       className="flex flex-col gap-1.5 rounded-lg border border-line-soft bg-sunken px-2.5 py-2"
@@ -65,11 +88,11 @@ function CommandRow({
           {command.unavailable_reason?.trim() || "Not available right now."}
         </p>
       ) : null}
-      {canRun ? (
+      {isAgentCommand ? (
         <div className="flex items-center gap-2">
           <Button
             aria-busy={pending}
-            disabled={pending}
+            disabled={!canRun || pending}
             onClick={onRun}
             size="sm"
             type="button"
@@ -78,6 +101,18 @@ function CommandRow({
             {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
             Run
           </Button>
+          {unadvertised ? (
+            <Button
+              data-testid="session-command-send-anyway"
+              disabled={pending}
+              onClick={onSendAnyway}
+              size="sm"
+              type="button"
+              variant="quiet"
+            >
+              Send anyway…
+            </Button>
+          ) : null}
           {receipt ? (
             <span
               className="text-small-body text-muted-foreground"
@@ -103,16 +138,20 @@ function SessionInspectorCommandsControl({
   sessionId,
   catalog,
   loading,
+  runnable,
 }: {
   workspaceId: string;
   sessionId: string;
   catalog?: SessionCommandsResponse;
   loading: boolean;
+  runnable: boolean;
 }) {
   const invoke = useInvokeSessionCommand(workspaceId, sessionId);
   const [argsByToken, setArgsByToken] = useState<Record<string, string>>({});
   const [receiptByToken, setReceiptByToken] = useState<Record<string, string>>({});
   const [errorByToken, setErrorByToken] = useState<Record<string, string>>({});
+  const [refused, setRefused] = useState<SessionCommandPayload | null>(null);
+  const [confirming, setConfirming] = useState<SessionCommandPayload | null>(null);
 
   const commands = catalog?.commands ?? [];
   const sections = LANE_ORDER.map(lane => ({
@@ -120,7 +159,7 @@ function SessionInspectorCommandsControl({
     rows: commands.filter(command => command.lane === lane),
   })).filter(section => section.rows.length > 0);
 
-  const run = (command: SessionCommandPayload) => {
+  const run = (command: SessionCommandPayload, allowUnadvertised = false) => {
     const token = command.canonical_token;
     setErrorByToken(previous => ({ ...previous, [token]: "" }));
     invoke.mutate(
@@ -129,10 +168,13 @@ function SessionInspectorCommandsControl({
         request: {
           args: argsByToken[token] ?? "",
           expected_catalog_revision: catalog?.revision,
+          ...(allowUnadvertised ? { allow_unadvertised: true } : {}),
         },
       },
       {
         onSuccess: receipt => {
+          setConfirming(null);
+          setRefused(null);
           setReceiptByToken(previous => ({
             ...previous,
             [token]: receiptLabel(receipt.advertised, receipt.turn_id),
@@ -140,6 +182,14 @@ function SessionInspectorCommandsControl({
         },
         onError: error => {
           setErrorByToken(previous => ({ ...previous, [token]: error.message }));
+          // Only an explicit "not advertised" refusal has an opt-in retry; a
+          // lane, availability, busy, or rewrite refusal stays final.
+          setRefused(
+            error instanceof SessionApiError && error.code === "command_not_advertised"
+              ? command
+              : null
+          );
+          setConfirming(null);
         },
       }
     );
@@ -176,11 +226,14 @@ function SessionInspectorCommandsControl({
                   setArgsByToken(previous => ({ ...previous, [command.canonical_token]: value }))
                 }
                 onRun={() => run(command)}
+                onSendAnyway={() => setConfirming(command)}
                 pending={
                   invoke.isPending &&
                   invoke.variables?.name === command.canonical_token.replace(/^\//u, "")
                 }
                 receipt={receiptByToken[command.canonical_token]}
+                runnable={runnable}
+                unadvertised={refused?.id === command.id}
               />
             ))}
           </ul>
@@ -189,6 +242,40 @@ function SessionInspectorCommandsControl({
       <span className="font-mono text-mono-id text-faint">
         Catalog revision {catalog?.revision.slice(0, 12)}
       </span>
+      <Dialog
+        open={confirming !== null}
+        onOpenChange={open => {
+          if (!open) setConfirming(null);
+        }}
+      >
+        <DialogContent data-testid="session-command-unadvertised-dialog">
+          <DialogHeader>
+            <DialogTitle>Send {confirming?.canonical_token} anyway?</DialogTitle>
+            <DialogDescription>
+              This agent did not announce the command and may not support it. It is sent as literal
+              text; the agent may ignore it or answer with an error.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button size="sm" type="button" variant="quiet" />}>
+              Cancel
+            </DialogClose>
+            <Button
+              data-testid="session-command-unadvertised-confirm"
+              onClick={() => {
+                const target = confirming;
+                setConfirming(null);
+                if (target) run(target, true);
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Send anyway
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -205,6 +292,7 @@ export function SessionInspectorCommandsSection({
 }) {
   const workspaceId = session.workspace_id?.trim();
   if (!workspaceId) return null;
+  const runnable = session.state === "active" && !hasActivePrompt(session);
   return (
     <SessionInspectorSection data-testid="session-inspector-commands-section">
       <SessionInspectorSectionHead>Commands</SessionInspectorSectionHead>
@@ -212,6 +300,7 @@ export function SessionInspectorCommandsSection({
         catalog={catalog}
         key={`${session.id}:${workspaceId}`}
         loading={loading}
+        runnable={runnable}
         sessionId={session.id}
         workspaceId={workspaceId}
       />

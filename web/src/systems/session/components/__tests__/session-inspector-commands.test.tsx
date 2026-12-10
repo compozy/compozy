@@ -12,6 +12,7 @@ import { SessionInspector } from "../session-inspector";
 const session: SessionPayload = {
   ...deriveSourceSessionFixture,
   workspace_id: "ws_alpha",
+  badge: "done",
   available_commands: [{ name: "compact", description: "Compact the conversation" }],
 };
 
@@ -146,5 +147,65 @@ describe("SessionInspector commands", () => {
       )
     );
     expect(screen.queryByTestId("session-command-receipt")).not.toBeInTheDocument();
+  });
+
+  it("offers a confirmed opt-in when the agent did not advertise the command", async () => {
+    mockJsonResponse(
+      { code: "command_not_advertised", error: "session: command is not advertised" },
+      { status: 409 }
+    );
+    renderInspector(
+      catalog([
+        {
+          id: "agent:deploy",
+          canonical_token: "/deploy",
+          display_name: "/deploy",
+          description: "Deploy",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-send-anyway")).toBeInTheDocument()
+    );
+
+    mockJsonResponse(
+      {
+        session_id: session.id,
+        turn_id: "turn-10",
+        kind: "agent_command",
+        resolved_command: "deploy",
+        advertised: false,
+        status: "accepted",
+      },
+      { status: 202 }
+    );
+    await user.click(screen.getByTestId("session-command-send-anyway"));
+    expect(screen.getByTestId("session-command-unadvertised-dialog")).toHaveTextContent(
+      "may not support it"
+    );
+
+    await user.click(screen.getByTestId("session-command-unadvertised-confirm"));
+
+    await expectFetchRequest({
+      body: {
+        args: "",
+        expected_catalog_revision: "rev-0123456789abcdef",
+        allow_unadvertised: true,
+      },
+      method: "POST",
+      path: `/api/workspaces/ws_alpha/sessions/${session.id}/commands/deploy/invoke`,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-receipt")).toHaveTextContent(
+        "Sent (not advertised)"
+      )
+    );
   });
 });
