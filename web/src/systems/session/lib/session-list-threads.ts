@@ -150,6 +150,22 @@ export function threadCollapsed(
 }
 
 /**
+ * A subagent row that stays out of its thread's fold. Outside the archive and a filtered list a
+ * revealed subagent never folds away (nav VC-02). There, subagent rows are the list's own rows: they
+ * fold with the thread, except the one on screen. Rows, visible order and keyboard share this.
+ */
+export function subagentStaysOpen(
+  session: SessionPayload,
+  collapsedThreads: SessionThreadFoldSet
+): boolean {
+  if (!isSubagentSession(session)) return false;
+  return (
+    collapsedThreads.foldsSubagents !== true ||
+    sessionRowKeyFor(session) === collapsedThreads.current
+  );
+}
+
+/**
  * The ids of the rows on screen in order: a collapsed thread keeps only its root and a revealed
  * subagent. An annotated thread nests each row's descendants under it, behind its own fold.
  */
@@ -165,10 +181,8 @@ export function threadVisibleOrder(
     }
     return [
       rootKey,
-      // A revealed subagent session never folds away, except where subagents are the list's own
-      // rows (the archive and a filtered list; see SessionListThread).
       ...thread.childSessions.flatMap(session =>
-        !collapsed || (isSubagentSession(session) && collapsedThreads.foldsSubagents !== true)
+        !collapsed || subagentStaysOpen(session, collapsedThreads)
           ? [sessionRowKeyFor(session)]
           : []
       ),
@@ -181,13 +195,14 @@ function annotatedVisibleOrder(
   collapsedThreads: SessionThreadFoldSet,
   collapsed: boolean
 ): string[] {
+  // The order SessionListThread renders: the fold's rows, then the subagents outside it.
   const foldable: SessionPayload[] = [];
   const subagents: string[] = [];
   for (const child of thread.childSessions) {
-    if (isSubagentSession(child)) subagents.push(sessionRowKeyFor(child));
+    if (subagentStaysOpen(child, collapsedThreads)) subagents.push(sessionRowKeyFor(child));
     else foldable.push(child);
   }
-  if (collapsed) return collapsedThreads.foldsSubagents === true ? [] : subagents;
+  if (collapsed) return subagents;
   const { top, nested } = annotatedThreadBranches(foldable);
   const rows = top.flatMap(child => {
     const childKey = sessionRowKeyFor(child);

@@ -211,6 +211,7 @@ function SessionListCore({
     filtering,
     archive: view.shelf === "archive",
     contextOpen: view.filtering,
+    currentRowKey: currentSessionId,
   });
 
   const {

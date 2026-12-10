@@ -595,7 +595,12 @@ describe("annotated child fold [UT-042]", () => {
 });
 
 describe("archive and Filter thread folds", () => {
-  const folds = (input: { archive?: boolean; contextOpen?: boolean; collapsed?: string[] }) =>
+  const folds = (input: {
+    archive?: boolean;
+    contextOpen?: boolean;
+    collapsed?: string[];
+    current?: string;
+  }) =>
     sessionThreadFolds({
       collapsedThreadIds: input.collapsed ?? [],
       openThreadIds: [],
@@ -604,6 +609,7 @@ describe("archive and Filter thread folds", () => {
       filtering: false,
       archive: input.archive,
       contextOpen: input.contextOpen,
+      currentRowKey: input.current,
     }).collapsedThreads;
 
   it("Should fold archive threads, subagents included, until the operator opens one", () => {
@@ -631,6 +637,34 @@ describe("archive and Filter thread folds", () => {
     ).toBe(true);
     // Without a Filter the archive rule decides, context row or not.
     expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
+  });
+
+  it("Should keep the subagent on screen in a folded thread's visible order", () => {
+    const plain = buildSessionListThreads(
+      [session("root"), session("child", undefined, "root"), subagent("sub", "root")],
+      ""
+    );
+    const lead = {
+      ...session("lead"),
+      annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+    } as SessionPayload;
+    const member = {
+      ...session("member", undefined, "lead"),
+      annotation: { namespace: "swarm", key: "sw_1", kind: "member", name: "member", fold: true },
+    } as SessionPayload;
+    const annotated = buildSessionListThreads(
+      [lead, member, subagent("helper", "lead"), subagent("viewed", "lead")],
+      ""
+    );
+
+    expect(threadVisibleOrder(plain, folds({ archive: true, current: "sub" }))).toEqual([
+      "root",
+      "sub",
+    ]);
+    expect(threadVisibleOrder(annotated, folds({ contextOpen: true, current: "viewed" }))).toEqual([
+      "lead",
+      "viewed",
+    ]);
   });
 });
 

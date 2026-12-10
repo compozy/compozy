@@ -10,11 +10,8 @@ import {
   foldsByDefault as branchFoldsByDefault,
   sessionBranchFolded,
 } from "../../lib/session-annotated-fold";
-import {
-  childSessionSignalState,
-  isOrphanedSubagentSession,
-  isSubagentSession,
-} from "../../lib/session-hierarchy";
+import { childSessionSignalState, isOrphanedSubagentSession } from "../../lib/session-hierarchy";
+import { subagentStaysOpen } from "../../lib/session-list-threads";
 import { hasRunningDescendant } from "../../lib/session-running";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { sessionSubagentCounts } from "../../lib/session-subagent-summary";
@@ -74,6 +71,17 @@ function branchEscalation(rows: readonly SessionPayload[]): SessionDescendantsEs
   return signal === "attention" || signal === "failed" ? signal : null;
 }
 
+/** Whether a child's listed parent, the root or another row of its thread, is archived. */
+function parentArchived(
+  root: SessionPayload,
+  childSessions: readonly SessionPayload[],
+  child: SessionPayload
+): boolean {
+  const parentId = child.lineage?.parent_session_id;
+  const parent = parentId === root.id ? root : childSessions.find(other => other.id === parentId);
+  return parent !== undefined && parent.archived_at !== null;
+}
+
 /** Without the list's folds, an annotated branch keeps its default fold. */
 const NO_FOLDS: SessionThreadFoldSet = { has: () => false };
 
@@ -102,27 +110,17 @@ function SessionListThreadView({
   testIdPrefix,
   layoutFor,
 }: SessionListThreadProps) {
-  // A revealed subagent session is not a plain child: it adds no toggle count and
-  // never folds away while the operator is viewing it (nav VC-02). In the archive and a filtered
-  // list, subagent rows are the list's own rows: they fold with the thread, but the viewed one.
-  const foldsSubagents = threadFolds?.foldsSubagents === true;
-  const isRevealed = (child: SessionPayload) =>
-    isSubagentSession(child) && (!foldsSubagents || sessionRowKeyFor(child) === currentSessionId);
-  const foldable = childSessions.filter(child => !isRevealed(child));
-  const revealed = childSessions.filter(isRevealed);
-  // A child's listed parent is the root or another row of this thread.
-  const parentArchived = (child: SessionPayload) => {
-    const parentId = child.lineage?.parent_session_id;
-    const parent =
-      parentId === session.id ? session : childSessions.find(other => other.id === parentId);
-    return parent !== undefined && parent.archived_at !== null;
-  };
+  // A revealed subagent session is not a plain child: it adds no toggle count and sits outside
+  // the fold, by the same rule the visible order and the keyboard read.
+  const folds = threadFolds ?? NO_FOLDS;
+  const foldable = childSessions.filter(child => !subagentStaysOpen(child, folds));
+  const revealed = childSessions.filter(child => subagentStaysOpen(child, folds));
   // An annotated thread nests each row's descendants under it: a helper under its member.
   const branches = foldsByDefault ? annotatedThreadBranches(foldable) : null;
   const topRows = branches?.top ?? foldable;
   const nestedCollapsed = (childKey: string, below: readonly SessionPayload[]) =>
     below.length === 0 ||
-    sessionBranchFolded(threadFolds ?? NO_FOLDS, childKey, {
+    sessionBranchFolded(folds, childKey, {
       foldsByDefault: branchFoldsByDefault(below),
       revealed: searchRevealed,
     });
@@ -140,7 +138,7 @@ function SessionListThreadView({
         // A child in its root's profile repeats nothing; only a different owner is tagged.
         owner={childOwner && childOwner.id !== owner?.id ? childOwner : undefined}
         inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
-        parentArchived={parentArchived(child)}
+        parentArchived={parentArchived(session, childSessions, child)}
         current={sessionRowKeyFor(child) === currentSessionId}
         onSelect={() => onSelectSession(child)}
         selection={selection}
@@ -254,7 +252,7 @@ function SessionListThreadView({
                     {...layoutFor?.(child)}
                     session={child}
                     inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
-                    parentArchived={parentArchived(child)}
+                    parentArchived={parentArchived(session, childSessions, child)}
                     current={sessionRowKeyFor(child) === currentSessionId}
                     onSelect={() => onSelectSession(child)}
                     selection={selection}
@@ -307,7 +305,9 @@ function sameThreadFold(
   if (a === b) return true;
   return (
     a?.has(rowKey) === b?.has(rowKey) &&
-    a?.hasFoldedByDefault?.(rowKey) === b?.hasFoldedByDefault?.(rowKey)
+    a?.hasFoldedByDefault?.(rowKey) === b?.hasFoldedByDefault?.(rowKey) &&
+    a?.foldsSubagents === b?.foldsSubagents &&
+    a?.current === b?.current
   );
 }
 

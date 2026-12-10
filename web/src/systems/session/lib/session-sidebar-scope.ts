@@ -57,6 +57,8 @@ export interface SessionThreadFoldSet extends SessionFoldSet {
    * thread, except the one on screen.
    */
   foldsSubagents?: boolean;
+  /** The row key of the session on screen: a folded subagent thread keeps this one row. */
+  current?: string;
 }
 
 /**
@@ -332,6 +334,8 @@ export function sessionThreadFolds(input: {
   archive?: boolean;
   /** A Filter facet narrows the list: context threads open on their matches. */
   contextOpen?: boolean;
+  /** The row key of the session on screen, which a subagent fold never hides. */
+  currentRowKey?: string;
 }): { collapsedThreads: SessionThreadFoldSet; subagentThreads: SessionSubagentFolds } {
   const collapsed = new Set(input.collapsedThreadIds);
   const open = new Set(input.openThreadIds);
@@ -350,6 +354,7 @@ export function sessionThreadFolds(input: {
       filtering: input.filtering,
       ...(input.contextOpen ? { hasContext: (id: string) => collapsed.has(id) } : {}),
       ...(input.archive || input.contextOpen ? { foldsSubagents: true } : {}),
+      ...(input.currentRowKey ? { current: input.currentRowKey } : {}),
     },
     subagentThreads: {
       has: id => subagents.has(id),

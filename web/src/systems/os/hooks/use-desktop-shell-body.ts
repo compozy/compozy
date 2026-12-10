@@ -279,6 +279,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
           filtering: (listView.search ?? "").trim() !== "",
           archive: listView.shelf === "archive",
           contextOpen: listView.filtering,
+          currentRowKey: focusedSessionId(state) ?? undefined,
         }).collapsedThreads,
         collapsedFolderIds: sidebar.folderFolds,
       });
