@@ -159,14 +159,17 @@ func templateItems(dataModel any, pointer string) []any {
 			return nil
 		}
 	}
-	items, _ := current.([]any)
+	items, ok := current.([]any)
+	if !ok {
+		return nil
+	}
 	return items
 }
 
 // classifySchemaError maps a JSON Schema failure to the closest named reason.
 func classifySchemaError(err error) error {
-	var validation *jsonschema.ValidationError
-	if !errors.As(err, &validation) {
+	validation, ok := errors.AsType[*jsonschema.ValidationError](err)
+	if !ok {
 		return Errorf(ReasonInvalidMessage, "", "message does not match the A2UI schema: %s", err)
 	}
 	leaf := deepestValidationError(validation)
@@ -246,7 +249,7 @@ func validJSONPointer(pointer string) bool {
 }
 
 func validSurfaceID(id string) bool {
-	if len(id) == 0 || len(id) > 64 {
+	if id == "" || len(id) > 64 {
 		return false
 	}
 	for _, char := range id {

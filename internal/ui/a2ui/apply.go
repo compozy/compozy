@@ -47,20 +47,25 @@ func (v *Validator) ApplyBatch(
 	for id, surface := range current {
 		working[id] = surface.Clone()
 	}
-	decoded := make([]*Message, 0, len(messages))
+	type decodedMessage struct {
+		message *Message
+		raw     json.RawMessage
+	}
+	decoded := make([]decodedMessage, 0, len(messages))
 	for index, raw := range messages {
 		message, _, err := v.Validate(raw)
 		if err != nil {
 			return nil, nil, prefixPath(err, fmt.Sprintf("/messages/%d", index))
 		}
-		decoded = append(decoded, message)
+		decoded = append(decoded, decodedMessage{message: message, raw: raw})
 	}
 	applied := make([]Applied, 0, len(messages))
 	touched := make(map[string]*Surface, len(messages))
-	for index, message := range decoded {
+	for index, entry := range decoded {
+		message := entry.message
 		surfaceID := message.SurfaceID()
 		previous := working[surfaceID]
-		next, err := v.applyMessage(previous, message, messages[index])
+		next, err := v.applyMessage(previous, message)
 		if err != nil {
 			return nil, nil, prefixPath(err, fmt.Sprintf("/messages/%d", index))
 		}
@@ -71,7 +76,7 @@ func (v *Validator) ApplyBatch(
 				SurfaceID: surfaceID,
 				Revision:  next.Revision,
 				CatalogID: next.CatalogID,
-				Message:   append(json.RawMessage(nil), messages[index]...),
+				Message:   append(json.RawMessage(nil), entry.raw...),
 			},
 			Message: message,
 			Surface: next,
@@ -91,11 +96,11 @@ func (v *Validator) ApplyBatch(
 	return applied, working, nil
 }
 
-func (v *Validator) applyMessage(previous *Surface, message *Message, raw json.RawMessage) (*Surface, error) {
+func (v *Validator) applyMessage(previous *Surface, message *Message) (*Surface, error) {
 	switch message.Kind() {
-	case "createSurface":
+	case messageKindCreateSurface:
 		return v.applyCreate(previous, message)
-	case "updateComponents":
+	case messageKindUpdateComponents:
 		next, err := requireLiveSurface(previous, message.SurfaceID())
 		if err != nil {
 			return nil, err
@@ -109,7 +114,7 @@ func (v *Validator) applyMessage(previous *Surface, message *Message, raw json.R
 		}
 		next.Revision++
 		return next, nil
-	case "updateDataModel":
+	case messageKindUpdateDataModel:
 		next, err := requireLiveSurface(previous, message.SurfaceID())
 		if err != nil {
 			return nil, err
@@ -127,7 +132,7 @@ func (v *Validator) applyMessage(previous *Surface, message *Message, raw json.R
 		next.DataModel = updated
 		next.Revision++
 		return next, nil
-	case "deleteSurface":
+	case messageKindDeleteSurface:
 		next, err := requireLiveSurface(previous, message.SurfaceID())
 		if err != nil {
 			return nil, err
@@ -237,7 +242,8 @@ func requireLiveSurface(surface *Surface, surfaceID string) (*Surface, error) {
 
 func prefixPath(err error, prefix string) error {
 	var named *Error
-	if !asNamed(err, &named) {
+	named, ok := errors.AsType[*Error](err)
+	if !ok {
 		return err
 	}
 	if named.Path == "" {
@@ -246,8 +252,4 @@ func prefixPath(err error, prefix string) error {
 		named.Path = prefix + named.Path
 	}
 	return err
-}
-
-func asNamed(err error, target **Error) bool {
-	return errors.As(err, target)
 }

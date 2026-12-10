@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -30,13 +30,13 @@ var mediaComponents = map[string]struct{}{
 
 // envelopeKeys are the only top-level keys an agent-to-renderer message may carry.
 var envelopeKeys = map[string]struct{}{
-	"version":               {},
-	"createSurface":         {},
-	"updateComponents":      {},
-	"updateDataModel":       {},
-	"deleteSurface":         {},
-	"callRendererFunction":  {},
-	"agentFunctionResponse": {},
+	"version":                   {},
+	messageKindCreateSurface:    {},
+	messageKindUpdateComponents: {},
+	messageKindUpdateDataModel:  {},
+	messageKindDeleteSurface:    {},
+	"callRendererFunction":      {},
+	"agentFunctionResponse":     {},
 }
 
 // Validator validates A2UI 1.0 messages against the embedded catalog and the
@@ -221,10 +221,12 @@ func rejectUnsupported(instance any) error {
 		switch typed := node.(type) {
 		case map[string]any:
 			for key, value := range typed {
-				if _, isComponentType := value.(string); isComponentType && key == "component" {
-					if _, media := mediaComponents[value.(string)]; media {
-						unsupported = path + "/component"
-						return
+				if key == jsonKeyComponent {
+					if text, ok := value.(string); ok {
+						if _, media := mediaComponents[text]; media {
+							unsupported = path + "/component"
+							return
+						}
 					}
 				}
 				switch key {
@@ -375,7 +377,7 @@ func (v *Validator) checkComponents(components []json.RawMessage, path string) e
 		}
 		seen[id] = struct{}{}
 		name := ""
-		if err := json.Unmarshal(object["component"], &name); err != nil || name == "" {
+		if err := json.Unmarshal(object[jsonKeyComponent], &name); err != nil || name == "" {
 			return Errorf(ReasonInvalidMessage, componentPath+"/component", "component type is required")
 		}
 		if !v.catalog.HasComponent(name) {
@@ -433,7 +435,7 @@ func (v *Validator) catalogComponentHasProperty(component, property string) bool
 
 func isEnvelopeProperty(key string) bool {
 	switch key {
-	case "id", "component", "@catalogId", "@accessibility", "@metadata":
+	case "id", jsonKeyComponent, "@catalogId", "@accessibility", "@metadata":
 		return true
 	default:
 		return false
@@ -446,6 +448,6 @@ func (r ActionRegistry) SortedActionNames() []string {
 	for name := range r {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }

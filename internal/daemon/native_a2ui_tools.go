@@ -40,7 +40,10 @@ func (n *daemonNativeTools) surfacePublisher() nativeSurfacePublisher {
 	if n == nil || n.deps == nil || n.deps.Sessions == nil {
 		return nil
 	}
-	publisher, _ := n.deps.Sessions.(nativeSurfacePublisher)
+	publisher, ok := n.deps.Sessions.(nativeSurfacePublisher)
+	if !ok {
+		return nil
+	}
 	return publisher
 }
 

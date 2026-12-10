@@ -5,7 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -78,7 +78,7 @@ func (c *Catalog) ComponentNames() []string {
 	for name := range c.Components {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 
@@ -89,7 +89,7 @@ func (c *Catalog) Compact() (json.RawMessage, error) {
 	}
 	components := make(map[string]any, len(c.Components))
 	for _, name := range c.ComponentNames() {
-		components[name] = summarizeComponent(c.Components[name], c.Defs)
+		components[name] = summarizeComponent(c.Components[name])
 	}
 	summary := map[string]any{
 		"catalog_id":        c.CatalogID,
@@ -134,15 +134,17 @@ type rawComponentSchema struct {
 	Items       json.RawMessage            `json:"items"`
 }
 
-func summarizeComponent(raw json.RawMessage, defs map[string]json.RawMessage) map[string]any {
+func summarizeComponent(raw json.RawMessage) map[string]any {
 	var schema rawComponentSchema
-	_ = json.Unmarshal(raw, &schema)
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return map[string]any{}
+	}
 	props := make(map[string]string, len(schema.Properties))
 	for name, prop := range schema.Properties {
-		if name == "component" {
+		if name == jsonKeyComponent {
 			continue
 		}
-		props[name] = describeProperty(prop, defs)
+		props[name] = describeProperty(prop)
 	}
 	summary := map[string]any{
 		"props": props,
@@ -150,7 +152,7 @@ func summarizeComponent(raw json.RawMessage, defs map[string]json.RawMessage) ma
 	if len(schema.Required) > 0 {
 		required := make([]string, 0, len(schema.Required))
 		for _, name := range schema.Required {
-			if name == "component" {
+			if name == jsonKeyComponent {
 				continue
 			}
 			required = append(required, name)
@@ -163,9 +165,11 @@ func summarizeComponent(raw json.RawMessage, defs map[string]json.RawMessage) ma
 	return summary
 }
 
-func describeProperty(raw json.RawMessage, defs map[string]json.RawMessage) string {
+func describeProperty(raw json.RawMessage) string {
 	var schema rawComponentSchema
-	_ = json.Unmarshal(raw, &schema)
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return "unknown"
+	}
 	if len(schema.Enum) > 0 {
 		return strings.Join(schema.Enum, "|")
 	}
@@ -174,14 +178,16 @@ func describeProperty(raw json.RawMessage, defs map[string]json.RawMessage) stri
 	}
 	if len(schema.Items) > 0 {
 		var item rawComponentSchema
-		_ = json.Unmarshal(schema.Items, &item)
+		if err := json.Unmarshal(schema.Items, &item); err != nil {
+			return "unknown"
+		}
 		switch {
 		case strings.TrimSpace(item.Ref) != "":
 			return "array<" + strings.TrimPrefix(describeRef(item.Ref), "@") + ">"
 		case item.Type != "":
 			return "array<" + item.Type + ">"
 		default:
-			return "array"
+			return jsonTypeArray
 		}
 	}
 	switch schema.Type {
@@ -189,8 +195,8 @@ func describeProperty(raw json.RawMessage, defs map[string]json.RawMessage) stri
 		return schema.Type
 	case "object":
 		return "object"
-	case "array":
-		return "array"
+	case jsonTypeArray:
+		return jsonTypeArray
 	default:
 		return "any"
 	}
@@ -198,8 +204,8 @@ func describeProperty(raw json.RawMessage, defs map[string]json.RawMessage) stri
 
 func describeRef(ref string) string {
 	name := ref
-	if idx := strings.LastIndex(ref, "/"); idx >= 0 {
-		name = ref[idx+1:]
+	if _, tail, ok := strings.CutLast(ref, "/"); ok {
+		name = tail
 	}
 	switch name {
 	case "DynamicString":

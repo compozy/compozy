@@ -138,8 +138,8 @@ func Errorf(reason Reason, path, format string, args ...any) *Error {
 
 // ReasonOf reports the named reason carried by err, when it has one.
 func ReasonOf(err error) (Reason, bool) {
-	var named *Error
-	if errors.As(err, &named) {
+	named, ok := errors.AsType[*Error](err)
+	if ok {
 		return named.Reason, true
 	}
 	return "", false

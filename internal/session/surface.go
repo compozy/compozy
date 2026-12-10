@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -76,15 +77,8 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if err != nil {
 		return SurfacePublishResult{}, err
 	}
-	if batch.ExpectedRevision > 0 {
-		current := state.surfaces[batch.ExpectedSurfaceID]
-		if current == nil || current.Deleted || current.Revision != batch.ExpectedRevision {
-			return SurfacePublishResult{}, a2ui.Errorf(
-				a2ui.ReasonStaleRevision,
-				"/expected_revision",
-				"surface revision changed",
-			)
-		}
+	if err := checkSurfaceRevision(state, batch); err != nil {
+		return SurfacePublishResult{}, err
 	}
 	applied, next, err := validator.ApplyBatch(state.surfaces, batch.Messages)
 	if err != nil {
@@ -102,43 +96,9 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if agentName == "" {
 		agentName = info.AgentName
 	}
-	var through int64
-	for _, item := range applied {
-		content, err := json.Marshal(item.Envelope)
-		if err != nil {
-			return SurfacePublishResult{}, fmt.Errorf("session: encode surface envelope: %w", err)
-		}
-		turnID := strings.TrimSpace(batch.TurnID)
-		if turnID == "" {
-			turnID = "surface:" + item.Envelope.SurfaceID
-		}
-		persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
-			ID:        a2ui.EventID(item.Envelope.SurfaceID, item.Envelope.Revision),
-			SessionID: sessionID,
-			TurnID:    turnID,
-			Type:      a2ui.SurfaceEventType,
-			AgentName: agentName,
-			Content:   string(content),
-			Timestamp: timestamp.UTC(),
-		})
-		if err != nil {
-			return SurfacePublishResult{}, fmt.Errorf("session: append surface event: %w", err)
-		}
-		if persisted.Sequence > through {
-			through = persisted.Sequence
-		}
-		if !inserted {
-			if persisted.Content != string(content) {
-				return SurfacePublishResult{}, a2ui.Errorf(
-					a2ui.ReasonIntegrityError,
-					"/surfaceId",
-					"event %q already exists with different content",
-					persisted.ID,
-				)
-			}
-			continue
-		}
-		m.publishSessionEventByID(ctx, sessionID, persisted)
+	through, err := m.appendAppliedSurfaceEvents(ctx, sessionID, batch.TurnID, applied, timestamp, agentName)
+	if err != nil {
+		return SurfacePublishResult{}, err
 	}
 	m.storeSurfaceState(sessionID, next, through)
 	result := SurfacePublishResult{Surfaces: make([]SurfaceSummary, 0, len(applied))}
@@ -149,6 +109,69 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 		})
 	}
 	return result, nil
+}
+
+func checkSurfaceRevision(state *surfaceSessionState, batch SurfaceBatch) error {
+	if batch.ExpectedRevision <= 0 {
+		return nil
+	}
+	current := state.surfaces[batch.ExpectedSurfaceID]
+	if current == nil || current.Deleted || current.Revision != batch.ExpectedRevision {
+		return a2ui.Errorf(
+			a2ui.ReasonStaleRevision,
+			"/expected_revision",
+			"surface revision changed",
+		)
+	}
+	return nil
+}
+
+func (m *Manager) appendAppliedSurfaceEvents(
+	ctx context.Context,
+	sessionID, turnID string,
+	applied []a2ui.Applied,
+	timestamp time.Time,
+	agentName string,
+) (int64, error) {
+	var through int64
+	for _, item := range applied {
+		content, err := json.Marshal(item.Envelope)
+		if err != nil {
+			return 0, fmt.Errorf("session: encode surface envelope: %w", err)
+		}
+		eventTurnID := strings.TrimSpace(turnID)
+		if eventTurnID == "" {
+			eventTurnID = "surface:" + item.Envelope.SurfaceID
+		}
+		persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
+			ID:        a2ui.EventID(item.Envelope.SurfaceID, item.Envelope.Revision),
+			SessionID: sessionID,
+			TurnID:    eventTurnID,
+			Type:      a2ui.SurfaceEventType,
+			AgentName: agentName,
+			Content:   string(content),
+			Timestamp: timestamp.UTC(),
+		})
+		if err != nil {
+			return 0, fmt.Errorf("session: append surface event: %w", err)
+		}
+		if persisted.Sequence > through {
+			through = persisted.Sequence
+		}
+		if !inserted {
+			if persisted.Content != string(content) {
+				return 0, a2ui.Errorf(
+					a2ui.ReasonIntegrityError,
+					"/surfaceId",
+					"event %q already exists with different content",
+					persisted.ID,
+				)
+			}
+			continue
+		}
+		m.publishSessionEventByID(ctx, sessionID, persisted)
+	}
+	return through, nil
 }
 
 // PublishSurfaceRef records one parent-side reference to a hosted child
@@ -294,9 +317,7 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 		surfaces: make(map[string]*a2ui.Surface, len(cached.surfaces)),
 		through:  cached.through,
 	}
-	for id, surface := range cached.surfaces {
-		state.surfaces[id] = surface
-	}
+	maps.Copy(state.surfaces, cached.surfaces)
 	after := state.through
 	highWater := after
 	for {

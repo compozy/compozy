@@ -68,19 +68,31 @@ type Message struct {
 	DeleteSurface    *DeleteSurface    `json:"deleteSurface,omitempty"`
 }
 
+const (
+	jsonKeyComponent = "component"
+	jsonTypeArray    = "array"
+)
+
+const (
+	messageKindCreateSurface    = "createSurface"
+	messageKindUpdateComponents = "updateComponents"
+	messageKindUpdateDataModel  = "updateDataModel"
+	messageKindDeleteSurface    = "deleteSurface"
+)
+
 // Kind reports the envelope kind carried by the message.
 func (m *Message) Kind() string {
 	switch {
 	case m == nil:
 		return ""
 	case m.CreateSurface != nil:
-		return "createSurface"
+		return messageKindCreateSurface
 	case m.UpdateComponents != nil:
-		return "updateComponents"
+		return messageKindUpdateComponents
 	case m.UpdateDataModel != nil:
-		return "updateDataModel"
+		return messageKindUpdateDataModel
 	case m.DeleteSurface != nil:
-		return "deleteSurface"
+		return messageKindDeleteSurface
 	default:
 		return ""
 	}

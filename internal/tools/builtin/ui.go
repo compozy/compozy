@@ -49,7 +49,8 @@ func uiDescriptors() []toolspkg.Descriptor {
 		"ui",
 		"UI Surface",
 		"Publish A2UI 1.0 surfaces (createSurface, updateComponents, updateDataModel, deleteSurface) into this session. "+
-			"Messages are validated against the closed compozy/ui/v1 catalog; a rejected message returns code, reason and path so you can fix it in the same turn.",
+			"Messages are validated against the closed compozy/ui/v1 catalog; a rejected message returns code, reason "+
+			"and path so you can fix it in the same turn.",
 		uiInputSchema,
 		toolspkg.RiskMutating,
 		false,

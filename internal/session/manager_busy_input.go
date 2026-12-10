@@ -38,19 +38,11 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		return SendPromptResult{}, err
 	}
 	defer releaseMove()
-	if opts.SurfaceAction != nil {
-		if !humanPromptCaller(opts.Caller) || opts.Caller.AppIngress {
-			return SendPromptResult{}, errors.New("session: surface actions require a human caller")
-		}
-		if opts.AllowCommands || opts.InstanceTarget != nil {
-			return SendPromptResult{}, errors.New("session: surface actions cannot target commands or agent instances")
-		}
-		releaseSurface, lockErr := m.lockSurfaces(ctx, id)
-		if lockErr != nil {
-			return SendPromptResult{}, lockErr
-		}
-		defer releaseSurface()
+	releaseSurface, err := m.prepareSurfaceAction(ctx, id, opts)
+	if err != nil {
+		return SendPromptResult{}, err
 	}
+	defer releaseSurface()
 	if len(opts.RefuseIfStoppedBy) != 0 {
 		ctx = context.WithValue(ctx, promptStopActorsKey{}, opts.RefuseIfStoppedBy)
 	}

@@ -171,6 +171,10 @@ func (v *Validator) ValidateAction(surface *Surface, raw json.RawMessage, expect
 			component.Kind,
 		)
 	}
+	return validateActionContext(surface, action)
+}
+
+func validateActionContext(surface *Surface, action Action) error {
 	if len(action.Action.Context) > MaxActionContextBytes {
 		return Errorf(
 			ReasonBudgetExceeded,
@@ -180,27 +184,29 @@ func (v *Validator) ValidateAction(surface *Surface, raw json.RawMessage, expect
 			MaxActionContextBytes,
 		)
 	}
-	if len(surface.Actions) > 0 {
-		spec, ok := surface.Actions[action.Action.Name]
-		if !ok {
-			return Errorf(
-				ReasonUnknownAction,
-				"/action/name",
-				"action %q is not declared by surface %q",
-				action.Action.Name,
-				surface.ID,
-			)
-		}
-		if len(spec.Params) > 0 {
-			if err := validateSchemaBytes(spec.Params, action.Action.Context); err != nil {
-				return Errorf(
-					ReasonInvalidValue,
-					"/action/context",
-					"context does not match the action params schema: %s",
-					err,
-				)
-			}
-		}
+	if len(surface.Actions) == 0 {
+		return nil
+	}
+	spec, ok := surface.Actions[action.Action.Name]
+	if !ok {
+		return Errorf(
+			ReasonUnknownAction,
+			"/action/name",
+			"action %q is not declared by surface %q",
+			action.Action.Name,
+			surface.ID,
+		)
+	}
+	if len(spec.Params) == 0 {
+		return nil
+	}
+	if err := validateSchemaBytes(spec.Params, action.Action.Context); err != nil {
+		return Errorf(
+			ReasonInvalidValue,
+			"/action/context",
+			"context does not match the action params schema: %s",
+			err,
+		)
 	}
 	return nil
 }

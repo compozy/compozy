@@ -110,8 +110,8 @@ func TestApplyBatchRejectsDuplicateCreate(t *testing.T) {
 	if !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("ApplyBatch() error = %v, want integrity error", err)
 	}
-	var named *Error
-	if !errors.As(err, &named) {
+	named, ok := errors.AsType[*Error](err)
+	if !ok {
 		t.Fatalf("error is not a named *Error: %v", err)
 	}
 	if named.Reason != ReasonIntegrityError {
@@ -122,8 +122,7 @@ func TestApplyBatchRejectsDuplicateCreate(t *testing.T) {
 func TestApplyBatchRecreateAfterDeleteResumesRevision(t *testing.T) {
 	t.Parallel()
 	validator := mustValidator(t)
-	original := wireCreateSurface(t)
-	recreated := strings.Replace(string(original), `"surfaceId":"booking"`, `"surfaceId":"booking"`, 1)
+	recreated := wireCreateSurface(t)
 	deleteMessage := json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"booking"}}`)
 	applied, _, err := validator.ApplyBatch(nil, []json.RawMessage{
 		original,
@@ -221,8 +220,8 @@ func TestValidationReasons(t *testing.T) {
 			if err == nil {
 				t.Fatalf("ApplyBatch() accepted %s", test.name)
 			}
-			var named *Error
-			if !errors.As(err, &named) {
+			named, ok := errors.AsType[*Error](err)
+			if !ok {
 				t.Fatalf("error %v is not a named *Error", err)
 			}
 			if named.Reason != test.reason {
@@ -255,8 +254,6 @@ func TestBudgets(t *testing.T) {
 		}
 		tooDeep = append(tooDeep, fmt.Sprintf(`{"id":"n%d","component":"Card","child":%s}`, index, child))
 	}
-	tooDeep[0] = strings.Replace(tooDeep[0], `"n0"`, `"n0"`, 1)
-
 	tests := []struct {
 		name string
 		raw  string
