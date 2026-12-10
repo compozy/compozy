@@ -122,6 +122,7 @@ const (
 	EntryKindCompaction EntryKind = "compaction"
 	EntryKindReport     EntryKind = "report"
 	EntryKindSurface    EntryKind = "surface"
+	EntryKindSurfaceRef EntryKind = "surface_ref"
 
 	EntryKindComponent EntryKind = "component"
 )

@@ -112,9 +112,9 @@ func AssembleContext(ctx context.Context, events []store.SessionEvent) ([]Messag
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// A surface lands beside the running turn; it must not split the
-		// assistant message it interrupts.
-		if sessionEvent.Type == a2ui.SurfaceEventType {
+		// A surface or surface reference lands beside the running turn; it must
+		// not split the assistant message it interrupts.
+		if sessionEvent.Type == a2ui.SurfaceEventType || sessionEvent.Type == a2ui.SurfaceRefEventType {
 			continue
 		}
 		processTranscriptEvent(&messages, &assistant, toolStates, parseEvent(sessionEvent))

@@ -23,6 +23,20 @@ type SurfaceBatch struct {
 	Messages          []json.RawMessage
 }
 
+// SurfaceRefBatch is one parent-side reference to a hosted child session's
+// surface. The child owns the surface state; the parent only points at it.
+type SurfaceRefBatch struct {
+	Timestamp      time.Time
+	SessionID      string
+	ChildSessionID string
+	SurfaceID      string
+	Revision       int
+	CatalogID      string
+	Deleted        bool
+	TurnID         string
+	AgentName      string
+}
+
 // SurfaceSummary is the minimal acknowledgement for one accepted surface.
 type SurfaceSummary struct {
 	SurfaceID string `json:"surface_id"`
@@ -135,6 +149,80 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 		})
 	}
 	return result, nil
+}
+
+// PublishSurfaceRef records one parent-side reference to a hosted child
+// surface revision. The reference is idempotent per revision and never copies
+// the child's components or data model.
+func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) error {
+	sessionID := strings.TrimSpace(ref.SessionID)
+	childSessionID := strings.TrimSpace(ref.ChildSessionID)
+	surfaceID := strings.TrimSpace(ref.SurfaceID)
+	if sessionID == "" || childSessionID == "" || surfaceID == "" || ref.Revision < 1 {
+		return a2ui.Errorf(
+			a2ui.ReasonInvalidMessage,
+			"/surface_ref",
+			"surface reference requires a parent, a child, a surface id, and a revision",
+		)
+	}
+	if sessionID == childSessionID {
+		return a2ui.Errorf(
+			a2ui.ReasonInvalidMessage,
+			"/surface_ref",
+			"a surface reference must point at a child session",
+		)
+	}
+	content, err := json.Marshal(a2ui.SurfaceRef{
+		ChildSessionID: childSessionID,
+		SurfaceID:      surfaceID,
+		Revision:       ref.Revision,
+		CatalogID:      strings.TrimSpace(ref.CatalogID),
+		Deleted:        ref.Deleted,
+	})
+	if err != nil {
+		return fmt.Errorf("session: encode surface reference: %w", err)
+	}
+	timestamp := ref.Timestamp
+	if timestamp.IsZero() {
+		timestamp = m.now()
+	}
+	agentName := strings.TrimSpace(ref.AgentName)
+	if agentName == "" {
+		info, err := m.Status(ctx, sessionID)
+		if err != nil {
+			return fmt.Errorf("session: resolve surface reference owner for %q: %w", sessionID, err)
+		}
+		agentName = info.AgentName
+	}
+	turnID := strings.TrimSpace(ref.TurnID)
+	if turnID == "" {
+		turnID = "surface-ref:" + childSessionID
+	}
+	persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
+		ID:        a2ui.SurfaceRefEventID(childSessionID, surfaceID, ref.Revision),
+		SessionID: sessionID,
+		TurnID:    turnID,
+		Type:      a2ui.SurfaceRefEventType,
+		AgentName: agentName,
+		Content:   string(content),
+		Timestamp: timestamp.UTC(),
+	})
+	if err != nil {
+		return fmt.Errorf("session: append surface reference: %w", err)
+	}
+	if !inserted {
+		if persisted.Content != string(content) {
+			return a2ui.Errorf(
+				a2ui.ReasonIntegrityError,
+				"/surface_id",
+				"surface reference %q already exists with different content",
+				persisted.ID,
+			)
+		}
+		return nil
+	}
+	m.publishSessionEventByID(ctx, sessionID, persisted)
+	return nil
 }
 
 // Surface returns the live folded state of one surface.

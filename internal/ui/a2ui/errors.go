@@ -19,6 +19,14 @@ const SurfaceEventType = "session.surface"
 // PartType is the transcript data-part a projected surface renders from.
 const PartType = "data-compozy-surface"
 
+// SurfaceRefEventType is the parent-side durable reference to a hosted
+// subagent's surface. It carries no surface content, only the child identity.
+const SurfaceRefEventType = "session.surface_ref"
+
+// PartTypeRef is the transcript data-part a hosted subagent surface reference
+// renders from.
+const PartTypeRef = "data-compozy-surface-ref"
+
 // CatalogID is the only catalog a Compozy surface may reference.
 const CatalogID = "compozy/ui/v1"
 

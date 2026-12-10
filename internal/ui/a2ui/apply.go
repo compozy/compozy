@@ -19,6 +19,12 @@ func EventID(surfaceID string, revision int) string {
 	return fmt.Sprintf("surface:%s:%d", surfaceID, revision)
 }
 
+// SurfaceRefEventID is the deterministic parent-side event id for one accepted
+// child surface message. A retried publish appends nothing new.
+func SurfaceRefEventID(childSessionID, surfaceID string, revision int) string {
+	return fmt.Sprintf("surface-ref:%s:%s:%d", childSessionID, surfaceID, revision)
+}
+
 // ApplyBatch validates every message, folds it into surface state, and returns
 // the accepted envelopes. Nothing is returned unless the whole batch is valid.
 func (v *Validator) ApplyBatch(

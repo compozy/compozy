@@ -200,6 +200,16 @@ func (s *Surface) Payload() Payload {
 	return payload
 }
 
+// SurfaceRef is the durable parent-side reference to a hosted child session's
+// surface. It carries identity and revision only; the child owns the content.
+type SurfaceRef struct {
+	ChildSessionID string `json:"child_session_id"`
+	SurfaceID      string `json:"surface_id"`
+	Revision       int    `json:"revision"`
+	CatalogID      string `json:"catalog_id,omitempty"`
+	Deleted        bool   `json:"deleted,omitempty"`
+}
+
 // Envelope is the durable event body for one accepted surface message.
 type Envelope struct {
 	SurfaceID string          `json:"surface_id"`
