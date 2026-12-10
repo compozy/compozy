@@ -69,7 +69,7 @@ func decodePromptOrigin(raw json.RawMessage) (*acp.PromptOriginMeta, error) {
 // a leading operator-authored section above the attribution. The sender's text
 // cannot open that section's envelope: its tag is neutralized below the header.
 func promptOriginMessageAfter(origin *acp.PromptOriginMeta, message string, sections []acp.PromptSection) string {
-	if !origin.IsSessionMessage() {
+	if !attributedPromptOrigin(origin) {
 		return message
 	}
 	for _, section := range sections {
@@ -99,7 +99,7 @@ func (m *Manager) attributeProviderPrompt(
 
 func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 	origin = acp.ClonePromptOriginMeta(origin)
-	if !origin.IsSessionMessage() {
+	if !attributedPromptOrigin(origin) {
 		return message
 	}
 	if origin.Kind == acp.PromptOriginKindOperator {
@@ -122,6 +122,12 @@ func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 		reply,
 		message,
 	)
+}
+
+// attributedPromptOrigin reports whether a provider prompt needs a sender header.
+// Session messages and operator prompts sent through an extension both carry one.
+func attributedPromptOrigin(origin *acp.PromptOriginMeta) bool {
+	return origin.IsSessionMessage() || (origin != nil && origin.Kind == acp.PromptOriginKindOperator)
 }
 
 func originHop(origin *acp.PromptOriginMeta) int {
