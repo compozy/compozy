@@ -1,134 +1,120 @@
 {
-  "capabilities": {
-    "provides": [
-      "session.subscriber",
-      "tool.provider",
-      "view.provider"
-    ]
-  },
-  "extension": {
-    "description": "Spec authoring and agent-led delivery in isolated worktrees.",
-    "min_compozy_version": "0.3.0-beta.1",
-    "name": "spec-cycle",
-    "version": "0.7.0"
-  },
-  "permissions": {
-    "requires": [
-      "panels/badge",
-      "sessions/annotate",
-      "sessions/events",
-      "sessions/list",
-      "sessions/status",
-      "sessions/usage",
-      "view/patch"
-    ]
-  },
-  "resources": {
-    "agents": [
-      {
-        "path": "agents"
-      }
-    ],
-    "session_panels": [
-      {
-        "id": "spec-cycle",
-        "kind": "blocks",
-        "title": "Spec Cycle",
-        "icon": "list-checks",
-        "activation": {
-          "annotation": {
-            "namespace": "spec-cycle",
-            "kinds": [
-              "conductor"
-            ]
-          }
-        },
-        "program": true,
-        "source": {
-          "tool": "ext__spec_cycle__panel_read"
-        },
-        "default_size": "45%"
-      }
-    ],
-    "skills": [
-      {
-        "path": "skills"
-      }
-    ],
-    "tools": {
-      "attach": {
-        "backend": {
-          "handler": "attach",
-          "kind": "extension_host"
-        },
-        "concurrency_safe": true,
-        "description": "Attach the calling spec-cycle session to its spec directory.",
-        "display_title": "Attach spec folder",
-        "handler": "attach",
-        "input_schema": {
-          "type": "object",
-          "properties": {
-            "spec_dir": {
-              "type": "string",
-              "minLength": 1
+    "capabilities": {
+        "provides": ["session.subscriber", "tool.provider", "view.provider"]
+    },
+    "extension": {
+        "description": "Spec authoring and agent-led delivery in isolated worktrees.",
+        "min_compozy_version": "0.3.0-beta.1",
+        "name": "spec-cycle",
+        "version": "0.7.0"
+    },
+    "permissions": {
+        "requires": [
+            "panels/badge",
+            "sessions/annotate",
+            "sessions/events",
+            "sessions/list",
+            "sessions/status",
+            "sessions/usage",
+            "view/patch"
+        ]
+    },
+    "resources": {
+        "agents": [
+            {
+                "path": "agents"
             }
-          },
-          "required": [
-            "spec_dir"
-          ],
-          "additionalProperties": false
-        },
-        "read_only": false,
-        "risk": "mutating",
-        "visibility": "model"
-      },
-      "panel_read": {
-        "backend": {
-          "handler": "panel_read",
-          "kind": "extension_host"
-        },
-        "concurrency_safe": true,
-        "description": "Read the Spec Cycle panel for a conductor session.",
-        "display_title": "Read Spec Cycle panel",
-        "handler": "panel_read",
-        "input_schema": {
-          "type": "object",
-          "properties": {
-            "session_id": {
-              "type": "string",
-              "minLength": 1
-            },
-            "tab": {
-              "type": "string"
-            },
-            "after": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Only include activity after this Unix timestamp in milliseconds."
-            },
-            "limit": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 200
+        ],
+        "session_panels": [
+            {
+                "id": "spec-cycle",
+                "kind": "blocks",
+                "title": "Spec Cycle",
+                "icon": "list-checks",
+                "activation": {
+                    "annotation": {
+                        "namespace": "spec-cycle",
+                        "kinds": ["conductor"]
+                    }
+                },
+                "program": true,
+                "source": {
+                    "tool": "ext__spec_cycle__panel_read"
+                },
+                "default_size": "45%"
             }
-          },
-          "required": [
-            "session_id"
-          ],
-          "additionalProperties": false
-        },
-        "read_only": true,
-        "risk": "read",
-        "visibility": "model"
-      }
+        ],
+        "skills": [
+            {
+                "path": "skills"
+            }
+        ],
+        "tools": {
+            "attach": {
+                "backend": {
+                    "handler": "attach",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Attach the calling spec-cycle session to its spec directory.",
+                "display_title": "Attach spec folder",
+                "handler": "attach",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "spec_dir": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    "required": ["spec_dir"],
+                    "additionalProperties": false
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "panel_read": {
+                "backend": {
+                    "handler": "panel_read",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read the Spec Cycle panel for a conductor session.",
+                "display_title": "Read Spec Cycle panel",
+                "handler": "panel_read",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "session_id": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "tab": {
+                            "type": "string"
+                        },
+                        "after": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Only include activity after this Unix timestamp in milliseconds."
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 200
+                        }
+                    },
+                    "required": ["session_id"],
+                    "additionalProperties": false
+                },
+                "read_only": true,
+                "risk": "read",
+                "visibility": "model"
+            }
+        }
+    },
+    "subprocess": {
+        "command": "{{compozy_executable}}",
+        "args": ["__internal", "extension-provider", "spec-cycle"]
     }
-  },
-  "subprocess": {
-    "command": "{{compozy_executable}}",
-    "args": [
-      "__internal",
-      "extension-provider",
-      "spec-cycle"
-    ]
-  }
 }
