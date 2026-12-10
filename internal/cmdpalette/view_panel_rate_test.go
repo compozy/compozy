@@ -271,11 +271,11 @@ func testIndependentPanelHosts(t *testing.T) {
 		t.Fatal("two panel hosts replayed a shared view")
 	}
 	for _, host := range []struct {
-		token  SessionToken
-		opened ViewSessionOpenResult
-	}{{first, left}, {second, right}} {
-		if err := service.AdmitEvent(t.Context(), host.token, ViewEvent{
-			Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: host.opened.FirstFrame.Revision,
+		token    *SessionToken
+		revision string
+	}{{&first, left.FirstFrame.Revision}, {&second, right.FirstFrame.Revision}} {
+		if err := service.AdmitEvent(t.Context(), *host.token, ViewEvent{
+			Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: host.revision,
 		}); err != nil {
 			t.Fatalf("host could not send its first event: %v", err)
 		}

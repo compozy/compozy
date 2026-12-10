@@ -30,9 +30,36 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
+	t.Run("Should keep the latest tab when selection handlers execute out of order", testPanelTabSequence)
 	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
 	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
 	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testPanelTabSequence(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	view := openActivityView(t, p, c)
+	selectTab := func(tab string, sequence int64) {
+		t.Helper()
+		err := p.panelEvent(t.Context(), sdk.PanelEvent{
+			ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: sequence, Args: []any{tab}},
+			Name:      "tab.select", Updates: &panelTestUpdates{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	selectTab(overviewTab, 2)
+	selectTab(messagesTab, 1)
+	if view.input.Tab != overviewTab {
+		t.Fatalf("delayed tab selection replaced the latest choice: %q", view.input.Tab)
+	}
+	selectTab(messagesTab, 3)
+	if view.input.Tab != messagesTab {
+		t.Fatalf("newer tab selection was ignored: %q", view.input.Tab)
+	}
 }
 
 func testPanelBoundedFeed(t *testing.T) {

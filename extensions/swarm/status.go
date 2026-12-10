@@ -158,7 +158,8 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 }
 
 func readOnlySwarmStatus(id string) statusResult {
-	return statusResult{swarmSummary: swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}}
+	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}
+	return statusResult{swarmSummary: summary}
 }
 
 func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {

@@ -66,10 +66,8 @@ func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled b
 	if err != nil {
 		return err
 	}
-	rotateDefaultLifecycle := enabled && !usesProfileLifecycleToken(profileID)
-	rotateProfileLifecycle := enabled && usesProfileLifecycleToken(profileID)
 	nextLifecycleToken := ""
-	if rotateDefaultLifecycle || rotateProfileLifecycle {
+	if enabled {
 		nextLifecycleToken, err = store.NewID("extstate")
 		if err != nil {
 			return fmt.Errorf("extension: generate lifecycle token for %q: %w", trimmedName, err)
@@ -90,29 +88,11 @@ func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled b
 		if !exists {
 			return &ExtensionNotFoundError{Name: trimmedName}
 		}
-		if rotateDefaultLifecycle {
-			if _, err := tx.ExecContext(
-				ctx,
-				`UPDATE extensions SET lifecycle_token = ? WHERE name = ?`,
-				nextLifecycleToken,
-				trimmedName,
-			); err != nil {
-				return fmt.Errorf("extension: rotate lifecycle token for %q: %w", trimmedName, err)
-			}
-		}
-		if rotateProfileLifecycle {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO extension_profile_lifecycle
-				(extension_name, profile_id, lifecycle_token)
-				SELECT e.name, p.id, ?3 FROM extensions e JOIN profiles p ON p.id = ?2 WHERE e.name = ?1
-				ON CONFLICT (extension_name, profile_id) DO UPDATE SET lifecycle_token = excluded.lifecycle_token`,
-				trimmedName, profileID, nextLifecycleToken,
-			); err != nil {
-				return fmt.Errorf("extension: rotate profile lifecycle token for %q: %w", trimmedName, err)
-			}
-		}
-
 		var updateErr error
 		if enabled {
+			if err := rotateEnabledLifecycleToken(ctx, tx, trimmedName, profileID, nextLifecycleToken); err != nil {
+				return err
+			}
 			_, updateErr = tx.ExecContext(
 				ctx,
 				`DELETE FROM extension_profile_enablement WHERE extension_name = ? AND profile_id = ?`,
@@ -137,6 +117,24 @@ func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled b
 		return err
 	}
 	r.invalidateEnabledBundledNames()
+	return nil
+}
+
+func rotateEnabledLifecycleToken(ctx context.Context, tx *store.WriteTx, name, profileID, token string) error {
+	if usesProfileLifecycleToken(profileID) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO extension_profile_lifecycle
+			(extension_name, profile_id, lifecycle_token)
+			SELECT e.name, p.id, ?3 FROM extensions e JOIN profiles p ON p.id = ?2 WHERE e.name = ?1
+			ON CONFLICT (extension_name, profile_id) DO UPDATE SET lifecycle_token = excluded.lifecycle_token`,
+			name, profileID, token,
+		); err != nil {
+			return fmt.Errorf("extension: rotate profile lifecycle token for %q: %w", name, err)
+		}
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE extensions SET lifecycle_token = ? WHERE name = ?`, token, name); err != nil {
+		return fmt.Errorf("extension: rotate lifecycle token for %q: %w", name, err)
+	}
 	return nil
 }
 

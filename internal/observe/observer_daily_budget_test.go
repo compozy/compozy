@@ -360,6 +360,7 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		ctx := testutil.Context(t)
 		h := newHarness(t)
 		sess := newSession("usage-window-ledger", session.StateActive, h.workspace, h.now)
+		WithUsageWindowPageSize(1)(h.observer)
 		h.observeSessionCreated(t, sess)
 		owner := store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: h.workspaceID}
 		ledger, err := sessiondb.OpenSessionDB(
@@ -375,6 +376,19 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 				t.Error(err)
 			}
 		})
+		recordDone := func(id string, event acp.AgentEvent) {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
+				ID: id, SessionID: sess.ID, TurnID: event.TurnID, Type: event.Type,
+				AgentName: sess.AgentName, Content: content, Timestamp: event.Timestamp,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		from, to := h.now.Add(time.Minute), h.now.Add(5*time.Minute)
 		const waitingTurn = "waiting-turn"
 		const legacyZero = "legacy-zero-turn"
@@ -392,36 +406,17 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		} {
 			event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: row.turn, Timestamp: row.done,
 				Usage: &acp.TokenUsage{TurnID: row.turn, TotalTokens: new(row.tokens), Timestamp: row.sample}}
-			content, err := transcript.MarshalAgentEvent(event)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
-				ID: row.turn + "-event", SessionID: sess.ID, TurnID: row.turn, Type: event.Type,
-				AgentName: sess.AgentName, Content: content, Timestamp: row.done,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			recordDone(row.turn+"-event", event)
 			if row.turn == waitingTurn {
 				waiting = event
 			} else {
 				h.observer.OnAgentEvent(ctx, sess.ID, event)
 			}
 		}
-		cancelled := acp.AgentEvent{
-			Type: acp.EventTypeDone, TurnID: "local-cancel", Timestamp: from,
-			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
-		}
-		content, err := transcript.MarshalAgentEvent(cancelled)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
-			ID: "local-cancel-event", SessionID: sess.ID, TurnID: cancelled.TurnID, Type: cancelled.Type,
-			AgentName: sess.AgentName, Content: content, Timestamp: cancelled.Timestamp,
-		}); err != nil {
-			t.Fatal(err)
-		}
+		recordDone("goal-command-completed:goal-command", acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "goal-command", Timestamp: from,
+			PromptStopReason: acp.PromptStopReasonEndTurn,
+		})
 		// Simulate the old ambiguous receipt produced before the presence column.
 		if _, err := h.registry.DB().ExecContext(ctx, `UPDATE token_usage_receipts SET has_token_telemetry = FALSE
 			WHERE session_id = ? AND turn_id = ?`, sess.ID, legacyZero); err != nil {
@@ -429,6 +424,13 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		}
 		q := store.TokenStatsQuery{SessionID: sess.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
 			From: from, To: to}
+		empty := q
+		empty.From, empty.To = to.Add(time.Minute), to.Add(2*time.Minute)
+		noUsage, err := h.observer.QueryTokenStats(ctx, empty)
+		if err != nil || len(noUsage) != 1 || !noUsage[0].ReceiptCoverageComplete ||
+			noUsage[0].TurnCount != 0 || noUsage[0].TotalTokens == nil || *noUsage[0].TotalTokens != 0 {
+			t.Fatalf("empty retained window = %+v, %v", noUsage, err)
+		}
 		got, err := h.observer.QueryTokenStats(ctx, q)
 		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 3 ||
 			got[0].TotalTokens == nil || *got[0].TotalTokens != 5 {
@@ -446,24 +448,32 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		if err != nil || !confirmed {
 			t.Fatalf("explicit zero was not recovered from its Done event: %t, %v", confirmed, err)
 		}
+		canceled := acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "synthetic-cancel", Timestamp: from,
+			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
+		}
+		recordDone("synthetic-cancel-event", canceled)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			t.Fatalf("usage window with unreceipted synthetic cancellation = %+v, %v", got, err)
+		}
+		canceled.Usage = &acp.TokenUsage{TurnID: canceled.TurnID, TotalTokens: new(int64(7)), Timestamp: h.now}
+		h.observer.OnAgentEvent(ctx, sess.ID, canceled)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 17 {
+			t.Fatalf("usage window with receipted synthetic cancellation = %+v, %v", got, err)
+		}
 		missing := acp.AgentEvent{
 			Type: acp.EventTypeDone, TurnID: "provider-cancel", Timestamp: from,
 			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
 		}.WithDailyBudgetUsageEvidence(false, true)
-		content, err = transcript.MarshalAgentEvent(missing)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
-			ID: "provider-cancel-event", SessionID: sess.ID, TurnID: missing.TurnID, Type: missing.Type,
-			AgentName: sess.AgentName, Content: content, Timestamp: missing.Timestamp,
-		}); err != nil {
-			t.Fatal(err)
-		}
+		recordDone("provider-cancel-event", missing)
 		h.observer.OnAgentEvent(ctx, sess.ID, missing)
 		got, err = h.observer.QueryTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
-			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 5 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 17 {
 			t.Fatalf("unknown provider usage was misclassified: %+v, %v", got, err)
 		}
 	})

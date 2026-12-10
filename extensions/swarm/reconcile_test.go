@@ -35,6 +35,34 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should preserve the roster when the annotated catalog is incomplete", testReconcileIncomplete)
 	t.Run("Should reject archived leads regardless of pause cause and discard superseded samples", testReconcileEpoch)
 	t.Run("Should checkpoint backfilled usage and invalidate a stale complete sample", testFinishedUsageRecovery)
+	t.Run("Should display the live finish cost as estimated before backfill", testFinishUsageEstimate)
+}
+
+func testFinishUsageEstimate(t *testing.T) {
+	t.Parallel()
+	_, c, _, host := reconciliationFixture(t)
+	host.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{{
+				SessionID: c.caller.SessionID,
+				Usage: contracts.SessionUsage{
+					TotalTokens: new(int64(30)), TotalCost: new(0.01), CostCurrency: "USD",
+				},
+			}},
+		}
+		return true, nil
+	}
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Finished the work."}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := status(t.Context(), c, statusInput{})
+	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
+		!strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
+		t.Fatalf("finished usage before backfill = %+v (%q), %v", got.Usage, panelUsage(got).Text, err)
+	}
 }
 
 func testReconcileEpoch(t *testing.T) {

@@ -242,7 +242,10 @@ func (g *ObserveRepo) insertTokenUsageReceipt(
 	if err != nil {
 		return nil, fmt.Errorf("store: insert token receipt for session %q: %w", stats.SessionID, err)
 	}
-	if rows == 1 && receipt.OwnershipUnresolved != 0 {
+	if rows != 1 {
+		return nil, nil
+	}
+	if receipt.OwnershipUnresolved != 0 {
 		if err := markUnresolvedBudgetReceipt(ctx, queries, receipt.SessionID, daily.UpdatedAt); err != nil {
 			return nil, fmt.Errorf(
 				"store: preserve uncertain budget receipt for session %q: %w",
@@ -251,13 +254,10 @@ func (g *ObserveRepo) insertTokenUsageReceipt(
 			)
 		}
 	}
-	if rows == 1 && receipt.InstanceID != "" {
+	if receipt.InstanceID != "" {
 		if err := projectDailyBudgetReceipt(ctx, queries, receipt); err != nil {
 			return nil, fmt.Errorf("store: project daily budget receipt for session %q: %w", stats.SessionID, err)
 		}
-	}
-	if rows != 1 {
-		return nil, nil
 	}
 	return &receipt, nil
 }

@@ -29,6 +29,7 @@ type swarmPanelView struct {
 	updates    sdk.PanelSession
 	hidden     bool
 	needsReset bool
+	tabSeq     int64
 }
 
 func (p *provider) panelHandlers() sdk.PanelHandlers {
@@ -77,6 +78,17 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
+	if event.Name == "tab.select" {
+		if len(event.Args) != 1 || event.Seq <= view.tabSeq {
+			return nil
+		}
+		if _, ok := event.Args[0].(string); !ok {
+			return nil
+		}
+		// Requests can execute out of admission order. Keep the latest tab intent
+		// even when the current selection already matches it.
+		view.tabSeq = event.Seq
+	}
 	if handled, err := view.activityProgressEvent(ctx, event); handled {
 		return err
 	}

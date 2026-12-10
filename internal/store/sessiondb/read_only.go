@@ -298,6 +298,26 @@ func (s *ReadOnlySessionDB) Query(
 	return events, nil
 }
 
+// EventWindowSequences finds the sequence bounds for events in [since, until).
+// Both bounds are zero when the time window has no matching events.
+func (s *ReadOnlySessionDB) EventWindowSequences(
+	ctx context.Context, kind string, since, until time.Time,
+) (first, last int64, err error) {
+	if s == nil || s.db == nil {
+		return 0, 0, errors.New("store: read-only session database is required")
+	}
+	if ctx == nil {
+		return 0, 0, errors.New("store: query event window context is required")
+	}
+	bounds, err := sqlcgen.New(s.db).EventWindowSequences(ctx, sqlcgen.EventWindowSequencesParams{
+		EventType: kind, Since: store.FormatTimestamp(since), Until: store.FormatTimestamp(until),
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("store: locate read-only event window sequences: %w", err)
+	}
+	return bounds.FirstSequence, bounds.LastSequence, nil
+}
+
 // MaxEventSequence returns the current highest per-session event sequence.
 func (s *ReadOnlySessionDB) MaxEventSequence(ctx context.Context) (int64, error) {
 	if s == nil || s.db == nil {

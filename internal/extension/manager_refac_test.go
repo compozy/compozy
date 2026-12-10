@@ -547,12 +547,12 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
 			env := newRegistryTestEnv(t)
-			dir, manifest, checksum := createRegistryTestExtension(t, "default-crash", registryManifestOptions{})
+			fixture := createManagerTestExtension(t, managerTestManifest("default-crash", managerManifestOptions{}), nil)
 			scope := InstallationScope{ProfileID: store.DefaultProfileID}
-			if err := env.registry.Install(manifest, dir, checksum, WithInstallScope(scope)); err != nil {
+			if err := env.registry.Install(fixture.manifest, fixture.dir, fixture.checksum, WithInstallScope(scope)); err != nil {
 				t.Fatal(err)
 			}
-			key := InstanceKey{Name: manifest.Name, ProfileID: store.DefaultProfileID}
+			key := InstanceKey{Name: fixture.manifest.Name, ProfileID: store.DefaultProfileID}
 			newManager := func(registry *Registry, launcher *fakeLauncher) *Manager {
 				m := NewManager(
 					registry,
@@ -593,7 +593,7 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 				t.Fatal(err)
 			}
 			reopened := NewRegistry(env.db)
-			enabled, err := reopened.IsEnabledForProfile(manifest.Name, store.DefaultProfileID)
+			enabled, err := reopened.IsEnabledForProfile(key.Name, store.DefaultProfileID)
 			if err != nil || enabled {
 				t.Fatalf("crash disable did not survive a new registry: enabled=%t, %v", enabled, err)
 			}
@@ -602,7 +602,7 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			if second.launchCount() != 0 {
 				t.Fatal("the disabled default attachment restarted")
 			}
-			if err := reopened.Enable(manifest.Name); err != nil {
+			if err := reopened.Enable(key.Name); err != nil {
 				t.Fatal(err)
 			}
 			if err := restarted.RestartInstance(ctx, key); err != nil {

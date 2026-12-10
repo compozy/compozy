@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -18,6 +17,18 @@ import (
 type sessionUsageReceipts interface {
 	ListSessionUsageReceipts(context.Context, string, string, []string) ([]store.TokenUsageReceipt, error)
 	ConfirmZeroTokenUsageReceipts(context.Context, string, string, []string) error
+}
+
+const defaultUsageWindowPageSize = 128
+
+// WithUsageWindowPageSize sets the number of completed turns read per receipt batch.
+// Nonpositive values retain the default.
+func WithUsageWindowPageSize(size int) Option {
+	return func(observer *Observer) {
+		if size > 0 {
+			observer.usageWindowPageSize = size
+		}
+	}
 }
 
 // The durable Done timestamp defines both membership and coverage. Receipts are
@@ -50,16 +61,28 @@ func (o *Observer) queryTokenUsageWindow(
 		}
 	}()
 
-	query := store.EventQuery{Type: acp.EventTypeDone, Since: q.From, Until: q.To, Forward: true, Limit: 128}
+	first, last, err := ledger.EventWindowSequences(ctx, acp.EventTypeDone, q.From, q.To)
+	if err != nil {
+		return nil, fmt.Errorf("locate completed turns for %q: %w", q.SessionID, err)
+	}
 	stat := store.TokenStats{SessionID: q.SessionID, ReceiptCoverageComplete: true}
+	if first == 0 {
+		stat.TotalTokens = new(int64)
+		return []store.TokenStats{stat}, nil
+	}
+	query := store.EventQuery{
+		Type: acp.EventTypeDone, Since: q.From, Until: q.To, Forward: true,
+		AfterSequence: first - 1, Limit: o.usageWindowPageSize,
+	}
+	if last < math.MaxInt64 {
+		query.BeforeSequence = last + 1
+	}
 	seen := make(map[string]struct{})
-	hasEvents := false
-	for {
+	for query.AfterSequence < last {
 		rows, err := ledger.Query(ctx, query)
 		if err != nil {
 			return nil, fmt.Errorf("read completed turns for %q: %w", q.SessionID, err)
 		}
-		hasEvents = hasEvents || len(rows) > 0
 		if err := addUsageWindowPage(ctx, source, q, rows, seen, &stat); err != nil {
 			return nil, err
 		}
@@ -69,9 +92,6 @@ func (o *Observer) queryTokenUsageWindow(
 		query.AfterSequence = rows[len(rows)-1].Sequence
 	}
 	if stat.TurnCount == 0 {
-		if !hasEvents {
-			return nil, nil
-		}
 		stat.TotalTokens = new(int64)
 	}
 	return []store.TokenStats{stat}, nil
@@ -89,10 +109,12 @@ func addUsageWindowPage(
 		if err != nil {
 			return fmt.Errorf("decode completed turn %q: %w", row.ID, err)
 		}
-		if isLocalUsageCompletion(row.ID, event) {
+		id := row.TurnID
+		// A recorded Goal command response never dispatches a provider prompt.
+		// A synthetic cancellation can follow provider work, so it still needs a receipt.
+		if id != "" && row.ID == "goal-command-completed:"+id && !hasBudgetUsageEvidence(event) {
 			continue
 		}
-		id := row.TurnID
 		if id == "" {
 			stat.ReceiptCoverageComplete = false
 			stat.TurnCount++
@@ -128,14 +150,6 @@ func addUsageWindowPage(
 	}
 	stat.ReceiptCoverageComplete = stat.ReceiptCoverageComplete && len(receipts) == len(ids)
 	return source.ConfirmZeroTokenUsageReceipts(ctx, q.SessionID, q.ProfileID, confirmedZero)
-}
-
-func isLocalUsageCompletion(eventID string, event acp.AgentEvent) bool {
-	if hasBudgetUsageEvidence(event) {
-		return false
-	}
-	return event.PromptStopReason == acp.PromptStopReasonCancelled ||
-		strings.HasPrefix(eventID, "goal-command-completed:")
 }
 
 func doneReportsZeroTokens(usage *acp.TokenUsage) bool {

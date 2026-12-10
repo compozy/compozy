@@ -134,7 +134,7 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			t.Fatal(err)
 		}
 		selected := []string{"history-1", "history-2", "cost-only"}
-		read := func(profileID string) map[string]store.TokenUsageReceipt {
+		read := func(ctx context.Context, profileID string) map[string]store.TokenUsageReceipt {
 			t.Helper()
 			receipts, err := db.ListSessionUsageReceipts(ctx, id, profileID, selected)
 			if err != nil {
@@ -146,11 +146,11 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			}
 			return byID
 		}
-		if got := read(store.DefaultProfileID); len(got) != 3 || got["history-1"].TotalTokens != 10 ||
+		if got := read(ctx, store.DefaultProfileID); len(got) != 3 || got["history-1"].TotalTokens != 10 ||
 			got["history-2"].TotalTokens != 0 || !got["history-2"].HasTokenTelemetry || got["cost-only"].HasTokenTelemetry {
 			t.Fatalf("scoped turn receipts = %+v", got)
 		}
-		if got := read("other-profile"); len(got) != 0 {
+		if got := read(ctx, "other-profile"); len(got) != 0 {
 			t.Fatalf("another profile saw session receipts: %+v", got)
 		}
 		if _, err := db.db.ExecContext(ctx, `UPDATE token_usage_receipts SET has_token_telemetry = FALSE
@@ -168,7 +168,7 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			}
 		}
 		if got := read(
-			store.DefaultProfileID,
+			ctx, store.DefaultProfileID,
 		); !got["history-2"].HasTokenTelemetry ||
 			got["cost-only"].HasTokenTelemetry {
 			t.Fatalf("confirmed receipt presence = %+v", got)
