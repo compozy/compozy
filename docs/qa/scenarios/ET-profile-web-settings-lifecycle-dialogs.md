@@ -153,3 +153,9 @@ rename moved no key and row actions kept sending the old `profile_name` until a 
 whether submitted from the dialog or announced by the profile event stream, now rereads every session
 catalog, by-id lens, and detail read. The cache boundary is covered by the session read-invalidation
 suite and the profile event-stream hook suite. The browser walk of step 4's row-action leg is pending.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Profile delete plans now also surface
+`archived_task_records` (read-only pre-v0.9.0 Task archive rows belonging to that profile), which
+are deleted cleanly during profile removal without blocking delete and without touching other
+profiles. Verify the delete preview reports `archived_task_records` when present and removes them
+upon confirmation.

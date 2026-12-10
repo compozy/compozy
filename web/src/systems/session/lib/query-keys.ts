@@ -122,8 +122,13 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     usage: (ws: string, id: string) => [...detail(ws, id), "usage"] as const,
     usageTurns: (ws: string, id: string) => [...detail(ws, id), "usage-turns"] as const,
     /** What a continue/fork would carry; `""` is the whole-session cut. */
-    derivePreview: (ws: string, id: string, messageId = "") =>
-      [...detail(ws, id), "derive-preview", messageId.trim()] as const,
+    derivePreview: (ws: string, id: string, messageId = "", profile?: string) =>
+      [
+        ...detail(ws, id),
+        "derive-preview",
+        messageId.trim(),
+        ...(profile ? [profile] : []),
+      ] as const,
     /** Client-held roster the session stream writes (`subagents_snapshot` / `subagent_updated`). */
     subagentRoster: (ws: string, id: string) => [...detail(ws, id), "subagent-roster"] as const,
     /** The bounded mid-prompt read that feeds the roster while the session SSE is closed. */

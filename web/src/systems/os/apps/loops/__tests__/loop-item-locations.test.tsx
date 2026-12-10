@@ -5,6 +5,7 @@
 // Boundary IN: the detail, configure and run-form locations' gating over their view-models.
 // Boundary OUT: the skeletons' anatomy and the view-models' queries, owned by their own suites.
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,6 +55,16 @@ function detailState(loopQuery: object, configQuery: object) {
   };
 }
 
+function renderWithQueryClient(ui: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return render(ui, { wrapper });
+}
+
 describe("Loop item routes waiting on their reads", () => {
   beforeEach(() => {
     state.detail = null;
@@ -63,7 +74,7 @@ describe("Loop item routes waiting on their reads", () => {
 
   it("Should hold the detail page's skeleton while either read is pending, and not call it missing", () => {
     state.detail = detailState(PENDING, { ...PENDING });
-    const { rerender } = render(<LoopDetailLocation name="implement-tasks" />);
+    const { rerender } = renderWithQueryClient(<LoopDetailLocation name="implement-tasks" />);
     expect(screen.getByTestId("loop-detail-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("loop-detail-not-found")).not.toBeInTheDocument();
 
@@ -76,7 +87,7 @@ describe("Loop item routes waiting on their reads", () => {
   it("Should keep a failed detail read the 'couldn't open' state, never a skeleton", () => {
     state.detail = detailState(FAILED, { ...PENDING, isPending: false, data: {} });
 
-    render(<LoopDetailLocation name="implement-tasks" />);
+    renderWithQueryClient(<LoopDetailLocation name="implement-tasks" />);
 
     expect(screen.getByTestId("loop-detail-not-found")).toHaveTextContent(
       "Loop implement-tasks not found."
@@ -94,7 +105,7 @@ describe("Loop item routes waiting on their reads", () => {
       workspaceId: "ws_a",
     };
 
-    render(<LoopConfigureLocation name="implement-tasks" />);
+    renderWithQueryClient(<LoopConfigureLocation name="implement-tasks" />);
 
     expect(screen.getByTestId("loop-configure-dialog")).toBeInTheDocument();
     expect(screen.getByTestId("loop-configure-loading")).toBeInTheDocument();
@@ -117,7 +128,7 @@ describe("Loop item routes waiting on their reads", () => {
       workspaceId: "ws_a",
     };
 
-    render(<LoopRunFormLocation name="implement-tasks" />);
+    renderWithQueryClient(<LoopRunFormLocation name="implement-tasks" />);
 
     expect(screen.getByTestId("loop-run-form-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("loop-run-form")).not.toBeInTheDocument();

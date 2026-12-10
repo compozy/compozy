@@ -320,6 +320,6 @@ export const AgentSwitchArmed: Story = {
     await userEvent.click(await openAgentPicker(canvasElement));
     await expect(
       await within(canvasElement).findByTestId("session-composer-agent-switch-note")
-    ).toHaveTextContent("Send continues in a new session");
+    ).toHaveTextContent("Send to switch agents");
   },
 };

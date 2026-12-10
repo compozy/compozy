@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/api/core"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -111,8 +109,6 @@ func expectRemoteRouteError(
 	return payload
 }
 
-var _ core.CoordinatorRoleResolver = httpapiCoordinatorRoleResolverFunc(nil)
-
 func TestHTTPAgentKernelRoutesMatchDocumentedSpecOperations(t *testing.T) {
 	t.Run("Should register every HTTP agent operation in the spec", func(t *testing.T) {
 		t.Parallel()
@@ -123,36 +119,6 @@ func TestHTTPAgentKernelRoutesMatchDocumentedSpecOperations(t *testing.T) {
 		want := documentedHTTPAgentKernelRoutes()
 		if !slices.Equal(got, want) {
 			t.Fatalf("HTTP agent routes = %v, want documented agent routes %v", got, want)
-		}
-	})
-}
-
-func TestServerHandlerConfigIncludesCoordinatorRole(t *testing.T) {
-	t.Run("Should carry coordinator resolver into handlers", func(t *testing.T) {
-		t.Parallel()
-
-		resolver := httpapiCoordinatorRoleResolverFunc(
-			func(_ context.Context, workspaceID string) (compozyconfig.ResolvedCoordinatorRole, error) {
-				if workspaceID != "ws-1" {
-					t.Fatalf("ResolveCoordinatorRole() workspaceID = %q, want ws-1", workspaceID)
-				}
-				return compozyconfig.ResolvedCoordinatorRole{AgentName: "coordinator"}, nil
-			},
-		)
-
-		server := &Server{}
-		WithCoordinatorRole(resolver)(server)
-		handlers := newHandlers(server.handlerConfig(nil))
-		if handlers.CoordinatorRole == nil {
-			t.Fatal("handlers.CoordinatorRole is nil, want configured resolver")
-		}
-
-		cfg, err := handlers.CoordinatorRole.ResolveCoordinatorRole(t.Context(), "ws-1")
-		if err != nil {
-			t.Fatalf("ResolveCoordinatorRole() error = %v", err)
-		}
-		if got, want := cfg.AgentName, "coordinator"; got != want {
-			t.Fatalf("CoordinatorRole.AgentName = %q, want %q", got, want)
 		}
 	})
 }
@@ -195,13 +161,4 @@ func normalizeHTTPAgentSpecRoutePath(routePath string) string {
 		}
 	}
 	return strings.Join(parts, "/")
-}
-
-type httpapiCoordinatorRoleResolverFunc func(context.Context, string) (compozyconfig.ResolvedCoordinatorRole, error)
-
-func (f httpapiCoordinatorRoleResolverFunc) ResolveCoordinatorRole(
-	ctx context.Context,
-	workspaceID string,
-) (compozyconfig.ResolvedCoordinatorRole, error) {
-	return f(ctx, workspaceID)
 }

@@ -10,7 +10,7 @@ import (
 
 func appendGoalStatusChangedEvent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	from string,
 	to string,
@@ -38,7 +38,7 @@ func appendGoalStatusChangedEvent(
 
 func appendGoalStatusChangedRunEvent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	from string,
 	to string,

@@ -1,0 +1,154 @@
+---
+title: Executions and Recovery
+description: Inspect Loop execution attempts, stream paged results, control workspace concurrency, and recover quarantined nodes.
+---
+
+Every Loop run executes its coordinator advances, node workers, and Goal segments on the daemon's
+Loop-owned execution substrate (`loop_executions`). Leases, claim fences, heartbeats, settlement,
+and stop-receipt replay are daemon-owned: raw claim tokens never appear on any public CLI, HTTP,
+UDS, native tool, Web, or hook surface.
+
+## Execution kinds and statuses
+
+| Field    | Values                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------- |
+| `kind`   | `coordinator`, `worker`, `goal_segment`                                                                        |
+| `status` | `queued`, `claimed`, `starting`, `running`, `completed`, `failed`, `canceled`, `needs_attention`, `superseded` |
+
+Retries, confirmed-death continuations (`previous_execution_id`), operator requeues, and Goal
+reentries keep distinct execution rows and token accounting. Loop token totals include failed,
+canceled, superseded, and quarantined attempts.
+
+## Inspect executions
+
+### CLI
+
+List attempts across runs or for one Loop run and node (ordered by `queued_at DESC, id DESC`):
+
+```bash
+compozy loop executions --run-id lr-8f21
+compozy loop executions --run-id lr-8f21 --node build --kind worker --status failed -o json
+compozy loop executions --all-workspaces --status queued
+```
+
+Inspect one execution record (including `previous_execution_id`, `recovery_count`,
+`claim_token_hash`, `lease_until`, and `worktree_id`):
+
+```bash
+compozy loop execution show --run-id lr-8f21 --execution run-4c1e -o json
+```
+
+Read or save an execution's result bytes (64 KiB maximum page size; `-o`/`--format` controls the
+renderer, while `--output` writes all remaining bytes to a new `0600` file):
+
+```bash
+compozy loop execution result --run-id lr-8f21 --execution run-4c1e --offset 0 --limit 65536 -o json
+compozy loop execution result --run-id lr-8f21 --execution run-4c1e --output build-result.txt
+```
+
+### HTTP and UDS
+
+All execution inspection routes exist on both HTTP and UDS and enforce profile and workspace scope:
+
+- `GET /api/loop-executions` — aggregate list (`run_id`, `node_id`, `kind`, `status`, repeatable `workspace_id`, `all_workspaces`, `ended_since`, `cursor`, `limit`)
+- `GET /api/loop-executions/summary` — daily worker and `goal_segment` outcome counts (`finished`, `failed`, `canceled`, `replaced`; coordinators are excluded)
+- `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions` — scoped list for one run
+- `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}` — single execution detail (`404 loop_execution_not_found`)
+- `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result` — paged base64 result (`offset`, `limit` up to `65536`, returns `data_base64`, `offset`, `next_offset`, `eof`, `total_bytes`)
+- `GET /api/loop-nodes?attention=true` — attention-needing Loop nodes, including quarantined nodes
+
+### Native tools and Host API
+
+Agents inspect attempts through the `compozy__loops` toolset:
+
+- `compozy__loop_executions` — list attempts filtered by `run_id`, `node_id`, `kind`, `status`, `cursor`, `limit`
+- `compozy__loop_execution_result` — read one base64 byte page (`run_id`, `execution_id`, `offset`, `limit`)
+
+Extensions with `loop.read` call the Host API methods `loops/executions/list`,
+`loops/executions/get`, and `loops/executions/result`. Every Host API call is bound to the
+extension instance's owning profile and workspace.
+
+### Web execution sheet
+
+In the Loop run view, each node's **Open record** link opens the execution detail sheet on
+`latest_execution_id`, listing every attempt with status (**finished** for `completed`, **replaced**
+for `superseded`), linked session, timing, tokens, errors, paged UTF-8-safe result rendering, and a
+streaming **Save to file** download.
+
+## Workspace capacity and scheduler controls
+
+Configure the per-workspace active execution cap in `[loops]` (`config.toml`):
+
+```toml
+[loops]
+# Maximum active Loop executions per workspace. 0 disables the limit.
+max_active_executions_per_workspace = 16
+```
+
+The default is `16` (`0` disables the cap). Project workspace caps apply across profiles; User scope
+(`@user`) is exempt. If a config layer omits `loops.max_active_executions_per_workspace` and still
+carries a pre-v0.9.0 `task.orchestration.max_active_runs_per_workspace` key, the loader honors the
+older key in that layer without rewriting your config file.
+
+Pause, resume, or drain Loop execution claims with `compozy scheduler`:
+
+```bash
+compozy scheduler status -o json
+compozy scheduler pause --reason "Deploying update"
+compozy scheduler resume
+compozy scheduler drain
+```
+
+## Recover quarantined nodes
+
+When a Loop node cannot advance safely — including upgrade quarantines (`upgrade_unclassified`,
+`retired_task_gate`, `retired_watch_event`, and `retired_watch_field`) — it enters quarantine
+(**Needs a decision** in the Web UI and **Needs you** notifications).
+
+Recover a single node or every quarantined node in a run that shares one reason:
+
+```bash
+# Requeue or cancel one node
+compozy loop node requeue --run-id lr-8f21 --node build
+compozy loop node cancel --run-id lr-8f21 --node build
+
+# Bulk requeue or cancel all quarantined nodes with one reason
+compozy loop node requeue --run-id lr-8f21 --reason retired_task_gate
+compozy loop node cancel --run-id lr-8f21 --reason retired_task_gate
+
+# Amend retired watch events or filters first, then requeue
+compozy loop node amend --run-id lr-8f21 --reason retired_watch_event --event loop.execution.completed
+compozy loop node requeue --run-id lr-8f21 --reason retired_watch_event
+```
+
+HTTP/UDS exposes the same bulk mutations on
+`POST /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue`,
+`POST /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel`, and
+`POST /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend`, and native
+tools expose `compozy__loop_nodes_requeue`, `compozy__loop_nodes_cancel`, and
+`compozy__loop_nodes_amend`. Each node runs in its own transaction and reports a per-node outcome
+(`requeued`, `canceled`, `skipped` with `node_amend_required`, or `failed` with
+`node_not_quarantined` / `node_busy`).
+
+If an upgrade quarantined a worker whose node could not be resolved, the Loop run pauses at a
+generation boundary with `pause_reason = "upgrade_quarantine"`. Resume (`compozy loop resume`)
+continues the graph without rerunning the unknown step, or cancel with `compozy loop cancel`.
+
+## Archived Task history
+
+Upgrades from releases prior to v0.9.0 retain all 17 Task-family tables as a read-only archive and
+never execute them. Export archived records offline as redacted JSONL with:
+
+```bash
+compozy tasks-archive export --out tasks.jsonl
+```
+
+See the [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0) for the full archive schema,
+restore procedure, and retired surface replacements.
+
+## Related pages
+
+- [Loop Hooks](/docs/loops/hooks) covers `loop.execution.*` lifecycle hooks.
+- [Failure Handling](/docs/loops/failure-handling) explains Loop retries, gates, and recovery.
+- [Loop CLI Reference](/docs/cli/loop) lists every `compozy loop` command and flag.
+- [Tasks Archive CLI Reference](/docs/cli/tasks-archive/export) documents archive export flags.

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -97,7 +97,7 @@ func (r *CoordinatorRunner) applyTerminalNodeLifecycle(
 	if !found {
 		return nodeLifecycleResult{}, nil
 	}
-	defer r.discardTargetProbe(output.TaskRunID)
+	defer r.discardTargetProbe(output.ExecutionID)
 	targetInput := ActionExecutionInput{
 		GrantCeiling: run.GrantCeilingSnapshot(),
 		WorkspaceID:  run.WorkspaceID,
@@ -119,21 +119,21 @@ func (r *CoordinatorRunner) applyTerminalNodeLifecycle(
 		}
 		targetInput.Namespace = namespace
 	}
-	taskRun, err := r.taskRuns.GetTaskRun(ctx, output.TaskRunID)
+	exec, err := r.executions.GetExecution(ctx, output.ExecutionID)
 	if err != nil {
 		return nodeLifecycleResult{}, fmt.Errorf(
-			"loop: read task run %q for node lifecycle: %w",
-			output.TaskRunID,
+			"loop: read execution %q for node lifecycle: %w",
+			output.ExecutionID,
 			err,
 		)
 	}
-	attempt := nodeAttemptForTaskRun(run, generation, output, taskRun, r.now().UTC())
+	attempt := nodeAttemptForExecution(run, generation, output, &exec, r.now().UTC())
 	if output.Status == generationOutputSucceeded {
 		attempt.Disposition = AttemptSucceeded
 		if errorPolicy := nodeErrorPolicy(node); errorPolicy != nil && errorPolicy.Route != "" {
 			skipErrorRouteOnSuccess(graph, topology, node, output, &advanced)
 		}
-		events, err := r.accountActionTarget(ctx, run, node, targetInput, taskRun, nil, attempt.Disposition)
+		events, err := r.accountActionTarget(ctx, run, node, targetInput, &exec, nil, attempt.Disposition)
 		if err != nil {
 			return nodeLifecycleResult{}, err
 		}
@@ -141,7 +141,7 @@ func (r *CoordinatorRunner) applyTerminalNodeLifecycle(
 	}
 	return r.applyFailedNodeLifecycle(
 		ctx, run, effective, graph, topology, advanced, index, attempts,
-		controlByNode, node, targetInput, taskRun, attempt,
+		controlByNode, node, targetInput, &exec, attempt,
 	)
 }
 
@@ -153,7 +153,7 @@ func lifecycleActionNode(
 ) (dsl.Node, bool) {
 	node, found := graphNode(graph, dsl.NodeID(output.NodeID))
 	terminal := output.Status == generationOutputSucceeded || output.Status == generationOutputFailed
-	if !found || !terminal || output.TaskRunID == "" || node.Class != dsl.NodeClassAction {
+	if !found || !terminal || output.ExecutionID == "" || node.Class != dsl.NodeClassAction {
 		return dsl.Node{}, false
 	}
 	if output.FirstScheduledAt == nil {
@@ -174,13 +174,13 @@ func (r *CoordinatorRunner) applyFailedNodeLifecycle(
 	controlByNode map[NodeID]NodeControl,
 	node dsl.Node,
 	targetInput ActionExecutionInput,
-	taskRun task.Run,
+	exec *execution.Execution,
 	attempt NodeAttempt,
 ) (nodeLifecycleResult, error) {
 	output := advanced[index]
-	failure := classifyGenerationOutputFailure(output, taskRun)
+	failure := classifyGenerationOutputFailure(output, exec)
 	if failure.Target == "" {
-		target, err := r.actionTargetFor(taskRun.ID, run, node, targetInput)
+		target, err := r.actionTargetFor(exec.ID, run, node, targetInput)
 		if err != nil {
 			return nodeLifecycleResult{}, err
 		}
@@ -223,7 +223,7 @@ func (r *CoordinatorRunner) applyFailedNodeLifecycle(
 		}
 		advanced[index] = output
 		events, err := r.accountActionTarget(
-			ctx, run, node, targetInput, taskRun, &failure, attempt.Disposition,
+			ctx, run, node, targetInput, exec, &failure, attempt.Disposition,
 		)
 		if err != nil {
 			return nodeLifecycleResult{}, err
@@ -232,7 +232,7 @@ func (r *CoordinatorRunner) applyFailedNodeLifecycle(
 	}
 	attempt.Disposition = applyNodeFailureDisposition(graph, topology, node, output, advanced, index, failure)
 	events, err := r.accountActionTarget(
-		ctx, run, node, targetInput, taskRun, &failure, attempt.Disposition,
+		ctx, run, node, targetInput, exec, &failure, attempt.Disposition,
 	)
 	if err != nil {
 		return nodeLifecycleResult{}, err
@@ -357,19 +357,19 @@ func attemptsForOutput(
 	return filtered
 }
 
-func nodeAttemptForTaskRun(
+func nodeAttemptForExecution(
 	run Run,
 	generation int,
 	output GenerationOutput,
-	taskRun task.Run,
+	exec *execution.Execution,
 	now time.Time,
 ) NodeAttempt {
-	startedAt := taskRun.StartedAt
+	startedAt := exec.StartedAt
 	if startedAt.IsZero() {
-		startedAt = taskRun.ClaimedAt
+		startedAt = exec.ClaimedAt
 	}
 	if startedAt.IsZero() {
-		startedAt = taskRun.QueuedAt
+		startedAt = exec.QueuedAt
 	}
 	if startedAt.IsZero() && output.FirstScheduledAt != nil {
 		startedAt = *output.FirstScheduledAt
@@ -377,7 +377,7 @@ func nodeAttemptForTaskRun(
 	if startedAt.IsZero() {
 		startedAt = now
 	}
-	endedAt := taskRun.EndedAt
+	endedAt := exec.EndedAt
 	if endedAt.IsZero() {
 		endedAt = now
 	}
@@ -403,15 +403,19 @@ func applyFailureToAttempt(attempt *NodeAttempt, failure ClassifiedFailure) {
 	attempt.Target = failure.Target
 }
 
-func classifyGenerationOutputFailure(output GenerationOutput, taskRun task.Run) ClassifiedFailure {
+func classifyGenerationOutputFailure(output GenerationOutput, exec *execution.Execution) ClassifiedFailure {
 	runtimeRef := generationOutputRuntimePayload(output)
 	failure := actionFailureFromOutputRef(runtimeRef)
 	if failure.Code == "" {
+		execError := ""
+		if exec != nil {
+			execError = strings.TrimSpace(exec.Error)
+		}
 		failure = NewActionFailure(
 			string(FailurePayloadDeclared),
 			firstNonEmpty(
 				strings.TrimSpace(runtimeRef),
-				strings.TrimSpace(taskRun.Error),
+				execError,
 				"node execution failed",
 			),
 			"",

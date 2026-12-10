@@ -33,7 +33,7 @@ func (g *GoalRepo) RecordContextUsage(
 		return goal.Checkpoint{}, err
 	}
 	var updated goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "record Goal context usage", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "record Goal context usage", func(exec globalSQLExecutor) error {
 		var err error
 		updated, err = g.recordContextUsageWithExecutor(ctx, exec, req)
 		return err
@@ -46,7 +46,7 @@ func (g *GoalRepo) RecordContextUsage(
 
 func (g *GoalRepo) recordContextUsageWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.RecordContextUsageRequest,
 ) (goal.Checkpoint, error) {
 	if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {

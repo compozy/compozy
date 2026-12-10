@@ -338,7 +338,7 @@ func sessionListHumanHeaders() []string {
 func sessionListToonFields() []string {
 	return []string{
 		"id", profileNameOutputKey, sessionNameKey, sessionAgentNameKey, "parent_session_id", sessionProviderKey,
-		sessionStateKey, sessionBadgeKey, taskFailureKindKey, workspaceSkillSource,
+		sessionStateKey, sessionBadgeKey, cliFailureKindKey, workspaceSkillSource,
 		"health_state", extensionHealthKey, sessionUpdatedAtKey, "branch", "pr", "checks", "review",
 	}
 }

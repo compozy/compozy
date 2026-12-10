@@ -98,7 +98,7 @@ func (m *Manager) resolveCreateStartSpec(ctx context.Context, opts *CreateOpts) 
 		deriveReceipt:            cloneDerivationReceipt(opts.deriveReceipt),
 		postEvent:                hookspkg.HookSessionPostCreate,
 		startAction:              sessionStartActionCreate,
-		cleanupSessionDir:        true,
+		createSessionDir:         true,
 	}, nil
 }
 

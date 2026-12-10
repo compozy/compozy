@@ -19,7 +19,8 @@ func (s *daemonLoopAPIService) loopRunTerminalCauses(
 		return nil, nil
 	}
 	groups := make(map[looppkg.WorkspaceID][]looppkg.RunID)
-	for _, run := range runs {
+	for idx := range runs {
+		run := &runs[idx]
 		groups[run.WorkspaceID] = append(groups[run.WorkspaceID], run.ID)
 	}
 	causes := make(map[looppkg.RunID]looppkg.RunTerminalCause, len(runs))

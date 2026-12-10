@@ -20,7 +20,7 @@ func (g *GoalRepo) RecordGoalDriverAttached(ctx context.Context, req goal.Driver
 	if err := validateGoalDriverAttachment(req); err != nil {
 		return err
 	}
-	return g.withTaskImmediateTransaction(ctx, "record Goal driver attached", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "record Goal driver attached", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
 		}
@@ -40,7 +40,7 @@ func (g *GoalRepo) RecordGoalDriverAttached(ctx context.Context, req goal.Driver
 			req.Key,
 			req.ExpectedControlEpoch,
 			req.ExpectedBindingEpoch,
-			req.TaskRunID,
+			req.ExecutionID,
 			req.QueueEntryID,
 			req.PromptID,
 			req.SessionID,
@@ -60,12 +60,12 @@ func (g *GoalRepo) RecordGoalDriverAttached(ctx context.Context, req goal.Driver
 			return nil
 		}
 		affected, err := sqlcgen.New(exec).RecordGoalDriverAttached(ctx, sqlcgen.RecordGoalDriverAttachedParams{
-			SentAt:    store.FormatTimestamp(req.AttachedAt),
-			UpdatedAt: store.FormatTimestamp(req.AttachedAt),
-			ID:        strings.TrimSpace(req.QueueEntryID),
-			LoopRunID: goalNullableString(string(req.Key.LoopRunID)),
-			TaskRunID: strings.TrimSpace(req.TaskRunID),
-			PromptID:  goalNullableString(req.PromptID),
+			SentAt:      store.FormatTimestamp(req.AttachedAt),
+			UpdatedAt:   store.FormatTimestamp(req.AttachedAt),
+			ID:          strings.TrimSpace(req.QueueEntryID),
+			LoopRunID:   goalNullableString(string(req.Key.LoopRunID)),
+			ExecutionID: strings.TrimSpace(req.ExecutionID),
+			PromptID:    goalNullableString(req.PromptID),
 			OwnerKind: goalNullableString(
 				goalPromptOwnerKind,
 			),
@@ -90,7 +90,7 @@ func (g *GoalRepo) FinalizeGoalPrompt(ctx context.Context, req goal.FinalizeProm
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.SessionID) == "" ||
 		strings.TrimSpace(req.BindingHandle) == "" || strings.TrimSpace(req.DispatchToken) == "" ||
 		req.TerminalAt.IsZero() {
@@ -102,14 +102,14 @@ func (g *GoalRepo) FinalizeGoalPrompt(ctx context.Context, req goal.FinalizeProm
 	if strings.TrimSpace(req.Result.PromptID) != strings.TrimSpace(req.PromptID) {
 		return fmt.Errorf("%w: Goal prompt result correlation changed", looppkg.ErrValidation)
 	}
-	return g.withTaskImmediateTransaction(ctx, "finalize Goal prompt", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "finalize Goal prompt", func(exec globalSQLExecutor) error {
 		return finalizeGoalPromptWithExecutor(ctx, exec, req)
 	})
 }
 
 func finalizeGoalPromptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FinalizePromptRequest,
 ) error {
 	if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -135,7 +135,7 @@ func finalizeGoalPromptWithExecutor(
 		req.Key,
 		req.ExpectedControlEpoch,
 		req.ExpectedBindingEpoch,
-		req.TaskRunID,
+		req.ExecutionID,
 		req.QueueEntryID,
 		req.PromptID,
 		req.SessionID,
@@ -175,7 +175,7 @@ func goalPromptTerminalQueueStatus(outcome looppkg.ActionPromptOutcome) string {
 
 func persistGoalQueueTerminal(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FinalizePromptRequest,
 	row *goalPromptRow,
 	disposition looppkg.ActionDisposition,
@@ -198,7 +198,7 @@ func persistGoalQueueTerminal(
 		TerminalAt:             store.FormatTimestamp(req.TerminalAt),
 		ID:                     strings.TrimSpace(req.QueueEntryID),
 		LoopRunID:              goalNullableString(string(req.Key.LoopRunID)),
-		TaskRunID:              strings.TrimSpace(req.TaskRunID),
+		ExecutionID:            strings.TrimSpace(req.ExecutionID),
 		PromptID:               goalNullableString(req.PromptID),
 		OwnerKind:              goalNullableString(goalPromptOwnerKind),
 		OwnerEpoch: goalNullableInt64(
@@ -231,7 +231,7 @@ func goalTerminalCheckpointPhase(promptKind string, result looppkg.ActionPromptR
 
 func advanceGoalTerminalCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FinalizePromptRequest,
 	checkpoint goal.Checkpoint,
 	phase string,
@@ -253,7 +253,7 @@ func validateGoalDriverAttachment(req goal.DriverAttachmentRequest) error {
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.SessionID) == "" ||
 		strings.TrimSpace(req.BindingHandle) == "" || strings.TrimSpace(req.DispatchToken) == "" ||
 		strings.TrimSpace(req.DriverTurnID) != strings.TrimSpace(req.PromptID) || req.AttachedAt.IsZero() {

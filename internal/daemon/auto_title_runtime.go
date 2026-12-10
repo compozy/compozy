@@ -296,11 +296,15 @@ func (r *autoTitleRuntime) process(ctx context.Context, job autoTitleJob) {
 // attempt budget is spent, and records the failure for diagnostics.
 func (r *autoTitleRuntime) fail(ctx context.Context, job autoTitleJob, operation string, err error) {
 	r.mu.Lock()
+	delete(r.claimed, job.sessionID)
+	if _, replaced := errors.AsType[*store.SessionReplacedError](err); replaced {
+		r.mu.Unlock()
+		return
+	}
 	failure := r.failures[job.sessionID]
 	failure.attempts++
 	failure.turnID = job.turnID
 	r.failures[job.sessionID] = failure
-	delete(r.claimed, job.sessionID)
 	r.mu.Unlock()
 	retry := failure.attempts < autoTitleMaxAttempts
 	r.warn(job, operation, err, failure.attempts, retry)

@@ -4,7 +4,7 @@ import { beforeEach, expect } from "vitest";
 
 import { clearRetainedEditorDrafts } from "@/systems/agent/lib/retained-editor-drafts";
 
-// jest-dom 7 declares the pre-Vitest-5 assertion interface.
+// jest-dom 8 declares the pre-Vitest-5 assertion interface.
 declare module "vitest" {
   interface Matchers<
     R extends void | Promise<void> = void | Promise<void>,

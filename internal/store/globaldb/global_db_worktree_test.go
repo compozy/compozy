@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	worktreepkg "github.com/compozy/compozy/internal/worktree"
@@ -1071,7 +1072,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 	})
 
-	t.Run("Should enforce profile run binding and one-active-exit constraints in SQLite", func(t *testing.T) {
+	t.Run("Should enforce execution binding and one-active-exit constraints in SQLite", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
 		globalDB := openTestGlobalDB(t)
@@ -1089,34 +1090,22 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			t.Fatalf("Insert() error = %v", err)
 		}
 
-		task := workspaceTaskRecordForTest("task-worktree-constraints", workspaceA)
-		if err := globalDB.CreateTask(ctx, task); err != nil {
-			t.Fatalf("CreateTask() error = %v", err)
-		}
-		run := taskRunForTest("run-worktree-constraints", task.ID)
-		if err := globalDB.CreateTaskRun(ctx, run); err != nil {
-			t.Fatalf("CreateTaskRun() error = %v", err)
-		}
+		execID := seedWorktreeTestExecution(
+			ctx, t, globalDB, workspaceA, "loop-worktree-constraints", "exec-wt-constraints", now,
+		)
 		if _, err := globalDB.db.ExecContext(
-			ctx, `UPDATE task_runs SET worktree_id = ? WHERE id = ?`, item.ID, run.ID,
+			ctx, `UPDATE loop_executions SET worktree_id = ? WHERE id = ?`, item.ID, execID,
 		); err == nil {
-			t.Fatal("cross-workspace task run binding succeeded, want composite FK rejection")
+			t.Fatal("cross-workspace loop execution binding succeeded, want composite FK rejection")
 		}
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET resolved_worktree_mode = 'none', resolved_worktree_ref = 'unexpected' WHERE id = ?`,
-			run.ID,
+			`UPDATE loop_executions
+			 SET resolved_worktree_mode = 'none', resolved_worktree_ref = 'unexpected'
+			 WHERE id = ?`,
+			execID,
 		); err == nil {
 			t.Fatal("invalid resolved mode/ref succeeded, want CHECK rejection")
-		}
-		if _, err := globalDB.db.ExecContext(
-			ctx,
-			`INSERT INTO task_execution_profiles (
-			  task_id, worktree_mode, worktree_ref, created_at, updated_at
-			) VALUES (?, 'none', 'unexpected', ?, ?)`,
-			task.ID, store.FormatTimestamp(now), store.FormatTimestamp(now),
-		); err == nil {
-			t.Fatal("invalid profile mode/ref succeeded, want CHECK rejection")
 		}
 
 		first := worktreepkg.ExitOperation{
@@ -1525,7 +1514,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 	})
 
-	t.Run("Should dismiss a tombstone without cascading session or task-run history", func(t *testing.T) {
+	t.Run("Should dismiss a tombstone without cascading session or loop execution history", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		globalDB := openTestGlobalDB(t)
@@ -1542,23 +1531,18 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		if err := globalDB.Worktrees.Insert(ctx, item); err != nil {
 			t.Fatalf("Insert() error = %v", err)
 		}
-		task := workspaceTaskRecordForTest("task-worktree-history", workspaceID)
-		if err := globalDB.CreateTask(ctx, task); err != nil {
-			t.Fatalf("CreateTask() error = %v", err)
-		}
-		run := taskRunForTest("run-worktree-history", task.ID)
-		if err := globalDB.CreateTaskRun(ctx, run); err != nil {
-			t.Fatalf("CreateTaskRun() error = %v", err)
-		}
+		execID := seedWorktreeTestExecution(
+			ctx, t, globalDB, workspaceID, "loop-worktree-history", "exec-wt-history", now,
+		)
 		if _, err := globalDB.db.ExecContext(
 			ctx, `UPDATE sessions SET worktree_id = ? WHERE id = ?`, item.ID, sessionID,
 		); err != nil {
 			t.Fatalf("bind session history: %v", err)
 		}
 		if _, err := globalDB.db.ExecContext(
-			ctx, `UPDATE task_runs SET worktree_id = ? WHERE id = ?`, item.ID, run.ID,
+			ctx, `UPDATE loop_executions SET worktree_id = ? WHERE id = ?`, item.ID, execID,
 		); err != nil {
-			t.Fatalf("bind task-run history: %v", err)
+			t.Fatalf("bind loop execution history: %v", err)
 		}
 		service := worktreepkg.NewService(
 			globalDB.Worktrees,
@@ -1574,16 +1558,16 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		).Scan(&sessionWorktreeID); err != nil {
 			t.Fatalf("read session history: %v", err)
 		}
-		var runWorktreeID string
+		var execWorktreeID string
 		if err := globalDB.db.QueryRowContext(
-			ctx, `SELECT worktree_id FROM task_runs WHERE id = ?`, run.ID,
-		).Scan(&runWorktreeID); err != nil {
-			t.Fatalf("read task-run history: %v", err)
+			ctx, `SELECT worktree_id FROM loop_executions WHERE id = ?`, execID,
+		).Scan(&execWorktreeID); err != nil {
+			t.Fatalf("read loop execution history: %v", err)
 		}
-		if sessionWorktreeID != item.ID || runWorktreeID != item.ID {
+		if sessionWorktreeID != item.ID || execWorktreeID != item.ID {
 			t.Fatalf(
-				"dismissed bindings = session %q run %q, want preserved %q",
-				sessionWorktreeID, runWorktreeID, item.ID,
+				"dismissed bindings = session %q execution %q, want preserved %q",
+				sessionWorktreeID, execWorktreeID, item.ID,
 			)
 		}
 
@@ -2207,4 +2191,47 @@ func (storePullRequestForge) Capabilities(context.Context, []string) (*worktreep
 
 func (storePullRequestForge) CreatePR(context.Context, worktreepkg.ForgePRRequest) (*worktreepkg.ForgePRResult, error) {
 	return nil, nil
+}
+
+func seedWorktreeTestExecution(
+	ctx context.Context,
+	t *testing.T,
+	globalDB *GlobalDB,
+	workspaceID string,
+	loopRunID string,
+	execID string,
+	now time.Time,
+) string {
+	t.Helper()
+
+	if _, err := globalDB.db.ExecContext(
+		ctx,
+		`INSERT INTO loop_runs (
+			id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json
+		) VALUES (?, ?, ?, ?, 'running', ?, '{}')`,
+		loopRunID,
+		store.DefaultProfileID,
+		workspaceID,
+		loopRunID,
+		store.FormatTimestamp(now),
+	); err != nil {
+		t.Fatalf("insert loop_runs(%s) error = %v", loopRunID, err)
+	}
+	gen := int64(1)
+	itemIdx := int64(0)
+	nodeID := "worker"
+	seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+		ID:          execID,
+		ProfileID:   store.DefaultProfileID,
+		WorkspaceID: workspaceID,
+		LoopRunID:   loopRunID,
+		Kind:        execution.KindWorker,
+		Generation:  &gen,
+		NodeID:      &nodeID,
+		ItemIndex:   &itemIdx,
+		Attempt:     1,
+		Status:      execution.StatusQueued,
+		QueuedAt:    now,
+	})
+	return execID
 }

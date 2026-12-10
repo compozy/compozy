@@ -1,9 +1,11 @@
 "use client";
 
 import { TerminalQuoteBlock } from "@/systems/terminal/parts";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 
 import { useSessionTerminalQuote } from "../hooks/use-session-terminal-quote";
 import { clearSessionTerminalQuote } from "../lib/session-terminal-quote";
+import { sessionRowKey } from "../lib/session-row-ref";
 
 export interface SessionTerminalQuoteSlotProps {
   sessionId: string;
@@ -16,7 +18,10 @@ export interface SessionTerminalQuoteSlotProps {
  * out. The envelope stays in the quote store until send.
  */
 export function SessionTerminalQuoteSlot({ sessionId }: SessionTerminalQuoteSlotProps) {
-  const quote = useSessionTerminalQuote(sessionId);
+  const sessionKey = sessionRowKey({ sessionId, computerId: useCurrentComputerId() });
+  const quote = useSessionTerminalQuote(sessionKey);
   if (!quote) return null;
-  return <TerminalQuoteBlock onRemove={() => clearSessionTerminalQuote(sessionId)} quote={quote} />;
+  return (
+    <TerminalQuoteBlock onRemove={() => clearSessionTerminalQuote(sessionKey)} quote={quote} />
+  );
 }

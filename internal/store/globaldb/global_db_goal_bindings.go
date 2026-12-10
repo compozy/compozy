@@ -28,7 +28,7 @@ func (g *GoalRepo) GetOrCreateSessionBinding(
 		return goal.SessionBinding{}, err
 	}
 	var binding goal.SessionBinding
-	err = g.withTaskImmediateTransaction(ctx, "get or create goal session binding", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "get or create goal session binding", func(exec globalSQLExecutor) error {
 		if err := validateBindingRunWorkspace(ctx, exec, normalized.Key); err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ func (g *GoalRepo) GetOrCreateSessionBinding(
 
 func validateOriginBindingAdoptionOwner(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.GetOrCreateBindingRequest,
 ) error {
 	checkpoint, err := loadGoalCheckpointWithExecutor(ctx, exec, req.CheckpointKey)
@@ -106,7 +106,7 @@ func validateOriginBindingAdoptionOwner(
 	}
 	if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
 		checkpoint.Phase != req.ExpectedCheckpointPhase ||
-		checkpoint.TaskRunID != req.ExpectedTaskRunID ||
+		checkpoint.ExecutionID != req.ExpectedExecutionID ||
 		checkpoint.QueueEntryID != req.ExpectedQueueEntryID ||
 		checkpoint.PromptID != req.ExpectedPromptID ||
 		checkpoint.BindingEpoch != req.ExpectedCheckpointBindingEpoch ||
@@ -129,7 +129,7 @@ func validateOriginBindingAdoptionOwner(
 
 func advanceActiveOriginBindingAdoption(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	existing goal.SessionBinding,
 	req goal.GetOrCreateBindingRequest,
 ) (goal.SessionBinding, error) {
@@ -160,7 +160,7 @@ func advanceActiveOriginBindingAdoption(
 
 func reactivateClosedOriginBinding(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	existing goal.SessionBinding,
 	req goal.GetOrCreateBindingRequest,
 ) (goal.SessionBinding, error) {
@@ -217,7 +217,7 @@ func (g *GoalRepo) PrepareSessionBindingAttempt(
 		return goal.SessionBinding{}, err
 	}
 	var prepared goal.SessionBinding
-	err = g.withTaskImmediateTransaction(ctx, "prepare goal session binding attempt", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "prepare goal session binding attempt", func(exec globalSQLExecutor) error {
 		var err error
 		prepared, err = prepareSessionBindingAttemptWithExecutor(ctx, exec, normalized)
 		return err
@@ -230,7 +230,7 @@ func (g *GoalRepo) PrepareSessionBindingAttempt(
 
 func prepareSessionBindingAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.PrepareBindingAttemptRequest,
 ) (goal.SessionBinding, error) {
 	if err := validateBindingRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -274,7 +274,7 @@ func prepareSessionBindingAttemptWithExecutor(
 
 func validateNextBindingAttemptEpoch(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.PrepareBindingAttemptRequest,
 ) error {
 	maximumEpoch, err := sqlcgen.New(exec).GetMaxGoalBindingEpoch(ctx, sqlcgen.GetMaxGoalBindingEpochParams{

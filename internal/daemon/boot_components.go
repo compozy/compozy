@@ -29,7 +29,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		},
 		{name: "bootHooks", run: func() error { return d.bootHooks(ctx, state, cleanup) }},
 		{name: "bootWorktrees", run: func() error { return d.bootWorktrees(ctx, state, cleanup) }},
-		{name: "bootTasks", run: func() error { return d.bootTasks(ctx, state, cleanup) }},
+		{name: "bootLoopRuntime", run: func() error { return d.bootLoopRuntime(ctx, state, cleanup) }},
 		{name: "bootSpawnReaper", run: func() error { return d.bootSpawnReaper(ctx, state, cleanup) }},
 		{name: "recoverBootProfileMoves", run: func() error { return recoverBootProfileMoves(ctx, state) }},
 		{name: "bootSubagents", run: func() error { return d.bootSubagents(ctx, state) }},
@@ -37,7 +37,6 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootToolRegistry", run: func() error { return d.bootToolRegistry(ctx, state, cleanup) }},
 		{name: "bootCmdPalette", run: func() error { return d.bootCmdPalette(ctx, state, cleanup) }},
 		{name: "bootLoopEffectRelay", run: func() error { return d.bootLoopEffectRelay(ctx, state, cleanup) }},
-		{name: "bootCoordinator", run: func() error { return d.bootCoordinator(ctx, state, cleanup) }},
 		{name: "bootAutomation", run: func() error { return d.bootAutomation(ctx, state, cleanup) }},
 		{name: "bootResourceReconcile", run: func() error { return d.bootResourceReconcile(ctx, state, cleanup) }},
 		{name: "bootExtensions", run: func() error { return d.bootExtensions(ctx, state, cleanup) }},
@@ -113,14 +112,14 @@ func (d *Daemon) servingBootSteps(
 		{name: "recoverBootMonitors", run: func() error { return recoverBootMonitors(ctx, state) }},
 		{name: "recoverBootReplyWatches", run: func() error { return recoverBootReplyWatches(ctx, state) }},
 		{name: "bootFinalize", run: func() error { return d.bootFinalize(ctx, state) }},
-		{name: "bootTaskRoles", run: func() error { return d.bootTaskRoles(ctx, state) }},
+		{name: "bootLoopActivation", run: func() error { return bootLoopActivation(ctx, state) }},
 		{name: "startBootLoopCoordinators", run: func() error {
 			return state.admitBootWork(
 				ctx,
 				func(ctx context.Context) error { return startBootLoopCoordinators(ctx, state) },
 			)
 		}},
-		{name: "bootScheduler", run: func() error { return d.bootScheduler(ctx, state, cleanup) }},
+		{name: "bootLoopMaintenance", run: func() error { return d.bootLoopMaintenance(ctx, state, cleanup) }},
 		{name: "bootSessionSupervision", run: func() error { return d.bootSessionSupervision(ctx, state, cleanup) }},
 		{name: "bootSessionLaterReturns",
 			run: func() error { return d.bootSessionLaterReturns(ctx, state, cleanup) },

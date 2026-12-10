@@ -4,6 +4,20 @@ package contracts
 
 import "time"
 
+type SourceKind string
+
+type SourceRef struct {
+	Kind            SourceKind `json:"kind"`
+	Owner           string     `json:"owner"`
+	RawServerName   string     `json:"raw_server_name,omitempty"`
+	RawToolName     string     `json:"raw_tool_name,omitempty"`
+	ResourceID      string     `json:"resource_id,omitempty"`
+	ResourceVersion string     `json:"resource_version,omitempty"`
+	ProfileID       string     `json:"profile_id,omitempty"`
+	WorkspaceID     string     `json:"workspace_id,omitempty"`
+	Scope           string     `json:"scope,omitempty"`
+}
+
 type SpawnBudgetPayload struct {
 	MaxChildren           int   `json:"max_children"`
 	MaxDepth              int   `json:"max_depth"`
@@ -217,8 +231,6 @@ type Speed string
 
 type State string
 
-type Status string
-
 type SteerDeliveryMode string
 
 const (
@@ -231,13 +243,15 @@ const (
 
 type StopReason string
 
-type StuckTaskRun struct {
-	TaskID     string        `json:"task_id"`
-	RunID      string        `json:"run_id"`
-	Status     TaskRunStatus `json:"status"`
-	OriginKind OriginKind    `json:"origin_kind"`
-	SessionID  string        `json:"session_id,omitempty"`
-	AgeMillis  int64         `json:"age_ms"`
+type StuckLoopExecution struct {
+	ExecutionID string              `json:"execution_id"`
+	LoopRunID   string              `json:"loop_run_id"`
+	Kind        LoopExecutionKind   `json:"kind"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Status      LoopExecutionStatus `json:"status"`
+	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
+	SessionID   string              `json:"session_id,omitempty"`
+	AgeMillis   int64               `json:"age_ms"`
 }
 
 type SubagentObservationPatch struct {
@@ -293,5 +307,3 @@ type SubagentWorktreePayload struct {
 	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
 	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
 }
-
-type TargetKind string

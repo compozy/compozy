@@ -5,7 +5,7 @@ title: Drain new-work admission without interrupting admitted work
 persona: Dora
 journey: J-drain-daemon-safely
 expected: Draining the daemon through CLI, HTTP, or UDS returns the same stable draining state, projects informational status and doctor evidence, refuses new session, prompt, enqueue, and claim work with HTTP 503, lets admitted prompts and claimed runs finish, and restores admission after undrain or restart.
-entry_points: compozy drain; compozy undrain; POST /api/drain; POST /api/undrain; compozy status; compozy doctor; session and task admission surfaces
+entry_points: compozy drain; compozy drain --status; compozy undrain; GET /api/drain; POST /api/drain; POST /api/undrain; compozy update --if-idle; compozy update --drain; compozy status; compozy doctor; session and task admission surfaces
 qa_status: untested
 bug_ids:
 fix_status:
@@ -20,6 +20,31 @@ Start one prompt and claim one task run, then drain Compozy through one control 
 same state through the other transports, verify new work receives the stable temporary refusal, and
 finish the admitted prompt and run. Undrain and confirm new work succeeds. Repeat drain, restart the
 daemon, and confirm the in-memory state returns to active only after boot reconciliation.
+Queue a follow-up prompt before the drain. Finish the active turn while admission is closed, then
+verify the follow-up remains queued and begins after undrain.
+Send a valid signed automation webhook while admission is closed. Confirm it receives a temporary
+refusal. After undrain, resend the same delivery ID and verify the automation runs once.
+With backoff retries configured, let an admitted webhook attempt fail. Drain during its backoff
+and confirm the daemon reports settled work and refuses the next attempt.
+
+Read `compozy drain --status -o json` and `GET /api/drain` over HTTP and UDS with open
+admission. Confirm the readouts match and the daemon continues to accept work. Repeat with work
+running under closed admission, then again after that work settles. Confirm `safe_to_stop` becomes
+true only in the settled, closed-admission case.
+
+During boot recovery, confirm the readout reports closed admission with `safe_to_stop: false`.
+Start a guarded update while recovery is still running and verify admission stays closed when
+recovery finishes and the update proceeds only once its drain is safe.
+
+With an applicable update available, run `compozy update --if-idle` while work is running.
+Verify it reports the unsafe status, exits non-zero, and leaves admission and the installed version
+unchanged. Retry after a manual drain and settlement and verify the update proceeds. In a fresh
+run, hold work past a short `--drain-timeout` with `compozy update --drain`. Verify the unchanged
+version and restored admission. Repeat with a pre-existing drain and with a manual drain during
+the update wait. Confirm admission stays closed after either timeout.
+Terminate the updater before work settles and verify that background recovery finds no update to apply.
+Finish the work before the timeout on another run and verify the existing update lifecycle
+completes. Record command output, exit status, admission readouts, and installed versions.
 
 With three sessions still streaming, request `compozy daemon restart`. During the restart drain (the
 smaller of `daemon.shutdown_grace` and 5 seconds, skipping turns blocked on the operator), admitted

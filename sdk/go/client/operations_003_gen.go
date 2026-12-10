@@ -9,11 +9,11 @@ import (
 	"strings"
 )
 
-// BindSessionWorktree Bind an idle existing session to a ready worktree in place
-func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
+// BulkCancelLoopNodes Bulk cancel quarantined Loop nodes by reason
+func (c *Client) BulkCancelLoopNodes(ctx context.Context, params BulkCancelLoopNodesParams, body LoopBulkNodeReasonRequest) (*LoopBulkNodeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -21,75 +21,25 @@ func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWork
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BlockTaskParams carries the path, query, and header parameters.
-type BlockTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BlockTask Create one typed task block
-func (c *Client) BlockTask(ctx context.Context, params BlockTaskParams, body CreateTaskBlockRequest) (*TaskBlockResponse, error) {
-	path := "/api/tasks/{id}/blocks"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskBlockResponse
+	var out LoopBulkNodeResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// BrowseDirectoryParams carries the path, query, and header parameters.
-type BrowseDirectoryParams struct {
-	Path       *string `url:"path"`
-	ShowHidden *bool   `url:"show_hidden"`
-	DirsOnly   *bool   `url:"dirs_only"`
+// BulkRequeueLoopNodesParams carries the path, query, and header parameters.
+type BulkRequeueLoopNodesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
 }
 
-// BrowseDirectory List directory entries and filesystem roots for the workspace folder picker
-func (c *Client) BrowseDirectory(ctx context.Context, params BrowseDirectoryParams) (*FSBrowseResponse, error) {
-	path := "/api/fs/browse"
-	query := url.Values{}
-	if params.Path != nil {
-		query.Set("path", *params.Path)
-	}
-	if params.ShowHidden != nil {
-		query.Set("show_hidden", strconv.FormatBool(*params.ShowHidden))
-	}
-	if params.DirsOnly != nil {
-		query.Set("dirs_only", strconv.FormatBool(*params.DirsOnly))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FSBrowseResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BulkForceFailTaskRunsParams carries the path, query, and header parameters.
-type BulkForceFailTaskRunsParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BulkForceFailTaskRuns Force fail a bounded set of queued or claimed task runs
-func (c *Client) BulkForceFailTaskRuns(ctx context.Context, params BulkForceFailTaskRunsParams, body BulkForceTaskRunRequest) (*BulkForceTaskRunResponse, error) {
-	path := "/api/runs/bulk/fail"
+// BulkRequeueLoopNodes Bulk requeue quarantined Loop nodes by reason
+func (c *Client) BulkRequeueLoopNodes(ctx context.Context, params BulkRequeueLoopNodesParams, body LoopBulkNodeReasonRequest) (*LoopBulkNodeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -97,29 +47,7 @@ func (c *Client) BulkForceFailTaskRuns(ctx context.Context, params BulkForceFail
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out BulkForceTaskRunResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BulkForceReleaseTaskRunsParams carries the path, query, and header parameters.
-type BulkForceReleaseTaskRunsParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BulkForceReleaseTaskRuns Force release a bounded set of claimed task runs
-func (c *Client) BulkForceReleaseTaskRuns(ctx context.Context, params BulkForceReleaseTaskRunsParams, body BulkForceTaskRunRequest) (*BulkForceTaskRunResponse, error) {
-	path := "/api/runs/bulk/release"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BulkForceTaskRunResponse
+	var out LoopBulkNodeResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -380,54 +308,6 @@ func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams
 	return &out, nil
 }
 
-// CancelTaskParams carries the path, query, and header parameters.
-type CancelTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CancelTask Cancel one task tree
-func (c *Client) CancelTask(ctx context.Context, params CancelTaskParams, body CancelTaskRequest) (*TaskResponse, error) {
-	path := "/api/tasks/{id}/cancel"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelTaskRunParams carries the path, query, and header parameters.
-type CancelTaskRunParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CancelTaskRun Cancel one task run
-func (c *Client) CancelTaskRun(ctx context.Context, params CancelTaskRunParams, body CancelTaskRunRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/cancel"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // CancelWorktreeCreateParams carries the path, query, and header parameters.
 type CancelWorktreeCreateParams struct {
 	WorkspaceID string `url:"workspace_id"`
@@ -446,4 +326,101 @@ func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktree
 type CancelWorktreeExitActionParams struct {
 	WorkspaceID string `url:"workspace_id"`
 	WorktreeID  string `url:"worktree_id"`
+}
+
+// CancelWorktreeExitAction Cancel a worktree exit action
+func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWorktreeExitActionParams, body CancelWorktreeExitActionRequest) error {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// CaptureDaemonProfileParams carries the path, query, and header parameters.
+type CaptureDaemonProfileParams struct {
+	Kind    string `url:"kind"`
+	Seconds *int   `url:"seconds"`
+}
+
+// CaptureDaemonProfile Capture a runtime profile over the local socket Experimental: pin the exact SDK version.
+func (c *Client) CaptureDaemonProfile(ctx context.Context, params CaptureDaemonProfileParams) (*[]byte, error) {
+	path := "/api/daemon/profile/{kind}"
+	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
+	query := url.Values{}
+	if params.Seconds != nil {
+		query.Set("seconds", strconv.Itoa(*params.Seconds))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckAgentInstanceParams carries the path, query, and header parameters.
+type CheckAgentInstanceParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// CheckAgentInstance Check an agent instance
+func (c *Client) CheckAgentInstance(ctx context.Context, params CheckAgentInstanceParams, body AgentInstanceCheckRequest) (*AgentInstanceCheckResponse, error) {
+	path := "/api/agent-instances/{id}/check"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceCheckResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckSessionMCPParams carries the path, query, and header parameters.
+type CheckSessionMCPParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Name        string  `url:"name"`
+	Owner       *string `url:"owner"`
+	Profile     *string `url:"profile"`
+}
+
+// CheckSessionMCP Retry discovery for one session MCP server without restarting the runtime
+func (c *Client) CheckSessionMCP(ctx context.Context, params CheckSessionMCPParams) (*MCP, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/mcp/servers/{name}/check"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MCP
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckSettingsMCPServerParams carries the path, query, and header parameters.
+type CheckSettingsMCPServerParams struct {
+	Name        string  `url:"name"`
+	Scope       string  `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Owner       *string `url:"owner"`
 }

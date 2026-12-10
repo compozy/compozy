@@ -1,298 +1,232 @@
-/**
- * React Hooks Separation Codemod
- *
- * Finds files with custom hooks that violate separation/location rules, then:
- * - Extracts each eligible hook to ../hooks/<hook-file>.ts
- * - Removes extracted hook declarations from the source file
- * - Adds imports (and re-exports when needed) back to the source file
- * - Organizes imports (remove unused) with TypeScript language service
- * - Runs oxfmt on touched files (write mode)
- *
- * Usage:
- *   node lint-plugins/react-hooks-separation-codemod.mjs
- *   node lint-plugins/react-hooks-separation-codemod.mjs --write
- *   node lint-plugins/react-hooks-separation-codemod.mjs --write --path packages/electron/src/renderer/src/components
- *   node lint-plugins/react-hooks-separation-codemod.mjs --write --overwrite
- */
-import ts from "typescript";
-
-import { isHookName, isPascalCase } from "./react-hooks-separation-dependencies.mjs";
+import { parseSync, visitorKeys } from "oxc-parser";
 
 const WRAPPER_NAMES = new Set(["forwardRef", "memo", "React.forwardRef", "React.memo"]);
+const NAMED_DECLARATIONS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ClassDeclaration",
+  "ClassExpression",
+  "TSDeclareFunction",
+  "TSEnumDeclaration",
+  "TSImportEqualsDeclaration",
+  "TSInterfaceDeclaration",
+  "TSTypeAliasDeclaration",
+  "TSTypeParameter",
+]);
+const LABEL_STATEMENTS = new Set(["LabeledStatement", "BreakStatement", "ContinueStatement"]);
+const IMPORT_SPECIFIERS = new Set([
+  "ImportSpecifier",
+  "ImportDefaultSpecifier",
+  "ImportNamespaceSpecifier",
+]);
 
-export function hasExportModifier(node) {
-  return Boolean(node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword));
+export function parseSource(filePath, sourceText) {
+  const { program, errors } = parseSync(filePath, sourceText, { preserveParens: false });
+  if (errors.length > 0) {
+    throw new Error(`Cannot parse ${filePath}: ${errors.map(error => error.message).join("; ")}`);
+  }
+  return program;
 }
 
-function getCalleeName(callExpression) {
-  const callee = callExpression.expression;
-  if (ts.isIdentifier(callee)) return callee.text;
+function walk(node, visit, parent, key, grandparent) {
+  if (!node) return;
+  if (visit(node, parent, key, grandparent) === false) return;
+  for (const childKey of visitorKeys[node.type]) {
+    const value = node[childKey];
+    if (Array.isArray(value)) {
+      for (const child of value) walk(child, visit, node, childKey, parent);
+    } else {
+      walk(value, visit, node, childKey, parent);
+    }
+  }
+}
+
+function addBindings(pattern, bindings) {
+  switch (pattern?.type) {
+    case "Identifier":
+      bindings.add(pattern);
+      break;
+    case "ArrayPattern":
+      for (const element of pattern.elements) addBindings(element, bindings);
+      break;
+    case "ObjectPattern":
+      for (const property of pattern.properties) {
+        addBindings(property.type === "RestElement" ? property : property.value, bindings);
+      }
+      break;
+    case "AssignmentPattern":
+      addBindings(pattern.left, bindings);
+      break;
+    case "RestElement":
+      addBindings(pattern.argument, bindings);
+      break;
+    case "TSParameterProperty":
+      addBindings(pattern.parameter, bindings);
+      break;
+  }
+}
+
+function isReference(node, parent, key, grandparent) {
+  if (node.type === "JSXIdentifier") {
+    return (
+      (parent.type === "JSXMemberExpression" && key === "object") ||
+      (key === "name" &&
+        (parent.type === "JSXOpeningElement" || parent.type === "JSXClosingElement") &&
+        !/^[a-z]|-/.test(node.name))
+    );
+  }
+  if (node.type !== "Identifier" || !parent) return false;
+  if ((key === "key" || key === "property") && !parent.computed) return false;
+  if (key === "right" && parent.type === "TSQualifiedName") return false;
+  if (key === "id" && parent.type === "TSEnumMember") return false;
+  if (key === "label" && LABEL_STATEMENTS.has(parent.type)) return false;
+  if (parent.type === "ExportSpecifier") return key === "local" && !grandparent.source;
+  return !IMPORT_SPECIFIERS.has(parent.type);
+}
+
+export function containsJSX(root) {
+  let found = false;
+  walk(root, node => {
+    found ||= node.type === "JSXElement" || node.type === "JSXFragment";
+    if (found) return false;
+  });
+  return found;
+}
+
+export function collectIdentifiers(root) {
+  const bindings = new Set();
+  const referencedNames = new Set();
+
+  walk(root, (node, parent, key, grandparent) => {
+    if (NAMED_DECLARATIONS.has(node.type)) addBindings(node.id ?? node.name, bindings);
+    if (node.type === "VariableDeclarator") addBindings(node.id, bindings);
+    if (node.type === "CatchClause") addBindings(node.param, bindings);
+    for (const parameter of node.params ?? []) addBindings(parameter, bindings);
+
+    if (!bindings.has(node) && isReference(node, parent, key, grandparent)) {
+      referencedNames.add(node.name);
+    }
+  });
+
+  return {
+    declaredNames: new Set([...bindings].map(binding => binding.name)),
+    referencedNames,
+  };
+}
+
+function getCalleeName(callee) {
+  if (callee.type === "Identifier") return callee.name;
   if (
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    ts.isIdentifier(callee.name)
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.property.type === "Identifier"
   ) {
-    return `${callee.expression.text}.${callee.name.text}`;
+    return `${callee.object.name}.${callee.property.name}`;
   }
   return null;
 }
 
 function isFunctionLikeInit(initializer) {
   if (!initializer) return false;
-  if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) return true;
-
-  if (ts.isCallExpression(initializer)) {
-    const calleeName = getCalleeName(initializer);
-    if (calleeName && WRAPPER_NAMES.has(calleeName) && initializer.arguments.length > 0) {
-      return isFunctionLikeInit(initializer.arguments[0]);
-    }
+  if (initializer.type === "ArrowFunctionExpression" || initializer.type === "FunctionExpression") {
+    return true;
   }
-
-  return false;
-}
-
-function getScriptKind(filePath) {
-  if (filePath.endsWith(".tsx")) return ts.ScriptKind.TSX;
-  if (filePath.endsWith(".ts")) return ts.ScriptKind.TS;
-  if (filePath.endsWith(".jsx")) return ts.ScriptKind.JSX;
-  if (filePath.endsWith(".js")) return ts.ScriptKind.JS;
-  return ts.ScriptKind.Unknown;
-}
-
-export function createSourceFile(filePath, sourceText) {
-  return ts.createSourceFile(
-    filePath,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    getScriptKind(filePath)
+  return (
+    initializer.type === "CallExpression" &&
+    WRAPPER_NAMES.has(getCalleeName(initializer.callee)) &&
+    isFunctionLikeInit(initializer.arguments[0])
   );
 }
 
-function addBindingNames(nameNode, collector) {
-  if (ts.isIdentifier(nameNode)) {
-    collector.add(nameNode.text);
-    return;
-  }
-
-  if (ts.isArrayBindingPattern(nameNode) || ts.isObjectBindingPattern(nameNode)) {
-    for (const element of nameNode.elements) {
-      if (ts.isOmittedExpression(element)) continue;
-      addBindingNames(element.name, collector);
-    }
-  }
+export function hasExportModifier(statement) {
+  return (
+    statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
+  );
 }
 
-export function collectDeclaredNames(rootNode) {
-  const declaredNames = new Set();
-
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) {
-      addBindingNames(node.name, declaredNames);
-    } else if (
-      ts.isFunctionDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isClassDeclaration(node) ||
-      ts.isClassExpression(node) ||
-      ts.isInterfaceDeclaration(node) ||
-      ts.isTypeAliasDeclaration(node) ||
-      ts.isEnumDeclaration(node) ||
-      ts.isTypeParameterDeclaration(node) ||
-      ts.isImportEqualsDeclaration(node)
-    ) {
-      if (node.name && ts.isIdentifier(node.name)) {
-        declaredNames.add(node.name.text);
-      }
-    } else if (ts.isCatchClause(node) && node.variableDeclaration) {
-      addBindingNames(node.variableDeclaration.name, declaredNames);
-    }
-
-    ts.forEachChild(node, visit);
-  }
-
-  visit(rootNode);
-  return declaredNames;
+function isHookName(name) {
+  return /^use[A-Z]/.test(name);
 }
 
-function isReferenceIdentifier(identifierNode) {
-  const parent = identifierNode.parent;
-  if (!parent) return false;
-
-  if (ts.isPropertyAccessExpression(parent) && parent.name === identifierNode) return false;
-  if (ts.isQualifiedName(parent) && parent.right === identifierNode) return false;
-
-  if (
-    (ts.isPropertyAssignment(parent) ||
-      ts.isPropertyDeclaration(parent) ||
-      ts.isPropertySignature(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isMethodSignature(parent) ||
-      ts.isEnumMember(parent)) &&
-    parent.name === identifierNode
-  ) {
-    return false;
-  }
-
-  if (
-    (ts.isVariableDeclaration(parent) ||
-      ts.isParameter(parent) ||
-      ts.isBindingElement(parent) ||
-      ts.isImportClause(parent) ||
-      ts.isImportSpecifier(parent) ||
-      ts.isNamespaceImport(parent) ||
-      ts.isNamespaceExport(parent) ||
-      ts.isExportSpecifier(parent)) &&
-    parent.name === identifierNode
-  ) {
-    return false;
-  }
-
-  if (
-    (ts.isFunctionDeclaration(parent) ||
-      ts.isFunctionExpression(parent) ||
-      ts.isClassDeclaration(parent) ||
-      ts.isClassExpression(parent) ||
-      ts.isInterfaceDeclaration(parent) ||
-      ts.isTypeAliasDeclaration(parent) ||
-      ts.isEnumDeclaration(parent) ||
-      ts.isTypeParameterDeclaration(parent) ||
-      ts.isImportEqualsDeclaration(parent)) &&
-    parent.name === identifierNode
-  ) {
-    return false;
-  }
-
-  if (
-    (ts.isLabeledStatement(parent) || ts.isBreakOrContinueStatement(parent)) &&
-    parent.label === identifierNode
-  ) {
-    return false;
-  }
-
-  return true;
+function isPascalCase(name) {
+  return /^[A-Z][a-zA-Z0-9]*$/.test(name);
 }
 
-export function collectReferencedIdentifiers(rootNode, excludedRanges = []) {
-  const references = new Set();
-
-  function isExcluded(node) {
-    return excludedRanges.some(
-      range => node.getStart() >= range.start && node.getEnd() <= range.end
-    );
-  }
-
-  function visit(node) {
-    if (isExcluded(node)) return;
-
-    if (ts.isIdentifier(node) && isReferenceIdentifier(node)) {
-      references.add(node.text);
-    }
-
-    ts.forEachChild(node, visit);
-  }
-
-  visit(rootNode);
-  return references;
-}
-
-export function collectTopLevelMetadata(sourceFile) {
+export function collectTopLevelMetadata(program) {
   const hooks = [];
   const components = [];
   const importStatements = [];
   const importedNames = new Set();
   const moduleDeclarationMap = new Map();
-  const moduleDeclaredNames = new Set();
+  const overloads = new Set();
 
   function registerDeclaration(name, statement, declarationKind) {
-    moduleDeclaredNames.add(name);
     if (!moduleDeclarationMap.has(name)) {
       moduleDeclarationMap.set(name, { statement, declarationKind });
     }
   }
 
-  for (const statement of sourceFile.statements) {
-    if (ts.isImportDeclaration(statement)) {
-      importStatements.push(statement.getText(sourceFile));
-
-      const importClause = statement.importClause;
-      if (importClause?.name) {
-        importedNames.add(importClause.name.text);
-      }
-
-      if (importClause?.namedBindings) {
-        if (ts.isNamespaceImport(importClause.namedBindings)) {
-          importedNames.add(importClause.namedBindings.name.text);
-        } else if (ts.isNamedImports(importClause.namedBindings)) {
-          for (const specifier of importClause.namedBindings.elements) {
-            importedNames.add(specifier.name.text);
-          }
-        }
-      }
+  for (const [index, statement] of program.body.entries()) {
+    if (statement.type === "ImportDeclaration") {
+      importStatements.push(statement);
+      for (const specifier of statement.specifiers) importedNames.add(specifier.local.name);
+      continue;
     }
 
-    if (ts.isFunctionDeclaration(statement) && statement.name) {
-      const functionName = statement.name.text;
-      registerDeclaration(functionName, statement, "value");
+    const declaration = hasExportModifier(statement) ? statement.declaration : statement;
+    if (!declaration) continue;
+    const fullStart = program.body[index - 1]?.end ?? program.hashbang?.end ?? 0;
+    const isExported = hasExportModifier(statement);
 
-      if (isHookName(functionName)) {
+    if (declaration.type === "TSDeclareFunction" && declaration.id && !declaration.declare) {
+      overloads.add(declaration.id.name);
+    } else if (declaration.type === "FunctionDeclaration" && declaration.id) {
+      const name = declaration.id.name;
+      registerDeclaration(name, statement, "value");
+      if (isHookName(name)) {
         hooks.push({
-          kind: "function",
-          name: functionName,
+          name,
           statement,
-          isExported: hasExportModifier(statement),
-          canExtract: true,
+          fullStart,
+          isExported,
+          skipReason: overloads.has(name) ? "has overload signatures" : null,
         });
-      } else if (isPascalCase(functionName)) {
-        components.push({ name: functionName, node: statement });
+      } else if (isPascalCase(name)) {
+        components.push(name);
       }
-      continue;
-    }
-
-    if (ts.isVariableStatement(statement)) {
-      const declarations = statement.declarationList.declarations;
-      for (const declaration of declarations) {
-        if (!ts.isIdentifier(declaration.name)) continue;
-
-        const declarationName = declaration.name.text;
-        registerDeclaration(declarationName, statement, "value");
-
-        if (isHookName(declarationName)) {
+    } else if (declaration.type === "VariableDeclaration") {
+      for (const variable of declaration.declarations) {
+        if (variable.id.type !== "Identifier") continue;
+        const name = variable.id.name;
+        registerDeclaration(name, statement, "value");
+        if (isHookName(name)) {
           hooks.push({
-            kind: "variable",
-            name: declarationName,
+            name,
             statement,
-            declaration,
-            isExported: hasExportModifier(statement),
-            canExtract: declarations.length === 1,
+            fullStart,
+            isExported,
+            skipReason:
+              declaration.declarations.length > 1
+                ? "is declared in a multi-declarator variable statement"
+                : null,
           });
-        } else if (isPascalCase(declarationName) && isFunctionLikeInit(declaration.initializer)) {
-          components.push({ name: declarationName, node: declaration });
+        } else if (isPascalCase(name) && isFunctionLikeInit(variable.init)) {
+          components.push(name);
         }
       }
-      continue;
-    }
-
-    if (ts.isClassDeclaration(statement) && statement.name) {
-      registerDeclaration(statement.name.text, statement, "value");
-      continue;
-    }
-
-    if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) {
-      registerDeclaration(statement.name.text, statement, "type");
-      continue;
-    }
-
-    if (ts.isEnumDeclaration(statement)) {
-      registerDeclaration(statement.name.text, statement, "value");
+    } else if (
+      declaration.type === "TSInterfaceDeclaration" ||
+      declaration.type === "TSTypeAliasDeclaration"
+    ) {
+      registerDeclaration(declaration.id.name, statement, "type");
+    } else if (
+      declaration.type === "TSEnumDeclaration" ||
+      (declaration.type === "ClassDeclaration" && declaration.id)
+    ) {
+      registerDeclaration(declaration.id.name, statement, "value");
     }
   }
 
-  return {
-    hooks,
-    components,
-    importStatements,
-    importedNames,
-    moduleDeclaredNames,
-    moduleDeclarationMap,
-  };
+  return { hooks, components, importStatements, importedNames, moduleDeclarationMap };
 }

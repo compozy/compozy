@@ -376,37 +376,37 @@ func TestHookBindingResourceReconcileFiresPermissionHooksThroughSessionNotifier(
 	}
 }
 
-func TestHookBindingResourceReconcileFiresTaskRunHookThroughDaemonBridge(t *testing.T) {
-	taskRunPayloads := make(chan hookspkg.TaskRunEnqueuedPayload, 1)
+func TestHookBindingResourceReconcileFiresLoopExecutionHookThroughDaemonBridge(t *testing.T) {
+	executionPayloads := make(chan hookspkg.LoopExecutionEnqueuedPayload, 1)
 	h := newHookBindingIntegrationHarness(t, map[string]hookspkg.Executor{
-		"task-run-hook": hookspkg.NewTypedNativeExecutor(
+		"loop-exec-hook": hookspkg.NewTypedNativeExecutor(
 			func(
 				_ context.Context,
 				_ hookspkg.RegisteredHook,
-				payload hookspkg.TaskRunEnqueuedPayload,
-			) (hookspkg.TaskRunObservationPatch, error) {
+				payload hookspkg.LoopExecutionEnqueuedPayload,
+			) (hookspkg.LoopObservationPatch, error) {
 				select {
-				case taskRunPayloads <- payload:
+				case executionPayloads <- payload:
 				default:
 				}
-				return hookspkg.TaskRunObservationPatch{}, nil
+				return hookspkg.LoopObservationPatch{}, nil
 			},
 		),
 	})
 
-	h.putBinding(t, "task-run-hook", 0, resources.ResourceScope{
+	h.putBinding(t, "loop-exec-hook", 0, resources.ResourceScope{
 		Kind: resources.ResourceScopeKindWorkspace,
 		ID:   "ws-1",
 	}, hookspkg.HookDecl{
-		Name:         "task-run-hook",
-		Event:        hookspkg.HookTaskRunEnqueued,
+		Name:         "loop-exec-hook",
+		Event:        hookspkg.HookLoopExecutionEnqueued,
 		Source:       hookspkg.HookSourceNative,
 		Mode:         hookspkg.HookModeSync,
 		ExecutorKind: hookspkg.HookExecutorNative,
 		Matcher: hookspkg.HookMatcher{
 			WorkspaceID: "ws-1",
 			Autonomy: &hookspkg.AutonomyMatcher{
-				TaskID: "task-1",
+				LoopRunID: "loop-run-1",
 			},
 		},
 	})
@@ -414,56 +414,56 @@ func TestHookBindingResourceReconcileFiresTaskRunHookThroughDaemonBridge(t *test
 		t.Fatalf("driver.RunBoot() error = %v", err)
 	}
 
-	if _, err := h.notifier.DispatchTaskRunEnqueued(testutil.Context(t), hookspkg.TaskRunEnqueuedPayload{
-		Event:       hookspkg.HookTaskRunEnqueued,
+	if _, err := h.notifier.DispatchLoopExecutionEnqueued(testutil.Context(t), hookspkg.LoopExecutionEnqueuedPayload{
+		Event:       hookspkg.HookLoopExecutionEnqueued,
 		Timestamp:   time.Date(2026, 4, 15, 11, 59, 0, 0, time.UTC),
-		TaskID:      "other-task",
-		RunID:       "run-other-task",
+		LoopRunID:   "other-loop-run",
+		ExecutionID: "exec-other-loop",
 		WorkspaceID: "ws-1",
 	}); err != nil {
-		t.Fatalf("DispatchTaskRunEnqueued(mismatched task) error = %v", err)
+		t.Fatalf("DispatchLoopExecutionEnqueued(mismatched loop) error = %v", err)
 	}
 	select {
-	case payload := <-taskRunPayloads:
-		t.Fatalf("mismatched task dispatched payload %#v", payload.TaskRunContext)
+	case payload := <-executionPayloads:
+		t.Fatalf("mismatched loop dispatched payload %#v", payload.LoopExecutionClaimContext)
 	default:
 	}
 
-	if _, err := h.notifier.DispatchTaskRunEnqueued(testutil.Context(t), hookspkg.TaskRunEnqueuedPayload{
-		Event:       hookspkg.HookTaskRunEnqueued,
+	if _, err := h.notifier.DispatchLoopExecutionEnqueued(testutil.Context(t), hookspkg.LoopExecutionEnqueuedPayload{
+		Event:       hookspkg.HookLoopExecutionEnqueued,
 		Timestamp:   time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC),
-		TaskID:      "task-1",
-		RunID:       "run-1",
+		LoopRunID:   "loop-run-1",
+		ExecutionID: "exec-1",
 		WorkspaceID: "ws-1",
 	}); err != nil {
-		t.Fatalf("DispatchTaskRunEnqueued() error = %v", err)
+		t.Fatalf("DispatchLoopExecutionEnqueued() error = %v", err)
 	}
 
 	select {
-	case payload := <-taskRunPayloads:
-		if payload.RunID != "run-1" || payload.TaskID != "task-1" || payload.WorkspaceID != "ws-1" {
-			t.Fatalf("task-run payload = %#v, want task run and workspace metadata", payload.TaskRunContext)
+	case payload := <-executionPayloads:
+		if payload.ExecutionID != "exec-1" || payload.LoopRunID != "loop-run-1" || payload.WorkspaceID != "ws-1" {
+			t.Fatalf("loop execution payload = %#v, want execution and workspace metadata", payload.LoopExecutionClaimContext)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for resource-backed task.run.enqueued hook")
+		t.Fatal("timed out waiting for resource-backed loop.execution.enqueued hook")
 	}
 }
 
-func TestHookBindingResourceReconcileFiresTaskStatusChangedHookThroughDaemonBridge(t *testing.T) {
+func TestHookBindingResourceReconcileFiresLoopTerminalHookThroughDaemonBridge(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should deliver async config task status payload through daemon bridge", func(t *testing.T) {
+	t.Run("Should deliver async config Loop terminal payload through daemon bridge", func(t *testing.T) {
 		t.Parallel()
 
-		capturePath := filepath.Join(t.TempDir(), "task-status-payload.json")
+		capturePath := filepath.Join(t.TempDir(), "loop-terminal-payload.json")
 		h := newHookBindingIntegrationHarness(t, nil)
 
-		h.putBinding(t, "task-status-hook", 0, resources.ResourceScope{
+		h.putBinding(t, "loop-terminal-hook", 0, resources.ResourceScope{
 			Kind: resources.ResourceScopeKindWorkspace,
 			ID:   "ws-1",
 		}, hookspkg.HookDecl{
-			Name:         "task-status-hook",
-			Event:        hookspkg.HookTaskStatusChanged,
+			Name:         "loop-terminal-hook",
+			Event:        hookspkg.HookLoopTerminal,
 			Source:       hookspkg.HookSourceConfig,
 			Mode:         hookspkg.HookModeAsync,
 			ExecutorKind: hookspkg.HookExecutorSubprocess,
@@ -473,7 +473,7 @@ func TestHookBindingResourceReconcileFiresTaskStatusChangedHookThroughDaemonBrid
 			Matcher: hookspkg.HookMatcher{
 				WorkspaceID: "ws-1",
 				Autonomy: &hookspkg.AutonomyMatcher{
-					TaskID: "task-1",
+					LoopRunID: "loop-run-1",
 				},
 			},
 		})
@@ -481,25 +481,25 @@ func TestHookBindingResourceReconcileFiresTaskStatusChangedHookThroughDaemonBrid
 			t.Fatalf("driver.RunBoot() error = %v", err)
 		}
 
-		if _, err := h.notifier.DispatchTaskStatusChanged(testutil.Context(t), hookspkg.TaskStatusChangedPayload{
-			Event:        hookspkg.HookTaskStatusChanged,
-			Timestamp:    time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC),
-			TaskID:       "task-1",
-			ParentTaskID: "task-parent",
-			WorkspaceID:  "ws-1",
-			FromStatus:   "ready",
-			ToStatus:     "blocked",
+		if _, err := h.notifier.DispatchLoopTerminal(testutil.Context(t), hookspkg.LoopTerminalPayload{
+			Event:       hookspkg.HookLoopTerminal,
+			Timestamp:   time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC),
+			LoopRunID:   "loop-run-1",
+			LoopName:    "delivery",
+			WorkspaceID: "ws-1",
+			Generation:  2,
+			Status:      "blocked",
 		}); err != nil {
-			t.Fatalf("DispatchTaskStatusChanged() error = %v", err)
+			t.Fatalf("DispatchLoopTerminal() error = %v", err)
 		}
 
-		payload := waitForCapturedTaskStatusChangedPayload(t, capturePath)
-		if payload.TaskID != "task-1" ||
-			payload.ParentTaskID != "task-parent" ||
+		payload := waitForCapturedLoopTerminalPayload(t, capturePath)
+		if payload.LoopRunID != "loop-run-1" ||
+			payload.LoopName != "delivery" ||
 			payload.WorkspaceID != "ws-1" ||
-			payload.FromStatus != "ready" ||
-			payload.ToStatus != "blocked" {
-			t.Fatalf("task status payload = %#v, want status transition and task correlation fields", payload)
+			payload.Generation != 2 ||
+			payload.Status != "blocked" {
+			t.Fatalf("loop terminal payload = %#v, want Loop terminal correlation fields", payload)
 		}
 	})
 }
@@ -590,7 +590,7 @@ func TestHookBindingResourceReconcileFailurePreservesAppliedRuntimeState(t *test
 	}
 }
 
-func waitForCapturedTaskStatusChangedPayload(t *testing.T, capturePath string) hookspkg.TaskStatusChangedPayload {
+func waitForCapturedLoopTerminalPayload(t *testing.T, capturePath string) hookspkg.LoopTerminalPayload {
 	t.Helper()
 
 	deadline := time.After(time.Second)
@@ -598,9 +598,9 @@ func waitForCapturedTaskStatusChangedPayload(t *testing.T, capturePath string) h
 		data, err := os.ReadFile(capturePath)
 		switch {
 		case err == nil && len(data) > 0:
-			var payload hookspkg.TaskStatusChangedPayload
+			var payload hookspkg.LoopTerminalPayload
 			if err := json.Unmarshal(data, &payload); err != nil {
-				t.Fatalf("json.Unmarshal(captured task status payload) error = %v", err)
+				t.Fatalf("json.Unmarshal(captured loop terminal payload) error = %v", err)
 			}
 			return payload
 		case err != nil && !os.IsNotExist(err):
@@ -609,7 +609,7 @@ func waitForCapturedTaskStatusChangedPayload(t *testing.T, capturePath string) h
 
 		select {
 		case <-deadline:
-			t.Fatal("timed out waiting for resource-backed task.status_changed hook")
+			t.Fatal("timed out waiting for resource-backed loop.terminal hook")
 		case <-time.After(10 * time.Millisecond):
 		}
 	}

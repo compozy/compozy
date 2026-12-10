@@ -51,7 +51,7 @@ func (b *loopActionSessionBinder) PrepareActionPrompt(
 	ticket, err := b.prompts.PrepareGoalPrompt(ctx, goalpkg.PreparePromptRequest{
 		Key:                  key,
 		ExpectedControlEpoch: req.Owner.ControlEpoch,
-		TaskRunID:            strings.TrimSpace(req.Owner.TaskRunID),
+		ExecutionID:          strings.TrimSpace(req.Owner.ExecutionID),
 		QueueEntryID:         queueEntryID,
 		PromptID:             strings.TrimSpace(req.PromptID),
 		PromptKind:           strings.TrimSpace(req.Kind),
@@ -156,7 +156,7 @@ func (b *loopActionSessionBinder) CancelActionPrompts(
 	if err != nil {
 		return err
 	}
-	if checkpoint.TaskRunID != strings.TrimSpace(owner.TaskRunID) ||
+	if checkpoint.ExecutionID != strings.TrimSpace(owner.ExecutionID) ||
 		checkpoint.ControlEpoch != owner.ControlEpoch || checkpoint.BindingEpoch != owner.BindingEpoch ||
 		checkpoint.PromptAttempt != owner.PromptAttempt {
 		return fmt.Errorf("%w: managed Goal cancellation owner changed", looppkg.ErrTransitionConflict)
@@ -187,7 +187,7 @@ func managedGoalPromptKey(
 	}
 	if binding.LoopRunID != req.Owner.LoopRunID || binding.ControlEpoch != req.Owner.ControlEpoch ||
 		binding.BindingEpoch != req.Owner.BindingEpoch || strings.TrimSpace(binding.SessionID) == "" ||
-		strings.TrimSpace(binding.Handle) == "" || strings.TrimSpace(req.Owner.TaskRunID) == "" ||
+		strings.TrimSpace(binding.Handle) == "" || strings.TrimSpace(req.Owner.ExecutionID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.Kind) == "" ||
 		strings.TrimSpace(req.Message) == "" || req.Owner.Turn < 0 || req.Owner.PromptAttempt < 0 ||
 		(req.Kind == loopManagedPromptKindCompact) != (req.Delivery == looppkg.ActionPromptDeliveryMaintenance) ||
@@ -231,7 +231,7 @@ func managedInputOwner(checkpoint goalpkg.Checkpoint, generation int64) session.
 		SessionID:     checkpoint.SessionID,
 		OwnerKind:     loopManagedGoalKind,
 		LoopRunID:     string(checkpoint.Key.LoopRunID),
-		TaskRunID:     checkpoint.TaskRunID,
+		TaskRunID:     checkpoint.ExecutionID,
 		RunGeneration: generation,
 		PromptAttempt: checkpoint.PromptAttempt,
 		ControlEpoch:  checkpoint.ControlEpoch,

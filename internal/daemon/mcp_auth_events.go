@@ -115,3 +115,11 @@ func (n *daemonMCPAuthNotifier) logFailure(
 		"error", diagnostics.RedactAndBound(err.Error(), 1024),
 	)
 }
+
+// publishMCPAuthGrantRejected is shared by background and tool-triggered renewals.
+func (s *bootState) publishMCPAuthGrantRejected(rejection mcpauth.GrantRejection) {
+	publisher, ok := s.sessions.(interface{ PublishMCPAuthGrantRejected(mcpauth.GrantRejection) })
+	if ok {
+		publisher.PublishMCPAuthGrantRejected(rejection)
+	}
+}

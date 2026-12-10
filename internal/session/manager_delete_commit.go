@@ -52,7 +52,7 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 		}
 	}
 
-	m.publishCommittedSessionDelete(entry)
+	m.publishCommittedSessionDelete(ctx, entry)
 	attachmentErr := m.commitStagedAttachmentDelete(ctx, entry.attachments)
 	commitErr = errors.Join(commitErr, attachmentErr)
 	if attachmentErr != nil || entry.windowReconciliationPending {
@@ -106,7 +106,7 @@ func releaseSessionDeleteCapabilities(entry *stagedSessionDelete) error {
 	return err
 }
 
-func (m *Manager) publishCommittedSessionDelete(entry *stagedSessionDelete) {
+func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stagedSessionDelete) {
 	if entry == nil || entry.logicalRemovalPublished || entry.info == nil {
 		return
 	}
@@ -118,6 +118,22 @@ func (m *Manager) publishCommittedSessionDelete(entry *stagedSessionDelete) {
 	delete(m.stopRuns, entry.info.ID)
 	delete(m.turnStopRuns, entry.info.ID)
 	m.mu.Unlock()
+	m.restoreReplacementAfterDelete(ctx, entry)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventDeleted, entry.info))
 	entry.logicalRemovalPublished = true
+}
+
+func (m *Manager) restoreReplacementAfterDelete(ctx context.Context, entry *stagedSessionDelete) {
+	if predecessor := entry.replacementSourceID; predecessor != "" {
+		if source, ok := m.Get(predecessor); ok {
+			source.mu.Lock()
+			if source.replacedBySessionID == entry.info.ID {
+				source.replacedBySessionID = ""
+			}
+			source.mu.Unlock()
+		}
+		m.publishWorkspaceLayoutChanged(entry.info.ProfileID)
+		m.publishReplacementSources(ctx, entry.info, predecessor)
+	}
+	entry.replacementSourceID = ""
 }

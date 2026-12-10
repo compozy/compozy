@@ -1234,12 +1234,12 @@ func TestGlobalDBHeartbeatStorageBoundaries(t *testing.T) {
 				"claim_expires_at",
 				"lease_owner",
 				"lease_expires_at",
-				"task_run_id",
+				"execution_id",
 				"run_id",
 				"queue_state",
 			})
 		}
-		assertTableExcludesColumns(t, globalDB.db, "task_runs", []string{
+		assertTableExcludesColumns(t, globalDB.db, "loop_executions", []string{
 			"heartbeat_digest",
 			"heartbeat_snapshot_id",
 			"wake_event_id",

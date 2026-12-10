@@ -8,8 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // The HTTP and UDS suites assert these same literals, so both transports publish identical bytes.
@@ -24,18 +24,18 @@ const (
 func TestExtensionRestoreRoutesHTTP(t *testing.T) {
 	t.Parallel()
 
-	operator, err := taskpkg.DeriveHumanActorContextForWorkspace(
-		"operator", "workspace-a", taskpkg.OriginKindHTTP, "extensions.restore",
+	operator, err := actorpkg.DeriveHumanContextForWorkspace(
+		"operator", "workspace-a", actorpkg.OriginKindHTTP, "extensions.restore",
 	)
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContextForWorkspace() error = %v", err)
+		t.Fatalf("DeriveHumanContextForWorkspace() error = %v", err)
 	}
 
 	newEngine := func(service stubExtensionService) *gin.Engine {
 		handlers := newTestHandlersWithSettingsAndExtensions(
 			t, "127.0.0.1", nil, nil, service, newTestHomePaths(t),
 		)
-		handlers.TaskActorContextResolver = func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+		handlers.ActorContextResolver = func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 			return operator, nil
 		}
 		return newTestRouter(t, handlers)
@@ -85,7 +85,7 @@ func TestExtensionRestoreRoutesHTTP(t *testing.T) {
 			RestoreFn: func(
 				_ context.Context,
 				name string,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.ExtensionRestorePayload, error) {
 				gotName = name
 				return contract.ExtensionRestorePayload{

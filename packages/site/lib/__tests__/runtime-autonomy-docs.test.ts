@@ -22,219 +22,72 @@ function expectExcludesAll(content: string, values: string[]): void {
   }
 }
 
-describe("runtime autonomy docs", () => {
-  it("documents the MVP execution boundary and manual operator control", () => {
-    const overview = readRuntimeDoc("autonomy/index.mdx");
-    const coordinator = readRuntimeDoc("autonomy/coordinator.mdx");
+describe("loop execution substrate docs", () => {
+  it("documents Loop execution inspection, bulk quarantine recovery, and config cap", () => {
+    const executions = readRuntimeDoc("loops/executions.mdx");
     const config = readRuntimeDoc("configuration/config-toml.mdx");
 
-    expectIncludesAll(overview, [
-      "Creating a task records intent only",
-      "does not enqueue claimable work",
-      "publish",
-      "start",
-      "approves",
-      "execution boundary",
+    expectIncludesAll(executions, [
+      "compozy loop executions",
+      "compozy loop execution show",
+      "compozy loop execution result",
+      "compozy__loop_executions",
+      "compozy__loop_execution_result",
+      "compozy__loop_nodes_requeue",
+      "compozy__loop_nodes_cancel",
+      "compozy__loop_nodes_amend",
+      "loops/executions/list",
+      "loops/executions/get",
+      "loops/executions/result",
+      "max_active_executions_per_workspace",
+      "compozy tasks-archive export",
+      "Needs a decision",
+      "upgrade_quarantine",
     ]);
-    expectIncludesAll(coordinator, [
-      "Task creation alone does not start a coordinator",
-      "Manual sessions, task APIs, and run claims",
-      "Global-scope runs do not auto-start a coordinator",
-    ]);
+    expectExcludesAll(executions, ["--claim-token", '"claim_token":']);
+
     expectIncludesAll(config, [
-      "[roles.coordinator]",
-      "Task creation alone does not start a coordinator",
+      "max_active_executions_per_workspace",
+      "task.orchestration.max_active_runs_per_workspace",
+      "Retired Task, Autonomy, and Coordinator keys",
       "Role changes are classified `live`",
       "Global `$COMPOZY_HOME/config.toml` values",
       "workspace's `.compozy/config.toml` overlays them",
-      "builtin `coordinator`",
     ]);
     expectExcludesAll(config, ["[autonomy.coordinator]", "default_ttl ="]);
   });
 
-  it("documents task lease authority without exposing raw tokens in read paths", () => {
-    const leases = readRuntimeDoc("autonomy/task-runs-and-leases.mdx");
+  it("documents loop.execution.* hooks in the hook catalog and Loop hooks reference", () => {
+    const catalog = readRuntimeDoc("hooks/event-catalog.mdx");
+    const loopHooks = readRuntimeDoc("loops/hooks.mdx");
 
-    expectIncludesAll(leases, [
-      "`claim_token_hash`",
-      "The raw bearer lease token is internal to CompozyOS",
-      "the calling session plus `run_id`",
-      "One active lease per session",
-      "Stale holders fail",
-      "Never send raw lease credentials through prompts",
-    ]);
+    const executionEvents = [
+      "loop.execution.enqueued",
+      "loop.execution.pre_claim",
+      "loop.execution.claimed",
+      "loop.execution.lease_extended",
+      "loop.execution.lease_expired",
+      "loop.execution.lease_recovered",
+      "loop.execution.released",
+      "loop.execution.completed",
+      "loop.execution.failed",
+    ];
+
+    expectIncludesAll(catalog, executionEvents);
+    expectIncludesAll(loopHooks, executionEvents);
   });
 
-  it("documents task execution profiles with truthful management surfaces and config lifecycle", () => {
-    const profiles = readRuntimeDoc("autonomy/execution-profiles.mdx");
-    const overview = readRuntimeDoc("autonomy/index.mdx");
-    const config = readRuntimeDoc("configuration/config-toml.mdx");
+  it("documents Safe Spawn under sessions without Coordinator role rules", () => {
+    const safeSpawn = readRuntimeDoc("sessions/safe-spawn.mdx");
 
-    expectIncludesAll(profiles, [
-      "[task.orchestration.profile]",
-      "[task.orchestration.review]",
-      "/api/tasks/{id}/execution-profile",
-      "PUT",
-      "DELETE",
-      "409 Conflict",
-      "compozy__task_execution_profile_get",
-      "compozy__task_execution_profile_set",
-      "compozy__task_execution_profile_delete",
-      "Task setup",
-      "View JSON",
-      "configured session permission policy",
-      "active run",
-      "provider authorization",
-      "worktree",
-      "review verdicts",
+    expectIncludesAll(safeSpawn, [
+      "compozy spawn",
+      "--ttl-seconds",
+      "spawn.pre_create",
+      "spawn_budget_exhausted",
+      "/docs/loops/executions",
     ]);
-    expect(overview).toContain("/docs/autonomy/execution-profiles");
-    expectIncludesAll(config, [
-      "[task.orchestration]",
-      "[task.orchestration.profile]",
-      "[task.orchestration.review]",
-      "default_coordinator_mode",
-      "default_worker_mode",
-      "allow_task_provider_override",
-      "max_active_runs_per_workspace",
-      'lifecycle="restart-required"',
-      "Profile validation runs in `task.Service` when a profile is created or updated",
-      "Workspace overlays may tighten or relax",
-      "compozy config set",
-      "compozy__config_*",
-    ]);
-  });
-});
-
-describe("runtime review-gate docs", () => {
-  it("documents the post-terminal review gate, reviewer routing, and continuation runs", () => {
-    const reviewGate = readRuntimeDoc("autonomy/review-gate.mdx");
-    const overview = readRuntimeDoc("autonomy/index.mdx");
-    const config = readRuntimeDoc("configuration/config-toml.mdx");
-
-    expectIncludesAll(reviewGate, [
-      "Authority boundary",
-      "task.Service.RecordRunReview",
-      "task.Service.BindRunReviewSession",
-      "Review is opt-in",
-      "post-terminal",
-      "Lifecycle",
-      "ReviewRouter",
-      "review_required",
-      "review_request_id",
-      "idempotent on",
-      "(run_id, review_round, attempt = 1)",
-      "Review policy and outcomes",
-      "on_success",
-      "on_failure",
-      "always",
-      "approved",
-      "rejected",
-      "blocked",
-      "error",
-      "timeout",
-      "invalid_output",
-      "missing_work",
-      "next_round_guidance",
-      "delivery_id",
-      "failure_policy",
-      "rapid_terminal_limit",
-      "Reviewer routing and binding",
-      "allow_original_worker",
-      "LookupReviewForSession",
-      "ErrToolUnavailable",
-      "Continuation runs",
-      "parent_run_id",
-      "review_id",
-      "review_round",
-      "continuation_reason",
-      "review_rejected",
-      "TaskContextBundle.ReviewContinuation",
-      "Manage reviews from the CLI",
-      "compozy task review request",
-      "compozy task review list",
-      "compozy task review show",
-      "compozy task review submit",
-      "Manage reviews through HTTP and UDS",
-      "/api/task-runs/{id}/reviews",
-      "/api/tasks/{id}/reviews",
-      "/api/task-reviews/{id}",
-      "/api/task-reviews/{id}/verdict",
-      "submitTaskRunReviewVerdict",
-      "requestTaskRunReview",
-      "listTaskRunReviews",
-      "listTaskReviews",
-      "getTaskRunReview",
-      "Reviewer-bound native tool",
-      "submit_run_review",
-      "compozy__task_run_review_submit",
-      "references/tasks-and-orchestration.md",
-      "task-service state, not skill metadata",
-      "Inspect from the operator web UI",
-      "Runs",
-      "Activity",
-      "Inspect → Stream",
-      "Review events",
-      "task.run_review_requested",
-      "task.run_review_bound",
-      "task.run_review_recorded",
-      "task.run_review_approved",
-      "task.run_review_rejected",
-      "task.run_review_blocked",
-      "task.run_review_error",
-      "task.run_review_timeout",
-      "task.run_review_invalid_output",
-      "task.run_review_retry_enqueued",
-      "CompozyOS skill expectations",
-      "Config lifecycle",
-      "[task.orchestration.review]",
-    ]);
-    expectExcludesAll(reviewGate, [
-      "/docs/agent/context",
-      "route_run_review_request",
-      "task.run_review_routed",
-      "task.run_review_circuit_opened",
-      "task.run_review_canceled",
-      "submitting a typed\n   `error` outcome",
-      "Circuit reset is explicit through the API/UDS/CLI/task-service path",
-      "deadline, actor identity, idempotency, bounds, and round limits",
-      "allow_coordinator",
-      "ParticipantPolicy",
-    ]);
-    expect(overview).toContain("/docs/autonomy/review-gate");
-    expectIncludesAll(config, [
-      "default_policy",
-      "max_review_attempts",
-      "rapid_terminal_window",
-      "missing_work_max_items",
-      "next_round_guidance_max_bytes",
-    ]);
-  });
-});
-
-describe("runtime notification cursor docs", () => {
-  it("documents task projection progress and SSE resume", () => {
-    const notifications = readRuntimeDoc("autonomy/notification-cursors.mdx");
-    const overview = readRuntimeDoc("autonomy/index.mdx");
-
-    expectIncludesAll(notifications, [
-      "notification_cursors",
-      "task-status projection",
-      "sequence",
-      "latest_event_seq",
-      "Last-Event-ID",
-      "after_sequence",
-      "Inspect → Stream",
-      "/api/tasks/{id}/stream",
-      "does not grant task or run authority",
-    ]);
-    expectExcludesAll(notifications, [
-      "matching run-detail context render the same cursor diagnostics",
-      'shows "No delivery yet"',
-      "route it through the existing operator surface",
-      "bound delivery diagnostics and event payload sizes",
-    ]);
-    expect(overview).toContain("/docs/autonomy/notification-cursors");
+    expectExcludesAll(safeSpawn, ["[roles.coordinator]", "/docs/autonomy/"]);
   });
 });
 
@@ -248,30 +101,24 @@ describe("bundled CompozyOS skill docs", () => {
       "references/native-tools.md",
       "references/tasks-and-orchestration.md",
       "instructional",
-      "binding is the authority",
-      "task.Service.RecordRunReview",
-      "submit_run_review",
       "contextual prompt help",
     ]);
   });
 });
 
-describe("generated autonomy CLI references", () => {
-  it("lists exact implemented flags for task and spawn examples", () => {
-    const taskNext = readRuntimeDoc("cli/task/next.mdx");
-    const heartbeat = readRuntimeDoc("cli/task/heartbeat.mdx");
-    const complete = readRuntimeDoc("cli/task/complete.mdx");
-    const fail = readRuntimeDoc("cli/task/fail.mdx");
-    const release = readRuntimeDoc("cli/task/release.mdx");
-    const retry = readRuntimeDoc("cli/task/retry.mdx");
+describe("generated Loop execution, archive, and spawn CLI references", () => {
+  it("lists exact implemented flags for executions, archive export, and spawn", () => {
+    const executions = readRuntimeDoc("cli/loop/executions.mdx");
+    const execShow = readRuntimeDoc("cli/loop/execution/show.mdx");
+    const execResult = readRuntimeDoc("cli/loop/execution/result.mdx");
+    const archiveExport = readRuntimeDoc("cli/tasks-archive/export.mdx");
     const spawn = readRuntimeDoc("cli/spawn.mdx");
 
-    expectIncludesAll(taskNext, ["--wait", "--lease-seconds", "--capability", "--priority-min"]);
-    expectIncludesAll(heartbeat, ["--lease-seconds"]);
-    expectIncludesAll(complete, ["--result"]);
-    expectIncludesAll(fail, ["--reason", "--metadata"]);
-    expectIncludesAll(release, ["--reason"]);
-    for (const content of [heartbeat, complete, fail, release, retry]) {
+    expectIncludesAll(executions, ["--run-id", "--node", "--kind", "--status", "--cursor"]);
+    expectIncludesAll(execShow, ["--run-id", "--execution"]);
+    expectIncludesAll(execResult, ["--run-id", "--execution", "--offset", "--limit", "--output"]);
+    expectIncludesAll(archiveExport, ["--out", "--workspace", "--all-profiles", "--force"]);
+    for (const content of [executions, execShow, execResult]) {
       expect(content).not.toContain("--claim-token");
     }
     expectIncludesAll(spawn, [

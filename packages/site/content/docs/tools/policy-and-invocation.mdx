@@ -90,7 +90,7 @@ compozy tool invoke <tool-id> \
   -o json
 ```
 
-Do not persist approval tokens in memory, docs, logs, or task descriptions. Treat
+Do not persist approval tokens in memory, docs, logs, or prompts. Treat
 them as short-lived credentials.
 
 ### Pending command-palette approvals
@@ -177,11 +177,12 @@ treated as sensitive in diagnostic and event surfaces.
 
 ## Retired tool IDs
 
-The removed memory tool IDs and toolsets remain reserved and are never reused.
-Starting in v0.6.1, policies no longer filter their exact references. Catalog validation rejects retired
-toolsets. Exact retired tool IDs remain inert policy atoms that match no tool; remove them from
-authored policies. Wildcards remain unchanged and match no retired tool. Explicit allow-lists remain enforced.
-See the [migration guide](/docs/migration#memory-removal).
+The removed memory and Task tool IDs and toolsets (`compozy__task_*`, `compozy__tasks`,
+`compozy__autonomy`) remain reserved and are never reused. Starting in v0.9.0, saved agent and
+session policies naming retired Task tools or toolsets drop those entries with one warning per
+owner without rewriting files. Retired memory toolsets still fail catalog validation. Wildcards
+remain unchanged and match no retired tool, and explicit allow-lists remain enforced. See the
+[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
 
 ## Common failures
 
@@ -198,5 +199,5 @@ See the [migration guide](/docs/migration#memory-removal).
 - [Tool Registry](/docs/tools)
 - [Toolsets](/docs/tools/toolsets)
 - [Vault](/docs/configuration/vault)
-- [Task Runs and Leases](/docs/autonomy/task-runs-and-leases)
+- [Loop Executions and Recovery](/docs/loops/executions)
 - [Tool CLI Reference](/docs/cli/tool)

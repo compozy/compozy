@@ -4,7 +4,6 @@ import {
   Gauge,
   KeyRound,
   LayoutDashboard,
-  ListChecks,
   MessagesSquare,
   Plus,
   Repeat2,
@@ -30,7 +29,7 @@ export interface OsAppDescriptor {
   minimumSize?: PixelSize;
   /** Dock strip group, sessions launcher, or null for menubar-only settings. */
   dock: { group: 1 | 2 | 3 | 4 } | "sessions-launcher" | null;
-  badge?: "sessions" | "tasks" | "terminal";
+  badge?: "sessions" | "loops" | "terminal";
   /**
    * The window names its project in its own head (Files' project picker), so the chrome's
    * All projects badge would repeat it ahead of the app identity.
@@ -129,20 +128,13 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
     hidesProjectBadge: true,
     matchInstance: matchFilesInstance,
   },
-  tasks: {
-    id: "tasks",
-    title: "Tasks",
-    icon: ListChecks,
-    paths: ["/tasks"],
-    dock: { group: 2 },
-    badge: "tasks",
-  },
   loops: {
     id: "loops",
     title: "Loops",
     icon: Repeat2,
     paths: ["/loops", "/loop-runs"],
     dock: { group: 2 },
+    badge: "loops",
   },
   automations: {
     id: "automations",

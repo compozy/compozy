@@ -28,11 +28,6 @@ export type Action = {
   view?: string;
 };
 
-export type ActorIdentity = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
-  ref: string;
-};
-
 export type AgentInstanceDailyBudgetLimits = {
   tokens?: number | null;
   usd?: number | null;
@@ -516,11 +511,37 @@ export type LoopRunEventPayload = {
     | "request_canceled"
     | "node_amended"
     | "branch_pruned"
-    | "run_forked";
+    | "run_forked"
+    | "execution.completed"
+    | "execution.failed";
   loop_run_id: string;
   payload: unknown;
   seq: number;
   workspace_id: string;
+};
+
+export type MCPAuthGrantRejectedEventPayload = {
+  at: string;
+  body: string;
+  mcp_auth: MCPAuthNoticePayload;
+  occurrence_id: string;
+  profile_id: string;
+  profile_name: string;
+  title: string;
+  workspace_id: string;
+};
+
+export type MCPAuthNoticePayload = {
+  http_status: number;
+  oauth_error: string;
+  target: MCPAuthNoticeTarget;
+};
+
+export type MCPAuthNoticeTarget = {
+  owner: string;
+  scope: string;
+  scope_id?: string;
+  server_name: string;
 };
 
 export type MetaField = {
@@ -552,16 +573,6 @@ export type OperatorNotificationEventPayload = {
   session_id: string;
   title: string;
   workspace_id: string;
-};
-
-export type Origin = {
-  kind: "cli" | "web" | "uds" | "http" | "automation" | "extension" | "agent_session" | "daemon";
-  ref: string;
-};
-
-export type Ownership = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "pool";
-  ref: string;
 };
 
 export type Pagination = {
@@ -657,11 +668,6 @@ export type RowAction = {
   shortcut?: string;
   submit_form?: boolean;
   title: string;
-};
-
-export type RunDesignationSummary = {
-  brief?: string;
-  index: number;
 };
 
 export type Section = {
@@ -873,83 +879,6 @@ export type SubagentWorktreePayload = {
 export type SubagentsSnapshotEvent = {
   session_id: string;
   subagents: Array<SubagentPayload>;
-};
-
-export type TaskReferencePayload = {
-  effective_paused?: boolean;
-  id: string;
-  identifier?: string;
-  latest_event_seq: number;
-  owner?: Ownership | null;
-  paused?: boolean;
-  paused_by_task_id?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  workspace_id?: string;
-};
-
-export type TaskRunSummaryPayload = {
-  attempt: number;
-  claim_token_hash?: string;
-  claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
-  designation?: RunDesignationSummary | null;
-  designation_group_id?: string;
-  ended_at?: string | null;
-  error?: string;
-  failure_kind?: string;
-  heartbeat_at?: string | null;
-  id: string;
-  lease_until?: string | null;
-  max_attempts: number;
-  previous_run_id?: string;
-  queued_at: string;
-  recovery_count: number;
-  resolved_worktree_mode: "none" | "ref" | "per_run";
-  resolved_worktree_ref?: string;
-  session_id?: string;
-  started_at?: string | null;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-  worktree_id?: string;
-};
-
-export type TaskStreamEventPayload = {
-  sequence: number;
-  timeline: TaskTimelineItemPayload;
-  type: string;
-};
-
-export type TaskTimelineItemPayload = {
-  actor: ActorIdentity;
-  event_id: string;
-  event_type: string;
-  origin: Origin;
-  payload?: unknown;
-  reason?: string;
-  run?: TaskRunSummaryPayload | null;
-  sequence: number;
-  task: TaskReferencePayload;
-  timestamp: string;
 };
 
 export type TerminalCapabilitiesPayload = {
@@ -1666,7 +1595,8 @@ export type StreamSessionCatalogResponses = {
     | SessionCatalogEventPayload
     | SessionAttentionEventPayload
     | OperatorNotificationEventPayload
-    | AgentInstancePayload;
+    | AgentInstancePayload
+    | MCPAuthGrantRejectedEventPayload;
 };
 
 export type StreamSessionCatalogResponse =
@@ -1787,61 +1717,6 @@ export type StreamSettingsObservabilityLogTailResponses = {
 
 export type StreamSettingsObservabilityLogTailResponse =
   StreamSettingsObservabilityLogTailResponses[keyof StreamSettingsObservabilityLogTailResponses];
-
-export type StreamTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Replay events after the supplied task stream sequence
-     */
-    after_sequence?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/stream";
-};
-
-export type StreamTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task stream query
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type StreamTaskError = StreamTaskErrors[keyof StreamTaskErrors];
-
-export type StreamTaskResponses = {
-  /**
-   * Standard SSE message stream; the payload type identifies each task event
-   */
-  200: TaskStreamEventPayload;
-};
-
-export type StreamTaskResponse = StreamTaskResponses[keyof StreamTaskResponses];
 
 export type StreamTerminalsAggregateData = {
   body?: never;

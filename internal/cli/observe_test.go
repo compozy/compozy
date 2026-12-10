@@ -20,7 +20,7 @@ func overviewTestPayload() contract.ObserveOverviewPayload {
 			ByKind: map[string]int{"approval": 1, "needs_input": 1, "failure": 1},
 			Items:  []contract.OverviewAttentionItemPayload{},
 		},
-		Today: contract.OverviewTodayPayload{RunsCompleted: 5, RunsFailed: 1, TasksClosed: 3},
+		Today: contract.OverviewTodayPayload{RunsCompleted: 5, RunsFailed: 1, SessionsFinished: 3},
 		Outcomes: contract.OverviewOutcomesPayload{
 			WindowDays: 14, Completed: 118, Failed: 7, Canceled: 4, SuccessPct: 91.5,
 		},

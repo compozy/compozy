@@ -9,41 +9,41 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
-const taskHealthDiagnosticID = "doctor.tasks.health"
+const loopExecutionHealthDiagnosticID = "doctor.loop_executions.health"
 
-func taskDiagnosticItem(status contract.TaskHealthPayload) contract.DiagnosticItem {
-	if len(status.StuckRuns) > 0 {
+func loopExecutionDiagnosticItem(status contract.LoopExecutionHealthPayload) contract.DiagnosticItem {
+	if len(status.StuckExecutions) > 0 {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
-			ID:            taskHealthDiagnosticID,
+			ID:            loopExecutionHealthDiagnosticID,
 			Code:          contract.CodeTaskRunStuck,
 			Category:      contract.CategoryTask,
-			Title:         "Task runs are stuck",
-			Message:       "One or more task runs exceeded the configured health threshold.",
+			Title:         "Loop executions are stuck",
+			Message:       "One or more Loop executions exceeded the configured health threshold.",
 			Severity:      contract.SeverityWarn,
 			DataFreshness: contract.FreshnessLive,
 		},
-			diagnostics.WithEvidence(map[string]any{"stuck_runs": len(status.StuckRuns)}),
+			diagnostics.WithEvidence(map[string]any{"stuck_executions": len(status.StuckExecutions)}),
 		)
 	}
-	if status.ActiveOrphanRuns > 0 {
+	if status.ActiveOrphanExecutions > 0 {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
-			ID:            taskHealthDiagnosticID,
+			ID:            loopExecutionHealthDiagnosticID,
 			Code:          contract.CodeTaskRunOrphan,
 			Category:      contract.CategoryTask,
-			Title:         "Task runs are orphaned",
-			Message:       "One or more active task runs no longer have a valid owner.",
+			Title:         "Loop executions are orphaned",
+			Message:       "One or more active Loop executions no longer have a valid owner.",
 			Severity:      contract.SeverityWarn,
 			DataFreshness: contract.FreshnessLive,
 		},
-			diagnostics.WithEvidence(map[string]any{"active_orphan_runs": status.ActiveOrphanRuns}),
+			diagnostics.WithEvidence(map[string]any{"active_orphan_executions": status.ActiveOrphanExecutions}),
 		)
 	}
 	return diagnostics.NewItem(diagnostics.ItemSpec{
-		ID:            taskHealthDiagnosticID,
+		ID:            loopExecutionHealthDiagnosticID,
 		Code:          contract.CodeSchedulerReady,
 		Category:      contract.CategoryTask,
-		Title:         "Task health is ready",
-		Message:       "Task queue health has no stuck or orphaned active runs.",
+		Title:         "Loop execution health is ready",
+		Message:       "Loop execution queue health has no stuck or orphaned active executions.",
 		Severity:      contract.SeverityOK,
 		DataFreshness: contract.FreshnessLive,
 	},

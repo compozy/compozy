@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func parkGateApprovalWait(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	node dsl.Node,
 	output GenerationOutput,
 ) (GenerationOutput, error) {

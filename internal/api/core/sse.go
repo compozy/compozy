@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -48,15 +47,6 @@ func WriteSSE(writer FlushWriter, msg SSEMessage) error {
 	}
 
 	return writeSSERaw(writer, msg.ID, payload, msg.Name)
-}
-
-// WriteTaskStreamEvent writes one task-native live event as a standard SSE message.
-// TaskStreamEventPayload.Type is the event identity consumed by clients.
-func WriteTaskStreamEvent(writer FlushWriter, event taskpkg.StreamEvent) error {
-	return WriteSSE(writer, SSEMessage{
-		ID:   strconv.FormatInt(event.Sequence, 10),
-		Data: TaskStreamEventPayloadFromEvent(event),
-	})
 }
 
 // WriteSSEComment writes one SSE comment frame. EventSource clients ignore

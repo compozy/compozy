@@ -50,7 +50,8 @@ func (h *BaseHandlers) ListGoalTurns(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !h.requireLoopRunProfile(c, service, false) {
+	readScope, ok := h.requireLoopRunProfileWithResponder(c, service, c.Param("run_id"), false, h.respondLoopError)
+	if !ok {
 		return
 	}
 	query, err := ParseGoalTurnListQuery(c)
@@ -58,6 +59,7 @@ func (h *BaseHandlers) ListGoalTurns(c *gin.Context) {
 		h.respondGoalTurnFilterError(c)
 		return
 	}
+	query.ReadScope = readScope
 	page, err := service.ListGoalTurns(
 		c.Request.Context(),
 		c.Param("workspace_id"),

@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -137,7 +137,7 @@ func nativeLoopApprovalHashError(id toolspkg.ToolID) error {
 }
 
 func nativeLoopApproveError(id toolspkg.ToolID, err error) error {
-	if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+	if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 		return nativeLoopToolError(id, err)
 	}
 	return toolspkg.NewToolError(
@@ -399,12 +399,13 @@ type nativeLoopRespondInput struct {
 }
 
 type nativeLoopNodeAmendInput struct {
-	WorkspaceID string          `json:"workspace,omitempty"`
-	RunID       string          `json:"run_id"`
-	NodeID      string          `json:"node_id"`
-	ItemIndex   int             `json:"item_index,omitzero"`
-	Payload     json.RawMessage `json:"payload"`
-	Reason      string          `json:"reason,omitempty"`
+	WorkspaceID string                            `json:"workspace,omitempty"`
+	RunID       string                            `json:"run_id"`
+	NodeID      string                            `json:"node_id"`
+	ItemIndex   int                               `json:"item_index,omitzero"`
+	Payload     json.RawMessage                   `json:"payload,omitempty"`
+	Events      []contract.LoopWatchEventOverride `json:"events,omitempty"`
+	Reason      string                            `json:"reason,omitempty"`
 }
 
 type nativeLoopDiffInput struct {

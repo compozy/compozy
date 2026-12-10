@@ -86,6 +86,42 @@ func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 }
 
 func TestPageSessionsVisibilityExclusion(t *testing.T) {
+	// Invariant: replacements are the only rows counted and paged for a switched conversation.
+	// Owner: store catalog population. Suite: TestPageSessionsVisibilityExclusion.
+	t.Run("Should exclude replaced sources from pages and facets", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "replace-board", filepath.Join(t.TempDir(), "workspace"))
+		now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for index, id := range []string{"child", "source"} {
+			info := sessionInfoForWorkspaceStateIndexTest(
+				id,
+				workspace,
+				globalDBSessionStateStopped,
+				now.Add(time.Duration(index)*time.Hour),
+			)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO session_replacements VALUES ('source', 'child')`); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace, Limit: 1, Sort: "recent", Columns: []string{"done"},
+		}
+		page, err := db.PageSessions(ctx, query)
+		if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != "child" {
+			t.Fatalf("PageSessions() = %+v, %v, want one child", page, err)
+		}
+		facets, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || facets.Facets.All != 1 || facets.Facets.Board.Done != 1 {
+			t.Fatalf("SessionCatalogFacets() = %+v, %v, want one done child", facets, err)
+		}
+	})
+
 	t.Run("Should exclude durable instance mains from all session facets", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1284,6 +1320,64 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			t.Fatalf("SessionCatalogFacets(pinned exclude) later=%d, %v; want the pinned parked session",
 				facets.Later, err)
 		}
+	})
+
+	// Invariant: a replacement pin carries descendants while their lifecycle parent remains the source.
+	// Owner: store pin scopes. Suite: TestPageSessionsVisibilityExclusion.
+	t.Run("Should carry an original child under the replacement pin and restore it on delete", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "pin-replacement", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"conductor", "replacement", "worker"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET parent_session_id='conductor', root_session_id='conductor', spawn_depth=1, lineage_kind='provenance' WHERE id='worker'`,
+		)
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET parent_session_id='conductor', root_session_id='conductor', spawn_depth=1, lineage_kind='continue', origin_agent_name='coder' WHERE id='replacement'`,
+		)
+		for _, id := range []string{"conductor", "replacement"} {
+			if _, err := db.PinSession(ctx, workspace, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		execArchiveStoppedFixture(ctx, t, db,
+			`INSERT INTO session_replacements VALUES ('conductor', 'replacement')`)
+		check := func(root string) {
+			t.Helper()
+			scopes, err := db.SessionPinScopes(ctx, []string{"worker"})
+			if err != nil || scopes["worker"].RootID != root {
+				t.Fatalf("worker pin scope = %+v, %v, want %s", scopes, err, root)
+			}
+		}
+		check("replacement")
+		// The pin and placement mutation owner must reject the frozen ID atomically.
+		_, _, unpinErr := db.UnpinSession(ctx, workspace, "conductor")
+		scope := store.SessionLayoutScope{WorkspaceID: workspace, ProfileID: store.DefaultProfileID}
+		moveErr := db.MoveSession(ctx, scope, "conductor", "")
+		reorderErr := db.ReorderSessions(ctx, scope, "", []string{"conductor"})
+		pinOrderErr := db.ReorderPinnedSessions(ctx, scope, []string{"conductor", "replacement"})
+		for _, err := range []error{unpinErr, moveErr, reorderErr, pinOrderErr} {
+			refusal, ok := errors.AsType[*store.SessionReplacedError](err)
+			if !ok || refusal.SuccessorID != "replacement" {
+				t.Fatalf("frozen placement mutation = %v, want replacement refusal", err)
+			}
+		}
+		if err := db.DeleteSession(ctx, "replacement"); err != nil {
+			t.Fatal(err)
+		}
+		check("conductor")
 	})
 
 	t.Run("Should carry a pinned session's subtree into Pinned and back on unpin", func(t *testing.T) {

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func TestStartBindingShouldDeriveActorsForEverySurface(t *testing.T) {
@@ -16,63 +16,63 @@ func TestStartBindingShouldDeriveActorsForEverySurface(t *testing.T) {
 	cases := []struct {
 		name       string
 		kind       dsl.StartKind
-		wantActor  task.ActorKind
-		wantOrigin task.OriginKind
+		wantActor  actorpkg.Kind
+		wantOrigin actorpkg.OriginKind
 	}{
 		{
 			name:       "Should derive manual as web human",
 			kind:       dsl.StartManual,
-			wantActor:  task.ActorKindHuman,
-			wantOrigin: task.OriginKindWeb,
+			wantActor:  actorpkg.KindHuman,
+			wantOrigin: actorpkg.OriginKindWeb,
 		},
 		{
 			name:       "Should derive CLI as CLI human",
 			kind:       dsl.StartCLI,
-			wantActor:  task.ActorKindHuman,
-			wantOrigin: task.OriginKindCLI,
+			wantActor:  actorpkg.KindHuman,
+			wantOrigin: actorpkg.OriginKindCLI,
 		},
 		{
 			name:       "Should derive HTTP as HTTP human",
 			kind:       dsl.StartHTTP,
-			wantActor:  task.ActorKindHuman,
-			wantOrigin: task.OriginKindHTTP,
+			wantActor:  actorpkg.KindHuman,
+			wantOrigin: actorpkg.OriginKindHTTP,
 		},
 		{
 			name:       "Should derive UDS as UDS human",
 			kind:       dsl.StartUDS,
-			wantActor:  task.ActorKindHuman,
-			wantOrigin: task.OriginKindUDS,
+			wantActor:  actorpkg.KindHuman,
+			wantOrigin: actorpkg.OriginKindUDS,
 		},
 		{
 			name:       "Should derive trigger as automation",
 			kind:       dsl.StartTrigger,
-			wantActor:  task.ActorKindAutomation,
-			wantOrigin: task.OriginKindAutomation,
+			wantActor:  actorpkg.KindAutomation,
+			wantOrigin: actorpkg.OriginKindAutomation,
 		},
 		{
 			name:       "Should derive schedule as automation",
 			kind:       dsl.StartSchedule,
-			wantActor:  task.ActorKindAutomation,
-			wantOrigin: task.OriginKindAutomation,
+			wantActor:  actorpkg.KindAutomation,
+			wantOrigin: actorpkg.OriginKindAutomation,
 		},
 		{
 			name:       "Should derive webhook as automation",
 			kind:       dsl.StartWebhook,
-			wantActor:  task.ActorKindAutomation,
-			wantOrigin: task.OriginKindAutomation,
+			wantActor:  actorpkg.KindAutomation,
+			wantOrigin: actorpkg.OriginKindAutomation,
 		},
 
 		{
 			name:       "Should derive extension as extension",
 			kind:       dsl.StartExtension,
-			wantActor:  task.ActorKindExtension,
-			wantOrigin: task.OriginKindExtension,
+			wantActor:  actorpkg.KindExtension,
+			wantOrigin: actorpkg.OriginKindExtension,
 		},
 		{
 			name:       "Should derive native tool as agent session",
 			kind:       dsl.StartNativeTool,
-			wantActor:  task.ActorKindAgentSession,
-			wantOrigin: task.OriginKindAgentSession,
+			wantActor:  actorpkg.KindAgentSession,
+			wantOrigin: actorpkg.OriginKindAgentSession,
 		},
 	}
 

@@ -50,7 +50,6 @@ export const PALETTE_VIEWS: Readonly<Record<string, PaletteViewDefinition>> = {
     description: "Filter sessions by state and open one",
   },
   worktrees: domainView("worktrees", "Worktrees", GitBranch),
-  tasks: domainView("tasks", "Tasks", OS_APP_DESCRIPTORS.tasks.icon),
   loops: domainView("loops", "Loops", OS_APP_DESCRIPTORS.loops.icon),
   automations: domainView("automations", "Automations", OS_APP_DESCRIPTORS.automations.icon),
   agents: domainView("agents", "Agents", OS_APP_DESCRIPTORS.agents.icon),

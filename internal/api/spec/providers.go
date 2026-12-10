@@ -12,6 +12,7 @@ func providerOperations() []OperationSpec {
 			Summary:     "List providers and declared auth status",
 			Tags:        []string{specProvidersKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
+			Parameters:  []ParameterSpec{queryParam(specProfileKey, "Profile whose providers are listed", false)},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.ProviderListResponse{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},

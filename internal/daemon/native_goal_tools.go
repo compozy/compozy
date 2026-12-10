@@ -12,6 +12,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -255,8 +256,12 @@ func (n *daemonNativeTools) loopTurns(
 			fmt.Errorf("%w: Goal turn node must be nonempty when present", looppkg.ErrValidation),
 		)
 	}
+	readScope, err := n.nativeProfileReadScope(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	page, err := n.loopService().ListGoalTurns(ctx, workspaceID, runID, core.GoalTurnListQuery{
-		NodeID: strings.TrimSpace(input.NodeID), ItemIndex: input.ItemIndex,
+		ReadScope: readScope, NodeID: strings.TrimSpace(input.NodeID), ItemIndex: input.ItemIndex,
 		AfterSeq: input.AfterSeq, Limit: input.Limit,
 	})
 	if err != nil {
@@ -332,6 +337,9 @@ func nativeGoalSessionID(id toolspkg.ToolID, scope toolspkg.Scope) (string, erro
 func nativeGoalToolError(id toolspkg.ToolID, err error) error {
 	if err == nil {
 		return nil
+	}
+	if _, replaced := errors.AsType[*store.SessionReplacedError](err); replaced {
+		return core.NativeToolError(id, err)
 	}
 	if reasonErr, ok := errors.AsType[*looppkg.ReasonError](err); ok {
 		switch reasonErr.Code {

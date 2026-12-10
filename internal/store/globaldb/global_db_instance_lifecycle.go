@@ -158,7 +158,7 @@ func (r *InstanceRepo) Resume(
 			if budgetPaused && !agentinstance.HasDailyBudgetResumeAuthority(ctx, operator) {
 				return agentinstance.ErrForbidden
 			}
-			if row.State == "starting" {
+			if row.State == globalDBSessionStateStarting {
 				return agentinstance.ErrStarting
 			}
 

@@ -11,7 +11,7 @@ import (
 
 func appendManualNodePauseEffects(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	mutation looppkg.NodePauseMutation,
 	revision int64,

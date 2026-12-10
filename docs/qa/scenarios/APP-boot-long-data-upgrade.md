@@ -74,3 +74,10 @@ Missing-history deletion coverage: `TestManagerDelete` exercises plain and archi
 deletes against real SQLite with a missing meta file or directory, scope refusal and already-gone
 cleanup. `TestServiceStart` refuses to count an unverified not-found failure as deleted. Release
 mode leaves the manual walk and all test execution to CI.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): For the v0.8.x → v0.9.0 atomic
+copy-then-swap `compozy.db` upgrade (staging in `upgrade/compozy.db` and pre-upgrade backup in
+`backups/compozy-<schema>-<ts>.db` + `.ok`), the desktop bootstrap window stays alive in its
+starting/upgrading state while `GET /api/status` reports `database_upgrade_pending` or
+`database_upgrade_in_progress`, then reaches ready with zero data loss. See
+`RT-upgrade-loop-substrate-retirement`.

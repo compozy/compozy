@@ -47,7 +47,10 @@ func (m *Manager) Supervise(ctx context.Context, now time.Time) error {
 			return errors.Join(errors.Join(errs...), err)
 		}
 		target := entry.session
-		if target.Info().State != StateActive {
+		target.mu.RLock()
+		active := target.State == StateActive && target.replacedBySessionID == ""
+		target.mu.RUnlock()
+		if !active {
 			continue
 		}
 		if err := m.superviseSession(ctx, target, now.UTC()); err != nil {
@@ -66,7 +69,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	policy := m.supervision.QuietPolicy()
 	state := m.workSignals.Inspect(ctx, target.ID, now)
 	target.mu.Lock()
-	if target.State != StateActive || target.supervisionProgressAt != progress {
+	if target.State != StateActive || target.replacedBySessionID != "" || target.supervisionProgressAt != progress {
 		target.mu.Unlock()
 		target.supervisionInspectMu.Unlock()
 		return nil

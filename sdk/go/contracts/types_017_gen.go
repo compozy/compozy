@@ -4,14 +4,6 @@ package contracts
 
 import "time"
 
-type SessionConfigOptionValuePayload struct {
-	Value       string `json:"value"`
-	Label       string `json:"label,omitempty"`
-	Description string `json:"description,omitempty"`
-	GroupID     string `json:"group_id,omitempty"`
-	GroupLabel  string `json:"group_label,omitempty"`
-}
-
 type SessionContext struct {
 	LineageKind     string    `json:"lineage_kind,omitempty"`
 	ParentSessionID string    `json:"parent_session_id,omitempty"`
@@ -48,6 +40,7 @@ type SessionCreateResult struct {
 type SessionDerivationPayload struct {
 	Kind                  LineageKind `json:"kind"`
 	SourceSessionID       string      `json:"source_session_id"`
+	ReplaceSource         bool        `json:"replace_source,omitempty"`
 	Seed                  string      `json:"seed"`
 	NativeState           string      `json:"native_state,omitempty"`
 	NativeForkError       string      `json:"native_fork_error,omitempty"`
@@ -233,4 +226,19 @@ type SessionLifecyclePayload struct {
 	SoulDigest      string    `json:"soul_digest,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type SessionLineagePayload struct {
+	ParentSessionID  string                       `json:"parent_session_id,omitempty"`
+	RootSessionID    string                       `json:"root_session_id,omitempty"`
+	SpawnDepth       int                          `json:"spawn_depth"`
+	SpawnRole        string                       `json:"spawn_role,omitempty"`
+	Kind             LineageKind                  `json:"kind,omitempty"`
+	OriginMessageID  string                       `json:"origin_message_id,omitempty"`
+	OriginAgentName  string                       `json:"origin_agent_name,omitempty"`
+	TTLExpiresAt     *time.Time                   `json:"ttl_expires_at,omitempty"`
+	AutoStopOnParent bool                         `json:"auto_stop_on_parent"`
+	NotifyCreator    bool                         `json:"notify_creator"`
+	SpawnBudget      SpawnBudgetPayload           `json:"spawn_budget"`
+	PermissionPolicy SpawnPermissionPolicyPayload `json:"permission_policy"`
 }

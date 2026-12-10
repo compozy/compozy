@@ -243,7 +243,7 @@ func runAgentSessionBindRequest(
 		ItemIndex: in.ItemIndex, TargetBindingEpoch: in.CellEpoch + 1,
 		ProvenanceParentSessionID: strings.TrimSpace(in.ProvenanceParentSessionID),
 		CellFence: &ActionSessionCellFence{
-			Epoch: in.CellEpoch, TaskRunID: strings.TrimSpace(in.CorrelationID),
+			Epoch: in.CellEpoch, ExecutionID: strings.TrimSpace(in.CorrelationID),
 		},
 		Isolated:      input.node.Session != nil && input.node.Session.Isolated,
 		Runtime:       &runtimeRequest,

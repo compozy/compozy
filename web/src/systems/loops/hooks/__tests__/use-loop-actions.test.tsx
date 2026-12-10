@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { createMswFetch } from "@/test/msw-fetch";
 import { handlers } from "@/systems/loops/mocks";
+import { qualityGateDetail } from "@/systems/loops/mocks/fixtures";
 import {
   useAmendLoopNode,
   useApproveLoopRun,
@@ -32,10 +33,13 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   useProfileReadScope: () => ({
     params: selection.profile === "@all" ? { all_profiles: true } : { profile: selection.profile },
     key: selection.profile,
+    aggregate: selection.profile === "@all",
+    destination: selection.profile === "@all" ? "engineering" : selection.profile,
   }),
 }));
 
 import { loopRunDetailOptions } from "../../lib/query-options";
+import { usePutLoopAnnotations } from "../use-loop-actions";
 
 const WS = "ws_1";
 
@@ -64,6 +68,67 @@ describe("loop mutation hooks", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
+
+  it.each(["engineering", "@all"])(
+    "Should author definitions in the concrete profile from %s",
+    async profile => {
+      selection.profile = profile;
+      const requests: Request[] = [];
+      const fetch = createMswFetch(() => handlers);
+      vi.stubGlobal("fetch", (input: Request) => {
+        requests.push(input);
+        return fetch(input);
+      });
+      const { wrapper, queryClient } = setup();
+      const { result, unmount } = renderHook(
+        () => ({
+          create: useCreateLoop(),
+          patch: usePatchLoop(),
+          validate: useValidateLoop(),
+          config: usePutLoopConfig(),
+          annotations: usePutLoopAnnotations(),
+          delete: useDeleteLoop(),
+        }),
+        { wrapper }
+      );
+      try {
+        await result.current.create.mutateAsync({
+          workspaceId: WS,
+          data: { fork_from_name: "implement-tasks" },
+        });
+        await result.current.patch.mutateAsync({
+          workspaceId: WS,
+          name: "quality-gate-demo",
+          data: { expected_version: 4, definition: qualityGateDetail.definition },
+        });
+        await result.current.validate.mutateAsync({
+          workspaceId: WS,
+          name: "quality-gate-demo",
+          data: { definition: qualityGateDetail.definition },
+        });
+        await result.current.config.mutateAsync({
+          workspaceId: WS,
+          name: "implement-tasks",
+          data: { config: { iteration_cap: 3 } },
+        });
+        await result.current.annotations.mutateAsync({
+          workspaceId: WS,
+          name: "implement-tasks",
+          data: { annotations: [] },
+        });
+        await result.current.delete.mutateAsync({ workspaceId: WS, name: "implement-tasks" });
+        expect(requests).toHaveLength(6);
+        for (const request of requests) {
+          const query = new URL(request.url).searchParams;
+          expect(query.get("profile")).toBe("engineering");
+          expect(query.has("all_profiles")).toBe(false);
+        }
+      } finally {
+        unmount();
+        queryClient.clear();
+      }
+    }
+  );
 
   it.each(["engineering", "@all"])("Should target the run owner from %s", async profile => {
     selection.profile = profile;

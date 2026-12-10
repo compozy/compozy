@@ -4,9 +4,9 @@ area: TA
 title: Keep long-running Loop nodes alive without a hidden clock
 persona: Ada
 journey: J-bound-runaway-work
-expected: A Loop node without an authored timeout stays live while fresh work evidence remains. The Loop silence window raises attention. Separately, configured session supervision can stop expired work after stop_grace; only verified process-tree exit permits bounded recovery of an authoritative task binding, preserving committed files and consuming max_attempts.
-entry_points: `compozy loop status --run-id <run-id> -o json`; Loop node inventory and event history over CLI/HTTP/UDS; `loops.defaults.delivery.liveness.silence_window`
-qa_status: blocked-verify
+expected: A Loop node without an authored timeout stays live while fresh work evidence remains. The Loop silence window raises attention. Separately, configured session supervision can stop expired work after stop_grace; only verified process-tree exit permits bounded recovery of an owned Loop execution binding, preserving committed files and consuming max_attempts before quarantining the node (`supervised_silence_exhausted`).
+entry_points: `compozy loop status --run-id <run-id> -o json`; `compozy loop executions --run-id <run-id> -o json`; Loop node inventory and event history over CLI/HTTP/UDS; `loops.defaults.delivery.liveness.silence_window`
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -56,3 +56,5 @@ calls for longer than the window, `loop_node_controls.attention_flag` stays empt
 badge stays `running`. A Goal whose session stops producing activity still raises `silence`.
 Automated owners: `TestLoopActionRuntimeEnforcesActionLiveness` (daemon) and
 `TestExecutorShouldConvergeOnThirdTurnWithDurableAudit` (Goal executor).
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Authoritative execution ownership moved from Task runs to `loop_executions`; exhaustion quarantines the Loop node (`supervised_silence_exhausted`) for explicit recovery via `compozy loop node requeue`. Reset to `untested`.

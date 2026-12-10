@@ -317,6 +317,14 @@ operator policy in `[extensions.resources]`, and the session scope.
 
 ## Retired manifest entries
 
+Starting in v0.9.0, manifests declaring retired `tasks/*` Host API methods, `task.read` /
+`task.write` permissions, or retired `task.*` / `coordinator.*` hook events continue loading with
+those entries dropped and logged once as a warning. Calling a retired `tasks/*` Host API method at
+runtime returns `host_api_retired`; migrate to `loops/executions/list`, `loops/executions/get`, and
+`loops/executions/result` (`loop:read`). Saved `job.task` automation resources stay listed as
+disabled (`retired_target`) and never fire. See the
+[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+
 Starting in v0.6.1, manifests reject the removed memory backend capability, retired memory method/consent entries,
 and `compaction_reason` / `compaction_strategy` hook matchers. Remove those declarations and
 use `compaction_trigger` for context hooks. Automation resources reject removed memory-consolidation

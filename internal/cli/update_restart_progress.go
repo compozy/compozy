@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 // defaultRestartMigrationIdleTimeout bounds how long a migrating replacement may report no progress.
@@ -17,11 +19,12 @@ const restartMigrationCountIdleFactor = 3
 
 // restartProgressWatch tracks replacement migration progress across restart polling windows.
 type restartProgressWatch struct {
-	idleTimeout time.Duration
-	now         func() time.Time
-	onProgress  func(contract.RestartProgress)
-	last        *contract.RestartProgress
-	lastAdvance time.Time
+	idleTimeout  time.Duration
+	now          func() time.Time
+	processAlive func(int) bool
+	onProgress   func(contract.RestartProgress)
+	last         *contract.RestartProgress
+	lastAdvance  time.Time
 }
 
 func newRestartProgressWatch(deps commandDeps, onProgress func(contract.RestartProgress)) *restartProgressWatch {
@@ -29,11 +32,20 @@ func newRestartProgressWatch(deps commandDeps, onProgress func(contract.RestartP
 	if now == nil {
 		now = time.Now
 	}
+	alive := deps.processAlive
+	if alive == nil {
+		alive = procutil.Alive
+	}
 	idle := deps.restartMigrationIdleTimeout
 	if idle <= 0 {
 		idle = defaultRestartMigrationIdleTimeout
 	}
-	return &restartProgressWatch{idleTimeout: idle, now: now, onProgress: onProgress}
+	return &restartProgressWatch{
+		idleTimeout:  idle,
+		now:          now,
+		processAlive: alive,
+		onProgress:   onProgress,
+	}
 }
 
 // observe reports advancing progress and fails a migration that stopped advancing. The replacement
@@ -53,6 +65,10 @@ func (w *restartProgressWatch) observe(status SettingsRestartStatusRecord) error
 		if w.onProgress != nil {
 			w.onProgress(progress)
 		}
+		return nil
+	}
+	if progress.Stage == globaldb.MigrationStageDatabaseUpgrade &&
+		(status.NewPID <= 0 || w.processAlive(status.NewPID)) {
 		return nil
 	}
 	idle := w.idleTimeout

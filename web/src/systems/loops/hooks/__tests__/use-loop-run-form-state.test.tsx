@@ -1,5 +1,5 @@
 // Suite: loop run-form state scope binding
-// Invariant: a run-form draft belongs to exactly one workspace-and-loop scope; when
+// Invariant: a run-form draft belongs to exactly one profile, workspace and loop scope; when
 // that identity changes, the next scope receives its own baseline instead of the old draft.
 // Owning layer: hook integration. Canonical suite: this file (no existing run-form-state suite).
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -14,6 +14,7 @@ import type { LoopDryRunPreview, LoopInputSchema } from "../../types";
 import { loopRunFormLogic, useLoopRunFormState } from "../use-loop-run-form-state";
 
 interface FormScope {
+  profile: string;
   workspaceId: string;
   loopName: string;
 }
@@ -58,7 +59,7 @@ describe("useLoopRunFormState", () => {
     const store = loopRunFormLogic.createStore({
       effectiveConfig: loopEffectiveConfigFixture,
       schema,
-      scope: { loopName: "delivery", workspaceId: "workspace-alpha" },
+      scope: { profile: "engineering", loopName: "delivery", workspaceId: "workspace-alpha" },
     });
     store.trigger.runRequested({
       announceOwner: false,
@@ -89,7 +90,7 @@ describe("useLoopRunFormState", () => {
     const store = loopRunFormLogic.createStore({
       effectiveConfig: loopEffectiveConfigFixture,
       schema,
-      scope: { loopName: "delivery", workspaceId: "workspace-alpha" },
+      scope: { profile: "engineering", loopName: "delivery", workspaceId: "workspace-alpha" },
     });
 
     store.trigger.dryRunRequested({ execute: () => new Promise<never>(() => undefined) });
@@ -104,25 +105,30 @@ describe("useLoopRunFormState", () => {
     expect(store.getSnapshot().context.plan).toEqual(plan);
   });
 
-  it("Should replace the draft when the workspace-and-loop scope changes", () => {
-    const { result, rerender } = renderHook(
-      ({ scope }: { scope: FormScope }) => useLoopRunFormState(formInput(scope)),
-      {
-        initialProps: {
-          scope: { workspaceId: "workspace-alpha", loopName: "review" },
-        },
-      }
-    );
+  it.each([
+    { profile: "studio", workspaceId: "workspace-alpha", loopName: "review" },
+    { profile: "engineering", workspaceId: "workspace-beta", loopName: "review" },
+    { profile: "engineering", workspaceId: "workspace-alpha", loopName: "delivery" },
+  ])(
+    "Should replace the draft when its scope changes to $profile/$workspaceId/$loopName",
+    scope => {
+      const { result, rerender } = renderHook(
+        ({ scope }: { scope: FormScope }) => useLoopRunFormState(formInput(scope)),
+        {
+          initialProps: {
+            scope: { profile: "engineering", workspaceId: "workspace-alpha", loopName: "review" },
+          },
+        }
+      );
 
-    act(() => {
-      result.current.setInput("goal", "Edited goal");
-    });
+      act(() => {
+        result.current.setInput("goal", "Edited goal");
+      });
 
-    rerender({
-      scope: { workspaceId: "workspace-beta", loopName: "review" },
-    });
-    expect(result.current.inputs).toEqual({});
-  });
+      rerender({ scope });
+      expect(result.current.inputs).toEqual({});
+    }
+  );
 
   describe("run confirmation", () => {
     beforeEach(() => {
@@ -133,7 +139,7 @@ describe("useLoopRunFormState", () => {
       return loopRunFormLogic.createStore({
         effectiveConfig: loopEffectiveConfigFixture,
         schema,
-        scope: { loopName: "delivery", workspaceId: "workspace-alpha" },
+        scope: { profile: "engineering", loopName: "delivery", workspaceId: "workspace-alpha" },
       });
     }
 

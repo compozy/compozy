@@ -12,7 +12,11 @@ import {
 } from "../lib/query-options";
 import { flattenLoopCatalogPages, loopCatalogPage } from "../lib/loops-list-query";
 import type { LoopAggregateBreadth, LoopCatalogStableFilter, LoopRunsFilter } from "../types";
-import { useProfileReadScope, type ProfileReadScope } from "@/systems/profiles";
+import {
+  useProfileReadScope,
+  type ProfileMutationScopeParams,
+  type ProfileReadScope,
+} from "@/systems/profiles";
 import type { LoopBreadthTarget } from "@/systems/workspace";
 
 /**
@@ -21,8 +25,8 @@ import type { LoopBreadthTarget } from "@/systems/workspace";
  */
 export function loopDefinitionProfile(
   scope: Pick<ProfileReadScope, "aggregate" | "destination" | "params">
-) {
-  return scope.aggregate ? { profile: scope.destination } : scope.params;
+): ProfileMutationScopeParams {
+  return { profile: "profile" in scope.params ? scope.params.profile : scope.destination };
 }
 
 export function useLoops(
@@ -61,12 +65,19 @@ export function useLoopsAggregate(
   };
 }
 
-export function useLoop(workspaceId: string, name: string, enabled = true) {
-  return useQuery(loopDetailOptions(workspaceId, name, enabled));
+export function useLoop(
+  workspaceId: string,
+  name: string,
+  enabled = true,
+  owner?: ProfileMutationScopeParams
+) {
+  const scope = loopDefinitionProfile(useProfileReadScope());
+  return useQuery(loopDetailOptions(workspaceId, name, enabled, owner ?? scope));
 }
 
 export function useLoopConfig(workspaceId: string, name: string, enabled = true) {
-  const query = useQuery(loopConfigOptions(workspaceId, name, enabled));
+  const scope = loopDefinitionProfile(useProfileReadScope());
+  const query = useQuery(loopConfigOptions(workspaceId, name, enabled, scope));
   return {
     ...query,
     data: query.data?.config ?? null,
@@ -75,7 +86,8 @@ export function useLoopConfig(workspaceId: string, name: string, enabled = true)
 }
 
 export function useLoopAnnotations(workspaceId: string, name: string, enabled = true) {
-  return useQuery(loopAnnotationsOptions(workspaceId, name, enabled));
+  const scope = loopDefinitionProfile(useProfileReadScope());
+  return useQuery(loopAnnotationsOptions(workspaceId, name, enabled, scope));
 }
 
 export function useLoopRuns(workspaceId: string, filters: LoopRunsFilter = {}, enabled = true) {

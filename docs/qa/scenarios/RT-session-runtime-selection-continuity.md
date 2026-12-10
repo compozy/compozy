@@ -41,3 +41,11 @@ must not claim provider-managed effort. Failed discovery must preserve prior row
 refresh. Keep distinct exact model versions and account/profile/workspace scope unchanged.
 
 QA 2026-09-16, issue #655: Selected Low survived browser reload and lab-daemon restart; later Max survived reload and public readback. The next successful applied prompt and queued-prompt execution remain blocked. The installed adapter independently confirmed the account Fable usage limit; a later application attempt also reported native authentication resolution failure. No selected intent was reported as applied. See the current report for public rendered evidence and the remaining recovery steps.
+
+QA impact #2178
+
+1. Open a User-scope session in a named profile. Confirm the API response omits `workspace_id`.
+2. Open the model picker and confirm it offers models from the session profile's provider inventory.
+3. Select an available model. Confirm the save succeeds through the `@user` route in that profile.
+4. Reopen the session and confirm the picker shows the saved model.
+5. If the provider inventory fails to load, restore it and select Retry. Confirm the picker recovers.

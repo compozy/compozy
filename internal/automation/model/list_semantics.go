@@ -226,7 +226,7 @@ func ListSourceRank(source JobSource) int {
 // JobListTarget includes task delegation, which shares the agent target kind in stored jobs.
 func JobListTarget(job Job) string {
 	if job.Task != nil {
-		return "task"
+		return automationTargetTask
 	}
 	return string(normalizedTargetKind(job.TargetKind, job.LoopTarget))
 }

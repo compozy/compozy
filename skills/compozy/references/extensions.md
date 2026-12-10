@@ -46,15 +46,12 @@ default leaves its credential header out of the request.
 A subprocess extension that publishes layouts directly declares the generic Host API permissions and `window_layouts` family. `resources/snapshot` is complete desired state for that extension source, not an append call: advance `source_version`, include every record that remains owned, and let omission delete stale records. Codec, kind, scope, and workspace-binding failure reject the snapshot atomically.
 
 Workspace-bound subprocesses keep that binding when running under a named profile. Domain Host API
-calls such as `tasks/create` inherit the workspace and profile; an explicit global scope or foreign
-workspace is refused. Resource calls retain their complete `workspace_profile` scope for resource
-kernel authorization. A tool approval authorizes the pending command without widening these scopes.
-
-Task create and detail responses preserve `draft` and the saved `wake_creator` setting. Draft tasks
-require publication before execution; `wake_creator` describes whether completion should notify
-their creator. Omitting that creation option keeps its default of `true`. Fresh detail reads also
-carry the persisted event cursor, current run, direct/inherited pause, block reasons and attention
-state. Read the fresh detail when following events; the creation result can precede its audit append.
+calls such as `sessions/create` and `loops/executions/list` inherit the workspace and profile; an
+explicit global scope or foreign workspace is refused. Resource calls retain their complete
+`workspace_profile` scope for resource kernel authorization. A tool approval authorizes the pending
+command without widening these scopes. Retired `tasks/*` Host API calls return `host_api_retired`
+in CompozyOS v0.9.0; manifests listing `task.read` or `task.write` load with a diagnostic warning
+instead of failing installation.
 
 ## Packaged Inputs And Server Auth
 

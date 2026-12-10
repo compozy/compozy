@@ -33,11 +33,11 @@ export const SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED =
  */
 export function sessionComposerAgentSwitchOffered(
   session: SessionPayload,
-  { remote, alwaysOnMain }: { remote: boolean; alwaysOnMain: boolean | null }
+  { alwaysOnMain }: { alwaysOnMain: boolean | null }
 ): boolean {
   return (
-    !remote &&
     alwaysOnMain === false &&
+    !session.replaced_by_session_id &&
     isUserControllableSession(session) &&
     session.archived_at === null
   );

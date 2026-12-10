@@ -12,20 +12,26 @@
 
 import { humanCron } from "./cron-engine-presentation";
 import { parseEventSelection } from "./trigger-event-id";
-import { AGENT_INSTANCE_TARGET_KIND, LOOP_TARGET_KIND } from "./automation-drafts";
+import {
+  AGENT_INSTANCE_TARGET_KIND,
+  LOOP_TARGET_KIND,
+  RETIRED_TARGET_KIND,
+} from "./automation-drafts";
 import { isAutomationTrigger } from "./automation-entity";
 import { humanizeFilterKey } from "./trigger-filter";
 import { humanizeFireWindow } from "./automation-formatters";
 import type { AutomationJob, AutomationSchedule, AutomationTrigger } from "../types";
 
 export type AutomationStart = "schedule" | "event" | "webhook";
-export type AutomationDoes = "agent" | "always-on" | "loop" | "task";
+export type AutomationDoes = "agent" | "always-on" | "loop" | "retired";
+/** Target kinds offered when creating or editing an automation. */
+export type AutomationFormDoes = Exclude<AutomationDoes, "retired">;
 /** The list's server-side `target` filter; always-on triggers have no filter value yet. */
-export type AutomationListTarget = Exclude<AutomationDoes, "always-on">;
+export type AutomationListTarget = "agent" | "loop";
 
 export interface AutomationSentenceSegment {
   text: string;
-  /** Varying part (time, agent, Loop, task); rendered one step stronger than the glue. */
+  /** Varying part (time, agent, Loop); rendered one step stronger than the glue. */
   emphasis: boolean;
   /** Draft part still to fill; rendered dashed and makes the draft "Needs a fix". */
   missing?: boolean;
@@ -223,14 +229,9 @@ function doesSegments(
         ...(branch ? [plain(" on "), strong(branch)] : []),
       ];
     }
-    case "task": {
+    case "retired": {
       const title = target.taskTitle?.trim();
-      const owner = target.taskOwner?.trim();
-      return [
-        plain("create a task "),
-        title ? strong(title) : missing("with a title"),
-        ...(owner ? [plain(" for "), strong(owner)] : []),
-      ];
+      return [plain("used to create a task"), ...(title ? [plain(" "), strong(title)] : [])];
     }
     case "always-on": {
       const agent = target.agentName?.trim();
@@ -342,14 +343,19 @@ function isDraft(
   return "target" in input && "start" in input;
 }
 
+/** True when a persisted automation targets the retired `job.task` surface. */
+export function isRetiredAutomationTarget(input: AutomationJob | AutomationTrigger): boolean {
+  if (input.target_kind === RETIRED_TARGET_KIND || input.target_kind === "task") return true;
+  return !isAutomationTrigger(input) && Boolean(input.task);
+}
+
 function entityTarget(input: AutomationJob | AutomationTrigger): AutomationDraft["target"] {
   const job = isAutomationTrigger(input) ? null : input;
-  if (job?.task) {
+  if (isRetiredAutomationTarget(input)) {
     return {
-      kind: "task",
-      // The daemon titles the task with the job name when the title is blank.
-      taskTitle: job.task.title?.trim() ? job.task.title : job.name,
-      taskOwner: job.task.owner?.ref,
+      kind: "retired",
+      taskTitle: job?.task?.title?.trim() ? job.task.title : input.name,
+      taskOwner: job?.task?.owner?.ref,
     };
   }
   if (input.target_kind === LOOP_TARGET_KIND) {
@@ -371,7 +377,7 @@ export function automationStartOf(input: AutomationJob | AutomationTrigger): Aut
   return input.event.trim() === "webhook" ? "webhook" : "event";
 }
 
-/** Target kind of a persisted job or trigger (`task` = a job with a task target). */
+/** Target kind of a persisted job or trigger (`retired` = preserved legacy `job.task`). */
 export function automationDoesOf(input: AutomationJob | AutomationTrigger): AutomationDoes {
   const kind = entityTarget(input).kind;
   return kind ?? "agent";

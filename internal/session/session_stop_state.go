@@ -24,7 +24,10 @@ func (s *Session) beginPromptSetup() error {
 	if s.State != StateActive {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.conversationRewindReserved {
+	if s.replacedBySessionID != "" {
+		return &store.SessionReplacedError{SuccessorID: s.replacedBySessionID}
+	}
+	if s.conversationRewindReserved || s.replacementReserved {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
 	if s.worktreeForkReserved || s.worktreeBindingReserved || s.turnStopPending {
@@ -63,7 +66,10 @@ func (s *Session) beginExclusivePromptSetupLocked() (*AgentProcess, error) {
 	if s.State != StateActive {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.conversationRewindReserved {
+	if s.replacedBySessionID != "" {
+		return nil, &store.SessionReplacedError{SuccessorID: s.replacedBySessionID}
+	}
+	if s.conversationRewindReserved || s.replacementReserved {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
 	if s.worktreeForkReserved || s.worktreeBindingReserved || s.turnStopPending {
@@ -151,8 +157,9 @@ func (s *Session) prepareStopWithIdleGuard(
 	if s.promptSetupDone == nil {
 		s.promptSetupDone = closedSignalChan()
 	}
-	if cause == CauseInactivity && s.State == StateActive {
-		if s.supervisionStopAt.IsZero() || now.Before(s.supervisionStopAt) {
+	if cause == CauseInactivity {
+		if s.replacedBySessionID != "" ||
+			(s.State == StateActive && (s.supervisionStopAt.IsZero() || now.Before(s.supervisionStopAt))) {
 			return false, nil, errSupervisionActivityResumed
 		}
 	}

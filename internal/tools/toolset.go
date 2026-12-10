@@ -152,6 +152,9 @@ func (c ToolsetCatalog) expand(
 ) error {
 	toolset, ok := c.sets[id]
 	if !ok {
+		if isRetiredPolicyToolset(id) {
+			return nil
+		}
 		return NewValidationError("toolset", ReasonToolsetUnknown, fmt.Sprintf("unknown toolset %q", id))
 	}
 	if _, ok := visiting[id]; ok {
@@ -190,6 +193,9 @@ func (c ToolsetCatalog) contains(
 ) (bool, error) {
 	toolset, ok := c.sets[toolsetID]
 	if !ok {
+		if isRetiredPolicyToolset(toolsetID) {
+			return false, nil
+		}
 		return false, NewValidationError(
 			"toolset",
 			ReasonToolsetUnknown,
@@ -241,6 +247,9 @@ func collectPatternMatches(pattern ToolPattern, universe []ToolID, collector map
 		return nil
 	}
 	if id, ok := pattern.exactID(); ok {
+		if isRetiredPolicyTool(id) {
+			return nil
+		}
 		return NewValidationError("tool", ReasonToolUnknown, fmt.Sprintf("unknown tool %q", id))
 	}
 	return NewValidationError("tool_pattern", ReasonToolUnknown, fmt.Sprintf("pattern %q matched no tools", pattern))

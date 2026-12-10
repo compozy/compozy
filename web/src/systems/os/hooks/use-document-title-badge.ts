@@ -1,17 +1,24 @@
 import { useEffect } from "react";
 
+import { reportDesktopAttentionBadge } from "../lib/desktop-shell-bridge";
 import { applyTitleBadge, resetTitleBadge } from "../lib/document-title";
 
 /**
- * Mirrors the cross-workspace needs-you count into the document title.
+ * Mirrors the cross-workspace needs-you count into the document title and, in
+ * the desktop app, onto the app icon badge. Both are the bell's own count.
  *
- * The title is an external system, so writing it is exactly the escape hatch
- * `useEffect` exists for. It updates while the tab is backgrounded — no focus,
- * no permission prompt, no setup — and clears to the plain title at zero.
+ * The title and the shell are external systems, so writing them is exactly the
+ * escape hatch `useEffect` exists for. They update while the app is
+ * backgrounded — no focus, no permission prompt, no setup — and clear at zero
+ * and on unmount.
  */
 export function useDocumentTitleBadge(count: number): void {
   useEffect(() => {
     applyTitleBadge(count);
     return resetTitleBadge;
   }, [count]);
+  useEffect(() => {
+    reportDesktopAttentionBadge(count);
+  }, [count]);
+  useEffect(() => () => reportDesktopAttentionBadge(0), []);
 }

@@ -42,9 +42,10 @@ new cron cursor continues. Upgrading alone preserves existing cursors and catch-
 target kind, and text query filters before it cuts the page. The response keeps the rows under `jobs`
 and reports the exact `total`, applied `limit`, `has_more`, and `next_cursor` values under `page`.
 
-`--target agent|loop|task` filters by what the job does: ask an agent, start a Loop, or create a
-task. The HTTP route takes the same `target` query parameter, and `compozy__automation_jobs_list`
-takes it as an input.
+`--target agent|loop` filters by what the job does: ask an agent or start a Loop. The HTTP route
+takes the same `target` query parameter, and `compozy__automation_jobs_list` takes it as an input.
+Pre-v0.9.0 `job.task` definitions stay listed as disabled (`retired_target`) and never fire; new
+`job.task` writes are rejected with `automation_target_retired`.
 
 Use `--limit` to bound each read and pass `--cursor` to continue. A cursor is tied to the filter set
 that created it; restart from the first page when any filter changes. See the generated
@@ -66,7 +67,7 @@ the job has never run. The human table shows it as the **Last Run** column, for 
   Manual["Manual trigger command"] --> Dispatch
   Dispatch --> FireLimit["Fire-limit and concurrency checks"]
   FireLimit --> Run["automation_runs row"]
-  Run --> Agent["Agent session or delegated task"]
+  Run --> Agent["Agent session or delegated Loop"]
   Agent --> Status["completed, failed, canceled, or delegated"]
   Status --> Retry{"retry.strategy == backoff and run failed?"}
   Retry -- yes --> Dispatch
@@ -76,25 +77,26 @@ the job has never run. The human table shows it as the **Last Run** column, for 
 
 ## Job fields
 
-| Field                        | Required                     | Meaning                                                                                                                                                                                     |
-| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                       | Yes                          | Human-readable job name.                                                                                                                                                                    |
-| `scope`                      | Yes                          | `global` or `workspace`.                                                                                                                                                                    |
-| `workspace` / `workspace_id` | Workspace jobs only          | TOML uses `workspace`; API payloads and stored jobs use `workspace_id`. Global jobs must leave it empty.                                                                                    |
-| `target_kind`                | No                           | `agent` or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                                    |
-| `agent` / `agent_name`       | Agent targets without `task` | TOML uses `agent`; API payloads use `agent_name`. For an Agent target, after trimming it must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). It must be empty for Loop targets. |
-| `prompt`                     | Agent targets without `task` | Prompt submitted to the agent when the job fires. Must be empty for Loop targets.                                                                                                           |
-| `task`                       | No                           | Materializes Task-backed work for an Agent target. Must be empty for Loop targets.                                                                                                          |
-| `loop_target`                | Loop targets                 | Selects `workspace_id`, `loop_name`, static `inputs`, and an optional fire-time `input_command`. Scheduled jobs reject `input_mapping`.                                                     |
-| `schedule`                   | Yes                          | One of `cron`, `every`, or `at`; recurring schedules may set catch-up policy and misfire grace.                                                                                             |
-| `enabled`                    | No                           | Defaults to `true` for parsed config definitions. Disabled jobs stay stored but are not registered with the scheduler.                                                                      |
-| `retry`                      | No                           | Defaults to `{ strategy = "none" }`.                                                                                                                                                        |
-| `fire_limit`                 | No                           | Defaults to `max = 12`, `window = "1h"` unless the automation default is changed.                                                                                                           |
+| Field                        | Required            | Meaning                                                                                                                                                                                     |
+| ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                       | Yes                 | Human-readable job name.                                                                                                                                                                    |
+| `scope`                      | Yes                 | `global` or `workspace`.                                                                                                                                                                    |
+| `workspace` / `workspace_id` | Workspace jobs only | TOML uses `workspace`; API payloads and stored jobs use `workspace_id`. Global jobs must leave it empty.                                                                                    |
+| `target_kind`                | No                  | `agent` or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                                    |
+| `agent` / `agent_name`       | Agent targets       | TOML uses `agent`; API payloads use `agent_name`. For an Agent target, after trimming it must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). It must be empty for Loop targets. |
+| `prompt`                     | Agent targets       | Prompt submitted to the agent when the job fires. Must be empty for Loop targets.                                                                                                           |
+| `loop_target`                | Loop targets        | Selects `workspace_id`, `loop_name`, static `inputs`, and an optional fire-time `input_command`. Scheduled jobs reject `input_mapping`.                                                     |
+| `schedule`                   | Yes                 | One of `cron`, `every`, or `at`; recurring schedules may set catch-up policy and misfire grace.                                                                                             |
+| `enabled`                    | No                  | Defaults to `true` for parsed config definitions. Disabled jobs stay stored but are not registered with the scheduler.                                                                      |
+| `retry`                      | No                  | Defaults to `{ strategy = "none" }`.                                                                                                                                                        |
+| `fire_limit`                 | No                  | Defaults to `max = 12`, `window = "1h"` unless the automation default is changed.                                                                                                           |
 
 ## Target an Agent or a Loop
 
-Set `target_kind` to `agent` for the existing session or Task-backed path. Set it to `loop` to
-start a published Loop directly. Loop targets must omit `agent_name`, `prompt`, and `task`.
+Set `target_kind` to `agent` to start an agent session, or `loop` to start a published Loop
+directly. Loop targets must omit `agent_name` and `prompt`. Saved `job.task` schedules from before
+v0.9.0 stay listed as disabled (`retired_target`) and never fire; new `job.task` writes fail with
+`automation_target_retired`.
 
 `loop_target.workspace_id` always identifies the workspace that owns the Loop. For a
 workspace-scoped job, it must equal the job's `workspace_id`. A global job still names the target
@@ -205,7 +207,7 @@ when an existing job must switch between Agent and Loop targets or change other 
 ## Daemon lifecycle protection
 
 Dynamic job creation and updates reject command-shaped instructions that would restart, stop, or
-kill the CompozyOS daemon. The guard covers Agent prompts and Task descriptions before CompozyOS writes the
+kill the CompozyOS daemon. The guard covers Agent prompts before CompozyOS writes the
 job, including update payloads and resource-applied definitions. It classifies direct
 `compozy daemon restart|stop` commands, process signals targeting `compozy`, and `systemctl`, `launchctl`,
 or `service` lifecycle commands targeting CompozyOS.
@@ -382,7 +384,7 @@ compozy automation jobs create \
 ## Retry policy
 
 Retries only happen after a persisted run reaches `failed`. CompozyOS does not retry validation errors,
-concurrency rejections, fire-limit rejections, canceled runs, or delegated task runs.
+concurrency rejections, fire-limit rejections, canceled runs, or delegated Loop runs.
 
 | Field         | `none`                   | `backoff`                     |
 | ------------- | ------------------------ | ----------------------------- |
@@ -484,14 +486,14 @@ Scheduled runs include a stable `fire_id` and `scheduled_at` timestamp so operat
 history back to the scheduler cursor. Delivery failures are recorded as `delivery_error` and
 `delivery_error_at`; they do not roll back or rewrite scheduler cursor state.
 
-| Status      | Meaning                                                            |
-| ----------- | ------------------------------------------------------------------ |
-| `scheduled` | CompozyOS accepted the dispatch and created a run record.          |
-| `running`   | A session is actively processing the prompt.                       |
-| `delegated` | The job materialized a task run instead of a direct agent session. |
-| `completed` | The agent session completed successfully.                          |
-| `failed`    | The run failed. A backoff retry may create another attempt.        |
-| `canceled`  | A pre-fire hook canceled the run or shutdown canceled the work.    |
+| Status      | Meaning                                                         |
+| ----------- | --------------------------------------------------------------- |
+| `scheduled` | CompozyOS accepted the dispatch and created a run record.       |
+| `running`   | A session is actively processing the prompt.                    |
+| `delegated` | The job started a Loop run instead of a direct agent session.   |
+| `completed` | The agent session completed successfully.                       |
+| `failed`    | The run failed. A backoff retry may create another attempt.     |
+| `canceled`  | A pre-fire hook canceled the run or shutdown canceled the work. |
 
 List recent runs:
 

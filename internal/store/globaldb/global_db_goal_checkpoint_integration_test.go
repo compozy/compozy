@@ -36,7 +36,7 @@ func TestGoalCheckpointControlIntegration(t *testing.T) {
 		key := goal.TurnKey{WorkspaceID: "ws-wait", LoopRunID: "run-wait", Generation: 1, NodeID: "goal"}
 		checkpoint, err := db.CreateCheckpoint(ctx, goal.CreateCheckpointRequest{Checkpoint: goal.Checkpoint{
 			Key: key, ControlEpoch: 1, Phase: "idle", Status: "active", TurnsUsed: 2, TurnLimit: 8,
-			TaskRunID: "task-wait", SessionID: "session-wait", BindingHandle: "goal:wait", BindingEpoch: 1,
+			ExecutionID: "exec-wait", SessionID: "session-wait", BindingHandle: "goal:wait", BindingEpoch: 1,
 			ContextState: "unknown", UpdatedAt: now,
 		}})
 		if err != nil {
@@ -85,7 +85,7 @@ func TestGoalCheckpointControlIntegration(t *testing.T) {
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
 			ExpectedPhase:        "waiting",
-			TaskRunID:            "task-wait",
+			ExecutionID:          "exec-wait",
 			Disposition:          looppkg.ActionDispositionPaused,
 			Status:               "paused",
 			Cause:                "pause_boundary",
@@ -125,14 +125,14 @@ func TestGoalCheckpointControlIntegration(t *testing.T) {
 		key := goal.TurnKey{WorkspaceID: "ws-bind", LoopRunID: "run-bind", Generation: 1, NodeID: "goal"}
 		seedActiveGoalBindingForTest(t, db, "run-bind", "ws-bind", "goal:bind", 1, "session-bind", now)
 		_, err := db.CreateCheckpoint(ctx, goal.CreateCheckpointRequest{Checkpoint: goal.Checkpoint{
-			Key: key, TaskRunID: "task-bind", ControlEpoch: 1, Phase: "idle", Status: "active",
+			Key: key, ExecutionID: "exec-bind", ControlEpoch: 1, Phase: "idle", Status: "active",
 			TurnLimit: 10, ContextState: "unknown", ContextNudgeRatio: 0.8, UpdatedAt: now,
 		}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		request := goal.BindCheckpointRequest{Key: key, ExpectedControlEpoch: 1, ExpectedPhase: "idle",
-			TaskRunID: "task-bind", SessionID: "session-bind", BindingHandle: "goal:bind", BindingEpoch: 1}
+			ExecutionID: "exec-bind", SessionID: "session-bind", BindingHandle: "goal:bind", BindingEpoch: 1}
 		for _, tc := range []struct {
 			name   string
 			mutate func(*goal.BindCheckpointRequest)
@@ -142,7 +142,12 @@ func TestGoalCheckpointControlIntegration(t *testing.T) {
 			{"control epoch", func(r *goal.BindCheckpointRequest) { r.ExpectedControlEpoch++ }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeGoalControlStale},
 			{"checkpoint binding epoch", func(r *goal.BindCheckpointRequest) { r.ExpectedBindingEpoch++ }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeGoalControlStale},
 			{"phase", func(r *goal.BindCheckpointRequest) { r.ExpectedPhase = "prompting" }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeGoalControlStale},
-			{"task", func(r *goal.BindCheckpointRequest) { r.TaskRunID = "foreign-task" }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeGoalControlStale},
+			{
+				"execution",
+				func(r *goal.BindCheckpointRequest) { r.ExecutionID = "foreign-exec" },
+				looppkg.ErrTransitionConflict,
+				looppkg.ReasonCodeGoalControlStale,
+			},
 			{"session", func(r *goal.BindCheckpointRequest) { r.SessionID = "foreign-session" }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeContinuousBindingMismatch},
 			{"handle", func(r *goal.BindCheckpointRequest) { r.BindingHandle = "foreign-handle" }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeContinuousBindingMismatch},
 			{"active binding epoch", func(r *goal.BindCheckpointRequest) { r.BindingEpoch++ }, looppkg.ErrTransitionConflict, looppkg.ReasonCodeContinuousBindingMismatch},
@@ -198,7 +203,7 @@ func TestGoalCheckpointControlIntegration(t *testing.T) {
 			ExpectedControlEpoch: checkpoint.ControlEpoch,
 			ExpectedBindingEpoch: checkpoint.BindingEpoch,
 			ExpectedPhase:        checkpoint.Phase,
-			TaskRunID:            checkpoint.TaskRunID,
+			ExecutionID:          checkpoint.ExecutionID,
 			QueueEntryID:         checkpoint.QueueEntryID,
 			PromptID:             checkpoint.PromptID,
 			Disposition:          looppkg.ActionDispositionPaused,
@@ -826,7 +831,7 @@ func TestGoalCheckpointIntentsIntegration(t *testing.T) {
 					NodeID:      "goal",
 				},
 				ControlEpoch: 1, Phase: "prompting", Status: "active",
-				TurnsUsed: 1, TurnLimit: 6, TaskRunID: "task-tool-historical",
+				TurnsUsed: 1, TurnLimit: 6, ExecutionID: "exec-tool-historical",
 				QueueEntryID: "queue-tool-historical", PromptID: "prompt-tool-historical",
 				PromptKind: "work", SessionID: "session-historical-bound",
 				BindingHandle: "goal:tool-historical", BindingEpoch: 1,
@@ -889,7 +894,7 @@ func TestGoalCheckpointIntentsIntegration(t *testing.T) {
 		if _, err := globalDB.CreateCheckpoint(testutil.Context(t), goal.CreateCheckpointRequest{
 			Checkpoint: goal.Checkpoint{
 				Key: key, ControlEpoch: 5, Phase: "prompting", Status: "active",
-				TurnsUsed: 1, TurnLimit: 6, TaskRunID: "task-tool-report",
+				TurnsUsed: 1, TurnLimit: 6, ExecutionID: "exec-tool-report",
 				QueueEntryID: "queue-tool-report", PromptID: "prompt-tool-report",
 				PromptKind: "work", SessionID: "session-bound", BindingHandle: "goal:tool-report",
 				BindingEpoch: 3, ContextState: "unknown", ContextNudgeRatio: 0.8, UpdatedAt: now,
@@ -1035,7 +1040,7 @@ func TestGoalCheckpointIntentsIntegration(t *testing.T) {
 				Status:            "active",
 				TurnsUsed:         1,
 				TurnLimit:         10,
-				TaskRunID:         "task-run-report",
+				ExecutionID:       "exec-report",
 				QueueEntryID:      "queue-report",
 				PromptID:          "prompt-report",
 				PromptKind:        "work",
@@ -1138,7 +1143,7 @@ func TestGoalCheckpointIntentsIntegration(t *testing.T) {
 				Phase:             "compacting",
 				Status:            "active",
 				TurnLimit:         10,
-				TaskRunID:         "task-run-cancel",
+				ExecutionID:       "exec-cancel",
 				QueueEntryID:      "queue-cancel",
 				PromptID:          "prompt-cancel",
 				PromptKind:        "compact",
@@ -1156,7 +1161,7 @@ func TestGoalCheckpointIntentsIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 3,
 			ExpectedBindingEpoch: 5,
-			TaskRunID:            "task-run-cancel",
+			ExecutionID:          "exec-cancel",
 			QueueEntryID:         "queue-cancel",
 			PromptID:             "prompt-cancel",
 			Cause:                "timeout",

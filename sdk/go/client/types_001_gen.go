@@ -28,13 +28,6 @@ type ACPCapsPayload struct {
 	ConfigOptions         []SessionConfigOptionPayload `json:"config_options,omitempty"`
 }
 
-// ACPOptionSelection is a daemon API value.
-type ACPOptionSelection struct {
-	ID        string `json:"id"`
-	ValueID   string `json:"value_id,omitempty"`
-	BoolValue *bool  `json:"bool_value,omitzero"`
-}
-
 // ACPPromptStopReason is a daemon API value.
 type ACPPromptStopReason string
 
@@ -282,12 +275,6 @@ type ActivityHour struct {
 	Events  int `json:"events"`
 }
 
-// ActorIdentity is a daemon API value.
-type ActorIdentity struct {
-	Kind ActorKind `json:"kind"`
-	Ref  string    `json:"ref"`
-}
-
 // ActorKind is a daemon API value.
 type ActorKind string
 
@@ -306,12 +293,6 @@ type AddComputerRequest struct {
 type AddMarketplaceSourceRequest struct {
 	Ref  string `json:"ref"`
 	Name string `json:"name,omitempty"`
-}
-
-// AddTaskDependencyRequest is a daemon API value.
-type AddTaskDependencyRequest struct {
-	DependsOnTaskID string         `json:"depends_on_task_id"`
-	Kind            DependencyKind `json:"kind,omitempty"`
 }
 
 // AdoptWorktreeRequest is a daemon API value.
@@ -398,15 +379,16 @@ type AgentClockPayload struct {
 
 // AgentContextPayload is a daemon API value.
 type AgentContextPayload struct {
-	Soul         AgentSoulSectionPayload       `json:"soul"`
-	Self         AgentIdentityPayload          `json:"self"`
-	Workspace    AgentWorkspacePayload         `json:"workspace"`
-	Session      AgentSessionPayload           `json:"session"`
-	Task         AgentTaskContextPayload       `json:"task"`
-	Capabilities AgentCapabilitySectionPayload `json:"capabilities"`
-	Limits       AgentLimitsPayload            `json:"limits"`
-	Provenance   AgentContextProvenancePayload `json:"provenance"`
-	Clock        *AgentClockPayload            `json:"clock,omitempty"`
+	Soul                  AgentSoulSectionPayload          `json:"soul"`
+	Self                  AgentIdentityPayload             `json:"self"`
+	Workspace             AgentWorkspacePayload            `json:"workspace"`
+	Session               AgentSessionPayload              `json:"session"`
+	LoopExecution         AgentLoopExecutionContextPayload `json:"loop_execution"`
+	ActiveExecutionLeases []ExecutionLeaseSummaryPayload   `json:"active_execution_leases,omitempty"`
+	Capabilities          AgentCapabilitySectionPayload    `json:"capabilities"`
+	Limits                AgentLimitsPayload               `json:"limits"`
+	Provenance            AgentContextProvenancePayload    `json:"provenance"`
+	Clock                 *AgentClockPayload               `json:"clock,omitempty"`
 }
 
 // AgentContextProvenancePayload is a daemon API value.
@@ -427,11 +409,6 @@ type AgentContextSectionMetaPayload struct {
 	Truncated bool `json:"truncated"`
 }
 
-// AgentCoordinatorConfigResponse is a daemon API value.
-type AgentCoordinatorConfigResponse struct {
-	Coordinator CoordinatorConfigPayload `json:"coordinator"`
-}
-
 // AgentCreateScope is a daemon API value.
 type AgentCreateScope string
 
@@ -446,4 +423,28 @@ type AgentDiagnosticPayload struct {
 	Path      string `json:"path"`
 	ErrorKind string `json:"error_kind"`
 	Message   string `json:"message"`
+}
+
+// AgentDraftRuntime is a daemon API value.
+type AgentDraftRuntime struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+}
+
+// AgentEffectiveRuntimePayload is a daemon API value.
+type AgentEffectiveRuntimePayload struct {
+	SessionEnvStatus         []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
+	SessionEnv               map[string]SessionEnvBindingPayload       `json:"session_env,omitempty"`
+	AutoCompactWindow        *int                                      `json:"auto_compact_window,omitempty"`
+	LeanEnvironment          *bool                                     `json:"lean_environment,omitempty"`
+	Provider                 string                                    `json:"provider"`
+	Model                    string                                    `json:"model,omitempty"`
+	ReasoningEffort          Effort                                    `json:"reasoning_effort,omitempty"`
+	Speed                    Speed                                     `json:"speed,omitempty"`
+	ACPOptions               []AgentACPOptionSelection                 `json:"acp_options,omitempty"`
+	PolicyExcludedACPOptions []AgentACPOptionSelection                 `json:"policy_excluded_acp_options,omitempty"`
+	Permissions              string                                    `json:"permissions,omitempty"`
+	FallbackChain            []RoleFallbackStatus                      `json:"fallback_chain,omitempty"`
+	Sources                  AgentEffectiveRuntimeSources              `json:"sources"`
 }

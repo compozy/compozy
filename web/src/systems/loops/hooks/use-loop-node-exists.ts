@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useProfileReadScope } from "@/systems/profiles";
 
 import { loopNodeExistsOptions } from "../lib/query-options";
 
@@ -12,7 +13,8 @@ export function useLoopNodeExists(
   state: "waiting" | "attention",
   enabled = true
 ): boolean {
-  const query = useQuery(loopNodeExistsOptions(workspaceId, state, enabled));
+  const { params } = useProfileReadScope();
+  const query = useQuery(loopNodeExistsOptions(workspaceId, state, enabled, params));
   if (query.isError) return false;
   return (query.data?.items.length ?? 0) > 0;
 }

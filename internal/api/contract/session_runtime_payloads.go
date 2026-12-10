@@ -80,6 +80,11 @@ type ReplyWatchPayload struct {
 }
 
 type SessionPayload struct {
+	// SupportsSourceReplacement advertises the Continue request's replace_source option.
+	SupportsSourceReplacement bool `json:"supports_source_replacement,omitempty"`
+	// ReplacedBySessionID names the current successor at the end of the replacement chain.
+	// ReplacedBySessionID names the current session for an earlier part of a conversation.
+	ReplacedBySessionID      string                               `json:"replaced_by_session_id,omitempty"`
 	MCPSummary               *session.MCPSummary                  `json:"mcp_summary,omitempty"`
 	EffectivePermissions     string                               `json:"effective_permissions"`
 	PermissionModeDegraded   bool                                 `json:"permission_mode_degraded"`
@@ -277,7 +282,6 @@ type RecapSnapshotPayload struct {
 // RecapPayload is a deterministic session recap composed from persisted daemon state.
 type RecapPayload struct {
 	Session        SessionPayload            `json:"session"`
-	ActiveRun      *TaskRunPayload           `json:"active_run,omitzero"`
 	RecentMarkers  []TranscriptMarkerPayload `json:"recent_markers"`
 	RecentMessages []transcript.UIMessage    `json:"recent_messages"`
 	PendingInputs  int                       `json:"pending_inputs"`

@@ -13,14 +13,6 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
-func parseSettingsDuration(path string, value string) (time.Duration, error) {
-	duration, err := time.ParseDuration(strings.TrimSpace(value))
-	if err != nil {
-		return 0, NewSettingsValidationError(fmt.Errorf("%s: %w", path, err))
-	}
-	return duration, nil
-}
-
 func skillsConfigFromPayload(payload contract.SettingsSkillsConfigPayload) (compozyconfig.SkillsConfig, error) {
 	pollInterval, err := time.ParseDuration(strings.TrimSpace(payload.PollInterval))
 	if err != nil {

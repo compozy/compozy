@@ -36,7 +36,7 @@ func (r loopGoalPromptLeaseRevoker) RevokeGoalPromptLease(
 			SessionID:     lease.SessionID,
 			OwnerKind:     lease.OwnerKind,
 			LoopRunID:     lease.LoopRunID,
-			TaskRunID:     lease.TaskRunID,
+			TaskRunID:     lease.ExecutionID,
 			RunGeneration: lease.RunGeneration,
 			PromptAttempt: lease.PromptAttempt,
 			ControlEpoch:  lease.ControlEpoch,

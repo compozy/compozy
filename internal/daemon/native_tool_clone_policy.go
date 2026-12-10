@@ -1,74 +1,17 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 
-	"strings"
-
 	compozyconfig "github.com/compozy/compozy/internal/config"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
-
-func cloneStringPtr(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	return new(strings.TrimSpace(*value))
-}
 
 func cloneIntPtr(value *int) *int {
 	if value == nil {
 		return nil
 	}
 	return new(*value)
-}
-
-func cloneBoolPtr(value *bool) *bool {
-	if value == nil {
-		return nil
-	}
-	return new(*value)
-}
-
-func cloneRawMessagePtr(value *json.RawMessage) *json.RawMessage {
-	if value == nil {
-		return nil
-	}
-	return new(cloneJSON(*value))
-}
-
-func taskPriorityPtr(value *string) *taskpkg.Priority {
-	if value == nil {
-		return nil
-	}
-	return new(taskpkg.Priority(strings.TrimSpace(*value)))
-}
-
-func taskApprovalPolicyPtr(value *string) *taskpkg.ApprovalPolicy {
-	if value == nil {
-		return nil
-	}
-	return new(taskpkg.ApprovalPolicy(strings.TrimSpace(*value)))
-}
-
-func cloneTaskOwner(owner *taskpkg.Ownership) *taskpkg.Ownership {
-	if owner == nil {
-		return nil
-	}
-	cloned := *owner
-	cloned.Kind = taskpkg.OwnerKind(strings.TrimSpace(string(cloned.Kind)))
-	cloned.Ref = strings.TrimSpace(cloned.Ref)
-	return &cloned
-}
-
-func cloneJSON(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return nil
-	}
-	return append(json.RawMessage(nil), raw...)
 }
 
 func nativeToolPolicyInputs(cfg *compozyconfig.Config) (toolspkg.PolicyInputs, error) {

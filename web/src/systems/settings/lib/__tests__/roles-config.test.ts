@@ -28,15 +28,13 @@ describe("applyRoleFieldEdit", () => {
 
     expect(next.auto_title.model).toBe("claude-haiku-4-5");
     expect(settingsRolesConfigFixture.auto_title.model).toBe("");
-    expect(next.coordinator).toEqual(settingsRolesConfigFixture.coordinator);
     expect(next).not.toBe(settingsRolesConfigFixture);
   });
 
-  it("Should apply boolean and numeric edits by kind", () => {
-    const toggled = applyRoleFieldEdit(settingsRolesConfigFixture, "coordinator", "enabled", true);
-    expect(toggled.coordinator.enabled).toBe(true);
-    const bumped = applyRoleFieldEdit(settingsRolesConfigFixture, "coordinator", "max_children", 3);
-    expect(bumped.coordinator.max_children).toBe(3);
+  it("Should apply boolean edits immutably", () => {
+    const toggled = applyRoleFieldEdit(settingsRolesConfigFixture, "auto_title", "enabled", false);
+    expect(toggled.auto_title.enabled).toBe(false);
+    expect(settingsRolesConfigFixture.auto_title.enabled).toBe(true);
   });
 });
 
@@ -118,7 +116,6 @@ describe("role runtime edits", () => {
     expect(next.auto_title.speed).toBe("fast");
     expect(next.auto_title.acp_options).toEqual([{ id: "context", value_id: "1m" }]);
     expect(settingsRolesConfigFixture.auto_title.provider).toBe("");
-    expect(next.coordinator).toEqual(settingsRolesConfigFixture.coordinator);
   });
 
   it("Should clear all three routing keys back to inherit", () => {
@@ -141,20 +138,18 @@ describe("role runtime edits", () => {
 });
 
 describe("buildRolesViewModel", () => {
-  it("Should return both roles in fixed product order regardless of API order", () => {
+  it("Should return surviving roles in fixed product order regardless of API order", () => {
     const models = buildRolesViewModel(rolesStatusFixture.roles, settingsRolesConfigFixture);
     expect(models.map(model => model.role)).toEqual([...ROLE_ORDER]);
   });
 
   it("Should flatten draft values and preserve null effective values without fabrication", () => {
     const models = buildRolesViewModel(rolesStatusFixture.roles, settingsRolesConfigFixture);
-    const coordinator = models.find(model => model.role === "coordinator");
     const autoTitle = models.find(model => model.role === "auto_title");
 
-    expect(coordinator?.values.ttl).toBe("2h");
-    expect(coordinator?.values.max_children).toBe(5);
     expect(autoTitle?.runtime.model).toBe("");
     expect(autoTitle?.effective.model).toBeNull();
+    expect(autoTitle?.routeSummary).toBeNull();
   });
 
   it("Should expose routing state the header reads without inventing a route", () => {
@@ -166,11 +161,9 @@ describe("buildRolesViewModel", () => {
     });
     const models = buildRolesViewModel(rolesStatusFixture.roles, routed);
     const autoTitle = models.find(model => model.role === "auto_title");
-    const coordinator = models.find(model => model.role === "coordinator");
 
     expect(autoTitle?.hasRuntimeOverride).toBe(true);
-    expect(coordinator?.hasRuntimeOverride).toBe(false);
-    expect(coordinator?.routeSummary).toBeNull();
+    expect(autoTitle?.routeSummary).toBeNull();
   });
 });
 
@@ -191,20 +184,5 @@ describe("collectRoleValidationErrors", () => {
 
   it("Should accept a fully specified fallback entry", () => {
     expect(collectRoleValidationErrors(settingsRolesConfigWithFallbackFixture)).toHaveLength(0);
-  });
-
-  it("Should block every positive role limit when a persisted value falls below one", () => {
-    const config = {
-      ...settingsRolesConfigFixture,
-      coordinator: {
-        ...settingsRolesConfigFixture.coordinator,
-        max_active_sessions_per_workspace: 0,
-      },
-    };
-
-    expect(collectRoleValidationErrors(config)).toContainEqual({
-      id: "coordinator.max_active_sessions_per_workspace",
-      message: "Value must be 1 or greater.",
-    });
   });
 });

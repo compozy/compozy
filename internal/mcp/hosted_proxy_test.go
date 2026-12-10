@@ -529,7 +529,7 @@ func TestRunHostedProxyProviderProtocolCompatibility(t *testing.T) {
 	t.Run("Should expose the claim tool to the managed provider protocol", func(t *testing.T) {
 		t.Parallel()
 
-		claim := hostedToolView(tools.ToolIDTaskRunClaimNext)
+		claim := hostedToolView(tools.ToolIDLoopRun)
 		proxyClient := newHostedProxyClientStub(HostedBindResponse{
 			BindID: "bind-provider",
 			Scope: tools.Scope{
@@ -644,7 +644,7 @@ func TestRunHostedProxyProviderProtocolCompatibility(t *testing.T) {
 		}
 		if got, want := listed.Result.Tools, []struct {
 			Name string `json:"name"`
-		}{{Name: tools.ToolIDTaskRunClaimNext.String()}}; !reflect.DeepEqual(got, want) {
+		}{{Name: tools.ToolIDLoopRun.String()}}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("tools/list tools = %#v, want %#v", got, want)
 		}
 

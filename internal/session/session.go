@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ReplacedBySessionID      string
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -196,6 +197,8 @@ type Session struct {
 	runtimeApplySlot           chan struct{}
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
+	replacementReserved        bool
+	replacedBySessionID        string
 
 	ID                string
 	ProfileID         string
@@ -351,6 +354,12 @@ func (s *Session) addProviderSecretRedactions(cleanups []func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.providerRedactions = append(s.providerRedactions, cleanups...)
+}
+
+func (s *Session) hasProviderSecretRedactions() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.providerRedactions) != 0
 }
 
 func (s *Session) clearProviderSecretRedactions() {

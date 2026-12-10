@@ -8,6 +8,7 @@ func loopAndGoalConfigSetPathKinds() map[string]configSetValueKind {
 		"goals.context_nudge_ratio":                     configSetFloat,
 		"goals.outbox_batch_size":                       configSetInt,
 		"goals.outbox_poll_interval":                    configSetDuration,
+		"loops.max_active_executions_per_workspace":     configSetInt,
 		"loops.defaults.delivery.iteration_cap":         configSetInt,
 		"loops.defaults.delivery.no_progress.window":    configSetInt,
 		"loops.defaults.delivery.gates.max_revisions":   configSetInt,

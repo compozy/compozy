@@ -4,8 +4,8 @@ area: ET
 title: Keep retired products absent across public surfaces
 persona: Ada
 journey: J-validate-compozy-hard-cut
-expected: Network, Bridges, Sandbox, agent memory, Dream, the Knowledge app, and CompozyOS-side session compaction, and Remote Gateway have no active command, route, native tool, toolset, config key, hook event, trigger event, settings section, app entry, docs navigation, or example, while Tasks, sessions, Loops, Goal, Remote Computers, ACP, SOUL.md, and HEARTBEAT.md remain usable; a home upgraded from a memory-enabled release archives or ignores the retired memory state without blocking start.
-entry_points: CLI help and command catalog; HTTP and UDS route catalogs; native tool catalog; hooks introspection; settings; Web dock and palette; public docs and Marketplace; compozy status -o json; compozy config set; Web /knowledge and /settings/memory
+expected: Network, Bridges, Sandbox, agent memory, Dream, the Knowledge app, CompozyOS-side session compaction, Remote Gateway, and user-facing Tasks, Coordinator, and Autonomy surfaces have no active command, route, native tool, toolset, config key, hook event, trigger event, settings section, app entry, docs navigation, or example, while sessions, Loops (on `loop_executions`), Goal, Automations (agent/Loop/always-on targets), Remote Computers, ACP, SOUL.md, and HEARTBEAT.md remain usable; a home upgraded from a pre-v0.9.0 release preserves saved config, agents, hooks, `job.task`, and windows cleanly without rewriting files.
+entry_points: CLI help and command catalog (`compozy task` hidden stub exit 1); HTTP and UDS route catalogs (`410 task_surface_removed` on `/api/tasks*`); native tool catalog; hooks introspection; settings; Web dock and palette (`/tasks` redirects to `/sessions`); public docs and Marketplace; compozy status -o json; compozy config set; Web /knowledge and /settings/memory
 qa_status: untested
 bug_ids:
 fix_status:
@@ -27,10 +27,12 @@ that migration removes retired projections according to the recorded retirement 
 preserving unrelated Task, session, Loop, Goal, provider, workspace, and authored-context state.
 The memory-removal upgrade leg is owned by `RT-upgrade-memory-removal-home` (see below).
 
-Complete one Task create/edit/enqueue/read cycle, one session start/stop, an authored-context cycle,
-and a webhook ingress inspection using the surviving public surfaces. Observe task status SSE and
-cursor resumption without channel grouping. These are bounded preservation canaries; broader
-product journeys keep their own existing scenarios.
+Complete one Loop run and execution inspection (`compozy loop run` + `compozy loop executions`), one
+session start/stop, an authored-context cycle, and a webhook ingress inspection using the surviving
+public surfaces. Verify `compozy task list` exits 1 with migration guidance, `GET /api/tasks`
+returns `410 task_surface_removed`, `compozy__task_*` and toolsets `compozy__tasks`/`compozy__autonomy`
+are absent, and `/tasks` redirects to `/sessions`. These are bounded preservation and retirement
+canaries; the full v0.9.0 real-home upgrade walk belongs to `RT-upgrade-loop-substrate-retirement`.
 
 Keep generic transport networking, browser Network tooling, ACP/provider bridges, Herdr integration,
 and operating-system sandbox terminology distinct from the removed products. A text match alone is

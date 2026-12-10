@@ -438,6 +438,7 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
     const pin = liveSidebar.getByTestId(`session-row-pin-${parent.id}`);
     await pin.click();
     const pinned = liveSidebar.getByTestId("session-sidebar-pinned");
+    await pinned.getByTestId(`session-sidebar-session-${parent.id}`).hover();
     const unpin = pinned.getByTestId(`session-row-pin-${parent.id}`);
     await expect(unpin).toHaveAccessibleName(/^Unpin:/);
     const pinnedThread = pinned.getByTestId(`session-sidebar-thread-${parent.id}`);

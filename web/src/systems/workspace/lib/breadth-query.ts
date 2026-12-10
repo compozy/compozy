@@ -47,24 +47,6 @@ export function sessionCatalogBreadthParams(query: BreadthQuery): {
 }
 
 /**
- * Task-list spelling: `all_workspaces` (+ `workspace_ids`) under All projects,
- * `scope=global` for User (no workspace), `scope=workspace` for a project.
- */
-export function taskBreadthParams(query: BreadthQuery): {
-  all_workspaces?: true;
-  workspace_ids?: string[];
-  scope?: "global" | "workspace";
-  workspace?: string;
-} {
-  const { scope } = query;
-  if (scope.kind === "project") return { scope: "workspace", workspace: scope.workspaceId };
-  if (scope.kind === "user") return { scope: "global" };
-  return query.workspaceIds
-    ? { all_workspaces: true, workspace_ids: [...query.workspaceIds] }
-    : { all_workspaces: true };
-}
-
-/**
  * Automation-list spelling (jobs, triggers): `all_workspaces` (+ `workspace_ids`)
  * under All projects, `scope=global` for User, and only that project's
  * definitions for a project (`scope=workspace&workspace_id`, decision 8A).

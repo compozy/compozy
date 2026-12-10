@@ -16,7 +16,6 @@ import {
   useSessionWindowOrder,
   useSessionCatalog,
 } from "@/systems/session";
-import { taskScopeForActiveWorkspace, useTaskDashboard } from "@/systems/tasks";
 import {
   projectTerminalBadge,
   terminalInputRequestsQuery,
@@ -52,7 +51,6 @@ export interface OsAttentionModel {
   sessions: SessionPayload[];
   attentionSessionsDisconnected: boolean;
   sessionsDisconnected: boolean;
-  tasksDisconnected: boolean;
   loopRequestsDisconnected: boolean;
   loading: boolean;
 }
@@ -79,7 +77,6 @@ export function useOsAttention(
     workspaceId,
     modalEnabled,
   });
-  const tasks = useTaskAttentionSources({ dataScope, documentVisible });
   // The loops badge counts what the Loops listing shows: breadth + profile lens.
   const loops = useLoopRequestAttention(dataScope, true, documentVisible);
   // Terminals belong to a project or to User; All projects has no terminal badge.
@@ -93,8 +90,6 @@ export function useOsAttention(
   const baseBadges = deriveAttentionBadges({
     summary: sessions.summary.summary,
     summaryStale: sessions.summary.stale,
-    dashboard: tasks.dashboard,
-    tasksStale: tasks.disconnected,
     loopsPending: loops.pendingCount,
   });
   const badges = {
@@ -114,7 +109,6 @@ export function useOsAttention(
     sessions: sessions.modal,
     attentionSessionsDisconnected: notifications.stale,
     sessionsDisconnected: sessions.disconnected,
-    tasksDisconnected: notifications.stale,
     loopRequestsDisconnected: notifications.stale,
     loading: notifications.loading,
   };
@@ -164,31 +158,6 @@ function useSessionAttentionSources({
     loading: enabled && (!worktree.resolved || summary.loading || modalSessionsQuery.loading),
     modal: modalSessionsQuery.sessions,
     summary,
-  };
-}
-
-function useTaskAttentionSources({
-  dataScope,
-  documentVisible,
-}: {
-  dataScope: DataScope | null;
-  documentVisible: boolean;
-}) {
-  const taskScope = taskScopeForActiveWorkspace(dataScope);
-  const enabled = taskScope !== null;
-  const dashboardQuery = useTaskDashboard(taskScope ?? {}, {
-    enabled,
-    refetchIntervalMs: documentVisible ? ATTENTION_REFETCH_INTERVAL_MS : false,
-  });
-  const dashboard = dashboardQuery.data ?? null;
-  const disconnected =
-    !enabled ||
-    dashboardQuery.isError ||
-    dashboardQuery.data === undefined ||
-    (dashboard?.freshness.stale ?? true);
-  return {
-    dashboard,
-    disconnected,
   };
 }
 

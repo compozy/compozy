@@ -1,4 +1,5 @@
 import type { LoopRosterAttempt, LoopRosterNode } from "../types";
+import { executionDisplayStatus, executionStatusChip } from "./loop-execution-view";
 import { type LoopGraph, type LoopGraphNode } from "./loop-graph";
 import { loopDagKindLabel } from "./loop-node-labels";
 import {
@@ -63,6 +64,8 @@ export interface LoopNodePanelModel {
   cancellation: LoopNodeCancellationView | null;
   links: LoopNodeLink[];
   degradedLinks: LoopNodeDegradedLink[];
+  /** Latest execution id recorded for this node, when any attempt ran. */
+  latestExecutionId: string | null;
   /** True for a node the run never reached — no links, no fabricated timing. */
   neverMaterialized: boolean;
 }
@@ -123,13 +126,26 @@ export function buildNodeCancellationView(node: LoopRosterNode): LoopNodeCancell
   };
 }
 
+/** The panel lists up to 4 attempts; the attempts sheet holds the full history. */
+const PANEL_ATTEMPTS_LIMIT = 4;
+
+function attemptLinkLabel(node: LoopRosterNode): string {
+  const total = Math.max(node.attempt, node.attempts.length);
+  if (total <= 1) return "View attempt";
+  return total > PANEL_ATTEMPTS_LIMIT ? `View all ${total} attempts` : "View attempts";
+}
+
 function attemptRows(node: LoopRosterNode): LoopNodeAttemptRow[] {
   return [...node.attempts]
     .sort((left, right) => right.attempt - left.attempt)
+    .slice(0, PANEL_ATTEMPTS_LIMIT)
     .map(attempt => ({
       key: `${node.node_id}:${node.item_index}:${attempt.attempt}`,
       attempt: attempt.attempt,
-      chip: loopRosterStateChip(attempt.state),
+      chip:
+        attempt.state === "completed" || attempt.state === "superseded"
+          ? executionStatusChip(executionDisplayStatus(attempt.state, false))
+          : loopRosterStateChip(attempt.state),
       failureLabel: failureLabel(attempt),
       startedAt: attempt.started_at,
       endedAt: attempt.ended_at ?? null,
@@ -163,6 +179,8 @@ export function buildNodePanel({
   const links: LoopNodeLink[] = [];
   const degradedLinks: LoopNodeDegradedLink[] = [];
 
+  const latestExecutionId = !neverMaterialized ? node.latest_execution_id?.trim() || null : null;
+
   if (!neverMaterialized) {
     const sessionId = node.session_id?.trim();
     if (sessionId) {
@@ -174,8 +192,9 @@ export function buildNodePanel({
         links.push({ kind: "session", label: "Open session", id: sessionId });
       }
     }
-    const cellTaskId = node.cell_task_id?.trim();
-    if (cellTaskId) links.push({ kind: "record", label: "Open record", id: cellTaskId });
+    if (latestExecutionId) {
+      links.push({ kind: "record", label: attemptLinkLabel(node), id: latestExecutionId });
+    }
     const childRunId = node.child_loop_run_id?.trim();
     if (childRunId) links.push({ kind: "child-run", label: "View child run", id: childRunId });
   }
@@ -194,6 +213,7 @@ export function buildNodePanel({
     cancellation: buildNodeCancellationView(node),
     links,
     degradedLinks,
+    latestExecutionId,
     neverMaterialized,
   };
 }

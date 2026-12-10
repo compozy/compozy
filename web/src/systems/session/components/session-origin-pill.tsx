@@ -39,7 +39,7 @@ export function SessionOriginPill({ origin, onOpenSource }: SessionOriginPillPro
   return (
     <Pill
       {...shared}
-      aria-label={`${origin.verb} ${origin.pillSubject}. Open the source session`}
+      aria-label={`${origin.verb} ${origin.pillSubject}. ${origin.replacement ? "Open earlier conversation" : "Open the source session"}`}
       render={<button type="button" onClick={() => onOpenSource(origin.parentSessionId)} />}
     >
       {content}

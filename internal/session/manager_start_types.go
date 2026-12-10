@@ -16,6 +16,7 @@ import (
 )
 
 type sessionStartSpec struct {
+	resumeMeta                *store.SessionMeta
 	checkInToolsStatus        string
 	initiatorKind             string
 	initiatorID               string
@@ -82,7 +83,7 @@ type sessionStartSpec struct {
 	advertisedCommands       []store.SessionAdvertisedCommand
 	postEvent                hookspkg.HookEvent
 	startAction              string
-	cleanupSessionDir        bool
+	createSessionDir         bool
 	includePromptUpdatedAt   bool
 	preserveStopReason       bool
 	resumeReplay             bool

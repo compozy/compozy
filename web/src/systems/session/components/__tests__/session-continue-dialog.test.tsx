@@ -5,27 +5,36 @@
 // on retry, preselects another agent, offers declared routes
 // only when the agent has them (route XOR runtime on the wire), and never opens a window for an
 // outcome whose child was deleted.
+// A remote source uses its own computer and profile, including after a committed refusal.
 // Owning layer: SessionContinueDialog with its hooks over MSW. Canonical suite: this file.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { HttpHandler } from "msw";
+import { http, HttpResponse, type HttpHandler } from "msw";
+import { use } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
-import type { AgentPayload } from "@/systems/agent";
+import { agentKeys, type AgentPayload } from "@/systems/agent";
+import { modelCatalogAllModelsFixture } from "@/systems/model-catalog/mocks/handlers";
+import { useSessionWindowDerive } from "@/systems/os/apps/session/use-session-window-derive";
+import { OsSessionsDeriveHost } from "@/systems/os/components/os-sessions-derive-host";
+import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
 import type {
   RuntimeACPOption,
   RuntimeModelOption,
   RuntimeProviderOption,
 } from "@/systems/runtime";
+import { workspaceDetailFixture } from "@/systems/workspace/mocks";
 import { createMswFetch } from "@/test/msw-fetch";
 
 import type { ContinueSessionRequest } from "../../adapters/session-derive-api";
+import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
 import { SESSION_DERIVE_TIMED_OUT } from "../../hooks/use-session-derive";
 import {
   continuedSessionFixture,
   deriveAgentsFixture,
+  derivePreviewFixture,
   deriveResultFixture,
   deriveRoutedAgentsFixture,
   deriveSourceSessionFixture,
@@ -37,6 +46,7 @@ import {
 } from "../../mocks/derive-handlers";
 import type { SessionPayload } from "../../types";
 import { SessionContinueDialog } from "../session-continue-dialog";
+import { SessionDeriveHost } from "../session-derive-host";
 
 const agents = vi.hoisted(() => ({ data: [] as AgentPayload[] }));
 const deadlines = vi.hoisted(() => ({ submit: 60_000 }));
@@ -51,52 +61,128 @@ const runtimeCatalog = vi.hoisted(() => ({
   models: [] as RuntimeModelOption[],
 }));
 
-vi.mock("@/systems/agent", async importOriginal => ({
-  ...(await importOriginal<object>()),
-  useAgents: () => ({ data: agents.data, isLoading: false }),
-}));
-vi.mock("../../hooks/use-session-continue-runtime-options", () => ({
-  useSessionContinueRuntimeOptions: () => ({
-    providers: runtimeCatalog.providers,
-    models: runtimeCatalog.models,
-    loading: false,
-    refreshing: false,
-    refresh: () => undefined,
-    catalogError: null,
-  }),
+const jumpToSession = vi.hoisted(() => vi.fn());
+vi.mock("@/systems/os/hooks/use-attention-jump", () => ({
+  useAttentionJump: () => jumpToSession,
 }));
 
-const source = deriveSourceSessionFixture;
+vi.mock("../../hooks/use-session-continue-runtime-options", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("../../hooks/use-session-continue-runtime-options")>();
+  return {
+    useSessionContinueRuntimeOptions: (
+      ...[workspace, enabled, scope]: Parameters<typeof actual.useSessionContinueRuntimeOptions>
+    ) => {
+      const inspectCatalog = scope.computerId === "cmp_remote" || workspace === "";
+      const live = actual.useSessionContinueRuntimeOptions(
+        workspace,
+        enabled && inspectCatalog,
+        scope
+      );
+      return inspectCatalog
+        ? live
+        : {
+            providers: runtimeCatalog.providers,
+            models: runtimeCatalog.models,
+            loading: false,
+            refreshing: false,
+            refresh: () => undefined,
+            catalogError: null,
+          };
+    },
+  };
+});
+
+const source = { ...deriveSourceSessionFixture, supports_source_replacement: true };
 const workspaceId = source.workspace_id ?? "";
+const localProfile = "local-profile";
+const remoteWorkspaceWithoutProviders = http.get(
+  `*/c/cmp_remote/api/workspaces/${workspaceId}`,
+  () => HttpResponse.json({ ...workspaceDetailFixture, providers: [] })
+);
 let handlers: HttpHandler[] = [];
 
-function renderDialog(options: SessionDeriveHandlerOptions = {}) {
-  handlers = sessionDeriveHandlers(options);
+interface RenderDialogOptions extends SessionDeriveHandlerOptions {
+  session?: SessionPayload;
+  extraHandlers?: HttpHandler[];
+  host?: "window" | "list";
+}
+
+function RequestContinue({ session }: { session: SessionPayload }) {
+  const request = use(SessionDeriveContext);
+  return (
+    <button type="button" onClick={() => request?.(session)}>
+      Open Continue
+    </button>
+  );
+}
+
+function TestSessionWindowDerive({
+  session,
+  openInThisWindow,
+}: {
+  session: SessionPayload;
+  openInThisWindow: (child: SessionPayload) => void;
+}) {
+  const { deriveHost, openInNewWindow } = useSessionWindowDerive({ session, workspaceId });
+  return (
+    <SessionDeriveHost
+      host={deriveHost}
+      openInNewWindow={openInNewWindow}
+      openInThisWindow={openInThisWindow}
+    >
+      <RequestContinue session={session} />
+    </SessionDeriveHost>
+  );
+}
+
+function renderDialog({
+  session = source,
+  extraHandlers = [],
+  host,
+  ...options
+}: RenderDialogOptions = {}) {
+  handlers = [
+    ...extraHandlers,
+    ...sessionDeriveHandlers({ ...options, computerId: session.computerId }),
+  ];
   const openInNewWindow = vi.fn<(child: SessionPayload) => void>();
   const openInThisWindow = vi.fn<(child: SessionPayload) => void>();
   const onOpenChange = vi.fn();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(agentKeys.list(workspaceId, localProfile), agents.data);
+  const view =
+    host === "window" ? (
+      <TestSessionWindowDerive session={session} openInThisWindow={openInThisWindow} />
+    ) : host === "list" ? (
+      <OsSessionsDeriveHost workspaceId={workspaceId}>
+        {() => <RequestContinue session={session} />}
+      </OsSessionsDeriveHost>
+    ) : (
+      <SessionContinueDialog
+        onOpenChange={onOpenChange}
+        open
+        placement={{ openInNewWindow, openInThisWindow }}
+        source={session}
+        workspaceId={session.workspace_id ?? ""}
+      />
+    );
   render(
     <QueryClientProvider client={queryClient}>
       <UIProvider reducedMotion="never" skipAnimations>
-        <SessionContinueDialog
-          onOpenChange={onOpenChange}
-          open
-          placement={{ openInNewWindow, openInThisWindow }}
-          source={source}
-          workspaceId={workspaceId}
-        />
+        <ProfilePinContext value={localProfile}>{view}</ProfilePinContext>
       </UIProvider>
     </QueryClientProvider>
   );
-  return { openInNewWindow, openInThisWindow, onOpenChange };
+  return { openInNewWindow, openInThisWindow, onOpenChange, queryClient };
 }
 
 describe("SessionContinueDialog", () => {
   beforeEach(() => {
     agents.data = deriveAgentsFixture;
+    jumpToSession.mockClear();
     runtimeCatalog.providers = [];
     runtimeCatalog.models = [];
     vi.stubGlobal(
@@ -130,6 +216,240 @@ describe("SessionContinueDialog", () => {
     );
   });
 
+  it.each(["window", "list"] as const)(
+    "Should land a remote User replacement from the %s host after refusal",
+    async host => {
+      const user = userEvent.setup();
+      const computerId = "cmp_remote";
+      const profile = "remote-work";
+      const session = { ...source, scope: "user", workspace_id: undefined, profile_name: profile };
+      const remoteAgent = {
+        ...deriveAgentsFixture[1]!,
+        name: "remote-coder",
+        label: "Remote coder",
+        kind: "on_demand",
+      };
+      const alwaysOn = {
+        ...remoteAgent,
+        name: "remote-lead",
+        label: "Remote lead",
+        kind: "always_on",
+      };
+      const child = continuedSessionFixture(session, remoteAgent.name);
+      const remoteSourcePath = `/c/${computerId}/api/workspaces/%40user/sessions/${session.id}`;
+      const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+      const readCatalog = vi.fn<(profile: string | null) => void>();
+      const measure = vi.fn<(profile: string | null) => void>();
+      const { openInThisWindow } = renderDialog({
+        session: { ...session, computerId },
+        host,
+        extraHandlers: [
+          http.get("*/c/cmp_remote/api/agents", ({ request }) => {
+            readCatalog(new URL(request.url).searchParams.get("profile"));
+            return HttpResponse.json({ agents: [deriveAgentsFixture[0], alwaysOn, remoteAgent] });
+          }),
+          http.get("*/c/cmp_remote/api/providers", () => HttpResponse.json({ providers: [] })),
+          http.get(
+            "*/c/cmp_remote/api/workspaces/:workspaceId/sessions/:sessionId/derive/preview",
+            ({ params, request }) => {
+              expect(params.workspaceId).toBe("@user");
+              expect(params.sessionId).toBe(session.id);
+              measure(new URL(request.url).searchParams.get("profile"));
+              return HttpResponse.json(derivePreviewFixture);
+            }
+          ),
+        ],
+        onContinue,
+        result: { status: 422, error: "Prompt refused", child_session_id: child.id },
+        committedChild: child,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Open Continue" }));
+      await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+      expect(readCatalog).toHaveBeenCalledExactlyOnceWith(profile);
+      expect(measure).toHaveBeenCalledExactlyOnceWith(profile);
+      const picker = screen.getByTestId("session-continue-agent-select");
+      expect(picker).toHaveTextContent("Remote coder");
+      await user.click(picker);
+      expect(await screen.findByRole("option", { name: /Remote coder/ })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /Remote lead/ })).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByTestId("session-continue-submit"));
+
+      const openChild = await screen.findByTestId("session-continue-open-committed-child");
+      expect(onContinue).toHaveBeenCalledOnce();
+      const [body, url] = onContinue.mock.calls[0]!;
+      expect(decodeURIComponent(url.pathname)).toBe(
+        `${decodeURIComponent(remoteSourcePath)}/continue`
+      );
+      expect(url.searchParams.get("profile")).toBe(profile);
+      expect(body).toMatchObject({ agent_name: remoteAgent.name, replace_source: true });
+      await user.click(openChild);
+
+      if (host === "window") {
+        await waitFor(() =>
+          expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
+        );
+        expect(jumpToSession).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() =>
+          expect(jumpToSession).toHaveBeenCalledExactlyOnceWith({
+            sessionId: child.id,
+            agentName: child.agent_name,
+            computerId,
+            workspaceId: "",
+            replaceSessionId: session.id,
+          })
+        );
+        expect(openInThisWindow).not.toHaveBeenCalled();
+      }
+    }
+  );
+
+  // Invariant: an older remote requests plain Continue and uses the source window.
+  // Owner: Continue dialog capability gate. Suite: SessionContinueDialog.
+  it("Should omit replacement and keep the source window on an older remote daemon", async () => {
+    const user = userEvent.setup();
+    const computerId = "cmp_remote";
+    const child = continuedSessionFixture(source);
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const { openInThisWindow, openInNewWindow } = renderDialog({
+      session: { ...source, computerId, supports_source_replacement: undefined },
+      extraHandlers: [
+        remoteWorkspaceWithoutProviders,
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ agents: deriveAgentsFixture })
+        ),
+      ],
+      result: deriveResultFixture(child),
+      onContinue,
+    });
+
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    await user.click(screen.getByTestId("session-continue-submit"));
+
+    await waitFor(() =>
+      expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
+    );
+    expect(openInNewWindow).not.toHaveBeenCalled();
+    expect(onContinue.mock.calls[0]?.[0]).not.toHaveProperty("replace_source");
+  });
+
+  it("Should explain a refused remote agent catalog", async () => {
+    renderDialog({
+      session: { ...source, computerId: "cmp_remote" },
+      extraHandlers: [
+        remoteWorkspaceWithoutProviders,
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ error: "This device needs settings access." }, { status: 403 })
+        ),
+      ],
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This device needs settings access."
+    );
+    expect(screen.getByTestId("session-continue-submit")).toBeDisabled();
+  });
+
+  it.each([
+    { scope: "user", computerId: undefined },
+    { scope: "user", computerId: "cmp_remote" },
+    { scope: "workspace", computerId: "cmp_remote" },
+  ] as const)(
+    "Should resolve the $scope runtime from the source profile on $computerId",
+    async ({ scope, computerId }) => {
+      const profile = "source-profile";
+      const prefix = computerId ? "*/c/cmp_remote" : "*";
+      const workspace = scope === "user" ? undefined : workspaceId;
+      const providerPath = scope === "user" ? "/api/providers" : `/api/workspaces/${workspace}`;
+      const readProviders = vi.fn<(url: URL) => void>();
+      const readModels = vi.fn<(url: URL) => void>();
+      renderDialog({
+        session: { ...source, computerId, profile_name: profile, workspace_id: workspace, scope },
+        extraHandlers: [
+          http.get(`${prefix}/api/agents`, () =>
+            HttpResponse.json({ agents: deriveAgentsFixture })
+          ),
+          http.get(`${prefix}${providerPath}`, ({ request }) => {
+            readProviders(new URL(request.url));
+            const providers = [{ name: "codex", enabled: true, display_name: "Remote Codex" }];
+            return HttpResponse.json(
+              scope === "user" ? { providers } : { providers: [], profile_providers: providers }
+            );
+          }),
+          http.get(`${prefix}/api/model-catalog/models`, ({ request }) => {
+            readModels(new URL(request.url));
+            return HttpResponse.json({ models: modelCatalogAllModelsFixture });
+          }),
+          http.get(`${prefix}/api/model-catalog/sources/status`, () =>
+            HttpResponse.json({ sources: [] })
+          ),
+        ],
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("session-continue-runtime-select")).toBeEnabled()
+      );
+      await waitFor(() => expect(readModels).toHaveBeenCalledOnce());
+      expect(readProviders.mock.calls[0]?.[0].searchParams.get("profile")).toBe(profile);
+      expect(readProviders.mock.calls[0]?.[0].searchParams.get("include_profile_providers")).toBe(
+        scope === "user" ? null : "true"
+      );
+      expect(readModels.mock.calls[0]?.[0].searchParams.get("profile")).toBe(profile);
+      expect(readModels.mock.calls[0]?.[0].searchParams.get("workspace_id")).toBe(
+        workspace ?? null
+      );
+    }
+  );
+
+  it("Should show a failed remote provider overlay and leave runtime selection unavailable", async () => {
+    renderDialog({
+      session: { ...source, computerId: "cmp_remote", profile_name: "source-profile" },
+      extraHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ agents: deriveAgentsFixture })
+        ),
+        http.get(`*/c/cmp_remote/api/workspaces/${workspaceId}`, () =>
+          HttpResponse.json({
+            providers: [{ name: "codex", enabled: true }],
+            profile_providers_unavailable: true,
+          })
+        ),
+      ],
+    });
+
+    expect(
+      await screen.findByText("Couldn't load providers for this profile.")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("session-continue-runtime-select")).toBeDisabled();
+  });
+
+  // Invariant: Continue tells the operator who needs to answer before a switch.
+  it.each([
+    [
+      "replies",
+      "This session is waiting for a reply from another session. Try again when it arrives.",
+    ],
+    [
+      "reply_owed",
+      "Another session is waiting for a reply from this session. Try again after this session answers.",
+    ],
+  ])("Should explain a blocked switch from the %s work kind", async (work, message) => {
+    const user = userEvent.setup();
+    renderDialog({
+      result: {
+        status: 409,
+        code: "derive_source_busy",
+        error: "This session still has pending work.",
+        details: { work },
+      },
+    });
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    await user.click(screen.getByTestId("session-continue-submit"));
+    expect(await screen.findByTestId("session-continue-submit-error")).toHaveTextContent(message);
+  });
+
   it("Should keep Continue available with Try again when the preview cannot be measured", async () => {
     const user = userEvent.setup();
     const sent: ContinueSessionRequest[] = [];
@@ -152,7 +472,7 @@ describe("SessionContinueDialog", () => {
     const user = userEvent.setup();
     const sent: ContinueSessionRequest[] = [];
     const child = continuedSessionFixture();
-    const { openInNewWindow } = renderDialog({
+    const { openInThisWindow } = renderDialog({
       onContinue: request => sent.push(request),
       result: ["pending", deriveResultFixture(child, { replayed: true })],
     });
@@ -164,7 +484,7 @@ describe("SessionContinueDialog", () => {
     );
     await user.click(screen.getByTestId("session-continue-submit"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledExactlyOnceWith(child));
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child));
     expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
   });
 
@@ -789,7 +1109,9 @@ describe("SessionContinueDialog", () => {
     });
   });
 
-  it("Should open a new window by default and never the current one", async () => {
+  // Invariant: Continue opts in to replacement and reuses the source window.
+  // Owner: dialog submission and landing. Suite: SessionContinueDialog.
+  it("Should replace the source in its window without a placement choice", async () => {
     const user = userEvent.setup();
     const sent: ContinueSessionRequest[] = [];
     const { openInNewWindow, openInThisWindow, onOpenChange } = renderDialog({
@@ -797,14 +1119,19 @@ describe("SessionContinueDialog", () => {
     });
 
     await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    expect(screen.queryByTestId("session-derive-placement-new-window")).not.toBeInTheDocument();
     await user.type(screen.getByTestId("session-continue-message"), "  pick up the store tests ");
     await user.click(screen.getByTestId("session-continue-submit"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledTimes(1));
-    expect(openInNewWindow.mock.calls[0]?.[0]).toMatchObject({ id: "sess_continued_child" });
-    expect(openInThisWindow).not.toHaveBeenCalled();
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0]).toMatchObject({ id: "sess_continued_child" });
+    expect(openInNewWindow).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(sent[0]).toMatchObject({ agent_name: "codex", message: "pick up the store tests" });
+    expect(sent[0]).toMatchObject({
+      agent_name: "codex",
+      message: "pick up the store tests",
+      replace_source: true,
+    });
     expect(sent[0]?.idempotency_key).toMatch(/^web-derive-/);
   });
 
@@ -851,7 +1178,7 @@ describe("SessionContinueDialog", () => {
     // (child_session_id) and the dialog opens it where the operator chose instead of retrying.
     const user = userEvent.setup();
     const child = continuedSessionFixture(source);
-    const { openInNewWindow, onOpenChange } = renderDialog({
+    const { openInThisWindow, onOpenChange } = renderDialog({
       result: {
         status: 422,
         error: "provider not authenticated",
@@ -870,8 +1197,8 @@ describe("SessionContinueDialog", () => {
     );
     await user.click(screen.getByTestId("session-continue-open-committed-child"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledTimes(1));
-    expect(openInNewWindow.mock.calls[0]?.[0].id).toBe(child.id);
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -919,7 +1246,7 @@ describe("SessionContinueDialog", () => {
     const user = userEvent.setup();
     const child = continuedSessionFixture(source);
     const sent: ContinueSessionRequest[] = [];
-    const { openInNewWindow } = renderDialog({
+    const { openInThisWindow } = renderDialog({
       onContinue: request => sent.push(request),
       result: [
         {
@@ -961,8 +1288,8 @@ describe("SessionContinueDialog", () => {
     });
     await user.click(screen.getByTestId("session-continue-open-committed-child"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledTimes(1));
-    expect(openInNewWindow.mock.calls[0]?.[0].id).toBe(child.id);
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
   });
 
   // Invariant: the body scrolls inside the session window, so a refusal (and the committed
@@ -1005,7 +1332,7 @@ describe("SessionContinueDialog", () => {
 
   it("Should show the daemon's refusal verbatim", async () => {
     const user = userEvent.setup();
-    const { openInNewWindow } = renderDialog({
+    const { openInNewWindow, openInThisWindow } = renderDialog({
       result: { status: 404, error: 'no agent named "codex"', code: "agent_not_found" },
     });
 
@@ -1016,5 +1343,6 @@ describe("SessionContinueDialog", () => {
       'no agent named "codex"'
     );
     expect(openInNewWindow).not.toHaveBeenCalled();
+    expect(openInThisWindow).not.toHaveBeenCalled();
   });
 });

@@ -10,12 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	coreapi "github.com/compozy/compozy/internal/api/core"
 	automationpkg "github.com/compozy/compozy/internal/automation"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestSeedAutomationFixturesRegistersDefinitionsWithoutHiddenDefaults(t *testing.T) {
@@ -38,9 +35,9 @@ func TestSeedAutomationFixturesRegistersDefinitionsWithoutHiddenDefaults(t *test
 					ID:          "job-1",
 					Scope:       seenJobRequest.Scope,
 					Name:        seenJobRequest.Name,
+					AgentName:   seenJobRequest.AgentName,
 					WorkspaceID: seenJobRequest.WorkspaceID,
 					Prompt:      seenJobRequest.Prompt,
-					Task:        seenJobRequest.Task,
 					Schedule:    &seenJobRequest.Schedule,
 					Enabled:     true,
 					Retry:       automationpkg.DefaultRetryConfig(),
@@ -86,25 +83,16 @@ func TestSeedAutomationFixturesRegistersDefinitionsWithoutHiddenDefaults(t *test
 		UDSClient:  server.Client(),
 	}
 
-	taskOwner := &taskpkg.Ownership{
-		Kind: taskpkg.OwnerKindAutomation,
-		Ref:  "job:triage-deploy",
-	}
-
 	seed := AutomationFixtureSeed{
 		Jobs: []compozycontract.CreateJobRequest{{
 			Scope:       automationpkg.AutomationScopeWorkspace,
 			Name:        "triage-deploy",
+			AgentName:   "mock-automation-runner",
 			WorkspaceID: "ws-1",
 			Prompt:      "Investigate deployment drift.",
 			Schedule: automationpkg.ScheduleSpec{
 				Mode:     automationpkg.ScheduleModeEvery,
 				Interval: "1h",
-			},
-			Task: &automationpkg.JobTaskConfig{
-				Title:       "Investigate deploy drift",
-				Description: "Review the latest deployment discrepancy.",
-				Owner:       taskOwner,
 			},
 		}},
 		Triggers: []compozycontract.CreateTriggerRequest{{
@@ -134,17 +122,11 @@ func TestSeedAutomationFixturesRegistersDefinitionsWithoutHiddenDefaults(t *test
 		t.Fatalf("len(created.Triggers) = %d, want %d", got, want)
 	}
 
-	if got, want := seenJobRequest.AgentName, ""; got != want {
+	if got, want := seenJobRequest.AgentName, "mock-automation-runner"; got != want {
 		t.Fatalf("seenJobRequest.AgentName = %q, want %q", got, want)
 	}
 	if got, want := seenJobRequest.WorkspaceID, "ws-1"; got != want {
 		t.Fatalf("seenJobRequest.WorkspaceID = %q, want %q", got, want)
-	}
-	if seenJobRequest.Task == nil {
-		t.Fatal("seenJobRequest.Task = nil, want task-backed job config")
-	}
-	if got, want := seenJobRequest.Task.Owner.Ref, "job:triage-deploy"; got != want {
-		t.Fatalf("seenJobRequest.Task.Owner.Ref = %q, want %q", got, want)
 	}
 	if got, want := seenTriggerRequest.WebhookSecretValue, "shared-secret"; got != want {
 		t.Fatalf("seenTriggerRequest.WebhookSecretValue = %q, want %q", got, want)
@@ -158,7 +140,7 @@ func TestSeedAutomationFixturesRegistersDefinitionsWithoutHiddenDefaults(t *test
 	}
 }
 
-func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
+func TestAutomationHelpersUseExpectedPublicSurfaces(t *testing.T) {
 	t.Parallel()
 
 	webhookTime := time.Date(2026, 4, 16, 19, 45, 0, 0, time.UTC)
@@ -168,10 +150,6 @@ func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
 		t.Fatalf("SignWebhookPayload() error = %v", err)
 	}
 
-	var claimRequest compozycontract.AgentTaskClaimNextRequest
-	var startRequest compozycontract.StartTaskRunRequest
-	var completeRequest compozycontract.AgentTaskCompleteRequest
-
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/automation/jobs/job-1/trigger":
@@ -180,9 +158,8 @@ func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
 				Run: compozycontract.RunPayload{
 					ID:        "run-1",
 					JobID:     "job-1",
-					TaskID:    "task-1",
-					TaskRunID: "task-run-1",
-					Status:    automationpkg.RunDelegated,
+					SessionID: "sess-1",
+					Status:    automationpkg.RunCompleted,
 				},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/automation/runs":
@@ -202,103 +179,6 @@ func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
 					ID:        "run-1",
 					SessionID: "sess-1",
 					Status:    automationpkg.RunCompleted,
-				},
-			})
-		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks":
-			if got, want := r.URL.RawQuery, "workspace=ws-1"; got != want {
-				t.Fatalf("tasks query = %q, want %q", got, want)
-			}
-			writeJSON(w, compozycontract.TasksResponse{
-				Tasks: []compozycontract.TaskCatalogItemPayload{{
-					ID:          "task-1",
-					Scope:       taskpkg.ScopeWorkspace,
-					WorkspaceID: "ws-1",
-					Status:      taskpkg.TaskStatusReady,
-				}},
-			})
-		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/task-1":
-			writeJSON(w, compozycontract.TaskDetailResponse{
-				Task: compozycontract.TaskDetailPayload{
-					Task: compozycontract.TaskPayload{
-						ID:          "task-1",
-						Scope:       taskpkg.ScopeWorkspace,
-						WorkspaceID: "ws-1",
-						Status:      taskpkg.TaskStatusReady,
-					},
-				},
-			})
-		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/task-1/runs":
-			if got, want := r.URL.RawQuery, "status=queued"; got != want {
-				t.Fatalf("task runs query = %q, want %q", got, want)
-			}
-			writeJSON(w, compozycontract.TaskRunsResponse{
-				Runs: []compozycontract.TaskRunPayload{{
-					ID:             "task-run-1",
-					TaskID:         "task-1",
-					Status:         taskpkg.TaskRunStatusQueued,
-					IdempotencyKey: "automation-run:run-1",
-				}},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/agent/tasks/claim-next":
-			if err := json.NewDecoder(r.Body).Decode(&claimRequest); err != nil {
-				t.Fatalf("Decode(claim request) error = %v", err)
-			}
-			if got, want := r.Header.Get(agentidentity.HeaderSessionID), "sess-agent"; got != want {
-				t.Fatalf("claim session header = %q, want %q", got, want)
-			}
-			if got, want := r.Header.Get(agentidentity.HeaderAgent), "worker"; got != want {
-				t.Fatalf("claim agent header = %q, want %q", got, want)
-			}
-			writeJSON(w, compozycontract.AgentTaskClaimResponse{
-				Claim: compozycontract.AgentTaskClaimPayload{
-					Task: compozycontract.TaskReferencePayload{
-						ID:          "task-1",
-						Title:       "Deploy",
-						Status:      taskpkg.TaskStatusInProgress,
-						Scope:       taskpkg.ScopeWorkspace,
-						WorkspaceID: "ws-1",
-					},
-					Run: compozycontract.TaskRunPayload{
-						ID:     "task-run-1",
-						TaskID: "task-1",
-						Status: taskpkg.TaskRunStatusClaimed,
-					},
-					Lease: compozycontract.TaskRunLeaseSummaryPayload{
-						TaskID:    "task-1",
-						RunID:     "task-run-1",
-						Status:    taskpkg.TaskRunStatusClaimed,
-						SessionID: "sess-agent",
-					},
-				},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/task-runs/task-run-1/start":
-			if err := json.NewDecoder(r.Body).Decode(&startRequest); err != nil {
-				t.Fatalf("Decode(start request) error = %v", err)
-			}
-			writeJSON(w, compozycontract.TaskRunResponse{
-				Run: compozycontract.TaskRunPayload{
-					ID:        "task-run-1",
-					TaskID:    "task-1",
-					Status:    taskpkg.TaskRunStatusRunning,
-					SessionID: "sess-1",
-				},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/agent/tasks/task-run-1/complete":
-			if err := json.NewDecoder(r.Body).Decode(&completeRequest); err != nil {
-				t.Fatalf("Decode(complete request) error = %v", err)
-			}
-			if got, want := r.Header.Get(agentidentity.HeaderSessionID), "sess-agent"; got != want {
-				t.Fatalf("complete session header = %q, want %q", got, want)
-			}
-			if got, want := r.Header.Get(agentidentity.HeaderAgent), "worker"; got != want {
-				t.Fatalf("complete agent header = %q, want %q", got, want)
-			}
-			writeJSON(w, compozycontract.AgentTaskLeaseResponse{
-				Lease: compozycontract.TaskRunLeaseSummaryPayload{
-					RunID:     "task-run-1",
-					TaskID:    "task-1",
-					Status:    taskpkg.TaskRunStatusCompleted,
-					SessionID: "sess-1",
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/webhooks/global/deploy-hook":
@@ -366,8 +246,8 @@ func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TriggerAutomationJob() error = %v", err)
 	}
-	if got, want := run.TaskRunID, "task-run-1"; got != want {
-		t.Fatalf("run.TaskRunID = %q, want %q", got, want)
+	if got, want := run.SessionID, "sess-1"; got != want {
+		t.Fatalf("run.SessionID = %q, want %q", got, want)
 	}
 
 	runs, err := harness.ListAutomationRuns(t.Context(), url.Values{"status": {"completed"}})
@@ -384,70 +264,6 @@ func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
 	}
 	if got, want := storedRun.SessionID, "sess-1"; got != want {
 		t.Fatalf("storedRun.SessionID = %q, want %q", got, want)
-	}
-
-	tasks, err := harness.ListTasks(t.Context(), url.Values{"workspace": {"ws-1"}})
-	if err != nil {
-		t.Fatalf("ListTasks() error = %v", err)
-	}
-	if got, want := len(tasks), 1; got != want {
-		t.Fatalf("len(tasks) = %d, want %d", got, want)
-	}
-
-	taskDetail, err := harness.GetTask(t.Context(), "task-1")
-	if err != nil {
-		t.Fatalf("GetTask() error = %v", err)
-	}
-	if got, want := taskDetail.Task.ID, "task-1"; got != want {
-		t.Fatalf("taskDetail.Task.ID = %q, want %q", got, want)
-	}
-
-	taskRuns, err := harness.ListTaskRuns(t.Context(), "task-1", url.Values{"status": {"queued"}})
-	if err != nil {
-		t.Fatalf("ListTaskRuns() error = %v", err)
-	}
-	if got, want := len(taskRuns), 1; got != want {
-		t.Fatalf("len(taskRuns) = %d, want %d", got, want)
-	}
-
-	claimed, err := harness.ClaimExactTaskRunForSession(
-		t.Context(),
-		"task-run-1",
-		&compozycontract.SessionPayload{
-			ID:          "sess-agent",
-			AgentName:   "worker",
-			WorkspaceID: "ws-1",
-		},
-	)
-	if err != nil {
-		t.Fatalf("ClaimExactTaskRunForSession() error = %v", err)
-	}
-	if got, want := claimed.Status, taskpkg.TaskRunStatusClaimed; got != want {
-		t.Fatalf("claimed.Status = %q, want %q", got, want)
-	}
-
-	started, err := harness.StartTaskRun(t.Context(), "task-run-1", compozycontract.StartTaskRunRequest{
-		IdempotencyKey: "start-1",
-	})
-	if err != nil {
-		t.Fatalf("StartTaskRun() error = %v", err)
-	}
-	if got, want := started.SessionID, "sess-1"; got != want {
-		t.Fatalf("started.SessionID = %q, want %q", got, want)
-	}
-
-	completed, err := harness.CompleteClaimedTaskRunForSession(
-		t.Context(),
-		"task-run-1",
-		&compozycontract.SessionPayload{ID: "sess-agent", AgentName: "worker", WorkspaceID: "ws-1"},
-		compozycontract.AgentTaskCompleteRequest{
-			Result: json.RawMessage(`{"ok":true}`),
-		})
-	if err != nil {
-		t.Fatalf("CompleteClaimedTaskRunForSession() error = %v", err)
-	}
-	if got, want := completed.Status, taskpkg.TaskRunStatusCompleted; got != want {
-		t.Fatalf("completed.Status = %q, want %q", got, want)
 	}
 
 	globalDelivery, err := harness.DeliverGlobalWebhook(
@@ -479,16 +295,6 @@ func TestAutomationTaskHelpersUseExpectedPublicSurfaces(t *testing.T) {
 	}
 	if got, want := workspaceDelivery.Runs[0].ID, "run-2"; got != want {
 		t.Fatalf("workspaceDelivery.Runs[0].ID = %q, want %q", got, want)
-	}
-
-	if claimRequest.RunID != "task-run-1" || claimRequest.WorkspaceID != "ws-1" {
-		t.Fatalf("claimRequest = %#v, want exact workspace claim", claimRequest)
-	}
-	if got, want := startRequest.IdempotencyKey, "start-1"; got != want {
-		t.Fatalf("startRequest.IdempotencyKey = %q, want %q", got, want)
-	}
-	if got, want := strings.TrimSpace(string(completeRequest.Result)), `{"ok":true}`; got != want {
-		t.Fatalf("completeRequest.Result = %q, want %q", got, want)
 	}
 }
 

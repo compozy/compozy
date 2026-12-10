@@ -5,16 +5,16 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const daemonDefaultProfileName = "default"
 
 func (s *daemonExtensionService) extensionReadProfile(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (extensionpkg.ProfileLens, error) {
 	profileID := strings.TrimSpace(actor.ReadScope.ProfileID)
 	if profileID == "" || actor.ReadScope.AllProfiles {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -15,7 +16,7 @@ import (
 
 // GetLoopRunNodes returns the computed roster for one Loop run.
 func (h *BaseHandlers) GetLoopRunNodes(c *gin.Context) {
-	readService, ok := h.requireLoopRunReadService(c)
+	readService, readScope, ok := h.requireLoopRunReadService(c)
 	if !ok {
 		return
 	}
@@ -29,6 +30,11 @@ func (h *BaseHandlers) GetLoopRunNodes(c *gin.Context) {
 		h.respondLoopError(c, fmt.Errorf("%w: limit query: %v", looppkg.ErrValidation, err))
 		return
 	}
+	attentionOnly, err := ParseOptionalBool(c.Query("attention"))
+	if err != nil {
+		h.respondLoopError(c, fmt.Errorf("%w: attention query: %v", looppkg.ErrValidation, err))
+		return
+	}
 	response, err := readService.GetLoopRunNodes(
 		c.Request.Context(),
 		c.Param("workspace_id"),
@@ -39,17 +45,27 @@ func (h *BaseHandlers) GetLoopRunNodes(c *gin.Context) {
 			Cursor:     strings.TrimSpace(c.Query("cursor")),
 			Limit:      limit,
 		},
+		readScope,
 	)
 	if err != nil {
 		h.respondLoopRunReadError(c, c.Param("run_id"), err)
 		return
+	}
+	if attentionOnly {
+		filtered := make([]looppkg.RosterNode, 0, len(response.Nodes))
+		for _, node := range response.Nodes {
+			if node.State == looppkg.NodeStateWaiting || node.State == looppkg.NodeStateQuarantined {
+				filtered = append(filtered, node)
+			}
+		}
+		response.Nodes = filtered
 	}
 	c.JSON(http.StatusOK, response)
 }
 
 // GetLoopRunBriefing returns the server-owned verdict for one Loop run.
 func (h *BaseHandlers) GetLoopRunBriefing(c *gin.Context) {
-	readService, ok := h.requireLoopRunReadService(c)
+	readService, readScope, ok := h.requireLoopRunReadService(c)
 	if !ok {
 		return
 	}
@@ -57,6 +73,7 @@ func (h *BaseHandlers) GetLoopRunBriefing(c *gin.Context) {
 		c.Request.Context(),
 		c.Param("workspace_id"),
 		c.Param("run_id"),
+		readScope,
 	)
 	if err != nil {
 		h.respondLoopRunReadError(c, c.Param("run_id"), err)
@@ -67,7 +84,7 @@ func (h *BaseHandlers) GetLoopRunBriefing(c *gin.Context) {
 
 // GetLoopRunTimeline returns one durable timeline page for a Loop run.
 func (h *BaseHandlers) GetLoopRunTimeline(c *gin.Context) {
-	readService, ok := h.requireLoopRunReadService(c)
+	readService, readScope, ok := h.requireLoopRunReadService(c)
 	if !ok {
 		return
 	}
@@ -91,6 +108,7 @@ func (h *BaseHandlers) GetLoopRunTimeline(c *gin.Context) {
 			Limit:    limit,
 			AfterSeq: afterSequence,
 		},
+		readScope,
 	)
 	if err != nil {
 		h.respondLoopRunReadError(c, c.Param("run_id"), err)
@@ -99,22 +117,25 @@ func (h *BaseHandlers) GetLoopRunTimeline(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-func (h *BaseHandlers) requireLoopRunReadService(c *gin.Context) (LoopRunReadService, bool) {
+func (h *BaseHandlers) requireLoopRunReadService(c *gin.Context) (LoopRunReadService, actorpkg.ReadScope, bool) {
 	service, ok := h.requireLoopService(c)
 	if !ok {
-		return nil, false
+		return nil, actorpkg.ReadScope{}, false
 	}
-	if !h.requireLoopRunProfileWithResponder(c, service, c.Param("run_id"), false, func(c *gin.Context, err error) {
-		h.respondLoopRunReadError(c, c.Param("run_id"), err)
-	}) {
-		return nil, false
+	readScope, ok := h.requireLoopRunProfileWithResponder(
+		c, service, c.Param("run_id"), false, func(c *gin.Context, err error) {
+			h.respondLoopRunReadError(c, c.Param("run_id"), err)
+		},
+	)
+	if !ok {
+		return nil, actorpkg.ReadScope{}, false
 	}
 	readService, ok := service.(LoopRunReadService)
 	if !ok {
 		h.respondLoopError(c, errors.New("loop run read service is unavailable"))
-		return nil, false
+		return nil, actorpkg.ReadScope{}, false
 	}
-	return readService, true
+	return readService, readScope, true
 }
 
 func (h *BaseHandlers) respondLoopRunReadError(c *gin.Context, runID string, err error) {

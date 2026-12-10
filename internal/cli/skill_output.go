@@ -86,7 +86,7 @@ func skillListBundle(items []skillListItem) outputBundle {
 		[]string{
 			automationNameValue,
 			authoredContextSourceValue,
-			taskOriginValue,
+			cliOriginValue,
 			skillOutputDescriptionValue,
 		},
 		"skills",

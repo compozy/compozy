@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,13 +19,12 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
-	"github.com/compozy/compozy/internal/observe"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/observe/attention"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -410,15 +410,15 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 	t.Run("Should deny agent identity on every operator-only catalog surface", func(t *testing.T) {
 		t.Parallel()
 
-		fixture := newHandlerFixtureWithTasks(
+		fixture := newHandlerFixture(
 			t,
 			attentionRouteSessionManager(),
 			testutil.StubObserver{},
-			&testutil.StubTaskManager{},
 			testutil.StubWorkspaceService{},
 		)
 		fixture.Engine.GET("/loop-runs", fixture.Handlers.ListLoopRuns)
 		fixture.Engine.GET("/loop-requests", fixture.Handlers.ListLoopRequests)
+		fixture.Engine.GET("/loop-nodes", fixture.Handlers.ListLoopNodes)
 		fixture.Engine.GET("/loops", fixture.Handlers.ListLoops)
 		headers := map[string]string{
 			agentidentity.HeaderSessionID: "sess-agent",
@@ -432,9 +432,8 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 			{method: http.MethodGet, path: "/sessions?all_workspaces=true"},
 			{method: http.MethodGet, path: "/loop-runs?all_workspaces=true"},
 			{method: http.MethodGet, path: "/loop-requests?all_workspaces=true"},
+			{method: http.MethodGet, path: "/loop-nodes?all_workspaces=true&attention=true"},
 			{method: http.MethodGet, path: "/loops?all_workspaces=true"},
-			{method: http.MethodGet, path: "/tasks?all_workspaces=true"},
-			{method: http.MethodGet, path: "/observe/tasks/dashboard?all_workspaces=true"},
 			{method: http.MethodGet, path: "/observe/overview?all_workspaces=true"},
 			{method: http.MethodGet, path: "/sessions/attention-summary"},
 			{
@@ -660,13 +659,6 @@ type notificationRouteObserver struct {
 	attention.AutomationFailureReader
 }
 
-func (notificationRouteObserver) TaskAttentionItems(
-	context.Context,
-	observe.OverviewQuery,
-) ([]observe.OverviewAttentionItem, error) {
-	return nil, nil
-}
-
 type notificationRouteTerminal struct{ terminalpkg.Manager }
 
 func (notificationRouteTerminal) InputRequestsAggregate(
@@ -828,25 +820,31 @@ func TestAttentionNotificationReceipts(t *testing.T) {
 	)
 }
 
-type bellTaskObserver struct {
-	notificationRouteObserver
-	queries *[]observe.OverviewQuery
-	items   []observe.OverviewAttentionItem
+type bellMigrationNoticeStore struct {
+	notices   []store.MigrationNotice
+	dismissed []string
 }
 
-func (o bellTaskObserver) TaskAttentionItems(
-	_ context.Context,
-	query observe.OverviewQuery,
-) ([]observe.OverviewAttentionItem, error) {
-	*o.queries = append(*o.queries, query)
-	return o.items, nil
+func (s *bellMigrationNoticeStore) ListMigrationNotices(context.Context) ([]store.MigrationNotice, error) {
+	out := make([]store.MigrationNotice, 0, len(s.notices))
+	for _, n := range s.notices {
+		if !slices.Contains(s.dismissed, n.Key) {
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
-// Invariant: the bell reads task attention once for every registered population, keeping each
-// task's notification identity and workspace binding. Owner: core bell handler.
-func TestAttentionNotificationTaskPopulation(t *testing.T) {
+func (s *bellMigrationNoticeStore) DismissMigrationNotice(_ context.Context, key string, _ time.Time) error {
+	s.dismissed = append(s.dismissed, key)
+	return nil
+}
+
+// Invariant: quarantined Loop nodes appear in the bell without duplication, and retired safety-hook
+// migration notices stay in Needs you across Clear all until individually dismissed (IT-057).
+func TestAttentionNotificationQuarantinedAndSafetyHook(t *testing.T) {
 	t.Parallel()
-	t.Run("Should read tasks once and keep registered workspace bindings", func(t *testing.T) {
+	t.Run("Should surface quarantined nodes and keep retired pre_claim hook across clear all", func(t *testing.T) {
 		t.Parallel()
 		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "global.db"))
 		if err != nil {
@@ -863,53 +861,56 @@ func TestAttentionNotificationTaskPopulation(t *testing.T) {
 		}
 		workspaces := testutil.StubWorkspaceService{
 			ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
-				return []workspacepkg.Workspace{{ID: "ws-1", Name: "Alpha"}, {ID: "ws-2", Name: "Beta"}}, nil
+				return []workspacepkg.Workspace{{ID: "ws-1", Name: "Alpha"}}, nil
 			},
 		}
 		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, workspaces)
 		at := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-		var queries []observe.OverviewQuery
-		fixture.Handlers.Observer = bellTaskObserver{
+		fixture.Handlers.Observer = notificationRouteObserver{
 			Store:                   db,
 			AutomationFailureReader: db,
-			queries:                 &queries,
-			items: []observe.OverviewAttentionItem{
-				{NotificationID: "n-global", TaskID: "task-global", Kind: "approval", Title: "G", OccurredAt: at},
-				{
-					NotificationID: "n-ws1",
-					TaskID:         "task-ws1",
-					WorkspaceID:    "ws-1",
-					Kind:           "failure",
-					Title:          "A",
-					OccurredAt:     at,
-				},
-				{
-					NotificationID: "n-gone",
-					TaskID:         "task-gone",
-					WorkspaceID:    "ws-gone",
-					Kind:           "failure",
-					Title:          "X",
-					OccurredAt:     at,
-				},
-			},
 		}
-		var loopWorkspaces []string
+		notices := &bellMigrationNoticeStore{
+			notices: []store.MigrationNotice{{
+				Key:       store.RetiredPreClaimHookNoticeKey,
+				CreatedAt: at,
+				RetiredPreClaim: &store.RetiredPreClaimHookNotice{
+					Event:       "task.run.pre_claim",
+					Replacement: "loop.execution.pre_claim",
+					Count:       2,
+				},
+			}},
+		}
+		fixture.Handlers.MigrationNotices = notices
 		fixture.Handlers.Loops = &stubLoopService{
-			listLoopNodesFn: func(context.Context, string, core.LoopNodeListQuery) (contract.LoopNodeInventoryResponse, error) {
+			listLoopNodesFn: func(
+				_ context.Context, _ string, query core.LoopNodeListQuery,
+			) (contract.LoopNodeInventoryResponse, error) {
+				if query.State == "quarantined" || query.State == "attention" {
+					return contract.LoopNodeInventoryResponse{
+						Items: []contract.LoopNodeInventoryItem{{
+							WorkspaceID: "ws-1",
+							State:       contract.LoopNodeInventoryQuarantined,
+							LoopRunID:   "run-1",
+							LoopName:    "deploy",
+							Generation:  1,
+							NodeID:      "gate",
+							ItemIndex:   0,
+							StateAt:     at,
+						}},
+					}, nil
+				}
 				return contract.LoopNodeInventoryResponse{}, nil
 			},
 			listLoopRequestsFn: func(
-				_ context.Context, workspace string, query core.LoopRequestListQuery,
+				context.Context, string, core.LoopRequestListQuery,
 			) (contract.LoopRequestsResponse, error) {
-				if !query.AllWorkspaces || !query.ReadScope.AllProfiles {
-					t.Fatalf("bell scope = %+v", query)
-				}
-				loopWorkspaces = append(loopWorkspaces, workspace)
 				return contract.LoopRequestsResponse{}, nil
 			},
 		}
 		fixture.Handlers.Terminal = notificationRouteTerminal{}
 		fixture.Engine.GET("/notifications/attention", fixture.Handlers.AttentionNotifications)
+		fixture.Engine.POST("/notifications/attention/ack", fixture.Handlers.AcknowledgeAttentionNotifications)
 
 		response := performRequest(t, fixture.Engine, http.MethodGet, "/notifications/attention?profile=default", nil)
 		if response.Code != http.StatusOK {
@@ -917,20 +918,43 @@ func TestAttentionNotificationTaskPopulation(t *testing.T) {
 		}
 		var payload contract.AttentionNotificationsResponse
 		testutil.DecodeJSONResponse(t, response, &payload)
-		if len(queries) != 1 || queries[0].TaskScope != taskpkg.CatalogScopeAll || queries[0].WorkspaceID != "" ||
-			!queries[0].ReadScope.AllProfiles {
-			t.Fatalf("task attention reads = %+v, want one all-population read", queries)
+		if len(payload.Items) != 2 || payload.NeedsYou != 2 {
+			t.Fatalf("items = %+v, want quarantined node + retired safety hook", payload)
 		}
-		got := map[string]string{}
+		var safetyID string
 		for _, item := range payload.Items {
-			got[item.ID] = item.SourceID + "@" + item.WorkspaceID + "/" + item.WorkspaceLabel
+			if item.Kind == "retired-hook" {
+				safetyID = item.ID
+			}
 		}
-		want := map[string]string{"n-global": "task-global@/User", "n-ws1": "task-ws1@ws-1/Alpha"}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("bell task rows = %v, want %v", got, want)
+		if safetyID == "" {
+			t.Fatalf("missing retired-hook notification in %+v", payload.Items)
 		}
-		if !reflect.DeepEqual(loopWorkspaces, []string{""}) {
-			t.Fatalf("loop reads = %v, want one aggregate read", loopWorkspaces)
+
+		// Clear all acknowledges regular items (quarantined node) and skips the safety hook.
+		clearBody, _ := json.Marshal(contract.AcknowledgeAttentionRequest{Snapshot: payload.Snapshot})
+		clearResp := performRequest(t, fixture.Engine, http.MethodPost, "/notifications/attention/ack", clearBody)
+		if clearResp.Code != http.StatusNoContent {
+			t.Fatalf("clear-all status=%d body=%s", clearResp.Code, clearResp.Body.String())
+		}
+
+		afterClear := performRequest(t, fixture.Engine, http.MethodGet, "/notifications/attention?profile=default", nil)
+		var afterPayload contract.AttentionNotificationsResponse
+		testutil.DecodeJSONResponse(t, afterClear, &afterPayload)
+		if len(afterPayload.Items) != 1 || afterPayload.Items[0].ID != safetyID {
+			t.Fatalf("after clear-all items = %+v, want safety hook preserved", afterPayload.Items)
+		}
+
+		// Individual mark-as-read dismisses the safety hook row.
+		dismissBody, _ := json.Marshal(contract.AcknowledgeAttentionRequest{
+			Snapshot: afterPayload.Snapshot, ID: safetyID,
+		})
+		dismissResp := performRequest(t, fixture.Engine, http.MethodPost, "/notifications/attention/ack", dismissBody)
+		if dismissResp.Code != http.StatusNoContent {
+			t.Fatalf("dismiss status=%d body=%s", dismissResp.Code, dismissResp.Body.String())
+		}
+		if !slices.Contains(notices.dismissed, store.RetiredPreClaimHookNoticeKey) {
+			t.Fatalf("dismissed = %v, want %q", notices.dismissed, store.RetiredPreClaimHookNoticeKey)
 		}
 	})
 }
@@ -1545,4 +1569,79 @@ func TestAttentionNotificationLayoutUpgrades(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The core route owns the MCP bell's repair payload and existing acknowledgement receipts.
+func TestAttentionNotificationMCPAuthGrantRejection(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should acknowledge the exact rejected grant and keep a later rejection unread", func(t *testing.T) {
+		t.Parallel()
+		f, db := newBellNotificationFixture(t, &bellMigrationSource{})
+		f.Handlers.Observer = struct {
+			notificationRouteObserver
+			*globaldb.VaultRepo
+		}{notificationRouteObserver{Store: db, AutomationFailureReader: db}, db.VaultRepo}
+		ctx := t.Context()
+		target := mcpauth.Target{Scope: mcpauth.ScopeWorkspaceProfile, WorkspaceID: "ws-1@pf:marketing",
+			Owner: "extension:linear", ServerName: "linear"}
+		failure := mcpauth.RefreshFailure{
+			Class: "invalid_grant", GrantRejected: true, HTTPStatus: 400, OAuthError: "invalid_grant", Attempts: 1,
+			OccurredAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		}
+		reject := func() *mcpauth.GrantRejection {
+			t.Helper()
+			if err := db.SaveMCPAuthToken(ctx, mcpauth.TokenRecord{
+				Target: target, Issuer: "https://issuer.example", ClientID: "public-client",
+				DefinitionFingerprint: "sha256:" + strings.Repeat("a", 64),
+				AccessToken:           "fixture-access", RefreshToken: "fixture-refresh",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			notice, err := db.RejectMCPAuthGrant(ctx, target, failure)
+			if err != nil || notice == nil || notice.ProfileID != bellMarketingProfileID {
+				t.Fatalf("reject grant: %+v, %v", notice, err)
+			}
+			return notice
+		}
+		notice := reject()
+		const query = "profile=default"
+		bell := readBellMigrationNotifications(t, f, query)
+		if bell.Total != 1 || bell.NeedsYou != 1 || len(bell.Items) != 1 {
+			t.Fatalf("expected one needs-you row: %+v", bell)
+		}
+		item := bell.Items[0]
+		want := contract.MCPAuthNoticePayload{Target: contract.MCPAuthNoticeTarget{
+			Owner:      target.Owner,
+			ServerName: target.ServerName,
+			Scope:      string(target.Scope),
+			ScopeID:    target.WorkspaceID,
+		}, HTTPStatus: 400, OAuthError: "invalid_grant"}
+		if item.Kind != "mcp-auth-grant-rejected" || item.ID != notice.ID || item.WorkspaceID != "ws-1" ||
+			item.MCPAuth == nil || *item.MCPAuth != want {
+			t.Fatalf("unexpected MCP OAuth bell item: %+v, payload = %+v", item, item.MCPAuth)
+		}
+		body, err := json.Marshal(contract.AcknowledgeAttentionRequest{Snapshot: bell.Snapshot, ID: item.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := performRequest(t, f.Engine, http.MethodPost, "/notifications/attention/acknowledge?"+query, body)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("ack status=%d body=%s", response.Code, response.Body.String())
+		}
+		if after := readBellMigrationNotifications(t, f, query); after.Total != 0 {
+			t.Fatalf("acknowledgement left an unread row: %+v", after)
+		}
+		later := reject()
+		if after := readBellMigrationNotifications(t, f, query); later.ID == notice.ID || after.Total != 1 ||
+			len(after.Items) != 1 || after.Items[0].ID != later.ID {
+			t.Fatalf("second grant rejection has no new unread identity: %+v", after)
+		}
+		if err := db.DeleteMCPAuthorizationState(ctx, target); err != nil {
+			t.Fatal(err)
+		}
+		if after := readBellMigrationNotifications(t, f, query); after.Total != 0 {
+			t.Fatalf("logout left an unread grant: %+v", after)
+		}
+	})
 }

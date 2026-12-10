@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // ListRequests returns one workspace-scoped request inventory page.
@@ -82,50 +82,13 @@ func (s *service) hydrateRequestResponderPolicy(
 
 // Respond validates responder policy before admitting one request answer.
 func (s *service) Respond(ctx context.Context, input RespondInput) (RespondResult, error) {
-	if err := input.Actor.Validate(); err != nil {
-		return RespondResult{}, fmt.Errorf("%w: actor context: %w", ErrValidation, err)
-	}
-	input.WorkspaceID = WorkspaceID(strings.TrimSpace(string(input.WorkspaceID)))
-	input.RunID = RunID(strings.TrimSpace(string(input.RunID)))
-	input.NodeID = NodeID(strings.TrimSpace(string(input.NodeID)))
-	input.Decision = strings.TrimSpace(input.Decision)
-	input.Note = strings.TrimSpace(input.Note)
-	if input.RunID == "" || input.NodeID == "" || input.ItemIndex < 0 {
-		return RespondResult{}, fmt.Errorf("%w: request response identity is incomplete", ErrValidation)
-	}
-	run, err := s.store.GetLoopRun(ctx, input.WorkspaceID, input.RunID)
+	input, err := normalizeRespondInput(input)
 	if err != nil {
 		return RespondResult{}, err
 	}
-	resolved, err := s.pinnedResolvedDefinition(ctx, run)
+	run, err := s.authorizeRespondTarget(ctx, &input)
 	if err != nil {
 		return RespondResult{}, err
-	}
-	node, found := graphNode(resolved.Definition.Graph, input.NodeID)
-	if !found {
-		return RespondResult{}, fmt.Errorf(
-			"%w: request node %q is not in the pinned definition",
-			ErrValidation,
-			input.NodeID,
-		)
-	}
-	input.RequestKind, input.RejectRoute, err = respondNodeContract(node, input.Decision)
-	if err != nil {
-		return RespondResult{}, err
-	}
-	if err := s.rejectSelfOperation(ctx, input.WorkspaceID, input.RunID, input.Actor); err != nil {
-		return RespondResult{}, err
-	}
-	if input.Actor.Actor.Kind.Normalize() == task.ActorKindAgentSession {
-		allowed, err := s.requestAllowsAgentResponder(ctx, input)
-		if err != nil {
-			return RespondResult{}, err
-		}
-		if !allowed {
-			return RespondResult{}, NewRequestReasonError(
-				ReasonCodeRespondNotPermitted, ErrRespondNotPermitted, nil,
-			)
-		}
 	}
 	store, ok := s.store.(RequestStore)
 	if !ok {
@@ -148,9 +111,71 @@ func (s *service) Respond(ctx context.Context, input RespondInput) (RespondResul
 		return RespondResult{}, err
 	}
 	if result.Coordinator != nil && s.coordinatorActivator != nil {
-		s.coordinatorActivator.ActivateCoordinatorRun(context.WithoutCancel(ctx), *result.Coordinator)
+		s.coordinatorActivator.ActivateCoordinatorRun(context.WithoutCancel(ctx), result.Coordinator)
 	}
 	return result, nil
+}
+
+func normalizeRespondInput(input RespondInput) (RespondInput, error) {
+	if err := input.Actor.Validate(); err != nil {
+		return RespondInput{}, fmt.Errorf("%w: actor context: %w", ErrValidation, err)
+	}
+	if err := authorizeActorMutationScope(input.Actor); err != nil {
+		return RespondInput{}, err
+	}
+	input.WorkspaceID = WorkspaceID(strings.TrimSpace(string(input.WorkspaceID)))
+	input.RunID = RunID(strings.TrimSpace(string(input.RunID)))
+	input.NodeID = NodeID(strings.TrimSpace(string(input.NodeID)))
+	input.Decision = strings.TrimSpace(input.Decision)
+	input.Note = strings.TrimSpace(input.Note)
+	if input.RunID == "" || input.NodeID == "" || input.ItemIndex < 0 {
+		return RespondInput{}, fmt.Errorf("%w: request response identity is incomplete", ErrValidation)
+	}
+	return input, nil
+}
+
+func (s *service) authorizeRespondTarget(ctx context.Context, input *RespondInput) (Run, error) {
+	run, err := s.store.GetLoopRun(ctx, input.WorkspaceID, input.RunID)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := authorizeRunMutationProfile(run, input.Actor); err != nil {
+		return Run{}, err
+	}
+	if err := rejectHistoricalRunMutation(run); err != nil {
+		return Run{}, err
+	}
+	resolved, err := s.pinnedResolvedDefinition(ctx, run)
+	if err != nil {
+		return Run{}, err
+	}
+	node, found := graphNode(resolved.Definition.Graph, input.NodeID)
+	if !found {
+		return Run{}, fmt.Errorf(
+			"%w: request node %q is not in the pinned definition",
+			ErrValidation,
+			input.NodeID,
+		)
+	}
+	input.RequestKind, input.RejectRoute, err = respondNodeContract(node, input.Decision)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := s.rejectSelfOperation(ctx, input.WorkspaceID, input.RunID, input.Actor); err != nil {
+		return Run{}, err
+	}
+	if input.Actor.Actor.Kind.Normalize() == actor.KindAgentSession {
+		allowed, err := s.requestAllowsAgentResponder(ctx, *input)
+		if err != nil {
+			return Run{}, err
+		}
+		if !allowed {
+			return Run{}, NewRequestReasonError(
+				ReasonCodeRespondNotPermitted, ErrRespondNotPermitted, nil,
+			)
+		}
+	}
+	return run, nil
 }
 
 func respondNodeContract(node dsl.Node, decision string) (string, NodeID, error) {
@@ -224,15 +249,15 @@ func (s *service) rejectSelfOperation(
 	ctx context.Context,
 	workspaceID WorkspaceID,
 	runID RunID,
-	actor task.ActorContext,
+	principal actor.Context,
 ) error {
-	if actor.Actor.Kind.Normalize() != task.ActorKindAgentSession {
+	if principal.Actor.Kind.Normalize() != actor.KindAgentSession {
 		return nil
 	}
 	if s.responderPolicy == nil {
 		return NewRequestReasonError(ReasonCodeRespondSelfDenied, ErrRespondSelfDenied, nil)
 	}
-	denied, err := s.responderPolicy.DeniesSelfOperation(ctx, string(workspaceID), string(runID), actor)
+	denied, err := s.responderPolicy.DeniesSelfOperation(ctx, string(workspaceID), string(runID), principal)
 	if err != nil {
 		return fmt.Errorf("loop: evaluate responder policy: %w", err)
 	}

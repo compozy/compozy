@@ -10,9 +10,9 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -55,7 +55,7 @@ func StatusForLoopError(err error) int {
 	if errors.Is(err, store.ErrWorkspaceArchived) {
 		return http.StatusConflict
 	}
-	if status := StatusForTaskError(err); status != http.StatusInternalServerError {
+	if status := StatusForActorError(err); status != http.StatusInternalServerError {
 		return status
 	}
 	if _, ok := errors.AsType[*LoopLintFailedError](err); ok {
@@ -83,7 +83,7 @@ func StatusForLoopError(err error) int {
 		errors.Is(err, looppkg.ErrForkGenerationUnknown):
 		return http.StatusNotFound
 	case errors.Is(err, looppkg.ErrDefinitionReadOnly),
-		errors.Is(err, taskpkg.ErrPermissionDenied),
+		errors.Is(err, actorpkg.ErrPermissionDenied),
 		errors.Is(err, looppkg.ErrRespondNotPermitted),
 		errors.Is(err, looppkg.ErrRespondSelfDenied),
 		errors.Is(err, looppkg.ErrTimeTravelSelfDenied):

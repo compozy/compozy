@@ -15,7 +15,7 @@ type goalCheckpointScanFields struct {
 	controlActorID             sql.NullString
 	controlRequestedAt         any
 	controlCause               sql.NullString
-	taskRunID                  sql.NullString
+	executionID                sql.NullString
 	queueEntryID               sql.NullString
 	promptID                   sql.NullString
 	promptKind                 sql.NullString
@@ -50,7 +50,7 @@ func (fields *goalCheckpointScanFields) apply(checkpoint *goal.Checkpoint) error
 	checkpoint.ControlActorKind = strings.TrimSpace(fields.controlActorKind.String)
 	checkpoint.ControlActorID = strings.TrimSpace(fields.controlActorID.String)
 	checkpoint.ControlCause = loop.ReasonCode(strings.TrimSpace(fields.controlCause.String))
-	checkpoint.TaskRunID = strings.TrimSpace(fields.taskRunID.String)
+	checkpoint.ExecutionID = strings.TrimSpace(fields.executionID.String)
 	checkpoint.QueueEntryID = strings.TrimSpace(fields.queueEntryID.String)
 	checkpoint.PromptID = strings.TrimSpace(fields.promptID.String)
 	checkpoint.PromptKind = strings.TrimSpace(fields.promptKind.String)

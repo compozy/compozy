@@ -232,7 +232,7 @@ func TestGlobalDBUsageCostRepair(t *testing.T) {
 		if err := os.Symlink(outsideDir, filepath.Join(root, owner.SessionID)); err != nil {
 			t.Fatal(err)
 		}
-		usage, err := migrationSessionUsage(t.Context(), path, owner, "coder")
+		usage, err := migrationSessionUsage(t.Context(), filepath.Dir(path), owner, "coder")
 		if _, ok := errors.AsType[*os.PathError](
 			err,
 		); !ok ||
@@ -264,7 +264,7 @@ func TestGlobalDBUsageCostRepair(t *testing.T) {
 			if err := os.WriteFile(ledgerPath+suffix, marker, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := migrationSessionUsage(t.Context(), path, owner, "coder"); err == nil {
+			if _, err := migrationSessionUsage(t.Context(), filepath.Dir(path), owner, "coder"); err == nil {
 				t.Fatal("pending clear ledger was opened")
 			}
 			after, err := os.ReadFile(ledgerPath)

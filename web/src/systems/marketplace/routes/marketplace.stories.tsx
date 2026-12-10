@@ -256,10 +256,10 @@ export const EnableFailed: Story = {
 
 /** Under 960px of window width the grid is one column and the description may wrap. */
 export const NarrowWindow: Story = {
+  globals: { viewport: { value: "ipad" } },
   parameters: {
     ...appRouteParameters("/marketplace"),
     ...marketplaceStoryHandlers({ catalog: defaultCatalog, extensions: defaultExtensions }),
-    viewport: { defaultViewport: "ipad" },
   },
   render: () => <StorybookWorkspaceSetup />,
 };

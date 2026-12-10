@@ -17,7 +17,7 @@ const (
 type NodeLivenessObservation struct {
 	WorkspaceID  WorkspaceID
 	LoopRunID    RunID
-	TaskRunID    string
+	ExecutionID  string
 	ObservedAt   time.Time
 	Evidence     bool
 	SilenceAfter time.Duration
@@ -25,7 +25,7 @@ type NodeLivenessObservation struct {
 
 // Validate rejects observations that cannot be scoped to one live cell.
 func (o NodeLivenessObservation) Validate() error {
-	if o.WorkspaceID == "" || o.LoopRunID == "" || o.TaskRunID == "" || o.ObservedAt.IsZero() ||
+	if o.WorkspaceID == "" || o.LoopRunID == "" || o.ExecutionID == "" || o.ObservedAt.IsZero() ||
 		o.SilenceAfter < 0 {
 		return fmt.Errorf("%w: node liveness observation is incomplete", ErrValidation)
 	}

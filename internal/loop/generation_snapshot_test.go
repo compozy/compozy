@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
@@ -23,7 +22,7 @@ func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
 		err := NewStoreFinalizer().WriteGenerationSnapshot(
 			t.Context(),
 			tx,
-			task.GenerationSnapshot{
+			GenerationSnapshot{
 				LoopRunID:  " loop-run-1 ",
 				Generation: 1,
 				Payload: GenerationSnapshotPayload{Outputs: []GenerationOutput{{
@@ -79,7 +78,7 @@ func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
 			err := finalizer.WriteGenerationSnapshot(
 				t.Context(),
 				tx,
-				task.GenerationSnapshot{
+				GenerationSnapshot{
 					LoopRunID:  "loop-run-1",
 					Generation: 1,
 					Payload:    GenerationSnapshotPayload{Outputs: []GenerationOutput{output}},
@@ -138,7 +137,7 @@ func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
 		err := NewStoreFinalizer().WriteGenerationSnapshot(
 			t.Context(),
 			tx,
-			task.GenerationSnapshot{
+			GenerationSnapshot{
 				LoopRunID:  "loop-run-1",
 				Generation: 2,
 				Payload: GenerationSnapshotPayload{Outputs: []GenerationOutput{{
@@ -182,7 +181,7 @@ func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
 		err := NewStoreFinalizer().WriteGenerationSnapshot(
 			t.Context(),
 			tx,
-			task.GenerationSnapshot{
+			GenerationSnapshot{
 				LoopRunID:  "loop-run-1",
 				Generation: 1,
 				Payload: GenerationSnapshotPayload{Outputs: []GenerationOutput{{
@@ -207,7 +206,7 @@ func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
 		err := NewStoreFinalizer().WriteGenerationSnapshot(
 			t.Context(),
 			tx,
-			task.GenerationSnapshot{
+			GenerationSnapshot{
 				LoopRunID:  "loop-run-1",
 				Generation: 4,
 				Payload: GenerationSnapshotPayload{Attempts: []NodeAttempt{{
@@ -251,7 +250,7 @@ func TestStoreFinalizerShouldNormalizeGenerationOutputs(t *testing.T) {
 		err := NewStoreFinalizer().WriteGenerationSnapshot(
 			t.Context(),
 			tx,
-			task.GenerationSnapshot{
+			GenerationSnapshot{
 				LoopRunID:  "loop-run-1",
 				Generation: 1,
 				Payload: GenerationSnapshotPayload{Attempts: []NodeAttempt{{

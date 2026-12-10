@@ -97,7 +97,11 @@ func renderOutputFormatsSection(body string, outputProfile OutputProfile) string
 
 	var b strings.Builder
 	b.WriteString("## Output Formats\n\n")
-	b.WriteString(renderOutputFormatProfile(outputProfile))
+	formatFlag := "root `-o, --output`"
+	if strings.Contains(body, "-o, --format string") {
+		formatFlag = "`-o, --format`"
+	}
+	b.WriteString(renderOutputFormatProfile(outputProfile, formatFlag))
 
 	if outputProfile == OutputProfileResult ||
 		outputProfile == OutputProfileHumanJSONL ||
@@ -164,7 +168,7 @@ func extractOutputExampleLine(body string) string {
 	return ""
 }
 
-func renderOutputFormatProfile(outputProfile OutputProfile) string {
+func renderOutputFormatProfile(outputProfile OutputProfile, formatFlag string) string {
 	switch outputProfile {
 	case OutputProfileHelp:
 		return "This command displays human-readable help and its subcommand list. " +
@@ -233,7 +237,7 @@ func renderOutputFormatProfile(outputProfile OutputProfile) string {
 	case OutputProfileTerminalQuote:
 		return renderTerminalQuoteOutputProfile()
 	default:
-		return "The root `-o, --output` flag accepts these values. A renderer is supported only when " +
+		return "The " + formatFlag + " flag accepts these values. A renderer is supported only when " +
 			"this command writes that result; `jsonl` is for commands that emit one JSON record per line.\n\n" +
 			renderOutputFormatTable(
 				"Command result",

@@ -15,14 +15,13 @@ import (
 
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/config"
-	eventspkg "github.com/compozy/compozy/internal/events"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/transcript"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
@@ -122,7 +121,9 @@ func TestSeed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Seed(first) error = %v", err)
 		}
-		if first.Counts.Workspaces != 6 || first.Counts.Sessions != len(first.SessionIDs) || first.Counts.Tasks != 23 ||
+		wantExecutions := len(scenarioLoopExecutions(newTimeline(now)))
+		if first.Counts.Workspaces != 6 || first.Counts.Sessions != len(first.SessionIDs) ||
+			first.Counts.LoopExecutions != wantExecutions ||
 			first.Counts.GoalTurns != 2 ||
 			first.Counts.Worktrees != 2 {
 			t.Fatalf("Seed(first).Counts = %#v, want the complete multi-surface scenario", first.Counts)
@@ -179,7 +180,7 @@ func TestSeed(t *testing.T) {
 		})
 
 		assertWorkspaceRecords(t, ctx, db, replacedAgain)
-		assertTaskStory(t, ctx, db, replacedAgain.WorkspaceID)
+		assertLoopExecutionStory(t, ctx, db, replacedAgain.WorkspaceID, replacedAgain.WorkspaceIDs[1])
 
 		assertAutomationStory(t, ctx, db)
 		assertLaunchTranscript(t, ctx, paths, replacedAgain.WorkspaceID)
@@ -371,61 +372,60 @@ func assertWorkspaceRecords(t *testing.T, ctx context.Context, db *globaldb.Glob
 	}
 }
 
-func assertTaskStory(t *testing.T, ctx context.Context, db *globaldb.GlobalDB, workspaceID string) {
+func assertLoopExecutionStory(
+	t *testing.T,
+	ctx context.Context,
+	db *globaldb.GlobalDB,
+	launchWorkspaceID string,
+	platformWorkspaceID string,
+) {
 	t.Helper()
-	tasks, err := db.ListTasks(ctx, task.Query{WorkspaceID: workspaceID, Limit: 20})
+	launchExecs, err := db.ListLoopRunExecutions(ctx, loopLaunchDoneRunID)
 	if err != nil {
-		t.Fatalf("ListTasks() error = %v", err)
+		t.Fatalf("ListLoopRunExecutions(%q) error = %v", loopLaunchDoneRunID, err)
 	}
-	if len(tasks) != 9 {
-		t.Fatalf("len(ListTasks()) = %d, want 9 launch tasks", len(tasks))
+	if len(launchExecs) != 2 {
+		t.Fatalf("len(ListLoopRunExecutions(%q)) = %d, want 2", loopLaunchDoneRunID, len(launchExecs))
 	}
-	byID := make(map[string]task.Summary, len(tasks))
-	for _, summary := range tasks {
-		if summary.WorkspaceID != workspaceID {
-			t.Fatalf("task %q workspace = %q, want %q", summary.ID, summary.WorkspaceID, workspaceID)
-		}
-		byID[summary.ID] = summary
-	}
-	approval := byID["task_northstar_authorize_canary"]
-	if approval.Status != task.TaskStatusBlocked || approval.ApprovalState != task.ApprovalStatePending {
-		t.Fatalf("Brazil approval task = %#v, want blocked with pending approval", approval)
-	}
-	if byID["task_northstar_launch_decision"].Status != task.TaskStatusCompleted {
-		t.Fatalf("launch decision task = %#v, want completed", byID["task_northstar_launch_decision"])
-	}
-	for taskID, runID := range map[string]string{
-		"task_northstar_compliance_copy": "run_northstar_compliance_copy",
-		taskSupportID:                    "run_northstar_support_handoff",
-		taskLaunchDecisionID:             "run_northstar_launch_decision",
-	} {
-		run, err := db.GetTaskRun(ctx, runID)
-		if err != nil {
-			t.Fatalf("GetTaskRun(%q) error = %v", runID, err)
-		}
-		if run.TaskID != taskID ||
-			run.WorkspaceID != workspaceID ||
-			run.Status.Normalize() != task.TaskRunStatusCompleted {
-			t.Fatalf("GetTaskRun(%q) = %#v, want completed workspace history for %q", runID, run, taskID)
-		}
-		events, err := db.ListTaskEvents(ctx, task.EventQuery{
-			TaskID:    taskID,
-			RunID:     runID,
-			EventType: eventspkg.TaskRunCompleted,
-		})
-		if err != nil {
-			t.Fatalf("ListTaskEvents(%q) error = %v", runID, err)
-		}
-		if got, want := len(events), 1; got != want {
-			t.Fatalf("completed history events for %q = %d, want %d", runID, got, want)
-		}
-	}
-	blocks, err := db.ListTaskBlocks(ctx, "task_northstar_mexico_replay", false)
+	assess, err := db.GetExecution(ctx, execLaunchAssessID)
 	if err != nil {
-		t.Fatalf("ListTaskBlocks(Mexico) error = %v", err)
+		t.Fatalf("GetExecution(%q) error = %v", execLaunchAssessID, err)
 	}
-	if len(blocks) != 1 || !strings.Contains(blocks[0].Reason, "14:08–14:30 UTC") {
-		t.Fatalf("Mexico blocks = %#v, want the 22-minute replay gap", blocks)
+	if assess.WorkspaceID != launchWorkspaceID || assess.Status != execution.StatusCompleted ||
+		assess.SessionID != sessionLaunchDecisionID || assess.Kind != execution.KindWorker {
+		t.Fatalf("GetExecution(%q) = %#v, want completed launch worker bound to %q",
+			execLaunchAssessID, assess, sessionLaunchDecisionID)
+	}
+
+	quarantineExecs, err := db.ListLoopRunExecutions(ctx, loopFailedRunID)
+	if err != nil {
+		t.Fatalf("ListLoopRunExecutions(%q) error = %v", loopFailedRunID, err)
+	}
+	if len(quarantineExecs) != 4 {
+		t.Fatalf("len(ListLoopRunExecutions(%q)) = %d, want 4", loopFailedRunID, len(quarantineExecs))
+	}
+	quarantined, err := db.GetExecution(ctx, execQuarantineAttempt3ID)
+	if err != nil {
+		t.Fatalf("GetExecution(%q) error = %v", execQuarantineAttempt3ID, err)
+	}
+	if quarantined.WorkspaceID != platformWorkspaceID || quarantined.Status != execution.StatusNeedsAttention ||
+		quarantined.Attempt != 3 || quarantined.PreviousExecutionID != execQuarantineAttempt2ID {
+		t.Fatalf("GetExecution(%q) = %#v, want attempt 3 needs_attention linked to %q",
+			execQuarantineAttempt3ID, quarantined, execQuarantineAttempt2ID)
+	}
+
+	goalExec, err := db.GetExecution(ctx, execPostmortemGoalID)
+	if err != nil {
+		t.Fatalf("GetExecution(%q) error = %v", execPostmortemGoalID, err)
+	}
+	if goalExec.Kind != execution.KindGoalSegment || goalExec.Status != execution.StatusFailed ||
+		goalExec.SessionID != sessionIncidentReviewID ||
+		goalExec.GoalControlEpoch == nil || *goalExec.GoalControlEpoch != 1 {
+		t.Fatalf("GetExecution(%q) = %#v, want failed goal_segment epoch 1", execPostmortemGoalID, goalExec)
+	}
+	if goalExec.ClaimTokenHash != "" {
+		t.Fatalf("seeded execution %q carried claim token hash %q, want empty",
+			execPostmortemGoalID, goalExec.ClaimTokenHash)
 	}
 }
 

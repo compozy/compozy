@@ -1,4 +1,12 @@
-import { AppWindow, Blocks, Trash2, TriangleAlert, UserRound, Wrench } from "@compozy/ui/icons";
+import {
+  AppWindow,
+  Archive,
+  Blocks,
+  Trash2,
+  TriangleAlert,
+  UserRound,
+  Wrench,
+} from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import { ConfirmDialog } from "@compozy/ui";
@@ -37,6 +45,7 @@ const REMOVAL_ROWS: readonly RemovalRow[] = [
   { key: "config_keys", label: "Config overrides", icon: Wrench },
   { key: "credential_overrides", label: "Credential overrides", icon: Wrench },
   { key: "desktop_partitions", label: "Saved desktops", icon: AppWindow },
+  { key: "archived_task_records", label: "Archived task records", icon: Archive },
 ];
 
 function Enumeration({ removed }: { removed: ProfileRemovalSummary }) {

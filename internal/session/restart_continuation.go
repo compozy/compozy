@@ -236,8 +236,11 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 		return false, err
 	}
 	if normalizeSessionType(Type(meta.SessionType)) == SessionTypeSpawned {
-		m.spawnMu.Lock()
-		defer m.spawnMu.Unlock()
+		unlock, err := m.lockSpawnAdmission(ctx)
+		if err != nil {
+			return false, err
+		}
+		defer unlock()
 	}
 	checkpoint, found, err := m.pendingRestartCheckpoint(ctx, &meta)
 	if err != nil || !found {

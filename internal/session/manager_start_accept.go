@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -26,6 +27,7 @@ type acceptedSessionStart struct {
 	// shutdownInterrupted keeps the start failure in the run result across settlement retries.
 	shutdownInterrupted bool
 	retainedFailure     *failedStartRetention
+	catalogRowCreated   bool
 }
 
 // acceptSessionStart resolves routing before persistence so invalid configuration cannot create sessions.
@@ -64,13 +66,17 @@ func (m *Manager) acceptSessionStart(
 		return nil, err
 	}
 
+	createCatalogRow, err := m.acceptedStartCreatesCatalogRow(acceptCtx, spec)
+	if err != nil {
+		return nil, err
+	}
 	storage, err := m.prepareSessionStartStorage(spec)
 	if err != nil {
 		return nil, fmt.Errorf("session: prepare %s storage for %q: %w", spec.startAction, spec.sessionID, err)
 	}
 	run, err := m.newSessionStartRun(runBaseCtx, spec.sessionID)
 	if err != nil {
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}
 	defer func() {
@@ -80,7 +86,7 @@ func (m *Manager) acceptSessionStart(
 		m.finishSessionStartRun(spec.sessionID, run, err)
 	}()
 	if err := m.revalidateSpawnedLineageForStart(acceptCtx, spec); err != nil {
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}
 
@@ -90,12 +96,12 @@ func (m *Manager) acceptSessionStart(
 	session.steerBoundaryTimeout = m.busyInput.SteerBoundaryTimeout
 	session.pendingDeriveReceipt = cloneDerivationReceipt(spec.deriveReceipt)
 	if err := m.registerStarting(session); err != nil {
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}
 	if err := m.persistAcceptedStart(acceptCtx, spec, session); err != nil {
 		m.remove(session.ID)
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(
 			fmt.Errorf("session: persist accepted start for %q: %w", spec.sessionID, err),
 			cleanupErr,
@@ -104,7 +110,22 @@ func (m *Manager) acceptSessionStart(
 
 	return &acceptedSessionStart{
 		spec: spec, runtime: runtime, session: session, storage: storage, run: run,
+		catalogRowCreated: createCatalogRow,
 	}, nil
+}
+
+func (m *Manager) acceptedStartCreatesCatalogRow(ctx context.Context, spec *sessionStartSpec) (bool, error) {
+	if m.sessionCatalog == nil || spec.startAction != sessionStartActionCreate || spec.deriveReceipt != nil {
+		return false, nil
+	}
+	_, err := m.sessionCatalog.SessionInstanceID(ctx, spec.sessionID)
+	if errors.Is(err, store.ErrSessionNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("session: check catalog ownership for start %q: %w", spec.sessionID, err)
+	}
+	return false, nil
 }
 
 // resolveAcceptedStartRuntime resolves and validates the start's runtime and pins its

@@ -34,6 +34,7 @@ export interface AttentionJumpTarget {
    * A session that already has a window is focused there either way.
    */
   reuseSessionWindow?: boolean;
+  replaceSessionId?: string;
 }
 
 export type AttentionJump = (target: AttentionJumpTarget) => void;
@@ -78,6 +79,14 @@ export function useAttentionJump(): AttentionJump {
           route: sessionRoute(agentName, sessionId, computerId),
           ...(target.placement ? { placement: target.placement } : {}),
           ...(target.desktopId?.trim() ? { desktopId: target.desktopId.trim() } : {}),
+          ...(target.replaceSessionId
+            ? {
+                replaceSessionInstanceKey: sessionWindowInstanceKey(
+                  target.replaceSessionId,
+                  computerId
+                ),
+              }
+            : {}),
           ...(target.reuseSessionWindow ? { reuseSessionWindow: true } : {}),
         },
         OPEN_FAILURE

@@ -107,8 +107,8 @@ export const Webhook: Story = {
   args: detailArgs(deployWebhookTrigger),
 };
 
-/** VC-04 — Off and creating a task: pause line, no next run, Run now stays. */
-export const OffCreatesTask: Story = {
+/** VC-04 — Retired task target: preserved read-only detail, no switch or Run now, archived historical run. */
+export const RetiredTaskTarget: Story = {
   args: detailArgs(dependencyReviewJob, {
     runs: [
       makeDetailRun({

@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/skills"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
@@ -20,7 +20,7 @@ const exposureFailedCode = "expose_failed"
 type skillExposureOperation struct {
 	skill            *skills.Skill
 	manager          *skills.ExposeManager
-	actor            taskpkg.ActorContext
+	actor            actorpkg.Context
 	workspaceID      string
 	configGeneration int64
 }
@@ -95,7 +95,7 @@ func (h *BaseHandlers) resolveSkillExposureOperation(
 	if expose {
 		action = "skills.expose"
 	}
-	actor, err := h.taskActorContext(c, action)
+	actor, err := h.actorContext(c, action)
 	if err != nil {
 		return skillExposureOperation{}, err
 	}
@@ -151,7 +151,7 @@ func (h *BaseHandlers) prepareSkillExposure(c *gin.Context, name string) error {
 func (h *BaseHandlers) resolveSkillExposureScope(
 	c *gin.Context,
 	requestedWorkspaceID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (*workspacepkg.ResolvedWorkspace, string, error) {
 	requestedWorkspaceID = strings.TrimSpace(requestedWorkspaceID)
 	if requestedWorkspaceID != "" {
@@ -215,7 +215,7 @@ func (h *BaseHandlers) newSkillExposureManager(
 func (h *BaseHandlers) resolveSkillExposureWorkspace(
 	c *gin.Context,
 	workspaceID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (workspacepkg.ResolvedWorkspace, error) {
 	if h.Workspaces == nil {
 		return workspacepkg.ResolvedWorkspace{}, errors.New("workspace resolver is not configured")
@@ -267,7 +267,7 @@ func (h *BaseHandlers) skillExposureInspectionContext(
 	c *gin.Context,
 	skill *skills.Skill,
 ) (context.Context, error) {
-	actor, err := h.taskActorContext(c, "skills.get")
+	actor, err := h.actorContext(c, "skills.get")
 	if err != nil {
 		return nil, err
 	}

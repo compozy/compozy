@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type goalCommandHandlerInstaller interface {
@@ -59,22 +59,20 @@ func (s *daemonLoopAPIService) Handle(
 		s.logGoalCommandWarning(ctx, "Goal runtime selection invalid", workspaceID, sessionID, err)
 		return goalCommandErrorDecision(session.GoalReasonRuntimeInvalid, nil), nil
 	}
-	actor, err := goalCommandActor(caller, workspaceID, sessionID)
-	if workspaceID == "" && taskpkg.ActorKind(caller.Kind).Normalize() == taskpkg.ActorKindAgentSession {
-		info, statusErr := s.sessionStatus.Status(ctx, sessionID)
-		if statusErr != nil {
-			return session.GoalDispatchDecision{}, statusErr
-		}
-		if info == nil {
+	actor, denyDecision, err := s.resolveGoalCommandActor(ctx, caller, workspaceID, sessionID)
+	if err != nil {
+		if errors.Is(err, errGoalCallerDenied) {
+			s.logGoalCommandWarning(ctx, "Goal caller denied", workspaceID, sessionID, err)
 			return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
 		}
-		actor, err = taskpkg.DeriveUserSessionActorContextForOrigin(
-			caller.ID, info.ProfileID, taskpkg.OriginKind(caller.Source), "goal.command:"+sessionID,
-		)
+		if errors.Is(err, actorpkg.ErrValidation) {
+			s.logGoalCommandWarning(ctx, "Goal caller actor invalid", workspaceID, sessionID, err)
+			return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), nil), nil
+		}
+		return session.GoalDispatchDecision{}, err
 	}
-	if err != nil {
-		s.logGoalCommandWarning(ctx, "Goal caller actor invalid", workspaceID, sessionID, err)
-		return goalCommandErrorDecision(session.GoalReasonCode(looppkg.ReasonCodeGoalOriginInvalid), nil), nil
+	if denyDecision != nil {
+		return *denyDecision, nil
 	}
 	if goalCommandChangesToolState(verb) {
 		defer s.notifyGoalToolsChanged()
@@ -84,7 +82,7 @@ func (s *daemonLoopAPIService) Handle(
 
 func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 	ctx context.Context, workspaceID, sessionID string, command session.GoalCommand,
-	runtime *looppkg.RuntimeSpec, actor taskpkg.ActorContext,
+	runtime *looppkg.RuntimeSpec, actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	switch strings.TrimSpace(command.Verb) {
 	case session.GoalCommandVerbSet:
@@ -137,7 +135,7 @@ func (s *daemonLoopAPIService) authorizeGoalCaller(
 	sessionID string,
 	caller session.PromptCaller,
 ) error {
-	if taskpkg.ActorKind(strings.TrimSpace(caller.Kind)).Normalize() != taskpkg.ActorKindAgentSession {
+	if actorpkg.Kind(strings.TrimSpace(caller.Kind)).Normalize() != actorpkg.KindAgentSession {
 		return nil
 	}
 	target, callerInfo, err := s.loadGoalCallerSessions(ctx, sessionID, caller.ID)
@@ -242,20 +240,139 @@ func (s *daemonLoopAPIService) logGoalCommandWarning(
 	)
 }
 
+func (s *daemonLoopAPIService) resolveGoalCommandActor(
+	ctx context.Context,
+	caller session.PromptCaller,
+	workspaceID string,
+	sessionID string,
+) (actorpkg.Context, *session.GoalDispatchDecision, error) {
+	profileID, infoFound, err := s.goalCommandProfileID(ctx, caller, workspaceID, sessionID)
+	if err != nil {
+		return actorpkg.Context{}, nil, err
+	}
+	callerKind := actorpkg.Kind(strings.TrimSpace(caller.Kind)).Normalize()
+	if strings.TrimSpace(workspaceID) == "" && callerKind == actorpkg.KindAgentSession {
+		if !infoFound {
+			decision := goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil)
+			return actorpkg.Context{}, &decision, nil
+		}
+		actor, deriveErr := actorpkg.DeriveUserSessionContextForOrigin(
+			caller.ID,
+			profileID,
+			actorpkg.OriginKind(strings.TrimSpace(caller.Source)),
+			"goal.command:"+strings.TrimSpace(sessionID),
+		)
+		return actor, nil, deriveErr
+	}
+	actor, err := goalCommandActor(caller, workspaceID, sessionID)
+	if err != nil {
+		return actorpkg.Context{}, nil, err
+	}
+	if profileID != "" {
+		actor.ReadScope = actorpkg.ReadScope{ProfileID: profileID}
+	}
+	return actor, nil, nil
+}
+
+func (s *daemonLoopAPIService) goalCommandProfileID(
+	ctx context.Context,
+	caller session.PromptCaller,
+	workspaceID string,
+	sessionID string,
+) (string, bool, error) {
+	trimmedSessionID := strings.TrimSpace(sessionID)
+	profileID, infoFound, err := s.goalSessionProfile(ctx, trimmedSessionID)
+	if err != nil {
+		return "", false, err
+	}
+	if actorpkg.Kind(strings.TrimSpace(caller.Kind)).Normalize() == actorpkg.KindAgentSession {
+		callerProfile, callerErr := s.goalAgentCallerProfile(ctx, caller.ID, trimmedSessionID, profileID)
+		if callerErr != nil {
+			return "", infoFound, callerErr
+		}
+		if callerProfile != "" {
+			profileID = callerProfile
+		}
+	}
+	if profileID == "" {
+		profileID = s.goalProjectionProfileID(ctx, workspaceID, sessionID)
+	}
+	return profileID, infoFound, nil
+}
+
+func (s *daemonLoopAPIService) goalProjectionProfileID(
+	ctx context.Context,
+	workspaceID string,
+	sessionID string,
+) string {
+	if s.goalPersistence == nil || s.persistence == nil {
+		return ""
+	}
+	ws, projection, visible, projErr := s.visibleSessionGoalProjection(ctx, workspaceID, sessionID)
+	if projErr != nil || !visible || projection.RunID == "" {
+		return ""
+	}
+	run, runErr := s.persistence.GetLoopRun(ctx, ws, projection.RunID)
+	if runErr != nil {
+		return ""
+	}
+	return strings.TrimSpace(run.ProfileID)
+}
+
+func (s *daemonLoopAPIService) goalSessionProfile(ctx context.Context, sessionID string) (string, bool, error) {
+	if s.sessionStatus == nil || sessionID == "" {
+		return "", false, nil
+	}
+	info, err := s.sessionStatus.Status(ctx, sessionID)
+	if err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if info == nil {
+		return "", false, nil
+	}
+	return strings.TrimSpace(info.ProfileID), true, nil
+}
+
+func (s *daemonLoopAPIService) goalAgentCallerProfile(
+	ctx context.Context,
+	callerID string,
+	targetSessionID string,
+	targetProfileID string,
+) (string, error) {
+	trimmedCallerID := strings.TrimSpace(callerID)
+	if s.sessionStatus == nil || trimmedCallerID == "" || trimmedCallerID == targetSessionID {
+		return "", nil
+	}
+	callerProfile, _, err := s.goalSessionProfile(ctx, trimmedCallerID)
+	if err != nil {
+		return "", err
+	}
+	if callerProfile != "" && targetProfileID != "" && callerProfile != targetProfileID {
+		return "", fmt.Errorf(
+			"%w: agent caller profile differs from target session profile",
+			errGoalCallerDenied,
+		)
+	}
+	return callerProfile, nil
+}
+
 func goalCommandActor(
 	caller session.PromptCaller,
 	workspaceID string,
 	sessionID string,
-) (taskpkg.ActorContext, error) {
-	originKind := taskpkg.OriginKind(strings.TrimSpace(caller.Source)).Normalize()
+) (actorpkg.Context, error) {
+	originKind := actorpkg.OriginKind(strings.TrimSpace(caller.Source)).Normalize()
 	originRef := fmt.Sprintf("goal.command:%s", strings.TrimSpace(sessionID))
-	switch taskpkg.ActorKind(strings.TrimSpace(caller.Kind)).Normalize() {
-	case taskpkg.ActorKindHuman:
-		return taskpkg.DeriveHumanActorContextForWorkspace(caller.ID, workspaceID, originKind, originRef)
-	case taskpkg.ActorKindAgentSession:
-		return taskpkg.DeriveAgentSessionActorContextForOrigin(caller.ID, workspaceID, originKind, originRef)
+	switch actorpkg.Kind(strings.TrimSpace(caller.Kind)).Normalize() {
+	case actorpkg.KindHuman:
+		return actorpkg.DeriveHumanContextForWorkspace(caller.ID, workspaceID, originKind, originRef)
+	case actorpkg.KindAgentSession:
+		return actorpkg.DeriveAgentSessionContextForOrigin(caller.ID, workspaceID, originKind, originRef)
 	default:
-		return taskpkg.ActorContext{}, fmt.Errorf("%w: Goal caller kind is invalid", taskpkg.ErrValidation)
+		return actorpkg.Context{}, fmt.Errorf("%w: Goal caller kind is invalid", actorpkg.ErrValidation)
 	}
 }
 

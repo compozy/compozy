@@ -20,27 +20,16 @@ const (
 )
 
 func (s *service) DiffRun(ctx context.Context, workspaceID WorkspaceID, query DiffQuery) (DiffResult, error) {
+	if err := query.ReadScope.Validate(); err != nil {
+		return DiffResult{}, fmt.Errorf("%w: %w", ErrValidation, err)
+	}
 	reader, ok := s.store.(GenerationOutputReader)
 	if !ok {
 		return DiffResult{}, fmt.Errorf("%w: generation history is unavailable", ErrActionDependencyMissing)
 	}
-	base, err := s.store.GetLoopRun(ctx, workspaceID, query.RunID)
+	base, against, kind, err := s.loadScopedDiffRuns(ctx, workspaceID, query)
 	if err != nil {
 		return DiffResult{}, err
-	}
-	against := base
-	kind := diffKindGeneration
-	if query.AgainstRunID != "" {
-		against, err = s.store.GetLoopRun(ctx, workspaceID, query.AgainstRunID)
-		if err != nil {
-			return DiffResult{}, err
-		}
-		kind = "run"
-	}
-	if base.LoopName != against.LoopName {
-		return DiffResult{}, reasonError(ReasonCodeDiffCrossLoop, ErrDiffCrossLoop, map[string]string{
-			"base_loop": base.LoopName, "against_loop": against.LoopName,
-		})
 	}
 	if query.Generation < 0 || query.AgainstGeneration < 0 {
 		return DiffResult{}, fmt.Errorf("%w: diff generations must be positive", ErrValidation)
@@ -58,39 +47,23 @@ func (s *service) DiffRun(ctx context.Context, workspaceID WorkspaceID, query Di
 		return DiffResult{}, err
 	}
 	definitionDivergence := base.DefinitionDigest != against.DefinitionDigest
-	nodes, err := diffGenerationOutputs(
-		ctx, reader, workspaceID, base.ID, baseOutputs, against.ID, againstOutputs, definitionDivergence,
+	nodes, err := s.collectDiffNodeRows(
+		ctx, reader, workspaceID, base.ID, baseGeneration, baseOutputs,
+		against.ID, againstGeneration, againstOutputs, definitionDivergence,
 	)
 	if err != nil {
 		return DiffResult{}, err
 	}
-	if verdictReader, ok := s.store.(gate.VerdictReader); ok {
-		verdictRows, verdictErr := diffGenerationVerdicts(
-			ctx, verdictReader, workspaceID, base.ID, int64(baseGeneration), against.ID, int64(againstGeneration),
-		)
-		if verdictErr != nil {
-			return DiffResult{}, verdictErr
-		}
-		nodes = append(nodes, verdictRows...)
-	}
-	if routeReader, ok := s.store.(RouteCauseReader); ok {
-		routeRows, routeErr := diffGenerationRoutes(
-			ctx, routeReader, workspaceID, base.ID, int64(baseGeneration), against.ID, int64(againstGeneration),
-		)
-		if routeErr != nil {
-			return DiffResult{}, routeErr
-		}
-		nodes = append(nodes, routeRows...)
-	}
-	sortDiffNodeRows(nodes)
 	result := DiffResult{
 		Kind: kind,
-		Base: DiffEndpoint{RunID: base.ID, Generation: int64(baseGeneration), Status: base.Status,
-			AsOf: base.Status.Live()},
-		Against: DiffEndpoint{RunID: against.ID, Generation: int64(againstGeneration), Status: against.Status,
-			AsOf: against.Status.Live()},
-		Inputs: []DiffInputRow{}, Nodes: nodes,
-		DefinitionDivergence: definitionDivergence,
+		Base: DiffEndpoint{
+			RunID: base.ID, Generation: int64(baseGeneration), Status: base.Status, AsOf: base.Status.Live(),
+		},
+		Against: DiffEndpoint{
+			RunID: against.ID, Generation: int64(againstGeneration), Status: against.Status,
+			AsOf: against.Status.Live(),
+		},
+		Inputs: []DiffInputRow{}, Nodes: nodes, DefinitionDivergence: definitionDivergence,
 	}
 	if kind == "run" {
 		result.Inputs, err = diffRunInputs(base.Inputs, against.Inputs)
@@ -100,6 +73,78 @@ func (s *service) DiffRun(ctx context.Context, workspaceID WorkspaceID, query Di
 		result.Terminal = &DiffTerminalRow{Base: base.Status, Against: against.Status}
 	}
 	return result, nil
+}
+
+func (s *service) loadScopedDiffRuns(
+	ctx context.Context,
+	workspaceID WorkspaceID,
+	query DiffQuery,
+) (Run, Run, string, error) {
+	base, err := s.store.GetLoopRun(ctx, workspaceID, query.RunID)
+	if err != nil {
+		return Run{}, Run{}, "", err
+	}
+	if !query.ReadScope.Matches(base.ProfileID) {
+		return Run{}, Run{}, "", ErrRunNotFound
+	}
+	against := base
+	kind := diffKindGeneration
+	if query.AgainstRunID != "" {
+		against, err = s.store.GetLoopRun(ctx, workspaceID, query.AgainstRunID)
+		if err != nil {
+			return Run{}, Run{}, "", err
+		}
+		if !query.ReadScope.Matches(against.ProfileID) {
+			return Run{}, Run{}, "", ErrRunNotFound
+		}
+		kind = "run"
+	}
+	if base.LoopName != against.LoopName {
+		return Run{}, Run{}, "", reasonError(ReasonCodeDiffCrossLoop, ErrDiffCrossLoop, map[string]string{
+			"base_loop": base.LoopName, "against_loop": against.LoopName,
+		})
+	}
+	return base, against, kind, nil
+}
+
+func (s *service) collectDiffNodeRows(
+	ctx context.Context,
+	reader GenerationOutputReader,
+	workspaceID WorkspaceID,
+	baseID RunID,
+	baseGeneration int,
+	baseOutputs []GenerationOutput,
+	againstID RunID,
+	againstGeneration int,
+	againstOutputs []GenerationOutput,
+	definitionDivergence bool,
+) ([]DiffNodeRow, error) {
+	nodes, err := diffGenerationOutputs(
+		ctx, reader, workspaceID, baseID, baseOutputs, againstID, againstOutputs, definitionDivergence,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if verdictReader, ok := s.store.(gate.VerdictReader); ok {
+		verdictRows, verdictErr := diffGenerationVerdicts(
+			ctx, verdictReader, workspaceID, baseID, int64(baseGeneration), againstID, int64(againstGeneration),
+		)
+		if verdictErr != nil {
+			return nil, verdictErr
+		}
+		nodes = append(nodes, verdictRows...)
+	}
+	if routeReader, ok := s.store.(RouteCauseReader); ok {
+		routeRows, routeErr := diffGenerationRoutes(
+			ctx, routeReader, workspaceID, baseID, int64(baseGeneration), againstID, int64(againstGeneration),
+		)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		nodes = append(nodes, routeRows...)
+	}
+	sortDiffNodeRows(nodes)
+	return nodes, nil
 }
 
 func loadDiffGenerationOutputs(

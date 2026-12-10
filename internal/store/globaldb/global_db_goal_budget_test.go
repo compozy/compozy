@@ -50,10 +50,10 @@ func TestGlobalDBGoalBudgetGuardShouldMapExceededPolicyAndGrantScope(t *testing.
 		t.Run("Should enforce "+tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			globalDB, key, taskRunID, now := seedGoalBudgetGuardTest(t, tc.onExceeded, 5, tc.grant)
+			globalDB, key, executionID, now := seedGoalBudgetGuardTest(t, tc.onExceeded, 5, tc.grant)
 			snapshot := goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 				Key:                 key,
-				TaskRunID:           taskRunID,
+				ExecutionID:         executionID,
 				Boundary:            goal.BudgetBeforeWork,
 				Phase:               "preparing",
 				Turn:                1,
@@ -84,7 +84,7 @@ func TestGlobalDBGoalBudgetGuardShouldMaxFlushCumulativeUsageWithoutHeartbeat(t 
 	t.Run("Should preserve the highest reported task total and unknown token truth", func(t *testing.T) {
 		t.Parallel()
 
-		globalDB, key, taskRunID, _ := seedGoalBudgetGuardTest(
+		globalDB, key, executionID, _ := seedGoalBudgetGuardTest(
 			t,
 			dsl.BudgetExceededHalt,
 			100,
@@ -103,7 +103,7 @@ func TestGlobalDBGoalBudgetGuardShouldMaxFlushCumulativeUsageWithoutHeartbeat(t 
 		for index, check := range checks {
 			snapshot := goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 				Key:                 key,
-				TaskRunID:           taskRunID,
+				ExecutionID:         executionID,
 				Boundary:            goal.BudgetAfterWork,
 				Phase:               "prompting",
 				Turn:                1,
@@ -119,13 +119,13 @@ func TestGlobalDBGoalBudgetGuardShouldMaxFlushCumulativeUsageWithoutHeartbeat(t 
 			if !decision.Allowed || decision.BudgetVersion != int64(index+1) {
 				t.Fatalf("decision[%d] = %#v", index, decision)
 			}
-			var taskTokens, loopTokens int64
+			var execTokens, loopTokens int64
 			if err := globalDB.db.QueryRowContext(
 				ctx,
-				`SELECT tokens_used FROM task_runs WHERE id = ?`,
-				taskRunID,
-			).Scan(&taskTokens); err != nil {
-				t.Fatalf("query task tokens error = %v", err)
+				`SELECT tokens_used FROM loop_executions WHERE id = ?`,
+				executionID,
+			).Scan(&execTokens); err != nil {
+				t.Fatalf("query execution tokens error = %v", err)
 			}
 			if err := globalDB.db.QueryRowContext(
 				ctx,
@@ -134,8 +134,8 @@ func TestGlobalDBGoalBudgetGuardShouldMaxFlushCumulativeUsageWithoutHeartbeat(t 
 			).Scan(&loopTokens); err != nil {
 				t.Fatalf("query Loop tokens error = %v", err)
 			}
-			if taskTokens != check.want || loopTokens != check.want {
-				t.Fatalf("tokens[%d] = task:%d loop:%d, want %d", index, taskTokens, loopTokens, check.want)
+			if execTokens != check.want || loopTokens != check.want {
+				t.Fatalf("tokens[%d] = exec:%d loop:%d, want %d", index, execTokens, loopTokens, check.want)
 			}
 		}
 	})
@@ -145,11 +145,11 @@ func TestGlobalDBGoalBudgetGuardShouldRejectStaleCheckpointOwner(t *testing.T) {
 	t.Run("Should leave usage and budget version unchanged after the segment loses ownership", func(t *testing.T) {
 		t.Parallel()
 
-		globalDB, key, taskRunID, _ := seedGoalBudgetGuardTest(t, dsl.BudgetExceededHalt, 100, nil)
+		globalDB, key, executionID, _ := seedGoalBudgetGuardTest(t, dsl.BudgetExceededHalt, 100, nil)
 		ctx := testutil.Context(t)
 		snapshot := goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           taskRunID,
+			ExecutionID:         executionID,
 			Boundary:            goal.BudgetAfterWork,
 			Phase:               "stale-segment",
 			Turn:                1,
@@ -177,20 +177,20 @@ func TestGlobalDBGoalBudgetGuardShouldRejectStaleCheckpointOwner(t *testing.T) {
 				t.Fatalf("FlushAndCheck(stale owner) error = %v, want goal_control_stale", err)
 			}
 		}
-		var taskTokens, loopTokens, budgetVersion int64
+		var execTokens, loopTokens, budgetVersion int64
 		if err := globalDB.db.QueryRowContext(
 			ctx,
-			`SELECT task_runs.tokens_used, loop_runs.tokens_used, loop_runs.budget_version
-			 FROM task_runs JOIN loop_runs ON loop_runs.id = task_runs.loop_run_id
-			 WHERE task_runs.id = ?`,
-			taskRunID,
-		).Scan(&taskTokens, &loopTokens, &budgetVersion); err != nil {
+			`SELECT loop_executions.tokens_used, loop_runs.tokens_used, loop_runs.budget_version
+			 FROM loop_executions JOIN loop_runs ON loop_runs.id = loop_executions.loop_run_id
+			 WHERE loop_executions.id = ?`,
+			executionID,
+		).Scan(&execTokens, &loopTokens, &budgetVersion); err != nil {
 			t.Fatalf("read stale-owner accounting error = %v", err)
 		}
-		if taskTokens != 0 || loopTokens != 0 || budgetVersion != 0 {
+		if execTokens != 0 || loopTokens != 0 || budgetVersion != 0 {
 			t.Fatalf(
-				"stale-owner accounting = task:%d loop:%d version:%d, want all zero",
-				taskTokens,
+				"stale-owner accounting = exec:%d loop:%d version:%d, want all zero",
+				execTokens,
 				loopTokens,
 				budgetVersion,
 			)
@@ -211,7 +211,7 @@ func TestGlobalDBGoalBudgetGuardShouldFenceWallClockAcrossQueuedAndMidTurnBounda
 		t.Run("Should fence "+tc.name+" after the wall deadline", func(t *testing.T) {
 			t.Parallel()
 
-			globalDB, key, taskRunID, _ := seedGoalBudgetGuardTest(
+			globalDB, key, executionID, _ := seedGoalBudgetGuardTest(
 				t,
 				dsl.BudgetExceededHalt,
 				0,
@@ -232,7 +232,7 @@ func TestGlobalDBGoalBudgetGuardShouldFenceWallClockAcrossQueuedAndMidTurnBounda
 			}
 			snapshot := goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 				Key:                 key,
-				TaskRunID:           taskRunID,
+				ExecutionID:         executionID,
 				Boundary:            tc.boundary,
 				Phase:               tc.phase,
 				Turn:                1,
@@ -257,7 +257,7 @@ func TestGlobalDBGoalBudgetGuardShouldIssueAndValidateWithDatabaseTime(t *testin
 	t.Run("Should ignore an injected process clock when authorizing the next effect", func(t *testing.T) {
 		t.Parallel()
 
-		globalDB, key, taskRunID, _ := seedGoalBudgetGuardTest(t, dsl.BudgetExceededHalt, 100, nil)
+		globalDB, key, executionID, _ := seedGoalBudgetGuardTest(t, dsl.BudgetExceededHalt, 100, nil)
 		globalDB.now = func() time.Time {
 			return time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC)
 		}
@@ -268,7 +268,7 @@ func TestGlobalDBGoalBudgetGuardShouldIssueAndValidateWithDatabaseTime(t *testin
 		}
 		decision, err := globalDB.FlushAndCheck(ctx, goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           taskRunID,
+			ExecutionID:         executionID,
 			Boundary:            goal.BudgetBeforeWork,
 			Phase:               "ready-slot",
 			Turn:                1,
@@ -333,7 +333,7 @@ func seedGoalBudgetGuardTest(
 		t.Fatalf("CreateLoopRunForStart() error = %v", err)
 	}
 	createCompletedLoopWorkerRunForTest(ctx, t, globalDB, loopRun.ID, "goal-budget", 0, now)
-	taskRunID := "run-goal-budget"
+	executionID := "run-goal-budget"
 	key := goal.TurnKey{
 		WorkspaceID: loopRun.WorkspaceID,
 		LoopRunID:   loopRun.ID,
@@ -346,7 +346,7 @@ func seedGoalBudgetGuardTest(
 		Phase:             "idle",
 		Status:            "active",
 		TurnLimit:         3,
-		TaskRunID:         taskRunID,
+		ExecutionID:       executionID,
 		ContextState:      "unknown",
 		ControlGrant:      grant,
 		ContextNudgeRatio: 0.8,
@@ -354,5 +354,5 @@ func seedGoalBudgetGuardTest(
 	}}); err != nil {
 		t.Fatalf("CreateCheckpoint() error = %v", err)
 	}
-	return globalDB, key, taskRunID, now
+	return globalDB, key, executionID, now
 }
