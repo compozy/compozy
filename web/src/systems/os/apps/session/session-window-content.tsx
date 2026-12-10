@@ -97,7 +97,11 @@ export function SessionWindowContent({
   liveDataEnabled: boolean;
   focused?: boolean;
 }) {
-  const { derive, sideChat, submitInterceptor: commandInterceptor } = useSessionWindowDerivedSessions({ windowId, session, workspaceId, agentName });
+  const {
+    derive,
+    sideChat,
+    submitInterceptor: commandInterceptor,
+  } = useSessionWindowDerivedSessions({ windowId, session, workspaceId, agentName });
   const { computerId, panels, page } = useSessionWindowPage({
     windowId,
     sessionId,
