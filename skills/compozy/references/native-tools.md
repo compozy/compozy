@@ -1074,8 +1074,10 @@ Toolset `compozy__ui` has two tools for declarative A2UI 1.0 surfaces:
 
 The host owns rendering: no HTML, JavaScript, media URL, or component outside the catalog is ever
 accepted. Actions fire only from an authenticated operator click and enter the existing session
-input queue through `POST /sessions/{id}/surfaces/{sid}/actions`; cancellation reuses
-`DELETE /sessions/{id}/prompt/queue/{queue_entry_id}`. Agent and app tokens cannot dispatch actions.
+input queue through `POST /api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions`;
+cancellation reuses the session prompt queue cancellation route. The session inspector lists live
+surfaces and can clear the displayed revision. Agent and app tokens cannot dispatch actions or clear
+surfaces.
 
 ## Config, Hooks, Automation, Marketplace, Extensions, Resources, And MCP Tools
 

@@ -1,12 +1,17 @@
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 
 import {
+  SessionMoveFollowContext,
   SessionMoveToComputerContext,
+  type SessionMoveFollowRequest,
   type SessionMoveToComputerRequest,
 } from "../contexts/session-move-to-computer-context-value";
+import { useSessionMoveArrival } from "../hooks/use-session-move-arrival";
 import { useSessionMoveToComputerHost } from "../hooks/use-session-move-to-computer-host";
+import { sessionMoveStatusOptions } from "../lib/session-move-query-options";
 import { sessionCanMoveToComputer } from "../lib/session-move-state";
 import { subscribeSessionMoveToComputer } from "../lib/session-move-to-computer-request";
 import type { SessionPayload } from "../types";
@@ -34,12 +39,20 @@ export function SessionMoveToComputerHost({
   const host = useSessionMoveToComputerHost();
   const { target, open, setOpen, request } = host;
   const hosted = isHostedBrowserMode();
+  const [followed, setFollowed] = useState<SessionMoveFollowRequest | null>(null);
   return (
     <SessionMoveToComputerContext value={hosted ? null : request}>
       {!hosted && paletteSession && sessionCanMoveToComputer(paletteSession) ? (
         <SessionMoveToComputerPaletteListener request={request} session={paletteSession} />
       ) : null}
-      {children}
+      {followed ? (
+        <SessionMoveArrivalFollow
+          follow={followed}
+          key={followed.moveId}
+          openInThisWindow={openInThisWindow}
+        />
+      ) : null}
+      <SessionMoveFollowContext value={setFollowed}>{children}</SessionMoveFollowContext>
       {target && target.access ? (
         <SessionMoveAccessDialogView
           key={`access-${target.nonce}`}
@@ -75,5 +88,18 @@ function SessionMoveToComputerPaletteListener({
 }) {
   const onRequest = useEffectEvent(() => request(session));
   useEffect(() => subscribeSessionMoveToComputer(session.id, () => onRequest()), [session.id]);
+  return null;
+}
+
+/** Polls a move another surface started and retargets this window once it lands (S8). */
+function SessionMoveArrivalFollow({
+  follow,
+  openInThisWindow,
+}: {
+  follow: SessionMoveFollowRequest;
+  openInThisWindow?: (session: SessionPayload) => void;
+}) {
+  useQuery(sessionMoveStatusOptions(follow.moveId));
+  useSessionMoveArrival({ ...follow, openInThisWindow }, follow.moveId);
   return null;
 }

@@ -246,7 +246,10 @@ func testQueuedWakeFence(t *testing.T) {
 	t.Parallel()
 	c, _, host := messageFixture(t, "api", "ui")
 	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "q-" + p.SessionID}, nil
+		// The host reports the running turn that a queued prompt waits behind.
+		return contracts.SessionPromptResult{
+			Disposition: "queued", TurnID: "older-turn", QueueEntryID: "q-" + p.SessionID,
+		}, nil
 	}
 	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
 		result := contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q-" + p.SessionID}

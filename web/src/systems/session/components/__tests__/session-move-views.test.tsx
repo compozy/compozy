@@ -134,6 +134,13 @@ describe("UT-066: ignored-files warning in the dialog", () => {
     );
   });
 
+  it("Should say before confirm that ignored files are not copied", () => {
+    renderDialog({ notes: [warning, { kind: "ignored-not-copied" }] });
+    expect(screen.getByTestId("session-move-notes")).toHaveTextContent(
+      "Ignored files such as .env are not copied."
+    );
+  });
+
   it("Should keep the checkout note and no warning for a workspace-root session", () => {
     renderDialog({ notes: [{ kind: "checkout-keeps-changes" }, { kind: "ignored-not-copied" }] });
     const headsUp = screen.getByTestId("session-move-headsup");

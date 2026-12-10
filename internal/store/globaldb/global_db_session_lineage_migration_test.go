@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,8 +292,10 @@ func TestSideLineageMigration(t *testing.T) {
 		if err := telemetry.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		beforeSessions := sideMigrationRows(ctx, t, db, "sessions")
-		beforeReceipts := sideMigrationRows(ctx, t, db, "session_derivations")
+		// Later migrations may add columns. Compare only the columns that exist before the upgrade.
+		columns := sideMigrationColumnSet(ctx, t, db)
+		beforeSessions := sideMigrationRows(ctx, t, db, "sessions", columns)
+		beforeReceipts := sideMigrationRows(ctx, t, db, "session_derivations", columns)
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -304,7 +307,7 @@ func TestSideLineageMigration(t *testing.T) {
 			!bytes.Contains(output, []byte(sideMigrationCrashMarker)) || bytes.Contains(output, []byte("FAIL")) {
 			t.Fatalf("expected migration subprocess to be killed before rename, got %v\n%s", err, output)
 		}
-		checkInterruptedSideLineageUpgrade(ctx, t, path, beforeSessions, beforeReceipts)
+		checkInterruptedSideLineageUpgrade(ctx, t, path, columns, beforeSessions, beforeReceipts)
 
 		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
@@ -315,8 +318,8 @@ func TestSideLineageMigration(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		if !bytes.Equal(beforeSessions, sideMigrationRows(ctx, t, upgraded.db, "sessions")) ||
-			!bytes.Equal(beforeReceipts, sideMigrationRows(ctx, t, upgraded.db, "session_derivations")) {
+		if !bytes.Equal(beforeSessions, sideMigrationRows(ctx, t, upgraded.db, "sessions", columns)) ||
+			!bytes.Equal(beforeReceipts, sideMigrationRows(ctx, t, upgraded.db, "session_derivations", columns)) {
 			t.Fatal("migration changed persisted session or receipt bytes")
 		}
 		if err := store.RequireCurrent(ctx, upgraded.db, MigrationStream()); err != nil {
@@ -411,7 +414,9 @@ func crashSideLineageUpgrade(t *testing.T, path string) {
 	t.Fatal("migration subprocess finished without reaching the crash hook")
 }
 
-func checkInterruptedSideLineageUpgrade(ctx context.Context, t *testing.T, path string, sessions, receipts []byte) {
+func checkInterruptedSideLineageUpgrade(
+	ctx context.Context, t *testing.T, path string, columns map[string][]string, sessions, receipts []byte,
+) {
 	t.Helper()
 	db, err := store.OpenSQLiteDatabase(ctx, path, nil)
 	if err != nil {
@@ -426,15 +431,43 @@ func checkInterruptedSideLineageUpgrade(ctx context.Context, t *testing.T, path 
 	if err != nil || status.Version != 209 || status.AppliedCount != 209 {
 		t.Fatalf("interrupted migration status = %+v, %v, want version 209 with 209 applied migrations", status, err)
 	}
-	if !bytes.Equal(sessions, sideMigrationRows(ctx, t, db, "sessions")) ||
-		!bytes.Equal(receipts, sideMigrationRows(ctx, t, db, "session_derivations")) {
+	if !bytes.Equal(sessions, sideMigrationRows(ctx, t, db, "sessions", columns)) ||
+		!bytes.Equal(receipts, sideMigrationRows(ctx, t, db, "session_derivations", columns)) {
 		t.Fatal("interrupted migration changed persisted session or receipt bytes")
 	}
 }
 
-func sideMigrationRows(ctx context.Context, t *testing.T, db *sql.DB, table string) []byte {
+func sideMigrationColumnSet(ctx context.Context, t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
-	rows, err := db.QueryContext(ctx, "SELECT * FROM "+table+" ORDER BY 1,2")
+	columns := map[string][]string{}
+	for _, table := range []string{"sessions", "session_derivations"} {
+		rows, err := db.QueryContext(ctx, "SELECT name FROM pragma_table_info(?) ORDER BY cid", table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(errors.Join(err, rows.Close()))
+			}
+			columns[table] = append(columns[table], name)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return columns
+}
+
+func sideMigrationRows(
+	ctx context.Context, t *testing.T, db *sql.DB, table string, columns map[string][]string,
+) []byte {
+	t.Helper()
+	quoted := make([]string, 0, len(columns[table]))
+	for _, column := range columns[table] {
+		quoted = append(quoted, fmt.Sprintf("%q", column))
+	}
+	rows, err := db.QueryContext(ctx, "SELECT "+strings.Join(quoted, ",")+" FROM "+table+" ORDER BY 1,2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,14 +476,14 @@ func sideMigrationRows(ctx context.Context, t *testing.T, db *sql.DB, table stri
 			t.Error(err)
 		}
 	}()
-	columns, err := rows.Columns()
+	names, err := rows.Columns()
 	if err != nil {
 		t.Fatal(err)
 	}
 	all := [][]any{}
 	for rows.Next() {
-		values := make([]any, len(columns))
-		dest := make([]any, len(columns))
+		values := make([]any, len(names))
+		dest := make([]any, len(names))
 		for i := range dest {
 			dest[i] = &values[i]
 		}
@@ -476,7 +509,8 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		ctx := globalMigrationTestContext(t)
-		rootPage := seedSessionAnnotationMigration(t, path, "00240_schema.sql")
+		assertSessionMigrationKeepsTable(t, "00240_schema.sql")
+		seedSessionAnnotationMigration(t, path, "00240_schema.sql")
 		for range 2 {
 			db, err := openGlobalMigrationUpgrade(t, path)
 			if err != nil {
@@ -487,7 +521,7 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			assertSessionAnnotationUpgrade(t, db, rootPage)
+			assertSessionAnnotationUpgrade(t, db)
 			if err := db.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -532,12 +566,29 @@ func seedSessionAnnotationMigration(t *testing.T, path, next string) int {
 	return sessionTableRootPage(t, db)
 }
 
-func assertSessionAnnotationUpgrade(t *testing.T, db *GlobalDB, rootPage int) {
+// assertSessionMigrationKeepsTable checks that the migration named next alters
+// sessions in place. Later migrations in the stream may still rebuild the table.
+func assertSessionMigrationKeepsTable(t *testing.T, next string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	rootPage := seedSessionAnnotationMigration(t, path, next)
+	db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixThrough(t, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if got := sessionTableRootPage(t, db); got != rootPage {
+		t.Fatalf("sessions root page after %s = %d, want %d", next, got, rootPage)
+	}
+}
+
+func assertSessionAnnotationUpgrade(t *testing.T, db *GlobalDB) {
 	t.Helper()
 	ctx := t.Context()
-	if got := sessionTableRootPage(t, db.db); got != rootPage {
-		t.Fatalf("sessions root page = %d, want %d", got, rootPage)
-	}
 	var rows, unannotated int
 	if err := db.db.QueryRowContext(ctx, `SELECT COUNT(*), SUM(
 		annotation_namespace IS NULL AND annotation_key IS NULL AND annotation_kind IS NULL AND
@@ -574,7 +625,8 @@ func sessionTableRootPage(t *testing.T, db *sql.DB) int {
 func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-	rootPage := seedSessionAnnotationMigration(t, path, "00241_schema.sql")
+	assertSessionMigrationKeepsTable(t, "00241_schema.sql")
+	seedSessionAnnotationMigration(t, path, "00241_schema.sql")
 	ctx := globalMigrationTestContext(t)
 	for range 2 {
 		db, err := openGlobalMigrationUpgrade(t, path)
@@ -586,7 +638,7 @@ func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		assertSessionAnnotationUpgrade(t, db, rootPage)
+		assertSessionAnnotationUpgrade(t, db)
 		var defaults int
 		if err := db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE stop_actor IS NULL AND stop_seq = 0").
 			Scan(&defaults); err != nil || defaults != 2 {

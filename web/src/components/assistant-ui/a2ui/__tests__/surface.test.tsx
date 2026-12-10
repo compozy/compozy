@@ -45,6 +45,39 @@ describe("SurfaceMarkdown", () => {
 });
 
 describe("SessionSurfacePart", () => {
+  it("Should preserve input focus when a surface revision updates", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["input", "text"] },
+      { id: "input", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={payload({ components, data_model: { name: "Ana" } })} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    input.focus();
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components: components.map(component =>
+                component.id === "text" ? { ...component, text: "Updated" } : component
+              ),
+              data_model: { name: "Ana" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("Updated")).toBeInTheDocument();
+    expect(input).toHaveFocus();
+  });
   it("Should submit the edited model through the official action boundary", async () => {
     vi.mocked(submitSurfaceAction).mockResolvedValueOnce({
       status: "queued",

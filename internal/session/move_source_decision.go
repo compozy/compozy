@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -285,7 +286,7 @@ func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionM
 				return err
 			}
 			s.manager.logger.Warn("session move runtime resume failed", "move_id", row.MoveID, "error", err)
-			row.RuntimeResume = "failed"
+			row.RuntimeResume = store.MoveFailed
 			s.env.CancelMonitors(row.SessionID)
 		} else {
 			row.RuntimeResume = "resumed"
@@ -441,6 +442,11 @@ func (m *Manager) recordSessionMoveMarker(ctx context.Context, id, kind, key, su
 		ID: eventID, SessionID: id, TurnID: eventID, Type: event.Type, AgentName: meta.AgentName,
 		Content: content, Timestamp: event.Timestamp,
 	})
+	if errors.Is(err, sessiondb.ErrEventIdentityCollision) {
+		// The ID is unique per move and marker kind. A retry records a new timestamp, so the
+		// stored row differs, but it already holds this marker.
+		return nil
+	}
 	if err == nil && inserted {
 		m.publishSessionEventByID(ctx, id, persisted)
 	}

@@ -200,6 +200,8 @@ type Manager struct {
 	conversationFinalizing        map[string]chan struct{}
 	conversationOperationMu       sync.Mutex
 	conversationOperationLocks    map[string]*conversationOperationLock
+	moveAdmissionMu               sync.Mutex
+	moveAdmissionGates            map[string]*moveAdmissionGate
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
 	pendingPromptAdmissions       map[string]int

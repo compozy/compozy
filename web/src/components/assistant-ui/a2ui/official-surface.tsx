@@ -12,9 +12,7 @@ export interface SurfaceActionEvent {
 }
 
 function createSurface(data: SurfacePayload) {
-  if (data.catalog_id && data.catalog_id !== officialCatalog.id) return null;
-  if (data.components?.some(component => !officialCatalog.components.has(component.component)))
-    return null;
+  if (!isSupported(data)) return null;
   const processor = new MessageProcessor([officialCatalog]);
   try {
     processor.processMessages([
@@ -40,6 +38,13 @@ function createSurface(data: SurfacePayload) {
   }
 }
 
+function isSupported(data: SurfacePayload) {
+  return (
+    (!data.catalog_id || data.catalog_id === officialCatalog.id) &&
+    !data.components?.some(component => !officialCatalog.components.has(component.component))
+  );
+}
+
 export function OfficialSurface({
   data,
   disabled,
@@ -50,6 +55,19 @@ export function OfficialSurface({
   onAction: (action: SurfaceActionEvent) => void;
 }) {
   const [instance] = useState(() => createSurface(data));
+  useEffect(() => {
+    if (!instance || !isSupported(data)) return;
+    instance.processor.processMessages([
+      {
+        version: "1.0",
+        updateDataModel: { surfaceId: data.surface_id, path: "/", value: data.data_model ?? {} },
+      },
+      {
+        version: "1.0",
+        updateComponents: { surfaceId: data.surface_id, components: data.components ?? [] },
+      },
+    ] as never);
+  }, [instance, data]);
   useEffect(() => {
     if (!instance) return;
     const subscription = instance.surface.onAction.subscribe(action => {
@@ -62,7 +80,7 @@ export function OfficialSurface({
     });
     return () => subscription.unsubscribe();
   }, [instance, onAction]);
-  if (!instance) {
+  if (!instance || !isSupported(data)) {
     return (
       <div role="status">
         <p>Unsupported surface {data.surface_id}</p>

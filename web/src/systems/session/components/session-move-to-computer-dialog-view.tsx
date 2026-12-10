@@ -210,7 +210,6 @@ function MoveCaptureDetails({
   sourceName: string;
   target: SessionMoveTargetRow | null;
 }) {
-  const hasIgnoredNote = notes.some(note => note.kind === "ignored-not-copied");
   return (
     <SessionMoveSection
       data-testid="session-move-what-moves"
@@ -218,7 +217,6 @@ function MoveCaptureDetails({
         <>
           Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
           {sourceName} becomes read-only.
-          {hasIgnoredNote ? " Ignored files such as .env are not copied." : ""}
         </>
       }
       helpLabel="About what moves"

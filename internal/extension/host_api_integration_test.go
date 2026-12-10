@@ -564,9 +564,9 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 
 	t.Run("Should start a stopped target and rebind a released target", func(t *testing.T) {
 		t.Parallel()
-		env := newPromptAdmissionHostAPIEnv(t, session.WithSessionSupervision(
-			compozyconfig.SessionSupervisionConfig{IdleReleaseAfter: time.Minute},
-		))
+		supervision := compozyconfig.DefaultSessionSupervisionConfig()
+		supervision.IdleReleaseAfter = time.Minute
+		env := newPromptAdmissionHostAPIEnv(t, session.WithSessionSupervision(supervision))
 		env.driver.canLoad = true
 		for _, name := range session.WorkSignalKindValues() {
 			kind := session.WorkSignalKind(name)
@@ -1141,6 +1141,7 @@ func seedWorktreeOwner(t *testing.T, env *hostAPITestEnv, item *worktree.Worktre
 	lead := storepkg.SessionInfo{
 		ID: "landing-session", ProfileID: storepkg.DefaultProfileID, WorkspaceID: env.workspaceID,
 		State: string(session.StateActive), SessionType: string(session.SessionTypeUser), AgentName: "coder",
+		RuntimeStatus: storepkg.SessionRuntimeUnbound,
 	}
 	owner := lead
 	owner.ID, owner.WorktreeID = "worktree-owner-"+item.ID, item.ID

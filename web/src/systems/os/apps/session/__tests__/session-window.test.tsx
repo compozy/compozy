@@ -150,6 +150,7 @@ import type { OsDesktopRuntimeStore } from "../../../lib/os-types";
 import { SessionNotFoundError, useArchiveSession, type SessionPayload } from "@/systems/session";
 import { archiveSession } from "@/systems/session/adapters/session-api";
 import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
+import { computerMoveFixture } from "@/systems/session/mocks/session-move-fixtures";
 
 let queryClient: QueryClient;
 
@@ -510,6 +511,25 @@ describe("SessionWindow", () => {
       expect(userRetireSession).toHaveBeenCalledExactlyOnceWith("session:sess-1", "sess-1")
     );
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  // Session move S5/S8: the move archives the sealed source copy. The window keeps it readable
+  // until its host follows the move to the new computer.
+  it("Should keep the window on a copy a move sealed and archived", async () => {
+    const { rerender } = render(<SessionWindow windowId="session:sess-1" />);
+
+    const sealed = {
+      ...session,
+      archived_at: "2026-12-08T21:30:14Z",
+      computer_move: computerMoveFixture(),
+    };
+    queryState.data = sealed;
+    rerender(<SessionWindow windowId="session:sess-1" />);
+
+    expect(sessionWindowViewSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ session: queryState.data })
+    );
+    expect(userRetireSession).not.toHaveBeenCalled();
   });
 
   it("Should keep a session opened already archived", async () => {

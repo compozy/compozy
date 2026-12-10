@@ -2,8 +2,9 @@ package session
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
+	"os"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -32,6 +33,25 @@ func holdMoveTurn(t *testing.T, source *Session) func() {
 	})
 	t.Cleanup(release)
 	return release
+}
+
+// recordExitedProviderProcess replaces the fake provider PID 1 with a PID that has exited. After a
+// daemon restart, the freeze proves the old provider exited. A probe of PID 1 cannot prove that.
+func recordExitedProviderProcess(t *testing.T, source *Session) {
+	t.Helper()
+	metaPath := store.SessionMetaFile(source.SessionDir())
+	meta, err := store.ReadSessionMeta(metaPath)
+	requireMoveOK(t, err)
+	if meta.Liveness == nil || meta.Liveness.SubprocessPID == 0 {
+		return
+	}
+	exe, err := os.Executable()
+	requireMoveOK(t, err)
+	exited := exec.CommandContext(t.Context(), exe, "-test.run=^$")
+	exited.Env = append(os.Environ(), "COMPOZY_TEST_SESSION_STOP_HELPER=1")
+	requireMoveOK(t, exited.Run())
+	meta.Liveness.SubprocessPID = exited.Process.Pid
+	requireMoveOK(t, store.WriteSessionMeta(metaPath, &meta))
 }
 
 func fixtureMoveCapture(_ context.Context, input worktree.CaptureOptions) (worktree.MoveCapture, error) {
@@ -241,6 +261,7 @@ func TestPendingSessionMoveReplaysAdmittedJSONAfterRestart(t *testing.T) {
 			release()
 			if tc.restart {
 				requireMoveOK(t, h.manager.Shutdown(t.Context()))
+				recordExitedProviderProcess(t, source)
 				restarted := *h
 				restarted.driver = newFakeDriver()
 				db := moves.journal.(*globaldb.GlobalDB)
@@ -357,9 +378,10 @@ func TestPendingSessionMoveWriterConfirmation(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MoveExporting, replay.Phase)
 		requireMoveEqual(t, int32(2), stopped.Load())
-		var original MoveAdmission
-		requireMoveOK(t, json.Unmarshal([]byte(replay.AdmittedJSON), &original))
-		requireMoveEqual(t, input.Admission, original)
+		// The journal keeps the canonical admission bytes. JSON v2 writes a nil list as [].
+		admitted, _, err := moveJSON(input.Admission)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, string(admitted), replay.AdmittedJSON)
 	})
 }
 

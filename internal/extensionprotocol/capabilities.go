@@ -22,7 +22,8 @@ const (
 	CapabilityProvideTranscriptComponentProvider = "transcript.component_provider"
 )
 
-const TranscriptComponentsFloor = "0.9.0"
+// TranscriptComponentsFloor is the first release that renders transcript components.
+const TranscriptComponentsFloor = "0.8.5"
 
 // ExtensionServiceMethod identifies one Compozy -> extension capability service request.
 type ExtensionServiceMethod string

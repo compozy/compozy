@@ -178,6 +178,8 @@ func (s *MoveService) recreateMoveMonitors(
 			continue
 		}
 		if err := s.env.RecreatePRMonitor(ctx, row.SessionID, row.MoveID, watch); err != nil {
+			s.manager.logger.Warn("session move monitor recreation failed", "move_id", row.MoveID,
+				"pull_request", watch.Number, "error", diagnostics.RedactAndBound(err.Error(), 2048))
 			lines = append(lines, fmt.Sprintf("Couldn't watch PR #%d on %s.", watch.Number, name))
 			resources.MonitorsCanceled = append(
 				resources.MonitorsCanceled,

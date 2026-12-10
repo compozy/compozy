@@ -35,12 +35,11 @@ export function SessionSurfacePart({ data }: { data: SurfacePayload }) {
       </Card>
     );
   }
-  return <SurfaceCard key={`${data.surface_id}:${data.revision}`} data={data} />;
+  return <SurfaceCard key={data.surface_id} data={data} />;
 }
 
 /**
- * One revision of a live surface. Keyed by revision so a model update remounts
- * the card with fresh local state instead of resetting it in an effect.
+ * One live surface, retained across revisions so input focus stays in place.
  */
 function SurfaceCard({ data }: { data: SurfacePayload }) {
   const scope = useSessionSurfaceScope();

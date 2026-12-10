@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { use, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import { dismissSessionMoveRequest } from "../adapters/session-move-api";
+import { SessionMoveFollowContext } from "../contexts/session-move-to-computer-context-value";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionMoveRequestStatus } from "../lib/session-move-state";
 import type { SessionMoveRequestStatus } from "../lib/session-move-view";
@@ -35,13 +36,18 @@ export function useSessionMoveRequestDock(input: {
   const [confirming, setConfirming] = useState(false);
   const access = useSessionMoveAccess();
   const queryClient = useQueryClient();
+  // The card unmounts before the move lands, so the window host follows the move it starts (S8).
+  const follow = use(SessionMoveFollowContext);
+  const onStarted = follow
+    ? (moveId: string) => follow({ moveId, source: session, sourceComputer: computerId })
+    : null;
   const dialog = useSessionMoveDialog({
     source: session,
     sourceComputer: computerId,
     requestId: request.request_id,
     preferredTarget: request.computer?.id ?? null,
     onClose: () => setConfirming(false),
-    openInThisWindow: input.openInThisWindow,
+    ...(onStarted ? { onStarted } : { openInThisWindow: input.openInThisWindow }),
   });
   const dismiss = useMutation({
     mutationFn: () =>
