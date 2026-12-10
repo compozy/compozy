@@ -1442,4 +1442,46 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			t.Fatalf("response = %+v, want the eighth option", response)
 		}
 	})
+
+	t.Run("Should keep exactly eight options without a drop", func(t *testing.T) {
+		t.Parallel()
+
+		schema := `{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Questions",
+			"requestedSchema":{"type":"object","properties":{
+				"q0":{"type":"string","title":"Region","oneOf":[
+					{"const":"r1","title":"One"},
+					{"const":"r2","title":"Two"},
+					{"const":"r3","title":"Three"},
+					{"const":"r4","title":"Four"},
+					{"const":"r5","title":"Five"},
+					{"const":"r6","title":"Six"},
+					{"const":"r7","title":"Seven"},
+					{"const":"r8","title":"Eight"}
+				]}
+			}}
+		}`
+		proc := newElicitationTestProcess(t)
+		var asked toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(
+			_ context.Context,
+			question toolspkg.ClarifyQuestion,
+		) (toolspkg.ClarifyAnswer, error) {
+			asked = question
+			return toolspkg.ClarifyAnswer{Choice: new(7)}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		if len(asked.Choices) != 8 || asked.TruncatedChoices != 0 {
+			t.Fatalf("asked = %#v, want 8 choices with nothing dropped", asked)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Accept == nil || response.Accept.Content["q0"] != "r8" {
+			t.Fatalf("response = %+v, want the eighth option", response)
+		}
+	})
 }
