@@ -72,7 +72,9 @@ func storeHasSwarmWork(ctx context.Context, path string) (live bool, err error) 
 		return live, err
 	}
 	var hasQueue bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'capture_asset_deletes')").Scan(&hasQueue); err != nil || !hasQueue {
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'capture_asset_deletes')").
+		Scan(&hasQueue); err != nil ||
+		!hasQueue {
 		return false, err
 	}
 	err = db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM capture_asset_deletes)").Scan(&live)

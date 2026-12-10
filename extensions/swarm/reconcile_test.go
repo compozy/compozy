@@ -334,7 +334,10 @@ func testReconcileOrphanCheckout(t *testing.T) {
 	owned.Archived = true
 	setReconcileCatalog(t, host, lead, owned, shared)
 	requireReconciliation(t, p, c, time.Now())
-	if len(removals) != 2 || number(t, c.db, "SELECT COUNT(*) FROM orphan_checkout_cleanup WHERE disposition = 'removed'") != 1 || removals[0].WorkspaceID != c.workspace || removals[0].WorktreeID != owned.WorktreeID ||
+	if len(removals) != 2 ||
+		number(t, c.db, "SELECT COUNT(*) FROM orphan_checkout_cleanup WHERE disposition = 'removed'") != 1 ||
+		removals[0].WorkspaceID != c.workspace ||
+		removals[0].WorktreeID != owned.WorktreeID ||
 		removals[0].LandedIn == nil ||
 		removals[0].LandedIn.SessionID != lead.ID {
 		t.Fatalf("orphan checkout removals = %+v", removals)

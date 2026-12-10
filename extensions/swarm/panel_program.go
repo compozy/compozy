@@ -126,7 +126,8 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 	input := v.input
 	if id == panelHistoryOlder || id == panelHistoryNewer {
 		header := v.tree.Header
-		if header == nil || !slices.ContainsFunc(header.Filters, func(filter contracts.PanelFilter) bool { return filter.ID == id }) {
+		if header == nil ||
+			!slices.ContainsFunc(header.Filters, func(filter contracts.PanelFilter) bool { return filter.ID == id }) {
 			return nil
 		}
 		if id == panelHistoryOlder {
@@ -140,7 +141,8 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 	input.selection = swarmPanelSelection{}
 	input.messages, input.member = panelMessageQuery{}, ""
 	// The first option follows the session's latest swarm as new swarms start.
-	if header := v.tree.Header; input.historyOffset == 0 && header != nil && len(header.Filters) > 0 && header.Filters[0].ID == id {
+	if header := v.tree.Header; input.historyOffset == 0 && header != nil && len(header.Filters) > 0 &&
+		header.Filters[0].ID == id {
 		input.SwarmID = ""
 	}
 	if err := v.update(ctx, input, event.Updates); err != nil {
@@ -196,7 +198,11 @@ func (v *swarmPanelView) resetTree(next contracts.Panel, updates sdk.PanelSessio
 	return nil
 }
 
-func (p *provider) refreshPanelViews(ctx context.Context, workspace string, catalog map[string]contracts.AnnotatedSessionSummary) {
+func (p *provider) refreshPanelViews(
+	ctx context.Context,
+	workspace string,
+	catalog map[string]contracts.AnnotatedSessionSummary,
+) {
 	refresh := newPanelRefresh()
 	refresh.catalog = catalog
 	refresh.background = true

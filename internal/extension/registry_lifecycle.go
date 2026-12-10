@@ -208,10 +208,15 @@ func (r *Registry) DisableProfileIfLifecycleToken(name, profileID, expectedToken
 	}
 	disabled := false
 	if err := store.ExecuteWrite(registryContext(), r.db, func(ctx context.Context, tx *store.WriteTx) error {
-		result, err := tx.ExecContext(ctx, `INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled)
+		result, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled)
 			SELECT name, ?, 0 FROM extensions WHERE name = ? AND lifecycle_token = ?
 			ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0`,
-			profileID, name, strings.TrimSpace(expectedToken))
+			profileID,
+			name,
+			strings.TrimSpace(expectedToken),
+		)
 		if err != nil {
 			return err
 		}

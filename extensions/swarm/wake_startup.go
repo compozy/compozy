@@ -61,7 +61,8 @@ func (p *provider) queueSessionChange(frame *sdk.SessionChangedNotification) {
 	}
 	last := w.notices[key][frame.SessionID]
 	// A later generic catalog event must not erase an explicit stop before it is applied.
-	if last == nil || last.StoppedBy != stopActorHuman || frame.StoppedBy == stopActorHuman && frame.StopSeq >= last.StopSeq {
+	if last == nil || last.StoppedBy != stopActorHuman ||
+		frame.StoppedBy == stopActorHuman && frame.StopSeq >= last.StopSeq {
 		copy := *frame
 		w.notices[key][frame.SessionID] = &copy
 	}

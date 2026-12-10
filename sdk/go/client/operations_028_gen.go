@@ -157,10 +157,11 @@ func (c *Client) OpenSessionComponentLive(ctx context.Context, params OpenSessio
 
 // OpenSessionPanelParams carries the path, query, and header parameters.
 type OpenSessionPanelParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Panel       string  `url:"panel"`
-	Profile     *string `url:"profile"`
+	WorkspaceID             string  `url:"workspace_id"`
+	SessionID               string  `url:"session_id"`
+	Panel                   string  `url:"panel"`
+	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
+	Profile                 *string `url:"profile"`
 }
 
 // OpenSessionPanel Open a live session panel Experimental: pin the exact SDK version.

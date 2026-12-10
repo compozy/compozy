@@ -31,7 +31,12 @@ func failure(code, message string, data details) *sdk.RPCError {
 		category = "tool_denied"
 	case codeRuntimeUnavailable:
 		category = "tool_unavailable"
-	case codeSwarmState, "already_in_swarm", "session_annotated_by_other", "name_taken", "limit_live_members", "limit_lifetime_members":
+	case codeSwarmState,
+		"already_in_swarm",
+		"session_annotated_by_other",
+		"name_taken",
+		"limit_live_members",
+		"limit_lifetime_members":
 		category = "tool_conflict"
 	}
 	return sdk.NewRPCError(-32010, message, details{

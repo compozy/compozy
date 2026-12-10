@@ -127,7 +127,11 @@ func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 			details{fieldLimit: limit, "live": live, "adding": adding})
 	}
 	if lifetime >= maxLifetimeMembers {
-		return 0, failure("limit_lifetime_members", "The swarm reached its lifetime member limit.", details{fieldLimit: maxLifetimeMembers})
+		return 0, failure(
+			"limit_lifetime_members",
+			"The swarm reached its lifetime member limit.",
+			details{fieldLimit: maxLifetimeMembers},
+		)
 	}
 	return epoch, nil
 }

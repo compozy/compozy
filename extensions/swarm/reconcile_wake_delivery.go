@@ -8,7 +8,12 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-func recoverAbandonedWakes(ctx context.Context, c call, swarmID string, catalog map[string]contracts.AnnotatedSessionSummary) error {
+func recoverAbandonedWakes(
+	ctx context.Context,
+	c call,
+	swarmID string,
+	catalog map[string]contracts.AnnotatedSessionSummary,
+) error {
 	ids, err := abandonedWakeIDs(ctx, c.db, swarmID)
 	if err != nil || len(ids) == 0 {
 		return err

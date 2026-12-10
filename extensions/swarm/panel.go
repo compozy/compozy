@@ -173,7 +173,12 @@ func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested 
 	return id, err
 }
 
-func panelHistory(ctx context.Context, db *swarmStore, sessionID string, offset int) (options []contracts.PanelFilter, err error) {
+func panelHistory(
+	ctx context.Context,
+	db *swarmStore,
+	sessionID string,
+	offset int,
+) (options []contracts.PanelFilter, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, title, COALESCE(finished_at, '') FROM swarms
 		WHERE lead_session_id = ? AND state <> 'starting'
 		ORDER BY state = 'finished', created_at DESC, rowid DESC LIMIT ? OFFSET ?`, sessionID, panelHistoryPageSize+1, offset)

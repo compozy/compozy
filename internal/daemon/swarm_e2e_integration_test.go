@@ -224,7 +224,8 @@ func TestDaemonSwarmRetire(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("member checkout was not created: %v", err)
 		}
-		if branch == "" || strings.TrimSpace(runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch)) == "" {
+		if branch == "" ||
+			strings.TrimSpace(runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch)) == "" {
 			t.Fatalf("expected a local branch for the new member: %q", branch)
 		}
 		sendSwarmFixturePrompt(t, ctx, h, member, terminalPrompt)

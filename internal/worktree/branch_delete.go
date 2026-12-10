@@ -258,7 +258,12 @@ func (s *Service) branchMerged(ctx context.Context, root, branch string) bool {
 
 // reclaimLandedExtensionBranch runs under the repository lock after guarded
 // removal verified landing. The merged-only Git delete also checks the current tip.
-func (s *Service) reclaimLandedExtensionBranch(ctx context.Context, workspace Workspace, item Worktree, landingSession string) {
+func (s *Service) reclaimLandedExtensionBranch(
+	ctx context.Context,
+	workspace Workspace,
+	item Worktree,
+	landingSession string,
+) {
 	branch := strings.TrimSpace(item.Branch)
 	if branch == "" {
 		return
@@ -272,7 +277,14 @@ func (s *Service) reclaimLandedExtensionBranch(ctx context.Context, workspace Wo
 	}
 	// Git consults an upstream when present. Also verify the current tip
 	// against the actual landing checkout before asking Git to delete it.
-	if _, _, err := s.runner.Run(ctx, landing, "merge-base", "--is-ancestor", "refs/heads/"+branch, removalHeadRef); err != nil {
+	if _, _, err := s.runner.Run(
+		ctx,
+		landing,
+		"merge-base",
+		"--is-ancestor",
+		"refs/heads/"+branch,
+		removalHeadRef,
+	); err != nil {
 		return
 	}
 	if _, _, err := s.runner.Run(ctx, landing, "branch", "-d", "--", branch); err != nil {

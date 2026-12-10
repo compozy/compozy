@@ -14,7 +14,11 @@ func (p *provider) refreshPanels(ctx context.Context, workspace string, host ses
 		slog.DebugContext(ctx, "Could not open Swarm panel store", "workspace_id", workspace, "error", err)
 		return
 	}
-	c := call{db: db, host: pacedHost{sessionHost: host, budget: &db.hostBudget, background: true}, workspace: workspace}
+	c := call{
+		db:        db,
+		host:      pacedHost{sessionHost: host, budget: &db.hostBudget, background: true},
+		workspace: workspace,
+	}
 	catalog, err := annotatedSessions(ctx, c, "")
 	if err == nil {
 		p.refreshPanelBadges(ctx, c, catalog)

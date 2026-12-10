@@ -31,7 +31,8 @@ func stopReadOnlySwarm(ctx context.Context, c call, in controlInput) (stopResult
 	}
 	var members []lifecycleMember
 	for _, row := range catalog {
-		if row.Annotation.Namespace == Name && row.Annotation.Key == id && row.Annotation.Kind == roleMember && row.CreatedByExtension {
+		if row.Annotation.Namespace == Name && row.Annotation.Key == id && row.Annotation.Kind == roleMember &&
+			row.CreatedByExtension {
 			members = append(members, lifecycleMember{name: row.Annotation.Name, sessionID: row.ID})
 		}
 	}

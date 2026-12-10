@@ -72,7 +72,10 @@ func TestDaemonE2EExtensionViewProgramFixture(t *testing.T) {
 		} {
 			workspace := string(partition)
 			client := registerViewProgramClientInWorkspace(t, ctx, harness, workspace, "view-client-"+workspace)
-			reserved = append(reserved, openViewProgramInWorkspace(t, ctx, harness, workspace, client.AttachmentToken, nil))
+			reserved = append(
+				reserved,
+				openViewProgramInWorkspace(t, ctx, harness, workspace, client.AttachmentToken, nil),
+			)
 		}
 		if openedA.ViewSession == openedB.ViewSession || openedA.StreamToken == openedB.StreamToken {
 			t.Fatalf("two client sessions share identity: A=%#v B=%#v", openedA, openedB)
