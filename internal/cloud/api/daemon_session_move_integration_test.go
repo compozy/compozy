@@ -656,6 +656,8 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 			return len(items) == 1 && items[0].Status == "fired" &&
 				bytes.Contains(log.body, []byte("Wake deferred by the move"))
 		})
+		// The wake starts a turn. A prompt sent during that turn is queued with 202, so wait for idle.
+		waitMoveIdle(t, lab.source, lab.sourceWorkspace, id, "Wake deferred by the move")
 		assertMoveSourceWritable(t, lab, id)
 		lab.target.uds(t, http.MethodGet, controllerSessions+"/"+target.Row.TargetSessionID, nil).
 			expect(t, http.StatusNotFound, "")

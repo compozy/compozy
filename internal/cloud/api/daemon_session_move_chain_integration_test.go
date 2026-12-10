@@ -206,7 +206,7 @@ func chainMoveRequest(source, id, target string) contract.StartComputerMoveReque
 
 func waitMoveIdle(t *testing.T, host daemonAccountFixture, workspaceID, id, continuation string) {
 	t.Helper()
-	testutil.Eventually(t, "arrived session becomes eligible to move", 15*time.Second, func() bool {
+	testutil.Eventually(t, "session settles idle after the given turn", 15*time.Second, func() bool {
 		transcript := host.uds(t, http.MethodGet, moveFixtureTranscriptPath(workspaceID, id), nil)
 		if transcript.StatusCode != http.StatusOK || !bytes.Contains(transcript.body, []byte(continuation)) {
 			return false
