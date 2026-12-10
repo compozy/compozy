@@ -29,8 +29,13 @@ import type {
   PendingApprovalFixture,
   RemoteScope,
 } from "../mocks/remote-computers-types";
+import { useRemoteLink } from "./use-remote-link";
 
 const HOSTED_ROUTE_POLL_INTERVAL_MS = 1_500;
+
+function isUnlinkedRemoteHostError(error: unknown) {
+  return error instanceof RemoteHostApiError && error.code === "remote_not_linked";
+}
 
 export function useLocalRemoteControls({
   signedIn,
@@ -45,7 +50,7 @@ export function useLocalRemoteControls({
 }) {
   const queryClient = useQueryClient();
 
-  const remoteStatusQuery = useQuery(remoteStatusOptions(signedIn));
+  const remoteStatusQuery = useQuery(remoteStatusOptions());
   const remoteEnabled = Boolean(remoteStatusQuery.data?.enabled);
   const remoteDevicesQuery = useQuery(remoteDevicesOptions(signedIn && remoteEnabled));
   const accountApprovalsQuery = useQuery(accountApprovalsOptions(signedIn && remoteEnabled));
@@ -117,6 +122,24 @@ export function useLocalRemoteControls({
     }
   );
 
+  const reportRemoteError = (err: unknown, fallback: string) => {
+    if (
+      err instanceof RemoteHostApiError &&
+      (err.code === "plan_required" || err.code === "plan_limit_reached")
+    ) {
+      toast.error(
+        err.code === "plan_limit_reached"
+          ? "Free includes 1 remote computer. Upgrade to Pro for unlimited computers."
+          : err.message
+      );
+      onPlanRequired?.();
+      return;
+    }
+    toast.error(err instanceof Error ? err.message : fallback);
+  };
+  const remoteLink = useRemoteLink({
+    onError: err => reportRemoteError(err, "Could not link this computer."),
+  });
   const remotePatchMutation = useMutation({
     mutationFn: (body: Parameters<typeof patchRemoteStatus>[0]) => patchRemoteStatus(body),
     onSuccess: () => {
@@ -124,20 +147,9 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
     },
-    onError: err => {
-      if (
-        err instanceof RemoteHostApiError &&
-        (err.code === "plan_required" || err.code === "plan_limit_reached")
-      ) {
-        toast.error(
-          err.code === "plan_limit_reached"
-            ? "Free includes 1 remote computer. Upgrade to Pro for unlimited computers."
-            : "Hosted route is part of Pro."
-        );
-        onPlanRequired?.();
-        return;
-      }
-      toast.error(err instanceof Error ? err.message : "Failed to update remote access.");
+    onError: (err, body) => {
+      if (body.enabled === true && isUnlinkedRemoteHostError(err)) return;
+      reportRemoteError(err, "Failed to update remote access.");
     },
   });
 
@@ -267,6 +279,10 @@ export function useLocalRemoteControls({
   return {
     remoteStatus: remoteStatusQuery.data,
     refetchRemoteStatus: remoteStatusQuery.refetch,
+    remoteLinkActivation: remoteLink.activation,
+    cancelRemoteLink: remoteLink.cancel,
+    remoteToggleDisabled:
+      !remoteStatusQuery.data || remoteLink.pending || remotePatchMutation.isPending,
     localDevices,
     localPendingApprovals,
     revokeTarget,
@@ -277,7 +293,21 @@ export function useLocalRemoteControls({
       setRevokeTarget(null);
       setRevokeApprovalFailure(null);
     },
-    handleToggleRemoteEnabled: (next: boolean) => remotePatchMutation.mutate({ enabled: next }),
+    handleToggleRemoteEnabled: (next: boolean) => {
+      if (!remoteStatusQuery.data) return;
+      if (next && !remoteStatusQuery.data.computer_id) {
+        remoteLink.start();
+        return;
+      }
+      remotePatchMutation.mutate(
+        { enabled: next },
+        {
+          onError: error => {
+            if (next && isUnlinkedRemoteHostError(error)) remoteLink.start();
+          },
+        }
+      );
+    },
     handleToggleHostedRoute: (next: boolean) => remotePatchMutation.mutate({ cloud_route: next }),
     handleToggleRequireApproval: (next: boolean) =>
       remotePatchMutation.mutate({ require_device_approval: next }),

@@ -83,7 +83,7 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	f.Helper()
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
-		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade &&
+		name != signInFirstRun && name != signInSignOut && name != remoteLinkSignedOut && name != accountDeletePro && name != gatewayUpgrade &&
 		name != sessionMove {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
@@ -119,8 +119,8 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name == freeUpgrade {
 		return prepareFreeUpgrade(f, db, assets)
 	}
-	if name == signInFirstRun {
-		return prepareSignInFirstRun(f, db)
+	if name == signInFirstRun || name == remoteLinkSignedOut {
+		return prepareSignInFirstRun(f, db, name)
 	}
 	if name == signInSignOut {
 		return prepareSignInSignOut(f, db)

@@ -43,6 +43,34 @@ func TestAccountSignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("Should replay only the current sign-in completion to a reconnecting subscriber", func(t *testing.T) {
+		t.Parallel()
+		cloud := accountCloudStub{start: testGrant, poll: testAuthorized, enroll: testEnroll, profile: testProfile}
+		s, _, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		attempt := startTestLogin(t, s, "google")
+		live, stop := s.SubscribeSignIn()
+		defer stop()
+
+		advanceSignIn(t, clock)
+		completion := SignInEvent{AttemptID: attempt.AttemptID, State: "signed_in"}
+		expectSignIn(t, live, completion)
+
+		resumed, stopResumed := s.SubscribeSignIn()
+		defer stopResumed()
+		expectSignIn(t, resumed, completion)
+
+		if err := s.Logout(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		signedOut, stopSignedOut := s.SubscribeSignIn()
+		defer stopSignedOut()
+		select {
+		case event := <-signedOut:
+			t.Fatalf("unexpected progress after sign-out: %#v", event)
+		default:
+		}
+	})
+
 	for _, tc := range []struct {
 		name  string
 		optIn bool
