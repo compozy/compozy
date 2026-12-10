@@ -185,11 +185,12 @@ export function LaneChart({
     const span = spans.find(item => item.id === defaultInspectedSpanId);
     if (!span) return null;
     const lane = lanes.find(item => item.id === span.lane);
+    const label = span.label ?? span.tone;
     return {
       id: span.id,
       laneTitle: lane?.title ?? span.lane,
-      label: span.label,
-      detail: span.note ?? span.label,
+      label,
+      detail: span.note ?? label,
     };
   });
   const fromMs = Date.parse(range.from);
