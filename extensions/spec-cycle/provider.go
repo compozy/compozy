@@ -41,7 +41,7 @@ type provider struct {
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 	ext := sdk.NewExtension(sdk.ExtensionDefinition{
-		Name: Name, Version: "0.7.0", MinCompozyVersion: "0.8.5",
+		Name: Name, Version: "0.7.0", MinCompozyVersion: "0.3.0-beta.1",
 		Description: "Spec authoring and agent-led delivery in isolated worktrees.",
 		Resources: sdk.DescribeResources{
 			Skills: []sdk.DescribeResourcePath{{Path: "skills"}},

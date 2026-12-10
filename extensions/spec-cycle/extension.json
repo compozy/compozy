@@ -4,7 +4,7 @@
     },
     "extension": {
         "description": "Spec authoring and agent-led delivery in isolated worktrees.",
-        "min_compozy_version": "0.8.5",
+        "min_compozy_version": "0.3.0-beta.1",
         "name": "spec-cycle",
         "version": "0.7.0"
     },
