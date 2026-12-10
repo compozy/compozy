@@ -2284,11 +2284,16 @@ func TestSharedSessionStopOperation(t *testing.T) {
 				dispatchSessionPostCreateFn: func(ctx context.Context, payload hookspkg.SessionPostCreatePayload) (hookspkg.SessionPostCreatePayload, error) {
 					close(entered)
 					<-release
-					ObserveSessionLifecycle(ctx, true, func() { nativeCreates.Add(1) })
+					ObserveSessionLifecycle(ctx, true, func(*Session) { nativeCreates.Add(1) })
 					return payload, nil
 				},
 				dispatchSessionPostStopFn: func(ctx context.Context, payload hookspkg.SessionPostStopPayload) (hookspkg.SessionPostStopPayload, error) {
-					ObserveSessionLifecycle(ctx, false, func() { nativeStops.Add(1) })
+					ObserveSessionLifecycle(ctx, false, func(stopped *Session) {
+						// The native stop observer reads the classification the payload lacks.
+						if stopped != nil && stopped.Info().StopCause == CauseUserRequested {
+							nativeStops.Add(1)
+						}
+					})
 					postStops.Add(1)
 					return payload, nil
 				},
