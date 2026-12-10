@@ -12,7 +12,7 @@ import {
   FINDINGS_BLOCK,
   LANES_BLOCK,
 } from "./panel-history-fixtures";
-import states from "./panel-spec-cycle-states.json";
+import states from "./panel-spec-cycle-states.json" with { type: "json" };
 import {
   BUDGET_METER_BLOCK,
   CHECKS_BLOCK,
