@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/compozy/compozy/internal/session"
@@ -19,6 +20,19 @@ type hostAPIArchiveProcesses interface {
 // WithHostAPIArchiveProcesses enables opt-in process cleanup on sessions/archive.
 func WithHostAPIArchiveProcesses(processes hostAPIArchiveProcesses) HostAPIOption {
 	return func(h *HostAPIHandler) { h.archiveProcesses = processes }
+}
+
+func (h *HostAPIHandler) captureProcessesBeforeStop(ctx context.Context) {
+	if h.archiveProcesses == nil {
+		return
+	}
+	capture, cancel := context.WithTimeout(ctx, sessionprocess.CaptureTimeout)
+	defer cancel()
+	// Record ownership while the agent is still a live ancestor. Stop keeps
+	// processes resumable, and a subsequent archive may ask to terminate them.
+	if _, err := h.archiveProcesses.Refresh(capture); err != nil {
+		slog.WarnContext(ctx, "Could not capture session process ownership before stop", "error", err)
+	}
 }
 
 func (h *HostAPIHandler) archiveAndTerminateProcesses(

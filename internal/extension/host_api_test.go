@@ -943,6 +943,14 @@ func TestHostAPIHandlerSessionsStopStopsSession(t *testing.T) {
 	env.grant("ext-stop", []string{"sessions/stop"}, []string{"session.write"})
 
 	sess := env.createSession(t)
+	captured := false
+	env.handler.archiveProcesses = hostAPIArchiveProcessFixture{refresh: func() {
+		current, err := env.sessions.Status(t.Context(), sess.ID)
+		if err != nil || current.State == session.StateStopped {
+			t.Fatalf("process ownership capture after stop: %+v, %v", current, err)
+		}
+		captured = true
+	}}
 	if _, err := env.call(t, "ext-stop", "sessions/stop", map[string]string{
 		"workspace_id": env.workspaceID,
 		"session_id":   sess.ID,
@@ -950,6 +958,9 @@ func TestHostAPIHandlerSessionsStopStopsSession(t *testing.T) {
 		t.Fatalf("Handle(sessions/stop) error = %v", err)
 	}
 
+	if !captured {
+		t.Fatal("stop did not capture the session process ownership")
+	}
 	info, err := env.sessions.Status(testutil.Context(t), sess.ID)
 	if err != nil {
 		t.Fatalf("sessions.Status(%q) error = %v", sess.ID, err)
@@ -1098,10 +1109,14 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 }
 
 type hostAPIArchiveProcessFixture struct {
+	refresh   func()
 	terminate func(string, sessionprocess.Scope, func(sessionprocess.Owner) bool)
 }
 
 func (f hostAPIArchiveProcessFixture) Refresh(context.Context) (sessionprocess.Snapshot, error) {
+	if f.refresh != nil {
+		f.refresh()
+	}
 	return sessionprocess.Snapshot{Supported: true}, nil
 }
 
