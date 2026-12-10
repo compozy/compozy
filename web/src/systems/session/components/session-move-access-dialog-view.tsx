@@ -1,4 +1,5 @@
 import { Link2, Sparkles } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
 import { ConfirmDialog } from "@compozy/ui";
 
@@ -12,6 +13,9 @@ export interface SessionMoveAccessDialogViewProps {
   /** Opens the upgrade checkout, or the existing "Link this computer" flow. */
   onAction: () => void;
   pending?: boolean;
+  error?: string | null;
+  body?: ReactNode;
+  onOpenComputers?: () => void;
 }
 
 const COPY: Record<
@@ -24,7 +28,7 @@ const COPY: Record<
     confirmLabel: "Upgrade",
   },
   link: {
-    description: "Link this computer to move sessions here.",
+    description: "Link this computer to move sessions between computers.",
     note: "Linking adds this computer to your account, next to the computers you already use.",
     confirmLabel: "Link this computer",
   },
@@ -41,10 +45,19 @@ export function SessionMoveAccessDialogView({
   reason,
   onAction,
   pending = false,
+  error,
+  body,
+  onOpenComputers,
 }: SessionMoveAccessDialogViewProps) {
   const copy = COPY[reason];
   return (
     <ConfirmDialog
+      alternateAction={
+        reason === "link" && error && onOpenComputers
+          ? { label: "Open Computers", onSelect: onOpenComputers }
+          : undefined
+      }
+      body={body}
       cancelLabel="Not now"
       confirmButtonProps={{ "data-testid": "session-move-access-confirm" }}
       confirmIcon={reason === "upgrade" ? Sparkles : Link2}
@@ -55,6 +68,7 @@ export function SessionMoveAccessDialogView({
         "data-reason": reason,
       }}
       description={copy.description}
+      error={error}
       icon={reason === "upgrade" ? Sparkles : Link2}
       iconTone="brand"
       isPending={pending}

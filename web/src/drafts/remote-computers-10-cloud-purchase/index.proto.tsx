@@ -226,7 +226,6 @@ function InteractiveCloudPurchase({
         onManageBilling={() => toast.message("Opening Stripe Customer Portal…")}
         onOpenApp={() => toast.message("Opening CompozyOS…")}
         onOpenLegalLink={handleOpenPurchaseLegalLink}
-        onOpenStatus={() => toast.message("Opened status.compozy.com")}
         onOpenStripe={handleOpenStripe}
         onSelectProvider={handleSelectProvider}
         onSignOut={handleSignOut}

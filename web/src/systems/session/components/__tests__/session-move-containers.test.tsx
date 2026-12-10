@@ -12,10 +12,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
+import { accountKeys } from "@/systems/account";
+import { computerRegistryKeys } from "@/systems/computers";
+import { DEFAULT_REMOTE_STATUS } from "@/systems/computers/mocks/handlers";
 import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
@@ -33,6 +36,7 @@ import {
 } from "../../adapters/session-move-api";
 import type { SessionReleaseCheckoutPreview } from "../../adapters/session-release-checkout-api";
 import { fetchSessionById } from "../../adapters/session-owner-api";
+import { SessionMoveToComputerContext } from "../../contexts/session-move-to-computer-context-value";
 import { useSessionMoveDialog } from "../../hooks/use-session-move-dialog";
 import {
   applySessionMoveEventsToCache,
@@ -44,10 +48,13 @@ import { computerMoveFixture, MOVE_WRITERS_PAYLOAD } from "../../mocks/session-m
 import type { SessionPayload } from "../../types";
 import { SessionMoveComposerSlot } from "../session-move-composer-slot";
 import { SessionMoveRequestDock } from "../session-move-request-dock";
+import { SessionMoveToComputerHost } from "../session-move-to-computer-host";
+
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 
 vi.mock("@tanstack/react-router", async importOriginal => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
 }));
 
 vi.mock("../../adapters/session-move-api", async importOriginal => ({
@@ -171,6 +178,105 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+function MoveHostLauncher() {
+  const request = use(SessionMoveToComputerContext);
+  return (
+    <button type="button" onClick={() => request?.(source)}>
+      Open move
+    </button>
+  );
+}
+
+function stubRemoteLink(link: () => Response) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/remote/link" && request.method === "POST") return link();
+      if (path === "/api/remote") return Response.json(DEFAULT_REMOTE_STATUS);
+      throw new Error("offline in this suite");
+    })
+  );
+}
+
+describe("Link this computer from the move dialog", () => {
+  const unlinked = {
+    ...preflight([]),
+    eligible: false,
+    refusal: { code: "move_requires_linked_computer", message: "Fixture requires a link" },
+  };
+
+  it.each([true, false])(
+    "continues the same move after linking (cached gate: %s)",
+    async cachedGate => {
+      const client = newQueryClient();
+      if (cachedGate) {
+        client.setQueryData(accountKeys.status(), { signed_in: true, plan: "pro" });
+        client.setQueryData(computerRegistryKeys.remoteStatus(), { enabled: false });
+      }
+
+      let linked = false;
+      stubRemoteLink(() => {
+        linked = true;
+        return Response.json({ computer_id: "cmp_controller", enabled: true });
+      });
+      answerPreflight(() => (linked ? preflight([devbox(PERSONAL)]) : unlinked));
+
+      const user = userEvent.setup();
+      render(
+        <SessionMoveToComputerHost>
+          <MoveHostLauncher />
+        </SessionMoveToComputerHost>,
+        {
+          wrapper: providers(client),
+        }
+      );
+      await user.click(screen.getByRole("button", { name: "Open move" }));
+      const confirm = await screen.findByTestId("session-move-access-confirm");
+      if (cachedGate) expect(previewSessionMove).not.toHaveBeenCalled();
+      await user.click(confirm);
+
+      expect(await screen.findByTestId("session-move-dialog")).toBeVisible();
+      await waitFor(() => {
+        const reads = vi
+          .mocked(previewSessionMove)
+          .mock.calls.filter(([body]) => body.target.computer === "");
+        expect(reads).toHaveLength(cachedGate ? 1 : 2);
+        expect(reads.at(-1)?.[0].source).toEqual({ computer: "local", session_id: source.id });
+      });
+      expect(startSessionMove).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    }
+  );
+
+  it("shows the link error and offers Computers settings", async () => {
+    stubRemoteLink(() =>
+      Response.json(
+        { code: "plan_limit_reached", error: "Fixture refused to link" },
+        { status: 402 }
+      )
+    );
+    answerPreflight(() => unlinked);
+
+    const user = userEvent.setup();
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      {
+        wrapper: providers(newQueryClient()),
+      }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    await user.click(await screen.findByTestId("session-move-access-confirm"));
+
+    expect(await screen.findByText("Fixture refused to link")).toBeVisible();
+    expect(navigate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Open Computers" }));
+    expect(navigate).toHaveBeenCalledWith({ to: "/settings/computers" });
+  });
 });
 
 describe("W8: the proposal dock confirms a kept-worktree release", () => {

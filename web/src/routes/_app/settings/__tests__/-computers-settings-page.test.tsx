@@ -1,7 +1,7 @@
 // Suite: Settings → Computers route page composition (S8 / U1, U2, U7)
 // Invariant: ComputersSettingsPage renders loading/error, cloud-unreachable + uninstall banners,
 // This computer controls, Computers list, On your account, Add computer, rename dialogs, and Details panel.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +37,11 @@ import {
   COMPUTERS_PRO,
   LOCAL_COMPUTER,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
-import { migrationNoticesOptions } from "@/systems/computers";
+import {
+  availableComputersOptions,
+  isComputersCloudUnreachableError,
+  migrationNoticesOptions,
+} from "@/systems/computers";
 import { ComputersSettingsPage } from "../-computers-settings-page";
 
 function renderComputersPage() {
@@ -189,10 +193,9 @@ describe("ComputersSettingsPage", () => {
     renderComputersPage();
 
     expect(screen.getByTestId("computers-cloud-unreachable")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Status/i })).toHaveAttribute(
-      "href",
-      "https://status.compozy.com"
-    );
+    expect(
+      within(screen.getByTestId("computers-cloud-unreachable")).queryByRole("link")
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Try again/i }));
     expect(retry).toHaveBeenCalledTimes(1);
 
@@ -392,5 +395,48 @@ describe("ComputersSettingsPage", () => {
     expect(screen.queryByTestId("computers-list")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Sign in/i }));
     expect(goToSignIn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Settings Computers availability", () => {
+  it("retries one Cloud failure before reporting an outage and clears the error on recovery", async () => {
+    const fail = () =>
+      Response.json(
+        { code: "account_cloud_unreachable", error: "Cloud unavailable" },
+        { status: 503 }
+      );
+    const succeed = () => Response.json({ computers: [] });
+    const fetch = vi
+      .fn(async () => succeed())
+      .mockResolvedValueOnce(fail())
+      .mockResolvedValueOnce(succeed())
+      .mockResolvedValueOnce(fail())
+      .mockResolvedValueOnce(fail());
+    vi.stubGlobal("fetch", fetch);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const observer = new QueryObserver(client, availableComputersOptions(false));
+    const outage = vi.fn();
+    const unsubscribe = observer.subscribe(result => {
+      if (isComputersCloudUnreachableError(result.error)) outage();
+    });
+    try {
+      expect((await observer.refetch()).data).toEqual({ computers: [] });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(outage).not.toHaveBeenCalled();
+
+      const failure = await observer.refetch();
+      expect(isComputersCloudUnreachableError(failure.error)).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(outage).toHaveBeenCalled();
+
+      const recovered = await observer.refetch();
+      expect(recovered.error).toBeNull();
+      expect(recovered.data).toEqual({ computers: [] });
+    } finally {
+      unsubscribe();
+      client.clear();
+      vi.unstubAllGlobals();
+    }
   });
 });

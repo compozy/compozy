@@ -163,7 +163,9 @@ function moveDialogModel(
 ) {
   const { source } = input;
   const response = preflight;
-  const accessReason = sessionMoveAccessReason(response?.refusal?.code);
+  // The controller refuses before it resolves the source. A resolved peer needs its own link.
+  const reason = sessionMoveAccessReason(response?.refusal?.code);
+  const accessReason = reason === "link" && response?.source_name ? null : reason;
   const read = response ? sessionMoveTargetRows(response, computers.mark) : [];
   const rows = targetLoading ? read.map(row => loadingRow(row, selectedId)) : read;
   const model = sessionMoveDialogModel({
@@ -400,6 +402,8 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   return {
     phase: view.phase,
     loading: preflight.isPending,
+    refreshPreflight: preflight.refetch,
+    isPreflightFetching: preflight.isFetching,
     ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,

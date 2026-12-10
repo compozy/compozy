@@ -703,6 +703,33 @@ test.describe("Mandatory sign-in first run", () => {
 test.describe("Signed-in account and sign out", () => {
   test.use({ scenario: "sign-in-sign-out" });
 
+  test("Remote access links a signed-in computer and can be turned off and on", async ({
+    page,
+  }) => {
+    const initial = await page.request.get("/api/remote");
+    expect(initial.ok()).toBe(true);
+    expect((await initial.json()).computer_id).toBeFalsy();
+
+    const settings = await openSettings(page, "computers");
+    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(settings.getByTestId("remote-link-activation")).toHaveCount(0);
+    const linked = await page.request.get("/api/remote");
+    expect(linked.ok()).toBe(true);
+    const computerId = (await linked.json()).computer_id;
+    expect(computerId).toBeTruthy();
+
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    const restored = await page.request.get("/api/remote");
+    expect(restored.ok()).toBe(true);
+    expect(await restored.json()).toMatchObject({ computer_id: computerId, enabled: true });
+  });
+
   test("E2E-001 Settings → Account shows identity and Free tier, and signing out returns to U0", async ({
     page,
   }) => {
@@ -720,6 +747,41 @@ test.describe("Signed-in account and sign out", () => {
     await expect(page).toHaveURL(/\/sign-in/, { timeout: 15_000 });
     await expect(page.getByRole("heading", { name: "Sign in to CompozyOS" })).toBeVisible();
     await expect(page.getByTestId("os-desktop")).toHaveCount(0);
+  });
+});
+
+test.describe("Remote access before sign-in", () => {
+  test.use({ scenario: "remote-link-signed-out" });
+
+  test("Remote access links after browser verification", async ({ page, context }) => {
+    await installPurchaseTurnstile(context);
+    const settings = await openSettings(page, "computers");
+    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+
+    const activation = settings.getByTestId("remote-link-activation");
+    await expect(activation.getByRole("code")).not.toBeEmpty();
+    await expect(toggle).not.toBeChecked();
+    await activation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(activation).toHaveCount(0);
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+
+    const popup = page.waitForEvent("popup");
+    await activation.getByRole("link", { name: "Open verification page" }).click();
+    const verification = await popup;
+    await verification.getByRole("button", { name: "Continue with Google" }).click();
+    await expect(verification.getByRole("heading")).toHaveText(
+      "You're signed in. Return to CompozyOS."
+    );
+    await verification.close();
+
+    await expect(toggle).toBeChecked({ timeout: 20_000 });
+    await expect(activation).toHaveCount(0);
+    const linked = await page.request.get("/api/remote");
+    expect(linked.ok()).toBe(true);
+    expect(await linked.json()).toMatchObject({ computer_id: expect.any(String), enabled: true });
   });
 });
 

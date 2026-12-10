@@ -1,12 +1,11 @@
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { useSessionMoveAccess } from "../hooks/use-session-move-access";
 import {
   useSessionMoveDialog,
   type SessionMoveDialogState,
 } from "../hooks/use-session-move-dialog";
 import type { SessionPayload } from "../types";
-import { SessionMoveAccessDialogView } from "./session-move-access-dialog-view";
+import { SessionMoveAccessDialog } from "./session-move-access-dialog";
 import { SessionMoveReleaseBlock } from "./session-move-release-block";
 import { SessionMoveToComputerDialogView } from "./session-move-to-computer-dialog-view";
 
@@ -37,19 +36,14 @@ export function SessionMoveToComputerDialog({
     onClose: () => onOpenChange(false),
     openInThisWindow,
   });
-  const access = useSessionMoveAccess();
   if (dialog.accessReason) {
     return (
-      <SessionMoveAccessDialogView
-        onAction={() => {
-          onOpenChange(false);
-          if (dialog.accessReason === "upgrade") access.upgrade();
-          else access.openComputers();
-        }}
+      <SessionMoveAccessDialog
+        onLinked={() => void dialog.refreshPreflight()}
         onOpenChange={onOpenChange}
         open={open}
-        pending={false}
         reason={dialog.accessReason}
+        refreshing={dialog.isPreflightFetching}
       />
     );
   }

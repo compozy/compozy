@@ -3,7 +3,13 @@ title: Remote access to this computer
 description: Link this computer, check reachability, and manage the devices that can connect.
 ---
 
-Run `compozy remote link` on the computer you want to reach. If the computer needs to sign in, open the activation page and enter the code printed by the command. After you finish sign-in, the computer joins your account and opens its remote listener.
+On the computer you want to reach, open **Settings → Computers**. Turn on **Remote access**.
+CompozyOS links the computer to your account and opens its remote listener.
+If Settings shows a verification code, open the verification page and complete sign-in.
+Return to Settings and confirm that **Remote access** is on.
+
+From the CLI, run `compozy remote link` on that computer.
+If the command displays a verification code, open the activation page and enter the code.
 
 ```sh
 compozy remote status --json

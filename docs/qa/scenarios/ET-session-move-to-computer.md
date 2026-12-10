@@ -24,8 +24,8 @@ Preconditions:
   report before you start. Until it ships, this scenario stays `untested`; the multi-daemon
   integration suite (IT-001–IT-016) and the web E2E (E2E-001–E2E-006) cover the logic with a Cloud
   stub, and their results do not claim this walk.
-- Two real computers on one Compozy Pro account: a laptop (the controller, with the app) and a
-  Linux devbox added over SSH and linked. Both run the release under test and report
+- Two real computers on one Compozy Pro account. Use a signed-in laptop as the controller.
+  Start with the laptop unlinked and add a linked Linux devbox over SSH. Both run the release under test and report
   `session_move/1` in `GET /api/status/identity` `capabilities`. The devbox has **Run agents here**
   on and the provider signed in.
 - A git project with an `https` or `ssh` `origin` registered on both computers, and a second
@@ -37,7 +37,13 @@ Walk:
 1. On the laptop, start a session in a managed worktree on a new branch. Make two commits that are
    not pushed, stage one file, change three files without staging, add one new file, add a `.env`
    and a `node_modules/` folder (both ignored), and start a dev server through the agent.
-2. Session menu → Move ▸ **Continue on another computer…**. The dialog lists devbox with its status
+2. Select **Move ▸ Continue on another computer…** from the session menu.
+   In a fixture, make the link request fail. Select **Link this computer**.
+   Verify that the dialog displays the error and offers **Open Computers**.
+   Check that **Open Computers** opens Settings → Computers.
+   Restore Cloud access. Reopen the move and select **Link this computer**.
+   Confirm the app links the laptop, repeats preflight, and shows the destination picker.
+   The dialog lists devbox with its status
    and project path, **Profile on devbox**, **What moves**, **Stops before copy** with the dev
    server, and the ignored-files warning that counts `.env` but not `node_modules`. An offline
    computer in the list cannot be selected. Open the command palette on the focused session: the

@@ -24,6 +24,17 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 11. Open Sessions in the controller and select **All computers**. Confirm that List and Kanban show the target under **Separate**. Compare counts with the target's catalog and facets using the same scope and population filters.
 12. On a linked Pro host, enable the hosted route. With valid edge TLS, verify `compozy remote status --json` reports `ready`, the assigned HTTPS URL serves the app, and the controller can connect over Cloud. In a fixture where the public edge refuses TLS while the connector is connected, expect `retrying` with a TLS diagnosis on the host and `hosted_route_tls_failed` on the controller when Cloud is the only route. Restore TLS and confirm the same hostname becomes ready.
 
+13. Open **Settings → Computers** on a signed-in, unlinked computer. Turn on **Remote access**.
+    Verify the switch turns on and `compozy remote status --json` reports a computer ID.
+    Turn remote access off and on. Verify the ID stays the same.
+14. In a signed-out fixture with the sign-in gate off, turn on **Remote access**.
+    Verify that Settings displays a code and a verification link.
+    Complete verification in the browser. Confirm **Remote access** turns on in Settings.
+    Repeat with a new unlinked fixture and cancel the attempt. Confirm remote access stays off.
+15. Return one 503 for the Cloud computer list. Verify the next read succeeds and the banner stays hidden.
+    Return 503 for both the read and retry. Verify the banner appears.
+    Restore Cloud access and select **Try again**. Verify the banner clears and offers no **Status** link.
+
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
