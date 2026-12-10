@@ -65,7 +65,7 @@ var _ looppkg.CancellationSessionController = loopCancellationSessionController{
 func (c loopCancellationSessionController) StopLoopSession(ctx context.Context, id, reason string) error {
 	if reader, ok := c.sessions.(loopSessionStatusReader); ok {
 		info, err := reader.Status(ctx, id)
-		if err == nil && info != nil && info.State == session.StateStopped {
+		if err == nil && info != nil && (info.State == session.StateStopped || info.State == session.StateOrphaned) {
 			return nil
 		}
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {

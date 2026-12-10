@@ -91,14 +91,19 @@ Owner: branch `spec/orphaned-session`.
   instead of `404 session_not_found`. `DELETE /api/workspaces/{ws}/sessions/{id}` and
   `compozy session remove <id>` accept that row. No route, verb, flag, DTO or tool ID changes.
 - **State semantics.** `orphaned` becomes a declared session state (`internal/session`), catalog-only:
-  metadata with `state: orphaned` is refused, and start, resume, prompt, attach and wake treat the
-  row as non-live. `DeleteSession`/`cascade` still owns removal.
-- **Boot and recovery.** A boot step sweeps residual `orphaned` rows whose metadata and events
-  database are both absent. Rows that are an instance main or own a token receipt with
+  metadata with `state: orphaned` is refused. A missing directory prevents filesystem-backed
+  execution, and liveness consumers treat the catalog row as non-live. `DeleteSession`/`cascade`
+  still owns removal.
+- **Boot and recovery.** A boot step sweeps residual `orphaned` rows whose session directory is
+  absent. Rows that are an instance main or own a token receipt with
   `ownership_unresolved = 1` are retained and reported by `compozy doctor`. A confirmed
   `events.db` corruption is classified as `store.ErrSQLiteCorrupt`, diagnosed instead of aborting
   boot, and keeps the retained history. Subagent results are exported to the audit ledger
   (`session.subagents.exported`) before the cascade.
+- **Deletion failure behavior.** Export failures also block ordinary session deletion, preserving
+  subagent results until the audit ledger is writable. Corruption remains on disk for diagnosis;
+  boot continues, resolving the conflicting fatal-boot prose in the source specification in favor
+  of AC-5.
 - **Persistence and compatibility.** No schema or migration change: `sessions.state` accepts the
   text value the reconciler already wrote and the `deleted_session_budget_lineage` trigger still
   records lineage before deletion. Existing clients that already read `"orphaned"` are unaffected.

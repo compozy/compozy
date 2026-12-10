@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ const (
 	removeSessionID = "sess-remove"
 	budgetSessionID = "sess-budget"
 	mainSessionID   = "sess-main"
+	emptySessionID  = "sess-empty-dir"
 )
 
 func newOrphanSweepCatalog() *orphanSweepCatalog {
@@ -125,6 +128,10 @@ func TestSweepOrphanedSessions(t *testing.T) {
 	catalog.putOrphan(removeSessionID)
 	catalog.putOrphan(budgetSessionID)
 	catalog.putOrphan(mainSessionID)
+	catalog.putOrphan(emptySessionID)
+	if err := os.MkdirAll(filepath.Join(h.homePaths.SessionsDir, emptySessionID), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	catalog.unresolved[budgetSessionID] = true
 	catalog.instance[mainSessionID] = true
 
@@ -146,7 +153,7 @@ func TestSweepOrphanedSessions(t *testing.T) {
 	if len(result.RetainedInstanceMain) != 1 || result.RetainedInstanceMain[0] != mainSessionID {
 		t.Fatalf("retained instance main = %v, want [sess-main]", result.RetainedInstanceMain)
 	}
-	if !catalog.has(budgetSessionID) || !catalog.has(mainSessionID) || !catalog.has(live.ID) {
+	if !catalog.has(budgetSessionID) || !catalog.has(mainSessionID) || !catalog.has(live.ID) || !catalog.has(emptySessionID) {
 		t.Fatal("sweep removed a retained or live row")
 	}
 	if catalog.has(removeSessionID) {
@@ -173,6 +180,25 @@ func TestSweepOrphanedSessions(t *testing.T) {
 	if len(second.Removed) != 0 {
 		t.Fatalf("second sweep removed = %v, want none", second.Removed)
 	}
+}
+
+func TestSweepOrphanedSessionsRequiresOwnershipReader(t *testing.T) {
+	t.Run("Should retain the catalog row when ownership cannot be checked", func(t *testing.T) {
+		t.Parallel()
+		catalog := newRecordingSessionCatalog()
+		catalog.sessions[orphanSessionID] = store.SessionInfo{
+			ID: orphanSessionID, State: string(StateOrphaned), WorkspaceID: "ws-primary",
+			ProfileID: store.DefaultProfileID,
+		}
+		h := newHarness(t, WithSessionCatalog(catalog))
+		result, err := h.manager.SweepOrphanedSessions(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "token ownership reader is unavailable") || len(result.Removed) != 0 {
+			t.Fatalf("SweepOrphanedSessions() = %+v, %v, want refusal", result, err)
+		}
+		if _, ok := catalog.get(orphanSessionID); !ok {
+			t.Fatal("sweep removed a row without checking ownership")
+		}
+	})
 }
 
 func TestExportSubagentResultsBeforeDelete(t *testing.T) {

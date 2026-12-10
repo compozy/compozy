@@ -91,6 +91,21 @@ func (m *Manager) sweepOrphanedSession(ctx context.Context, id string) (orphanSw
 	if err := ctx.Err(); err != nil {
 		return orphanSweepNone, err
 	}
+	ctx, unlock, err := m.lockSessionDelete(ctx, id)
+	if err != nil {
+		return orphanSweepNone, err
+	}
+	var finish func(bool)
+	succeeded := false
+	defer func() {
+		unlock()
+		if finish != nil {
+			finish(succeeded)
+		}
+	}()
+	if !m.sessionDirectoryMissing(id) {
+		return orphanSweepNone, nil
+	}
 	if _, active := m.Get(id); active || m.isPending(id) || m.hasPendingStopSettlement(id) {
 		return orphanSweepNone, nil
 	}
@@ -107,10 +122,9 @@ func (m *Manager) sweepOrphanedSession(ctx context.Context, id string) (orphanSw
 	if unresolved {
 		return orphanSweepRetainedBudget, nil
 	}
-	handled, finish, deleteErr := m.deleteMissingSession(ctx, id, sessionDeleteOptions{})
-	if handled && finish != nil {
-		finish(deleteErr == nil)
-	}
+	handled, finishDelete, deleteErr := m.deleteMissingSession(ctx, id, sessionDeleteOptions{})
+	finish = finishDelete
+	succeeded = deleteErr == nil
 	if deleteErr != nil {
 		return orphanSweepNone, fmt.Errorf("session: sweep orphaned session %q: %w", id, deleteErr)
 	}
@@ -164,16 +178,11 @@ func (m *Manager) RetainedOrphanedSessions(ctx context.Context) ([]OrphanedSessi
 	return retained, nil
 }
 
-// sessionDirectoryMissing reports whether neither the metadata nor the events database
-// exists. Any other stat failure counts as present so an unreadable session is never swept.
+// Any stat failure other than not-exist keeps the session out of the sweep.
 func (m *Manager) sessionDirectoryMissing(id string) bool {
 	dir := filepath.Join(m.homePaths.SessionsDir, id)
-	for _, path := range []string{store.SessionMetaFile(dir), store.SessionDBFile(dir)} {
-		if _, err := os.Lstat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
-			return false
-		}
-	}
-	return true
+	_, err := os.Lstat(dir)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 type sessionUnresolvedTokenOwnershipReader interface {
@@ -183,7 +192,7 @@ type sessionUnresolvedTokenOwnershipReader interface {
 func (m *Manager) sessionHasUnresolvedTokenOwnership(ctx context.Context, id string) (bool, error) {
 	reader, ok := m.sessionCatalog.(sessionUnresolvedTokenOwnershipReader)
 	if !ok || reader == nil {
-		return false, nil
+		return false, errors.New("session: token ownership reader is unavailable")
 	}
 	return reader.SessionHasUnresolvedTokenOwnership(ctx, id)
 }
@@ -202,20 +211,43 @@ type subagentResultsExportPayload struct {
 	Subagents []subagentResultExport `json:"subagents"`
 }
 
+type subagentResultReader interface {
+	ListSubagents(context.Context, store.SubagentListQuery) (store.SubagentPage, error)
+}
+
 // exportSubagentResultsBeforeDelete writes a deleted parent's subagent results to the
 // audit ledger before the catalog cascade erases the owning rows. A failed write stops
 // the deletion so a result is never lost silently.
 func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *Info) error {
-	if m == nil || m.eventLedger == nil || info == nil || strings.TrimSpace(info.ID) == "" {
+	if m == nil || info == nil || strings.TrimSpace(info.ID) == "" {
 		return nil
 	}
-	service, ok := m.subagentService().(*subagentService)
-	if !ok || service == nil || service.store == nil {
+	service := m.subagentService()
+	reader, hasReader := m.sessionCatalog.(subagentResultReader)
+	if service == nil && !hasReader && m.eventLedger == nil {
 		return nil
 	}
-	rows, err := service.parentRows(ctx, info.ID)
-	if err != nil {
-		return fmt.Errorf("session: list subagent results before delete %q: %w", info.ID, err)
+	if service == nil && !hasReader {
+		return errors.New("session: subagent result reader is unavailable")
+	}
+	var rows []store.SessionSubagent
+	query := store.SubagentListQuery{ParentSessionID: info.ID, Archive: store.SessionArchiveInclude, Limit: 100}
+	for {
+		var page store.SubagentPage
+		var err error
+		if service != nil {
+			page, err = service.List(ctx, query)
+		} else {
+			page, err = reader.ListSubagents(ctx, query)
+		}
+		if err != nil {
+			return fmt.Errorf("session: list subagent results before delete %q: %w", info.ID, err)
+		}
+		rows = append(rows, page.Items...)
+		if page.NextCursor == "" {
+			break
+		}
+		query.Cursor = page.NextCursor
 	}
 	items := make([]subagentResultExport, 0, len(rows))
 	for _, row := range rows {
@@ -240,6 +272,9 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 	}
 	if len(items) == 0 {
 		return nil
+	}
+	if m.eventLedger == nil {
+		return errors.New("session: event ledger is required to preserve subagent results")
 	}
 	content, err := json.Marshal(subagentResultsExportPayload{SessionID: info.ID, Subagents: items})
 	if err != nil {

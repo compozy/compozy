@@ -5,6 +5,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -3276,6 +3277,73 @@ func TestBootArchivedWorkspaceIntegration(t *testing.T) {
 	if err != nil || retainedRun.Status != looppkg.StatusFailed {
 		t.Fatalf("recovered archived Loop = %#v, %v", retainedRun, err)
 	}
+}
+
+func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
+	t.Run("Should diagnose corruption and continue boot", func(t *testing.T) {
+		t.Parallel()
+		homePaths := integrationHomePaths(t)
+		cfg := testConfig(t, homePaths)
+		workspace := seedDaemonWorkspace(t, homePaths, filepath.Join(t.TempDir(), "corrupt-project"))
+		ctx := t.Context()
+		now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
+		dir := filepath.Join(homePaths.SessionsDir, "corrupt-history")
+		meta := &store.SessionMeta{ID: "corrupt-history", ProfileID: store.DefaultProfileID,
+			AgentName: "coder", Provider: "claude", WorkspaceID: workspace.ID,
+			SessionType: string(session.SessionTypeUser), State: string(session.StateStopping),
+			RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now}
+		if err := store.WriteSessionMeta(store.SessionMetaFile(dir), meta); err != nil {
+			t.Fatal(err)
+		}
+		path := store.SessionDBFile(dir)
+		history, err := sessiondb.OpenSessionDB(ctx, store.SessionDBOwner{SessionID: meta.ID, WorkspaceID: workspace.ID}, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := history.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ownerPage, pageSize int
+		if err := db.QueryRowContext(ctx, "SELECT rootpage FROM sqlite_master WHERE name = 'session_db_owner'").Scan(&ownerPage); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[(ownerPage-1)*pageSize] = 0
+		if err := os.WriteFile(path, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d := newTestDaemon(t, homePaths, &cfg)
+		var logs bytes.Buffer
+		d.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		if err := d.boot(ctx); err != nil {
+			t.Fatalf("boot() error = %v; logs = %s", err, logs.String())
+		}
+		t.Cleanup(func() {
+			if err := d.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		if !strings.Contains(logs.String(), "corrupt") {
+			t.Fatalf("corruption not diagnosed: %s", logs.String())
+		}
+		retained, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(retained, contents) {
+			t.Fatalf("corrupt database changed or missing: %v", err)
+		}
+	})
 }
 
 func TestBootResumesInstancesAfterServersStart(t *testing.T) {

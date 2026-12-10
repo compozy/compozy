@@ -1159,6 +1159,27 @@ func TestCLISessionRemoveAndWorkspaceRemoveIntegration(t *testing.T) {
 		}
 		assertPathMissing(t, activeDir)
 
+		orphan := createIntegrationSession(t, h, "delete-orphan", "alpha")
+		stopIntegrationSessionAndRead(t, h.deps, orphan.ID)
+		orphanDir := filepath.Join(h.homePaths.SessionsDir, orphan.ID)
+		if err := os.RemoveAll(orphanDir); err != nil {
+			t.Fatal(err)
+		}
+		registry, err := globaldb.OpenGlobalDB(t.Context(), h.homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, reconcileErr := registry.ReconcileSessions(t.Context(), nil)
+		if err := errors.Join(reconcileErr, registry.Close(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		orphanOut := mustExecuteRoot(t, h.deps, "session", "remove", orphan.ID, "-o", "json")
+		var removedOrphan SessionRecord
+		if err := json.Unmarshal([]byte(orphanOut), &removedOrphan); err != nil || removedOrphan.ID != orphan.ID {
+			t.Fatalf("removed orphan = %+v, error = %v", removedOrphan, err)
+		}
+		assertPathMissing(t, orphanDir)
+
 		cascade := createIntegrationSession(t, h, "workspace-cascade", "alpha")
 		cascadeStopOut := stopIntegrationSessionAndRead(t, h.deps, cascade.ID)
 		var stoppedCascade SessionRecord

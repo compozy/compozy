@@ -29,7 +29,7 @@ func processOwner(info *session.Info) sessionprocess.Owner {
 		ProfileID:         info.ProfileID,
 		Name:              info.Name,
 		LeaderKernelToken: info.LeaderKernelToken,
-		Live:              info.State != session.StateStopped && info.ArchivedAt == nil,
+		Live:              info.State != session.StateStopped && info.State != session.StateOrphaned && info.ArchivedAt == nil,
 	}
 	o.Starting = info.State == session.StateStarting || info.RuntimeStatus == session.RuntimeStatusBinding ||
 		info.RuntimeStatus == session.RuntimeStatusRecovering ||

@@ -155,7 +155,7 @@ func (a *loopActionSubagentAwaiter) IsSessionStopped(
 	if info == nil {
 		return true, nil
 	}
-	return info.State == session.StateStopped || info.State == session.StateStopping, nil
+	return info.State == session.StateStopped || info.State == session.StateStopping || info.State == session.StateOrphaned, nil
 }
 
 func (a *loopActionSubagentAwaiter) childSessionTokens(ctx context.Context, childSessionID string) int64 {

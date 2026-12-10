@@ -74,6 +74,10 @@ func readMonitorTarget(
 			status.State = monitorpkg.TargetStateUnknown
 			return status
 		}
+		if info.State == session.StateOrphaned {
+			status.State = monitorpkg.TargetStateGone
+			return status
+		}
 		status.Name = info.Name
 		if info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID {
 			status.Name = redact.CrossScopeString(status.Name)

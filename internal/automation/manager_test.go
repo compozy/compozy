@@ -3186,6 +3186,7 @@ func TestManagerReconcilesUnfinishedRunsBeforeScheduling(t *testing.T) {
 	}{
 		{"Should recover a running run with a missing session", RunRunning, "missing", "", true},
 		{"Should recover a running run with a stopped session", RunRunning, "stopped", session.StateStopped, true},
+		{"Should recover a running run with an orphaned session", RunRunning, "orphaned", session.StateOrphaned, true},
 		{"Should recover a scheduled admission without a session", RunScheduled, "", "", true},
 		{"Should preserve a live running session and self overlap", RunRunning, "live", session.StateActive, false},
 		{"Should preserve a starting session and self overlap", RunRunning, "starting", session.StateStarting, false},
@@ -3320,6 +3321,7 @@ func TestManagerCancelRun(t *testing.T) {
 	}{
 		{"Should cancel a run whose session is missing", "missing", "", RunRunning, false},
 		{"Should cancel a run whose session stopped", "stopped", session.StateStopped, RunRunning, false},
+		{"Should cancel a run whose session is orphaned", "orphaned", session.StateOrphaned, RunRunning, false},
 		{"Should refuse a live session without changing its row", "live", session.StateActive, RunRunning, true},
 		{"Should refuse an admission without a session", "", "", RunScheduled, true},
 		{"Should refuse delegated execution", "", "", RunDelegated, true},

@@ -58,7 +58,7 @@ func (w *monitorSessionWaker) WakeSession(ctx context.Context, notification moni
 	}
 	// A stopped session is the user's decision; a monitor must not revive it.
 	// A session still starting is transient and retried by the monitor service.
-	if info.State == session.StateStopping || info.State == session.StateStopped {
+	if info.State == session.StateStopping || info.State == session.StateStopped || info.State == session.StateOrphaned {
 		return fmt.Errorf("%w: %s is %s", monitorpkg.ErrSessionGone, sessionID, info.State)
 	}
 	if notification.Monitor.Kind == monitorpkg.KindSession {

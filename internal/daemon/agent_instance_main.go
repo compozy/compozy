@@ -77,7 +77,7 @@ func (r instanceMainSessions) Stop(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if info.State == session.StateStopped {
+	if info.State == session.StateStopped || info.State == session.StateOrphaned {
 		return nil
 	}
 	return r.sessions.Stop(ctx, id)
@@ -122,7 +122,7 @@ func (r instanceMainSessions) StartOutcome(
 		return agentinstance.StartOutcome{}, err
 	}
 	state := daemonAcceptedValue
-	if info.State == session.StateStopped {
+	if info.State == session.StateStopped || info.State == session.StateOrphaned {
 		state = daemonStoppedValue
 	}
 	if info.State == session.StateStarting {
