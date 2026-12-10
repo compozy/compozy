@@ -376,7 +376,10 @@ test.describe("Continue on another computer", () => {
     await expect(page.getByTestId("session-fork-code-source")).toHaveText(
       "Code: changes as of the move"
     );
-    await page.getByRole("button", { name: "Fork", exact: true }).last().click();
+    await page
+      .getByRole("dialog", { name: "Fork session" })
+      .getByRole("button", { name: "Fork session" })
+      .click();
     await expect(session.getByTestId("session-inherited-conversation")).toBeVisible({
       timeout: MOVE_TIMEOUT,
     });
