@@ -174,6 +174,9 @@ func (v *swarmPanelView) publishMessageRange(
 	return nil
 }
 
+// panelPatchAdd is the JSON Patch add operation.
+const panelPatchAdd = "add"
+
 func (v *swarmPanelView) patchMessageRange(
 	updates sdk.PanelSession, collection contracts.ViewCollection, window contracts.PanelWindow, label string,
 ) error {
@@ -181,14 +184,17 @@ func (v *swarmPanelView) patchMessageRange(
 	path := "/tabs/" + strconv.Itoa(tab) + "/blocks/0"
 	ops := []contracts.PatchOp{
 		{Op: "replace", Path: path + "/window", Value: panelJSON(window)},
-		{Op: "add", Path: path + "/label", Value: panelJSON(label)},
+		{Op: panelPatchAdd, Path: path + "/label", Value: panelJSON(label)},
 	}
 	if collection.Op == panelCollectionPrepend {
 		for _, item := range slices.Backward(collection.Items) {
-			ops = append(ops, contracts.PatchOp{Op: "add", Path: path + "/items/0", Value: item})
+			ops = append(ops, contracts.PatchOp{Op: panelPatchAdd, Path: path + "/items/0", Value: item})
 		}
 	} else {
-		ops = append(ops, contracts.PatchOp{Op: "add", Path: path + "/items", Value: panelJSON(collection.Items)})
+		ops = append(
+			ops,
+			contracts.PatchOp{Op: panelPatchAdd, Path: path + "/items", Value: panelJSON(collection.Items)},
+		)
 	}
 	return updates.Patch(ops...)
 }

@@ -193,7 +193,12 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 		m.projectPendingSessionStart(info)
 		infos = append(infos, info)
 	}
-	return infos, excludedIDs
+	visible, err := m.projectSessionMoves(ctx, infos, true)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: read live catalog move visibility", "error", err)
+		return nil, excludedIDs
+	}
+	return visible, excludedIDs
 }
 
 // PopulateSessionRelations enriches one already-authorized detail with scoped family metadata.

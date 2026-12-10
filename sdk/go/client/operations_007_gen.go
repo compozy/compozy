@@ -10,6 +10,134 @@ import (
 	"strings"
 )
 
+// DeleteWindowManagerLayoutProfileParams carries the path, query, and header parameters.
+type DeleteWindowManagerLayoutProfileParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ProfileID   string  `url:"profile_id"`
+	Profile     *string `url:"profile"`
+}
+
+// DeleteWindowManagerLayoutProfile Delete one workspace-visible layout profile
+func (c *Client) DeleteWindowManagerLayoutProfile(ctx context.Context, params DeleteWindowManagerLayoutProfileParams, body DeleteResourceRequest) error {
+	path := "/api/workspaces/{workspace_id}/window-manager/layout-profiles/{profile_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{profile_id}", url.PathEscape(params.ProfileID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "DELETE", path, nil, body, nil, "", "")
+}
+
+// DeleteWorkspaceParams carries the path, query, and header parameters.
+type DeleteWorkspaceParams struct {
+	ID string `url:"id"`
+}
+
+// DeleteWorkspace Delete a registered workspace
+func (c *Client) DeleteWorkspace(ctx context.Context, params DeleteWorkspaceParams) error {
+	path := "/api/workspaces/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+}
+
+// DeleteWorkspaceFolderParams carries the path, query, and header parameters.
+type DeleteWorkspaceFolderParams struct {
+	FolderID string  `url:"folder_id"`
+	Profile  *string `url:"profile"`
+}
+
+// DeleteWorkspaceFolder Delete a workspace folder; its workspaces return to the root
+func (c *Client) DeleteWorkspaceFolder(ctx context.Context, params DeleteWorkspaceFolderParams) (*WorkspaceLayoutResponse, error) {
+	path := "/api/workspace-folders/{folder_id}"
+	path = strings.ReplaceAll(path, "{folder_id}", url.PathEscape(params.FolderID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WorkspaceLayoutResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeliverGlobalWebhookParams carries the path, query, and header parameters.
+type DeliverGlobalWebhookParams struct {
+	Endpoint                  string  `url:"endpoint"`
+	XCompozyWebhookDeliveryID string  `url:"X-Compozy-Webhook-Delivery-ID"`
+	XCompozyWebhookTimestamp  string  `url:"X-Compozy-Webhook-Timestamp"`
+	XCompozyWebhookSignature  string  `url:"X-Compozy-Webhook-Signature"`
+	Profile                   *string `url:"profile"`
+}
+
+// DeliverGlobalWebhook Deliver one global automation webhook
+func (c *Client) DeliverGlobalWebhook(ctx context.Context, params DeliverGlobalWebhookParams, body map[string]any) (*WebhookDeliveryResponse, error) {
+	path := "/api/webhooks/global/{endpoint}"
+	path = strings.ReplaceAll(path, "{endpoint}", url.PathEscape(params.Endpoint))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Webhook-Delivery-ID", params.XCompozyWebhookDeliveryID)
+	headers.Set("X-Compozy-Webhook-Timestamp", params.XCompozyWebhookTimestamp)
+	headers.Set("X-Compozy-Webhook-Signature", params.XCompozyWebhookSignature)
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WebhookDeliveryResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeliverWorkspaceWebhookParams carries the path, query, and header parameters.
+type DeliverWorkspaceWebhookParams struct {
+	WorkspaceID               string  `url:"workspace_id"`
+	Endpoint                  string  `url:"endpoint"`
+	XCompozyWebhookDeliveryID string  `url:"X-Compozy-Webhook-Delivery-ID"`
+	XCompozyWebhookTimestamp  string  `url:"X-Compozy-Webhook-Timestamp"`
+	XCompozyWebhookSignature  string  `url:"X-Compozy-Webhook-Signature"`
+	Profile                   *string `url:"profile"`
+}
+
+// DeliverWorkspaceWebhook Deliver one workspace-scoped automation webhook
+func (c *Client) DeliverWorkspaceWebhook(ctx context.Context, params DeliverWorkspaceWebhookParams, body map[string]any) (*WebhookDeliveryResponse, error) {
+	path := "/api/webhooks/workspaces/{workspace_id}/{endpoint}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{endpoint}", url.PathEscape(params.Endpoint))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Webhook-Delivery-ID", params.XCompozyWebhookDeliveryID)
+	headers.Set("X-Compozy-Webhook-Timestamp", params.XCompozyWebhookTimestamp)
+	headers.Set("X-Compozy-Webhook-Signature", params.XCompozyWebhookSignature)
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WebhookDeliveryResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DevExtensionParams carries the path, query, and header parameters.
+type DevExtensionParams struct {
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // DevExtension Link an immutable extension generation to the resolved workspace
 func (c *Client) DevExtension(ctx context.Context, params DevExtensionParams, body DevLinkExtensionRequest) (*ExtensionResponse, error) {
 	path := "/api/extensions/dev"
@@ -128,6 +256,22 @@ func (c *Client) DismissAutomationSuggestion(ctx context.Context, params Dismiss
 	return &out, nil
 }
 
+// DismissComputerMoveParams carries the path, query, and header parameters.
+type DismissComputerMoveParams struct {
+	RequestID string `url:"request_id"`
+}
+
+// DismissComputerMove Dismiss an agent move proposal
+func (c *Client) DismissComputerMove(ctx context.Context, params DismissComputerMoveParams, body DismissComputerMoveRequest) (*DismissComputerMoveResponse, error) {
+	path := "/api/session-moves/requests/{request_id}/dismiss"
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	var out DismissComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DismissMigrationNoticeParams carries the path, query, and header parameters.
 type DismissMigrationNoticeParams struct {
 	Key string `url:"key"`
@@ -138,6 +282,22 @@ func (c *Client) DismissMigrationNotice(ctx context.Context, params DismissMigra
 	path := "/api/migration-notices/{key}/dismiss"
 	path = strings.ReplaceAll(path, "{key}", url.PathEscape(params.Key))
 	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
+}
+
+// DismissPeerComputerMoveParams carries the path, query, and header parameters.
+type DismissPeerComputerMoveParams struct {
+	RequestID string `url:"request_id"`
+}
+
+// DismissPeerComputerMove Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+func (c *Client) DismissPeerComputerMove(ctx context.Context, params DismissPeerComputerMoveParams, body DismissRequest) (*DismissComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/requests/{request_id}/dismiss"
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	var out DismissComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // DismissWorktreeParams carries the path, query, and header parameters.
@@ -280,171 +440,4 @@ func (c *Client) DrainDaemon(ctx context.Context) (*DrainStatusResponse, error) 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DrainScheduler Pause the scheduler and wait for active Loop execution claims to drain
-func (c *Client) DrainScheduler(ctx context.Context, body SchedulerDrainRequest) (*SchedulerDrainResponse, error) {
-	path := "/api/scheduler/drain"
-	var out SchedulerDrainResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DuplicateAgentParams carries the path, query, and header parameters.
-type DuplicateAgentParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DuplicateAgent Duplicate one effective authored agent definition server-side
-func (c *Client) DuplicateAgent(ctx context.Context, params DuplicateAgentParams, body DuplicateAgentRequest) (*AgentResponse, error) {
-	path := "/api/agents/{name}/duplicate"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EnableSkillParams carries the path, query, and header parameters.
-type EnableSkillParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-	ForAgent  *string `url:"for_agent"`
-}
-
-// EnableSkill Enable one skill
-func (c *Client) EnableSkill(ctx context.Context, params EnableSkillParams) (*SkillActionResponse, error) {
-	path := "/api/skills/{name}/enable"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.ForAgent != nil {
-		query.Set("for_agent", *params.ForAgent)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SkillActionResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EndBrowserSessionParams carries the path, query, and header parameters.
-type EndBrowserSessionParams struct {
-	DPoP string `url:"DPoP"`
-}
-
-// EndBrowserSession Revoke the current browser session
-func (c *Client) EndBrowserSession(ctx context.Context, params EndBrowserSessionParams) error {
-	path := "/remote/v1/browser/session"
-	headers := http.Header{}
-	headers.Set("DPoP", params.DPoP)
-	return c.doContent(ctx, "DELETE", path, headers, nil, nil, "", "")
-}
-
-// EnsureAgentInstanceMainParams carries the path, query, and header parameters.
-type EnsureAgentInstanceMainParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// EnsureAgentInstanceMain Ensure the main session exists
-func (c *Client) EnsureAgentInstanceMain(ctx context.Context, params EnsureAgentInstanceMainParams) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/{id}/ensure-main"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ExchangeSettingsMCPAuthParams carries the path, query, and header parameters.
-type ExchangeSettingsMCPAuthParams struct {
-	Name        string  `url:"name"`
-	Scope       string  `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	Owner       *string `url:"owner"`
-}
-
-// ExchangeSettingsMCPAuth Complete daemon-mediated OAuth for one MCP server
-func (c *Client) ExchangeSettingsMCPAuth(ctx context.Context, params ExchangeSettingsMCPAuthParams, body SettingsMCPAuthExchangeRequest) (*SettingsMCPAuthStatusPayload, error) {
-	path := "/api/settings/mcp-servers/{name}/auth/exchange"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("scope", params.Scope)
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsMCPAuthStatusPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ExecTerminalParams carries the path, query, and header parameters.
-type ExecTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ExecTerminal Execute one supervised workspace command
-func (c *Client) ExecTerminal(ctx context.Context, params ExecTerminalParams, body TerminalExecRequest) (*TerminalExecResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/exec"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalExecResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ExecuteWindowManagerCommandParams carries the path, query, and header parameters.
-type ExecuteWindowManagerCommandParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

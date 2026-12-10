@@ -9,6 +9,62 @@ import (
 	"strings"
 )
 
+// BindSessionWorktree Bind an idle existing session to a ready worktree in place
+func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowseDirectoryParams carries the path, query, and header parameters.
+type BrowseDirectoryParams struct {
+	Path       *string `url:"path"`
+	ShowHidden *bool   `url:"show_hidden"`
+	DirsOnly   *bool   `url:"dirs_only"`
+}
+
+// BrowseDirectory List directory entries and filesystem roots for the workspace folder picker
+func (c *Client) BrowseDirectory(ctx context.Context, params BrowseDirectoryParams) (*FSBrowseResponse, error) {
+	path := "/api/fs/browse"
+	query := url.Values{}
+	if params.Path != nil {
+		query.Set("path", *params.Path)
+	}
+	if params.ShowHidden != nil {
+		query.Set("show_hidden", strconv.FormatBool(*params.ShowHidden))
+	}
+	if params.DirsOnly != nil {
+		query.Set("dirs_only", strconv.FormatBool(*params.DirsOnly))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FSBrowseResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BulkAmendLoopNodesParams carries the path, query, and header parameters.
+type BulkAmendLoopNodesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BulkAmendLoopNodes Bulk amend quarantined Loop watch nodes by reason
 func (c *Client) BulkAmendLoopNodes(ctx context.Context, params BulkAmendLoopNodesParams, body LoopBulkNodeAmendRequest) (*LoopBulkNodeResponse, error) {
 	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend"
@@ -116,6 +172,22 @@ func (c *Client) CancelAutomationRun(ctx context.Context, params CancelAutomatio
 		path += "?" + query.Encode()
 	}
 	var out RunResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelComputerMoveParams carries the path, query, and header parameters.
+type CancelComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// CancelComputerMove Cancel a session move before commitment
+func (c *Client) CancelComputerMove(ctx context.Context, params CancelComputerMoveParams) (*CancelComputerMoveResponse, error) {
+	path := "/api/session-moves/{move_id}/cancel"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out CancelComputerMoveResponse
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -366,78 +438,4 @@ func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWork
 type CaptureDaemonProfileParams struct {
 	Kind    string `url:"kind"`
 	Seconds *int   `url:"seconds"`
-}
-
-// CaptureDaemonProfile Capture a runtime profile over the local socket Experimental: pin the exact SDK version.
-func (c *Client) CaptureDaemonProfile(ctx context.Context, params CaptureDaemonProfileParams) (*[]byte, error) {
-	path := "/api/daemon/profile/{kind}"
-	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
-	query := url.Values{}
-	if params.Seconds != nil {
-		query.Set("seconds", strconv.Itoa(*params.Seconds))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CheckAgentInstanceParams carries the path, query, and header parameters.
-type CheckAgentInstanceParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CheckAgentInstance Check an agent instance
-func (c *Client) CheckAgentInstance(ctx context.Context, params CheckAgentInstanceParams, body AgentInstanceCheckRequest) (*AgentInstanceCheckResponse, error) {
-	path := "/api/agent-instances/{id}/check"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceCheckResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CheckSessionMCPParams carries the path, query, and header parameters.
-type CheckSessionMCPParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Name        string  `url:"name"`
-	Owner       *string `url:"owner"`
-	Profile     *string `url:"profile"`
-}
-
-// CheckSessionMCP Retry discovery for one session MCP server without restarting the runtime
-func (c *Client) CheckSessionMCP(ctx context.Context, params CheckSessionMCPParams) (*MCP, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/mcp/servers/{name}/check"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out MCP
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

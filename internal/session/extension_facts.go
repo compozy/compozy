@@ -14,7 +14,10 @@ type ExtensionSessionTurn struct {
 	State string `json:"state"`
 }
 
-const extensionTurnCompleted = "completed"
+const (
+	extensionTurnCompleted = "completed"
+	extensionTurnFailed    = "failed"
+)
 
 type extensionSessionEventReader interface {
 	Events(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
@@ -33,7 +36,7 @@ func ReadExtensionSessionTurn(
 	if err != nil || len(input) == 0 || input[0].TurnID == "" {
 		return nil, err
 	}
-	turn := &ExtensionSessionTurn{ID: input[0].TurnID, State: "failed"}
+	turn := &ExtensionSessionTurn{ID: input[0].TurnID, State: extensionTurnFailed}
 	rows, err := reader.Events(ctx, info.ID, store.EventQuery{
 		TurnID: turn.ID, Types: []string{acp.EventTypeDone, acp.EventTypeError}, TopLevelOnly: true, Limit: 1,
 	})

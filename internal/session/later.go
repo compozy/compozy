@@ -98,7 +98,12 @@ func (m *Manager) MoveToLater(
 	if sessionID == "" {
 		return nil, errors.New("session: later session id is required")
 	}
-	req, err := normalizeLaterRequest(req)
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
+	req, err = normalizeLaterRequest(req)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +250,11 @@ func (m *Manager) ResumeFromLater(
 	if sessionID == "" {
 		return nil, errors.New("session: later session id is required")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if err := m.refuseSideOperation(ctx, sessionID, ErrSideLaterUnsupported); err != nil {
 		return nil, err
 	}

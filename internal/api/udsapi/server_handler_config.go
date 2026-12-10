@@ -7,6 +7,7 @@ func (s *Server) handlerConfig() *handlerConfig {
 	config.sessionPanels = s.sessionPanels
 	config.telemetryStatus = s.telemetryStatus
 	config.ingress = s.ingress
+	config.moveCoordinator = s.moveCoordinator
 	config.migrationNotices = s.migrationNotices
 	return config
 }

@@ -18,7 +18,10 @@ import (
 func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, error) {
 	// The active profile is read per request: `compozy profile use` must apply to the next
 	// config read, and the cached generation is only reusable while it names the same profile.
-	profileName := s.activeProfileName(ctx)
+	profileName, err := s.activeProfileName(ctx)
+	if err != nil {
+		return activeSnapshot{}, err
+	}
 	s.activeConfig.mu.Lock()
 	defer s.activeConfig.mu.Unlock()
 	if s.activeConfig.initialized && s.activeConfig.profileName == profileName {
@@ -94,7 +97,11 @@ func (s *service) advanceActiveConfig(cfg *compozyconfig.Config, hash string, ge
 // currentDesiredConfigHash loads the desired config with the active profile layer, so the
 // hash and every consumer of the desired snapshot see the same effective config.
 func (s *service) currentDesiredConfigHash(ctx context.Context) (string, compozyconfig.Config, error) {
-	return s.desiredConfigHashForProfile(s.activeProfileName(ctx))
+	name, err := s.activeProfileName(ctx)
+	if err != nil {
+		return "", compozyconfig.Config{}, err
+	}
+	return s.desiredConfigHashForProfile(name)
 }
 
 func (s *service) desiredConfigHashForProfile(
@@ -115,25 +122,23 @@ func (s *service) desiredConfigHashForProfile(
 	return hash, cfg, nil
 }
 
-// activeProfileName resolves the installation profile that contributes a config layer. The
-// default profile and a failed lookup both mean "no layer": the global config stays readable
-// instead of taking the daemon down when the profile store is unavailable.
-func (s *service) activeProfileName(ctx context.Context) string {
-	if s.activeProfileResolver == nil || ctx == nil {
-		return ""
+// activeProfileName resolves the installation profile that contributes a config layer.
+func (s *service) activeProfileName(ctx context.Context) (string, error) {
+	if s.activeProfileResolver == nil {
+		return "", nil
 	}
 	name, err := s.activeProfileResolver.ActiveProfileName(ctx)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("settings: resolve active profile: %w", err)
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || name == compozyconfig.DefaultProfileDirName {
-		return ""
+		return "", nil
 	}
 	if err := compozyconfig.ValidateResourceProfileName(name); err != nil {
-		return ""
+		return "", fmt.Errorf("settings: validate active profile: %w", err)
 	}
-	return name
+	return name, nil
 }
 
 func hashConfigSnapshot(cfg *compozyconfig.Config) (string, error) {

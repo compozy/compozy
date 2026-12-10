@@ -18,6 +18,7 @@ import { SessionWindowRightRegion } from "./session-window-right-panel";
 import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surface";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
+import { sessionWindowThreadAccess } from "./session-window-thread-access";
 import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
 import type { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
@@ -35,6 +36,8 @@ import {
   SessionClearContext,
   SessionDeriveHost,
   SessionLinkDialogHost,
+  SessionMoveComposerSlot,
+  SessionMoveRequestDock,
   SessionOriginContext,
   SessionReportSendContext,
   SupersededNotice,
@@ -128,8 +131,14 @@ export function SessionWindowContent({
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
-  const remoteComposerBlocked =
-    remoteOfflineComputerName !== null || remoteEntitlementPausedComputerName !== null;
+  const threadAccess = sessionWindowThreadAccess({
+    session,
+    liveDataEnabled,
+    successorId,
+    offlineComputerName: remoteOfflineComputerName,
+    entitlementPausedComputerName: remoteEntitlementPausedComputerName,
+    canPrompt: controls.canPrompt,
+  });
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
   const promptImageCapability = sessionPromptCapability(
     session,
@@ -178,6 +187,7 @@ export function SessionWindowContent({
       }}
       // Like Fork, the palette's same-setup session starts on this computer only.
       paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
+      paletteMoveSession={focused ? session : null}
     >
       <SessionOriginContext value={derive.originContext}>
         <SessionClearContext
@@ -233,8 +243,7 @@ export function SessionWindowContent({
                         )}
                         <SessionReportSendContext value={successorId ? null : onSendPrompt}>
                           <SessionThread
-                            liveDataEnabled={liveDataEnabled && !remoteComposerBlocked}
-                            readOnly={successorId !== null || remoteComposerBlocked}
+                            {...threadAccess}
                             sessionId={sessionId}
                             workspaceId={workspaceId}
                             agentName={agentName}
@@ -243,9 +252,6 @@ export function SessionWindowContent({
                             failure={session.failure}
                             statusSession={session}
                             stopCompletionNote={controls.stopCompletionNote}
-                            canPrompt={
-                              successorId === null && controls.canPrompt && !remoteComposerBlocked
-                            }
                             onCancelPrompt={controls.handleCancelPrompt}
                             onQueuePrompt={controls.handleQueuePrompt}
                             onSteerPrompt={controls.handleSteerPrompt}
@@ -264,6 +270,14 @@ export function SessionWindowContent({
                             onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
                             onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
                             messageTrail={!alwaysOnMain}
+                            moveDock={
+                              <SessionMoveRequestDock
+                                agentName={agentName}
+                                computerId={computerId}
+                                openInThisWindow={sidebar.onSelectSession}
+                                session={session}
+                              />
+                            }
                             contextControl={
                               // The daemon rotates an always-on main when its context runs out and files a report.
                               alwaysOnMain ? undefined : (
@@ -322,6 +336,11 @@ export function SessionWindowContent({
                             )}
                           />
                         </SessionReportSendContext>
+                        <SessionMoveComposerSlot
+                          computerId={computerId}
+                          openInThisWindow={sidebar.onSelectSession}
+                          session={session}
+                        />
                         <SessionRemoteComposerBanner
                           entitlementPausedComputerName={remoteEntitlementPausedComputerName}
                           offlineComputerName={remoteOfflineComputerName}

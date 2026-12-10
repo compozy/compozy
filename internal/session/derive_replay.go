@@ -296,6 +296,8 @@ func truncateReplayUTF8(value string, maxBytes int) string {
 func importedContextHeader(ic store.SessionImportedContext) string {
 	var line string
 	switch {
+	case ic.Kind == store.LineageKindMove:
+		line = fmt.Sprintf("This is your earlier conversation on %s. ", ic.SourceComputerName)
 	case ic.Kind == store.LineageKindSide:
 		return contextRebuiltMarkerSummary + "\n" +
 			fmt.Sprintf("This side chat was opened on %s (agent: %s).", ic.SourceSessionID, ic.OriginAgentName) +

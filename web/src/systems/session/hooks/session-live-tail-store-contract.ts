@@ -1,3 +1,4 @@
+import type { SessionMoveEvent } from "../lib/session-move-events";
 import type { EnqueueObject } from "@xstate/store";
 
 import type {
@@ -35,6 +36,8 @@ export type SessionLiveTailFrame =
   | {
       containsClarification: boolean;
       containsMCPChange: boolean;
+      /** `session.move.*` and `session.moved` in this frame (UT-065). */
+      moveEvents: readonly SessionMoveEvent[];
       cursor: number;
       kind: "delta";
       payload: TranscriptDeltaPayload;
@@ -42,6 +45,7 @@ export type SessionLiveTailFrame =
   | {
       containsClarification: boolean;
       containsMCPChange: boolean;
+      moveEvents: readonly SessionMoveEvent[];
       cursor: number;
       kind: "snapshot";
       payload: TranscriptSnapshotPayload;
@@ -90,6 +94,8 @@ export interface SessionLiveTailRuntime {
   applyTerminal: (payload: SessionEventPayload | null, sequence: number) => void;
   invalidateClarifications: () => void;
   invalidateMCP: () => void;
+  /** Seals or retargets the cached session from move events, then rereads it. */
+  applyMoveEvents: (events: readonly SessionMoveEvent[]) => void;
   invalidateCommands: () => void;
   invalidateGoal: () => void;
   /** `delta`: the trailing refresh after a burst of transcript deltas. */

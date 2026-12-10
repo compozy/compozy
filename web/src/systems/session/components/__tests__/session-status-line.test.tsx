@@ -1,7 +1,8 @@
 // Suite: Session status line wrapper contract
 // Invariant: SessionStatusLine forwards intrinsic span props while retaining its daemon-derived
 // content, and a continued/forked session shows its origin as a pill that opens the source only
-// while the source is readable; other lineage kinds show nothing.
+// while the source is readable; other lineage kinds show nothing. A moved copy is sealed: it shows
+// "Moved to {name}" and no runtime state.
 // Boundary IN: SessionStatusLine public component props and the origin view model.
 // Boundary OUT: Topbar placement and daemon session-state derivation.
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -69,6 +70,25 @@ describe("SessionStatusLine", () => {
     fireEvent.click(pill);
     expect(onOpenSource).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    "Should show only the move on a moved copy, with no runtime state (showState %s)",
+    showState => {
+      const moved: SessionPayload = {
+        ...primarySessionFixture,
+        archived_at: "2026-12-08T21:30:12Z",
+        badge: "running",
+      };
+      render(<SessionStatusLine movedTo="devbox" session={moved} showState={showState} />);
+
+      const status = screen.getByTestId("session-status-meta");
+      expect(screen.getByTestId("session-status-moved")).toHaveTextContent("Moved to devbox");
+      expect(screen.queryByTestId("session-status-badge")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("agent-status-dot")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("session-status-archived")).not.toBeInTheDocument();
+      expect(status).not.toHaveTextContent("Working");
+    }
+  );
 
   it.each(["spawn", "provenance", "recovery"] as const)(
     "Should show no origin for a %s child",

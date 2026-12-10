@@ -35,6 +35,15 @@ func (m *Manager) PromptSynthetic(
 	if err != nil {
 		return nil, err
 	}
+	operation := moveMonitorWake
+	if opts.Delivery.isCommand() {
+		operation = moveWrite
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, req.target, operation)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}
@@ -83,7 +92,7 @@ func (m *Manager) PromptSynthetic(
 			)
 		}
 	}
-	m.startNextQueuedInputPrompt(session.ID)
+	m.startNextQueuedInputPromptWithContext(ctx, session.ID)
 	m.schedulePromoteLongTurnQueuedInputs(session)
 	return delivery.events, nil
 }
@@ -177,6 +186,15 @@ func (m *Manager) EnqueueSyntheticWake(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
+	operation := moveMonitorWake
+	if opts.Delivery.isCommand() {
+		operation = moveWrite
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, req.target, operation)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
+	defer releaseMove()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
@@ -193,7 +211,7 @@ func (m *Manager) EnqueueSyntheticWake(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
-	m.startNextQueuedInputPrompt(session.ID)
+	m.startNextQueuedInputPromptWithContext(ctx, session.ID)
 	m.schedulePromoteLongTurnQueuedInputs(session)
 	return entry, nil
 }

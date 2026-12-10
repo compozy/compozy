@@ -302,6 +302,7 @@ func readAPIErrorBody(statusCode int, status string, body []byte) error {
 			parseProviderModelRefreshAPIError,
 			parseLoopExecutionAPIError,
 			parseLoopInputValidationAPIError,
+			parseReleaseCheckoutStale,
 			parseDaemonAPIError,
 			parseToolAPIError,
 		} {

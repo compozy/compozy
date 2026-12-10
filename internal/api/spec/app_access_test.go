@@ -12,6 +12,7 @@ func TestAppAccessPolicy(t *testing.T) {
 	t.Parallel()
 	decisions := map[AppAccess][]string{
 		AppAccessAllowed: {
+			"getComputerMove", "listComputerMoves", "resolveComputerMoveChain",
 			"getSessionMCP",
 			"findFiles",
 			"findSessionFiles",
@@ -206,6 +207,30 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"confirmComputerMove",
+			"dismissComputerMove",
+			"previewReleaseCheckout",
+			"releaseCheckout",
+			"addPeerComputerMoveProject",
+			"dismissPeerComputerMove",
+			"getPeerComputerMoveChainLocation",
+			"reconfirmPeerComputerMove",
+			"startComputerMove",
+			"preflightComputerMove",
+			"cancelComputerMove",
+			"inspectComputerMoveSource",
+			"checkComputerMoveTarget",
+			"listPeerComputerMoves",
+			"getPeerComputerMove",
+			"admitPeerComputerMove",
+			"reportPeerComputerMoveProgress",
+			"exportPeerComputerMove",
+			"getPeerComputerMovePayload",
+			"preparePeerComputerMove",
+			"decidePeerComputerMove",
+			"activatePeerComputerMove",
+			"abortPeerComputerMove",
+			"completePeerComputerMove",
 			"listSessionPanels",
 			"readSessionPanel",
 			"openSessionPanel",
@@ -282,7 +307,9 @@ func TestAppAccessPolicy(t *testing.T) {
 			"refreshSessionWorkLink",
 			"removeSessionWorkLink",
 			// Archived-history cleanup deletes in bulk: operators and the approved native tool only.
-			"planSessionHistoryCleanup", "getSessionHistoryCleanup", "stopSessionHistoryCleanup",
+			"planSessionHistoryCleanup",
+			"getSessionHistoryCleanup",
+			"stopSessionHistoryCleanup",
 			// Archive stopped sessions in bulk: operators and the native tool only.
 			"archiveStoppedSessions",
 			// Skill review: drafts an agent proposed and the operator-only approve/reject/revert decision.

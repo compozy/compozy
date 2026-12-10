@@ -43,7 +43,7 @@ type sessionDescribeResult struct {
 var sessionDescribeViews = resultViews[sessionDescribeResult]{
 	Compact: func(p sessionDescribeResult) any {
 		return map[string]any{
-			"tool_grants":         p.ToolGrants,
+			"tool_grants":         describedToolGrants(p.ToolGrants),
 			nativeToolsSessionKey: compactSession(&p.Session),
 			nativeToolsEventsKey:  p.Events, nativeToolsEventsPageKey: p.EventsPage,
 			nativeToolsHistoryKey: p.History, nativeToolsHistoryPageKey: p.HistoryPage,
@@ -51,13 +51,21 @@ var sessionDescribeViews = resultViews[sessionDescribeResult]{
 	},
 	Full: func(p sessionDescribeResult) any {
 		return map[string]any{
-			"tool_grants":         p.ToolGrants,
+			"tool_grants":         describedToolGrants(p.ToolGrants),
 			nativeToolsSessionKey: p.Session,
 			nativeToolsEventsKey:  p.Events, nativeToolsEventsPageKey: p.EventsPage,
 			nativeToolsHistoryKey: p.History, nativeToolsHistoryPageKey: p.HistoryPage,
 		}
 	},
 	Preview: func(p sessionDescribeResult) string { return p.Session.ID },
+}
+
+// describedToolGrants keeps the declared array contract when a session has no active grants.
+func describedToolGrants(grants []store.SessionToolGrant) []store.SessionToolGrant {
+	if grants == nil {
+		return []store.SessionToolGrant{}
+	}
+	return grants
 }
 
 var sessionDeriveViews = resultViews[contract.SessionDeriveResponse]{

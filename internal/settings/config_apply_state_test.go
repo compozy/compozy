@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -107,21 +108,48 @@ agent = "profile-agent"
 		}
 	})
 
-	t.Run("Should keep the global config when the profile lookup fails", func(t *testing.T) {
+	t.Run("Should propagate lookup errors and recover without caching a fallback", func(t *testing.T) {
 		t.Parallel()
 
 		homePaths := testHomePaths(t)
 		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-		service := testService(t, homePaths, Dependencies{
-			ActiveProfileResolver: &activeProfileStub{name: "pv1", err: context.DeadlineExceeded},
-		})
-
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[defaults]
+agent = "profile-agent"
+`)
+		resolver := &activeProfileStub{name: "pv1", err: context.DeadlineExceeded}
+		service := testService(t, homePaths, Dependencies{ActiveProfileResolver: resolver}).(*service)
+		if _, err := service.ActiveConfig(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("ActiveConfig() error = %v, want deadline exceeded", err)
+		}
+		if _, _, err := service.currentDesiredConfigHash(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("currentDesiredConfigHash() error = %v, want deadline exceeded", err)
+		}
+		if service.activeConfig.initialized {
+			t.Fatal("failed lookup initialized the active config cache")
+		}
+		resolver.mu.Lock()
+		resolver.err = nil
+		resolver.mu.Unlock()
 		active, err := service.ActiveConfig(t.Context())
 		if err != nil {
-			t.Fatalf("ActiveConfig() error = %v", err)
+			t.Fatalf("ActiveConfig() after recovery: %v", err)
 		}
-		if got, want := active.Defaults.Agent, "writer"; got != want {
-			t.Fatalf("ActiveConfig().Defaults.Agent = %q, want the global layer %q", got, want)
+		if got := active.Defaults.Agent; got != "profile-agent" {
+			t.Fatalf("recovered active agent = %q, want profile-agent", got)
+		}
+		resolver.mu.Lock()
+		resolver.err = context.DeadlineExceeded
+		resolver.mu.Unlock()
+		if _, err := service.ActiveConfig(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("cached ActiveConfig() error = %v, want deadline exceeded", err)
+		}
+		resolver.mu.Lock()
+		resolver.err = nil
+		resolver.mu.Unlock()
+		active, err = service.ActiveConfig(t.Context())
+		if err != nil || active.Defaults.Agent != "profile-agent" {
+			t.Fatalf("ActiveConfig() after cached recovery = %v, %v", active, err)
 		}
 	})
 }

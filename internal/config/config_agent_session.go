@@ -63,6 +63,7 @@ type SessionConfig struct {
 	BusyInput        SessionBusyInputConfig    `toml:"busy_input"`
 	Messaging        SessionMessagingConfig    `toml:"messaging"`
 	Attachments      SessionAttachmentsConfig  `toml:"attachments"`
+	Move             SessionMoveConfig         `toml:"move"`
 	Derive           SessionDeriveConfig       `toml:"derive"`
 	ComponentCatalog bool                      `toml:"component_catalog"`
 }

@@ -1485,6 +1485,9 @@ test("Issue 1923: picking a rail row keeps the sessions list where it was", asyn
   await showTab(appPage, runtime, workspace.id, windowId);
   const shownWin = sessionWindow(appPage, shown.id);
   await expect(shownWin).toBeVisible();
+  // Until the session loads, the window shows an inert placeholder rail that the live rail
+  // replaces. Scroll only the live rail, the one the operator can use.
+  await expect(shownWin.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
 
   const targetRow = shownWin
     .getByTestId("session-sidebar")

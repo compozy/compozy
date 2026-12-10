@@ -27,7 +27,8 @@ func NormalizeRepoKey(remote string) (string, error) {
 	}
 	parsed, err := url.Parse(remote)
 	if err != nil || parsed.Hostname() == "" ||
-		(parsed.Scheme != httpsScheme && parsed.Scheme != "http" && parsed.Scheme != "ssh" && parsed.Scheme != "git") ||
+		(parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme &&
+			parsed.Scheme != sshTransport && parsed.Scheme != "git") ||
 		strings.Contains(parsed.EscapedPath(), "%") ||
 		parsed.RawQuery != "" ||
 		parsed.Fragment != "" {
@@ -49,6 +50,9 @@ func NormalizeRepoKey(remote string) (string, error) {
 func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error) {
 	if s.pullRequests != nil {
 		return s.pullRequests.RepoKey(ctx, root)
+	}
+	if s.runner == nil {
+		return "", ErrGitUnavailable
 	}
 	out, _, err := s.runner.Run(ctx, root, "remote", "get-url", "origin")
 	if err != nil {

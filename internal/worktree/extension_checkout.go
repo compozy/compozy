@@ -76,7 +76,7 @@ func (s *Service) checkLandedRemoval(ctx context.Context, item Worktree, mode re
 	switch {
 	case err == nil:
 		return nil
-	case gitExitedWithStatusOne(err):
+	case gitExitedWithCode(err, 1):
 		return ErrUnmerged
 	default:
 		return fmt.Errorf("%w: check landing commit: %w", ErrSafetyCheckFailed, err)

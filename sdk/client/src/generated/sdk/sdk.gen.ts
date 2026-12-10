@@ -10,6 +10,9 @@ import {
   type TDataShape,
 } from "./client/index.js";
 import type {
+  AbortPeerComputerMoveData,
+  AbortPeerComputerMoveErrors,
+  AbortPeerComputerMoveResponses,
   AcceptAutomationSuggestionData,
   AcceptAutomationSuggestionErrors,
   AcceptAutomationSuggestionResponses,
@@ -19,6 +22,9 @@ import type {
   AcknowledgeAttentionNotificationsData,
   AcknowledgeAttentionNotificationsErrors,
   AcknowledgeAttentionNotificationsResponses,
+  ActivatePeerComputerMoveData,
+  ActivatePeerComputerMoveErrors,
+  ActivatePeerComputerMoveResponses,
   AddAccountComputerData,
   AddAccountComputerErrors,
   AddAccountComputerResponses,
@@ -28,12 +34,18 @@ import type {
   AddMarketplaceSourceData,
   AddMarketplaceSourceErrors,
   AddMarketplaceSourceResponses,
+  AddPeerComputerMoveProjectData,
+  AddPeerComputerMoveProjectErrors,
+  AddPeerComputerMoveProjectResponses,
   AddSessionWorkLinkData,
   AddSessionWorkLinkErrors,
   AddSessionWorkLinkResponses,
   AdmitCmdPaletteViewSessionEventData,
   AdmitCmdPaletteViewSessionEventErrors,
   AdmitCmdPaletteViewSessionEventResponses,
+  AdmitPeerComputerMoveData,
+  AdmitPeerComputerMoveErrors,
+  AdmitPeerComputerMoveResponses,
   AdmitSessionComponentLiveEventData,
   AdmitSessionComponentLiveEventErrors,
   AdmitSessionComponentLiveEventResponses,
@@ -124,6 +136,9 @@ import type {
   CancelAutomationRunData,
   CancelAutomationRunErrors,
   CancelAutomationRunResponses,
+  CancelComputerMoveData,
+  CancelComputerMoveErrors,
+  CancelComputerMoveResponses,
   CancelComputerSetupData,
   CancelComputerSetupErrors,
   CancelComputerSetupResponses,
@@ -163,6 +178,9 @@ import type {
   CheckAgentInstanceData,
   CheckAgentInstanceErrors,
   CheckAgentInstanceResponses,
+  CheckComputerMoveTargetData,
+  CheckComputerMoveTargetErrors,
+  CheckComputerMoveTargetResponses,
   CheckoutAccountData,
   CheckoutAccountErrors,
   CheckoutAccountResponses,
@@ -202,6 +220,12 @@ import type {
   CompleteOnboardingData,
   CompleteOnboardingErrors,
   CompleteOnboardingResponses,
+  CompletePeerComputerMoveData,
+  CompletePeerComputerMoveErrors,
+  CompletePeerComputerMoveResponses,
+  ConfirmComputerMoveData,
+  ConfirmComputerMoveErrors,
+  ConfirmComputerMoveResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -262,6 +286,9 @@ import type {
   DecideAccountApprovalData,
   DecideAccountApprovalErrors,
   DecideAccountApprovalResponses,
+  DecidePeerComputerMoveData,
+  DecidePeerComputerMoveErrors,
+  DecidePeerComputerMoveResponses,
   DeleteAccountData,
   DeleteAccountErrors,
   DeleteAccountResponses,
@@ -355,9 +382,15 @@ import type {
   DismissAutomationSuggestionData,
   DismissAutomationSuggestionErrors,
   DismissAutomationSuggestionResponses,
+  DismissComputerMoveData,
+  DismissComputerMoveErrors,
+  DismissComputerMoveResponses,
   DismissMigrationNoticeData,
   DismissMigrationNoticeErrors,
   DismissMigrationNoticeResponses,
+  DismissPeerComputerMoveData,
+  DismissPeerComputerMoveErrors,
+  DismissPeerComputerMoveResponses,
   DismissWorktreeData,
   DismissWorktreeErrors,
   DismissWorktreeResponses,
@@ -400,6 +433,9 @@ import type {
   ExecuteWindowManagerCommandData,
   ExecuteWindowManagerCommandErrors,
   ExecuteWindowManagerCommandResponses,
+  ExportPeerComputerMoveData,
+  ExportPeerComputerMoveErrors,
+  ExportPeerComputerMoveResponses,
   ExportWindowManagerLayoutData,
   ExportWindowManagerLayoutErrors,
   ExportWindowManagerLayoutResponses,
@@ -498,6 +534,9 @@ import type {
   GetCmdPaletteViewResponses,
   GetComputerData,
   GetComputerErrors,
+  GetComputerMoveData,
+  GetComputerMoveErrors,
+  GetComputerMoveResponses,
   GetComputerResponses,
   GetComputerSetupData,
   GetComputerSetupErrors,
@@ -597,6 +636,15 @@ import type {
   GetOpenAPIDocumentData,
   GetOpenAPIDocumentErrors,
   GetOpenAPIDocumentResponses,
+  GetPeerComputerMoveChainLocationData,
+  GetPeerComputerMoveChainLocationErrors,
+  GetPeerComputerMoveChainLocationResponses,
+  GetPeerComputerMoveData,
+  GetPeerComputerMoveErrors,
+  GetPeerComputerMovePayloadData,
+  GetPeerComputerMovePayloadErrors,
+  GetPeerComputerMovePayloadResponses,
+  GetPeerComputerMoveResponses,
   GetPendingToolApprovalData,
   GetPendingToolApprovalErrors,
   GetPendingToolApprovalResponses,
@@ -806,6 +854,9 @@ import type {
   ImportRuntimeMCPServerData,
   ImportRuntimeMCPServerErrors,
   ImportRuntimeMCPServerResponses,
+  InspectComputerMoveSourceData,
+  InspectComputerMoveSourceErrors,
+  InspectComputerMoveSourceResponses,
   InspectSessionData,
   InspectSessionErrors,
   InspectSessionResponses,
@@ -908,6 +959,9 @@ import type {
   ListCmdPaletteCommandsData,
   ListCmdPaletteCommandsErrors,
   ListCmdPaletteCommandsResponses,
+  ListComputerMovesData,
+  ListComputerMovesErrors,
+  ListComputerMovesResponses,
   ListComputersData,
   ListComputersErrors,
   ListComputersResponses,
@@ -983,6 +1037,9 @@ import type {
   ListOpenAIModelsData,
   ListOpenAIModelsErrors,
   ListOpenAIModelsResponses,
+  ListPeerComputerMovesData,
+  ListPeerComputerMovesErrors,
+  ListPeerComputerMovesResponses,
   ListPermissionEntriesData,
   ListPermissionEntriesErrors,
   ListPermissionEntriesResponses,
@@ -1229,6 +1286,12 @@ import type {
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
+  PreflightComputerMoveData,
+  PreflightComputerMoveErrors,
+  PreflightComputerMoveResponses,
+  PreparePeerComputerMoveData,
+  PreparePeerComputerMoveErrors,
+  PreparePeerComputerMoveResponses,
   PrepareProfileArchiveData,
   PrepareProfileArchiveErrors,
   PrepareProfileArchiveResponses,
@@ -1250,6 +1313,9 @@ import type {
   PreviewExtensionInstallData,
   PreviewExtensionInstallErrors,
   PreviewExtensionInstallResponses,
+  PreviewReleaseCheckoutData,
+  PreviewReleaseCheckoutErrors,
+  PreviewReleaseCheckoutResponses,
   PreviewSessionDeriveData,
   PreviewSessionDeriveErrors,
   PreviewSessionDeriveResponses,
@@ -1343,6 +1409,9 @@ import type {
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
+  ReconfirmPeerComputerMoveData,
+  ReconfirmPeerComputerMoveErrors,
+  ReconfirmPeerComputerMoveResponses,
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
@@ -1379,6 +1448,9 @@ import type {
   RejectTerminalInputRequestData,
   RejectTerminalInputRequestErrors,
   RejectTerminalInputRequestResponses,
+  ReleaseCheckoutData,
+  ReleaseCheckoutErrors,
+  ReleaseCheckoutResponses,
   ReloadDevExtensionData,
   ReloadDevExtensionErrors,
   ReloadDevExtensionResponses,
@@ -1454,6 +1526,9 @@ import type {
   ReplaceWindowManagerLayoutData,
   ReplaceWindowManagerLayoutErrors,
   ReplaceWindowManagerLayoutResponses,
+  ReportPeerComputerMoveProgressData,
+  ReportPeerComputerMoveProgressErrors,
+  ReportPeerComputerMoveProgressResponses,
   RequeueLoopNodeData,
   RequeueLoopNodeErrors,
   RequeueLoopNodeResponses,
@@ -1469,6 +1544,9 @@ import type {
   ResolveAgentSkillInstallConflictData,
   ResolveAgentSkillInstallConflictErrors,
   ResolveAgentSkillInstallConflictResponses,
+  ResolveComputerMoveChainData,
+  ResolveComputerMoveChainErrors,
+  ResolveComputerMoveChainResponses,
   ResolvePendingToolApprovalData,
   ResolvePendingToolApprovalErrors,
   ResolvePendingToolApprovalResponses,
@@ -1613,6 +1691,9 @@ import type {
   StartBrowserSessionData,
   StartBrowserSessionErrors,
   StartBrowserSessionResponses,
+  StartComputerMoveData,
+  StartComputerMoveErrors,
+  StartComputerMoveResponses,
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
@@ -9008,6 +9089,649 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List session moves without driving them
+   */
+  public listComputerMoves<ThrowOnError extends boolean = true>(
+    options?: Options<ListComputerMovesData, ThrowOnError>
+  ): RequestResult<ListComputerMovesResponses, ListComputerMovesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListComputerMovesResponses,
+      ListComputerMovesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves",
+      ...options,
+    });
+  }
+
+  /**
+   * Start a session move to another computer
+   */
+  public startComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<StartComputerMoveData, ThrowOnError>
+  ): RequestResult<StartComputerMoveResponses, StartComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StartComputerMoveResponses,
+      StartComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write
+   *
+   * @stability experimental
+   */
+  public addPeerComputerMoveProject<ThrowOnError extends boolean = true>(
+    options: Options<AddPeerComputerMoveProjectData, ThrowOnError>
+  ): RequestResult<
+    AddPeerComputerMoveProjectResponses,
+    AddPeerComputerMoveProjectErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddPeerComputerMoveProjectResponses,
+      AddPeerComputerMoveProjectErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/add-project",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public checkComputerMoveTarget<ThrowOnError extends boolean = true>(
+    options: Options<CheckComputerMoveTargetData, ThrowOnError>
+  ): RequestResult<
+    CheckComputerMoveTargetResponses,
+    CheckComputerMoveTargetErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CheckComputerMoveTargetResponses,
+      CheckComputerMoveTargetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/check-target",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public inspectComputerMoveSource<ThrowOnError extends boolean = true>(
+    options: Options<InspectComputerMoveSourceData, ThrowOnError>
+  ): RequestResult<
+    InspectComputerMoveSourceResponses,
+    InspectComputerMoveSourceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InspectComputerMoveSourceResponses,
+      InspectComputerMoveSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/inspect",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public listPeerComputerMoves<ThrowOnError extends boolean = true>(
+    options?: Options<ListPeerComputerMovesData, ThrowOnError>
+  ): RequestResult<
+    ListPeerComputerMovesResponses,
+    ListPeerComputerMovesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListPeerComputerMovesResponses,
+      ListPeerComputerMovesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/list-open",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public dismissPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DismissPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    DismissPeerComputerMoveResponses,
+    DismissPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DismissPeerComputerMoveResponses,
+      DismissPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/requests/{request_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<GetPeerComputerMoveResponses, GetPeerComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMoveResponses,
+      GetPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public abortPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<AbortPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    AbortPeerComputerMoveResponses,
+    AbortPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AbortPeerComputerMoveResponses,
+      AbortPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/abort",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public activatePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ActivatePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ActivatePeerComputerMoveResponses,
+    ActivatePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ActivatePeerComputerMoveResponses,
+      ActivatePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/activate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public admitPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<AdmitPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    AdmitPeerComputerMoveResponses,
+    AdmitPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitPeerComputerMoveResponses,
+      AdmitPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/admit",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMoveChainLocation<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMoveChainLocationData, ThrowOnError>
+  ): RequestResult<
+    GetPeerComputerMoveChainLocationResponses,
+    GetPeerComputerMoveChainLocationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMoveChainLocationResponses,
+      GetPeerComputerMoveChainLocationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/chain-location",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public completePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<CompletePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    CompletePeerComputerMoveResponses,
+    CompletePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CompletePeerComputerMoveResponses,
+      CompletePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/complete",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public decidePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DecidePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    DecidePeerComputerMoveResponses,
+    DecidePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DecidePeerComputerMoveResponses,
+      DecidePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/decide",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public exportPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ExportPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ExportPeerComputerMoveResponses,
+    ExportPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ExportPeerComputerMoveResponses,
+      ExportPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/export",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:read
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMovePayload<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMovePayloadData, ThrowOnError>
+  ): RequestResult<
+    GetPeerComputerMovePayloadResponses,
+    GetPeerComputerMovePayloadErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMovePayloadResponses,
+      GetPeerComputerMovePayloadErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/payload",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public preparePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<PreparePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    PreparePeerComputerMoveResponses,
+    PreparePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreparePeerComputerMoveResponses,
+      PreparePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      bodySerializer: null,
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/prepare",
+      ...options,
+      headers: {
+        "Content-Type": "multipart/mixed",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public reportPeerComputerMoveProgress<ThrowOnError extends boolean = true>(
+    options: Options<ReportPeerComputerMoveProgressData, ThrowOnError>
+  ): RequestResult<
+    ReportPeerComputerMoveProgressResponses,
+    ReportPeerComputerMoveProgressErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReportPeerComputerMoveProgressResponses,
+      ReportPeerComputerMoveProgressErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/progress",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public reconfirmPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ReconfirmPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ReconfirmPeerComputerMoveResponses,
+    ReconfirmPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReconfirmPeerComputerMoveResponses,
+      ReconfirmPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/reconfirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Inspect a session and its move targets
+   */
+  public preflightComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<PreflightComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    PreflightComputerMoveResponses,
+    PreflightComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreflightComputerMoveResponses,
+      PreflightComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/preflight",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Dismiss an agent move proposal
+   */
+  public dismissComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DismissComputerMoveData, ThrowOnError>
+  ): RequestResult<DismissComputerMoveResponses, DismissComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      DismissComputerMoveResponses,
+      DismissComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/requests/{request_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Resolve the current location of a moved session
+   */
+  public resolveComputerMoveChain<ThrowOnError extends boolean = true>(
+    options: Options<ResolveComputerMoveChainData, ThrowOnError>
+  ): RequestResult<
+    ResolveComputerMoveChainResponses,
+    ResolveComputerMoveChainErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ResolveComputerMoveChainResponses,
+      ResolveComputerMoveChainErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/resolve",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a computer move without driving it
+   */
+  public getComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<GetComputerMoveData, ThrowOnError>
+  ): RequestResult<GetComputerMoveResponses, GetComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetComputerMoveResponses,
+      GetComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel a session move before commitment
+   */
+  public cancelComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<CancelComputerMoveData, ThrowOnError>
+  ): RequestResult<CancelComputerMoveResponses, CancelComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CancelComputerMoveResponses,
+      CancelComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Confirm a changed writer list
+   */
+  public confirmComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ConfirmComputerMoveData, ThrowOnError>
+  ): RequestResult<ConfirmComputerMoveResponses, ConfirmComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ConfirmComputerMoveResponses,
+      ConfirmComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}/confirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * List sessions
    */
   public listSessions<ThrowOnError extends boolean = true>(
@@ -9499,6 +10223,51 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/pull-request/refresh",
+      ...options,
+    });
+  }
+
+  /**
+   * Release a retained worktree after review
+   */
+  public releaseCheckout<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseCheckoutData, ThrowOnError>
+  ): RequestResult<ReleaseCheckoutResponses, ReleaseCheckoutErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReleaseCheckoutResponses,
+      ReleaseCheckoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/release-checkout",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview release of a retained worktree
+   */
+  public previewReleaseCheckout<ThrowOnError extends boolean = true>(
+    options: Options<PreviewReleaseCheckoutData, ThrowOnError>
+  ): RequestResult<
+    PreviewReleaseCheckoutResponses,
+    PreviewReleaseCheckoutErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      PreviewReleaseCheckoutResponses,
+      PreviewReleaseCheckoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/release-checkout/preview",
       ...options,
     });
   }

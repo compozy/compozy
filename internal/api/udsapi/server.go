@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/agentmemory"
 
@@ -112,6 +113,7 @@ type Server struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	agentContext          core.AgentContextService

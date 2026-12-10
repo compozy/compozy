@@ -51,7 +51,7 @@ var mcpStdioConfigSegments = []string{"mcp", "stdio"}
 // mcpStatusProbeTimeoutSegments names the boot-scoped MCP status probe deadline.
 var mcpStatusProbeTimeoutSegments = []string{"mcp", "status_probe_timeout"}
 
-var sessionAuthRecoverySegments = []string{"session", "auth_recovery"}
+var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
@@ -127,6 +127,13 @@ var (
 		"session.busy_input.default_mode":                          ConfigValueString,
 		"session.busy_input.steer_boundary_timeout":                ConfigValueDuration,
 		"session.busy_input.queue_cap":                             ConfigValueInt,
+		"session.move.max_bundle_bytes":                            ConfigValueInt64,
+		"session.move.max_transcript_bytes":                        ConfigValueInt64,
+		"session.move.retention":                                   ConfigValueDuration,
+		"session.move.phase_timeout":                               ConfigValueDuration,
+		"session.move.writer_stop_timeout":                         ConfigValueDuration,
+		"session.move.clone_root":                                  ConfigValueString,
+		"session.move.ignored_regenerable":                         ConfigValueStringSlice,
 		"session.busy_input.max_text_bytes":                        ConfigValueInt,
 		"session.messaging.rate_limit_messages":                    ConfigValueInt,
 		"session.messaging.rate_limit_window":                      ConfigValueDuration,

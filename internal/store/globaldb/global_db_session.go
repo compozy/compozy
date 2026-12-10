@@ -142,6 +142,9 @@ func (g *SessionRepo) ListSessions(
 			args = append(args, id)
 		}
 	}
+	if !query.IncludeMoveTargets {
+		where = append(where, sessionCatalogVisibleMove)
+	}
 	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where = appendSubagentSessionFilter(where, query.Subagents)
 	if query.Resumable {

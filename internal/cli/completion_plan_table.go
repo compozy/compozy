@@ -65,6 +65,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session move":               singleArgSpec(kindSession),
 	"session reorder":            variadicArgSpec(kindSession),
 	"session move-to-profile":    {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
+	"session release-checkout":   singleArgSpec(kindSession),
 	"session search":             singleArgSpec(kindSession),
 	"session outline":            singleArgSpec(kindSession),
 	"session pr":                 singleArgSpec(kindSession),
@@ -253,6 +254,10 @@ var completionCommandFileOptOut = map[string]struct{}{
 }
 
 var completionCommandOptOut = map[string]struct{}{
+	"session move-to-computer cancel":  {}, // move ID
+	"session move-to-computer confirm": {}, // move ID
+	"session move-to-computer dismiss": {}, // move request ID
+	"session move-to-computer status":  {}, // move ID
 	// New values / user-authored strings
 	"agent create":            {}, // new agent name
 	"agent draft":             {}, // natural-language goal

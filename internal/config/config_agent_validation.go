@@ -214,7 +214,10 @@ func (c SessionConfig) Validate() error {
 	if err := c.Derive.Validate(); err != nil {
 		return err
 	}
-	return c.Attachments.Validate()
+	if err := c.Attachments.Validate(); err != nil {
+		return err
+	}
+	return c.Move.Validate()
 }
 
 // Validate keeps the deprecated session.limits.timeout value well formed.

@@ -28,6 +28,7 @@ const (
 	releaseEnv        = "COMPOZY_TEST_SSH_RELEASE"
 	trustEnv          = "COMPOZY_TEST_SSH_TRUST_ROOT"
 	signInRequiredEnv = "COMPOZY_TEST_SIGN_IN_REQUIRED"
+	moveLoopbackEnv   = "COMPOZY_TEST_MOVE_LOOPBACK"
 )
 
 type daemonInstance struct {
@@ -155,6 +156,10 @@ func runDaemon(ctx context.Context) error {
 		}
 		defer transport.CloseIdleConnections()
 		options = append(options, daemon.WithHostedRouteTransport(transport))
+	}
+	if os.Getenv(moveLoopbackEnv) == "1" {
+		// The session move lab serves its Git origin over loopback HTTP.
+		options = append(options, daemon.WithMoveLoopbackHTTP())
 	}
 	if os.Getenv(signInRequiredEnv) == "1" {
 		options = append(options, daemon.WithAccountOptions(account.WithSignInRequired(true)))

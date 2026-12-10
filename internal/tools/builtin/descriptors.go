@@ -41,6 +41,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		clarifyDescriptors(),
 		skillDescriptors(),
 		sessionDescriptors(),
+		sessionComputerMoveDescriptors(),
 		sessionPanelDescriptors(),
 		sessionToolGrantDescriptors(),
 		subagentDescriptors(),

@@ -421,6 +421,8 @@ func TestErrorPayloadForError(t *testing.T) {
 			{workspacepkg.ErrWorkspaceRootMissing, "workspace_root_missing", http.StatusGone},
 			{session.ErrSessionNotFound, "session_not_found", http.StatusNotFound},
 			{store.ErrSessionNotFound, "session_not_found", http.StatusNotFound},
+			{&session.ErrSessionMoved{MoveID: "mv_fixture", Computer: "devbox"}, "session_moved", http.StatusConflict},
+			{session.ErrSessionMoveInProgress, "session_move_in_progress", http.StatusConflict},
 			{store.ErrSessionInputQueueFull, "queue_full", http.StatusConflict},
 			{store.ErrSessionInputMutationConflict, "send_conflict", http.StatusConflict},
 			{&compozyconfig.ProviderDisabledError{Provider: "gemini"}, "provider_disabled", http.StatusConflict},

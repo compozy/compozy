@@ -23,6 +23,11 @@ const (
 	sessionCatalogSortAttention     = "attention"
 )
 
+const sessionCatalogVisibleMove = `NOT EXISTS (
+ SELECT 1 FROM session_moves AS hidden_move
+ WHERE hidden_move.session_id = sessions.id AND hidden_move.session_id <> ''
+   AND hidden_move.role = 'target' AND hidden_move.phase IN ('preparing','prepared'))`
+
 const sessionCatalogVerdictOnlyExpression = `(session_type = 'system' AND EXISTS (
  SELECT 1 FROM session_creation_profiles AS policy
  WHERE policy.profile_ref = sessions.creation_profile_ref
@@ -303,6 +308,7 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	where = append(where, sessionCatalogVisibleMove)
 	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
@@ -314,31 +320,7 @@ func sessionCatalogPageFilters(
 	if err != nil {
 		return nil, nil, err
 	}
-	if query.AttentionOnly {
-		where = append(
-			where,
-			sessionCatalogBadgeExpression+" IN ('needs-attention', 'waiting-for-auth', 'waiting-for-input', 'failed')",
-		)
-	}
-	if len(query.Badges) > 0 {
-		placeholders := make([]string, len(query.Badges))
-		for index, badge := range query.Badges {
-			placeholders[index] = "?"
-			args = append(args, badge)
-		}
-		where = append(where, sessionCatalogBadgeExpression+" IN ("+strings.Join(placeholders, ",")+")")
-	}
-	if query.HideChildren {
-		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
-	}
-	if len(query.Columns) > 0 {
-		placeholders := make([]string, len(query.Columns))
-		for index, column := range query.Columns {
-			placeholders[index] = "?"
-			args = append(args, column)
-		}
-		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
-	}
+	where, args = appendSessionCatalogBadgeAndColumnFilters(where, args, query)
 	where = appendSessionCatalogVisibilityFilters(where, query)
 	if query.Resumable {
 		where = append(where, sessionListResumableWhere)
@@ -368,6 +350,37 @@ func appendSessionCatalogExclusions(
 		return nil, nil, err
 	}
 	return appendSessionCatalogExclusion(where, args, sessionCatalogSpawnRoleColumn, roles)
+}
+
+func appendSessionCatalogBadgeAndColumnFilters(
+	where []string, args []any, query store.SessionCatalogPageQuery,
+) ([]string, []any) {
+	if query.AttentionOnly {
+		where = append(
+			where,
+			sessionCatalogBadgeExpression+" IN ('needs-attention', 'waiting-for-auth', 'waiting-for-input', 'failed')",
+		)
+	}
+	if len(query.Badges) > 0 {
+		placeholders := make([]string, len(query.Badges))
+		for index, badge := range query.Badges {
+			placeholders[index] = "?"
+			args = append(args, badge)
+		}
+		where = append(where, sessionCatalogBadgeExpression+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	if query.HideChildren {
+		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
+	}
+	if len(query.Columns) > 0 {
+		placeholders := make([]string, len(query.Columns))
+		for index, column := range query.Columns {
+			placeholders[index] = "?"
+			args = append(args, column)
+		}
+		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	return where, args
 }
 
 func appendSessionArchiveFilter(

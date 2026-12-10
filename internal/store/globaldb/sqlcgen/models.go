@@ -2407,6 +2407,90 @@ type SessionMonitor struct {
 	TargetScopes       string        `json:"target_scopes"`
 }
 
+type SessionMove struct {
+	MoveID                string         `json:"move_id"`
+	Role                  string         `json:"role"`
+	SessionID             string         `json:"session_id"`
+	WorkspaceID           string         `json:"workspace_id"`
+	ProfileID             string         `json:"profile_id"`
+	Protocol              string         `json:"protocol"`
+	Phase                 string         `json:"phase"`
+	PendingReason         string         `json:"pending_reason"`
+	PhaseEnteredAt        string         `json:"phase_entered_at"`
+	DeadlineAt            sql.NullString `json:"deadline_at"`
+	SetupAllowanceMs      int64          `json:"setup_allowance_ms"`
+	SetupStartedAt        sql.NullString `json:"setup_started_at"`
+	Attempt               int64          `json:"attempt"`
+	PrepareStep           string         `json:"prepare_step"`
+	WritersRevision       int64          `json:"writers_revision"`
+	AdmittedJson          string         `json:"admitted_json"`
+	GrantJson             string         `json:"grant_json"`
+	RuntimeResume         string         `json:"runtime_resume"`
+	ControllerComputerID  string         `json:"controller_computer_id"`
+	ControllerSeenAt      sql.NullString `json:"controller_seen_at"`
+	Generation            int64          `json:"generation"`
+	ChainRootComputerID   string         `json:"chain_root_computer_id"`
+	ChainRootSessionID    string         `json:"chain_root_session_id"`
+	SourceComputerID      string         `json:"source_computer_id"`
+	SourceComputerName    string         `json:"source_computer_name"`
+	SourceSessionID       string         `json:"source_session_id"`
+	TargetComputerID      string         `json:"target_computer_id"`
+	TargetComputerName    string         `json:"target_computer_name"`
+	TargetSessionID       string         `json:"target_session_id"`
+	RequestFingerprint    string         `json:"request_fingerprint"`
+	PayloadDigest         string         `json:"payload_digest"`
+	SourceSigningKid      string         `json:"source_signing_kid"`
+	SourceSigningJwk      string         `json:"source_signing_jwk"`
+	DecisionToken         string         `json:"decision_token"`
+	SnapshotJson          string         `json:"snapshot_json"`
+	WritersJson           string         `json:"writers_json"`
+	MonitorsJson          string         `json:"monitors_json"`
+	OwnedResourcesJson    string         `json:"owned_resources_json"`
+	PreparedReceiptJson   string         `json:"prepared_receipt_json"`
+	ActivationReceiptJson string         `json:"activation_receipt_json"`
+	WorktreeDisposition   string         `json:"worktree_disposition"`
+	WorktreeReason        string         `json:"worktree_reason"`
+	BundlePath            string         `json:"bundle_path"`
+	RetainedUntil         sql.NullString `json:"retained_until"`
+	ErrorCode             string         `json:"error_code"`
+	ErrorMessage          string         `json:"error_message"`
+	CreatedAt             string         `json:"created_at"`
+	UpdatedAt             string         `json:"updated_at"`
+}
+
+type SessionMoveRequest struct {
+	RequestID          string         `json:"request_id"`
+	SessionID          string         `json:"session_id"`
+	ComputerID         string         `json:"computer_id"`
+	ContinuationPrompt string         `json:"continuation_prompt"`
+	Reason             string         `json:"reason"`
+	Status             string         `json:"status"`
+	SupersededBy       string         `json:"superseded_by"`
+	MoveID             string         `json:"move_id"`
+	ErrorCode          string         `json:"error_code"`
+	CreatedAt          string         `json:"created_at"`
+	ResolvedAt         sql.NullString `json:"resolved_at"`
+}
+
+type SessionMoveRoute struct {
+	MoveID             string         `json:"move_id"`
+	Protocol           string         `json:"protocol"`
+	SourceComputerID   string         `json:"source_computer_id"`
+	TargetComputerID   string         `json:"target_computer_id"`
+	SourceSessionID    string         `json:"source_session_id"`
+	RequestFingerprint string         `json:"request_fingerprint"`
+	IdempotencyKey     sql.NullString `json:"idempotency_key"`
+	Adopted            int64          `json:"adopted"`
+	Phase              string         `json:"phase"`
+	Attempt            int64          `json:"attempt"`
+	NextAttemptAt      sql.NullString `json:"next_attempt_at"`
+	Attempts           int64          `json:"attempts"`
+	LastError          string         `json:"last_error"`
+	CheckpointJson     string         `json:"checkpoint_json"`
+	CreatedAt          string         `json:"created_at"`
+	UpdatedAt          string         `json:"updated_at"`
+}
+
 type SessionPendingInteraction struct {
 	InteractionID     string         `json:"interaction_id"`
 	SessionID         string         `json:"session_id"`

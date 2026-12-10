@@ -24,6 +24,8 @@ export interface SessionAttachmentFileItem {
   filename: string;
   extension: string;
   sizeLabel?: string;
+  /** The file is listed but not available here, for example "Not copied" after a move. */
+  unavailableLabel?: string;
 }
 
 export type SessionAttachmentItem = SessionAttachmentImageItem | SessionAttachmentFileItem;

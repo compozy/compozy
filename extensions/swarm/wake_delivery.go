@@ -67,13 +67,24 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	cancel()
 	if err == nil {
 		return wakeSettlement{state: promptAdmitted, disposition: string(result.Disposition),
-			turnID: result.TurnID, queueID: result.QueueEntryID}, nil
+			turnID: admittedTurnID(result), queueID: result.QueueEntryID}, nil
 	}
 	code, _ := hostError(err)
 	if result, terminal := rejectedWake(err, code); terminal {
 		return result, nil
 	}
 	return recoverWakeAttempt(ctx, c, w, code != "invocation_not_found")
+}
+
+// admittedTurnID returns the turn that the prompt itself started. For a queued or Later
+// admission the host reports the turn that the prompt waits behind, so no turn is recorded.
+func admittedTurnID(result contracts.SessionPromptResult) string {
+	switch result.Disposition {
+	case contracts.DispositionQueued, contracts.DispositionLater:
+		return ""
+	default:
+		return result.TurnID
+	}
 }
 
 func rejectedWake(err error, code string) (wakeSettlement, bool) {

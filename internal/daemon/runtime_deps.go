@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/udsapi"
@@ -33,6 +34,7 @@ type RuntimeDeps struct {
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
+	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
 	SessionComponents   core.SessionComponentService
 	Config              compozyconfig.Config

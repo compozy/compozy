@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"sync"
 	"time"
@@ -96,6 +97,8 @@ type bootState struct {
 	sessions              SessionManager
 	sessionWakeBridge     *sessionWakeBridge
 	sessionMonitors       *monitorpkg.Service
+	sessionMoves          *session.MoveService
+	moveCoordinator       *sessionmove.Coordinator
 	monitorPullRequests   *sessionMonitorPullRequests
 	sessionWatchGate      chan struct{}
 	sessionProcesses      *sessionprocess.Service

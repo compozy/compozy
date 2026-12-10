@@ -46,7 +46,7 @@ import { requestSessionLinkDialog } from "./use-session-link-dialog";
 import { requestSessionReviewChanges } from "./use-session-review-panel-state";
 import { sessionHasFileRoot } from "../lib/session-file-root";
 import type { SessionPayload } from "../types";
-import { SessionStatusLine } from "../components/session-status-line";
+import { SessionMoveStatusLine } from "../components/session-move-status-line";
 import { SessionWorktreeBindingChip } from "../components/session-worktree-binding-chip";
 import { SessionTransportContext } from "../lib/session-transcript-thread-context-value";
 import { useSessionTransportState } from "./use-session-transcript-thread-messages";
@@ -210,7 +210,7 @@ function sessionTopbarStatus({
           ownFacts={sessionPullRequestFacts(session)}
         />
       )}
-      <SessionStatusLine
+      <SessionMoveStatusLine
         onOpenOriginSource={input.onOpenOriginSource}
         origin={input.origin}
         session={session}

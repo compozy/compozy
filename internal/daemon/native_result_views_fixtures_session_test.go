@@ -72,6 +72,8 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 		MostUrgent: "failed",
 	}
 	payload.Later = &contract.SessionLaterPayload{ParkedAt: now, PendingMessages: 1}
+	payload.ComputerMove = &contract.ComputerMovePayload{MoveID: "mv_view", Role: "source", Phase: "pending"}
+	payload.ComputerMoveRequest = &contract.ComputerMoveRequestPayload{RequestID: "mvr_view", Status: "confirmed"}
 	var rows []nativeResultViewFixture
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionArchive,
 		toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater,
@@ -94,6 +96,8 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 					"session.reply_watches.0.state",
 					"session.reply_watches.1.state",
 					"session.stop_reason",
+					"session.computer_move.move_id",
+					"session.computer_move_request.request_id",
 					"session.stop_detail",
 					"session.failure",
 					"session.stop_cause",
@@ -218,6 +222,8 @@ func nativeSessionCompositeViewFixtures(t *testing.T, source *contract.SessionPa
 				"sessions.0.id",
 				"sessions.0.folder_id",
 				"sessions.0.health.last_error",
+				"sessions.0.computer_move.move_id",
+				"sessions.0.computer_move_request.request_id",
 				"sessions.0.failure",
 				"sessions.0.pending_interactions.0.interaction_id",
 				"page.next_cursor",

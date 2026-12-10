@@ -147,6 +147,9 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_events`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
 `compozy__session_runtime_clear`, `compozy__session_archive`,
 `compozy__session_unarchive`, `compozy__session_archive_stopped`, `compozy__session_cleanup`, `compozy__session_later`, `compozy__session_resume_later`, `compozy__session_mark_seen`, `compozy__session_rename`, `compozy__session_reparent`, `compozy__session_move_to_profile`, `compozy__session_wait`,
+`compozy__session_computer_move_propose`, `compozy__session_computer_move_start`,
+`compozy__session_computer_move_status`, `compozy__session_computer_move_confirm`,
+`compozy__session_computer_move_cancel`, `compozy__session_computer_move_release_checkout`,
 `compozy__session_spawn`, `compozy__session_stop`, `compozy__session_approve`,
 `compozy__session_clarify_answer`, `compozy__session_prompt_cancel`, `compozy__session_changes`.
 
@@ -748,6 +751,27 @@ any other cross-profile write, so it needs the unrestricted grant. Refusals carr
 `session_move_to_profile_*` code (`same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_changed`, `recovery_incomplete`). The CLI fallback is
 `compozy session move-to-profile <id> <profile>`. Not `compozy__session_move`, which only places a
 session in a folder.
+`compozy__session_computer_move_*` move a session to another linked computer ("Continue on another
+computer"; flow and states in `references/runtime-operations.md`). An agent uses only two of them:
+
+- `compozy__session_computer_move_propose` (`computer`, `reason`, `continuation_prompt`; risk
+  `write`; not forwardable) records a move card and returns `status: "pending"`, `request_id`,
+  the resolved `computer` and an `instruction`. End the turn after it. The tool never starts a
+  move. A newer card supersedes the older one, and a human message dismisses it.
+- `compozy__session_computer_move_status` (`move_id`, or `state: "open"`; risk `read`; forwardable
+  with `sessions:operate`) returns the move record or the open-move list. It never adopts a move.
+
+The operator-only tools refuse an agent caller with `move_operator_only`:
+`compozy__session_computer_move_start` (the `POST /api/session-moves` body plus `wait`; risk
+`destructive`; controller only), `compozy__session_computer_move_confirm` (`move_id`,
+`writers_revision`, `confirmed_writers`; risk `destructive`), `compozy__session_computer_move_cancel`
+(`move_id`, or `request_id` to dismiss a card; returns `move_committed` after the commit), and
+`compozy__session_computer_move_release_checkout` (`session_id`, optional `computer`; without
+`preview_digest` it returns the release preview, with it it removes the kept worktree or returns
+`release_preview_stale`; risk `destructive`; forwardable with `sessions:operate` and `files:write`).
+`compozy__session_describe`, `_list` and `_status` add `computer_move` and `computer_move_request`;
+`_list` hides prepared targets. The gated session tools return `session_moved` on a moved source and
+`session_move_in_progress` during an open move.
 
 Daemon-owned approval expiry returns `approval_timed_out`, including identical retries suppressed
 as `repeat_denied`. Finish unaffected work and ask the operator to prompt the session before

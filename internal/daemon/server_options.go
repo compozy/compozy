@@ -58,6 +58,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithAccountService(deps.Account),
 		httpapi.WithRemoteHost(deps.Remote),
 		httpapi.WithComputers(deps.Computers),
+		httpapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		httpapi.WithProviderUsageService(deps.ProviderUsage),
 		httpapi.WithContextWindowResolver(sessionContextWindowResolver{catalog: deps.ModelCatalog}),
 		httpapi.WithMarketplaceCatalogService(deps.MarketplaceCatalog),
@@ -140,6 +141,7 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithAccountService(deps.Account),
 		udsapi.WithRemoteHost(deps.Remote),
 		udsapi.WithComputers(deps.Computers),
+		udsapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		udsapi.WithProviderUsageService(deps.ProviderUsage),
 		udsapi.WithContextWindowResolver(sessionContextWindowResolver{catalog: deps.ModelCatalog}),
 		udsapi.WithMarketplaceCatalogService(deps.MarketplaceCatalog),
@@ -156,6 +158,13 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithRolesStatusProvider(deps.Roles),
 		udsapi.WithSkillsRegistry(deps.SkillsRegistry),
 		udsapi.WithSkillResourceSyncer(deps.SkillResources),
+	}
+	options = append(options, udsRuntimeOptions(deps)...)
+	return append(options, udsRemoteAccessOptions(deps)...)
+}
+
+func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
+	return []udsapi.Option{
 		udsapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		udsapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		udsapi.WithTelemetryStatus(deps.TelemetryStatus),
@@ -165,7 +174,6 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithMCPHostAPI(deps.MCPHostAPI),
 		udsapi.WithOpenAPIDocument(runtimeOpenAPIDocument),
 	}
-	return append(options, udsRemoteAccessOptions(deps)...)
 }
 
 func httpRemoteAccessOptions(deps *RuntimeDeps) []httpapi.Option {

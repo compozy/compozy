@@ -31,6 +31,9 @@ type ACPCapsPayload struct {
 // ACPPromptStopReason is a daemon API value.
 type ACPPromptStopReason string
 
+// AbortPeerComputerMoveResponse is a daemon API value.
+type AbortPeerComputerMoveResponse struct{}
+
 // AccountApproval is a daemon API value.
 type AccountApproval struct {
 	ID             string     `json:"id"`
@@ -304,6 +307,23 @@ type AddMarketplaceSourceRequest struct {
 	Name string `json:"name,omitempty"`
 }
 
+// AddProjectRequest is a daemon API value.
+type AddProjectRequest struct {
+	Protocol      string `json:"protocol"`
+	ControllerID  string `json:"controller_computer_id"`
+	RepositoryKey string `json:"repository_key"`
+	OriginURL     string `json:"origin_url"`
+	ProfileID     string `json:"profile_id,omitempty"`
+}
+
+// AdmitRequest is a daemon API value.
+type AdmitRequest struct {
+	Protocol     string        `json:"protocol"`
+	ControllerID string        `json:"controller_computer_id"`
+	Source       MoveIdentity  `json:"source"`
+	Admission    MoveAdmission `json:"admission"`
+}
+
 // AdoptWorktreeRequest is a daemon API value.
 type AdoptWorktreeRequest struct {
 	Path string `json:"path"`
@@ -425,18 +445,4 @@ type AgentCreateScope string
 type AgentDefinitionShadowPayload struct {
 	Layer string `json:"layer"`
 	Path  string `json:"path"`
-}
-
-// AgentDiagnosticPayload is a daemon API value.
-type AgentDiagnosticPayload struct {
-	Path      string `json:"path"`
-	ErrorKind string `json:"error_kind"`
-	Message   string `json:"message"`
-}
-
-// AgentDraftRuntime is a daemon API value.
-type AgentDraftRuntime struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model,omitempty"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }

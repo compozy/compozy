@@ -15,6 +15,15 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: steer prompt context is required")
 	}
+	operation := moveWrite
+	if humanPromptCaller(opts.Caller) && !opts.Caller.AppIngress {
+		operation = moveHumanPrompt
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
 	if err := validateCommandIngress(opts.AllowCommands, opts.Caller); err != nil {
 		return SendPromptResult{}, err
 	}
@@ -57,5 +66,9 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if !session.IsPrompting() {
 		return SendPromptResult{}, fmt.Errorf("%w: %s", ErrPromptNotInProgress, session.ID)
 	}
-	return m.stageSteerPrompt(ctx, session, req)
+	result, err := m.stageSteerPrompt(ctx, session, req)
+	if err == nil && operation == moveHumanPrompt {
+		m.onMovePromptResult(ctx, session.ID, result)
+	}
+	return result, err
 }

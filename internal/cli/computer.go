@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -115,9 +117,27 @@ func newComputerStatusCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeComputerStatus(cmd, result)
+			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
+				identity, err := client.GetComputerIdentity(cmd.Context(), item.ID)
+				return computerStatusText(result) + "\nSession moves: " + computerMoveCapability(identity, err), nil
+			}})
 		},
 	}
+}
+
+func computerMoveCapability(identity contract.RuntimeIdentityPayload, err error) string {
+	if err != nil {
+		apiErr, ok := errors.AsType[*daemonAPIError](err)
+		if ok && apiErr.statusCode == http.StatusNotFound &&
+			(apiErr.payload.Code == "" || apiErr.payload.Code == "route_not_remote") {
+			return "update required"
+		}
+		return "unknown (computer unreachable)"
+	}
+	if slices.Contains(identity.Capabilities, remoteproto.SessionMoveProtocol) {
+		return "supported"
+	}
+	return "update required"
 }
 
 func newComputerToggleCommand(deps commandDeps, name string, enabled bool) *cobra.Command {
@@ -231,11 +251,15 @@ func computerCommandTarget(
 
 func writeComputerStatus(cmd *cobra.Command, item contract.Computer) error {
 	return writeCommandOutput(cmd, outputBundle{jsonValue: item, human: func() (string, error) {
-		row := computerRow(item)
-		text := fmt.Sprintf("%s (%s)  %s  %s", row[0], row[1], row[2], row[3])
-		if item.Diagnosis != nil {
-			text += "\n" + item.Diagnosis.Message
-		}
-		return text, nil
+		return computerStatusText(item), nil
 	}})
+}
+
+func computerStatusText(item contract.Computer) string {
+	row := computerRow(item)
+	text := fmt.Sprintf("%s (%s)  %s  %s", row[0], row[1], row[2], row[3])
+	if item.Diagnosis != nil {
+		text += "\n" + item.Diagnosis.Message
+	}
+	return text
 }

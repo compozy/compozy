@@ -34,7 +34,7 @@ func newSessionFolderCommand(deps commandDeps) *cobra.Command {
 
 func newSessionFolderListCommand(deps commandDeps) *cobra.Command {
 	return withSessionLayoutWorkspaceFlag(&cobra.Command{
-		Use:   "list",
+		Use:   agentListKey,
 		Short: "List session folders in manual order",
 		Example: `  # List folders of the current workspace
   compozy session folder list --workspace checkout-api`,
