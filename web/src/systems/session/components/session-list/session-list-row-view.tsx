@@ -10,12 +10,16 @@ import { useKeyboardFocusToken } from "../../hooks/use-keyboard-focus-token";
 import type { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
-import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
+import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../../types";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
-import { useSessionRowModelView } from "../../hooks/use-session-row-model-view";
 import { useSessionRowPlace } from "../../hooks/use-session-row-place";
+import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
+import {
+  resolveSessionRowModelView,
+  type SessionRowModelView,
+} from "../../lib/session-row-model-view";
 import {
   lookupSessionComputer,
   SessionListComputerContext,
@@ -26,7 +30,6 @@ import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
-import type { SessionDescendantsEscalation } from "../session-badge-mark";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
 import { SessionListProviderMark } from "./session-list-provider-mark";
@@ -99,6 +102,8 @@ export interface SessionListRowViewProps extends SessionListRowProps {
   runtime: SessionRuntimeLabel;
   /** Session-entry intent preload on the row target. */
   preloadHandlers: ReturnType<typeof useSessionEntryPreload>;
+  /** Pre-resolved model labels and escalation from the container's live panel badge read. */
+  modelView?: SessionRowModelView;
   /** The row actions (`…` menu), revealed in line 1's end slot on hover or focus. */
   rowActions?: ReactNode;
   /** Wraps the row in its right-click menu. */
@@ -255,6 +260,7 @@ function SessionListRowBody({
   archiveShelf = false,
   contextRow = false,
   runtime,
+  modelView: containerModelView,
   preloadHandlers,
   rowActions,
   descendantsRunning,
@@ -262,7 +268,9 @@ function SessionListRowBody({
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
-  const modelView = useSessionRowModelView(session, runtime, descendantsEscalation);
+  const modelView =
+    containerModelView ??
+    resolveSessionRowModelView(runtime, descendantsEscalation, annotatedGroupSummary(session));
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {

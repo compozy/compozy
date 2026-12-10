@@ -1,15 +1,10 @@
-import type { SessionDescendantsEscalation } from "../components/session-badge-mark";
+import {
+  resolveSessionRowModelView,
+  type SessionRowModelView,
+} from "../lib/session-row-model-view";
 import type { SessionPayload } from "../types";
 import { useAnnotatedGroupSummary } from "./use-annotated-group-summary";
-import type { SessionRuntimeLabel } from "./use-session-runtime-label";
-
-function runtimeModelLabel(runtime: SessionRuntimeLabel): string {
-  return runtime.model || (runtime.next ? runtime.label : "");
-}
-
-function runtimeNextModelLabel(runtime: SessionRuntimeLabel): string {
-  return runtime.next ? runtime.next.model || runtime.next.label : "";
-}
+import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../types";
 
 /**
  * The model labels and escalation of a session row. An annotated group head (US-018) carries
@@ -20,18 +15,7 @@ export function useSessionRowModelView(
   session: SessionPayload,
   runtime: SessionRuntimeLabel,
   descendantsEscalation: SessionDescendantsEscalation | null | undefined
-) {
+): SessionRowModelView {
   const group = useAnnotatedGroupSummary(session);
-  if (!group) {
-    return {
-      model: runtimeModelLabel(runtime),
-      nextModel: runtimeNextModelLabel(runtime),
-      escalation: descendantsEscalation,
-    };
-  }
-  return {
-    model: "",
-    nextModel: "",
-    escalation: group.needsYou > 0 ? ("attention" as const) : descendantsEscalation,
-  };
+  return resolveSessionRowModelView(runtime, descendantsEscalation, group);
 }

@@ -26,7 +26,7 @@ import {
 } from "../../lib/session-list-computer";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 
-import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
+import type { SessionRuntimeLabel } from "../../types";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
 import {
   sessionBoardCardLineage,

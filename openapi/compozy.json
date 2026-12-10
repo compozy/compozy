@@ -25450,6 +25450,42 @@
         ],
         "type": "object"
       },
+      "PanelActor": {
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "id",
+          "name",
+          "status",
+          "total"
+        ],
+        "type": "object"
+      },
       "PanelAttention": {
         "properties": {
           "pending": {
@@ -25511,6 +25547,7 @@
         "type": "object"
       },
       "PanelBlock": {
+        "description": "Fields are selected by type. The stage_track, critical_path, budget_meter, dag, activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types require a fallback to an existing v1 block. Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero.",
         "properties": {
           "action": {
             "oneOf": [
@@ -25531,6 +25568,12 @@
             },
             "type": "array"
           },
+          "actors": {
+            "items": {
+              "$ref": "#/components/schemas/PanelActor"
+            },
+            "type": "array"
+          },
           "after": {
             "oneOf": [
               {
@@ -25544,6 +25587,12 @@
               }
             ]
           },
+          "arcs": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLaneArc"
+            },
+            "type": "array"
+          },
           "attention": {
             "oneOf": [
               {
@@ -25556,6 +25605,9 @@
                 "nullable": true
               }
             ]
+          },
+          "badge": {
+            "type": "string"
           },
           "before": {
             "oneOf": [
@@ -25576,7 +25628,26 @@
             },
             "type": "array"
           },
+          "branch": {
+            "type": "string"
+          },
           "collapsed": {
+            "type": "boolean"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/PanelNode"
+            },
+            "type": "array"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/PanelCommit"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "nullable": true,
             "type": "boolean"
           },
           "confirm": {
@@ -25592,9 +25663,18 @@
               }
             ]
           },
+          "critical_only": {
+            "type": "boolean"
+          },
           "edges": {
             "items": {
               "$ref": "#/components/schemas/PanelEdge"
+            },
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLogEntry"
             },
             "type": "array"
           },
@@ -25607,17 +25687,51 @@
             },
             "type": "array"
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFileEdits"
+            },
+            "type": "array"
+          },
           "filters": {
             "items": {
               "$ref": "#/components/schemas/PanelFilter"
             },
             "type": "array"
           },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFinding"
+            },
+            "type": "array"
+          },
+          "formatted_limit": {
+            "type": "string"
+          },
+          "formatted_total": {
+            "type": "string"
+          },
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelStop"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/PanelRowGroup"
             },
             "type": "array"
+          },
+          "head": {
+            "type": "string"
           },
           "hint": {
             "type": "string"
@@ -25644,6 +25758,33 @@
             },
             "type": "array"
           },
+          "limit": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelLink"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "loops": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLoop"
+            },
+            "type": "array"
+          },
           "marks": {
             "items": {
               "$ref": "#/components/schemas/PanelMark"
@@ -25662,9 +25803,24 @@
             },
             "type": "array"
           },
+          "meta": {
+            "type": "string"
+          },
           "metrics": {
             "items": {
               "$ref": "#/components/schemas/PanelMetric"
+            },
+            "type": "array"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMilestone"
+            },
+            "type": "array"
+          },
+          "missing_sources": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -25687,6 +25843,11 @@
               "$ref": "#/components/schemas/PanelBlock"
             },
             "type": "array"
+          },
+          "progress": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
           },
           "rail": {
             "type": "boolean"
@@ -25743,6 +25904,12 @@
             },
             "type": "array"
           },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/PanelStage"
+            },
+            "type": "array"
+          },
           "state": {
             "oneOf": [
               {
@@ -25755,6 +25922,9 @@
                 "nullable": true
               }
             ]
+          },
+          "status": {
+            "type": "string"
           },
           "submit": {
             "oneOf": [
@@ -25772,6 +25942,12 @@
           "subtitle": {
             "type": "string"
           },
+          "summary": {
+            "type": "string"
+          },
+          "table_fallback": {
+            "type": "boolean"
+          },
           "table_label": {
             "type": "string"
           },
@@ -25787,6 +25963,19 @@
           "title": {
             "type": "string"
           },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelStop"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tone": {
             "type": "string"
           },
@@ -25797,7 +25986,15 @@
             "format": "double",
             "type": "number"
           },
+          "total_duration_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
           "type": {
+            "type": "string"
+          },
+          "unit": {
             "type": "string"
           },
           "unread_from": {
@@ -25819,6 +26016,80 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PanelCommit": {
+        "properties": {
+          "added": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "at": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "author": {
+            "type": "string"
+          },
+          "base_commit_id": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "conflict_count": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "conflict_summary": {
+            "type": "string"
+          },
+          "conflicts_with_id": {
+            "type": "string"
+          },
+          "files": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "source_branch": {
+            "type": "string"
+          },
+          "source_sha": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "time_label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trailer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "id",
+          "status",
+          "title"
+        ],
         "type": "object"
       },
       "PanelConfirmation": {
@@ -25885,6 +26156,9 @@
       },
       "PanelEdge": {
         "properties": {
+          "critical": {
+            "type": "boolean"
+          },
           "from": {
             "type": "string"
           },
@@ -25951,6 +26225,48 @@
         ],
         "type": "object"
       },
+      "PanelFileEdit": {
+        "properties": {
+          "column_id": {
+            "type": "string"
+          },
+          "lines": {
+            "$ref": "#/components/schemas/PanelRange"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column_id",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "PanelFileEdits": {
+        "properties": {
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFileEdit"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "resolved_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "path"
+        ],
+        "type": "object"
+      },
       "PanelFilter": {
         "properties": {
           "id": {
@@ -25963,6 +26279,54 @@
         "required": [
           "id",
           "label"
+        ],
+        "type": "object"
+      },
+      "PanelFinding": {
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "overlap_key": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "repair_status": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "time_label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "disposition",
+          "id",
+          "severity",
+          "title"
         ],
         "type": "object"
       },
@@ -26018,6 +26382,20 @@
           "author": {
             "type": "string"
           },
+          "detail": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "excerpt": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -26025,6 +26403,9 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           },
           "media": {
@@ -26038,6 +26419,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "repair_note": {
+            "type": "string"
+          },
           "since": {
             "type": "string"
           },
@@ -26047,6 +26431,14 @@
             },
             "type": "array"
           },
+          "start_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           },
@@ -26054,6 +26446,55 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "PanelLaneArc": {
+        "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "from_lane": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "to_lane": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "from_lane",
+          "id",
+          "kind",
+          "to_lane"
+        ],
+        "type": "object"
+      },
+      "PanelLink": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
         "type": "object"
       },
       "PanelListResponse": {
@@ -26070,16 +26511,113 @@
         ],
         "type": "object"
       },
+      "PanelLogEntry": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "at": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "merges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "thread": {
+            "type": "string"
+          },
+          "time_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "id"
+        ],
+        "type": "object"
+      },
+      "PanelLoop": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "from",
+          "id",
+          "to"
+        ],
+        "type": "object"
+      },
       "PanelMark": {
         "properties": {
           "at": {
             "format": "int64",
             "type": "integer"
           },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
           "lane": {
             "type": "string"
           },
           "ref": {
+            "type": "string"
+          },
+          "tone": {
             "type": "string"
           }
         },
@@ -26157,12 +26695,80 @@
         ],
         "type": "object"
       },
-      "PanelNode": {
+      "PanelMilestone": {
         "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
+          "label": {
+            "type": "string"
+          },
+          "lane": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "label",
+          "lane"
+        ],
+        "type": "object"
+      },
+      "PanelNode": {
+        "properties": {
+          "badge": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "critical": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelLink"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "meta": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
           "session_id": {
+            "type": "string"
+          },
+          "short_label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subtitle": {
             "type": "string"
           },
           "title": {
@@ -26392,7 +26998,16 @@
       },
       "PanelSegment": {
         "properties": {
+          "formatted": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
           "label": {
+            "type": "string"
+          },
+          "secondary": {
             "type": "string"
           },
           "tone": {
@@ -26412,11 +27027,28 @@
       },
       "PanelSpan": {
         "properties": {
+          "deps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
           "from": {
             "format": "int64",
             "type": "integer"
           },
           "id": {
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           },
           "lane": {
@@ -26425,7 +27057,20 @@
           "name": {
             "type": "string"
           },
+          "owner": {
+            "type": "string"
+          },
           "ref": {
+            "type": "string"
+          },
+          "rounds": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "short_label": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           },
           "text": {
@@ -26447,6 +27092,39 @@
         },
         "type": "object"
       },
+      "PanelStage": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "status"
+        ],
+        "type": "object"
+      },
       "PanelState": {
         "properties": {
           "tone": {
@@ -26459,6 +27137,20 @@
         "required": [
           "tone",
           "word"
+        ],
+        "type": "object"
+      },
+      "PanelStop": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },

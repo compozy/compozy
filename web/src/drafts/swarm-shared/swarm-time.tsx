@@ -7,6 +7,7 @@
  * - `PinnedRelative`: relative age ("8 min ago", "retired 12 min ago" via `prefix`) with absolute tooltip.
  * - `AttentionRelativeTime`: attention-queue wrapper around `PinnedRelative`.
  * - `FeedClockTime`: time-only ("12:44") with absolute tooltip on hover/focus.
+ * - `TimeTooltip`: a time label with the absolute timestamp in a tooltip, shared by other drafts.
  */
 import { Tooltip, TooltipContent, TooltipTrigger, cn, formatAbsoluteTime } from "@compozy/ui";
 
@@ -20,7 +21,7 @@ const TIME_TRIGGER_CLASS =
  * Time label with the absolute timestamp in a tooltip. A focusable label is a real button so
  * keyboard users reach the tooltip; inside buttons and interactive rows it stays a plain `<time>`.
  */
-function TimeTooltip({
+export function TimeTooltip({
   iso,
   text,
   focusable = true,

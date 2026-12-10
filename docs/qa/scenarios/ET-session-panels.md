@@ -33,6 +33,9 @@ can use to exercise unavailable bound rows.
 4. Publish patches and collection frames. Check that an invalid update leaves
    the last valid tree available. Overflow a slow subscriber with `resync`
    enabled and recover its snapshot through the shared view protocol.
+   Publish a visualization block without a `fallback`, and one whose fallback
+   is another visualization block. Verify the daemon rejects both and the last
+   valid tree stays.
 5. Read a revision containing a destructive action and change the provider's
    latest binding. Confirm and invoke the older action. Check the original
    input, human caller and session subject in the provider. Retry with the same
@@ -121,5 +124,13 @@ form and a block type that the host does not draw.
     the arrow keys. Point one item at a remote URL and one at a missing asset.
     Verify the remote item shows a placeholder and makes no network request,
     and the missing asset shows the failure plate with Retry.
+13. Send one block of each visualization kind (`stage_track`,
+    `critical_path`, `budget_meter`, `dag`, `activity_log`, `lanes`,
+    `branch_graph`, `conflict_matrix`, `findings`, `checks` and `run_transit`),
+    each with a fallback. Verify the open request lists all eleven kinds and
+    each block draws with its own component, not the fallback. Read the same
+    tab headless and verify the text renders each visualization block once and
+    skips its fallback. Give a `dag` node and a `run_transit` block a `link`.
+    Verify the link only navigates.
 
 The integrated Swarm journey runs with S26.

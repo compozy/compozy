@@ -1,12 +1,7 @@
-/**
- * Odometer digit-roll hook ported from AffectUI `affectui-motion/number-ticker.tsx`.
- * Starts at the current value without counting up from zero on first open (per report 18 §6.1),
- * rolls smoothly on value changes via transform only, and snaps immediately under reduced motion.
- */
 import { useReducedMotionConfig } from "motion/react";
 import { useEffect, useRef } from "react";
 
-export type TickerPart =
+export type NumberTickerPart =
   | { key: string; kind: "digit"; digit: number }
   | { key: string; kind: "char"; char: string };
 
@@ -17,13 +12,14 @@ function placeStack(el: HTMLElement, pos: number) {
   el.style.transform = `translateY(${(-mod10(pos) / 11) * 100}%)`;
 }
 
-export function splitFormattedNumber(text: string): TickerPart[] {
+/** Right-keyed digit parts so the ones column keeps its identity across order-of-magnitude changes. */
+export function splitTickerText(text: string): NumberTickerPart[] {
   const chars = Array.from(text);
-  const parts: TickerPart[] = [];
+  const parts: NumberTickerPart[] = [];
   let digitIdx = 0;
   let staticIdx = 0;
   for (let i = chars.length - 1; i >= 0; i -= 1) {
-    const char = chars[i]!;
+    const char = chars[i] ?? "";
     if (char >= "0" && char <= "9") {
       parts.unshift({ key: `d${digitIdx++}`, kind: "digit", digit: char.charCodeAt(0) - 48 });
     } else {
@@ -39,8 +35,13 @@ interface RollTrack {
   to: number;
 }
 
-export function useNumberTicker(value: number, parts: readonly TickerPart[], duration = 450) {
-  const reduced = useReducedMotionConfig() ?? false;
+/**
+ * Odometer roll controller ported from AffectUI `affectui-motion/number-ticker.tsx`.
+ * Starts at the current value with no initial count-in from zero, animates `transform` only,
+ * and snaps immediately under reduced motion.
+ */
+export function useNumberTicker(value: number, parts: readonly NumberTickerPart[], duration = 450) {
+  const reduced = useReducedMotionConfig() === true;
   const rolls = useRef(new Map<string, RollTrack>());
   const stacks = useRef(new Map<string, HTMLElement>());
   const prevValue = useRef<number | null>(null);
@@ -79,7 +80,6 @@ export function useNumberTicker(value: number, parts: readonly TickerPart[], dur
       return undefined;
     }
 
-    // The transform hint lives only while a roll runs, so idle digits keep no GPU layer.
     const setHint = (hint: string) => {
       for (const el of stacks.current.values()) el.style.willChange = hint;
     };

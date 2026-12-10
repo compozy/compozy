@@ -17,7 +17,7 @@ func Codegen() error {
 	if err := storeschema.GenerateSQLC(ctx, "."); err != nil {
 		return err
 	}
-	if err := runCommandInDir(ctx, ".", "go", "generate", "./extensions/swarm"); err != nil {
+	if err := runCommandInDir(ctx, ".", "go", "generate", "./extensions/swarm", "./extensions/spec-cycle"); err != nil {
 		return err
 	}
 	if err := OpenDesignGenerate(); err != nil {
@@ -65,6 +65,11 @@ func CodegenCheck() error {
 		"run",
 		"scripts/generate-manifest.go",
 		"--check",
+	); err != nil {
+		return err
+	}
+	if err := runCommandInDir(
+		ctx, "extensions/spec-cycle", "go", "run", "scripts/generate-manifest.go", "--check",
 	); err != nil {
 		return err
 	}

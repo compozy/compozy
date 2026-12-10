@@ -17,7 +17,7 @@ import {
 
 import { usePlaces } from "../agent-profile/hooks/use-places";
 import { Hero } from "../agent-profile/profile-hero";
-import { FindingsPanel, RecentWork } from "../agent-profile/profile-work";
+import { AgentFindingsSection, RecentWork } from "../agent-profile/profile-work";
 import { WorkingNow } from "../agent-profile/where-it-works";
 import { AgentAppPage } from "../always-on-agents-shared/agent-page";
 import { AgentsPage } from "../always-on-agents-shared/agents-page";
@@ -106,7 +106,7 @@ export function ProfileInShell() {
             </Section>
           </div>
           <aside className="flex min-w-0 flex-col gap-6">
-            <FindingsPanel data={data} />
+            <AgentFindingsSection data={data} />
             <RecentWork data={data} />
           </aside>
         </div>
