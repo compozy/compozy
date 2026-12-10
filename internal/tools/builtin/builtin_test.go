@@ -423,6 +423,11 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertSessionInputSchemas(t, descriptors)
 	})
 
+	t.Run("Should validate the serialized origins in input and event results", func(t *testing.T) {
+		t.Parallel()
+		assertPromptOriginOutputSchemas(t, descriptors)
+	})
+
 	t.Run("Should describe canonical agent name constraints on native inputs", func(t *testing.T) {
 		t.Parallel()
 
@@ -1407,6 +1412,8 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDSessionPanelList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionPanelRead, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},
@@ -1832,6 +1839,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_stop", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: false},
+		{id: toolspkg.ToolIDSessionToolGrantList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionToolGrantRevoke, risk: toolspkg.RiskMutating},
 		{id: "compozy__session_unarchive", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_archive_stopped", risk: toolspkg.RiskMutating,
@@ -4173,6 +4182,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_runtime_set":               false,
 			"compozy__session_spawn":                     false,
 			"compozy__session_stop":                      false,
+			toolspkg.ToolIDSessionToolGrantRevoke:        false,
 			"compozy__session_unarchive":                 false,
 			"compozy__session_unlink":                    false,
 			"compozy__session_worktree_bind":             false,

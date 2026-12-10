@@ -2,7 +2,131 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// ExtensionDependencyPayload is a daemon API value.
+type ExtensionDependencyPayload struct {
+	Name             string   `json:"name"`
+	Source           string   `json:"source"`
+	Ref              string   `json:"ref"`
+	MinVersion       string   `json:"min_version,omitempty"`
+	RequiredBy       []string `json:"required_by"`
+	Depth            int      `json:"depth"`
+	State            string   `json:"state"`
+	InstalledVersion string   `json:"installed_version,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	DigestSHA256     string   `json:"digest_sha256,omitempty"`
+	RegistryTier     string   `json:"registry_tier,omitempty"`
+	ConsentRequired  bool     `json:"consent_required,omitzero"`
+	RetryCommand     string   `json:"retry_command,omitempty"`
+}
+
+// ExtensionEnableError is a daemon API value.
+type ExtensionEnableError struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
+// ExtensionEnablePreviewPayload is a daemon API value.
+type ExtensionEnablePreviewPayload struct {
+	MissingInputs      []string                    `json:"missing_inputs"`
+	Extension          string                      `json:"extension"`
+	Changes            []ExtensionKitChangePayload `json:"changes"`
+	AgentConflicts     []string                    `json:"agent_conflicts"`
+	MissingEnv         []string                    `json:"missing_env"`
+	AutomationStarting []string                    `json:"automation_starting"`
+}
+
+// ExtensionEnablementPayload is a daemon API value.
+type ExtensionEnablementPayload struct {
+	Profile string `json:"profile"`
+	Enabled bool   `json:"enabled"`
+}
+
+// ExtensionInputStatePayload is a daemon API value.
+type ExtensionInputStatePayload struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Set    bool   `json:"set"`
+	Active bool   `json:"active"`
+	State  string `json:"state,omitempty"`
+}
+
+// ExtensionInputStatusPayload is a daemon API value.
+type ExtensionInputStatusPayload struct {
+	ID       string                         `json:"id"`
+	Prompt   string                         `json:"prompt"`
+	Type     string                         `json:"type"`
+	Required bool                           `json:"required"`
+	Binding  MarketplaceInputBindingPayload `json:"binding"`
+	Default  json.RawMessage                `json:"default,omitempty"`
+	Targets  []string                       `json:"targets"`
+	State    string                         `json:"state"`
+}
+
+// ExtensionInputsPayload is a daemon API value.
+type ExtensionInputsPayload struct {
+	Extension      string                        `json:"extension"`
+	WorkspaceID    string                        `json:"workspace_id"`
+	Profile        string                        `json:"profile"`
+	Enabled        bool                          `json:"enabled"`
+	Inputs         []ExtensionInputStatusPayload `json:"inputs"`
+	Missing        []string                      `json:"missing"`
+	Invalid        []string                      `json:"invalid"`
+	DaemonEnv      []string                      `json:"daemon_env"`
+	MissingEnv     []string                      `json:"missing_env"`
+	MCPAuthServers []string                      `json:"mcp_auth_servers"`
+	Changed        []string                      `json:"changed,omitempty"`
+	Reloaded       bool                          `json:"reloaded,omitzero"`
+}
+
+// ExtensionInstallDeclaredProfilePayload is a daemon API value.
+type ExtensionInstallDeclaredProfilePayload struct {
+	Name        string                         `json:"name"`
+	Create      bool                           `json:"create"`
+	Credentials []ProfileCredentialRequirement `json:"credentials,omitempty"`
+}
+
+// ExtensionInstallPreviewPayload is a daemon API value.
+type ExtensionInstallPreviewPayload struct {
+	DigestSHA256     string                                   `json:"digest_sha256,omitempty"`
+	Inputs           []MarketplaceInputPayload                `json:"inputs"`
+	Name             string                                   `json:"name"`
+	DeclaredProfiles []ExtensionInstallDeclaredProfilePayload `json:"declared_profiles"`
+	Placements       []ExtensionPlacementPayload              `json:"placements"`
+	Dependencies     []ExtensionDependencyPayload             `json:"dependencies,omitempty"`
+}
+
+// ExtensionInventoryPayload is a daemon API value.
+type ExtensionInventoryPayload struct {
+	Extension   string                    `json:"extension"`
+	Format      string                    `json:"format"`
+	Enabled     bool                      `json:"enabled"`
+	Items       []ExtensionKitItemPayload `json:"items"`
+	Diagnostics []DiagnosticItem          `json:"diagnostics,omitempty"`
+}
+
+// ExtensionKitChange is a daemon API value.
+type ExtensionKitChange string
+
+// ExtensionKitChangePayload is a daemon API value.
+type ExtensionKitChangePayload struct {
+	Kind   ResourceKind       `json:"kind"`
+	ID     string             `json:"id"`
+	Name   string             `json:"name"`
+	Change ExtensionKitChange `json:"change"`
+}
+
+// ExtensionKitItemPayload is a daemon API value.
+type ExtensionKitItemPayload struct {
+	Kind ResourceKind `json:"kind"`
+	ID   string       `json:"id"`
+	Name string       `json:"name"`
+	Live bool         `json:"live"`
+}
 
 // ExtensionLogPayload is a daemon API value.
 type ExtensionLogPayload struct {
@@ -21,52 +145,53 @@ type ExtensionLogsResponse struct {
 
 // ExtensionPayload is a daemon API value.
 type ExtensionPayload struct {
-	Description         string                            `json:"description,omitempty"`
-	InstallationProfile string                            `json:"installation_profile,omitempty"`
-	Layout              string                            `json:"layout,omitempty"`
-	MCPServers          []MarketplaceServerPayload        `json:"mcp_servers,omitempty"`
-	Inputs              []ExtensionInputStatePayload      `json:"inputs,omitempty"`
-	MissingInputs       []string                          `json:"missing_inputs,omitempty"`
-	UnmetDependencies   []ExtensionDependencyPayload      `json:"unmet_dependencies,omitempty"`
-	Contents            ExtensionContentsPayload          `json:"contents"`
-	Origin              *MarketplaceOriginPayload         `json:"origin,omitzero"`
-	Name                string                            `json:"name"`
-	Profile             string                            `json:"profile"`
-	WorkspaceID         string                            `json:"workspace_id,omitempty"`
-	Version             string                            `json:"version"`
-	Type                string                            `json:"type"`
-	Format              string                            `json:"format"`
-	Source              string                            `json:"source"`
-	Enabled             bool                              `json:"enabled"`
-	State               string                            `json:"state"`
-	Capabilities        []string                          `json:"capabilities,omitempty"`
-	Permissions         []string                          `json:"permissions,omitempty"`
-	RequiresEnv         []string                          `json:"requires_env,omitempty"`
-	MissingEnv          []string                          `json:"missing_env,omitempty"`
-	BoundEnvKeys        []string                          `json:"bound_env_keys,omitempty"`
-	PID                 int                               `json:"pid,omitzero"`
-	UptimeSeconds       int64                             `json:"uptime_seconds,omitzero"`
-	Health              string                            `json:"health,omitempty"`
-	HealthMessage       string                            `json:"health_message,omitempty"`
-	LastError           string                            `json:"last_error,omitempty"`
-	FailureCode         string                            `json:"failure_code,omitempty"`
-	ConsecutiveFailures int                               `json:"consecutive_failures"`
-	RestartBackoffMS    int64                             `json:"restart_backoff_ms"`
-	GenerationHash      string                            `json:"generation_hash,omitempty"`
-	Dev                 bool                              `json:"dev,omitzero"`
-	OverridesPublished  bool                              `json:"overrides_published,omitzero"`
-	OriginPath          string                            `json:"origin_path,omitempty"`
-	UpdateAvailable     bool                              `json:"update_available"`
-	RemoteVersion       string                            `json:"remote_version,omitempty"`
-	DigestMatched       bool                              `json:"digest_matched"`
-	DaemonRunning       bool                              `json:"daemon_running"`
-	Provenance          *ExtensionProvenancePayload       `json:"provenance,omitzero"`
-	Marketplace         *MarketplaceListingPayload        `json:"marketplace,omitzero"`
-	Trust               *ExtensionTrustReportPayload      `json:"trust,omitzero"`
-	Diagnostics         []DiagnosticItem                  `json:"diagnostics,omitempty"`
-	DeclaredProfiles    []ExtensionDeclaredProfilePayload `json:"declared_profiles,omitempty"`
-	Placements          []ExtensionPlacementPayload       `json:"placements,omitempty"`
-	DormantPlacements   []ExtensionPlacementPayload       `json:"dormant_placements,omitempty"`
+	TranscriptComponents []ExtensionComponent              `json:"transcript_components,omitempty"`
+	Description          string                            `json:"description,omitempty"`
+	InstallationProfile  string                            `json:"installation_profile,omitempty"`
+	Layout               string                            `json:"layout,omitempty"`
+	MCPServers           []MarketplaceServerPayload        `json:"mcp_servers,omitempty"`
+	Inputs               []ExtensionInputStatePayload      `json:"inputs,omitempty"`
+	MissingInputs        []string                          `json:"missing_inputs,omitempty"`
+	UnmetDependencies    []ExtensionDependencyPayload      `json:"unmet_dependencies,omitempty"`
+	Contents             ExtensionContentsPayload          `json:"contents"`
+	Origin               *MarketplaceOriginPayload         `json:"origin,omitzero"`
+	Name                 string                            `json:"name"`
+	Profile              string                            `json:"profile"`
+	WorkspaceID          string                            `json:"workspace_id,omitempty"`
+	Version              string                            `json:"version"`
+	Type                 string                            `json:"type"`
+	Format               string                            `json:"format"`
+	Source               string                            `json:"source"`
+	Enabled              bool                              `json:"enabled"`
+	State                string                            `json:"state"`
+	Capabilities         []string                          `json:"capabilities,omitempty"`
+	Permissions          []string                          `json:"permissions,omitempty"`
+	RequiresEnv          []string                          `json:"requires_env,omitempty"`
+	MissingEnv           []string                          `json:"missing_env,omitempty"`
+	BoundEnvKeys         []string                          `json:"bound_env_keys,omitempty"`
+	PID                  int                               `json:"pid,omitzero"`
+	UptimeSeconds        int64                             `json:"uptime_seconds,omitzero"`
+	Health               string                            `json:"health,omitempty"`
+	HealthMessage        string                            `json:"health_message,omitempty"`
+	LastError            string                            `json:"last_error,omitempty"`
+	FailureCode          string                            `json:"failure_code,omitempty"`
+	ConsecutiveFailures  int                               `json:"consecutive_failures"`
+	RestartBackoffMS     int64                             `json:"restart_backoff_ms"`
+	GenerationHash       string                            `json:"generation_hash,omitempty"`
+	Dev                  bool                              `json:"dev,omitzero"`
+	OverridesPublished   bool                              `json:"overrides_published,omitzero"`
+	OriginPath           string                            `json:"origin_path,omitempty"`
+	UpdateAvailable      bool                              `json:"update_available"`
+	RemoteVersion        string                            `json:"remote_version,omitempty"`
+	DigestMatched        bool                              `json:"digest_matched"`
+	DaemonRunning        bool                              `json:"daemon_running"`
+	Provenance           *ExtensionProvenancePayload       `json:"provenance,omitzero"`
+	Marketplace          *MarketplaceListingPayload        `json:"marketplace,omitzero"`
+	Trust                *ExtensionTrustReportPayload      `json:"trust,omitzero"`
+	Diagnostics          []DiagnosticItem                  `json:"diagnostics,omitempty"`
+	DeclaredProfiles     []ExtensionDeclaredProfilePayload `json:"declared_profiles,omitempty"`
+	Placements           []ExtensionPlacementPayload       `json:"placements,omitempty"`
+	DormantPlacements    []ExtensionPlacementPayload       `json:"dormant_placements,omitempty"`
 }
 
 // ExtensionPlacementPayload is a daemon API value.
@@ -322,124 +447,4 @@ type FileSearchQuery struct {
 	WholeWord     bool     `json:"whole_word"`
 	Include       []string `json:"include"`
 	Exclude       []string `json:"exclude"`
-}
-
-// FileSearchResponse is a daemon API value.
-type FileSearchResponse struct {
-	Root              FileRootPayload  `json:"root"`
-	Query             FileSearchQuery  `json:"query"`
-	Engine            string           `json:"engine"`
-	Files             []FileSearchFile `json:"files"`
-	Totals            FileSearchTotals `json:"totals"`
-	Truncated         bool             `json:"truncated"`
-	TimedOut          bool             `json:"timed_out"`
-	SensitiveExcluded int              `json:"sensitive_excluded"`
-}
-
-// FileSearchTotals is a daemon API value.
-type FileSearchTotals struct {
-	Files   int `json:"files"`
-	Matches int `json:"matches"`
-}
-
-// FinishedSessionDayPayload is a daemon API value.
-type FinishedSessionDayPayload struct {
-	Date     string `json:"date"`
-	Finished int    `json:"finished"`
-}
-
-// FinishedSessionsSummaryResponse is a daemon API value.
-type FinishedSessionsSummaryResponse struct {
-	Days []FinishedSessionDayPayload `json:"days"`
-}
-
-// FireLimitConfig is a daemon API value.
-type FireLimitConfig struct {
-	Max    int    `json:"max"`
-	Window string `json:"window"`
-}
-
-// FocusPolicy is a daemon API value.
-type FocusPolicy string
-
-// ForkLoopRequest is a daemon API value.
-type ForkLoopRequest struct {
-	Generation int64          `json:"generation"`
-	Inputs     map[string]any `json:"inputs,omitempty"`
-	Reason     string         `json:"reason,omitempty"`
-	RequestID  string         `json:"request_id,omitempty"`
-}
-
-// ForkLoopResponse is a daemon API value.
-type ForkLoopResponse struct {
-	Run      LoopRunPayload `json:"run"`
-	Replayed bool           `json:"replayed,omitzero"`
-}
-
-// ForkSessionRequest is a daemon API value.
-type ForkSessionRequest struct {
-	MessageID           string `json:"message_id,omitempty"`
-	Name                string `json:"name,omitempty"`
-	IdempotencyKey      string `json:"idempotency_key"`
-	ExpectedEpoch       *int64 `json:"expected_epoch,omitzero"`
-	ExpectedGeneration  *int64 `json:"expected_generation,omitzero"`
-	ExpectedMaxSequence *int64 `json:"expected_max_sequence,omitzero"`
-}
-
-// ForkSessionWorktreeRequest is a daemon API value.
-type ForkSessionWorktreeRequest struct {
-	Worktree    string                     `json:"worktree,omitempty"`
-	NewWorktree *NewSessionWorktreeRequest `json:"new_worktree,omitzero"`
-	Confirmed   bool                       `json:"confirmed"`
-}
-
-// FormBody is a daemon API value.
-type FormBody struct {
-	Fields   []FormField `json:"fields"`
-	Submit   *RowAction  `json:"submit,omitempty"`
-	OnSubmit string      `json:"on_submit,omitempty"`
-}
-
-// FormField is a daemon API value.
-type FormField struct {
-	ID          string            `json:"id"`
-	Type        string            `json:"type"`
-	Label       string            `json:"label"`
-	Placeholder string            `json:"placeholder,omitempty"`
-	Required    bool              `json:"required,omitempty"`
-	Options     []string          `json:"options,omitempty"`
-	Directories bool              `json:"directories,omitempty"`
-	Default     any               `json:"default,omitempty"`
-	Error       string            `json:"error,omitempty"`
-	EmptyHint   string            `json:"empty_hint,omitempty"`
-	OnChange    string            `json:"on_change,omitempty"`
-	OnBlur      string            `json:"on_blur,omitempty"`
-	EventCount  int64             `json:"event_count,omitempty"`
-	Requires    map[string]string `json:"requires,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
-}
-
-// GapsConfig is a daemon API value.
-type GapsConfig struct {
-	Inner  float64 `json:"inner"`
-	Top    float64 `json:"top"`
-	Right  float64 `json:"right"`
-	Bottom float64 `json:"bottom"`
-	Left   float64 `json:"left"`
-}
-
-// GateCriterion is a daemon API value.
-type GateCriterion struct {
-	ID       string         `json:"id"`
-	Type     CriterionType  `json:"type"`
-	Check    string         `json:"check,omitempty"`
-	Expect   string         `json:"expect,omitempty"`
-	Contains string         `json:"contains,omitempty"`
-	Agent    string         `json:"agent,omitempty"`
-	Runtime  RuntimeSpec    `json:"runtime,omitzero"`
-	Rubric   string         `json:"rubric,omitempty"`
-	Prompt   string         `json:"prompt,omitempty"`
-	Tool     string         `json:"tool,omitempty"`
-	Inputs   map[string]any `json:"inputs,omitempty"`
-	Metric   *MetricSpec    `json:"metric,omitzero"`
 }

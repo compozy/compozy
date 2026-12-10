@@ -9,6 +9,10 @@ import (
 
 func (g *generator) emitCapabilityContracts() {
 	contracts := extensioncontract.ProvideCapabilityContracts()
+	g.blocks = append(
+		g.blocks,
+		"export const TRANSCRIPT_COMPONENTS_FLOOR = "+strconv.Quote(extensioncontract.TranscriptComponentsFloor)+";\n",
+	)
 
 	var required strings.Builder
 	required.WriteString("export const REQUIRED_METHODS_BY_PROVIDE = {\n")

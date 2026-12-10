@@ -1,0 +1,25 @@
+package transcriptblock
+
+const (
+	propCells     = "cells"
+	propColumns   = "columns"
+	propContent   = "content"
+	propFormat    = "format"
+	propHighlight = "highlight"
+	propIcon      = "icon"
+	propImage     = "image"
+	propItems     = "items"
+	propKind      = "kind"
+	propLabel     = "label"
+	propOverflow  = "overflow"
+	propPrevious  = "previous"
+	propRows      = "rows"
+	propSegments  = "segments"
+	propSubtitle  = "subtitle"
+	propText      = "text"
+	propTitle     = "title"
+	propTone      = "tone"
+	propURL       = "url"
+	propValue     = "value"
+	propVariant   = "variant"
+)

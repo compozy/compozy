@@ -1355,7 +1355,7 @@ func mockHomePaths(t testing.TB) compozyconfig.HomePaths {
 }
 
 func TestNativeToolStepValidation(t *testing.T) {
-	t.Run("Should require a native tool identity and object arguments without scripted results", func(t *testing.T) {
+	t.Run("Should require a hosted tool identity and object arguments without scripted results", func(t *testing.T) {
 		t.Parallel()
 		valid := Step{
 			Kind:       StepKindNativeToolCall,
@@ -1366,8 +1366,14 @@ func TestNativeToolStepValidation(t *testing.T) {
 		if err := valid.Validate("step"); err != nil {
 			t.Fatal(err)
 		}
+		extensionTool := valid
+		extensionTool.ToolID = "ext__fixture__get_issue"
+		if err := extensionTool.Validate("step"); err != nil {
+			t.Fatal(err)
+		}
 		for _, mutate := range []func(*Step){
 			func(s *Step) { s.ToolID = "shell" },
+			func(s *Step) { s.ToolID = "ext__" },
 			func(s *Step) { s.ToolCallID = "" },
 			func(s *Step) { s.RawInput = json.RawMessage(`[]`) },
 			func(s *Step) { s.RawInput = json.RawMessage(`null`) },

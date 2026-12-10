@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,9 +21,14 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	"golang.org/x/sys/execabs"
 )
 
@@ -469,5 +476,266 @@ func assertCommandFixtureApprovalParity(
 	)
 	if toolApproved.ToolID != toolID || toolApproved.Result.Preview != "approved ship #4" {
 		t.Fatalf("approved tool invocation response = %#v", toolApproved)
+	}
+}
+
+// Invariants [IT-014, UT-066, IT-028]: first-turn extension access follows operator consent,
+// and every operator surface observes and revokes the same rows.
+// Owner and suite: daemon extension command integration, with a real tool host and SQLite.
+func TestDaemonSwarmSessionToolGrants(t *testing.T) {
+	t.Run("Should record one restriction notice without a grant in a spawned session", testSwarmGrantRestrictedSpawn)
+	t.Run("Should grant on the first restricted lead turn and revoke across surfaces", func(t *testing.T) {
+		t.Parallel()
+		acpmock.RequireDriver(t)
+		const agent = "swarm-tool-grants"
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			ConfigSeed: e2etest.ConfigSeedOptions{PermissionMode: compozyconfig.PermissionModeApproveAll},
+			MockAgents: []e2etest.MockAgentSpec{
+				{
+					FixturePath:  mockFixturePath(t, "swarm_tool_grants_fixture.json"),
+					FixtureAgent: agent, AgentName: agent, Tools: []string{toolspkg.ToolIDSessionStatus.String()},
+				},
+				{
+					FixturePath:  mockFixturePath(t, "swarm_tool_grants_fixture.json"),
+					FixtureAgent: agent,
+					AgentName:    "swarm-skill-reader",
+					Tools:        []string{toolspkg.ToolIDSkillView.String()},
+				},
+			},
+		})
+		assertAgentSkillLoadLeavesToolGrantsEmpty(t, h)
+		ctx := t.Context()
+		created, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+			AgentName: agent, Name: "grant lead", Workspace: h.WorkspaceID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.WaitForSessionActive(ctx, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/workspaces/" + h.WorkspaceID + "/sessions/" + created.ID
+		assertSwarmSessionToolCallable(t, h, path, false)
+		if _, err := h.PromptSession(ctx, created.ID, "/swarm Exercise the first restricted lead turn."); err != nil {
+			t.Fatal(err)
+		}
+		assertSwarmProviderCalls(t, h, created.ID)
+		assertSwarmSessionToolCallable(t, h, path, true)
+
+		grant := assertSwarmGrantSurfaces(t, h, path, created.ID)
+		assertDescribeSwarmToolGrants(t, h, created.ID, 1)
+		assertSwarmGrantRevokeSurfaces(t, h, path, created.ID, grant.ID)
+		assertSwarmSessionToolCallable(t, h, path, false)
+		assertDescribeSwarmToolGrants(t, h, created.ID, 0)
+		if _, err := h.PromptSession(ctx, created.ID, "/swarm Repeat the grant."); err != nil {
+			t.Fatal(err)
+		}
+		assertSwarmSessionToolCallable(t, h, path, true)
+	})
+}
+
+func assertSwarmSessionToolCallable(t *testing.T, h *e2etest.RuntimeHarness, path string, want bool) {
+	t.Helper()
+	list := getPaletteFixtureJSON[compozycontract.ToolsResponse](t, t.Context(), h, path+"/tools")
+	if slices.ContainsFunc(list.Tools, func(tool compozycontract.ToolPayload) bool {
+		return tool.Descriptor.Source.Kind == toolspkg.SourceExtension &&
+			tool.Descriptor.Source.Owner != "swarm" && tool.Decision.Callable
+	}) {
+		t.Fatal("a foreign publisher's tool passed the restricted lead's allow-list")
+	}
+	if found := slices.ContainsFunc(list.Tools, func(tool compozycontract.ToolPayload) bool {
+		return tool.Descriptor.ToolID == "ext__swarm__start" && tool.Decision.Callable
+	}); found != want {
+		t.Fatalf("ext__swarm__start callable = %t, want %t", found, want)
+	}
+}
+
+func assertSwarmProviderCalls(t *testing.T, h *e2etest.RuntimeHarness, id string) {
+	t.Helper()
+	testutil.Eventually(t, "first lead call completes and agent revoke is refused", 15*time.Second, func() bool {
+		result, err := h.SessionEvents(t.Context(), id)
+		if err != nil {
+			return false
+		}
+		var started, denied bool
+		for _, stored := range result.Events {
+			event, err := transcript.UnmarshalAgentEvent(string(stored.Content))
+			if err != nil {
+				continue
+			}
+			switch event.ToolCallID {
+			case "first-swarm-tool":
+				started = started || event.ToolStatus() == "completed"
+			case "agent-grant-revoke":
+				denied = denied || event.ToolStatus() == "failed"
+			}
+		}
+		return started && denied
+	})
+}
+
+func assertSwarmGrantSurfaces(
+	t *testing.T, h *e2etest.RuntimeHarness, path, id string,
+) store.SessionToolGrant {
+	t.Helper()
+	ctx := t.Context()
+	httpList := getPaletteFixtureJSON[compozycontract.SessionToolGrantListResponse](t, ctx, h, path+"/tool-grants")
+	var cli, native compozycontract.SessionToolGrantListResponse
+	runExtensionAuthoringCLI(t, ctx, h, &cli, "session", "tool-grant", "list", id, "-o", "json")
+	var invocation compozycontract.ToolInvokeResponse
+	args := fmt.Sprintf(`{"session_id":%q}`, id)
+	runExtensionAuthoringCLI(t, ctx, h, &invocation,
+		"tool", "invoke", toolspkg.ToolIDSessionToolGrantList.String(), "--input", args, "-o", "json")
+	if err := json.Unmarshal(invocation.Result.Structured, &native); err != nil {
+		t.Fatal(err)
+	}
+	if len(httpList.Grants) != 1 || !reflect.DeepEqual(cli, httpList) || !reflect.DeepEqual(native, httpList) {
+		t.Fatalf("grant surface rows: HTTP %+v; CLI %+v; native %+v", httpList, cli, native)
+	}
+	grant := httpList.Grants[0]
+	if grant.Publisher != "swarm" || grant.Pattern != "ext__swarm__*" ||
+		grant.Source != "skill:swarm/swarm" || grant.RevokedAt != nil {
+		t.Fatalf("active tool grant = %+v", grant)
+	}
+	return grant
+}
+
+func assertDescribeSwarmToolGrants(t *testing.T, h *e2etest.RuntimeHarness, id string, count int) {
+	t.Helper()
+	var result compozycontract.ToolInvokeResponse
+	args := fmt.Sprintf(`{"session_id":%q,"workspace":%q}`, id, h.WorkspaceID)
+	runExtensionAuthoringCLI(t, t.Context(), h, &result,
+		"tool", "invoke", toolspkg.ToolIDSessionDescribe.String(), "--input", args, "-o", "json")
+	var describe struct {
+		ToolGrants []store.SessionToolGrant `json:"tool_grants"`
+	}
+	if err := json.Unmarshal(result.Result.Structured, &describe); err != nil || len(describe.ToolGrants) != count {
+		t.Fatalf("active describe grants = %+v, %v; want %d", describe.ToolGrants, err, count)
+	}
+}
+
+func assertSwarmGrantRevokeSurfaces(t *testing.T, h *e2etest.RuntimeHarness, path, id, grantID string) {
+	t.Helper()
+	ctx := t.Context()
+	deleteURL := h.HTTPURL(path + "/tool-grants/" + grantID)
+	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, deleteURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := h.HTTPClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var httpResult store.SessionToolGrantRevocation
+	decodeErr := json.NewDecoder(response.Body).Decode(&httpResult)
+	if err := errors.Join(decodeErr, response.Body.Close()); err != nil || response.StatusCode != http.StatusOK ||
+		httpResult.ID != grantID || httpResult.RevokedAt.IsZero() {
+		t.Fatalf("HTTP revoke status %d = %+v, %v", response.StatusCode, httpResult, err)
+	}
+	var invocation compozycontract.ToolInvokeResponse
+	args := fmt.Sprintf(`{"session_id":%q,"grant_id":%q}`, id, grantID)
+	runExtensionAuthoringCLI(t, ctx, h, &invocation,
+		"tool", "invoke", toolspkg.ToolIDSessionToolGrantRevoke.String(), "--input", args, "-o", "json")
+	var native, cli store.SessionToolGrantRevocation
+	if err := json.Unmarshal(invocation.Result.Structured, &native); err != nil {
+		t.Fatal(err)
+	}
+	runExtensionAuthoringCLI(t, ctx, h, &cli, "session", "tool-grant", "revoke", id, grantID, "-o", "json")
+	if cli != httpResult || native != httpResult {
+		t.Fatalf("idempotent revoke results: HTTP %+v; CLI %+v; native %+v", httpResult, cli, native)
+	}
+	_, stderr, err := h.CLI.RunInDir(
+		ctx,
+		h.WorkspaceRoot,
+		"session",
+		"tool-grant",
+		"revoke",
+		id,
+		"unknown",
+		"-o",
+		"json",
+	)
+	if exit, ok := errors.AsType[*execabs.ExitError](err); !ok || exit.ExitCode() != 1 ||
+		!strings.Contains(stderr, compozycontract.SessionToolGrantNotFoundCode) {
+		t.Fatalf("unknown grant error = %v; stderr=%s", err, stderr)
+	}
+}
+
+func testSwarmGrantRestrictedSpawn(t *testing.T) {
+	t.Parallel()
+	_, manager, workspace := newSubagentDaemonIntegration(t)
+	swarmSkills := []string{"swarm"}
+	parent, caller := startSubagentIntegrationParent(t, manager, workspace,
+		store.SessionPermissionPolicy{Skills: swarmSkills})
+	child, err := manager.Spawn(t.Context(), &session.SpawnOpts{
+		ParentSessionID: parent.ID, ParentTurnID: caller.TurnID, AgentName: "subagent-test", SpawnRole: "subagent",
+		PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: store.PermissionList, Skills: swarmSkills},
+		Subagent:         &hookspkg.SubagentSpawnPayload{Title: "Restricted lead", Role: "general", TaskChars: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := session.SendPromptOpts{
+		Message: "/swarm Plan a restricted session", AllowCommands: true,
+		MessageID: "restricted-swarm", IdempotencyKey: "restricted-swarm",
+		Caller: session.PromptCaller{Kind: "human", ID: "operator", Source: "integration"},
+	}
+	first, err := manager.SendPrompt(t.Context(), child.ID, opts)
+	if err != nil || first.ToolGrant == nil || first.ToolGrant.Applied || first.ToolGrant.Reason != "session_policy" {
+		t.Fatalf("restricted admission = %+v, %v", first, err)
+	}
+	for range first.Events {
+	}
+	replay, err := manager.SendPrompt(t.Context(), child.ID, opts)
+	if err != nil || !replay.Replayed || replay.ToolGrant == nil || *replay.ToolGrant != *first.ToolGrant {
+		t.Fatalf("restricted admission replay = %+v, %v", replay, err)
+	}
+	if grants, err := manager.ListSessionToolGrants(t.Context(), child.ID, false); err != nil || len(grants) != 0 {
+		t.Fatalf("restricted grants = %+v, %v", grants, err)
+	}
+	rows, err := manager.Events(t.Context(), child.ID, store.EventQuery{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notices int
+	for _, event := range rows {
+		if strings.Contains(event.Content, transcript.MarkerToolGrantRestricted) {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("restriction notices = %d, want one", notices)
+	}
+}
+
+func assertAgentSkillLoadLeavesToolGrantsEmpty(t *testing.T, h *e2etest.RuntimeHarness) {
+	t.Helper()
+	ctx := t.Context()
+	reader, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+		AgentName: "swarm-skill-reader", Name: "Read the swarm skill", Workspace: h.WorkspaceID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.WaitForSessionActive(ctx, reader.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PromptSession(ctx, reader.ID, "Inspect the swarm skill."); err != nil {
+		t.Fatal(err)
+	}
+	events, err := h.SessionEvents(ctx, reader.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(events.Events, func(stored compozycontract.SessionEventPayload) bool {
+		event, err := transcript.UnmarshalAgentEvent(string(stored.Content))
+		return err == nil && event.ToolCallID == "load-swarm-skill" && event.ToolStatus() == "completed"
+	}) {
+		t.Fatal("agent skill_view call did not complete")
+	}
+	path := "/api/workspaces/" + h.WorkspaceID + "/sessions/" + reader.ID
+	result := getPaletteFixtureJSON[compozycontract.SessionToolGrantListResponse](t, ctx, h, path+"/tool-grants")
+	if len(result.Grants) != 0 {
+		t.Fatalf("agent skill load grants = %+v", result.Grants)
 	}
 }

@@ -3025,8 +3025,12 @@ describe("SessionList Pinned", () => {
   it("Should pin a row from its button and unpin a pinned row from its menu", async () => {
     const user = userEvent.setup();
     const listed = { ...sessions[1]! };
-    mockJsonResponse({ session: { ...listed, pinned_at: "2026-11-18T10:00:00Z" } });
-    renderList({ sessions: [listed], view: { ...view, pinned: pinnedRead([pinned]) } });
+    const pinnedListed = { ...listed, pinned_at: "2026-11-18T10:00:00Z" };
+    mockJsonResponse({ session: pinnedListed });
+    const { update } = renderList({
+      sessions: [listed],
+      view: { ...view, pinned: pinnedRead([pinned]) },
+    });
 
     const pin = screen.getByTestId(`session-row-pin-${listed.id}`);
     expect(pin).toHaveAccessibleName(`Pin to top: ${listed.name}`);
@@ -3036,6 +3040,15 @@ describe("SessionList Pinned", () => {
       path: `/api/workspaces/${listed.workspace_id}/sessions/${listed.id}/pin?profile=${listed.profile_name}`,
     });
     await waitFor(() => expect(screen.getByText(`Pinned ${listed.name}.`)).toBeInTheDocument());
+    // The list moves the row after the pin settles: focus follows it into Pinned, not the old row.
+    update([], { ...view, pinned: pinnedRead([pinnedListed, pinned]) });
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("session-sidebar-pinned")).getByTestId(
+          `session-sidebar-session-${listed.id}`
+        )
+      ).toHaveFocus()
+    );
 
     vi.mocked(globalThis.fetch).mockClear();
     mockJsonResponse({ session: { ...pinned, pinned_at: null } });
@@ -3046,6 +3059,31 @@ describe("SessionList Pinned", () => {
       path: `/api/workspaces/${pinned.workspace_id}/sessions/pinned/pin?profile=${pinned.profile_name}`,
     });
     await waitFor(() => expect(screen.getByText("Unpinned Launch plan.")).toBeInTheDocument());
+  });
+
+  // Invariant: a focus the operator gives while a pinned row has not moved yet stays where it is.
+  it("Should keep the operator's focus when they move it before the pinned row moves", async () => {
+    const user = userEvent.setup();
+    const listed = { ...sessions[1]! };
+    const pinnedListed = { ...listed, pinned_at: "2026-11-18T10:00:00Z" };
+    mockJsonResponse({ session: pinnedListed });
+    const { update } = renderList({
+      sessions: [listed],
+      view: { ...view, pinned: pinnedRead([pinned]) },
+    });
+
+    await user.click(screen.getByTestId(`session-row-pin-${listed.id}`));
+    await waitFor(() => expect(screen.getByText(`Pinned ${listed.name}.`)).toBeInTheDocument());
+    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    await user.click(filter);
+    update([], { ...view, pinned: pinnedRead([pinnedListed, pinned]) });
+
+    await expect(
+      within(screen.getByTestId("session-sidebar-pinned")).findByTestId(
+        `session-sidebar-session-${listed.id}`
+      )
+    ).resolves.toBeInTheDocument();
+    expect(filter).toHaveFocus();
   });
 
   // Invariant (#1859): pins reorder by Move up and Move down where the list reads one pair; the

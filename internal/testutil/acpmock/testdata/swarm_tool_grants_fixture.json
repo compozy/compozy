@@ -1,0 +1,54 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "swarm-tool-grants",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "prompt": "Follow the operator's swarm objective.",
+            "turns": [
+                {
+                    "name": "load-swarm-skill",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text_contains": "Inspect the swarm skill"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__skill_view",
+                            "tool_call_id": "load-swarm-skill",
+                            "raw_input": { "name": "swarm" }
+                        },
+                        { "kind": "assistant", "chunks": ["Inspected"] }
+                    ]
+                },
+                {
+                    "name": "swarm",
+                    "match": { "turn_source": "user", "user_text_contains": "/swarm" },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "first-swarm-tool",
+                            "raw_input": {
+                                "objective": "Exercise the first restricted lead turn.",
+                                "request_id": "swarm-grant-fixture"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_tool_grant_revoke",
+                            "tool_call_id": "agent-grant-revoke",
+                            "raw_input": { "session_id": "unused", "grant_id": "unused" }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm fixture complete"]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

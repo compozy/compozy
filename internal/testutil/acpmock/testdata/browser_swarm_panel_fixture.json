@@ -1,0 +1,121 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "swarm-e2e-lead",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "prompt": "Lead the scripted browser swarm.",
+            "turns": [
+                {
+                    "name": "start-swarm",
+                    "match": { "raw_user_text_contains": "Ship the API v2 endpoints" },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start",
+                            "raw_input": {
+                                "objective": "Ship the API v2 endpoints",
+                                "request_id": "e2e-002-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__plan",
+                            "tool_call_id": "lead-plan",
+                            "raw_input": {
+                                "title": "API v2",
+                                "groups": [{ "name": "backend", "title": "Backend" }]
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-api",
+                            "raw_input": {
+                                "name": "api",
+                                "group": "backend",
+                                "assignment": "API v2 endpoints",
+                                "brief": "Build the v2 endpoints for the billing API.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-002-add-api"
+                            }
+                        },
+                        { "kind": "assistant", "chunks": ["Swarm started with api."] }
+                    ]
+                },
+                {
+                    "name": "check-in",
+                    "match": { "raw_user_text_contains": "Post the lead check-in" },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__post",
+                            "tool_call_id": "lead-check-in",
+                            "raw_input": {
+                                "text": "Lead check-in after api retired",
+                                "request_id": "e2e-002-check-in"
+                            }
+                        },
+                        { "kind": "assistant", "chunks": ["Check-in posted."] }
+                    ]
+                },
+                {
+                    "name": "swarm-notice",
+                    "match": { "raw_user_text_contains": "[swarm " },
+                    "steps": [{ "kind": "assistant", "chunks": ["Noted."] }]
+                }
+            ]
+        },
+        {
+            "name": "swarm-e2e-member",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "prompt": "Work on the swarm assignment.",
+            "turns": [
+                {
+                    "name": "brief",
+                    "match": {
+                        "raw_user_text_contains": "Build the v2 endpoints for the billing API."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__clarify",
+                            "tool_call_id": "api-ask-version",
+                            "raw_input": {
+                                "question": "Which API version should api target?",
+                                "choices": ["v1", "v2"]
+                            }
+                        },
+                        { "kind": "assistant", "chunks": ["Targeting the chosen version."] }
+                    ]
+                },
+                {
+                    "name": "wake",
+                    "match": { "raw_user_text_contains": "Read them with ext__swarm__read." },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__read",
+                            "tool_call_id": "api-read-wake",
+                            "raw_input": {}
+                        },
+                        { "kind": "assistant", "chunks": ["Working on the operator message."] },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "block_until_cancel" }
+                        }
+                    ]
+                },
+                {
+                    "name": "swarm-notice",
+                    "match": { "raw_user_text_contains": "[swarm " },
+                    "steps": [{ "kind": "assistant", "chunks": ["Noted."] }]
+                }
+            ]
+        }
+    ]
+}

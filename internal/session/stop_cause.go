@@ -1,5 +1,7 @@
 package session
 
+import "github.com/compozy/compozy/internal/store"
+
 // StopCause records why a session stop was initiated.
 type StopCause int
 
@@ -30,7 +32,7 @@ const stopDetailInactivity = "inactivity"
 func (cause StopCause) String() string {
 	switch cause {
 	case CauseCompleted:
-		return "completed"
+		return string(store.StopCompleted)
 	case CauseOwnerReleased:
 		return "owner_released"
 	case CauseFailed:

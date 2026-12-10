@@ -23,7 +23,7 @@ import { sessionDragComputerStore } from "../../lib/session-row-ref";
 import {
   computerFoldKey,
   resolveComputerSectionFold,
-  type SessionFoldSet,
+  type SessionThreadFoldSet,
   type SessionSubagentFolds,
 } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
@@ -43,7 +43,7 @@ export interface SessionListComputerSectionProps {
   localLens?: ProfileScopeParams;
   shelf?: SessionListShelf;
   showAutomation?: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;

@@ -49,7 +49,7 @@ func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) err
 	if info.StopReason == store.StopError && info.StopDetail == resumeStopDetailStartIncomplete {
 		cause = CauseFailed
 	}
-	if err := m.StopWithCause(ctx, info.ID, cause, info.StopDetail); err != nil {
+	if err := m.StopWithCause(WithDaemonStopActor(ctx), info.ID, cause, info.StopDetail); err != nil {
 		if pendingErr := m.classifyRecoveredStopError(ctx, info.ID, err); pendingErr != nil {
 			return pendingErr
 		}

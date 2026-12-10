@@ -10,6 +10,42 @@ import (
 	"strings"
 )
 
+// DeleteProfileParams carries the path, query, and header parameters.
+type DeleteProfileParams struct {
+	Name         string `url:"name"`
+	PlanRevision string `url:"plan_revision"`
+}
+
+// DeleteProfile Delete a profile
+func (c *Client) DeleteProfile(ctx context.Context, params DeleteProfileParams) (*DeleteProfileResponse, error) {
+	path := "/api/profiles/{name}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("plan_revision", params.PlanRevision)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out DeleteProfileResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteResourceParams carries the path, query, and header parameters.
+type DeleteResourceParams struct {
+	Kind string `url:"kind"`
+	ID   string `url:"id"`
+}
+
+// DeleteResource Delete one desired-state resource on the local operator control plane
+func (c *Client) DeleteResource(ctx context.Context, params DeleteResourceParams, body DeleteResourceRequest) error {
+	path := "/api/resources/{kind}/{id}"
+	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	return c.doContent(ctx, "DELETE", path, nil, body, nil, "", "")
+}
+
 // DeleteSessionParams carries the path, query, and header parameters.
 type DeleteSessionParams struct {
 	Processes    *string `url:"processes"`
@@ -398,35 +434,4 @@ func (c *Client) DeliverWorkspaceWebhook(ctx context.Context, params DeliverWork
 type DevExtensionParams struct {
 	Workspace *string `url:"workspace"`
 	Profile   *string `url:"profile"`
-}
-
-// DevExtension Link an immutable extension generation to the resolved workspace
-func (c *Client) DevExtension(ctx context.Context, params DevExtensionParams, body DevLinkExtensionRequest) (*ExtensionResponse, error) {
-	path := "/api/extensions/dev"
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ExtensionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DiffLoopRunParams carries the path, query, and header parameters.
-type DiffLoopRunParams struct {
-	WorkspaceID       string  `url:"workspace_id"`
-	RunID             string  `url:"run_id"`
-	Generation        *int    `url:"generation"`
-	AgainstGeneration *int    `url:"against_generation"`
-	AgainstRun        *string `url:"against_run"`
-	Profile           *string `url:"profile"`
-	AllProfiles       *bool   `url:"all_profiles"`
 }

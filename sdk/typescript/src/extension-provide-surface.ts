@@ -2,6 +2,7 @@ import type { ExtensionDefinition } from "./types.js";
 import type { ExtensionHandler } from "./extension-contract.js";
 import { normalizeStringList } from "./extension-runtime.js";
 
+export const assertRegistrationOpen = Symbol("assertRegistrationOpen");
 export const registerProvideSurface = Symbol("registerProvideSurface");
 
 export interface ProvideSurfaceRegistration {

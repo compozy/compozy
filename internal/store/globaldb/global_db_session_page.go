@@ -57,7 +57,8 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at,
 	auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json,
 	lineage_kind, origin_message_id, origin_agent_name,
-	state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail,
+	state, archived_at, acp_session_id, stop_actor, stop_seq, stop_reason,
+	stop_escalated, stop_verification_failed, stop_detail,
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,
@@ -66,6 +67,7 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	soul_snapshot_id, soul_digest, parent_soul_digest,
 	parked_at, park_reason, park_until, later_returned_at, ` + sessionLaterPendingMessagesExpression + `,
 	failure_seen_at, pinned_at,
+	annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
 	created_at, updated_at, ` + sessionCatalogVerdictOnlyExpression + `
 FROM sessions`
 
@@ -301,6 +303,7 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
 	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)
@@ -344,29 +347,27 @@ func sessionCatalogPageFilters(
 	where, args = appendSessionArchiveFilter(where, args, query.Archive)
 	where = appendSessionLaterFilter(where, query.Later)
 	where = appendSessionPinnedFilter(where, query.Pinned)
-	where, args, err = appendSessionCatalogExclusion(where, args, "id", query.ExcludeIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
+	return appendSessionCatalogExclusions(
 		where,
 		args,
-		sessionCatalogSessionTypeColumn,
+		query.ExcludeIDs,
 		query.ExcludeSessionTypes,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
-		where,
-		args,
-		sessionCatalogSpawnRoleColumn,
 		query.ExcludeSpawnRoles,
 	)
+}
+
+func appendSessionCatalogExclusions(
+	where []string, args []any, ids, types, roles []string,
+) ([]string, []any, error) {
+	where, args, err := appendSessionCatalogExclusion(where, args, "id", ids)
 	if err != nil {
 		return nil, nil, err
 	}
-	return where, args, nil
+	where, args, err = appendSessionCatalogExclusion(where, args, sessionCatalogSessionTypeColumn, types)
+	if err != nil {
+		return nil, nil, err
+	}
+	return appendSessionCatalogExclusion(where, args, sessionCatalogSpawnRoleColumn, roles)
 }
 
 func appendSessionArchiveFilter(

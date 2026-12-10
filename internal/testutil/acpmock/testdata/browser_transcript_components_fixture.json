@@ -1,0 +1,143 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "transcript-components-agent",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "prompt": "Call the fixture extension tool.",
+            "turns": [
+                {
+                    "name": "issue-card",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "show the fixture issue"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__fixture__get_issue",
+                            "tool_call_id": "tc-fixture-issue",
+                            "raw_input": {
+                                "mode": "issue"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Issue loaded."]
+                        }
+                    ]
+                },
+                {
+                    "name": "live-run",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "watch the fixture run"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__fixture__get_run",
+                            "tool_call_id": "tc-fixture-run",
+                            "raw_input": {}
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Run started."]
+                        }
+                    ]
+                },
+                {
+                    "name": "slow-render",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "show the slow issue"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__fixture__get_issue",
+                            "tool_call_id": "tc-fixture-slow",
+                            "raw_input": {
+                                "mode": "timeout"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Slow issue loaded."]
+                        }
+                    ]
+                },
+                {
+                    "name": "action-fence",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "show action fence"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": [
+                                "```openui\nroot = Ext_Fixture_IssueCard(\"ENG-142\", \"Fixture issue\", \"actions\")\n```"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "busy-before-action",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "hold the action session"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Action session is busy."]
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "delay", "delay_ms": 6000 }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Action session can continue."]
+                        }
+                    ]
+                },
+                {
+                    "name": "sent-from-component",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "Investigate and fix ENG-142: Fix login redirect"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["I will check the login redirect."]
+                        }
+                    ]
+                },
+                {
+                    "name": "release-summary",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "show the release summary"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": [
+                                "Here is where the release stands:\n\n```openui\n",
+                                "root = Card(\"Release v0.5.4\", [stats, issue, more])\n",
+                                "stats = Stack(\"horizontal\", \"md\", [Stat(\"Merged PRs\", \"12\"), Stat(\"Open blockers\", \"1\", null, \"warning\")])\n",
+                                "issue = Ext_Fixture_IssueCard(\"ENG-142\", \"ENG-142 Fix login redirect\")\n",
+                                "more = Actions([Link(\"Open milestone\", \"https://linear.app/acme/milestone/v054\")])\n",
+                                "```\n\nRelease summary ready."
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,8 +1,16 @@
 package cli
 
-import "context"
+import (
+	"context"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
 
 type extensionClientAPI interface {
+	ListExtensionComponents(context.Context, string, string) (contract.ExtensionComponentsResponse, error)
+	RenderExtensionComponent(
+		context.Context, contract.RenderExtensionComponentRequest,
+	) (contract.RenderExtensionComponentResponse, error)
 	ListExtensions(context.Context) ([]ExtensionRecord, error)
 	ListExtensionsScoped(context.Context, string) ([]ExtensionRecord, error)
 	SearchExtensions(context.Context, ExtensionSearchRequest) (ExtensionSearchRecord, error)

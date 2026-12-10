@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/ingress"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -35,6 +37,7 @@ type handlerConfig struct {
 	subagents             session.SubagentService
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
+	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -59,6 +62,7 @@ type handlerConfig struct {
 	toolApprovals         core.ToolApprovalIssuer
 	approvalGrants        core.ToolApprovalGrantService
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	sessionPanels         *sessionpanel.Service
 	cmdPalette            cmdpalette.Registry
 	clarify               toolspkg.ClarifyBroker
 	settings              core.SettingsService
@@ -197,6 +201,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Subagents:              cfg.subagents,
 		SessionMonitors:        cfg.sessionMonitors,
 		SessionProcesses:       cfg.sessionProcesses,
+		SessionComponents:      cfg.sessionComponents,
 		SessionCatalog:         cfg.sessionCatalog,
 		Scheduler:              cfg.scheduler,
 		FinishedSessions:       cfg.finishedSessions,
@@ -221,6 +226,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ApprovalGrants:         cfg.approvalGrants,
 		ApprovalCoordinator:    cfg.approvalCoordinator,
 		CmdPalette:             cfg.cmdPalette,
+		SessionPanels:          cfg.sessionPanels,
 		Clarify:                cfg.clarify,
 		OnProviderAuthSuccess:  cfg.onProviderAuthSuccess,
 		ProviderAuthVerdicts:   cfg.providerAuthVerdicts,

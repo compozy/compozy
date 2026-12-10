@@ -6,6 +6,7 @@ import type {
   ExtensionCommandSpec,
   ExtensionToolRuntimeDescriptor,
   ExtensionToolWorkspaceScope,
+  ToolCaller,
   InitializeRequest,
   InitializeResponse,
   InitializeRuntime,
@@ -69,6 +70,7 @@ export interface ExtensionToolOptions {
   friendlyVerb?: string;
   preview?: string;
   inputSchema: JSONValue;
+  resultComponent?: string;
   outputSchema?: JSONValue;
   readOnly?: boolean;
   risk?: RiskClass;
@@ -87,6 +89,8 @@ export interface ExtensionToolContext<TInput = unknown> {
   readonly handler: string;
   readonly trustedWorkspace?: ExtensionToolWorkspaceScope;
   readonly invocationId?: string;
+  readonly caller?: ToolCaller;
+  readonly subjectSessionId?: string;
   askClarification: (question: Omit<ClarifyAskParams, "invocation_id">) => Promise<ClarifyAnswer>;
 }
 

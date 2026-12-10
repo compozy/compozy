@@ -19,6 +19,7 @@ type ManifestToolDescriptor struct {
 	Profile           string
 	Tool              toolspkg.Tool
 	RuntimeDescriptor toolspkg.ExtensionToolRuntimeDescriptor
+	resultComponent   *toolspkg.ToolComponentBinding
 }
 
 // ResolveManifestToolDescriptors converts manifest tool declarations into cold specs and digest proofs.
@@ -40,6 +41,17 @@ func ResolveManifestToolDescriptors(manifest *Manifest) ([]ManifestToolDescripto
 			return nil, err
 		}
 		descriptor.Profile = strings.TrimSpace(manifest.Resources.Tools[name].Profile)
+		if id := manifest.Resources.Tools[name].ResultComponent; id != "" && manifest.Resources.Transcript != nil {
+			for _, component := range manifest.Resources.Transcript.Components {
+				if component.ID == id {
+					descriptor.resultComponent = &toolspkg.ToolComponentBinding{
+						Extension: manifest.Name, ExtensionVersion: manifest.Version,
+						Component: id, Title: component.Title, Live: component.Live,
+					}
+					break
+				}
+			}
+		}
 		descriptors = append(descriptors, descriptor)
 	}
 	return descriptors, nil

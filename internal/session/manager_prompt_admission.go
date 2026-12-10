@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -87,18 +90,7 @@ func (m *Manager) submitAdmittedGoalByTarget(
 	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
 		return SendPromptResult{}, err
 	}
-	if !found {
-		if err := m.canonicalizeAdmissionPromptAttachments(
-			ctx,
-			target.workspaceID,
-			preparation.request.target,
-			&preparation.request,
-			&admissionReq,
-		); err != nil {
-			return SendPromptResult{}, err
-		}
-	}
-	if err := m.validateRuntimeModelAtAdmission(ctx, target.session, *target.runtime, &target.meta); err != nil {
+	if err := m.preparePromptAdmissionDelivery(ctx, &target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
 	return m.submitAdmittedGoalPrompt(ctx, target.session, preparation, opts, admissionReq)
@@ -136,6 +128,12 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		admissionReq.Mode = string(BusyInputModeQueue)
 	}
 	admissionReq.DirectDispatch = !parked && !queuedInstance && (target.session == nil || !target.session.IsPrompting())
+	req := preparation.request
+	sender := promptBudgetSender(req)
+	if sender != "" {
+		budgetKey := strings.Join([]string{"", "sender", target.workspaceID, req.target, sender}, "\x00")
+		defer m.lockPromptKey(budgetKey)()
+	}
 	unlock := m.lockPromptAdmission(target.workspaceID, preparation.request.target, admissionReq.IdempotencyKey)
 	defer unlock()
 	replayed, found, err := m.replayPromptAdmission(ctx, admissionReq)
@@ -146,22 +144,11 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
-	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
+	if err := m.checkPromptAdmissionGuards(ctx, &target, preparation.request.target, sender, found); err != nil {
 		return SendPromptResult{}, err
 	}
 
-	if !found {
-		if err := m.canonicalizeAdmissionPromptAttachments(
-			ctx,
-			target.workspaceID,
-			preparation.request.target,
-			&preparation.request,
-			&admissionReq,
-		); err != nil {
-			return SendPromptResult{}, err
-		}
-	}
-	if err := m.validateRuntimeModelAtAdmission(ctx, target.session, *target.runtime, &target.meta); err != nil {
+	if err := m.preparePromptAdmissionDelivery(ctx, &target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
 	if parked {
@@ -174,6 +161,14 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		)
 	}
 	return m.dispatchAdmittedPrompt(ctx, &target, preparation, admissionReq, queuedInstance)
+}
+
+func promptBudgetSender(req promptRequest) string {
+	origin := req.meta.Origin
+	if origin != nil && origin.Kind == acp.PromptOriginKindSession && req.meta.Synthetic == nil {
+		return origin.SessionID
+	}
+	return ""
 }
 
 func (m *Manager) dispatchAdmittedPrompt(
@@ -203,6 +198,9 @@ func (m *Manager) dispatchAdmittedPrompt(
 
 	session.worktreeBindingAdmissionMu.RLock()
 	defer session.worktreeBindingAdmissionMu.RUnlock()
+	if err := session.checkPromptStopActor(ctx); err != nil {
+		return SendPromptResult{}, err
+	}
 	if preparation.request.expectedTurnID != "" {
 		if _, err := requireExpectedActiveTurn(session, preparation.request.expectedTurnID); err != nil {
 			return SendPromptResult{}, err
@@ -269,6 +267,19 @@ func (m *Manager) submitAdmittedDirectPrompt(
 		committed = true
 		return nil
 	}
+	var grant *store.SessionToolGrantResult
+	if hasPromptToolGrantPlan(admissionReq.ToolGrantPlan) {
+		req.commitGrantDispatch = func(dispatchCtx context.Context, invocations []commandpkg.Invocation) error {
+			plan, planErr := m.planPromptToolGrants(dispatchCtx, session.Info(), invocations)
+			if planErr != nil {
+				return planErr
+			}
+			grant, planErr = m.commitPromptToolGrants(dispatchCtx, session, &admission, plan)
+			committed = planErr == nil
+			return planErr
+		}
+		req.commitDispatch = nil
+	}
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {
 		if errors.Is(err, ErrPromptInProgress) && !committed {
@@ -286,7 +297,7 @@ func (m *Manager) submitAdmittedDirectPrompt(
 		Status: store.SessionPromptResultStatusAccepted,
 		Mode:   mode, Delivery: store.SessionInputDeliveryDirect, Events: events,
 		MessageID: admission.MessageID, IdempotencyKey: admission.IdempotencyKey,
-		NewTurnID: admission.TurnID,
+		NewTurnID: admission.TurnID, ToolGrant: grant,
 	}
 	return m.completePromptAdmission(ctx, admission, result)
 }
@@ -344,6 +355,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 		return SendPromptResult{}, err
 	}
 	if created {
+		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 		m.queuedTurnLinks.remember(ctx, entry.ID)
 		m.settleSupersededQueuedInputs(ctx, session, &entry)
 		m.emitTranscriptMarker(
@@ -365,114 +377,4 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 	result.Replayed = !created
 	m.replyWatchSendResult(ctx, admission, nil)
 	return result, nil
-}
-
-func (m *Manager) stageAdmittedSteerPrompt(
-	ctx context.Context,
-	session *Session,
-	req promptRequest,
-	admissionReq store.SessionPromptAdmissionRequest,
-) (SendPromptResult, error) {
-	if m.inputQueue == nil {
-		return SendPromptResult{}, ErrPromptInProgress
-	}
-	targetTurnID, err := requireExpectedActiveTurn(session, req.expectedTurnID)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	if err := validatePromptAttachmentCaps(req.attachments, session.processHandle().CapsSnapshot()); err != nil {
-		return SendPromptResult{}, err
-	}
-	generation, err := m.currentInputGeneration(ctx, session.ID)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	admission, entry, created, err := m.inputQueue.StageAdmittedSteer(
-		ctx,
-		admissionReq,
-		targetTurnID,
-		generation,
-		req.supersede,
-	)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	if err := m.activateSteeringInput(ctx, session, &entry); err != nil {
-		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)
-		indeterminate := m.promptDispatchIndeterminate(ctx, admission, activationErr)
-		m.replyWatchSendResult(ctx, admission, indeterminate)
-		return SendPromptResult{}, indeterminate
-	}
-	result, err := sendPromptResultFromAdmission(admission)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	result.SteerDelivery = entry.SteerDelivery
-	result.Delivery = entry.Delivery
-	result.PreviousTurnID = entry.TargetTurnID
-	result.Replayed = !created
-	m.replyWatchSendResult(ctx, admission, nil)
-	return result, nil
-}
-
-func (m *Manager) interruptAdmittedPrompt(
-	ctx context.Context,
-	session *Session,
-	req promptRequest,
-	admissionReq store.SessionPromptAdmissionRequest,
-) (SendPromptResult, error) {
-	if m.inputQueue == nil {
-		return SendPromptResult{}, ErrPromptInProgress
-	}
-	previousTurnID, err := requireExpectedActiveTurn(session, req.expectedTurnID)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	admission, entry, created, err := m.inputQueue.EnqueueAdmittedInterrupt(
-		ctx,
-		admissionReq,
-		previousTurnID,
-	)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	m.queuedTurnLinks.remember(ctx, entry.ID)
-	if err := m.ensureInterruptingInputActivated(ctx, session, &entry); err != nil {
-		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)
-		indeterminate := m.promptDispatchIndeterminate(ctx, admission, activationErr)
-		m.replyWatchSendResult(ctx, admission, indeterminate)
-		return SendPromptResult{}, indeterminate
-	}
-	if created {
-		m.emitTranscriptMarker(
-			ctx,
-			session,
-			previousTurnID,
-			transcript.MarkerPromptInterrupted,
-			"Replacement input accepted and the active turn was interrupted.",
-			map[string]any{
-				promptEvidenceQueueGenerationKey: entry.SessionGeneration,
-				promptEvidenceQueueEntryIDKey:    entry.ID,
-			},
-		)
-	}
-	result, err := sendPromptResultFromAdmission(admission)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	result.Replayed = !created
-	m.replyWatchSendResult(ctx, admission, nil)
-	return result, nil
-}
-
-func (m *Manager) checkPromptAdmissionSuperseded(ctx context.Context, sessionID string) error {
-	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
-		return err
-	}
-	if reader, ok := m.promptAdmissionStore.(interface {
-		CheckSessionSuperseded(context.Context, string) error
-	}); ok {
-		return reader.CheckSessionSuperseded(ctx, sessionID)
-	}
-	return nil
 }

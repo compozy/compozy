@@ -5199,8 +5199,117 @@ func (r *pullRequestQueryReader) RepositoryKeys(context.Context, store.ReadScope
 	return r.repositories
 }
 
+// IT-031 exercises scoped durable descendants and live state through the paged manager.
+func testCatalogAnnotationRollup(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	manager := newWorkspaceSessionReadFixture(t, 0, 2)
+	catalog := manager.sessionCatalog.(*globaldb.GlobalDB)
+	const workspace = "ws-read-00"
+	const lead = "annotated-lead"
+	for _, fixture := range []struct {
+		id, parent, workspace string
+		state                 State
+		annotated             bool
+		depth                 int
+	}{
+		{id: lead, workspace: workspace, state: StateStopped, annotated: true},
+		{id: "working-member", parent: lead, workspace: workspace, state: StateStarting, annotated: true, depth: 1},
+		{id: "waiting-member", parent: lead, workspace: workspace, state: StateActive, annotated: true, depth: 1},
+		{id: "helper", parent: "waiting-member", workspace: workspace, state: StateActive, annotated: true, depth: 2},
+		{id: "archived-member", parent: lead, workspace: workspace, state: StateStopped, annotated: true, depth: 1},
+		{id: "unrelated-child", parent: lead, workspace: workspace, state: StateStopped, depth: 1},
+		{id: "foreign-child", parent: lead, workspace: "ws-read-01", state: StateStopped, annotated: true, depth: 1},
+	} {
+		target := &Session{
+			ID: fixture.id, AgentName: "coder", Provider: "codex", WorkspaceID: fixture.workspace,
+			ProfileID: store.DefaultProfileID, State: fixture.state, Type: SessionTypeUser,
+			RuntimeStatus: store.SessionRuntimeReady,
+			CreatedAt:     benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+		}
+		if fixture.parent != "" {
+			target.Lineage = &store.SessionLineage{
+				Kind: store.LineageKindProvenance, ParentSessionID: fixture.parent,
+				RootSessionID: lead, SpawnDepth: fixture.depth,
+			}
+		}
+		row := sessionCatalogInfoFromRuntime(target.Info())
+		if fixture.annotated {
+			kind := "member"
+			if fixture.id == lead {
+				kind = "lead"
+			}
+			row.Annotation = &store.SessionAnnotation{
+				Namespace: "swarm", Key: "group", Kind: kind, Name: fixture.id, Fold: fixture.parent != "",
+			}
+		}
+		if err := catalog.RegisterSession(ctx, &row); err != nil {
+			t.Fatalf("register %s: %v", row.ID, err)
+		}
+		if fixture.id == "waiting-member" {
+			target.supervisionState = &SupervisionState{WorkSignals: []WorkSignal{{Kind: WorkSignalActiveMonitor}}}
+			manager.sessions[target.ID] = target
+		}
+	}
+	if _, err := catalog.SetSessionArchived(ctx, workspace, "archived-member", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "helper-question", SessionID: "helper", Kind: store.PendingInteractionKindClarify,
+		ProviderRequestID: "provider-question", CreatedAt: benchmarkSessionTime,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	filter := ListQuery{
+		ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+		WorkspaceID:      workspace,
+		Limit:            1,
+		HideChildren:     true,
+		AnnotationFilter: &store.SessionAnnotationFilter{Namespace: "swarm", Key: "group"},
+	}
+	page, err := manager.ListPage(ctx, filter)
+	if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != lead {
+		t.Fatalf("annotated lead page = %+v, %v", page, err)
+	}
+	parent := page.Sessions[0]
+	want := store.SessionBoardCounts{Working: 1, Waiting: 1, NeedsYou: 1}
+	if parent.Annotated == nil || *parent.Annotated != want {
+		t.Fatalf("annotation rollup = %+v, want %+v", parent.Annotated, want)
+	}
+	wantChildren := store.SessionBoardCounts{Working: 1, Waiting: 1, Done: 1}
+	if parent.Children == nil || *parent.Children != wantChildren {
+		t.Fatalf("direct children rollup = %+v, want %+v", parent.Children, wantChildren)
+	}
+
+	filter.HideChildren = false
+	// The live waiting member must join the same filtered population as the durable rows.
+	filter.Limit = 10
+	page, err = manager.ListPage(ctx, filter)
+	if err != nil || page.Total != 4 || len(page.Sessions) != 4 ||
+		!slices.ContainsFunc(page.Sessions, func(info *Info) bool {
+			return info.ID == "waiting-member" && info.Annotation != nil && info.Annotation.Fold
+		}) {
+		t.Fatalf("annotation members page = %+v, %v", page, err)
+	}
+	filter.Limit = 1
+	page, err = manager.ListPage(ctx, filter)
+	if err != nil || page.NextCursor == "" {
+		t.Fatalf("annotation cursor page = %+v, %v", page, err)
+	}
+	filter.Cursor = page.NextCursor
+	filter.AnnotationFilter = &store.SessionAnnotationFilter{Namespace: "swarm", Key: "other"}
+	if _, err := manager.ListPage(ctx, filter); !errors.Is(err, ErrListCursorInvalid) {
+		t.Fatalf("cross-group cursor error = %v", err)
+	}
+}
+
 func TestManagerBoardCatalog(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count the full matching annotation tree outside the requested page", func(t *testing.T) {
+		t.Parallel()
+		testCatalogAnnotationRollup(t)
+	})
 	// Invariant: unlink and Undo retain derived worktree identity and original provenance.
 	t.Run("Should restore runs here after unlinking derived work", func(t *testing.T) {
 		t.Parallel()

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -155,6 +156,7 @@ func (m *Manager) runRecoveredStop(
 		receipt: recoveredStopReceipt{
 			Version: 1, SessionID: meta.ID, WorkspaceID: meta.WorkspaceID,
 			RuntimeGeneration: meta.RuntimeGeneration, CreatedAt: meta.CreatedAt,
+			StopActor: m.stopActorForRequest(ctx, cause),
 		},
 	}
 	proc, target := m.recoveredTerminationTarget(meta)
@@ -202,6 +204,9 @@ func (m *Manager) persistRecoveredStop(
 				meta.ACPSessionID = nil
 				meta.AcceptedRoute = nil
 				meta.Failure = interruptedSessionFailure(meta.Failure, store.FailureStartup, detail)
+			}
+			if meta.State != string(StateStopped) {
+				recordMetadataStop(&meta, cmp.Or(settlement.receipt.StopActor, stopActorDaemon))
 			}
 			meta.State = string(StateStopped)
 			if err := restoreStopReceiptClassification(&meta, &settlement.receipt); err != nil {

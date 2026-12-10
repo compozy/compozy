@@ -18,7 +18,8 @@ import { ensureProjectWorkspace } from "../fixtures/workspace";
 // card, Back reopens, a reload restores, and "Open full session" turns into List; columns
 // page by 50; archived sessions live in the Archive bar; child sessions start hidden, link
 // to their parent once shown (E2E-005..E2E-007); cards multi-select and run the List's bulk
-// verbs against the daemon (E2E-008).
+// verbs against the daemon (E2E-008). In List, annotated child sessions fold under their lead
+// with the catalog's group summary, and an unfolded branch survives a reload (E2E-003).
 // Owner: public session window + daemon catalog. Durable rows come from the store
 // seeder; mapping rules and rendering states are owned by the Vitest suites.
 // Use the blank page fixture: the seeder restarts the daemon, so loading the app
@@ -248,6 +249,58 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(sessionWindow(appPage, target)).toBeVisible();
   await expect(openedList).toHaveAttribute("aria-pressed", "true");
+});
+
+test("E2E-003: annotated members fold under their lead in List, and an unfolded branch survives a reload", async ({
+  page: appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const workspace = await resolveWorkspace(runtime);
+  const seeded = await seedSessionsBoard(runtime, {
+    workspaceId: workspace.id,
+    agentName,
+    prefix: "sess-e2e003",
+    annotated: true,
+  });
+  const lead = seeded.lead!;
+  const members = seeded.members!;
+  const helper = seeded.helper!;
+  const host = await createLiveSession(runtime, workspace.id, "Swarm host session");
+  const { frame } = await openBoardPage(appPage, runtime, host);
+  const sidebar = frame.getByTestId("session-sidebar");
+  const thread = sidebar.getByTestId(`session-sidebar-thread-${lead}`);
+  const row = (id: string) => sidebar.getByTestId(`session-sidebar-session-${id}`);
+  const summary = thread.getByRole("button", { name: "Toggle 4 members" });
+
+  // Folded by default: the lead row carries the group summary and no member row shows.
+  await expect(row(lead)).toBeVisible();
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
+  await expect(summary).toContainText("4 members");
+  for (const id of [...members, helper]) await expect(row(id)).toHaveCount(0);
+  await browserArtifacts.captureScreenshot("session-list-annotated-folded", appPage);
+
+  // Unfold: three member rows nest under the lead; the helper folds under its member.
+  await summary.click();
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  const leadBranch = sidebar.locator(`[id="session-sidebar-branch-${lead}"]`);
+  for (const id of members)
+    await expect(leadBranch.getByTestId(`session-sidebar-session-${id}`)).toBeVisible();
+  await expect(row(helper)).toHaveCount(0);
+  const memberToggle = sidebar.getByTestId(`session-sidebar-thread-toggle-${members[0]}`);
+  await expect(memberToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(memberToggle).toHaveText("+1");
+  await expect(memberToggle).toHaveAccessibleName("Toggle 1 nested session under Member schema");
+  await memberToggle.click();
+  const memberBranch = sidebar.locator(`[id="session-sidebar-branch-${members[0]}"]`);
+  await expect(memberBranch.getByTestId(`session-sidebar-session-${helper}`)).toBeVisible();
+  await browserArtifacts.captureScreenshot("session-list-annotated-unfolded", appPage);
+
+  // The operator's choice persists for that lead and that member.
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  for (const id of members) await expect(row(id)).toBeVisible();
+  await expect(memberBranch.getByTestId(`session-sidebar-session-${helper}`)).toBeVisible();
 });
 
 test("E2E-006: Done pages 50 cards with Load more and archived sessions stay in the Archive bar", async ({

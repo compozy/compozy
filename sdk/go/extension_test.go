@@ -20,6 +20,7 @@ import (
 
 	compozysdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/transcript"
 )
 
 type digestFixture struct {
@@ -1349,4 +1350,72 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 			t.Fatalf("result=%+v", result)
 		}
 	})
+}
+
+func TestTranscriptComponentDescribe(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, floor, want string
+		component         bool
+	}{
+		{"Should raise the SDK floor for a transcript declaration [UT-048]", "", compozysdk.TranscriptComponentsFloor, true},
+		{"Should keep the SDK floor without a transcript declaration [UT-048]", "", compozysdk.MinCompozyVersion, false},
+		{"Should keep a higher author floor [UT-048]", "2.1.0", "2.1.0", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			definition := compozysdk.ExtensionDefinition{
+				Name: "linear", Version: "0.1.0", MinCompozyVersion: tc.floor,
+				Subprocess: compozysdk.DescribeSubprocess{Command: "./bin"},
+			}
+			want := compozysdk.TranscriptComponent{
+				ID:    "issue_card",
+				Name:  "IssueCard",
+				Title: "Issue",
+				Args:  []string{"id", "title", "status", "assignee"},
+				PropsSchema: json.RawMessage(
+					`{"type":"object","required":["id"],"properties":{"assignee":{"type":"string"},"title":{"type":"string"},"id":{"type":"string"},"status":{"type":"string"}}}`,
+				),
+			}
+			if tc.component {
+				definition.Resources.Transcript = &compozysdk.TranscriptConfig{
+					Components: []compozysdk.TranscriptComponent{want},
+				}
+			}
+			extension := compozysdk.NewExtension(definition)
+			if tc.component {
+				err := extension.Component(
+					"issue_card",
+					func(_ context.Context, _ compozysdk.ComponentRenderRequest) (transcript.Block, error) {
+						return transcript.NewBlock(transcript.Card(transcript.CardProps{Title: "Issue"})), nil
+					},
+				)
+				if err != nil {
+					t.Fatalf("Component() error = %v", err)
+				}
+			}
+			payload, err := extension.Describe()
+			if err != nil || payload.SDK.MinCompozyVersion != tc.want {
+				t.Fatalf("Describe() floor = %q, error = %v; want %q", payload.SDK.MinCompozyVersion, err, tc.want)
+			}
+			if tc.component {
+				if !reflect.DeepEqual(payload.Resources.Transcript.Components, []compozysdk.TranscriptComponent{want}) {
+					t.Fatalf(
+						"Describe() component descriptors = %#v, want %#v [UT-046]",
+						payload.Resources.Transcript,
+						want,
+					)
+				}
+				if !slices.Contains(payload.Provides, compozysdk.CapabilityProvideTranscriptComponentProvider) ||
+					!slices.Contains(extension.GetImplementedMethods(), "component/render") {
+					t.Fatalf(
+						"Describe() provides = %v, implemented methods = %v",
+						payload.Provides,
+						extension.GetImplementedMethods(),
+					)
+				}
+			}
+		})
+	}
 }

@@ -13,10 +13,11 @@ import (
 
 // SkillMeta maps YAML frontmatter fields per the AgentSkills spec.
 type SkillMeta struct {
-	Name        string         `yaml:"name"`
-	Description string         `yaml:"description"`
-	Version     string         `yaml:"version,omitempty"`
-	Metadata    map[string]any `yaml:"metadata,omitempty"`
+	AllowedTools []string       `yaml:"-"`
+	Name         string         `yaml:"name"`
+	Description  string         `yaml:"description"`
+	Version      string         `yaml:"version,omitempty"`
+	Metadata     map[string]any `yaml:"metadata,omitempty"`
 }
 
 // Skill is the metadata-first in-memory representation of a parsed skill file.
@@ -33,6 +34,7 @@ type Skill struct {
 	Provenance             *Provenance
 	InstalledFrom          string
 	InstalledFromExtension string
+	ExtensionPublisher     string
 	CommandScope           string
 	Origin                 string
 	RootID                 string

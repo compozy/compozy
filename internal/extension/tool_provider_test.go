@@ -1774,6 +1774,35 @@ func TestExtensionToolProviderGoSDKSubprocessIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should stamp caller and subject for agent, operator, and automation scopes", func(t *testing.T) {
+		env, _, descriptor, manager := startCompiledGoSDKToolSubprocess(t, "go-sdk-caller", binary, true)
+		registry := newExtensionToolRegistry(t, env.registry, manager, extensionToolPolicyAllowAll())
+		for _, tc := range []struct {
+			name  string
+			scope toolspkg.Scope
+			want  string
+		}{
+			{"Should identify an agent session", toolspkg.Scope{SessionID: "agent-1"}, "agent_session:agent-1:"},
+			{"Should identify an operator", toolspkg.Scope{Operator: true}, "human::"},
+			{"Should preserve the operator's subject", toolspkg.Scope{Operator: true, SessionID: "subject-1"},
+				"human::subject-1"},
+			{"Should identify an automation", toolspkg.Scope{Automation: true, SessionID: "automation-1"},
+				"automation::"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				result, err := registry.Call(t.Context(), tc.scope, toolspkg.CallRequest{
+					ToolID: descriptor.Tool.ID, Input: json.RawMessage(`{"query":"caller"}`),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result.Content) != 1 || result.Content[0].Text != tc.want {
+					t.Fatalf("provider caller = %+v, want %q", result.Content, tc.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should gate a mutating Go SDK tool on approval policy", func(t *testing.T) {
 		env, _, descriptor, manager := startCompiledGoSDKToolSubprocess(t, "go-sdk-mutating", binary, false)
 		registry := newExtensionToolRegistry(t, env.registry, manager, toolspkg.PolicyInputs{
@@ -2234,6 +2263,9 @@ func main() {
 			},
 		},
 		func(_ context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
+			if req.Input.Query == "caller" {
+				return compozysdk.TextResult(req.Caller.Kind + ":" + req.Caller.SessionID + ":" + req.SubjectSessionID), nil
+			}
 			return compozysdk.TextResult("go-sdk:" + req.Input.Query), nil
 		},
 	); err != nil {

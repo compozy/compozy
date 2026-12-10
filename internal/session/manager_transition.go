@@ -40,6 +40,13 @@ func (m *Manager) persistSessionLifecycleState(ctx context.Context, session *Ses
 }
 
 func (m *Manager) persistSessionLifecycleStateLocked(ctx context.Context, session *Session, register bool) error {
+	return m.persistSessionLifecycleStateWithAnnotation(ctx, session, register, nil, "", nil)
+}
+
+func (m *Manager) persistSessionLifecycleStateWithAnnotation(
+	ctx context.Context, session *Session, register bool,
+	annotation *store.SessionAnnotation, intent string, grant *store.ChildToolGrant,
+) error {
 	if err := m.writeMeta(session); err != nil {
 		return err
 	}
@@ -54,13 +61,29 @@ func (m *Manager) persistSessionLifecycleStateLocked(ctx context.Context, sessio
 		}
 		meta := session.Meta()
 		if identity := creationIdentityFromMeta(&meta); identity != nil && m.creationStore != nil {
-			if err := m.registerSessionCreation(ctx, info, &meta, *identity); err != nil {
+			if err := m.registerAnnotatedSessionCreation(
+				ctx,
+				info,
+				&meta,
+				*identity,
+				annotation,
+				intent,
+				grant,
+			); err != nil {
 				return err
 			}
-			return m.finishSessionCatalogPersistence(ctx, session)
+		} else {
+			row := sessionCatalogInfoFromRuntime(info)
+			row.Annotation, row.AnnotationIntent, row.ChildToolGrant = annotation, intent, grant
+			if err := m.sessionCatalog.RegisterSession(ctx, &row); err != nil {
+				return fmt.Errorf("session: register catalog state for %q: %w", session.ID, err)
+			}
 		}
-		if err := m.sessionCatalog.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(info))); err != nil {
-			return fmt.Errorf("session: register catalog state for %q: %w", session.ID, err)
+		if annotation != nil {
+			// Initial registration is the durable creation receipt. The normal
+			// activation path hydrates attention after this row is committed.
+			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+			return nil
 		}
 		return m.finishSessionCatalogPersistence(ctx, session)
 	}
@@ -156,6 +179,13 @@ func (m *Manager) registerSessionCreation(
 	meta *store.SessionMeta,
 	identity store.SessionCreationIdentity,
 ) error {
+	return m.registerAnnotatedSessionCreation(ctx, info, meta, identity, nil, "", nil)
+}
+
+func (m *Manager) registerAnnotatedSessionCreation(
+	ctx context.Context, info *Info, meta *store.SessionMeta, identity store.SessionCreationIdentity,
+	annotation *store.SessionAnnotation, intent string, grant *store.ChildToolGrant,
+) error {
 	if meta == nil {
 		return errors.New("session: creation metadata is required")
 	}
@@ -169,11 +199,9 @@ func (m *Manager) registerSessionCreation(
 	if profileRef != identity.CreationProfileRef {
 		return fmt.Errorf("session: creation profile ref changed for %q", meta.ID)
 	}
-	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(
-		ctx,
-		new(sessionCatalogInfoFromRuntime(info)),
-		identity,
-	); err != nil {
+	row := sessionCatalogInfoFromRuntime(info)
+	row.Annotation, row.AnnotationIntent, row.ChildToolGrant = annotation, intent, grant
+	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(ctx, &row, identity); err != nil {
 		return fmt.Errorf("session: register creation identity for %q: %w", meta.ID, err)
 	}
 	return nil
@@ -184,6 +212,7 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 		return store.SessionInfo{}
 	}
 	result := store.SessionInfo{
+		Annotation:    info.Annotation,
 		InitiatorKind: info.InitiatorKind, InitiatorID: info.InitiatorID,
 		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
 		VerdictOnly:              info.VerdictOnly,
@@ -208,6 +237,8 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 		Lineage:                  store.CloneSessionLineage(info.Lineage),
 		State:                    string(info.State),
 		ACPSessionID:             stringPointer(info.ACPSessionID),
+		StopActor:                info.StopActor,
+		StopSeq:                  info.StopSeq,
 		StopReason:               info.StopReason,
 		StopDetail:               info.StopDetail,
 		StopEscalated:            info.StopEscalated,
@@ -265,6 +296,9 @@ func sessionCatalogStateUpdate(info *Info) store.SessionStateUpdate {
 		SelectedRuntimeSet:       true,
 		SelectedRuntime:          storeSessionRuntimeSelection(info.SelectedRuntime),
 		RuntimeSelectionRevision: info.RuntimeSelectionRevision,
+		StopFactsSet:             true,
+		StopActor:                info.StopActor,
+		StopSeq:                  info.StopSeq,
 		StopReasonSet:            true,
 		StopReason:               stringPointer(string(info.StopReason)),
 		StopDetail:               info.StopDetail,

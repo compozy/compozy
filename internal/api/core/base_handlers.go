@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -34,6 +36,7 @@ type BaseHandlerConfig struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -55,6 +58,7 @@ type BaseHandlerConfig struct {
 	ApprovalCoordinator          toolspkg.ApprovalCoordinator
 	ApprovalGrants               ToolApprovalGrantService
 	CmdPalette                   cmdpalette.Registry
+	SessionPanels                *sessionpanel.Service
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
@@ -134,6 +138,7 @@ type BaseHandlers struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -155,6 +160,7 @@ type BaseHandlers struct {
 	ApprovalCoordinator          toolspkg.ApprovalCoordinator
 	ApprovalGrants               ToolApprovalGrantService
 	CmdPalette                   cmdpalette.Registry
+	SessionPanels                *sessionpanel.Service
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
@@ -268,6 +274,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		Subagents:                    cfg.Subagents,
 		SessionMonitors:              cfg.SessionMonitors,
 		SessionProcesses:             cfg.SessionProcesses,
+		SessionComponents:            cfg.SessionComponents,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,
@@ -286,6 +293,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ApprovalCoordinator:          cfg.ApprovalCoordinator,
 		ApprovalGrants:               cfg.ApprovalGrants,
 		CmdPalette:                   cfg.CmdPalette,
+		SessionPanels:                cfg.SessionPanels,
 		Clarify:                      cfg.Clarify,
 		Automation:                   cfg.Automation,
 		Loops:                        cfg.Loops,

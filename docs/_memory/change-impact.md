@@ -20,6 +20,34 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   no-profile and hash/generation behavior; `internal/api/core/agent_handlers_test.go` covers the
   global, `--profile` and workspace reads; `agent_conversions_test.go` pins config-get parity;
   `internal/cli/config_display_test.go` guards the CLI profile-scope read.
+## Transcript components
+
+- **Extension contracts (experimental):** The manifest adds `resources.transcript.components`
+  and `resources.tools.<tool>.result_component`. `transcript.component_provider` negotiates
+  `component/render`. Live components use `view/open` with `surface: "transcript"`. The v1 block
+  contract and its compatibility floor ship in the Go, TypeScript and React SDKs.
+- **HTTP / UDS and OpenAPI (additive):** Extension component list and preview routes, the session
+  component library, resolve, action availability and execution, and the session-scoped live
+  routes (`…/components/{block_id}/live`). Live frames carry `available_action_ids`. Remote
+  sessions use `/c/{computer_id}`. The served web app CSP allows `https:` images.
+  The daemon redacts bound secrets in text and hides numbers under sensitive keys in live frames,
+  saved snapshots, and component previews. It preserves schema keys, discriminators, and ordinary
+  numeric values.
+  It sends the full redacted block when an incremental patch would expose a secret or no longer
+  match the published block.
+- **CLI and native tools:** `compozy extension components` lists and previews components.
+  `compozy extension init` and `compozy__extensions_init` offer the two component templates.
+  `compozy__session_prompt` results accept the `component` sender origin. `compozy__observe_metrics`
+  adds render and action counters.
+- **Config:** `[session] component_catalog` controls the agent-facing component catalog section.
+- **Workspace and user data:** SQLite migration `00013` adds the `component_blocks` side table.
+  Blocks are scoped to one session. Reads, resolves and actions authorize the session's workspace,
+  including the User scope.
+- **Web, docs and official skill:** The transcript renders component blocks, agent `openui` fences,
+  actions, send-to-session and live cards. The site reference, the extension manifest reference,
+  the glossary and `skills/compozy/references/extensions.md` document the contracts.
+  `ET-transcript-components` records the integrated verification journey.
+
 ## Loop execution substrate and Tasks removal (v0.9.0; `.compozy/tasks/loop-substrate/_spec.md`)
 
 - **User state & SQLite upgrade (SD-013):**
@@ -7463,3 +7491,45 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   `sessions/index.mdx`, the CLI reference, `skills/compozy/references/native-tools.md` and
   `ET-web-session-continue` describe the behavior. This supersedes the 2026-12-05 entry's "source
   is never mutated" and "remote computers get no picker".
+
+## Swarm and extension session panels (`.compozy/tasks/swarm/_spec.md`; S1–S26)
+
+Final entry for the whole spec. Slice IDs name the owner of each surface. The spec owns the contract.
+
+- **Native tools and CLI:** eighteen bundled `ext__swarm__*` tools run through the existing tool surfaces and
+  `compozy tool invoke` (S4, S5, S7, S11, S23). New core tools: `compozy__session_panel_list|read` (S14) and
+  `compozy__session_tool_grant_list|revoke` (S10). New CLI: `compozy session panel list|read` (S14) and
+  `compozy session tool-grant list|revoke` (S10). Session describe shows `annotation`, `stopped_by` and
+  `tool_grants` (S1, S6, S10). Extension tool requests carry a daemon-stamped `caller` and
+  `subject_session_id` (S3).
+- **Extensibility, hooks and config:** manifest `resources.session_panels` with block schema v1 and a
+  `panels.write` consent area (S14). Host API adds `sessions/children/create`, compare-and-set
+  `sessions/annotate`, `sessions/list` annotation filters (S2), `sessions/prompt` invocation origin,
+  `wait`, `when_busy` and `sessions/prompt/status` (S3), the `session.subscriber` capability with
+  `sessions/changed`, `refuse_if_stopped_by` and `worktrees/get|remove` (S6), `sessions/events` forward
+  paging with turn IDs (S8), `sessions/usage/summary` (S11), `assets/register` (S12) and `panels/badge`
+  (S14). View transport adds collection frames and opt-in `resync` (S13). Go, TypeScript and React SDKs
+  add the calls and the panel builders (S2, S3, S6, S15). An operator slash command on an extension
+  skill grants that extension's own tools at the agent allow-list check only (S10, ADR-008). No new hook
+  and no daemon config key. Swarm defaults live in its extension store (`ext__swarm__settings`, S4). The
+  web keymap adds `session.panel.toggle` (⌘⌥P / Ctrl+Alt+P) and its palette command (S18).
+- **Workspace and profile isolation:** annotations, the `annotated` rollup and annotation filters are
+  workspace-scoped (S1). Child creation respects lineage, spawn limits and parent policy (S2, IT-024).
+  The Swarm store is one SQLite file per workspace and profile (S4). Panel reads, opens, actions and
+  host-filled rows check the owning workspace and profile, and a foreign bound row reads unavailable
+  (S14, S20). Assets resolve only for their workspace, profile and extension (S12). Global migrations
+  00240 (annotation), 00241 (stop actor) and 00242 (`session_tool_grants`) are additive (S1, S6, S10).
+- **Official skill:** `skills/compozy/references/swarm.md` (S8, S23–S25), `session-panels.md` (S14, S15,
+  S24, S25) and the tool-grant and native-tool references (S10, S14).
+- **Web:** session list fold and lead summary (S9); `@compozy/ui` `ImageCompare`, `MediaStrip`,
+  `LaneChart`, `VirtualList` and `SessionPanelToggle` (S17); right-region store with lossless migration of
+  the Review and Inspector state (S18); panel host, drawer fallback, auto-open once and actions by
+  revision (S19); `list`, `attention`, `feed`, `timeline`, `graph`, `media_strip` and `compare` blocks
+  (S20–S22).
+- **Docs:** Swarm guide (S8, S23–S25; S26 adds the Messages and Members tabs), Session panels extension
+  guide and manifest page (S15), Host API and SDK pages (S2, S3, S6, S11, S12), generated CLI reference
+  (S10, S14), glossary "Session annotation" and "Swarm" and `COPY.md` Swarm terms (S1, S8). Release note:
+  `.release-notes/swarm-and-session-panels.md` (S26).
+- **QA:** `ET-swarm` (S8, steps through S25) and `ET-session-panels` (S14, web host S19–S22). Browser
+  coverage: E2E-003 (S9), E2E-004 (S19) and E2E-002 (S26). The integrated live walk of both scenarios
+  is pending.

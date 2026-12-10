@@ -1,16 +1,10 @@
 /** The Sessions app's window: its rail of project groups beside the session pane. */
 import { protoHref } from "@protohq/cli";
-import { FolderPlus, MessageSquare, MessageSquarePlus, Plus, UserPlus } from "@compozy/ui/icons";
-import { useState, type ReactNode } from "react";
+import { MessageSquare } from "@compozy/ui/icons";
+import { createContext, use, useMemo, useState, type ReactNode } from "react";
 
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Eyebrow,
-  Icon,
   SearchInput,
   TreeBranch,
   TreeBranchNode,
@@ -26,8 +20,7 @@ import { SessionListToolbar } from "@/systems/session/components/session-list/se
 import { SessionListTotals } from "@/systems/session/components/session-list/session-list-totals";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { SessionPrimaryAction } from "@/systems/session/components/session-primary-action";
-import { SessionRowActions } from "@/systems/session/components/session-row-actions";
-import { SessionRowContextMenu } from "@/systems/session/components/session-row-context-menu";
+import type { SessionRuntimeLabel } from "@/systems/session/hooks/use-session-runtime-label";
 import { childSessionSignalState } from "@/systems/session/lib/session-hierarchy";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 import { sessionSubagentCounts } from "@/systems/session/lib/session-subagent-summary";
@@ -36,13 +29,16 @@ import {
   SESSION_ENTRY_PRELOAD_FIXTURE,
   sessionLifecycleActionsFixture,
 } from "@/systems/session/mocks/session-row-fixtures";
+import type { SessionPayload } from "@/systems/session/types";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
-import { AgentPicker, type AgentPickerProps } from "./add-pickers";
+import { type AgentPickerProps } from "./add-pickers";
 import { AgentAvatar } from "./agent-avatar";
 import { DraftShell, type DraftTab } from "./draft-shell";
 import { type DraftInstance } from "./fixtures";
 import { AlwaysOnRow, type AlwaysOnRowProps } from "./always-on-row";
+import { DraftSessionRowActions, DraftSessionRowContextMenu } from "./draft-session-row-menus";
+import { ProjectAddMenu, ProjectAddPicker } from "./project-add-controls";
 import { boardSession, railTotals, SPAWNED_BY } from "./sessions-fixtures";
 
 const actions = sessionLifecycleActionsFixture();
@@ -59,6 +55,18 @@ function CreatorBadge({ instance }: { instance: DraftInstance }) {
   );
 }
 
+interface RailLookup {
+  resolveSession: (id: string) => SessionPayload;
+  runtimeLabel: (session: SessionPayload) => SessionRuntimeLabel;
+}
+
+const DEFAULT_RAIL_LOOKUP: RailLookup = {
+  resolveSession: boardSession,
+  runtimeLabel: boardRuntimeFixture,
+};
+
+const RailLookupContext = createContext<RailLookup>(DEFAULT_RAIL_LOOKUP);
+
 export function RailRow({
   id,
   current = false,
@@ -71,15 +79,16 @@ export function RailRow({
   /** The fold toggle a row with child sessions carries on its meta line. */
   branch?: ReactNode;
 }) {
-  const session = boardSession(id);
+  const { resolveSession, runtimeLabel } = use(RailLookupContext);
+  const session = resolveSession(id);
   const creator = badge ? SPAWNED_BY[id] : undefined;
   return (
     <SessionListRowView
       current={current}
       onSelect={() => undefined}
       preloadHandlers={SESSION_ENTRY_PRELOAD_FIXTURE}
-      rowActions={<SessionRowActions actions={actions} session={session} />}
-      runtime={boardRuntimeFixture(session)}
+      rowActions={<DraftSessionRowActions actions={actions} session={session} />}
+      runtime={runtimeLabel(session)}
       session={session}
       sessionActions={actions}
       testIdPrefix="draft"
@@ -91,7 +100,9 @@ export function RailRow({
           </>
         ) : undefined
       }
-      wrapRow={row => <SessionRowContextMenu actions={actions} render={row} session={session} />}
+      wrapRow={row => (
+        <DraftSessionRowContextMenu actions={actions} render={row} session={session} />
+      )}
     />
   );
 }
@@ -109,7 +120,8 @@ function RailThread({
   currentRow?: string;
 }) {
   const [open, setOpen] = useState(true);
-  const session = boardSession(id);
+  const { resolveSession } = use(RailLookupContext);
+  const session = resolveSession(id);
   const branchId = `draft-branch-${id}`;
   return (
     <div>
@@ -119,7 +131,7 @@ function RailThread({
           <SessionListBranchToggle
             branchId={branchId}
             childCount={childIds.length}
-            childSignal={open ? null : childSessionSignalState(childIds.map(boardSession))}
+            childSignal={open ? null : childSessionSignalState(childIds.map(resolveSession))}
             onChange={next => setOpen(next !== null)}
             segment={open ? "children" : null}
             session={session}
@@ -145,62 +157,6 @@ function RailThread({
         />
       </div>
     </div>
-  );
-}
-
-function ProjectAddMenu({ name, open = false }: { name: string; open?: boolean }) {
-  return (
-    <DropdownMenu defaultOpen={open}>
-      <DropdownMenuTrigger
-        aria-label={`Add to ${name}`}
-        render={<Button className="shrink-0" size="icon-xs" type="button" variant="quiet" />}
-      >
-        <Icon as={Plus} size="sm" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-52">
-        <DropdownMenuItem>
-          <Icon as={MessageSquarePlus} size="sm" />
-          New session
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <Icon as={FolderPlus} size="sm" />
-          New folder
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <Icon as={UserPlus} size="sm" />
-          <span className="flex flex-col">
-            Add always-on agent
-            <span className="text-eyebrow text-subtle">Stays here and checks in on its own</span>
-          </span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function ProjectAddPicker({
-  name,
-  picker,
-}: {
-  name: string;
-  picker: Omit<AgentPickerProps, "name" | "trigger">;
-}) {
-  return (
-    <AgentPicker
-      {...picker}
-      name={name}
-      trigger={
-        <Button
-          aria-label={`Add to ${name}`}
-          className="shrink-0"
-          size="icon-xs"
-          type="button"
-          variant="quiet"
-        >
-          <Icon as={Plus} size="sm" />
-        </Button>
-      }
-    />
   );
 }
 
@@ -303,6 +259,10 @@ export interface SessionRailProps {
   flatRows?: readonly string[];
   flatBadges?: boolean;
   currentRow?: string;
+  /** Optional extra/override sessions merged before the shared board fixtures. */
+  extraSessions?: Readonly<Record<string, SessionPayload>>;
+  /** Optional model/provider formatter override for rail rows. */
+  runtimeLabel?: RailLookup["runtimeLabel"];
 }
 
 function GlobalRow({
@@ -327,53 +287,62 @@ export function SessionRail({
   flatRows,
   flatBadges,
   currentRow,
+  extraSessions,
+  runtimeLabel = boardRuntimeFixture,
 }: SessionRailProps) {
+  const lookup = useMemo<RailLookup>(
+    () => ({
+      resolveSession: id => extraSessions?.[id] ?? boardSession(id),
+      runtimeLabel,
+    }),
+    [extraSessions, runtimeLabel]
+  );
+  const totals = railTotals(railRowIds({ groups, flatRows }), lookup.resolveSession);
   return (
-    <aside
-      aria-label="Sessions"
-      className="flex h-full shrink-0 flex-col overflow-hidden bg-sunken pt-1.5"
-      style={{ width: SESSION_SIDEBAR_DEFAULT_WIDTH }}
-    >
-      <SessionListToolbar
-        foldAll={null}
-        groupBy={flatRows ? "none" : "project"}
-        groupByOptions={["none", "project"]}
-        onFoldAllChange={() => undefined}
-        onGroupByChange={() => undefined}
-        onNewFolder={() => undefined}
-        onNewSession={() => undefined}
-        onShelfChange={() => undefined}
-        onShowAutomationChange={() => undefined}
-        onShowEmptyProjectsChange={() => undefined}
-        onSortChange={() => undefined}
-        shelf="active"
-        showAutomation={false}
-        showEmptyProjects={false}
-        sort="created"
-        testIdPrefix="draft-rail"
-      />
-      <div className="px-3 pb-1.5">
-        <SearchInput
-          aria-label="Filter sessions"
-          containerClassName="min-w-0"
-          onChange={() => undefined}
-          placeholder="Filter sessions…"
-          value=""
+    <RailLookupContext value={lookup}>
+      <aside
+        aria-label="Sessions"
+        className="flex h-full shrink-0 flex-col overflow-hidden bg-sunken pt-1.5"
+        style={{ width: SESSION_SIDEBAR_DEFAULT_WIDTH }}
+      >
+        <SessionListToolbar
+          foldAll={null}
+          groupBy={flatRows ? "none" : "project"}
+          groupByOptions={["none", "project"]}
+          onFoldAllChange={() => undefined}
+          onGroupByChange={() => undefined}
+          onNewFolder={() => undefined}
+          onNewSession={() => undefined}
+          onShelfChange={() => undefined}
+          onShowAutomationChange={() => undefined}
+          onShowEmptyProjectsChange={() => undefined}
+          onSortChange={() => undefined}
+          shelf="active"
+          showAutomation={false}
+          showEmptyProjects={false}
+          sort="created"
+          testIdPrefix="draft-rail"
         />
-      </div>
-      {top && top.length > 0 ? <GlobalRow instances={top} {...topProps} /> : null}
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pt-0.5">
-        {flatRows
-          ? flatRows.map(id => (
-              <RailRow badge={flatBadges} current={id === currentRow} id={id} key={id} />
-            ))
-          : groups.map(group => <Group group={group} key={group.name} />)}
-      </div>
-      <SessionListTotals
-        testIdPrefix="draft-rail"
-        totals={railTotals(railRowIds({ groups, flatRows }))}
-      />
-    </aside>
+        <div className="px-3 pb-1.5">
+          <SearchInput
+            aria-label="Filter sessions"
+            containerClassName="min-w-0"
+            onChange={() => undefined}
+            placeholder="Filter sessions…"
+            value=""
+          />
+        </div>
+        {top && top.length > 0 ? <GlobalRow instances={top} {...topProps} /> : null}
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pt-0.5">
+          {flatRows
+            ? flatRows.map(id => (
+                <RailRow badge={flatBadges} current={id === currentRow} id={id} key={id} />
+              ))
+            : groups.map(group => <Group group={group} key={group.name} />)}
+        </div>
+        <SessionListTotals testIdPrefix="draft-rail" totals={totals} />
+      </aside>
+    </RailLookupContext>
   );
 }
 
@@ -420,6 +389,8 @@ export interface SessionsWindowProps {
   overlay?: ReactNode;
   /** Starts with the sessions rail closed, as a narrow window does. */
   railClosed?: boolean;
+  /** Optional sizing override passed to `DraftShell` (e.g. `h-full` inside a flex wrapper). */
+  className?: string;
   children: ReactNode;
 }
 
@@ -434,6 +405,7 @@ export function SessionsWindow({
   sessionBadge,
   overlay,
   railClosed = false,
+  className,
   children,
 }: SessionsWindowProps) {
   const [railOpen, setRailOpen] = useState(!railClosed);
@@ -441,6 +413,7 @@ export function SessionsWindow({
     <DraftShell
       activeTabId={activeTabId}
       app="sessions"
+      className={className}
       glyph={glyph ?? <MessageSquare />}
       leading={<WorkspaceBadge identity={{ kind: "project", name: project }} variant="chrome" />}
       overlay={overlay}

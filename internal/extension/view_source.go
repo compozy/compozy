@@ -20,7 +20,7 @@ func (m *Manager) OpenProgram(
 	extensionName string,
 	request cmdpalette.ViewOpenRequest,
 ) (cmdpalette.ViewFrame, uint64, error) {
-	process, name, generation, release, err := m.viewProgramProcess(
+	process, key, generation, release, err := m.viewProgramProcess(
 		ctx,
 		request.ProfileLens,
 		request.Workspace,
@@ -31,6 +31,11 @@ func (m *Manager) OpenProgram(
 		return cmdpalette.ViewFrame{}, 0, err
 	}
 	defer release()
+	if request.Surface == cmdpalette.ViewSurfaceTranscript {
+		if err := m.validateLiveComponentOpen(ctx, process, key, &request); err != nil {
+			return cmdpalette.ViewFrame{}, 0, err
+		}
+	}
 	callCtx, cancel := m.viewProgramCallContext(ctx)
 	defer cancel()
 	var response cmdpalette.ViewFrame
@@ -40,7 +45,7 @@ func (m *Manager) OpenProgram(
 		request,
 		&response,
 	); err != nil {
-		return cmdpalette.ViewFrame{}, 0, fmt.Errorf("extension: view open via %q: %w", name, err)
+		return cmdpalette.ViewFrame{}, 0, fmt.Errorf("extension: view open via %q: %w", key.Name, err)
 	}
 	return response, generation, nil
 }
@@ -53,7 +58,7 @@ func (m *Manager) HandleProgramEvent(
 	extensionName string,
 	event cmdpalette.ViewEvent,
 ) (*cmdpalette.ViewFrame, error) {
-	process, name, _, release, err := m.viewProgramProcess(
+	process, key, _, release, err := m.viewProgramProcess(
 		ctx,
 		profile,
 		workspaceID,
@@ -73,7 +78,7 @@ func (m *Manager) HandleProgramEvent(
 		event,
 		&response,
 	); err != nil {
-		return nil, fmt.Errorf("extension: view event via %q: %w", name, err)
+		return nil, fmt.Errorf("extension: view event via %q: %w", key.Name, err)
 	}
 	trimmed := bytes.TrimSpace(response)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || bytes.Equal(trimmed, []byte("{}")) {
@@ -81,7 +86,7 @@ func (m *Manager) HandleProgramEvent(
 	}
 	var frame cmdpalette.ViewFrame
 	if err := json.Unmarshal(trimmed, &frame); err != nil {
-		return nil, fmt.Errorf("extension: decode view event via %q: %w", name, err)
+		return nil, fmt.Errorf("extension: decode view event via %q: %w", key.Name, err)
 	}
 	return &frame, nil
 }
@@ -94,7 +99,7 @@ func (m *Manager) CloseProgram(
 	extensionName string,
 	request cmdpalette.ViewCloseRequest,
 ) error {
-	process, name, _, release, err := m.viewProgramProcess(
+	process, key, _, release, err := m.viewProgramProcess(
 		ctx,
 		profile,
 		workspaceID,
@@ -117,7 +122,7 @@ func (m *Manager) CloseProgram(
 		request,
 		&response,
 	); err != nil {
-		return fmt.Errorf("extension: view close via %q: %w", name, err)
+		return fmt.Errorf("extension: view close via %q: %w", key.Name, err)
 	}
 	return nil
 }
@@ -128,16 +133,20 @@ func (m *Manager) viewProgramProcess(
 	workspaceID cmdpalette.WorkspaceID,
 	extensionName string,
 	method extensionprotocol.ExtensionServiceMethod,
-) (processHandle, string, uint64, func(), error) {
-	key := ProfileInstanceKey(extensionName, string(profile.ID), string(workspaceID))
+) (processHandle, InstanceKey, uint64, func(), error) {
+	requestedKey := ProfileInstanceKey(extensionName, string(profile.ID), string(workspaceID))
+	key, err := m.ensureProfileRuntime(ctx, requestedKey)
+	if err != nil {
+		return nil, InstanceKey{}, 0, nil, err
+	}
 	release, err := m.viewCallGates.acquire(ctx, key)
 	if err != nil {
-		return nil, key.Name, 0, nil, fmt.Errorf("extension: wait for view call slot: %w", err)
+		return nil, InstanceKey{}, 0, nil, fmt.Errorf("extension: wait for view call slot: %w", err)
 	}
-	process, name, err := m.extensionServiceProcessForInstance(ctx, key, method)
+	process, resolved, err := m.extensionServiceProcessForRuntime(key, method)
 	if err != nil {
 		release()
-		return nil, name, 0, nil, err
+		return nil, InstanceKey{}, 0, nil, err
 	}
 	m.mu.RLock()
 	extension := m.instanceLocked(key)
@@ -147,15 +156,15 @@ func (m *Manager) viewProgramProcess(
 	if extension == nil || extension.process != process || extension.generation < 0 {
 		m.mu.RUnlock()
 		release()
-		return nil, name, 0, nil, fmt.Errorf(
+		return nil, InstanceKey{}, 0, nil, fmt.Errorf(
 			"extension: extension %q changed while opening a view: %w",
-			name,
+			resolved.Name,
 			toolspkg.ErrToolUnavailable,
 		)
 	}
 	generation := uint64(extension.generation)
 	m.mu.RUnlock()
-	return process, name, generation, release, nil
+	return process, key, generation, release, nil
 }
 
 func (m *Manager) viewProgramCallContext(ctx context.Context) (context.Context, context.CancelFunc) {

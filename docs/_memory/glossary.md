@@ -44,6 +44,14 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 ---
 
+### Session annotation
+
+Optional metadata owned by an extension. A session can have one annotation containing the
+extension namespace, group key, member kind, unique member name, and default fold preference.
+Names are unique within a workspace, namespace, and group key.
+
+---
+
 ### Compaction
 
 The agent's own compaction of its live context window. CompozyOS never compacts a session itself: it observes agent compaction when the agent supports the ACP compaction capability (a `compaction` item in session history, `session.compaction_fired`, usage markers, and the observation-only `context.pre_compact` / `context.post_compact` hooks) and requests it only through the command the agent advertises (`compact`, else `compress`). The surfaces are experimental while the upstream ACP contract is unstable.
@@ -117,7 +125,7 @@ runtime interfaces; extension permissions name Host API access. Those are separa
 
 The closed set of **runtime interfaces an extension implements**, declared as `capabilities.provides` in the extension manifest and generated from the SDK declaration by `compozy extension build`.
 
-Public set: `tool.provider`, `model.source`, `loop.watch_source`, `heartbeat.source`, `view.provider`, `connectivity.provider`, `forge.provider`. `view.provider` is the TypeScript-only programmable command-palette interface (`view/open`, `view/event`, `view/close`).
+Public set: `tool.provider`, `model.source`, `loop.watch_source`, `heartbeat.source`, `view.provider`, `forge.provider`, and experimental `transcript.component_provider`. `view.provider` is the TypeScript-only programmable command-palette interface (`view/open`, `view/event`, `view/close`).
 
 Each provide binds the extension to the CompozyOS → extension service methods the daemon will call (for example `view.provider` → `view/open`, `view/event`, `view/close`). Validation is closed-set membership, not shape: an unknown value fails manifest load rather than loading as a silent no-op.
 
@@ -140,6 +148,55 @@ Enforcement is per call against the effective grant, which is the declared list 
 ### Extension Kit
 
 The static resources shipped by one extension: skills, agents and their sidecars, Loops, automation, layouts, and MCP sidecars. Marketplace and local installs leave the kit inert; enable publishes resources owned by that extension instance, and disable removes them. The bundled `spec-cycle` extension is enabled on a fresh CompozyOS home, while later boot and update paths preserve the operator's explicit enabled or disabled state. Use **extension kit**, never **Bundle**, for this product concept.
+
+### Transcript component
+
+An extension declaration under `resources.transcript.components` with full ID
+`ext.<extension>.<id>`. Its renderer returns a tree of built-in components on request.
+
+### Component block
+
+One rendered instance of a transcript component. CompozyOS persists the validated v1 block as
+a snapshot in the owning session transcript.
+
+### Live component
+
+A TypeScript transcript component that can update a visible block through a view session.
+Its live frames are ephemeral. The saved snapshot renders before and after the live session.
+
+### Frame authority
+
+The current accepted revision of a live component's view session. Action execution uses the
+definition in that revision when the request includes both the view session ID and revision.
+
+### OpenUI component name
+
+The identifier an agent uses for a transcript component in an OpenUI fence. Extension names
+take the form `Ext_<Extension>_<Name>`, while built-in components keep names such as `Card`.
+When two enabled extensions produce the same name, the component list reports `name_conflict`
+for both declarations.
+
+### Component preview
+
+A validated block returned by `compozy extension component render` from supplied JSON props.
+A preview does not create a transcript snapshot.
+
+### Tool-bound component
+
+A transcript component selected by a tool's `result_component` declaration. Its props come from the
+successful hosted tool call's structured result. The snapshot belongs to the tool's transcript row
+or appears as a standalone row in its turn when the call ID is absent.
+
+### Built-in components
+
+The closed set of nodes that CompozyOS draws in a component block, including cards, tables,
+charts, and actions.
+
+### OpenUI fence
+
+An agent-authored Markdown fence with language `openui`. It composes built-in nodes and
+agent-callable extension components through positional arguments. The startup component
+catalog teaches agents the syntax and lists signatures for their session.
 
 ### Marketplace category
 
@@ -252,6 +309,19 @@ The two agent kinds, set by the AGENT.md `kind` field and fixed at creation. Wir
 A different concept from the agent kind: a boolean on a skill source preset meaning "always loaded" (`internal/config/skill_source_presets.go`). Settings → Skill sources keeps its own wording, and no agent copy reuses it.
 
 ---
+
+### Swarm
+
+A lead session, its member sessions, and their shared numbered feed for one
+objective. The lead owns the objective. A member owns one assignment,
+consisting of a title and a brief. A member can add a helper when helpers are
+enabled.
+
+A mention addresses a member or group. A wake prompts an addressed session
+to read its messages. A live member with no running turn is **standing by**.
+A **retired** member has permanently left its swarm and keeps its reserved
+name. A **capture** is an image attached to a message. Cite a message by number,
+such as `#12`.
 
 ## Identity
 

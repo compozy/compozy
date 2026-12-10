@@ -16,10 +16,12 @@ export function rowContainsPart(row: SessionRow, partIndex: number): boolean {
       return row.parts.some(part => part.partIndex === partIndex);
     case "session-message":
       return row.part.partIndex === partIndex || row.toolPart?.partIndex === partIndex;
+    case "component":
+      return row.part.partIndex === partIndex;
     case "work":
       return (
         row.entries.some(entry => entry.partIndex === partIndex) ||
-        [...(row.approvals?.values() ?? [])].some(parts =>
+        [...(row.approvals?.values() ?? []), ...(row.components?.values() ?? [])].some(parts =>
           parts.some(part => part.partIndex === partIndex)
         )
       );

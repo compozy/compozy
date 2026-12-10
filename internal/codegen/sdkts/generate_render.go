@@ -171,6 +171,9 @@ func estimatedHostParamsTypeSize(spec extensioncontract.HostAPIMethodSpec) int {
 
 func estimatedHostResultTypeSize(spec extensioncontract.HostAPIMethodSpec) int {
 	size := len(spec.Result.Name)
+	if spec.AlternateResult.Name != "" {
+		size += len(" | ") + len(spec.AlternateResult.Name)
+	}
 	if resultIsList(spec.Result.Value) {
 		size += len("[]")
 	}

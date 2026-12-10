@@ -122,7 +122,8 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(d Descriptor, decision *Eff
 		decision.SessionPolicyResult = policyResultAllowed
 	}
 	if e.agentPolicyRestricts() {
-		if _, ok := e.agentAllowed[d.ID]; !ok && !e.matchesAny(e.inputs.Agent.Tools, d.ID) {
+		if _, ok := e.agentAllowed[d.ID]; !ok && !e.matchesAny(e.inputs.Agent.Tools, d.ID) &&
+			!e.hasSessionToolGrant(d) {
 			denyDecision(decision, ReasonPolicyDenied)
 			decision.AgentPolicyResult = policyResultDenied
 			return true
@@ -197,4 +198,19 @@ func (e *EffectivePolicyEvaluator) sessionAllowsMCP(d Descriptor) bool {
 
 func (e *EffectivePolicyEvaluator) EvaluateInput(d Descriptor, input json.RawMessage) (EffectiveToolDecision, error) {
 	return e.evaluateCall(d, input)
+}
+
+func (e *EffectivePolicyEvaluator) hasSessionToolGrant(d Descriptor) bool {
+	if d.Source.Kind != SourceExtension || e.inputs.CheckIn != nil {
+		return false
+	}
+	for _, grant := range e.inputs.SessionToolGrants {
+		if grant.Publisher != d.Source.Owner {
+			continue
+		}
+		if pattern, err := ParseToolPattern(grant.Pattern); err == nil && pattern.Match(d.ID) {
+			return true
+		}
+	}
+	return false
 }

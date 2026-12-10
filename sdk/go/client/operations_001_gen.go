@@ -266,6 +266,37 @@ func (c *Client) AdmitCmdPaletteViewSessionEvent(ctx context.Context, params Adm
 	return &out, nil
 }
 
+// AdmitSessionComponentLiveEventParams carries the path, query, and header parameters.
+type AdmitSessionComponentLiveEventParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
+// AdmitSessionComponentLiveEvent Dispatch a live component handler Experimental: pin the exact SDK version.
+func (c *Client) AdmitSessionComponentLiveEvent(ctx context.Context, params AdmitSessionComponentLiveEventParams, body SessionComponentLiveEventRequest) (*SessionComponentLiveEventResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionComponentLiveEventResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AdoptAgentInstanceParams carries the path, query, and header parameters.
 type AdoptAgentInstanceParams struct {
 	Profile *string `url:"profile"`
@@ -416,28 +447,4 @@ func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApp
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ApproveAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
-type ApproveAgentHeartbeatAuthorityParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ApproveAgentHeartbeatAuthority approve check-in authority
-func (c *Client) ApproveAgentHeartbeatAuthority(ctx context.Context, params ApproveAgentHeartbeatAuthorityParams, body HeartbeatScriptApprovalRequest) error {
-	path := "/api/agents/{name}/heartbeat/authority/approve"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
 }

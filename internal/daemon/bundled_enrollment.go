@@ -4,6 +4,7 @@ import (
 	forgegithub "github.com/compozy/compozy/extensions/forge/github"
 	opendesign "github.com/compozy/compozy/extensions/open-design"
 	speccycle "github.com/compozy/compozy/extensions/spec-cycle"
+	"github.com/compozy/compozy/extensions/swarm"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 )
@@ -20,4 +21,5 @@ var bundledEnrollments = []bundledEnrollment{
 	{Name: opendesign.Name, Enroll: opendesign.EnsureManagedInstall},
 	{Name: speccycle.Name, Enroll: speccycle.EnsureManagedInstall},
 	{Name: forgegithub.Name, Enroll: forgegithub.EnsureManagedInstall},
+	{Name: swarm.Name, Enroll: swarm.EnsureManagedInstall},
 }

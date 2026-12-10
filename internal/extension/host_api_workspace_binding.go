@@ -26,11 +26,17 @@ const (
 
 // Every Host API method must have an explicit workspace-binding decision.
 var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorkspaceBinding{
+	extensionprotocol.HostAPIMethodWorktreesGet:             HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodWorktreesRemove:          HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsList:             HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsVerdict:          HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsUsage:            HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsUsageSummary:     HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsChildCreate:      HostAPIWorkspaceBindingActor,
+	extensionprotocol.HostAPIMethodSessionsAnnotate:         HostAPIWorkspaceBindingActor,
 	extensionprotocol.HostAPIMethodSessionsCreate:           HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsPrompt:           HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsPromptStatus:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsRuntimeSet:       HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsRuntimeClear:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsInputsList:       HostAPIWorkspaceBindingID,
@@ -89,6 +95,8 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	extensionprotocol.HostAPIMethodResourcesGet:             HostAPIWorkspaceBindingActor,
 	extensionprotocol.HostAPIMethodResourcesSnapshot:        HostAPIWorkspaceBindingResource,
 	extensionprotocol.HostAPIMethodClarifyAsk:               HostAPIWorkspaceBindingNone,
+	extensionprotocol.HostAPIMethodAssetsRegister:           HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodPanelsBadge:              HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodViewPatch:                HostAPIWorkspaceBindingNone,
 }
 

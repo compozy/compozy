@@ -1432,6 +1432,12 @@ export type BindingsConfig = {
   top_center: string;
 };
 
+export type Block = {
+  block: string;
+  footer?: string;
+  root: TranscriptblockNode;
+};
+
 export type Blocker = {
   expired?: boolean;
   expires_at?: string | null;
@@ -1652,6 +1658,10 @@ export type ClarifyAnswer = {
   text: string;
 };
 
+export type CloseSessionComponentLiveResponse = {
+  closed: boolean;
+};
+
 export type CmdPaletteClient = {
   attached_at: string;
   client_id: string;
@@ -1777,6 +1787,7 @@ export type CmdPaletteViewSessionOpenRequest = {
   args?: {
     [key: string]: unknown;
   };
+  capabilities?: Array<string>;
   workspace: string;
 };
 
@@ -2722,6 +2733,33 @@ export type ExtensionCommandsResponse = {
   groups: Array<ExtensionCommandGroupPayload>;
 };
 
+export type ExtensionComponent = {
+  args: Array<string>;
+  description: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentListItem = {
+  args: Array<string>;
+  description: string;
+  extension: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentsResponse = {
+  components: Array<ExtensionComponentListItem>;
+};
+
 export type ExtensionContentsPayload = {
   agents: number;
   hooks: number;
@@ -2940,6 +2978,7 @@ export type ExtensionPayload = {
   restart_backoff_ms: number;
   source: string;
   state: string;
+  transcript_components?: Array<ExtensionComponent>;
   trust?: ExtensionTrustReportPayload | null;
   type: string;
   unmet_dependencies?: Array<ExtensionDependencyPayload>;
@@ -6285,6 +6324,13 @@ export type OpenAppEffect = {
   app: string;
 };
 
+export type OpenSessionComponentLiveResponse = {
+  first_frame: SessionComponentLiveFrame;
+  live_token: string;
+  stream_token: string;
+  view_session: string;
+};
+
 export type OpenSessionSideRequest = {
   idempotency_key: string;
   message: string;
@@ -6426,6 +6472,322 @@ export type OverviewUsagePayload = {
 export type Pagination = {
   has_more: boolean;
   page_size?: number;
+};
+
+export type Panel = {
+  blocks?: Array<PanelBlock>;
+  focus?: PanelFocus | null;
+  header?: PanelBlock;
+  protocol_version?: number;
+  requires?: Array<string>;
+  tabs?: Array<PanelTab>;
+};
+
+export type PanelAction = {
+  confirm?: PanelConfirmation | null;
+  fields?: Array<string>;
+  id: string;
+  input: {
+    [key: string]: unknown;
+  };
+  label: string;
+  tone?: string;
+  tool: string;
+};
+
+export type PanelActionRequest = {
+  action_id: string;
+  confirmed?: boolean;
+  fields?: {
+    [key: string]: unknown;
+  };
+  idempotency_key: string;
+  revision: string;
+};
+
+export type PanelActionResponse = {
+  result: ToolResult;
+};
+
+export type PanelAttention = {
+  pending?: Array<PanelAttentionItem>;
+  unavailable_sessions?: number;
+};
+
+export type PanelAttentionItem = {
+  choices?: Array<string>;
+  interaction_id: string;
+  kind: string;
+  session_id: string;
+  text?: string;
+};
+
+export type PanelBadge = {
+  count: number;
+  open_once?: boolean;
+  tone: string;
+};
+
+export type PanelBlock = {
+  action?: PanelAction | null;
+  actions?: Array<PanelAction>;
+  after?: PanelMedia | null;
+  attention?: PanelAttention | null;
+  before?: PanelMedia | null;
+  blocks?: Array<PanelBlock>;
+  collapsed?: boolean;
+  confirm?: PanelConfirmation | null;
+  edges?: Array<PanelEdge>;
+  fallback?: PanelBlock;
+  fields?: Array<PanelField>;
+  filters?: Array<PanelFilter>;
+  groups?: Array<PanelRowGroup>;
+  hint?: string;
+  id?: string;
+  input?: {
+    [key: string]: unknown;
+  };
+  items?: Array<PanelItem>;
+  label?: string;
+  lanes?: Array<PanelNode>;
+  marks?: Array<PanelMark>;
+  mentions?: Array<string>;
+  menu?: Array<PanelAction>;
+  metrics?: Array<PanelMetric>;
+  nodes?: Array<PanelNode>;
+  placeholder?: string;
+  playhead?: number | null;
+  primary?: Array<PanelBlock>;
+  rail?: boolean;
+  range?: PanelRange | null;
+  replay?: boolean;
+  roster?: boolean;
+  search?: boolean;
+  secondary?: Array<PanelBlock>;
+  segments?: Array<PanelSegment>;
+  series?: Array<PanelMediaSeries>;
+  sessions?: Array<string>;
+  spans?: Array<PanelSpan>;
+  state?: PanelState | null;
+  submit?: PanelSubmit | null;
+  subtitle?: string;
+  table_label?: string;
+  tabs?: Array<PanelTab>;
+  text?: string;
+  title?: string;
+  tone?: string;
+  tool?: string;
+  total?: number;
+  type?: string;
+  unread_from?: number | null;
+  window?: PanelWindow | null;
+};
+
+export type PanelConfirmation = {
+  action_label: string;
+  body: string;
+  title: string;
+};
+
+export type PanelDescriptor = {
+  badge?: PanelBadge | null;
+  default_size?: string;
+  extension: string;
+  healthy: boolean;
+  icon: string;
+  id: string;
+  title: string;
+};
+
+export type PanelEdge = {
+  from: string;
+  to: string;
+  weight: number;
+};
+
+export type PanelError = {
+  code: string;
+  details?: {
+    [key: string]: unknown;
+  };
+  message: string;
+};
+
+export type PanelField = {
+  default?: unknown;
+  id: string;
+  label: string;
+  options?: Array<string>;
+  required?: boolean;
+  type: string;
+};
+
+export type PanelFilter = {
+  id: string;
+  label: string;
+};
+
+export type PanelFocus = {
+  ref: number;
+  tab: string;
+};
+
+export type PanelHostCapabilities = {
+  blocks: Array<string>;
+  capabilities: Array<string>;
+  protocol_version: number;
+};
+
+export type PanelItem = {
+  actions?: Array<PanelAction>;
+  author?: string;
+  id?: string;
+  key?: string;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  number?: number | null;
+  since?: string;
+  spans?: Array<PanelSpan>;
+  text?: string;
+  time?: string;
+};
+
+export type PanelListResponse = {
+  panels: Array<PanelDescriptor>;
+};
+
+export type PanelMark = {
+  at: number;
+  lane: string;
+  ref: string;
+};
+
+export type PanelMedia = {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+  time?: string;
+};
+
+export type PanelMediaSeries = {
+  id: string;
+  items: Array<PanelMedia>;
+  originals?: Array<string>;
+  title: string;
+};
+
+export type PanelMetric = {
+  hint?: string;
+  label: string;
+  value: unknown;
+};
+
+export type PanelNode = {
+  id: string;
+  session_id?: string;
+  title: string;
+};
+
+export type PanelOpenRequest = {
+  attachment_token: string;
+  blocks?: Array<string>;
+  capabilities?: Array<string>;
+  protocol_version?: number;
+};
+
+export type PanelOpenResponse = {
+  capabilities: PanelHostCapabilities;
+  first_frame: ViewFrame;
+  missing?: Array<string>;
+  revision: string;
+  stream_token: string;
+  view_session: string;
+};
+
+export type PanelRange = {
+  from: number;
+  to: number;
+};
+
+export type PanelReadResponse = {
+  more: boolean;
+  panel: string;
+  revision: string;
+  text: string;
+  tree: Panel;
+};
+
+export type PanelRow = {
+  actions?: Array<PanelAction>;
+  children?: Array<PanelRow>;
+  detail?: Array<PanelBlock>;
+  id: string;
+  secondary_state?: string;
+  session?: PanelRowSession | null;
+  session_id?: string;
+  subtitle?: string;
+  tags?: Array<string>;
+  title: string;
+};
+
+export type PanelRowGroup = {
+  collapsed?: boolean;
+  count: number;
+  rows: Array<PanelRow>;
+  title: string;
+};
+
+export type PanelRowSession = {
+  available: boolean;
+  last_activity?: string;
+  model?: string;
+  provider?: string;
+  state?: string;
+  worktree_id?: string;
+};
+
+export type PanelSegment = {
+  label: string;
+  tone: string;
+  value: number;
+};
+
+export type PanelSpan = {
+  from?: number;
+  id?: string;
+  lane?: string;
+  name?: string;
+  ref?: string;
+  text?: string;
+  to?: number;
+  tone?: string;
+  type?: string;
+  url?: string;
+};
+
+export type PanelState = {
+  tone: string;
+  word: string;
+};
+
+export type PanelSubmit = {
+  action: PanelAction;
+  field?: string;
+};
+
+export type PanelTab = {
+  badge?: number | null;
+  blocks: Array<PanelBlock>;
+  id: string;
+  title: string;
+};
+
+export type PanelWindow = {
+  first: number;
+  has_earlier: boolean;
+  last: number;
+  total: number;
 };
 
 export type PatchComputerRequest = {
@@ -6636,17 +6998,23 @@ export type PromptAttachmentRef = {
   width: number;
 };
 
-export type PromptOriginMeta = {
-  agent_name?: string;
-  hop: number;
-  in_reply_to?: string;
-  kind: string;
-  notify_on_complete?: boolean;
-  reply_watch_id?: string;
-  session_id: string;
-  title_at_send?: string;
-  workspace_id: string;
-};
+export type PromptOriginMeta =
+  | {
+      agent_name?: string;
+      hop: number;
+      in_reply_to?: string;
+      kind: string;
+      notify_on_complete?: boolean;
+      reply_watch_id?: string;
+      session_id: string;
+      title_at_send?: string;
+      workspace_id: string;
+    }
+  | {
+      kind: "component";
+      provenance: string;
+      title_at_send?: string;
+    };
 
 export type PromptRuntimeSelectionPayload = {
   acp_options?: Array<AgentACPOptionSelection>;
@@ -7202,6 +7570,19 @@ export type RenameWorkspaceFolderRequest = {
   name: string;
 };
 
+export type RenderExtensionComponentRequest = {
+  component: string;
+  props: unknown;
+  workspace?: string;
+};
+
+export type RenderExtensionComponentResponse = {
+  block: Block;
+  bytes: number;
+  component: string;
+  nodes: number;
+};
+
 export type ReorderSessionFoldersRequest = {
   folder_ids: Array<string>;
 };
@@ -7260,6 +7641,18 @@ export type Resolution = {
   reason?: "capability_absent" | "capability_ambiguous" | "value_ambiguous" | "provider_rejected";
   requested: "normal" | "fast";
   status: "applied" | "unsupported" | "rejected";
+};
+
+export type ResolveSessionComponentRequest = {
+  component: string;
+  entry_key: string;
+  fence_index: number;
+  node_path: string;
+  props: unknown;
+};
+
+export type ResolveSessionComponentResponse = {
+  record: SessionComponentRecord;
 };
 
 export type ResolveToolApprovalRequest = {
@@ -7547,6 +7940,16 @@ export type RunResponse = {
   run: RunPayload;
 };
 
+export type RunSessionComponentActionRequest = {
+  draft_variant?: string;
+  revision?: string;
+  view_session?: string;
+};
+
+export type RunSessionComponentActionResponse = {
+  result: SessionComponentActionResult;
+};
+
 export type RunUsage = {
   budget_used_pct?: number;
   cost_usd?: number;
@@ -7788,6 +8191,7 @@ export type SendPromptResultPayload = {
     | "interrupt_fallback";
   target_session_id?: string;
   target_workspace_id?: string;
+  tool_grant?: SessionToolGrantResult | null;
   turn_id?: string;
 };
 
@@ -7845,6 +8249,21 @@ export type SessionAggregatePayload = {
     [key: string]: number;
   };
   total: number;
+};
+
+export type SessionAnnotatedPayload = {
+  needs_you: number;
+  total: number;
+  waiting: number;
+  working: number;
+};
+
+export type SessionAnnotationPayload = {
+  fold: boolean;
+  key: string;
+  kind: string;
+  name: string;
+  namespace: string;
 };
 
 export type SessionApprovalResponse = {
@@ -8071,6 +8490,77 @@ export type SessionCompactionPayload = {
   status: string;
   trigger: string;
   turn_id: string;
+};
+
+export type SessionComponentActionResult = {
+  app?: string;
+  approval_id?: string;
+  input_id?: string;
+  kind: string;
+  tool_call?: SessionComponentActionToolCall | null;
+};
+
+export type SessionComponentActionToolCall = {
+  status: string;
+};
+
+export type SessionComponentActionsResponse = {
+  available_action_ids: Array<string>;
+};
+
+export type SessionComponentDescriptor = {
+  args: Array<string>;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+};
+
+export type SessionComponentLibraryResponse = {
+  components: Array<SessionComponentDescriptor>;
+  library_schema: unknown;
+  root: string;
+};
+
+export type SessionComponentLiveEventRequest = {
+  ack_effects?: Array<string>;
+  args?: Array<unknown>;
+  effect_result?: EffectResult | null;
+  handler: string;
+  revision: string;
+  seq: number;
+};
+
+export type SessionComponentLiveEventResponse = {
+  accepted: boolean;
+};
+
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
+};
+
+export type SessionComponentRecord = {
+  block?: Block | null;
+  block_id: string;
+  component_id: string;
+  error_code?: string;
+  extension: string;
+  fence_index: number;
+  live: boolean;
+  node_path: string;
+  openui_name: string;
+  origin: string;
+  status: string;
+  title: string;
 };
 
 export type SessionConfigOptionPayload = {
@@ -8664,9 +9154,15 @@ export type SessionOwner = {
   workspace_name: string;
 };
 
+export type SessionPanelErrorResponse = {
+  error: PanelError;
+};
+
 export type SessionPayload = {
   activity?: RuntimeActivityPayload | null;
   agent_name: string;
+  annotated?: SessionAnnotatedPayload | null;
+  annotation?: SessionAnnotationPayload | null;
   archived_at: string | null;
   attach_expires_at?: string | null;
   attachable: boolean;
@@ -8743,6 +9239,8 @@ export type SessionPayload = {
     | "agent_crashed"
     | "hook_stopped"
     | "shutdown";
+  stop_seq?: number | null;
+  stopped_by?: string;
   subagent_summary?: SubagentSummaryPayload | null;
   supervision: SupervisionState | null;
   supports_source_replacement?: boolean;
@@ -9076,6 +9574,30 @@ export type SessionStopPayload = {
   stop_cause?: string;
   stopped_after?: string;
   verified: boolean;
+};
+
+export type SessionToolGrant = {
+  created_at: string;
+  id: string;
+  pattern: string;
+  publisher: string;
+  revoked_at: string | null;
+  source: string;
+};
+
+export type SessionToolGrantListResponse = {
+  grants: Array<SessionToolGrant>;
+};
+
+export type SessionToolGrantResult = {
+  applied: boolean;
+  grant_id?: string;
+  reason?: string;
+};
+
+export type SessionToolGrantRevocation = {
+  id: string;
+  revoked_at: string;
 };
 
 export type SessionTranscriptFences = {
@@ -12601,6 +13123,13 @@ export type TranscriptMarkerPayload = {
   summary: string;
 };
 
+export type TranscriptblockNode = {
+  children?: Array<TranscriptblockNode>;
+  id?: string;
+  props: unknown;
+  type: string;
+};
+
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
@@ -12924,13 +13453,25 @@ export type ViewChrome = {
   throttle_ms?: number;
 };
 
+export type ViewCollection = {
+  block: string;
+  first_seq?: number | null;
+  from: string;
+  items: Array<unknown>;
+  last_seq?: number | null;
+  op: string;
+};
+
 export type ViewFrame = {
+  block?: Block | null;
+  collection?: ViewCollection | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
   in_reply_to?: number;
   patch?: ViewPatch | null;
   payload?: ViewPayload | null;
+  resync?: boolean;
   revision: string;
   view_session: string;
 };
@@ -12949,6 +13490,7 @@ export type ViewPayload = {
   empty?: EmptyState | null;
   form?: FormBody | null;
   grid?: GridBody | null;
+  panel?: Panel;
   sections?: Array<Section>;
   view: string;
 };
@@ -21934,6 +22476,109 @@ export type ListExtensionCommandsResponses = {
 export type ListExtensionCommandsResponse =
   ListExtensionCommandsResponses[keyof ListExtensionCommandsResponses];
 
+export type ListExtensionComponentsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Filter by exact extension name
+     */
+    extension?: string;
+    /**
+     * Operator workspace reference; omit for the global instance
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components";
+};
+
+export type ListExtensionComponentsErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Extension service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListExtensionComponentsError =
+  ListExtensionComponentsErrors[keyof ListExtensionComponentsErrors];
+
+export type ListExtensionComponentsResponses = {
+  /**
+   * OK
+   */
+  200: ExtensionComponentsResponse;
+};
+
+export type ListExtensionComponentsResponse =
+  ListExtensionComponentsResponses[keyof ListExtensionComponentsResponses];
+
+export type RenderExtensionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: RenderExtensionComponentRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components/render";
+};
+
+export type RenderExtensionComponentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Component extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Unknown component, invalid props, or invalid block
+   */
+  422: ErrorPayload;
+  /**
+   * Component extension is unavailable
+   */
+  503: ErrorPayload;
+  /**
+   * Component render timed out
+   */
+  504: ErrorPayload;
+};
+
+export type RenderExtensionComponentError =
+  RenderExtensionComponentErrors[keyof RenderExtensionComponentErrors];
+
+export type RenderExtensionComponentResponses = {
+  /**
+   * OK
+   */
+  200: RenderExtensionComponentResponse;
+};
+
+export type RenderExtensionComponentResponse2 =
+  RenderExtensionComponentResponses[keyof RenderExtensionComponentResponses];
+
 export type DevExtensionData = {
   /**
    * JSON request body
@@ -27453,6 +28098,14 @@ export type ListSessionsData = {
      */
     agent?: string;
     /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
+    /**
      * Subagent session visibility (default include)
      */
     subagents?: "include" | "exclude" | "only";
@@ -27753,6 +28406,14 @@ export type ListSessionFacetsData = {
      * Filter by exact agent name
      */
     agent?: string;
+    /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
     /**
      * Subagent session visibility (default include)
      */
@@ -28101,6 +28762,386 @@ export type GetSessionByIDResponses = {
 };
 
 export type GetSessionByIDResponse = GetSessionByIDResponses[keyof GetSessionByIDResponses];
+
+export type GetSessionComponentLibraryData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/library";
+};
+
+export type GetSessionComponentLibraryErrors = {
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentLibraryError =
+  GetSessionComponentLibraryErrors[keyof GetSessionComponentLibraryErrors];
+
+export type GetSessionComponentLibraryResponses = {
+  /**
+   * OK
+   */
+  200: SessionComponentLibraryResponse;
+};
+
+export type GetSessionComponentLibraryResponse =
+  GetSessionComponentLibraryResponses[keyof GetSessionComponentLibraryResponses];
+
+export type ResolveSessionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: ResolveSessionComponentRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/resolve";
+};
+
+export type ResolveSessionComponentErrors = {
+  /**
+   * Aggregate or invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive
+   */
+  409: ErrorPayload;
+  /**
+   * component_unknown, component_props_invalid or component_resolve_limit
+   */
+  422: ErrorPayload;
+};
+
+export type ResolveSessionComponentError =
+  ResolveSessionComponentErrors[keyof ResolveSessionComponentErrors];
+
+export type ResolveSessionComponentResponses = {
+  /**
+   * Finalized snapshot
+   */
+  200: ResolveSessionComponentResponse;
+};
+
+export type ResolveSessionComponentResponse2 =
+  ResolveSessionComponentResponses[keyof ResolveSessionComponentResponses];
+
+export type GetSessionComponentActionsData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions";
+};
+
+export type GetSessionComponentActionsErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Session or component block not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentActionsError =
+  GetSessionComponentActionsErrors[keyof GetSessionComponentActionsErrors];
+
+export type GetSessionComponentActionsResponses = {
+  /**
+   * Available action ids
+   */
+  200: SessionComponentActionsResponse;
+};
+
+export type GetSessionComponentActionsResponse =
+  GetSessionComponentActionsResponses[keyof GetSessionComponentActionsResponses];
+
+export type RunSessionComponentActionData = {
+  /**
+   * JSON request body
+   */
+  body: RunSessionComponentActionRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Action id in the component
+     */
+    action_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}";
+};
+
+export type RunSessionComponentActionErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * component_block_not_found, component_action_not_found or component_live_not_found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive or component_action_stale
+   */
+  409: ErrorPayload;
+  /**
+   * component_action_invalid_input
+   */
+  422: ErrorPayload;
+};
+
+export type RunSessionComponentActionError =
+  RunSessionComponentActionErrors[keyof RunSessionComponentActionErrors];
+
+export type RunSessionComponentActionResponses = {
+  /**
+   * Action completed
+   */
+  200: RunSessionComponentActionResponse;
+  /**
+   * Tool approval pending
+   */
+  202: RunSessionComponentActionResponse;
+};
+
+export type RunSessionComponentActionResponse2 =
+  RunSessionComponentActionResponses[keyof RunSessionComponentActionResponses];
+
+export type OpenSessionComponentLiveData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live";
+};
+
+export type OpenSessionComponentLiveErrors = {
+  /**
+   * Component block or agent session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Component does not support live updates or its extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Live session limit reached
+   */
+  429: ErrorPayload;
+};
+
+export type OpenSessionComponentLiveError =
+  OpenSessionComponentLiveErrors[keyof OpenSessionComponentLiveErrors];
+
+export type OpenSessionComponentLiveResponses = {
+  /**
+   * Live session and first frame
+   */
+  200: OpenSessionComponentLiveResponse;
+};
+
+export type OpenSessionComponentLiveResponse2 =
+  OpenSessionComponentLiveResponses[keyof OpenSessionComponentLiveResponses];
+
+export type CloseSessionComponentLiveData = {
+  body?: never;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}";
+};
+
+export type CloseSessionComponentLiveErrors = {
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+};
+
+export type CloseSessionComponentLiveError =
+  CloseSessionComponentLiveErrors[keyof CloseSessionComponentLiveErrors];
+
+export type CloseSessionComponentLiveResponses = {
+  /**
+   * Live session closed
+   */
+  200: CloseSessionComponentLiveResponse;
+};
+
+export type CloseSessionComponentLiveResponse2 =
+  CloseSessionComponentLiveResponses[keyof CloseSessionComponentLiveResponses];
+
+export type AdmitSessionComponentLiveEventData = {
+  /**
+   * JSON request body
+   */
+  body: SessionComponentLiveEventRequest;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events";
+};
+
+export type AdmitSessionComponentLiveEventErrors = {
+  /**
+   * Invalid event request
+   */
+  400: ErrorPayload;
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Stale frame revision or handler already running
+   */
+  409: ErrorPayload;
+  /**
+   * Live session has closed
+   */
+  410: ErrorPayload;
+};
+
+export type AdmitSessionComponentLiveEventError =
+  AdmitSessionComponentLiveEventErrors[keyof AdmitSessionComponentLiveEventErrors];
+
+export type AdmitSessionComponentLiveEventResponses = {
+  /**
+   * Event accepted
+   */
+  202: SessionComponentLiveEventResponse;
+};
+
+export type AdmitSessionComponentLiveEventResponse =
+  AdmitSessionComponentLiveEventResponses[keyof AdmitSessionComponentLiveEventResponses];
 
 export type ListGlobalSessionEventsData = {
   body?: never;
@@ -33890,6 +34931,74 @@ export type DismissAutomationSuggestionResponses = {
 export type DismissAutomationSuggestionResponse =
   DismissAutomationSuggestionResponses[keyof DismissAutomationSuggestionResponses];
 
+export type ReadExtensionAssetData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Extension name
+     */
+    extension: string;
+    /**
+     * Registered asset ID
+     */
+    asset: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}";
+};
+
+export type ReadExtensionAssetErrors = {
+  /**
+   * Asset read failed
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  403: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  415: SessionPanelErrorResponse;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Asset read failed
+   */
+  500: SessionPanelErrorResponse;
+};
+
+export type ReadExtensionAssetError = ReadExtensionAssetErrors[keyof ReadExtensionAssetErrors];
+
+export type ReadExtensionAssetResponses = {
+  /**
+   * Registered image
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadExtensionAssetResponse =
+  ReadExtensionAssetResponses[keyof ReadExtensionAssetResponses];
+
 export type ReadFileContentData = {
   body?: never;
   path: {
@@ -37640,6 +38749,14 @@ export type ListWorkspaceSessionsData = {
      */
     agent?: string;
     /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
+    /**
      * Subagent session visibility (default include)
      */
     subagents?: "include" | "exclude" | "only";
@@ -40827,6 +41944,243 @@ export type MoveSessionToProfileResponses = {
 export type MoveSessionToProfileResponse2 =
   MoveSessionToProfileResponses[keyof MoveSessionToProfileResponses];
 
+export type ListSessionPanelsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels";
+};
+
+export type ListSessionPanelsErrors = {
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type ListSessionPanelsError = ListSessionPanelsErrors[keyof ListSessionPanelsErrors];
+
+export type ListSessionPanelsResponses = {
+  /**
+   * Success
+   */
+  200: PanelListResponse;
+};
+
+export type ListSessionPanelsResponse =
+  ListSessionPanelsResponses[keyof ListSessionPanelsResponses];
+
+export type ReadSessionPanelData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Select one panel tab
+     */
+    tab?: string;
+    /**
+     * Collection sequence cursor
+     */
+    after?: number;
+    /**
+     * Maximum collection items
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}";
+};
+
+export type ReadSessionPanelErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type ReadSessionPanelError = ReadSessionPanelErrors[keyof ReadSessionPanelErrors];
+
+export type ReadSessionPanelResponses = {
+  /**
+   * Success
+   */
+  200: PanelReadResponse;
+};
+
+export type ReadSessionPanelResponse = ReadSessionPanelResponses[keyof ReadSessionPanelResponses];
+
+export type InvokeSessionPanelActionData = {
+  /**
+   * JSON request body
+   */
+  body: PanelActionRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions";
+};
+
+export type InvokeSessionPanelActionErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  403: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  409: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type InvokeSessionPanelActionError =
+  InvokeSessionPanelActionErrors[keyof InvokeSessionPanelActionErrors];
+
+export type InvokeSessionPanelActionResponses = {
+  /**
+   * Success
+   */
+  200: PanelActionResponse;
+};
+
+export type InvokeSessionPanelActionResponse =
+  InvokeSessionPanelActionResponses[keyof InvokeSessionPanelActionResponses];
+
+export type OpenSessionPanelData = {
+  /**
+   * JSON request body
+   */
+  body: PanelOpenRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open";
+};
+
+export type OpenSessionPanelErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  401: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  409: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  504: SessionPanelErrorResponse;
+};
+
+export type OpenSessionPanelError = OpenSessionPanelErrors[keyof OpenSessionPanelErrors];
+
+export type OpenSessionPanelResponses = {
+  /**
+   * Success
+   */
+  201: PanelOpenResponse;
+};
+
+export type OpenSessionPanelResponse = OpenSessionPanelResponses[keyof OpenSessionPanelResponses];
+
 export type ClearSessionParentData = {
   body?: never;
   path: {
@@ -42389,6 +43743,116 @@ export type ListSessionSubagentsResponses = {
 
 export type ListSessionSubagentsResponse =
   ListSessionSubagentsResponses[keyof ListSessionSubagentsResponses];
+
+export type ListSessionToolGrantsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants";
+};
+
+export type ListSessionToolGrantsErrors = {
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session or grant not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session tool grants are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionToolGrantsError =
+  ListSessionToolGrantsErrors[keyof ListSessionToolGrantsErrors];
+
+export type ListSessionToolGrantsResponses = {
+  /**
+   * Success
+   */
+  200: SessionToolGrantListResponse;
+};
+
+export type ListSessionToolGrantsResponse =
+  ListSessionToolGrantsResponses[keyof ListSessionToolGrantsResponses];
+
+export type RevokeSessionToolGrantData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Grant ID
+     */
+    grant: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}";
+};
+
+export type RevokeSessionToolGrantErrors = {
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session or grant not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session tool grants are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeSessionToolGrantError =
+  RevokeSessionToolGrantErrors[keyof RevokeSessionToolGrantErrors];
+
+export type RevokeSessionToolGrantResponses = {
+  /**
+   * Success
+   */
+  200: SessionToolGrantRevocation;
+};
+
+export type RevokeSessionToolGrantResponse =
+  RevokeSessionToolGrantResponses[keyof RevokeSessionToolGrantResponses];
 
 export type ListSessionToolsData = {
   body?: never;

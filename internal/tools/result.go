@@ -43,6 +43,7 @@ const (
 
 // ToolResult is the canonical result envelope for all backends.
 type ToolResult struct {
+	Component  *ToolComponentBinding      `json:"-"`
 	ComputerID remoteproto.ComputerID     `json:"-"`
 	Content    []ToolContent              `json:"content,omitempty"`
 	Structured json.RawMessage            `json:"structured,omitempty"`
@@ -54,6 +55,15 @@ type ToolResult struct {
 	Bytes      int64                      `json:"bytes"`
 	DurationMS int64                      `json:"duration_ms"`
 	Trust      ResultTrust                `json:"trust,omitempty"`
+}
+
+// ToolComponentBinding is host-only metadata from the tool's admitted manifest.
+type ToolComponentBinding struct {
+	Extension        string
+	ExtensionVersion string
+	Component        string
+	Title            string
+	Live             bool
 }
 
 // Validate checks the public result envelope and metadata safety.

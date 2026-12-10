@@ -12,13 +12,23 @@ const (
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
 var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionDecision{
-	extensionprotocol.HostAPIMethodSessionsVerdict:       {Reason: projectionReasonVerdictExcluded},
-	extensionprotocol.HostAPIMethodSessionsUsage:         {Publish: true},
-	extensionprotocol.HostAPIMethodSessionsList:          {Publish: true},
+	extensionprotocol.HostAPIMethodWorktreesGet:    {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodWorktreesRemove: {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodSessionsVerdict: {Reason: projectionReasonVerdictExcluded},
+	extensionprotocol.HostAPIMethodSessionsUsage:   {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsUsageSummary: {
+		Reason: "usage groups require an extension-owned annotation namespace",
+	},
+	extensionprotocol.HostAPIMethodSessionsList:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsChildCreate: {Reason: "requires an active extension tool invocation"},
+	extensionprotocol.HostAPIMethodSessionsAnnotate: {
+		Reason: "annotation writes require an extension-owned namespace",
+	},
 	extensionprotocol.HostAPIMethodSessionsCreate:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsArchive:       {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsUnarchive:     {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsPrompt:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsPromptStatus:  {Reason: "prompt admission status is scoped to extensions"},
 	extensionprotocol.HostAPIMethodSessionsRuntimeSet:    {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsRuntimeClear:  {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsInputsList:    {Publish: true},
@@ -56,6 +66,12 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodAgentsHeartbeatRollback: {Reason: projectionReasonAgentsExcluded},
 	extensionprotocol.HostAPIMethodAgentsHeartbeatStatus:   {Reason: projectionReasonAgentsExcluded},
 	extensionprotocol.HostAPIMethodAgentsHeartbeatWake:     {Reason: projectionReasonAgentsExcluded},
+	extensionprotocol.HostAPIMethodPanelsBadge: {
+		Reason: "badge updates require an extension-owned session panel",
+	},
+	extensionprotocol.HostAPIMethodAssetsRegister: {
+		Reason: "asset registration requires extension-owned data scoped to a workspace and profile",
+	},
 	extensionprotocol.HostAPIMethodViewPatch: {
 		Reason: "method requires an extension-owned view session",
 	},

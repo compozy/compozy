@@ -103,7 +103,7 @@ func publicToolResultString(path []string, value string) bool {
 }
 
 func publicToolSchemaPattern(path []string) bool {
-	if len(path) < 4 || (path[0] != "tool" && path[0] != "tools") || path[1] != "descriptor" {
+	if len(path) < 4 || (path[0] != "tool" && path[0] != cliToolsKey) || path[1] != "descriptor" {
 		return false
 	}
 	if path[2] != "input_schema" && path[2] != "output_schema" {

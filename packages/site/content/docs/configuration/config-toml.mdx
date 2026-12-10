@@ -48,6 +48,7 @@ CompozyOS archives them on load instead of failing; see
 | `[session.limits]`                   | Deprecated. `timeout` has no effect and is removed in v0.5.0.                          | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`              | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.   | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
 | `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
+| `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
 | `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
@@ -1353,6 +1354,17 @@ A file using only those keys retains their independent absolute timers, includin
 and equal warning/stop thresholds. Setting either new timing key selects the new zero semantics;
 explicit new values override the corresponding translated legacy value. With ordinary positive
 legacy thresholds, migrate the warning threshold to `quiet_after` and their difference to `stop_grace`.
+
+## Session component catalog
+
+```toml
+[session]
+component_catalog = true
+```
+
+`session.component_catalog` defaults to `true`. It adds the `openui` authoring instructions and
+available component signatures to the startup prompt of new interactive and managed sessions.
+Set it to `false` to omit that prompt section. Daemon background roles omit it automatically.
 
 ## `[session.derive]`
 

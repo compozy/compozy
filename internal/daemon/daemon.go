@@ -42,6 +42,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/jonboulle/clockwork"
 )
 
@@ -174,6 +175,8 @@ type extensionManagerDeps struct {
 	HomePaths         compozyconfig.HomePaths
 	Extensions        compozyconfig.ExtensionsConfig
 	Sessions          SessionManager
+	Annotations       hostAPISessionAnnotationStore
+	Worktrees         *worktree.Service
 	Clarify           toolspkg.ClarifyBroker
 	Automation        func() extensionpkg.HostAPIAutomationManager
 	LoopExecutions    execution.Reader
@@ -195,6 +198,7 @@ type extensionManagerDeps struct {
 	SessionHealth     core.SessionHealthReader
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
+	PanelBadge        extensionpkg.PanelBadgeWriter
 	ViewPatches       extensionpkg.ViewPatchPublisher
 	LoopRuns          extensionLoopRunReader
 	ProcessRegistry   *toolruntime.Registry

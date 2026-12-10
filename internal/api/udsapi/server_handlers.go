@@ -22,16 +22,10 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 }
 
 func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
-	return withHandlerServices(cfg, &core.BaseHandlerConfig{
+	base := &core.BaseHandlerConfig{
 		TransportName:                "udsapi",
 		IncludeSessionWorkspaceInSSE: true,
-		Sessions:                     cfg.sessions,
-		SessionAcceptance:            sessionAcceptanceManager(cfg.sessions),
-		DrainController:              cfg.drainController,
 		Subagents:                    cfg.subagents,
-		SessionMonitors:              cfg.sessionMonitors,
-		SessionProcesses:             cfg.sessionProcesses,
-		SessionCatalog:               cfg.sessionCatalog,
 		Scheduler:                    cfg.scheduler,
 		FinishedSessions:             cfg.finishedSessions,
 		Observer:                     cfg.observer,
@@ -100,11 +94,24 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Now:                          cfg.now,
 		PollInterval:                 cfg.pollInterval,
 		AgentLoader:                  cfg.agentLoader,
-	})
+	}
+	configureCoreSessionHandlers(cfg, base)
+	return withHandlerServices(cfg, base)
+}
+
+func configureCoreSessionHandlers(cfg *handlerConfig, base *core.BaseHandlerConfig) {
+	base.Sessions = cfg.sessions
+	base.SessionAcceptance = sessionAcceptanceManager(cfg.sessions)
+	base.DrainController = cfg.drainController
+	base.SessionMonitors = cfg.sessionMonitors
+	base.SessionProcesses = cfg.sessionProcesses
+	base.SessionComponents = cfg.sessionComponents
+	base.SessionCatalog = cfg.sessionCatalog
 }
 
 func withHandlerServices(cfg *handlerConfig, base *core.BaseHandlerConfig) *core.BaseHandlerConfig {
 	base.SessionChanges = cfg.sessionChanges
+	base.SessionPanels = cfg.sessionPanels
 	base.TelemetryStatus = cfg.telemetryStatus
 	base.Ingress = cfg.ingress
 	base.MigrationNotices = cfg.migrationNotices
