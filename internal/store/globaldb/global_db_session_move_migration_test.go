@@ -56,6 +56,7 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 		)
 		execMoveFixture(t, prefix, `CREATE TABLE move_fixture_indexes AS
 		    SELECT i.name, i."unique", i.partial, x.* FROM pragma_index_list('sessions') i, pragma_index_xinfo(i.name) x`)
+		assertMoveRebuildKeepsIndexes(t, prefix)
 	}()
 
 	upgraded, err := openGlobalMigrationUpgrade(t, path)
@@ -74,10 +75,6 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 		`SELECT COUNT(*) FROM (SELECT * FROM move_fixture_sessions EXCEPT SELECT * FROM sessions)`,
 		`SELECT COUNT(*) FROM (SELECT * FROM session_pending_interactions EXCEPT SELECT * FROM move_fixture_interactions)`,
 		`SELECT COUNT(*) FROM (SELECT * FROM move_fixture_interactions EXCEPT SELECT * FROM session_pending_interactions)`,
-		`SELECT COUNT(*) FROM (SELECT i.name, i."unique", i.partial, x.*
-		    FROM pragma_index_list('sessions') i, pragma_index_xinfo(i.name) x EXCEPT SELECT * FROM move_fixture_indexes)`,
-		`SELECT COUNT(*) FROM (SELECT * FROM move_fixture_indexes EXCEPT SELECT i.name, i."unique", i.partial, x.*
-		    FROM pragma_index_list('sessions') i, pragma_index_xinfo(i.name) x)`,
 		`SELECT COUNT(*) FROM deleted_session_budget_lineage WHERE id LIKE 'sess-move-%'`,
 	} {
 		if count := countRows(ctx, t, upgraded.db, query); count != 0 {
@@ -97,6 +94,26 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 		t.Fatalf("found %d move tables, want 3", count)
 	}
 	execMoveFixture(t, upgraded.db, `UPDATE sessions SET lineage_kind = 'move' WHERE id = 'sess-move-1'`)
+}
+
+// assertMoveRebuildKeepsIndexes applies the 00244 sessions rebuild and checks that it keeps every index.
+// The check stops at 00244 because later migrations may change session indexes on purpose.
+func assertMoveRebuildKeepsIndexes(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if err := applyGlobalMigrationPrefix(t, db, globalMigrationPrefixThrough(t, "00244_schema.sql")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := globalMigrationTestContext(t)
+	for _, query := range []string{
+		`SELECT COUNT(*) FROM (SELECT i.name, i."unique", i.partial, x.*
+		    FROM pragma_index_list('sessions') i, pragma_index_xinfo(i.name) x EXCEPT SELECT * FROM move_fixture_indexes)`,
+		`SELECT COUNT(*) FROM (SELECT * FROM move_fixture_indexes EXCEPT SELECT i.name, i."unique", i.partial, x.*
+		    FROM pragma_index_list('sessions') i, pragma_index_xinfo(i.name) x)`,
+	} {
+		if count := countRows(ctx, t, db, query); count != 0 {
+			t.Fatalf("session rebuild altered %d index records for %s", count, query)
+		}
+	}
 }
 
 func execMoveFixture(t *testing.T, db *sql.DB, query string, args ...any) {

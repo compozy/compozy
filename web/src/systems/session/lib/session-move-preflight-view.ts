@@ -111,7 +111,11 @@ function targetRow(
       : null;
   const fallback =
     target.runtime?.fallback === true
-      ? { model: sessionModel || "This session's model", fallback: target.runtime.model }
+      ? {
+          model: sessionModel || "This session's model",
+          // An agent without a pinned model runs its provider's default on the target.
+          fallback: target.runtime.model || "the agent's default model",
+        }
       : null;
   // A missing project the target can clone and a branch held by this session's kept worktree
   // are not refusals: the operator chooses "Add project and move" or "Release and move".

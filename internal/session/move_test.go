@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,7 +25,6 @@ import (
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -126,13 +126,19 @@ func newMoveTestSource(t *testing.T, options ...Option) (*harness, *Session, *Mo
 
 func completedMoveSource(t *testing.T, service *MoveService, phase string) store.SessionMove {
 	t.Helper()
-	testutil.Eventually(t, "move journal settlement", 5*time.Second, func() bool {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
 		row, err := service.Journal(t.Context(), moveTestID)
-		return err == nil && row.Phase == phase && row.RuntimeResume != "pending"
-	})
-	row, err := service.Journal(t.Context(), moveTestID)
-	requireMoveOK(t, err)
-	return row
+		if err == nil && row.Phase == phase && row.RuntimeResume != "pending" {
+			return row
+		}
+		if time.Now().After(deadline) {
+			// Name the settled journal state, so a failed run shows why the move stopped.
+			t.Fatalf("move journal did not settle in %s: phase=%q pending=%q resume=%q code=%q message=%q err=%v",
+				phase, row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestSessionMoveSource(t *testing.T) {
@@ -598,7 +604,8 @@ func TestSessionMoveNotice(t *testing.T) {
 	t.Run("Should describe the new environment and monitor outcomes", func(t *testing.T) {
 		t.Parallel()
 		var recreated atomic.Int64
-		service := &MoveService{env: MoveEnvironment{
+		// Every MoveService has a manager. Its logger records why a monitor was not recreated.
+		service := &MoveService{manager: &Manager{logger: slog.New(slog.DiscardHandler)}, env: MoveEnvironment{
 			RecreatePRMonitor: func(_ context.Context, session, move string, watch MoveMonitor) error {
 				if session != "target-session" || move != moveTestID || watch.Repository != "acme/project" ||
 					watch.Number != 123 {

@@ -5757,7 +5757,10 @@ func registerGrantTestChild(t *testing.T, db *GlobalDB, parentID, suffix string,
 	err := db.RegisterSession(t.Context(), &store.SessionInfo{
 		ID: "grant-child-" + suffix, ProfileID: store.DefaultProfileID, AgentName: "coder",
 		WorkspaceID: "ws-input-queue-workspace", SessionType: "user", State: "active", CreatedAt: now,
-		Lineage:          &store.SessionLineage{ParentSessionID: parentID, Kind: store.LineageKindProvenance},
+		RuntimeStatus: store.SessionRuntimeUnbound,
+		Lineage: &store.SessionLineage{
+			ParentSessionID: parentID, RootSessionID: parentID, SpawnDepth: 1, Kind: store.LineageKindProvenance,
+		},
 		Annotation:       &store.SessionAnnotation{Namespace: "swarm", Key: "sw_test", Name: suffix, Kind: "member"},
 		AnnotationIntent: `{"grant":"skipped"}`, ChildToolGrant: grant,
 	})

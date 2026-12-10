@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/worktree"
@@ -265,6 +266,9 @@ func (s *MoveService) prepareMoveResources(
 	if diverged, ok := errors.AsType[*worktree.ErrMoveBranchDiverged](err); ok {
 		row.ErrorMessage = fmt.Sprintf("local %s, incoming %s", diverged.Local, diverged.Incoming)
 	}
+	// The peer response keeps only a public code. An uncoded cause is visible only here.
+	s.manager.logger.Warn("session move prepare failed", "move_id", row.MoveID, "step", row.PrepareStep,
+		"error", diagnostics.RedactAndBound(err.Error(), 2048))
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	return MovePreparedReceipt{}, errors.Join(err, s.failMovePrepare(cleanup, row, ws, targetPrepareFailure(err)))

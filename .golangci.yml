@@ -148,6 +148,11 @@ linters:
       - linters:
           - gocritic
         text: unnecessaryDefer
+      # Panel block builders copy, retag and return one value so callers can chain
+      # literals. A pointer API would let a builder mutate the caller's block.
+      - linters: [gocritic]
+        path: '^sdk/go/panel/blocks\.go$'
+        text: "hugeParam:"
       - linters:
           - lll
         source: "//\t@"

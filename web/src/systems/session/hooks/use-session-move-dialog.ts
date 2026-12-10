@@ -1,4 +1,3 @@
-import { useEffect, useEffectEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -30,7 +29,6 @@ import { sessionMoveProgressView } from "../lib/session-move-progress-view";
 import {
   invalidateSessionMoveQueries,
   sessionMovePreflightOptions,
-  subscribeSessionMoveArrival,
 } from "../lib/session-move-query-options";
 import { sessionMoveWriters, sessionMoveWritersConfirmation } from "../lib/session-move-state";
 import type {
@@ -45,7 +43,7 @@ import type {
   SessionPayload,
 } from "../types";
 import { useSessionMoveComputers } from "./use-session-move-computers";
-import { useSessionMoveRetarget } from "./use-session-move-retarget";
+import { useSessionMoveArrival } from "./use-session-move-arrival";
 import { useSessionMoveRun } from "./use-session-move-run";
 import { useSessionMoveTargetProfile } from "./use-session-move-target-profile";
 
@@ -57,6 +55,8 @@ export interface UseSessionMoveDialogInput {
   preferredTarget?: string | null;
   onClose: () => void;
   openInThisWindow?: (session: SessionPayload) => void;
+  /** The move started: a surface that unmounts before it lands hands the follow to its host. */
+  onStarted?: (moveId: string) => void;
 }
 
 interface DialogDraft {
@@ -202,35 +202,6 @@ function moveDialogModel(
   };
 }
 
-function useMoveArrival(
-  input: UseSessionMoveDialogInput,
-  moveId: string | null,
-  scopeComputer: (id: string) => ComputerId,
-  queryClient: ReturnType<typeof useQueryClient>
-) {
-  const retarget = useSessionMoveRetarget(input.openInThisWindow);
-  const followMovedSession = useEffectEvent((move: SessionMoveStatusResponse) => {
-    const target = {
-      computerId: scopeComputer(move.target.computer_id),
-      sessionId: move.target.session_id,
-    };
-    void invalidateSessionMoveQueries(
-      queryClient,
-      {
-        computerId: input.sourceComputer,
-        sessionId: input.source.id,
-        workspaceId: input.source.workspace_id,
-      },
-      target
-    );
-    void retarget(target);
-  });
-  useEffect(() => {
-    if (!moveId) return;
-    return subscribeSessionMoveArrival(queryClient, moveId, move => followMovedSession(move));
-  }, [moveId, queryClient]);
-}
-
 function moveDialogActions({
   input,
   draft,
@@ -288,7 +259,10 @@ function moveDialogActions({
         idempotency_key: `web-${createClientId()}`,
       },
       {
-        onSuccess: started => store.trigger.moveStarted({ moveId: started.move_id }),
+        onSuccess: started => {
+          store.trigger.moveStarted({ moveId: started.move_id });
+          input.onStarted?.(started.move_id);
+        },
         onError: startFailed,
       }
     );
@@ -406,7 +380,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     chosenId,
     profile.pending
   );
-  useMoveArrival(input, moveId, computers.scope, queryClient);
+  useSessionMoveArrival(input, moveId);
   // W11: after a stale release preview, confirm waits until the fresh files and digest render.
   const canStart = profile.ready && !preflight.isFetching;
   const actions = moveDialogActions({

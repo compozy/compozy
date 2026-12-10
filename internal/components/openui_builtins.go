@@ -72,9 +72,11 @@ func (b openUIBuiltin) schema() ([]byte, error) {
 		// the indeterminate value through the schema default.
 		properties["value"]["default"] = nil
 	}
+	// Deterministic keeps each property's keys in one order. orderedComponentSchema
+	// copies the property values as raw bytes, so a random order here reaches clients.
 	schema, err := jsonv2.Marshal(map[string]any{
 		schemaTypeKey: "object", schemaPropertiesKey: properties, "required": strings.Fields(b.required),
-	})
+	}, jsonv2.Deterministic(true))
 	if err != nil {
 		return nil, err
 	}

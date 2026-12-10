@@ -1,4 +1,7 @@
-import { sessionWindowRouteComputer } from "../lib/session-window-identity";
+import {
+  sessionIdOfWindowInstanceKey,
+  sessionWindowRouteComputer,
+} from "../lib/session-window-identity";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { shallowEqual } from "@xstate/store";
 import { useEffect, useSyncExternalStore } from "react";
@@ -172,22 +175,19 @@ function focusedSessionId(state: Pick<OsDesktopRuntimeStore, "focusedId" | "wind
   return focused && osAppId(focused.app) === "session" ? focused.instanceKey : null;
 }
 
+function paletteFocusOf(state: Pick<OsDesktopRuntimeStore, "focusedId" | "windows">) {
+  const route = state.focusedId === null ? undefined : state.windows[state.focusedId]?.route;
+  const computerId = sessionWindowRouteComputer(route);
+  return {
+    worktreeScopeId: state.focusedId ?? SHELL_WORKTREE_SCOPE,
+    sessionId: focusedSessionId(state),
+    ...(isRemoteComputerId(computerId) ? { remote: true, computerId } : {}),
+  };
+}
+
 /** Closed palettes ignore focus publications; opening reads the current target. */
 export function usePaletteFocus(open: boolean) {
-  return useDesktop(
-    state =>
-      open
-        ? {
-            worktreeScopeId: state.focusedId ?? SHELL_WORKTREE_SCOPE,
-            sessionId: focusedSessionId(state),
-            ...(state.focusedId &&
-            isRemoteComputerId(sessionWindowRouteComputer(state.windows[state.focusedId]?.route))
-              ? { remote: true }
-              : {}),
-          }
-        : null,
-    shallowEqual
-  );
+  return useDesktop(state => (open ? paletteFocusOf(state) : null), shallowEqual);
 }
 
 /** The focused session, when the query can reach one of its commands from this page. */
@@ -286,7 +286,10 @@ export function useOsPaletteEntities({
   const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
   const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
   // Only a focused window whose host can start the move listens (`_uiux.md` S1).
-  const moveToComputerCandidate = focusedCommand(MOVE_TO_COMPUTER_COMMAND);
+  const moveToComputerCandidate = sessionIdOfWindowInstanceKey(
+    focusedCommand(MOVE_TO_COMPUTER_COMMAND),
+    focus?.computerId
+  );
   const moveToComputerOffered = useSessionMoveToComputerOffered(moveToComputerCandidate);
   const moveToComputerSessionId = moveToComputerOffered ? moveToComputerCandidate : null;
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);

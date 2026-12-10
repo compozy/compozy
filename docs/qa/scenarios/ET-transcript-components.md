@@ -13,7 +13,7 @@ qa_status: pending
 
 1. Scaffold one extension with `transcript-component-ts` and one with `transcript-component-go`.
 2. Install the TypeScript scaffold's dependencies and build and validate both extensions.
-3. Confirm each generated manifest declares `transcript.component_provider`, a floor of 0.9.0
+3. Confirm each generated manifest declares `transcript.component_provider`, a floor of 0.8.5
    or higher, the `issue_card` component with `args = ["id"]`, and its binding to `get_issue`.
 4. Install and enable the TypeScript extension as `fixture`. Run
    `compozy extension components fixture --json`. Confirm `ext.fixture.issue_card` has

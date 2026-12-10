@@ -20,6 +20,18 @@ type sessionAgentProjection[T any] struct {
 	byDefinition          func(compozyconfig.AgentDef) (T, error)
 }
 
+// sessionAgentLookup reports how the daemon agent catalog answered for one session agent.
+type sessionAgentLookup int
+
+const (
+	// sessionAgentCatalogPending means the lazy agent catalog is not available yet.
+	sessionAgentCatalogPending sessionAgentLookup = iota
+	// sessionAgentUnpublished means the catalog is available and no longer publishes the agent.
+	sessionAgentUnpublished
+	// sessionAgentPublished means the catalog returned a current agent definition.
+	sessionAgentPublished
+)
+
 func (request sessionAgentProjection[T]) resolve() (T, error) {
 	if request.hasConcreteDefinition && strings.TrimSpace(request.agent.SourcePath) == "" {
 		return request.byDefinition(request.agent)
@@ -33,7 +45,7 @@ func (request sessionAgentProjection[T]) resolve() (T, error) {
 		return projection, err
 	}
 
-	resolved, found, resolveErr := resolveSessionAgentDefinition(
+	resolved, lookup, resolveErr := resolveSessionAgentDefinition(
 		request.agent.Name,
 		request.workspace,
 		request.agentResolver,
@@ -41,30 +53,41 @@ func (request sessionAgentProjection[T]) resolve() (T, error) {
 	if resolveErr != nil {
 		return projection, resolveErr
 	}
-	if !found {
+	switch lookup {
+	case sessionAgentPublished:
+		return request.byDefinition(resolved)
+	case sessionAgentUnpublished:
+		// A live session keeps the definition it started with after its extension or authored
+		// file stops publishing the agent. Project from that snapshot so the session stays usable.
+		if request.hasConcreteDefinition {
+			return request.byDefinition(request.agent)
+		}
+		return projection, err
+	default:
 		return projection, err
 	}
-	return request.byDefinition(resolved)
 }
 
 func resolveSessionAgentDefinition(
 	agentName string,
 	workspace *workspacepkg.ResolvedWorkspace,
 	agentResolver func() session.AgentResolver,
-) (compozyconfig.AgentDef, bool, error) {
+) (compozyconfig.AgentDef, sessionAgentLookup, error) {
 	if agentResolver == nil || strings.TrimSpace(agentName) == "" {
-		return compozyconfig.AgentDef{}, false, nil
+		return compozyconfig.AgentDef{}, sessionAgentCatalogPending, nil
 	}
 	resolver := agentResolver()
 	if resolver == nil {
-		return compozyconfig.AgentDef{}, false, nil
+		return compozyconfig.AgentDef{}, sessionAgentCatalogPending, nil
 	}
 	resolved, err := resolver.ResolveAgent(agentName, workspace)
 	if errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
-		return compozyconfig.AgentDef{}, false, nil
+		return compozyconfig.AgentDef{}, sessionAgentUnpublished, nil
 	}
 	if err != nil {
-		return compozyconfig.AgentDef{}, false, fmt.Errorf("daemon: resolve session agent %q: %w", agentName, err)
+		return compozyconfig.AgentDef{}, sessionAgentCatalogPending, fmt.Errorf(
+			"daemon: resolve session agent %q: %w", agentName, err,
+		)
 	}
-	return resolved, true, nil
+	return resolved, sessionAgentPublished, nil
 }
