@@ -115,6 +115,7 @@ function SessionListThreadView({
   const folds = threadFolds ?? NO_FOLDS;
   const foldable = childSessions.filter(child => !subagentStaysOpen(child, folds));
   const revealed = childSessions.filter(child => subagentStaysOpen(child, folds));
+  const shownRowKeys = new Set(revealed.map(child => sessionRowKeyFor(child)));
   // An annotated thread nests each row's descendants under it: a helper under its member.
   const branches = foldsByDefault ? annotatedThreadBranches(foldable) : null;
   const topRows = branches?.top ?? foldable;
@@ -152,6 +153,7 @@ function SessionListThreadView({
   };
   const branch = (
     <SessionListBranchRow
+      shownRowKeys={shownRowKeys}
       selection={selection}
       session={session}
       childSessions={topRows}
@@ -188,6 +190,7 @@ function SessionListThreadView({
         return (
           <TreeBranchNode key={childKey}>
             <SessionListBranchRow
+              shownRowKeys={shownRowKeys}
               selection={selection}
               session={child}
               childSessions={below}
@@ -209,6 +212,7 @@ function SessionListThreadView({
               childRow={nestedChild => (
                 <TreeBranchNode key={sessionRowKeyFor(nestedChild)}>
                   <SessionListBranchRow
+                    shownRowKeys={shownRowKeys}
                     selection={selection}
                     session={nestedChild}
                     childSessions={[]}
@@ -239,6 +243,7 @@ function SessionListThreadView({
           {revealed.map(child => (
             <TreeBranchNode key={sessionRowKeyFor(child)}>
               <SessionListBranchRow
+                shownRowKeys={shownRowKeys}
                 selection={selection}
                 session={child}
                 childSessions={[]}
@@ -343,6 +348,7 @@ function SessionListBranchRow({
   childRow,
   selectedIds,
   selection,
+  shownRowKeys,
   nested = false,
 }: {
   session: SessionPayload;
@@ -360,6 +366,8 @@ function SessionListBranchRow({
   childRow?: (child: SessionPayload) => React.ReactNode;
   /** An annotated member's helpers: the toggle is the "+N" chip (US-018). */
   nested?: boolean;
+  /** Sessions the thread shows outside its fold, which the subagent roster leaves out. */
+  shownRowKeys?: ReadonlySet<string>;
 }) {
   const rowKey = sessionRowKeyFor(session);
   const subagentCounts = sessionSubagentCounts(session);
@@ -405,6 +413,7 @@ function SessionListBranchRow({
           testIdPrefix={testIdPrefix}
           selection={selection}
           parentArchived={Boolean(session.archived_at)}
+          shownRowKeys={shownRowKeys}
         />
       </TreeBranch>
     );

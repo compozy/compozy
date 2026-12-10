@@ -31,6 +31,8 @@ export interface SessionListSubagentBranchProps {
   selection?: SessionRowSelection;
   /** The parent session is archived; its archived subagents wait for it to unarchive. */
   parentArchived?: boolean;
+  /** Row keys of sessions the thread already shows outside its fold: the roster leaves them out. */
+  shownRowKeys?: ReadonlySet<string>;
 }
 
 /**
@@ -53,6 +55,7 @@ export function SessionListSubagentBranch({
   testIdPrefix,
   selection,
   parentArchived,
+  shownRowKeys,
 }: SessionListSubagentBranchProps) {
   const drawer = use(SubagentDrawerContext);
   const remote = isRemoteComputerId(computerId);
@@ -82,6 +85,14 @@ export function SessionListSubagentBranch({
     roster: branch.roster,
     selection,
   });
+  // A subagent the thread shows as a session row (a match, the one on screen) is not listed twice.
+  const rows = shownRowKeys?.size
+    ? branch.rows.filter(
+        subagent =>
+          subagent.child_session_id === null ||
+          !shownRowKeys.has(sessionRowKeyFor({ id: subagent.child_session_id, computerId }))
+      )
+    : branch.rows;
   const open = (subagent: SubagentView, event: MouseEvent<HTMLButtonElement>) => {
     if (drawer) {
       drawer.open(
@@ -109,7 +120,7 @@ export function SessionListSubagentBranch({
         // Placeholders are the live rows' own frame, so the list does not jump when they land.
         <SessionSubagentRowsSkeleton count={Math.min(total, SUBAGENT_BRANCH_PAGE_SIZE)} />
       ) : (
-        branch.rows.map(subagent => (
+        rows.map(subagent => (
           <SessionListSubagentRow
             key={subagent.id}
             subagent={subagent}

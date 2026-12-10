@@ -1341,6 +1341,26 @@ describe("SessionList subagents", () => {
     expect(screen.getByTestId("session-sidebar-session-viewed-sub")).toBeVisible();
   });
 
+  // Invariant: a subagent the thread shows as a session row outside its fold is not listed again
+  // in its parent's open subagent roster.
+  it("Should leave a subagent shown as a session row out of its parent's roster", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(subagentPage(1, 3));
+    const viewed = row("child-1", { lineage: lineage("parent", "subagent") });
+    renderList({
+      sessions: [row("parent", summary(2, 2))],
+      revealedSession: viewed,
+      subagentThreadIds: ["parent"],
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "Open Subagent 2 · claude · Coder" })
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Open Subagent 1 · claude · Coder" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+  });
+
   it("Should not report first-page loading when the branch query is disabled", () => {
     const queryClient = new QueryClient();
     queryClient.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
