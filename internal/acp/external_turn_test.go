@@ -28,70 +28,74 @@ func assertErrorContains(t *testing.T, err error, want string) {
 func TestAgentProcessBeginExternalTurnRoutesEvents(t *testing.T) {
 	t.Parallel()
 
-	proc := newElicitationTestProcess(t)
+	t.Run("Should_route_resumed_turn_events_to_the_external_sink", func(t *testing.T) {
+		t.Parallel()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+		proc := newElicitationTestProcess(t)
 
-	source, finish, err := proc.BeginExternalTurn(ctx, "resume-turn-1", "run-resume-1", 7)
-	if err != nil {
-		t.Fatalf("BeginExternalTurn() error = %v", err)
-	}
-	finishOnce := finish
-	defer finishOnce()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	active := proc.currentPrompt()
-	if active == nil {
-		t.Fatal("active prompt state not published for external turn")
-	}
-	if active.turnID != "resume-turn-1" || active.runID != "run-resume-1" || active.generation != 7 {
-		t.Fatalf("active identity = %q/%q/%d, want resume-turn-1/run-resume-1/7",
-			active.turnID, active.runID, active.generation)
-	}
-
-	// The resumed turn's first event must reach the returned stream. Before
-	// this seam existed, emitPromptEvent returned false with no active Prompt.
-	if !proc.emitPromptEvent(AgentEvent{
-		Type:      EventTypeAgentMessage,
-		SessionID: "sess-direct",
-		TurnID:    "resume-turn-1",
-	}) {
-		t.Fatal("emitPromptEvent() = false, want the external resume turn to receive events")
-	}
-	select {
-	case ev, ok := <-source:
-		if !ok {
-			t.Fatal("source channel closed before the routed event was read")
+		source, finish, err := proc.BeginExternalTurn(ctx, "resume-turn-1", "run-resume-1", 7)
+		if err != nil {
+			t.Fatalf("BeginExternalTurn() error = %v", err)
 		}
-		if ev.Type != EventTypeAgentMessage || ev.TurnID != "resume-turn-1" {
-			t.Fatalf("routed event = %+v, want agent_message on resume-turn-1", ev)
+		finishOnce := finish
+		defer finishOnce()
+
+		active := proc.currentPrompt()
+		if active == nil {
+			t.Fatal("active prompt state not published for external turn")
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for the routed resume event")
-	}
-
-	// Only one turn sink may be active on a process at a time.
-	if _, _, err := proc.BeginExternalTurn(ctx, "other-turn", "run-other", 1); err == nil {
-		t.Fatal("second BeginExternalTurn() error = nil, want already-in-progress rejection")
-	} else {
-		assertErrorContains(t, err, "prompt already in progress")
-	}
-
-	finishOnce()
-	select {
-	case _, ok := <-source:
-		if ok {
-			t.Fatal("source channel still open after finish")
+		if active.turnID != "resume-turn-1" || active.runID != "run-resume-1" || active.generation != 7 {
+			t.Fatalf("active identity = %q/%q/%d, want resume-turn-1/run-resume-1/7",
+				active.turnID, active.runID, active.generation)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("source channel was not closed after finish")
-	}
-	if proc.currentPrompt() != nil {
-		t.Fatal("active prompt still published after finish")
-	}
 
-	// finish must be idempotent.
-	finishOnce()
+		// The resumed turn's first event must reach the returned stream. Before
+		// this seam existed, emitPromptEvent returned false with no active Prompt.
+		if !proc.emitPromptEvent(AgentEvent{
+			Type:      EventTypeAgentMessage,
+			SessionID: "sess-direct",
+			TurnID:    "resume-turn-1",
+		}) {
+			t.Fatal("emitPromptEvent() = false, want the external resume turn to receive events")
+		}
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				t.Fatal("source channel closed before the routed event was read")
+			}
+			if ev.Type != EventTypeAgentMessage || ev.TurnID != "resume-turn-1" {
+				t.Fatalf("routed event = %+v, want agent_message on resume-turn-1", ev)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for the routed resume event")
+		}
+
+		// Only one turn sink may be active on a process at a time.
+		if _, _, err := proc.BeginExternalTurn(ctx, "other-turn", "run-other", 1); err == nil {
+			t.Fatal("second BeginExternalTurn() error = nil, want already-in-progress rejection")
+		} else {
+			assertErrorContains(t, err, "prompt already in progress")
+		}
+
+		finishOnce()
+		select {
+		case _, ok := <-source:
+			if ok {
+				t.Fatal("source channel still open after finish")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("source channel was not closed after finish")
+		}
+		if proc.currentPrompt() != nil {
+			t.Fatal("active prompt still published after finish")
+		}
+
+		// finish must be idempotent.
+		finishOnce()
+	})
 }
 
 // TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity ensures the
@@ -100,20 +104,30 @@ func TestAgentProcessBeginExternalTurnRoutesEvents(t *testing.T) {
 func TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity(t *testing.T) {
 	t.Parallel()
 
-	proc := newElicitationTestProcess(t)
+	cases := []struct {
+		name       string
+		turnID     string
+		runID      string
+		generation int64
+	}{
+		{name: "Should_reject_an_empty_run_id", turnID: "turn", runID: "", generation: 1},
+		{name: "Should_reject_a_zero_generation", turnID: "turn", runID: "run", generation: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	if _, _, err := proc.BeginExternalTurn(t.Context(), "turn", "", 1); err == nil {
-		t.Fatal("BeginExternalTurn() with empty runID error = nil, want identity error")
-	} else {
-		assertErrorContains(t, err, "prompt run identity is incomplete")
-	}
-	if _, _, err := proc.BeginExternalTurn(t.Context(), "turn", "run", 0); err == nil {
-		t.Fatal("BeginExternalTurn() with generation 0 error = nil, want identity error")
-	} else {
-		assertErrorContains(t, err, "prompt run identity is incomplete")
-	}
-	if proc.currentPrompt() != nil {
-		t.Fatal("no active sink should be published after rejected begin")
+			proc := newElicitationTestProcess(t)
+			if _, _, err := proc.BeginExternalTurn(t.Context(), tc.turnID, tc.runID, tc.generation); err == nil {
+				t.Fatalf("BeginExternalTurn(%q, %q, %d) error = nil, want identity error",
+					tc.turnID, tc.runID, tc.generation)
+			} else {
+				assertErrorContains(t, err, "prompt run identity is incomplete")
+			}
+			if proc.currentPrompt() != nil {
+				t.Fatal("no active sink should be published after rejected begin")
+			}
+		})
 	}
 }
 
@@ -125,44 +139,48 @@ func TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity(t *testing.T) {
 func TestExternalTurnCancelClosesProducerForDrain(t *testing.T) {
 	t.Parallel()
 
-	proc := newElicitationTestProcess(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	source, finish, err := proc.beginExternalTurn(
-		ctx, "turn-cancel", "run-cancel", 1, fastBoundaryConfig(time.Now),
-	)
-	if err != nil {
-		cancel()
-		t.Fatalf("beginExternalTurn() error = %v", err)
-	}
-	defer finish()
+	t.Run("Should_close_the_producer_for_drain_when_canceled", func(t *testing.T) {
+		t.Parallel()
 
-	if !proc.emitPromptEvent(AgentEvent{
-		Type: EventTypePlan, TurnID: "turn-cancel", ToolCallID: "plan-cancel",
-	}) {
-		t.Fatal("emitPromptEvent(plan) = false")
-	}
-
-	cancel()
-
-	// The source must eventually close after the buffered event is delivered.
-	deadline := time.Now().Add(2 * time.Second)
-	gotEvent := false
-	for time.Now().Before(deadline) {
-		select {
-		case ev, ok := <-source:
-			if !ok {
-				if !gotEvent {
-					t.Fatal("source closed before the buffered event was drained")
-				}
-				return
-			}
-			if ev.Type == EventTypePlan {
-				gotEvent = true
-			}
-		case <-time.After(20 * time.Millisecond):
+		proc := newElicitationTestProcess(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		source, finish, err := proc.beginExternalTurn(
+			ctx, "turn-cancel", "run-cancel", 1, fastBoundaryConfig(time.Now),
+		)
+		if err != nil {
+			cancel()
+			t.Fatalf("beginExternalTurn() error = %v", err)
 		}
-	}
-	t.Fatal("source did not close after cancellation; persistence pump would hang")
+		defer finish()
+
+		if !proc.emitPromptEvent(AgentEvent{
+			Type: EventTypePlan, TurnID: "turn-cancel", ToolCallID: "plan-cancel",
+		}) {
+			t.Fatal("emitPromptEvent(plan) = false")
+		}
+
+		cancel()
+
+		// The source must eventually close after the buffered event is delivered.
+		deadline := time.Now().Add(2 * time.Second)
+		gotEvent := false
+		for time.Now().Before(deadline) {
+			select {
+			case ev, ok := <-source:
+				if !ok {
+					if !gotEvent {
+						t.Fatal("source closed before the buffered event was drained")
+					}
+					return
+				}
+				if ev.Type == EventTypePlan {
+					gotEvent = true
+				}
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		t.Fatal("source did not close after cancellation; persistence pump would hang")
+	})
 }
 
 // TestForwardIngestReleasesWhenAbandonedWithFullChannel reproduces the
@@ -173,52 +191,56 @@ func TestExternalTurnCancelClosesProducerForDrain(t *testing.T) {
 func TestForwardIngestReleasesWhenAbandonedWithFullChannel(t *testing.T) {
 	t.Parallel()
 
-	proc := newElicitationTestProcess(t)
-	active, err := proc.beginPromptForRun(
-		t.Context(), "turn-abandon", "run-abandon", 1, trace.SpanContext{}, 1, func() {},
-	)
-	if err != nil {
-		t.Fatalf("beginPromptForRun() error = %v", err)
-	}
+	t.Run("Should_release_the_forwarder_when_abandoned_with_a_full_channel", func(t *testing.T) {
+		t.Parallel()
 
-	// Non-text events are not coalesced by the ingest gate, so the forwarder
-	// really has a second event to block on once the one-slot buffer is full.
-	for i := range 5 {
-		if !proc.emitPromptEvent(AgentEvent{
-			Type: EventTypePlan, TurnID: "turn-abandon", ToolCallID: "plan-" + string(rune('a'+i)),
-		}) {
-			t.Fatal("emitPromptEvent() = false while admitting backlog")
+		proc := newElicitationTestProcess(t)
+		active, err := proc.beginPromptForRun(
+			t.Context(), "turn-abandon", "run-abandon", 1, trace.SpanContext{}, 1, func() {},
+		)
+		if err != nil {
+			t.Fatalf("beginPromptForRun() error = %v", err)
 		}
-	}
 
-	// Wait until the one-slot buffer is full, meaning the forwarder is blocked
-	// trying to send the next event.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && len(active.events) < 1 {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if len(active.events) != 1 {
-		t.Fatalf("event buffer len = %d, want 1 full slot", len(active.events))
-	}
+		// Non-text events are not coalesced by the ingest gate, so the forwarder
+		// really has a second event to block on once the one-slot buffer is full.
+		for i := range 5 {
+			if !proc.emitPromptEvent(AgentEvent{
+				Type: EventTypePlan, TurnID: "turn-abandon", ToolCallID: "plan-" + string(rune('a'+i)),
+			}) {
+				t.Fatal("emitPromptEvent() = false while admitting backlog")
+			}
+		}
 
-	// endPrompt's detached signal alone must not release the forwarder: the
-	// terminal path uses it while a pump may still drain. True consumer
-	// abandonment is signaled by the finish handle (abandonForwarder).
-	proc.endPrompt(active)
-	select {
-	case <-active.forwardDone:
-		t.Fatal("forwarder exited on detached before the consumer was abandoned")
-	case <-time.After(100 * time.Millisecond):
-	}
-	active.abandonForwarder()
+		// Wait until the one-slot buffer is full, meaning the forwarder is blocked
+		// trying to send the next event.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && len(active.events) < 1 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if len(active.events) != 1 {
+			t.Fatalf("event buffer len = %d, want 1 full slot", len(active.events))
+		}
 
-	// No consumer drains the channel: the forwarder must exit via the
-	// abandonment release and close forwardDone rather than leak.
-	select {
-	case <-active.forwardDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("forwarder did not release the abandoned full channel after abandonForwarder")
-	}
+		// endPrompt's detached signal alone must not release the forwarder: the
+		// terminal path uses it while a pump may still drain. True consumer
+		// abandonment is signaled by the finish handle (abandonForwarder).
+		proc.endPrompt(active)
+		select {
+		case <-active.forwardDone:
+			t.Fatal("forwarder exited on detached before the consumer was abandoned")
+		case <-time.After(100 * time.Millisecond):
+		}
+		active.abandonForwarder()
+
+		// No consumer drains the channel: the forwarder must exit via the
+		// abandonment release and close forwardDone rather than leak.
+		select {
+		case <-active.forwardDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("forwarder did not release the abandoned full channel after abandonForwarder")
+		}
+	})
 }
 
 // TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer is the paired
@@ -231,116 +253,120 @@ func TestForwardIngestReleasesWhenAbandonedWithFullChannel(t *testing.T) {
 func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 	t.Parallel()
 
-	proc := newElicitationTestProcess(t)
-	active, err := proc.beginPromptForRun(
-		t.Context(), "turn-drain", "run-drain", 1, trace.SpanContext{}, 1, func() {},
-	)
-	if err != nil {
-		t.Fatalf("beginPromptForRun() error = %v", err)
-	}
+	t.Run("Should_drain_the_terminal_event_after_detach_with_a_slow_consumer", func(t *testing.T) {
+		t.Parallel()
 
-	got := make(chan AgentEvent, 64)
-	readFirst := make(chan struct{})
-	resume := make(chan struct{})
-	var closeResume sync.Once
-	releaseReader := func() { closeResume.Do(func() { close(resume) }) }
-	readerDone := make(chan struct{})
-	readerStarted := false
+		proc := newElicitationTestProcess(t)
+		active, err := proc.beginPromptForRun(
+			t.Context(), "turn-drain", "run-drain", 1, trace.SpanContext{}, 1, func() {},
+		)
+		if err != nil {
+			t.Fatalf("beginPromptForRun() error = %v", err)
+		}
 
-	// Register cleanup immediately after the sink exists, BEFORE the admission
-	// assertions below can t.Fatal: an emit failure must still release and join
-	// the forwarder. The reader is joined only if the goroutine was launched.
-	t.Cleanup(func() {
-		releaseReader()
-		active.abandonForwarder()
-		proc.endPrompt(active)
-		if readerStarted {
+		got := make(chan AgentEvent, 64)
+		readFirst := make(chan struct{})
+		resume := make(chan struct{})
+		var closeResume sync.Once
+		releaseReader := func() { closeResume.Do(func() { close(resume) }) }
+		readerDone := make(chan struct{})
+		readerStarted := false
+
+		// Register cleanup immediately after the sink exists, BEFORE the admission
+		// assertions below can t.Fatal: an emit failure must still release and join
+		// the forwarder. The reader is joined only if the goroutine was launched.
+		t.Cleanup(func() {
+			releaseReader()
+			active.abandonForwarder()
+			proc.endPrompt(active)
+			if readerStarted {
+				select {
+				case <-readerDone:
+				case <-time.After(2 * time.Second):
+				}
+			}
 			select {
-			case <-readerDone:
+			case <-active.forwardDone:
 			case <-time.After(2 * time.Second):
 			}
-		}
-		select {
-		case <-active.forwardDone:
-		case <-time.After(2 * time.Second):
-		}
-	})
+		})
 
-	// Non-coalescing plan events plus the terminal Done, all admitted ahead of
-	// the slow consumer.
-	for i := range 6 {
+		// Non-coalescing plan events plus the terminal Done, all admitted ahead of
+		// the slow consumer.
+		for i := range 6 {
+			if !proc.emitPromptEvent(AgentEvent{
+				Type: EventTypePlan, TurnID: "turn-drain", ToolCallID: "plan-" + string(rune('a'+i)),
+			}) {
+				t.Fatalf("emitPromptEvent(plan %d) = false", i)
+			}
+		}
 		if !proc.emitPromptEvent(AgentEvent{
-			Type: EventTypePlan, TurnID: "turn-drain", ToolCallID: "plan-" + string(rune('a'+i)),
+			Type: EventTypeDone, TurnID: "turn-drain",
+			StopReason:       string(PromptStopReasonEndTurn),
+			PromptStopReason: PromptStopReasonEndTurn,
 		}) {
-			t.Fatalf("emitPromptEvent(plan %d) = false", i)
+			t.Fatal("emitPromptEvent(Done) = false")
 		}
-	}
-	if !proc.emitPromptEvent(AgentEvent{
-		Type: EventTypeDone, TurnID: "turn-drain",
-		StopReason:       string(PromptStopReasonEndTurn),
-		PromptStopReason: PromptStopReasonEndTurn,
-	}) {
-		t.Fatal("emitPromptEvent(Done) = false")
-	}
 
-	readerStarted = true
-	go func() {
-		defer close(readerDone)
-		first, ok := <-active.events
-		if !ok {
-			return
-		}
-		got <- first
-		close(readFirst)
-		select {
-		case <-resume:
-		case <-t.Context().Done():
-			return
-		}
-		for {
+		readerStarted = true
+		go func() {
+			defer close(readerDone)
+			first, ok := <-active.events
+			if !ok {
+				return
+			}
+			got <- first
+			close(readFirst)
 			select {
-			case ev, ok := <-active.events:
-				if !ok {
-					return
-				}
-				got <- ev
+			case <-resume:
 			case <-t.Context().Done():
 				return
 			}
-		}
-	}()
-
-	select {
-	case <-readFirst:
-	case <-time.After(2 * time.Second):
-		t.Fatal("slow consumer did not read the first event")
-	}
-
-	// Wait for the one-slot buffer to refill and the forwarder to park on the
-	// next blocked send, then let it settle in the select.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && len(active.events) < 1 {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(100 * time.Millisecond)
-
-	// Mirror boundary.complete(): Done is already admitted, then endPrompt
-	// closes detached and the ingest gate while the pump is still alive.
-	proc.endPrompt(active)
-	releaseReader()
-
-	sawDone := false
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && !sawDone {
-		select {
-		case ev := <-got:
-			if ev.Type == EventTypeDone {
-				sawDone = true
+			for {
+				select {
+				case ev, ok := <-active.events:
+					if !ok {
+						return
+					}
+					got <- ev
+				case <-t.Context().Done():
+					return
+				}
 			}
-		case <-time.After(50 * time.Millisecond):
+		}()
+
+		select {
+		case <-readFirst:
+		case <-time.After(2 * time.Second):
+			t.Fatal("slow consumer did not read the first event")
 		}
-	}
-	if !sawDone {
-		t.Fatal("terminal Done was dropped after detached teardown with a live slow consumer")
-	}
+
+		// Wait for the one-slot buffer to refill and the forwarder to park on the
+		// next blocked send, then let it settle in the select.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && len(active.events) < 1 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(100 * time.Millisecond)
+
+		// Mirror boundary.complete(): Done is already admitted, then endPrompt
+		// closes detached and the ingest gate while the pump is still alive.
+		proc.endPrompt(active)
+		releaseReader()
+
+		sawDone := false
+		deadline = time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) && !sawDone {
+			select {
+			case ev := <-got:
+				if ev.Type == EventTypeDone {
+					sawDone = true
+				}
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		if !sawDone {
+			t.Fatal("terminal Done was dropped after detached teardown with a live slow consumer")
+		}
+	})
 }
