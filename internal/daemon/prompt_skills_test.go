@@ -843,6 +843,52 @@ func TestSessionCommandServiceProjectsAndRevalidatesExactSkillSources(t *testing
 		}
 	})
 
+	t.Run("Should project a live session snapshot after its agent is no longer published", func(t *testing.T) {
+		t.Parallel()
+
+		shared := &skillspkg.Skill{Meta: skillspkg.SkillMeta{Name: "shared"}}
+		registry := &stubSessionCommandSkills{
+			candidates: []skillspkg.CommandCandidate{{
+				Skill: shared, SourceKind: "extension", SourceID: "spec-cycle", Available: true,
+			}},
+			nameErr: fmt.Errorf("%w: %q", skillspkg.ErrAgentNotFound, "swarm-member"),
+		}
+		workspaceResolver := &stubPromptSkillsWorkspaceResolver{resolved: workspacepkg.ResolvedWorkspace{
+			ID: "ws-disabled", RootDir: "/workspace",
+		}}
+		service := newSessionCommandService(
+			registry,
+			func() session.AgentResolver {
+				return stubSessionCommandAgentResolver(func(
+					name string,
+					_ *workspacepkg.ResolvedWorkspace,
+				) (compozyconfig.AgentDef, error) {
+					return compozyconfig.AgentDef{}, fmt.Errorf("%w: %s", workspacepkg.ErrAgentNotAvailable, name)
+				})
+			},
+			func() promptSkillsWorkspaceResolver { return workspaceResolver },
+			nil,
+		)
+		info := &session.Info{ID: "sess-member", AgentName: "swarm-member", WorkspaceID: "ws-disabled"}
+		catalog, err := service.Catalog(t.Context(), info, compozyconfig.AgentDef{
+			Name: "swarm-member", SourcePath: "/extensions/swarm/agents/swarm-member/AGENT.md",
+		})
+		if err != nil {
+			t.Fatalf("Catalog(unpublished agent) error = %v, want the live session snapshot", err)
+		}
+		if !slices.ContainsFunc(catalog.Commands, func(descriptor commandpkg.Descriptor) bool {
+			return descriptor.Skill != nil && descriptor.Skill.Name == "shared"
+		}) {
+			t.Fatalf("Catalog(unpublished agent) commands = %+v, want the shared skill", catalog.Commands)
+		}
+		if _, err := service.Catalog(t.Context(), info, compozyconfig.AgentDef{}); !errors.Is(
+			err,
+			skillspkg.ErrAgentNotFound,
+		) {
+			t.Fatalf("Catalog(unpublished agent without snapshot) error = %v, want ErrAgentNotFound", err)
+		}
+	})
+
 	t.Run("Should use the lazy catalog resolver once it becomes available", func(t *testing.T) {
 		t.Parallel()
 
