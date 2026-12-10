@@ -72,7 +72,8 @@ func (m *panelModel) criticalPath() contracts.PanelBlock {
 			lanes = append(lanes, contracts.PanelNode{ID: id, Title: label, ShortLabel: shortLabel(label)})
 		}
 		span := contracts.PanelSpan{
-			ID: part.ID, Label: part.Title, Lane: layers[part.Layer], Status: part.status, Deps: part.Dependencies,
+			ID: part.ID, Ref: part.ID, Label: part.Title, Lane: layers[part.Layer], Status: part.status,
+			Deps:       part.Dependencies,
 			ShortLabel: shortLabel(part.Title), Detail: part.ID, DurationMS: part.elapsed(),
 		}
 		if part.repairs > 0 {

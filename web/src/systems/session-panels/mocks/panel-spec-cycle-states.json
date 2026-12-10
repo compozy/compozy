@@ -216,6 +216,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -225,6 +226,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -235,6 +237,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -245,6 +248,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -255,6 +259,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -265,6 +270,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -274,6 +280,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -283,6 +290,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -292,6 +300,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -1095,72 +1104,6 @@
                                 "session_id": "sess-builder-s8"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796922660000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796922600000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -1278,6 +1221,72 @@
                                 "lane": "sess-builder-s4",
                                 "at": 1796923020000,
                                 "label": "Landed HTTP export endpoints and signed download URLs"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922660000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922600000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -2124,6 +2133,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -2133,6 +2143,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -2143,6 +2154,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -2153,6 +2165,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -2163,6 +2176,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -2173,6 +2187,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -2183,6 +2198,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -2193,6 +2209,7 @@
                                 "rounds": 1
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -2203,6 +2220,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -3097,104 +3115,6 @@
                                 "session_id": "sess-reviewer-2"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-builder-s7",
-                                "from": 1796922600000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Export history drawer and live download state",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-reviewer-2",
-                                "from": 1796923860000,
-                                "to": 1796924460000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-reviewer-1",
-                                "from": 1796923800000,
-                                "to": 1796924400000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-builder-s9",
-                                "from": 1796921280000,
-                                "to": 1796923260000,
-                                "tone": "done",
-                                "label": "CLI reference, OpenAPI spec and operator guide",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796921220000,
-                                "to": 1796923080000,
-                                "tone": "done",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796921160000,
-                                "to": 1796922900000,
-                                "tone": "done",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -3418,6 +3338,104 @@
                                 "lane": "sess-builder-s9",
                                 "at": 1796924220000,
                                 "label": "Landed CLI reference, OpenAPI spec and operator guide"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-builder-s7",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Export history drawer and live download state",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922600000
+                            },
+                            {
+                                "lane": "sess-reviewer-2",
+                                "to": 1796924460000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923860000
+                            },
+                            {
+                                "lane": "sess-reviewer-1",
+                                "to": 1796924400000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923800000
+                            },
+                            {
+                                "lane": "sess-builder-s9",
+                                "to": 1796923260000,
+                                "tone": "done",
+                                "label": "CLI reference, OpenAPI spec and operator guide",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921280000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796923080000,
+                                "tone": "done",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921220000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796922900000,
+                                "tone": "done",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921160000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -5006,6 +5024,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -5015,6 +5034,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -5025,6 +5045,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -5035,6 +5056,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -5045,6 +5067,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -5056,6 +5079,7 @@
                                 "rounds": 1
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -5065,6 +5089,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -5074,6 +5099,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -5083,6 +5109,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -5833,80 +5860,6 @@
                                 "session_id": "sess-builder-s8"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796922720000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796922660000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796922600000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -6033,6 +5986,80 @@
                                 "lane": "sess-builder-s4",
                                 "at": 1796923020000,
                                 "label": "Landed HTTP export endpoints and signed download URLs"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922720000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922660000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922600000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -6445,6 +6472,7 @@
                                         {
                                             "id": "internal/billing/export_routes.go",
                                             "title": "export_routes.go",
+                                            "subtitle": "Open overlap",
                                             "detail": [
                                                 {
                                                     "type": "section",
@@ -6512,7 +6540,8 @@
                                             "to": 120
                                         }
                                     }
-                                ]
+                                ],
+                                "recorded": true
                             },
                             {
                                 "path": "internal/billing/export_queue.go",
@@ -7021,6 +7050,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -7030,6 +7060,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -7040,6 +7071,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -7050,6 +7082,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -7060,6 +7093,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -7070,6 +7104,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -7080,6 +7115,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -7090,6 +7126,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -7100,6 +7137,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -7973,104 +8011,6 @@
                                 "session_id": "sess-reviewer-2"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796925600000,
-                                "tone": "done",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-reviewer-2",
-                                "from": 1796923860000,
-                                "to": 1796924460000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-reviewer-1",
-                                "from": 1796923800000,
-                                "to": 1796924400000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-builder-s9",
-                                "from": 1796921340000,
-                                "to": 1796923440000,
-                                "tone": "done",
-                                "label": "CLI reference, OpenAPI spec and operator guide",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796921280000,
-                                "to": 1796923260000,
-                                "tone": "done",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s7",
-                                "from": 1796921220000,
-                                "to": 1796923080000,
-                                "tone": "done",
-                                "label": "Export history drawer and live download state",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796921160000,
-                                "to": 1796922900000,
-                                "tone": "done",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -8285,6 +8225,104 @@
                                 "lane": "sess-builder-s9",
                                 "at": 1796924220000,
                                 "label": "Landed CLI reference, OpenAPI spec and operator guide"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796925600000,
+                                "tone": "done",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-reviewer-2",
+                                "to": 1796924460000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923860000
+                            },
+                            {
+                                "lane": "sess-reviewer-1",
+                                "to": 1796924400000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923800000
+                            },
+                            {
+                                "lane": "sess-builder-s9",
+                                "to": 1796923440000,
+                                "tone": "done",
+                                "label": "CLI reference, OpenAPI spec and operator guide",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921340000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796923260000,
+                                "tone": "done",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921280000
+                            },
+                            {
+                                "lane": "sess-builder-s7",
+                                "to": 1796923080000,
+                                "tone": "done",
+                                "label": "Export history drawer and live download state",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921220000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796922900000,
+                                "tone": "done",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921160000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -9784,6 +9822,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -9793,6 +9832,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -9803,6 +9843,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -9813,6 +9854,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -9823,6 +9865,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -9833,6 +9876,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -9843,6 +9887,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -9853,6 +9898,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -9863,6 +9909,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -10710,104 +10757,6 @@
                                 "session_id": "sess-reviewer-2"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-reviewer-2",
-                                "from": 1796923860000,
-                                "to": 1796924460000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-reviewer-1",
-                                "from": 1796923800000,
-                                "to": 1796924400000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-builder-s9",
-                                "from": 1796921340000,
-                                "to": 1796923440000,
-                                "tone": "done",
-                                "label": "CLI reference, OpenAPI spec and operator guide",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796921280000,
-                                "to": 1796923260000,
-                                "tone": "done",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s7",
-                                "from": 1796921220000,
-                                "to": 1796923080000,
-                                "tone": "done",
-                                "label": "Export history drawer and live download state",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796921160000,
-                                "to": 1796922900000,
-                                "tone": "done",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -11022,6 +10971,104 @@
                                 "lane": "sess-builder-s9",
                                 "at": 1796924220000,
                                 "label": "Landed CLI reference, OpenAPI spec and operator guide"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-reviewer-2",
+                                "to": 1796924460000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923860000
+                            },
+                            {
+                                "lane": "sess-reviewer-1",
+                                "to": 1796924400000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923800000
+                            },
+                            {
+                                "lane": "sess-builder-s9",
+                                "to": 1796923440000,
+                                "tone": "done",
+                                "label": "CLI reference, OpenAPI spec and operator guide",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921340000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796923260000,
+                                "tone": "done",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921280000
+                            },
+                            {
+                                "lane": "sess-builder-s7",
+                                "to": 1796923080000,
+                                "tone": "done",
+                                "label": "Export history drawer and live download state",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921220000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796922900000,
+                                "tone": "done",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921160000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -12347,6 +12394,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -12355,6 +12403,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -12364,6 +12413,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -12373,6 +12423,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -12382,6 +12433,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -12391,6 +12443,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -12400,6 +12453,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -12409,6 +12463,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -12418,6 +12473,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -12899,21 +12955,21 @@
                                 "session_id": "sess-conductor"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            }
-                        ],
                         "range": {
                             "from": 1796920800000,
                             "to": 1796926140000
                         },
-                        "replay": true
+                        "replay": true,
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            }
+                        ]
                     },
                     {
                         "type": "activity_log",
@@ -13388,6 +13444,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -13397,6 +13454,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -13407,6 +13465,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -13417,6 +13476,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -13427,6 +13487,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -13437,6 +13498,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -13447,6 +13509,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -13457,6 +13520,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -13467,6 +13531,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -14340,104 +14405,6 @@
                                 "session_id": "sess-reviewer-2"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-reviewer-2",
-                                "from": 1796923860000,
-                                "to": 1796924460000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-reviewer-1",
-                                "from": 1796923800000,
-                                "to": 1796924400000,
-                                "tone": "done",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-builder-s9",
-                                "from": 1796921340000,
-                                "to": 1796923440000,
-                                "tone": "done",
-                                "label": "CLI reference, OpenAPI spec and operator guide",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796921280000,
-                                "to": 1796923260000,
-                                "tone": "done",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s7",
-                                "from": 1796921220000,
-                                "to": 1796923080000,
-                                "tone": "done",
-                                "label": "Export history drawer and live download state",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796921160000,
-                                "to": 1796922900000,
-                                "tone": "done",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -14652,6 +14619,104 @@
                                 "lane": "sess-builder-s9",
                                 "at": 1796924220000,
                                 "label": "Landed CLI reference, OpenAPI spec and operator guide"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-reviewer-2",
+                                "to": 1796924460000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923860000
+                            },
+                            {
+                                "lane": "sess-reviewer-1",
+                                "to": 1796924400000,
+                                "tone": "done",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923800000
+                            },
+                            {
+                                "lane": "sess-builder-s9",
+                                "to": 1796923440000,
+                                "tone": "done",
+                                "label": "CLI reference, OpenAPI spec and operator guide",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921340000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796923260000,
+                                "tone": "done",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921280000
+                            },
+                            {
+                                "lane": "sess-builder-s7",
+                                "to": 1796923080000,
+                                "tone": "done",
+                                "label": "Export history drawer and live download state",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921220000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796922900000,
+                                "tone": "done",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921160000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -16228,6 +16293,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -16237,6 +16303,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -16247,6 +16314,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -16257,6 +16325,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -16267,6 +16336,7 @@
                                 "rounds": 1
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -16277,6 +16347,7 @@
                                 "detail": "S5"
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -16287,6 +16358,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -16297,6 +16369,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -16307,6 +16380,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -17187,104 +17261,6 @@
                                 "session_id": "sess-reviewer-2"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-reviewer-2",
-                                "from": 1796923860000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-reviewer-1",
-                                "from": 1796923800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Reviewer",
-                                "detail": "claude-fable-5-2"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796922600000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s9",
-                                "from": 1796921280000,
-                                "to": 1796923260000,
-                                "tone": "done",
-                                "label": "CLI reference, OpenAPI spec and operator guide",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796921220000,
-                                "to": 1796923080000,
-                                "tone": "done",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s7",
-                                "from": 1796921160000,
-                                "to": 1796922900000,
-                                "tone": "done",
-                                "label": "Export history drawer and live download state",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796921100000,
-                                "to": 1796922720000,
-                                "tone": "done",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -17508,6 +17484,104 @@
                                 "lane": "sess-builder-s9",
                                 "at": 1796924220000,
                                 "label": "Landed CLI reference, OpenAPI spec and operator guide"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-reviewer-2",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923860000
+                            },
+                            {
+                                "lane": "sess-reviewer-1",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Reviewer",
+                                "detail": "claude-fable-5-2",
+                                "from": 1796923800000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922600000
+                            },
+                            {
+                                "lane": "sess-builder-s9",
+                                "to": 1796923260000,
+                                "tone": "done",
+                                "label": "CLI reference, OpenAPI spec and operator guide",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921280000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796923080000,
+                                "tone": "done",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921220000
+                            },
+                            {
+                                "lane": "sess-builder-s7",
+                                "to": 1796922900000,
+                                "tone": "done",
+                                "label": "Export history drawer and live download state",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921160000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796922720000,
+                                "tone": "done",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921100000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
@@ -18765,6 +18839,7 @@
                         ],
                         "spans": [
                             {
+                                "ref": "S1",
                                 "id": "S1",
                                 "lane": "layer-1",
                                 "label": "Export job schema and SQLite migration",
@@ -18774,6 +18849,7 @@
                                 "detail": "S1"
                             },
                             {
+                                "ref": "S2",
                                 "id": "S2",
                                 "lane": "layer-1",
                                 "label": "Streaming CSV and Parquet writer",
@@ -18784,6 +18860,7 @@
                                 "detail": "S2"
                             },
                             {
+                                "ref": "S3",
                                 "id": "S3",
                                 "lane": "layer-1",
                                 "label": "Audit ledger event emitter and retention",
@@ -18794,6 +18871,7 @@
                                 "detail": "S3"
                             },
                             {
+                                "ref": "S4",
                                 "id": "S4",
                                 "lane": "layer-1",
                                 "label": "HTTP export endpoints and signed download URLs",
@@ -18804,6 +18882,7 @@
                                 "detail": "S4"
                             },
                             {
+                                "ref": "S5",
                                 "id": "S5",
                                 "lane": "layer-1",
                                 "label": "Async export queue runner and retry policy",
@@ -18814,6 +18893,7 @@
                                 "rounds": 1
                             },
                             {
+                                "ref": "S6",
                                 "id": "S6",
                                 "lane": "layer-2",
                                 "label": "Export dialog with format and range controls",
@@ -18823,6 +18903,7 @@
                                 "detail": "S6"
                             },
                             {
+                                "ref": "S7",
                                 "id": "S7",
                                 "lane": "layer-2",
                                 "label": "Export history drawer and live download state",
@@ -18832,6 +18913,7 @@
                                 "detail": "S7"
                             },
                             {
+                                "ref": "S8",
                                 "id": "S8",
                                 "lane": "layer-2",
                                 "label": "Billing settings export permissions panel",
@@ -18841,6 +18923,7 @@
                                 "detail": "S8"
                             },
                             {
+                                "ref": "S9",
                                 "id": "S9",
                                 "lane": "layer-3",
                                 "label": "CLI reference, OpenAPI spec and operator guide",
@@ -19583,72 +19666,6 @@
                                 "session_id": "sess-builder-s8"
                             }
                         ],
-                        "spans": [
-                            {
-                                "lane": "sess-conductor",
-                                "from": 1796920800000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Orchestrating",
-                                "detail": "claude-opus-5-5"
-                            },
-                            {
-                                "lane": "sess-builder-s8",
-                                "from": 1796922720000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Billing settings export permissions panel",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s6",
-                                "from": 1796922660000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Export dialog with format and range controls",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s5",
-                                "from": 1796922600000,
-                                "to": 1796926140000,
-                                "tone": "running",
-                                "label": "Async export queue runner and retry policy",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s4",
-                                "from": 1796921040000,
-                                "to": 1796922540000,
-                                "tone": "done",
-                                "label": "HTTP export endpoints and signed download URLs",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s3",
-                                "from": 1796920980000,
-                                "to": 1796922360000,
-                                "tone": "done",
-                                "label": "Audit ledger event emitter and retention",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s2",
-                                "from": 1796920920000,
-                                "to": 1796922180000,
-                                "tone": "done",
-                                "label": "Streaming CSV and Parquet writer",
-                                "detail": "gpt-6.2-sol"
-                            },
-                            {
-                                "lane": "sess-builder-s1",
-                                "from": 1796920860000,
-                                "to": 1796922000000,
-                                "tone": "done",
-                                "label": "Export job schema and SQLite migration",
-                                "detail": "gpt-6.2-sol"
-                            }
-                        ],
                         "marks": [
                             {
                                 "lane": "sess-builder-s1",
@@ -19775,6 +19792,72 @@
                                 "lane": "sess-builder-s4",
                                 "at": 1796923020000,
                                 "label": "Landed HTTP export endpoints and signed download URLs"
+                            }
+                        ],
+                        "spans": [
+                            {
+                                "lane": "sess-conductor",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Orchestrating",
+                                "detail": "claude-opus-5-5",
+                                "from": 1796920800000
+                            },
+                            {
+                                "lane": "sess-builder-s8",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Billing settings export permissions panel",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922720000
+                            },
+                            {
+                                "lane": "sess-builder-s6",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Export dialog with format and range controls",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922660000
+                            },
+                            {
+                                "lane": "sess-builder-s5",
+                                "to": 1796926140000,
+                                "tone": "running",
+                                "label": "Async export queue runner and retry policy",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796922600000
+                            },
+                            {
+                                "lane": "sess-builder-s4",
+                                "to": 1796922540000,
+                                "tone": "done",
+                                "label": "HTTP export endpoints and signed download URLs",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796921040000
+                            },
+                            {
+                                "lane": "sess-builder-s3",
+                                "to": 1796922360000,
+                                "tone": "done",
+                                "label": "Audit ledger event emitter and retention",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920980000
+                            },
+                            {
+                                "lane": "sess-builder-s2",
+                                "to": 1796922180000,
+                                "tone": "done",
+                                "label": "Streaming CSV and Parquet writer",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920920000
+                            },
+                            {
+                                "lane": "sess-builder-s1",
+                                "to": 1796922000000,
+                                "tone": "done",
+                                "label": "Export job schema and SQLite migration",
+                                "detail": "gpt-6.2-sol",
+                                "from": 1796920860000
                             }
                         ]
                     },
