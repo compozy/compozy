@@ -97,7 +97,7 @@ func admittedTurnID(result contracts.SessionPromptResult) string {
 
 func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	switch code {
-	case "message_hop_limit", "message_rate_limited", "session_not_active",
+	case "message_hop_limit", "message_rate_limited", "session_archived", "session_not_active",
 		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
 		return wakeSettlement{state: wakeRefused, reason: code}, true
 	case "session_in_later":
