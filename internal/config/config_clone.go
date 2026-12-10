@@ -32,6 +32,7 @@ func CloneConfig(source *Config) Config {
 		source.Extensions.Resources.AllowedKinds...,
 	)
 	cloned.Tools.Policy.TrustedSources = cloneStrings(source.Tools.Policy.TrustedSources)
+	cloned.Session.Move.IgnoredRegenerable = cloneStrings(source.Session.Move.IgnoredRegenerable)
 	cloned.Session.Attachments.AllowedMIME = cloneStrings(source.Session.Attachments.AllowedMIME)
 	cloned.Automation = cloneAutomationConfig(source.Automation)
 	cloned.Loops = cloneLoopsConfig(&source.Loops)

@@ -68,6 +68,8 @@ type Service struct {
 	exits               map[string]*exitOperationControl
 	trash               *trashCollector
 	renameCheckout      func(string, string) error
+
+	allowMoveLoopbackHTTP bool
 }
 
 type Option func(*Service)
@@ -209,4 +211,9 @@ func (s *Service) Close() {
 	if s.pullRequests != nil {
 		s.pullRequests.Close()
 	}
+}
+
+// WithMoveLoopbackHTTPForTests permits IP loopback HTTP in move fixtures.
+func WithMoveLoopbackHTTPForTests() Option {
+	return func(s *Service) { s.allowMoveLoopbackHTTP = true }
 }

@@ -7,6 +7,49 @@ import (
 	"time"
 )
 
+type EmptyResult struct{}
+
+type EmptyState struct {
+	Title string `json:"title"`
+	Hint  string `json:"hint,omitempty"`
+	Icon  string `json:"icon,omitempty"`
+}
+
+type ErrorCode string
+
+type EventPostRecordPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type EventPostRecordPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	LineageKind     string          `json:"lineage_kind,omitempty"`
+	ParentSessionID string          `json:"parent_session_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	SessionName     string          `json:"session_name,omitempty"`
+	SessionType     string          `json:"session_type,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	Workspace       string          `json:"workspace,omitempty"`
+	WorktreeID      string          `json:"worktree_id,omitempty"`
+	ACPSessionID    string          `json:"acp_session_id,omitempty"`
+	State           string          `json:"state,omitempty"`
+	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string          `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	TurnID          string          `json:"turn_id,omitempty"`
+	RecordType      string          `json:"record_type,omitempty"`
+	Sequence        int64           `json:"sequence,omitempty"`
+	Content         json.RawMessage `json:"content,omitempty"`
+}
+
+type EventPreRecordPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 type EventPreRecordPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -74,17 +117,37 @@ type ExtensionCommandSpec struct {
 	Flags   map[string]string `json:"flags,omitempty"`
 }
 
+type ExtensionComponentListItem struct {
+	Extension   string                   `json:"extension"`
+	ID          string                   `json:"id"`
+	OpenUIName  string                   `json:"openui_name"`
+	Live        bool                     `json:"live"`
+	Status      ExtensionComponentStatus `json:"status"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Tools       []string                 `json:"tools"`
+	Args        []string                 `json:"args"`
+}
+
+type ExtensionComponentStatus string
+
 type ExtensionManifestSummary struct {
-	Name              string   `json:"name"`
-	Version           string   `json:"version"`
-	Description       string   `json:"description,omitempty"`
-	MinCompozyVersion string   `json:"min_compozy_version"`
-	Provides          []string `json:"provides"`
-	Permissions       []string `json:"permissions"`
+	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
+	Name                 string                       `json:"name"`
+	Version              string                       `json:"version"`
+	Description          string                       `json:"description,omitempty"`
+	MinCompozyVersion    string                       `json:"min_compozy_version"`
+	Provides             []string                     `json:"provides"`
+	Permissions          []string                     `json:"permissions"`
 }
 
 type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
+}
+
+type ExtensionSessionTurn struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
 }
 
 type ExtensionToolCallRequest struct {
@@ -92,6 +155,8 @@ type ExtensionToolCallRequest struct {
 	Handler          string                       `json:"handler"`
 	SessionID        string                       `json:"session_id,omitempty"`
 	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
 	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
 	Input            json.RawMessage              `json:"input"`
 }
@@ -108,6 +173,7 @@ type ExtensionToolRuntimeDescriptor struct {
 	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
 	Preview             string                `json:"preview,omitempty"`
 	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
+	ResultComponent     string                `json:"result_component,omitempty"`
 	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
 	InputSchemaDigest   string                `json:"input_schema_digest"`
 	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
@@ -149,77 +215,3 @@ type FailureHealth struct {
 }
 
 type FailureKind string
-
-type FireLimitConfig struct {
-	Max    int    `json:"max"`
-	Window string `json:"window"`
-}
-
-type ForgeCapabilitiesRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-}
-
-type ForgeCapabilitiesResponse struct {
-	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
-	Served              bool       `json:"served"`
-	Available           bool       `json:"available"`
-	Winner              string     `json:"winner,omitempty"`
-	Provider            string     `json:"provider,omitempty"`
-	ServedRemote        string     `json:"served_remote,omitempty"`
-	RequestNoun         string     `json:"request_noun,omitempty"`
-	OpenActionLabel     string     `json:"open_action_label,omitempty"`
-	ViewActionLabel     string     `json:"view_action_label,omitempty"`
-	SupportsDraft       bool       `json:"supports_draft,omitempty"`
-	CompareURLTemplate  string     `json:"compare_url_template,omitempty"`
-	TemplatePaths       []string   `json:"template_paths,omitempty"`
-	CredentialSource    string     `json:"credential_source,omitempty"`
-	DefaultBranch       string     `json:"default_branch,omitempty"`
-	Cause               string     `json:"cause,omitempty"`
-	RetryAfter          *time.Time `json:"retry_after,omitempty"`
-}
-
-type ForgeChecks struct {
-	State       string   `json:"state"`
-	Passed      int      `json:"passed"`
-	Failed      int      `json:"failed"`
-	Pending     int      `json:"pending"`
-	FailedNames []string `json:"failed_names"`
-}
-
-type ForgePRCandidate struct {
-	HeadRepository string `json:"head_repository,omitempty"`
-	Number         int    `json:"number"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url"`
-	Branch         string `json:"branch"`
-	State          string `json:"state"`
-}
-
-type ForgePRCreateRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Head       string   `json:"head"`
-	HeadSHA    string   `json:"head_sha,omitempty"`
-	Base       string   `json:"base"`
-	Title      string   `json:"title"`
-	Body       string   `json:"body,omitempty"`
-	Draft      bool     `json:"draft,omitempty"`
-}
-
-type ForgePRCreateResponse struct {
-	Status string `json:"status"`
-	Number int    `json:"number,omitempty"`
-	URL    string `json:"url,omitempty"`
-	Cause  string `json:"cause,omitempty"`
-}
-
-type ForgePRReadRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Number     int      `json:"number"`
-}
-
-type ForgePRSearchRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Query      string   `json:"query,omitempty"`
-	Page       int      `json:"page,omitempty"`
-	Limit      int      `json:"limit,omitempty"`
-}

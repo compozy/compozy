@@ -83,8 +83,8 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 	repositories := make(map[string]string)
 	keys := make([]PullRequestKey, 0, len(inspections))
 	active := make(map[PullRequestKey]bool)
-	for _, inspection := range inspections {
-		item := inspection.Worktree
+	for index := range inspections {
+		item := &inspections[index].Worktree
 		if item.Branch == "" {
 			continue
 		}
@@ -113,7 +113,7 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 	}
 	entries := s.readDisplayPullRequests(ctx, keys, active)
 	for index := range inspections {
-		item := inspections[index].Worktree
+		item := &inspections[index].Worktree
 		key := PullRequestKey{item.WorkspaceID, repositories[item.WorkspaceID], item.Branch}
 		inspections[index].ForgeStatus = entries[key].Facts
 	}

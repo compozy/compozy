@@ -1,0 +1,210 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+const (
+	fieldSummary = "summary"
+	system       = "system"
+	fieldText    = "text"
+)
+
+const (
+	maxMessageBytes = 32 * 1024
+	kindNote        = "note"
+	kindBlocked     = "blocked"
+	kindError       = "error"
+	kindDone        = "done"
+)
+
+type postInput struct {
+	Text      string         `json:"text"`
+	Kind      string         `json:"kind,omitempty"`
+	Captures  []captureInput `json:"captures,omitempty"`
+	RequestID string         `json:"request_id"`
+	SwarmID   string         `json:"swarm_id,omitempty"`
+}
+
+type doneInput struct {
+	Summary   string         `json:"summary"`
+	Captures  []captureInput `json:"captures,omitempty"`
+	RequestID string         `json:"request_id"`
+}
+
+type postResult struct {
+	Seq      int           `json:"seq"`
+	Woken    []string      `json:"woken"`
+	NotWoken []wakeOutcome `json:"not_woken"`
+	Warnings []string      `json:"warnings"`
+}
+
+type doneResult struct {
+	Seq        int    `json:"seq"`
+	Assignment string `json:"assignment"`
+	worktreeReport
+	Woken []string `json:"woken"`
+}
+
+type worktreeReport struct {
+	Branch      string `json:"branch,omitempty"`
+	Ahead       *int   `json:"ahead,omitempty"`
+	Uncommitted *int   `json:"uncommitted,omitempty"`
+}
+
+type wakeOutcome struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+type postReceipt struct {
+	Seq      int            `json:"seq"`
+	Targets  []postTarget   `json:"targets"`
+	Warnings []string       `json:"warnings"`
+	Worktree worktreeReport `json:"worktree"`
+}
+
+type postTarget struct {
+	wakeOutcome
+	WakeID int64 `json:"wake_id,omitzero"`
+}
+
+func post(ctx context.Context, c call, in postInput) (postResult, error) {
+	kind := firstNonempty(in.Kind, kindNote)
+	switch kind {
+	case kindNote, kindBlocked, kindError:
+	default:
+		return postResult{}, invalid("kind", "use note, blocked, or error")
+	}
+	if in.RequestID == "" && c.caller.Kind == callerHuman && c.subject != "" && c.invocation != "" {
+		in.RequestID = c.invocation
+	}
+	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
+		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
+	}, time.Now())
+	return result, err
+}
+
+func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
+	result, worktree, err := sendMessage(ctx, c, "", messageDraft{
+		body: in.Summary, kind: kindDone, requestID: in.RequestID, captures: in.Captures,
+	}, time.Now())
+	if err != nil {
+		return doneResult{}, err
+	}
+	return doneResult{Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree, Woken: result.Woken}, nil
+}
+
+func sendMessage(
+	ctx context.Context, c call, requested string, draft messageDraft, now time.Time,
+) (postResult, worktreeReport, error) {
+	if err := validateMessage(draft); err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	a, err := messageActor(ctx, c)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	if err := authorizeMessage(a, draft.kind); err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	a.swarmID, err = resolveSwarm(a, requested)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	draft.author, draft.role = a.name, a.role
+	worktree, err := prepareReport(ctx, c, a, &draft)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	return dispatchMessage(ctx, c, a, draft, worktree, now)
+}
+
+func messageActor(ctx context.Context, c call) (actor, error) {
+	a, err := c.actor(ctx)
+	if err != nil || a.memberState != stateAdding {
+		return a, err
+	}
+	// The first turn can call a tool before the add handler records admission.
+	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	if err != nil {
+		return a, err
+	}
+	defer unlock()
+	return c.actor(ctx)
+}
+
+func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (worktreeReport, error) {
+	if draft.kind == kindDone {
+		draft.requestID = "done:" + draft.requestID
+		if _, found, err := lookupPost(ctx, c.db, a.swarmID, *draft); err != nil || found {
+			return worktreeReport{}, err
+		}
+		return readWorktreeReport(ctx, c, a)
+	}
+	draft.requestID = "post:" + draft.requestID
+	return worktreeReport{}, nil
+}
+
+func dispatchMessage(
+	ctx context.Context, c call, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
+) (postResult, worktreeReport, error) {
+	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	defer unlock()
+	var receipt postReceipt
+	var reserved []int64
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
+		var err error
+		receipt, reserved, err = recordPost(ctx, tx, c, a, draft, worktree, now)
+		return err
+	})
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	for _, id := range reserved {
+		if err := deliverWake(ctx, c, id, promptPending); err != nil {
+			slog.WarnContext(ctx, "Swarm wake dispatch interrupted", "wake_id", id, "error", err)
+		}
+	}
+	if err := sendWakeNotice(ctx, c, a.swarmID, now); err != nil {
+		slog.WarnContext(ctx, "Swarm lead notice interrupted", "swarm_id", a.swarmID, "error", err)
+	}
+	result, err := readPostOutcome(ctx, c.db, receipt)
+	return result, receipt.Worktree, err
+}
+
+func validateMessage(draft messageDraft) error {
+	field := fieldText
+	if draft.kind == kindDone {
+		field = fieldSummary
+	}
+	switch {
+	case strings.TrimSpace(draft.body) == "":
+		return invalid(field, "provide a message")
+	case len(draft.body) > maxMessageBytes:
+		return tooLarge(field, "bytes", maxMessageBytes, len(draft.body))
+	default:
+		return requireRequestID(draft.requestID)
+	}
+}
+
+func authorizeMessage(a actor, kind string) error {
+	if a.role == roleReader || (kind == kindDone && (a.role == roleLead || a.role == roleOperator)) {
+		required := "a swarm participant or the operator"
+		if kind == kindDone {
+			required = "a member or helper (the lead can use ext__swarm__finish)"
+		}
+		return forbidden(required)
+	}
+	if a.role != roleOperator && a.memberState != stateLive {
+		return failure("not_a_participant", "This action requires a live swarm participant.", nil)
+	}
+	return nil
+}

@@ -98,6 +98,7 @@ export function SessionAttachmentGallery({
                 filename={item.filename}
                 extension={item.extension}
                 sizeLabel={item.sizeLabel}
+                unavailableLabel={item.unavailableLabel}
               />
             )}
           </li>

@@ -17,6 +17,7 @@ import (
 type SessionManagerDeps struct {
 	PermissionWaitResolver  acp.PermissionWaitResolver
 	HomePaths               compozyconfig.HomePaths
+	ComponentLifetimeID     string
 	Logger                  *slog.Logger
 	Notifier                session.Notifier
 	SpawnWakeNotifier       session.SpawnWakeNotifier
@@ -71,6 +72,7 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 	state.sessionWindowReconciler = reconciler
 	return SessionManagerDeps{
 		HomePaths:              d.homePaths,
+		ComponentLifetimeID:    state.componentLifetimeID,
 		PermissionWaitResolver: instancePermissionWaitResolver(state),
 		Logger:                 state.logger,
 		Notifier:               d.sessionNotifier(state),

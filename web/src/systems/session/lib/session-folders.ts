@@ -6,7 +6,7 @@ import {
   type SessionThreadModel,
 } from "./session-list-threads";
 import { sessionComputerOf, sessionRowKeyFor } from "./session-row-ref";
-import type { SessionFoldSet } from "./session-sidebar-scope";
+import type { SessionFoldSet, SessionThreadFoldSet } from "./session-sidebar-scope";
 
 /** One folder with the provenance threads it holds on the current page. */
 export interface SessionFolderSection {
@@ -86,7 +86,7 @@ export function sectionsVisibleThreads(
 /** Row ids on screen in order across folders and the root. */
 export function sectionsVisibleOrder(
   sections: SessionListSections,
-  collapsedThreads: SessionFoldSet,
+  collapsedThreads: SessionThreadFoldSet,
   collapsedFolders: SessionFoldSet,
   forceExpanded: boolean
 ): string[] {
@@ -97,7 +97,7 @@ export function sectionsVisibleOrder(
 }
 
 export interface VisibleSessionOrderOptions {
-  collapsedThreadIds: SessionFoldSet;
+  collapsedThreadIds: SessionThreadFoldSet;
   /** The flat list's folders once loaded; without them the list renders flat. */
   folders?: readonly SessionFolderPayload[];
   folderOf?: ReadonlyMap<string, string | null>;

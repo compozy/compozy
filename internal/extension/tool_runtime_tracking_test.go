@@ -94,13 +94,13 @@ type extensionToolCallTrackerStub struct {
 
 func (s *extensionToolCallTrackerStub) BeginExtensionToolCall(
 	ctx context.Context,
-	extensionName string,
-	sessionID string,
+	key InstanceKey,
+	req toolspkg.ExtensionToolCallRequest,
 ) (string, func(), error) {
 	if ctx == nil || ctx.Err() != nil {
 		return "", nil, errors.New("unexpected tracking context")
 	}
-	if extensionName != "question-tool" || sessionID != "sess-1" {
+	if key.Name != "question-tool" || req.SessionID != "sess-1" {
 		return "", nil, errors.New("unexpected tracking scope")
 	}
 	return "inv-1", func() { s.finished++ }, nil

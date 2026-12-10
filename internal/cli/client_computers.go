@@ -21,6 +21,7 @@ type computerCommandClient interface {
 	AvailableComputers(context.Context) (contract.AvailableComputersResponse, error)
 	AddAccountComputer(context.Context, remoteproto.ComputerID) (contract.Computer, error)
 	GetComputer(context.Context, remoteproto.ComputerID) (contract.Computer, error)
+	GetComputerIdentity(context.Context, remoteproto.ComputerID) (contract.RuntimeIdentityPayload, error)
 	PatchComputer(context.Context, remoteproto.ComputerID, contract.PatchComputerRequest) (contract.Computer, error)
 	RemoveComputer(context.Context, remoteproto.ComputerID, bool, bool) (contract.RemoveComputerResponse, error)
 	RemoveComputerRoute(context.Context, remoteproto.ComputerID, string) error
@@ -86,6 +87,13 @@ func (c *daemonClient) GetComputer(
 	id remoteproto.ComputerID,
 ) (result contract.Computer, err error) {
 	err = c.doJSON(ctx, http.MethodGet, computerResourcePath(id), nil, nil, &result)
+	return result, err
+}
+
+func (c *daemonClient) GetComputerIdentity(
+	ctx context.Context, id remoteproto.ComputerID,
+) (result contract.RuntimeIdentityPayload, err error) {
+	err = c.doJSON(ctx, http.MethodGet, "/c/"+url.PathEscape(string(id))+"/api/status/identity", nil, nil, &result)
 	return result, err
 }
 

@@ -67,6 +67,11 @@ func (m *Manager) dispatchGoalCommand(
 	if err := m.RequireGoalSupported(ctx, req.target); err != nil {
 		return GoalDispatchDecision{}, true, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, req.target, moveWrite)
+	if err != nil {
+		return GoalDispatchDecision{}, true, err
+	}
+	defer releaseMove()
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, req.target)
 	if err != nil {
 		return GoalDispatchDecision{}, true, err

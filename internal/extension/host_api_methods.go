@@ -47,6 +47,8 @@ func hostAPIMethodHandlers(handler *HostAPIHandler) map[string]hostAPIMethodFunc
 		string(extensioncontract.HostAPIMethodAgentsHeartbeatWake):     handler.handleAgentsHeartbeatWake,
 		hostAPISkillsListPath:                                          handler.handleSkillsList,
 	}
+	handlers[string(extensioncontract.HostAPIMethodWorktreesGet)] = handler.handleWorktreesGet
+	handlers[string(extensioncontract.HostAPIMethodWorktreesRemove)] = handler.handleWorktreesRemove
 	registerHostAPISessionMethodHandlers(handler, handlers)
 	registerHostAPIClarifyMethodHandler(handler, handlers)
 	registerHostAPIViewMethodHandler(handler, handlers)
@@ -58,14 +60,18 @@ func registerHostAPISessionMethodHandlers(
 	handlers map[string]hostAPIMethodFunc,
 ) {
 	handlers[hostAPISessionsCreatePath] = handler.handleSessionsCreate
+	handlers[string(extensioncontract.HostAPIMethodSessionsChildCreate)] = handler.handleSessionsChildCreate
+	handlers[string(extensioncontract.HostAPIMethodSessionsAnnotate)] = handler.handleSessionsAnnotate
 	handlers[hostAPISessionsEventsPath] = handler.handleSessionsEvents
 	handlers[string(extensioncontract.HostAPIMethodSessionsRead)] = handler.handleSessionsRead
 	handlers[string(extensioncontract.HostAPIMethodSessionsVerdict)] = handler.handleSessionsVerdict
 	handlers[string(extensioncontract.HostAPIMethodSessionsUsage)] = handler.handleSessionsUsage
+	handlers[string(extensioncontract.HostAPIMethodSessionsUsageSummary)] = handler.handleSessionsUsageSummary
 	handlers[string(extensioncontract.HostAPIMethodSessionsSoulRefresh)] = handler.handleSessionsSoulRefresh
 	handlers[string(extensioncontract.HostAPIMethodSessionsHealthGet)] = handler.handleSessionsHealthGet
 	handlers[hostAPISessionsListPath] = handler.handleSessionsList
 	handlers[hostAPISessionsPromptPath] = handler.handleSessionsPrompt
+	handlers[string(extensioncontract.HostAPIMethodSessionsPromptStatus)] = handler.handleSessionsPromptStatus
 	handlers[string(extensioncontract.HostAPIMethodSessionsRuntimeSet)] = handler.handleSessionsRuntimeSet
 	handlers[string(extensioncontract.HostAPIMethodSessionsRuntimeClear)] = handler.handleSessionsRuntimeClear
 	handlers[hostAPISessionsInputsListPath] = handler.handleSessionsInputsList

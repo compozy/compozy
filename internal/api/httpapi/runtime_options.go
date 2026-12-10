@@ -99,3 +99,7 @@ func WithSessionMonitorService(service core.SessionMonitorService) Option {
 func WithSessionProcessService(service core.SessionProcessService) Option {
 	return func(server *Server) { server.sessionProcesses = service }
 }
+
+func WithSessionComponentService(service core.SessionComponentService) Option {
+	return func(server *Server) { server.sessionComponents = service }
+}

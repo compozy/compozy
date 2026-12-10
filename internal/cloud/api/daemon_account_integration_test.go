@@ -431,6 +431,7 @@ type daemonAccountBoot struct {
 	direct         bool
 	automation     bool
 	signInRequired bool
+	edit           func(*config.OverlayEditor) error
 }
 
 func startConfiguredDaemonAccount(
@@ -481,7 +482,13 @@ func startConfiguredDaemonAccount(
 				return err
 			}
 		}
-		return editor.SetValue([]string{"user_scope", "work_dir"}, home)
+		if err := editor.SetValue([]string{"user_scope", "work_dir"}, home); err != nil {
+			return err
+		}
+		if boot.edit != nil {
+			return boot.edit(editor)
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)

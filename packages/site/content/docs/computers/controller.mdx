@@ -50,6 +50,35 @@ An SSH computer with a live connection remains eligible when a service warning a
 
 Set `computers.local_run_agents` to `false` once you have added a remote computer. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
 
+## Move a session to another computer
+
+Use **Continue on another computer** to move a session that already runs, with its conversation and
+its code, from one linked computer to another. The controller runs the move: it can move a session
+from this computer to a linked computer, back to this computer, or between two linked computers. The
+computer the session leaves keeps a read-only copy that points to the new location.
+
+```sh
+compozy session move-to-computer sess_1234 --to devbox
+compozy session move-to-computer sess_5678 --computer devbox --to local
+compozy session move-to-computer list --open
+```
+
+A move needs Compozy Pro, a release on each computer that supports session moves, and a target that
+is connected and runs agents. The target confirms the source computer's identity with the signing
+key that Compozy Cloud publishes in the account computer list. If it cannot read that key, the move
+is refused with `move_source_key_unavailable`. If the key does not match, or the source's key
+changes before the source commits the move, the move ends with `move_source_key_invalid`. Link the
+source computer again, then try again. After the commit, the target uses the key it saved at
+prepare, so the move finishes even when the source is offline.
+
+The controller calls the computers through `/c/{computer_id}` with your device's scopes. A move
+needs `sessions:operate`, `terminal:operate`, and `files:write` on the source, and
+`sessions:operate` and `files:write` on the target. The experimental peer `decide` operation uses all
+three source scopes to sign a decision. A device without the required scopes gets
+`move_scope_missing`. A browser on a hosted route can read a move's status only.
+
+See [Continue on another computer](/docs/sessions#continue-on-another-computer) for the full flow.
+
 ## Use the controller API
 
 Local HTTP and UDS expose the same `/api/computers` registry. Subscribe to `GET /api/computers/stream` for `computer.changed` events. Reconnect with the last event ID. After a `stream_reset`, fetch the registry again.

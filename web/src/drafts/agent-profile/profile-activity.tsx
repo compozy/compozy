@@ -1,15 +1,7 @@
 /** The agent's payoff in numbers: how much it did, when, and what it cost. */
 import { useState } from "react";
 
-import {
-  DayAreaChart,
-  DayStackedBars,
-  Eyebrow,
-  Panel,
-  PillGroup,
-  Section,
-  StatusBreakdown,
-} from "@compozy/ui";
+import { Chart, Eyebrow, Panel, PillGroup, Section, StatusBreakdown } from "@compozy/ui";
 
 import {
   HOME_OUTCOMES_LEGEND_CLASS,
@@ -29,15 +21,12 @@ const SERIES = [
   { key: "quiet", label: "Nothing new", fill: "var(--color-bar-fill)" },
   { key: "reported", label: "Told you something", fill: "var(--color-viz-bar)" },
   { key: "needed", label: "Needed you", fill: "var(--color-fg)" },
-];
+] as const;
 
 const WINDOWS = [
   { value: "7", label: "7 days" },
   { value: "30", label: "30 days" },
 ];
-
-/** Lets the first and last date labels sit past the plot's edge. */
-const CHART_CLASS = "min-w-0 [&_.recharts-surface]:overflow-visible";
 
 /** The dashboard's chart headline: the number, then what it means on one line. */
 function Headline({ value, note }: { value: string; note: string }) {
@@ -79,15 +68,19 @@ export function ActivitySection({ data }: { data: ProfileData }) {
       >
         <Panel bodyClassName="flex flex-col gap-3">
           <Headline note={unit ? `${unit} · ${sub}` : sub} value={value} />
-          <div className={CHART_CLASS}>
-            <DayStackedBars
-              ariaLabel={`${data.agent.label}'s activity, day by day`}
-              data={data.days.slice(-window).map(entry => ({ ...entry }))}
-              height={132}
-              series={SERIES}
-              withTooltip
-            />
-          </div>
+          <Chart
+            ariaLabel={`${data.agent.label}'s activity, day by day`}
+            className="min-w-0"
+            height={132}
+            kind="stacked"
+            labels={data.days.slice(-window).map(entry => entry.date)}
+            legend={false}
+            series={SERIES.map(entry => ({
+              label: entry.label,
+              color: entry.fill,
+              values: data.days.slice(-window).map(day => day[entry.key]),
+            }))}
+          />
           {onDemand ? null : <Legend />}
         </Panel>
       </Section>
@@ -104,15 +97,17 @@ export function ActivitySection({ data }: { data: ProfileData }) {
             }
             value={data.usage.cost}
           />
-          <div className={CHART_CLASS}>
-            <DayAreaChart
-              ariaLabel={`${data.agent.label}'s usage, day by day`}
-              data={data.usage.days.slice(-window)}
-              formatValue={point => `${Math.round(point / 1000)}K tokens`}
-              height={132}
-              withTooltip
-            />
-          </div>
+          <Chart
+            ariaLabel={`${data.agent.label}'s usage, day by day`}
+            className="min-w-0"
+            format={point => `${Math.round(point / 1000)}K tokens`}
+            height={132}
+            kind="area"
+            labels={data.usage.days.slice(-window).map(entry => entry.date)}
+            series={[
+              { label: "Tokens", values: data.usage.days.slice(-window).map(entry => entry.value) },
+            ]}
+          />
           <div className="-mx-5 flex flex-col gap-2.5 border-t border-line-soft px-5 pt-3.5">
             <Eyebrow className="text-subtle">By project</Eyebrow>
             <StatusBreakdown

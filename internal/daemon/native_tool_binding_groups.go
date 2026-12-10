@@ -71,7 +71,10 @@ func (n *daemonNativeTools) sessionToolBindings(
 			call:         n.sessionReparent,
 			availability: catalogAvailability,
 		},
-		toolspkg.ToolIDSessionMoveToProfile: {call: n.sessionMoveToProfile, availability: catalogAvailability},
+		toolspkg.ToolIDSessionMoveToProfile: {
+			call:         n.sessionMoveToProfile,
+			availability: catalogAvailability,
+		},
 		toolspkg.ToolIDSessionCreate: {
 			call:         n.sessionCreate,
 			availability: n.sessionCreateAvailability(),
@@ -117,6 +120,37 @@ func (n *daemonNativeTools) sessionToolBindings(
 		},
 		toolspkg.ToolIDSessionDescribe: {
 			call:         n.sessionDescribe,
+			availability: availability,
+		},
+	}
+}
+
+func (n *daemonNativeTools) sessionComputerMoveToolBindings(
+	availability *toolspkg.NativeAvailabilityGroup,
+) map[toolspkg.ToolID]nativeToolBinding {
+	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionComputerMoveStart: {
+			call:         n.startComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveReleaseCheckout: {
+			call:         n.releaseComputerMoveCheckout,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveStatus: {
+			call:         n.statusComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMovePropose: {
+			call:         n.proposeComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveConfirm: {
+			call:         n.confirmComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveCancel: {
+			call:         n.cancelComputerMove,
 			availability: availability,
 		},
 	}

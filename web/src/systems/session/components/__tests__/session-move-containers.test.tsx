@@ -1,0 +1,509 @@
+// Suite: Continue on another computer — container wiring.
+// Invariant: the dock and the dialog start a move only with facts the operator has on screen: a
+// kept worktree's release digest only after its block shows (W8), the chosen profile's own read
+// and never an older profile's facts (W10), and a refreshed release preview after a stale one
+// (W11). The moved banner opens where the controller resolves the chain at the click and names
+// "Last seen" only from the resolver's stop flag (W12, W13). An open dialog reviews and confirms
+// the writer list from the controller's current move status (UT-068).
+// Owning layer: the move containers (`SessionMoveRequestDock`, `useSessionMoveDialog`,
+// `SessionMoveComposerSlot`) over the move and session adapters, the controller's I/O boundary.
+// Canonical suite: this file. Pure views live in session-move-views.test.tsx and read models in
+// lib/__tests__/session-move.test.ts.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { UIProvider } from "@compozy/ui";
+import { profilesListOptions } from "@/systems/profiles";
+import { defaultProfileFixture } from "@/systems/profiles/mocks";
+
+import {
+  confirmSessionMoveWriters,
+  fetchSessionMove,
+  previewSessionMove,
+  resolveSessionMoveChain,
+  SessionMoveApiError,
+  startSessionMove,
+  type SessionMovePreflightRequest,
+  type SessionMovePreflightResponse,
+  type SessionMovePreflightTarget,
+  type SessionMoveStatusResponse,
+} from "../../adapters/session-move-api";
+import type { SessionReleaseCheckoutPreview } from "../../adapters/session-release-checkout-api";
+import { fetchSessionById } from "../../adapters/session-owner-api";
+import { useSessionMoveDialog } from "../../hooks/use-session-move-dialog";
+import {
+  applySessionMoveEventsToCache,
+  entriesSessionMoveEvents,
+} from "../../lib/session-move-events";
+import { sessionMoveKeys } from "../../lib/session-move-query-options";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import { computerMoveFixture, MOVE_WRITERS_PAYLOAD } from "../../mocks/session-move-fixtures";
+import type { SessionPayload } from "../../types";
+import { SessionMoveComposerSlot } from "../session-move-composer-slot";
+import { SessionMoveRequestDock } from "../session-move-request-dock";
+
+vi.mock("@tanstack/react-router", async importOriginal => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => vi.fn(),
+}));
+
+vi.mock("../../adapters/session-move-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/session-move-api")>()),
+  previewSessionMove: vi.fn(),
+  startSessionMove: vi.fn(),
+  fetchSessionMove: vi.fn(),
+  confirmSessionMoveWriters: vi.fn(),
+  resolveSessionMoveChain: vi.fn(),
+}));
+
+vi.mock("../../adapters/session-owner-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/session-owner-api")>()),
+  fetchSessionById: vi.fn(),
+}));
+
+const DEVBOX = "cmp_devbox";
+const PERSONAL = { id: "prof_personal", name: "Personal" };
+const WORK = { id: "prof_work", name: "Work" };
+
+const source: SessionPayload = {
+  ...primarySessionFixture,
+  id: "sess-9f3a1c",
+  type: "user",
+  state: "active",
+  archived_at: null,
+  lineage: undefined,
+  computer_move: undefined,
+  computer_move_request: undefined,
+};
+
+function releasePreview(digest: string, path: string): SessionReleaseCheckoutPreview {
+  return {
+    worktree_id: "wt_fix_checkout",
+    path: "/home/pedro/code/storefront/.worktrees/fix-checkout",
+    bytes: 4_096,
+    differing_files: [{ path, change: "modified_after_move" }],
+    differing_count: 1,
+    ignored: { entries: [], count: 2, bytes: 512, regenerable_present: [] },
+    preview_digest: digest,
+  };
+}
+
+function devbox(
+  profile: { id: string; name: string },
+  release: SessionReleaseCheckoutPreview | null = null
+): SessionMovePreflightTarget {
+  return {
+    computer_id: DEVBOX,
+    computer_name: "devbox",
+    status: "connected",
+    eligible: release === null,
+    profile,
+    project: { path: "/home/pedro/code/storefront", workspace_id: "ws_remote" },
+    ...(release
+      ? {
+          refusal: {
+            code: "move_branch_held_by_retained_worktree",
+            message: "This session's kept worktree on devbox holds the branch.",
+          },
+          release_preview: release,
+        }
+      : {}),
+  };
+}
+
+function preflight(targets: SessionMovePreflightTarget[]): SessionMovePreflightResponse {
+  return { eligible: true, refusal: null, writers: [], monitors: [], targets };
+}
+
+/** Answers the all-computers read and a profile's targeted read from separate handlers. */
+function answerPreflight(
+  base: () => SessionMovePreflightResponse,
+  targeted: (profile: string) => SessionMovePreflightResponse = () => preflight([])
+) {
+  vi.mocked(previewSessionMove).mockImplementation(async (body: SessionMovePreflightRequest) =>
+    body.target.computer === "" ? base() : targeted(body.target.profile ?? "")
+  );
+}
+
+function newQueryClient(): QueryClient {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  client.setQueryData(profilesListOptions(true, DEVBOX).queryKey, [
+    { ...defaultProfileFixture, ...PERSONAL },
+    { ...defaultProfileFixture, ...WORK },
+  ]);
+  return client;
+}
+
+function providers(client: QueryClient) {
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <UIProvider reducedMotion="never" skipAnimations>
+        {children}
+      </UIProvider>
+    </QueryClientProvider>
+  );
+}
+
+function startBody() {
+  return vi.mocked(startSessionMove).mock.calls[0]?.[0];
+}
+
+beforeEach(() => {
+  // Registry, account and remote-status reads are not under test: they fail fast.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new Error("offline in this suite");
+    })
+  );
+  vi.mocked(startSessionMove).mockResolvedValue({
+    move_id: "mv_01",
+    phase: "pending",
+  } as Awaited<ReturnType<typeof startSessionMove>>);
+  vi.mocked(fetchSessionMove).mockImplementation(() => new Promise(() => undefined));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("W8: the proposal dock confirms a kept-worktree release", () => {
+  it("Should show the release block before it sends the reviewed digest", async () => {
+    const user = userEvent.setup();
+    answerPreflight(() =>
+      preflight([devbox(PERSONAL, releasePreview("sha256:reviewed", "notes/todo.md"))])
+    );
+    const session: SessionPayload = {
+      ...source,
+      computer_move_request: {
+        request_id: "req_01",
+        reason: "The e2e suite runs faster there.",
+        continuation_prompt: "echo",
+        created_at: "2026-12-09T12:00:00Z",
+        status: "proposed",
+        computer: null,
+      },
+    };
+    render(<SessionMoveRequestDock agentName="Claude" computerId="local" session={session} />, {
+      wrapper: providers(newQueryClient()),
+    });
+
+    const card = await screen.findByTestId("session-move-request");
+    const confirm = within(card).getByTestId("session-move-request-confirm");
+    await waitFor(() => expect(confirm).toHaveTextContent("Move to devbox"));
+    expect(within(card).queryByTestId("session-move-release-block")).toBeNull();
+    await user.click(confirm);
+
+    // The first click only opens the review: the block with the files, nothing sent yet.
+    const block = await within(card).findByTestId("session-move-release-block");
+    expect(within(block).getByTestId("session-move-release-files")).toHaveTextContent(
+      "notes/todo.md"
+    );
+    expect(block).toHaveTextContent("Plus 2 ignored items deleted with it.");
+    const release = within(card).getByTestId("session-move-request-confirm");
+    expect(release).toHaveTextContent("Release and move");
+    expect(startSessionMove).not.toHaveBeenCalled();
+
+    await user.click(release);
+    await waitFor(() => expect(startSessionMove).toHaveBeenCalledOnce());
+    expect(startBody()).toMatchObject({
+      request_id: "req_01",
+      target: { computer: DEVBOX, profile: PERSONAL.id },
+      release_retained: { worktree_id: "wt_fix_checkout", preview_digest: "sha256:reviewed" },
+    });
+  });
+});
+
+describe("UT-068: the open dialog reviews newly reported writers", () => {
+  it("Should confirm the polled list and revision while the source snapshot stays pending", async () => {
+    const moveId = "mv_01";
+    const session = {
+      ...source,
+      computer_move: computerMoveFixture({
+        move_id: moveId,
+        phase: "pending",
+        pending_reason: "turn",
+      }),
+    };
+    const pending: SessionMoveStatusResponse = {
+      move_id: moveId,
+      phase: "pending",
+      pending_reason: "turn",
+      attempt: 0,
+      bytes: 0,
+      controller: "local",
+      phase_history: [],
+      progress: {
+        move_id: moveId,
+        phase: "pending",
+        attempt: 0,
+        prepare_step: "",
+        bytes_done: 0,
+        bytes_total: 0,
+      },
+      source: { computer_id: "local", computer_name: "MacBook", session_id: session.id },
+      target: { computer_id: DEVBOX, computer_name: "devbox", session_id: "" },
+      stopped: [],
+      staged_files: 0,
+      unstaged_files: 0,
+      unpushed_commits: 0,
+    };
+    const client = newQueryClient();
+    answerPreflight(() => preflight([]));
+    vi.mocked(fetchSessionMove).mockResolvedValue(pending);
+    const { result } = renderHook(
+      () => useSessionMoveDialog({ source: session, sourceComputer: "local", onClose: vi.fn() }),
+      { wrapper: providers(client) }
+    );
+    await waitFor(() => expect(result.current.progress).not.toBeNull());
+    expect(result.current.phase).toBe("progress");
+
+    vi.mocked(fetchSessionMove).mockResolvedValue({
+      ...pending,
+      pending_reason: "writers_changed",
+      writers: MOVE_WRITERS_PAYLOAD,
+    });
+    await act(async () => client.invalidateQueries({ queryKey: sessionMoveKeys.status(moveId) }));
+    await waitFor(() => expect(result.current.phase).toBe("writers-changed"));
+    expect(result.current.writers).toMatchObject([
+      { id: "proc_31a", isNew: false },
+      { id: "term_2", isNew: true },
+    ]);
+
+    vi.mocked(confirmSessionMoveWriters).mockResolvedValue({ ...pending, phase: "freezing" });
+    act(() => result.current.confirmWriters());
+    await waitFor(() =>
+      expect(confirmSessionMoveWriters).toHaveBeenCalledWith(moveId, {
+        writers_revision: MOVE_WRITERS_PAYLOAD.revision,
+        confirmed_writers: ["proc_31a", "term_2"],
+      })
+    );
+  });
+});
+
+describe("W10, W11: the chosen profile's preflight gates the start", () => {
+  function renderDialog(client: QueryClient) {
+    return renderHook(
+      () => useSessionMoveDialog({ source, sourceComputer: "local", onClose: vi.fn() }),
+      { wrapper: providers(client) }
+    );
+  }
+
+  it("Should refuse the chosen profile on an HTTP 200 refusal and start it once it recovers", async () => {
+    let reads = 0;
+    answerPreflight(
+      () => preflight([devbox(PERSONAL)]),
+      () => {
+        reads += 1;
+        return reads === 1
+          ? {
+              eligible: false,
+              refusal: {
+                code: "move_input_queued",
+                message: "Clear or send its queued messages first.",
+              },
+              writers: [],
+              monitors: [],
+              targets: [],
+            }
+          : preflight([devbox(WORK)]);
+      }
+    );
+    const { result } = renderDialog(newQueryClient());
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+
+    act(() => result.current.profile?.onChange(WORK.id));
+    expect(result.current.targetLoading).toBe(true);
+    expect(result.current.model.canSubmit).toBe(false);
+    await waitFor(() => expect(result.current.targetLoading).toBe(false));
+
+    // The refusal is the chosen profile's answer: no fallback to Personal, no start.
+    expect(result.current.targets[0]).toMatchObject({
+      computerId: DEVBOX,
+      refusal: "Clear or send its queued messages first.",
+    });
+    expect(result.current.profile?.value).toBe(WORK.id);
+    expect(result.current.model.canSubmit).toBe(false);
+    act(() => result.current.submit());
+    expect(startSessionMove).not.toHaveBeenCalled();
+
+    // The source recovered: picking the profile again reads it again.
+    act(() => result.current.profile?.onChange(PERSONAL.id));
+    act(() => result.current.profile?.onChange(WORK.id));
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    act(() => result.current.submit());
+    await waitFor(() => expect(startSessionMove).toHaveBeenCalledOnce());
+    expect(startBody()?.target).toEqual({ computer: DEVBOX, profile: WORK.id });
+  });
+
+  it("Should reread the chosen profile's preview after a stale one and confirm only the fresh digest", async () => {
+    let digest = "sha256:first";
+    let path = "notes/first.md";
+    answerPreflight(
+      () => preflight([devbox(PERSONAL, releasePreview("sha256:personal", "notes/personal.md"))]),
+      () => preflight([devbox(WORK, releasePreview(digest, path))])
+    );
+    vi.mocked(startSessionMove).mockRejectedValueOnce(
+      new SessionMoveApiError("The worktree changed.", 409, {
+        code: "release_preview_stale",
+        error: "The worktree changed.",
+      })
+    );
+    const { result } = renderDialog(newQueryClient());
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    act(() => result.current.profile?.onChange(WORK.id));
+    await waitFor(() =>
+      expect(result.current.model.releaseHold?.files).toEqual([{ path: "notes/first.md" }])
+    );
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+
+    digest = "sha256:second";
+    path = "notes/second.md";
+    act(() => result.current.submit());
+    await waitFor(() => expect(result.current.releaseStale).toBe(true));
+    expect(startBody()?.release_retained?.preview_digest).toBe("sha256:first");
+
+    // The targeted read for Work rereads, so its fresh files and digest render together.
+    await waitFor(() =>
+      expect(result.current.model.releaseHold?.files).toEqual([{ path: "notes/second.md" }])
+    );
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    act(() => result.current.submit());
+    await waitFor(() => expect(startSessionMove).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(startSessionMove).mock.calls[1]?.[0]).toMatchObject({
+      target: { computer: DEVBOX, profile: WORK.id },
+      release_retained: { preview_digest: "sha256:second" },
+    });
+  });
+});
+
+describe("W12, W13: the moved banner follows the resolver", () => {
+  const studio = { computer_id: "cmp_studio", computer_name: "studio", session_id: "sess-c7e210" };
+  const move = computerMoveFixture({
+    source: { computer_id: "local", computer_name: "MacBook", session_id: source.id },
+    target: { computer_id: DEVBOX, computer_name: "devbox", session_id: "sess-41bd07" },
+  });
+  const sealed: SessionPayload = {
+    ...source,
+    state: "stopped",
+    archived_at: "2026-12-09T12:00:00Z",
+    computer_move: move,
+  };
+
+  function renderBanner(client = newQueryClient(), openInThisWindow = vi.fn()) {
+    render(
+      <SessionMoveComposerSlot
+        computerId="local"
+        openInThisWindow={openInThisWindow}
+        session={sealed}
+      />,
+      { wrapper: providers(client) }
+    );
+    return { client, openInThisWindow, banner: screen.getByTestId("session-moved-banner") };
+  }
+
+  it.each([
+    [
+      "a complete chain opens its end with no Last seen",
+      { hops: 2, last_seen: false, location: studio },
+      "Open on studio",
+      null,
+    ],
+    [
+      "a chain stopped after one hop names its target as last seen",
+      { hops: 1, last_seen: true, location: move.target },
+      "Open on devbox",
+      "Last seen on devbox",
+    ],
+    [
+      "a chain stopped at this copy names this copy, not the target",
+      { hops: 0, last_seen: true, location: move.source },
+      "Open on devbox",
+      "Last seen on MacBook",
+    ],
+  ])("Should render %s", async (_, location, open, lastSeen) => {
+    vi.mocked(resolveSessionMoveChain).mockResolvedValue(location);
+    const { client, banner } = renderBanner();
+    await waitFor(() =>
+      expect(client.getQueryState(sessionMoveKeys.chain("local", sealed.id))?.status).toBe(
+        "success"
+      )
+    );
+    expect(await within(banner).findByRole("button", { name: open })).toBeInTheDocument();
+    const line = within(banner).queryByTestId("session-moved-banner-last-seen");
+    if (lastSeen === null) expect(line).toBeNull();
+    else expect(line).toHaveTextContent(lastSeen);
+  });
+
+  it("Should open where the chain ends at the click when the session moved again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(resolveSessionMoveChain).mockResolvedValue({
+      hops: 1,
+      last_seen: false,
+      location: move.target,
+    });
+    vi.mocked(fetchSessionById).mockImplementation(async id => ({ ...source, id }));
+    const { openInThisWindow, banner } = renderBanner();
+    await waitFor(() => expect(resolveSessionMoveChain).toHaveBeenCalledOnce());
+    const open = await within(banner).findByRole("button", { name: "Open on devbox" });
+
+    // B moves on to C in another window: the mounted banner still shows B's answer.
+    vi.mocked(resolveSessionMoveChain).mockResolvedValue({
+      hops: 2,
+      last_seen: false,
+      location: studio,
+    });
+    await user.click(open);
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledOnce());
+    expect(resolveSessionMoveChain).toHaveBeenCalledTimes(2);
+    expect(openInThisWindow.mock.calls[0]?.[0]).toMatchObject({ id: studio.session_id });
+    expect(vi.mocked(fetchSessionById).mock.calls[0]?.[3]).toBe("cmp_studio");
+  });
+
+  it("Should reread the chain a mounted banner shows on a move event", async () => {
+    vi.mocked(resolveSessionMoveChain).mockResolvedValue({
+      hops: 1,
+      last_seen: false,
+      location: move.target,
+    });
+    const { client, banner } = renderBanner();
+    await waitFor(() => expect(resolveSessionMoveChain).toHaveBeenCalledOnce());
+
+    vi.mocked(resolveSessionMoveChain).mockResolvedValue({
+      hops: 2,
+      last_seen: false,
+      location: studio,
+    });
+    // B's own stream reports the next hop in this client: every resolved chain rereads.
+    act(() =>
+      applySessionMoveEventsToCache(
+        client,
+        "ws_remote",
+        move.target.session_id,
+        entriesSessionMoveEvents([
+          {
+            message: {
+              parts: [
+                {
+                  type: "data-compozy-event",
+                  data: {
+                    type: "session.moved",
+                    raw: { move_id: "mv_02", role: "source", target: studio },
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+        DEVBOX
+      )
+    );
+    expect(await within(banner).findByRole("button", { name: "Open on studio" })).toBeVisible();
+  });
+});

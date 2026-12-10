@@ -1,0 +1,76 @@
+---
+title: "compozy session move-to-computer"
+description: "Continue a session on another computer"
+---
+
+## compozy session move-to-computer
+
+Continue a session on another computer
+
+### Synopsis
+
+Move a session, with its conversation and its code, to another linked computer. The branch, unpushed commits, staged changes and unstaged changes arrive without a push. The CLI reads the preflight first, prints the target, the processes that stop and the warnings, and asks once. When the project is missing on the target, add --add-project to clone origin there. When this session's kept worktree holds the branch on the target, the CLI shows that worktree's release preview and asks to release it. After the move, the copy on the source computer is archived and read-only. Exit codes: 0 moved or accepted, 1 failed after start, 2 refused at preflight, 3 canceled. Use --computer to move a session that runs on another computer. This is not session move, which only places a session in a folder.
+
+```
+compozy session move-to-computer <session> [flags]
+```
+
+### Examples
+
+```
+  # Move a session to devbox and wait until it runs there
+  compozy session move-to-computer sess_abc --to devbox
+
+  # Move a session from devbox back to this computer, with a first prompt
+  compozy session move-to-computer sess_def --computer devbox --to local --message "Run the e2e suite"
+
+  # Clone the project on the target when it is missing, and return at once
+  compozy session move-to-computer sess_abc --to buildbox --add-project --yes --no-wait
+```
+
+### Options
+
+```
+      --add-project             Clone the project on the target when it is missing
+  -h, --help                    help for move-to-computer
+      --message string          First prompt on the target
+      --no-wait                 Return when the move is accepted
+      --target-profile string   Target profile name or id
+      --to string               Target computer name, id or local
+      --yes                     Confirm the move
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy session move-to-computer <session> -o json
+```
+
+## Subcommands
+
+| Command                                                                                | Description                          |
+| -------------------------------------------------------------------------------------- | ------------------------------------ |
+| [compozy session move-to-computer cancel](/docs/cli/session/move-to-computer/cancel)   | Cancel a move before it is committed |
+| [compozy session move-to-computer confirm](/docs/cli/session/move-to-computer/confirm) | Confirm the updated list of writers  |
+| [compozy session move-to-computer dismiss](/docs/cli/session/move-to-computer/dismiss) | Dismiss an agent's move proposal     |
+| [compozy session move-to-computer list](/docs/cli/session/move-to-computer/list)       | List computer moves                  |
+| [compozy session move-to-computer status](/docs/cli/session/move-to-computer/status)   | Read a computer move's status        |

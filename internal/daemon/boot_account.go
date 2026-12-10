@@ -23,7 +23,7 @@ func (d *Daemon) bootAccount(ctx context.Context, state *bootState, cleanup *boo
 	if !ok {
 		return nil
 	}
-	cloud, err := cloudclient.New(cloudclient.WithClock(d.now))
+	cloud, err := cloudclient.New(cloudclient.WithClock(d.remoteAuthTime))
 	if err != nil {
 		return fmt.Errorf("daemon: configure Compozy Cloud: %w", err)
 	}

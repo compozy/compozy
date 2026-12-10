@@ -74,9 +74,17 @@ export class MethodNotFoundError extends RPCError<Record<string, string>> {
   }
 }
 
+/**
+ * The message carries the reason, so a caller of an SDK method sees why it failed. The wire
+ * object keeps the standard "Invalid params" message with the reason in `data.error`.
+ */
 export class InvalidParamsError extends RPCError<Record<string, JSONValue>> {
   public constructor(error: string, data?: Record<string, JSONValue>) {
-    super(-32602, "Invalid params", { error, ...data });
+    super(-32602, error, { error, ...data });
+  }
+
+  public override toJSONRPC(): JSONRPCErrorObject<Record<string, JSONValue>> {
+    return { code: this.code, message: "Invalid params", data: this.data ?? {} };
   }
 }
 

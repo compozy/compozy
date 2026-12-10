@@ -846,6 +846,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"agent_crashed",
 					"hook_stopped",
 					"shutdown",
+					"session_move",
 				)
 			},
 		},
@@ -2656,6 +2657,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		baseline := readSchemaBaseline(t)
 		correctLegacySessionStreamSchemas(t, baseline)
 		applyApprovedAdditiveSchemaChanges(t, baseline)
+		addExtensionTranscriptComponentSchemas(t, baseline)
 		// #1867: side is appended to the existing lineage/derivation vocabulary.
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")
@@ -2766,6 +2768,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		oldComponents := baseline["components"].(map[string]any)["schemas"].(map[string]any)
 		newComponents := current["components"].(map[string]any)["schemas"].(map[string]any)
+		addTranscriptViewBlockField(t, baseline, newComponents)
 		removeRetiredGatewaySchemas(t, baseline)
 		addMCPHotActivationSchemas(t, baseline, current)
 		addMarketplacePluginCatalogSchemas(baseline)
@@ -2849,7 +2852,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		browseSchema["required"] = append([]any{"categories"}, browseSchema["required"].([]any)...)
 
 		addCheckInToolSchemaFields(baseline)
-		addSessionCatalogExcludeRootParameter(baseline, current)
+		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
 		// #1926: the session list page counts its running sessions beside its total.
@@ -2891,9 +2894,13 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// #2154 & #2135: daemon status/identity add optional os; settings endpoints and error payloads
 		// add optional revision, expected_revision, and current_revision.
 		addDaemonOSAndSettingsRevisionSchemas(t, baseline, newComponents)
+		addSwarmSessionSchemaFields(t, baseline, oldComponents)
+		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
+		assertExtensionAssetDocument(t, doc)
 		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
 		addLoopExecutionHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
+		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
@@ -3444,6 +3451,9 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	if addComponentPromptOriginSchema(baseline) == 0 {
+		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
+	}
 	addRuntimeRestartSchemas(baseline)
 	artifactRead := baseline["paths"].(map[string]any)["/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"].(map[string]any)["get"].(map[string]any)
 	parameters := artifactRead["parameters"].([]any)
@@ -5889,34 +5899,22 @@ func addDaemonReadinessSchema(t *testing.T, baseline, current map[string]any) {
 	}
 }
 
-// addSessionCatalogExcludeRootParameter admits the additive exclude_root query
-// parameter on every session catalog route that gained it, at its current index.
-func addSessionCatalogExcludeRootParameter(baseline, current map[string]any) {
-	oldPaths := baseline["paths"].(map[string]any)
-	for path, item := range current["paths"].(map[string]any) {
-		oldItem, ok := oldPaths[path].(map[string]any)
-		if !ok {
-			continue
+// Session catalog routes gained the optional exclude_root query parameter after root.
+func addSessionCatalogExcludeRootParameter(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{specSessionsPath, "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		get := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := get["parameters"].([]any)
+		root := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "root"
+		})
+		if root < 0 {
+			t.Fatalf("%s: historical catalog parameters are missing root", path)
 		}
-		newGet, ok := item.(map[string]any)["get"].(map[string]any)
-		if !ok {
-			continue
-		}
-		oldGet, ok := oldItem["get"].(map[string]any)
-		if !ok {
-			continue
-		}
-		newParameters, _ := newGet["parameters"].([]any)
-		for index, parameter := range newParameters {
-			if parameter.(map[string]any)["name"] != "exclude_root" {
-				continue
-			}
-			oldParameters, _ := oldGet["parameters"].([]any)
-			if index > len(oldParameters) {
-				index = len(oldParameters)
-			}
-			oldGet["parameters"] = slices.Insert(oldParameters, index, parameter)
-		}
+		get["parameters"] = slices.Insert(parameters, root+1, any(map[string]any{
+			"in": "query", "name": "exclude_root", "schema": map[string]any{"type": "string"},
+		}))
 	}
 }
 
@@ -7129,6 +7127,93 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 			},
 		},
 	}
+}
+
+func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	targets := []struct {
+		component string
+		signature []string
+		fields    []string
+		size      int
+	}{
+		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
+		{
+			"SessionPayload",
+			[]string{"agent_name", "attachable", "runtime", "state"},
+			[]string{"computer_move", "computer_move_request"},
+			0,
+		},
+		{
+			"SessionDerivationPayload",
+			[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"},
+			[]string{"copy_omitted_count", "forked_from_moved"},
+			0,
+		},
+		{
+			"SessionDerivePreviewResponse",
+			[]string{"cut", "message_count", "native_fork_possible", "source_message_count"},
+			[]string{"branch", "code_source", "forked_from_moved", "move_note", "uncommitted_unavailable"},
+			0,
+		},
+		{
+			"SessionDerivedPayload",
+			[]string{"child_session_id", "first_prompt", "replayed", "source_session_id"},
+			[]string{"branch", "code_source", "forked_from_moved", "uncommitted_unavailable"},
+			0,
+		},
+	}
+	for _, target := range targets {
+		source := components[target.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(
+			baseline,
+			target.signature,
+			target.size,
+			target.fields,
+			source,
+			components,
+		) == 0 {
+			t.Fatalf("approved %s %v: no historical schemas found", target.component, target.fields)
+		}
+	}
+	stops := []any{
+		"completed", "owner_released", "user_canceled", "max_iterations", "loop_detected", "timeout",
+		"budget_exceeded", "error", "agent_crashed", "hook_stopped", "shutdown",
+	}
+	lineage := []any{"", "provenance", "spawn", "continue", "fork", "recovery", "side"}
+	for _, change := range []struct {
+		field  string
+		values []any
+		add    string
+	}{
+		{"stop_reason", stops, "session_move"},
+		{"kind", lineage, "move"},
+	} {
+		if addSessionMoveEnumMember(baseline, change.field, change.values, change.add) == 0 {
+			t.Fatalf("approved %s enum addition: no historical schemas found", change.add)
+		}
+	}
+}
+
+func addSessionMoveEnumMember(value any, field string, values []any, member string) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addSessionMoveEnumMember(child, field, values, member)
+		}
+	case map[string]any:
+		for _, child := range node {
+			count += addSessionMoveEnumMember(child, field, values, member)
+		}
+		properties, _ := node["properties"].(map[string]any)
+		property, _ := properties[field].(map[string]any)
+		if reflect.DeepEqual(property["enum"], values) {
+			property["enum"] = append(slices.Clone(values), member)
+			count++
+		}
+	}
+	return count
 }
 
 func addSchemaPropertiesBySignature(

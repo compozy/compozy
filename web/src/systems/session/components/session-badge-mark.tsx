@@ -21,7 +21,14 @@ export interface SessionBadgeMarkProps extends Omit<React.ComponentProps<"span">
   waitingOn?: SessionWaitingOn | null;
   /** A child session or subagent below the row is running (#1926). */
   descendantsRunning?: boolean;
+  /**
+   * A folded annotated branch below escalates (US-018): the mark draws `attention` over every
+   * other own state, and `failed` over a state that does not escalate.
+   */
+  descendantsEscalation?: SessionDescendantsEscalation | null;
 }
+
+export type SessionDescendantsEscalation = "attention" | "failed";
 
 /**
  * Escalations a running descendant never covers: needs you, failed and stuck keep
@@ -30,6 +37,38 @@ export interface SessionBadgeMarkProps extends Omit<React.ComponentProps<"span">
  * state word on line 2 still names the row's own state.
  */
 const ESCALATION_STATES: ReadonlySet<StateGlyphState> = new Set(["attention", "failed"]);
+
+/** What the row-scale mark draws once descendants below it are taken into account. */
+interface DescendantOverlay {
+  /** The glyph the row draws: its own state, or the descendant state that outranks it. */
+  glyph: StateGlyphState;
+  /** Suffix for the accessible label, empty when the row shows its own state. */
+  below: string;
+  /** `data-descendants` value: the drawn descendant state, if any. */
+  descendants: SessionDescendantsEscalation | "running" | undefined;
+}
+
+/**
+ * A descendant that needs you outranks the row's failure. A failure below outranks the rest.
+ * Running work below lifts every state that does not escalate.
+ */
+function descendantOverlay(
+  ownState: StateGlyphState,
+  descendantsRunning: boolean,
+  descendantsEscalation: SessionDescendantsEscalation | null
+): DescendantOverlay {
+  const own = ESCALATION_STATES.has(ownState);
+  if (descendantsEscalation === "attention" && ownState !== "attention") {
+    return { glyph: "attention", below: ", needs you below", descendants: "attention" };
+  }
+  if (descendantsEscalation === "failed" && !own) {
+    return { glyph: "failed", below: ", failed below", descendants: "failed" };
+  }
+  if (descendantsRunning && ownState !== "running" && !own) {
+    return { glyph: "running", below: ", working below", descendants: "running" };
+  }
+  return { glyph: ownState, below: "", descendants: undefined };
+}
 
 /**
  * Row-scale mark: the state glyph + an accessible state token. The sidebar's one
@@ -40,23 +79,23 @@ export function SessionBadgeMark({
   badge,
   waitingOn,
   descendantsRunning = false,
+  descendantsEscalation = null,
   className,
   ...props
 }: SessionBadgeMarkProps) {
   const signal = sessionBadgeSignal(badge, waitingOn);
-  const lifted =
-    descendantsRunning && signal.state !== "running" && !ESCALATION_STATES.has(signal.state);
+  const overlay = descendantOverlay(signal.state, descendantsRunning, descendantsEscalation);
   return (
     <span
       role="img"
-      aria-label={`Session badge: ${signal.label}${lifted ? ", working below" : ""}`}
+      aria-label={`Session badge: ${signal.label}${overlay.below}`}
       data-badge={signal.label}
       data-waiting-on={signal.label === "waiting" ? (waitingOn ?? "sessions") : undefined}
-      data-descendants={lifted ? "running" : undefined}
+      data-descendants={overlay.descendants}
       className={cn("grid size-3 shrink-0 place-items-center", className)}
       {...props}
     >
-      <StateGlyph size="sm" state={lifted ? "running" : signal.state} />
+      <StateGlyph size="sm" state={overlay.glyph} />
     </span>
   );
 }

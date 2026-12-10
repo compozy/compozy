@@ -44,6 +44,7 @@ func (s *Server) handlerDependencies() handlerConfig {
 		approvalGrants:        s.approvalGrants,
 		approvalCoordinator:   s.approvalCoordinator,
 		cmdPalette:            s.cmdPalette,
+		sessionPanels:         s.sessionPanels,
 		clarify:               s.clarify,
 		settings:              s.settings,
 		settingsRestart:       s.settingsRestart,
@@ -58,6 +59,7 @@ func (s *Server) handlerDependencies() handlerConfig {
 		contextWindowResolver: s.contextWindowResolver,
 		modelCatalog:          s.modelCatalog,
 		account:               s.account, remote: s.remote, computers: s.computers,
+		moveCoordinator:       s.moveCoordinator,
 		providerUsage:         s.providerUsage,
 		marketplaceCatalog:    s.marketplaceCatalog,
 		agentContext:          s.agentContext,
@@ -102,5 +104,6 @@ func (s *Server) applySessionHandlerDependencies(config *handlerConfig) {
 	config.subagents = s.subagents
 	config.sessionMonitors = s.sessionMonitors
 	config.sessionProcesses = s.sessionProcesses
+	config.sessionComponents = s.sessionComponents
 	config.sessionCatalog = s.sessionCatalog
 }

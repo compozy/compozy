@@ -80,3 +80,8 @@ Issue #2103 adds a native Windows regression. Let the model catalog complete sev
 Then create a managed worktree and start a session in it. Verify both operations succeed without
 restarting the daemon. Check the daemon log for process group registration errors.
 `TestWindowsProcessJobIdentity` covers repeated command exits and PID collisions in Windows CI.
+
+2026-12-09 Swarm S7 impact. Retire a member whose clean checkout is at a commit in the
+lead's checkout. Verify the member is stopped and archived, the active catalog omits it, and its
+checkout is removed. Repeat with dirty or unlanded work and verify the returned path and refusal.
+`TestDaemonSwarmRetire` covers the landed path in CI. The integrated Swarm walk is pending.

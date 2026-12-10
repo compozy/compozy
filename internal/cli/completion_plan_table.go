@@ -65,6 +65,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session move":               singleArgSpec(kindSession),
 	"session reorder":            variadicArgSpec(kindSession),
 	"session move-to-profile":    {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
+	"session release-checkout":   singleArgSpec(kindSession),
 	"session search":             singleArgSpec(kindSession),
 	"session outline":            singleArgSpec(kindSession),
 	"session pr":                 singleArgSpec(kindSession),
@@ -79,6 +80,10 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session rewind":             singleArgSpec(kindSession),
 	"session runtime set":        singleArgSpec(kindSession),
 	"session runtime clear":      singleArgSpec(kindSession),
+	"session panel list":         singleArgSpec(kindSession),
+	"session panel read":         singleArgSpec(kindSession),
+	"session tool-grant list":    singleArgSpec(kindSession),
+	"session tool-grant revoke":  singleArgSpec(kindSession),
 	"session side open":          singleArgSpec(kindSession),
 	"session side list":          singleArgSpec(kindSession),
 	"session subagents":          singleArgSpec(kindSession),
@@ -207,6 +212,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension provenance":    singleArgSpec(kindExtension),
 	"extension inventory":     singleArgSpec(kindExtension),
 	"extension commands":      singleArgSpec(kindExtension),
+	"extension components":    singleArgSpec(kindExtension),
 	"extension reload":        {args: []completionArgSpec{{kind: kindExtension}, {file: true}}},
 	"extension logs":          singleArgSpec(kindExtension),
 	"extension exec":          singleArgSpec(kindExtension),
@@ -215,6 +221,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension secrets list":  singleArgSpec(kindExtension),
 	"extension secrets unset": singleArgSpec(kindExtension),
 	"extension setup":         singleArgSpec(kindExtension),
+
+	"extension component render": singleArgSpec(kindExtensionComponent),
 
 	// Computer commands
 	"computer status":  singleArgSpec(kindComputer),
@@ -246,6 +254,10 @@ var completionCommandFileOptOut = map[string]struct{}{
 }
 
 var completionCommandOptOut = map[string]struct{}{
+	"session move-to-computer cancel":  {}, // move ID
+	"session move-to-computer confirm": {}, // move ID
+	"session move-to-computer dismiss": {}, // move request ID
+	"session move-to-computer status":  {}, // move ID
 	// New values / user-authored strings
 	"agent create":            {}, // new agent name
 	"agent draft":             {}, // natural-language goal

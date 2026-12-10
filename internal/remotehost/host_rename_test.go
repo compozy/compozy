@@ -98,7 +98,11 @@ func TestRemoteHostRename(t *testing.T) {
 	})
 }
 
-func openRenameFixture(t *testing.T, home string) (*globaldb.GlobalDB, *account.Service, *cloudclient.Client) {
+func openRenameFixture(
+	t *testing.T,
+	home string,
+	opts ...account.Option,
+) (*globaldb.GlobalDB, *account.Service, *cloudclient.Client) {
 	t.Helper()
 	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, "compozy.db"))
 	remoteOK(t, err)
@@ -109,7 +113,7 @@ func openRenameFixture(t *testing.T, home string) (*globaldb.GlobalDB, *account.
 	})
 	cloud, err := cloudclient.New()
 	remoteOK(t, err)
-	identity, err := account.New(t.Context(), db, cloud, home, account.WithKeyring(&remoteTestKeys{}))
+	identity, err := account.New(t.Context(), db, cloud, home, append(opts, account.WithKeyring(&remoteTestKeys{}))...)
 	remoteOK(t, err)
 	t.Cleanup(identity.Close)
 	return db, identity, cloud

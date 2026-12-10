@@ -9,6 +9,8 @@
 // their order, then placed root projects, then never-placed ones as served.
 // Projects with no sessions in view — and folders holding only those — show only
 // while the operator shows empty projects (#1085).
+// Annotated child sessions (US-018) fold under their parent by default with one predicate that
+// rows, the visible order and the cycle share; a stored choice wins and a search reveals them.
 // Owning layer: unit (systems/session/lib)
 import { QueryClient } from "@tanstack/react-query";
 import { createDeferred } from "@/test/event-recorder";
@@ -37,7 +39,12 @@ import {
 } from "../session-folders";
 import { sessionListPairKey } from "../session-list-group-rows";
 import { withSessionComputer, sessionDragComputerStore, sessionRowKey } from "../session-row-ref";
-import { buildSessionListThreads } from "../session-list-threads";
+import {
+  buildSessionListThreads,
+  threadCollapsed,
+  threadVisibleOrder,
+} from "../session-list-threads";
+import { sessionThreadFolds } from "../session-sidebar-scope";
 import {
   sessionListVisibleOrder,
   type SessionListOrderSource,
@@ -486,6 +493,97 @@ describe("visibleSessionOrder", () => {
       "r1",
     ]);
     expect(order(visibleSessionOrder(results, options))).toEqual(["r1"]);
+  });
+});
+
+describe("annotated child fold [UT-042]", () => {
+  const order = (sessions: readonly SessionPayload[]) => sessions.map(item => item.id);
+  const annotated = (row: SessionPayload, title: string, fold: boolean): SessionPayload => ({
+    ...row,
+    name: title,
+    annotation: {
+      namespace: "swarm",
+      key: "sw_1",
+      kind: fold ? "member" : "lead",
+      name: row.id,
+      fold,
+    },
+  });
+  const lead = annotated(session("lead"), "Billing migration", false);
+  const api = annotated(session("api", undefined, "lead"), "Invoice API", true);
+  const schema = annotated(session("schema", undefined, "lead"), "Ledger schema", true);
+  const backfill = annotated(session("backfill", undefined, "schema"), "Backfill helper", true);
+  const swarm = [lead, api, schema, backfill];
+  const folds = (input: { open?: string[]; collapsed?: string[]; filtering?: boolean } = {}) =>
+    sessionThreadFolds({
+      collapsedThreadIds: input.collapsed ?? [],
+      openThreadIds: input.open ?? [],
+      subagentThreadIds: [],
+      foldAll: null,
+      filtering: input.filtering ?? false,
+    }).collapsedThreads;
+
+  it("Should fold annotated members under their parent until the operator opens the branch", () => {
+    const threads = buildSessionListThreads(swarm, "");
+
+    expect(threadCollapsed(threads[0]!, folds())).toBe(true);
+    expect(threadVisibleOrder(threads, folds())).toEqual(["lead"]);
+    // The stored open wins; the helper stays folded under its member until that opens too.
+    expect(threadCollapsed(threads[0]!, folds({ open: ["lead"] }))).toBe(false);
+    expect(threadVisibleOrder(threads, folds({ open: ["lead"] }))).toEqual([
+      "lead",
+      "api",
+      "schema",
+    ]);
+    expect(threadVisibleOrder(threads, folds({ open: ["lead", "schema"] }))).toEqual([
+      "lead",
+      "api",
+      "schema",
+      "backfill",
+    ]);
+    // A fold after an open is a stored choice too.
+    expect(threadVisibleOrder(threads, folds({ collapsed: ["lead"] }))).toEqual(["lead"]);
+  });
+
+  it("Should show a matching folded member with its parent while a search is active", () => {
+    const threads = buildSessionListThreads(swarm, "backfill");
+
+    expect(threads[0]?.revealed).toBe(true);
+    expect(threadVisibleOrder(threads, folds({ filtering: true }))).toEqual([
+      "lead",
+      "schema",
+      "backfill",
+    ]);
+    // A server search (`q`) serves only matches and their ancestors: the list and the closed-rail
+    // cycle build unfiltered threads, and the fold set's search flag reveals the served rows.
+    const served = buildSessionListThreads([lead, schema, backfill], "");
+    expect(served[0]?.revealed).toBeUndefined();
+    expect(threadVisibleOrder(served, folds({ filtering: true }))).toEqual([
+      "lead",
+      "schema",
+      "backfill",
+    ]);
+    expect(
+      order(
+        visibleSessionOrder([lead, schema, backfill], {
+          collapsedThreadIds: folds({ filtering: true }),
+          filtering: true,
+        })
+      )
+    ).toEqual(["lead", "schema", "backfill"]);
+    // The parent's own match reveals nothing: its members keep their default fold.
+    expect(threadVisibleOrder(buildSessionListThreads(swarm, "billing"), folds())).toEqual([
+      "lead",
+    ]);
+  });
+
+  it("Should keep children without an annotation unfolded as before", () => {
+    const plain = [session("root"), session("child", undefined, "root")];
+    const threads = buildSessionListThreads(plain, "");
+
+    expect(threads[0]?.foldsByDefault).toBe(false);
+    expect(threadVisibleOrder(threads, folds())).toEqual(["root", "child"]);
+    expect(threadVisibleOrder(threads, folds({ collapsed: ["root"] }))).toEqual(["root"]);
   });
 });
 

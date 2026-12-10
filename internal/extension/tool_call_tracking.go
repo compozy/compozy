@@ -1,13 +1,17 @@
 package extensionpkg
 
-import "context"
+import (
+	"context"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 // ExtensionToolCallTracker binds reverse Host API calls to one active tool invocation.
 type ExtensionToolCallTracker interface {
 	BeginExtensionToolCall(
 		ctx context.Context,
-		extensionName string,
-		sessionID string,
+		key InstanceKey,
+		req toolspkg.ExtensionToolCallRequest,
 	) (string, func(), error)
 }
 

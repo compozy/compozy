@@ -26,6 +26,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/monitor"
 
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -38,10 +39,12 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/jonboulle/clockwork"
 )
 
@@ -174,6 +177,8 @@ type extensionManagerDeps struct {
 	HomePaths         compozyconfig.HomePaths
 	Extensions        compozyconfig.ExtensionsConfig
 	Sessions          SessionManager
+	Annotations       hostAPISessionAnnotationStore
+	Worktrees         *worktree.Service
 	Clarify           toolspkg.ClarifyBroker
 	Automation        func() extensionpkg.HostAPIAutomationManager
 	LoopExecutions    execution.Reader
@@ -195,6 +200,7 @@ type extensionManagerDeps struct {
 	SessionHealth     core.SessionHealthReader
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
+	PanelBadge        extensionpkg.PanelBadgeWriter
 	ViewPatches       extensionpkg.ViewPatchPublisher
 	LoopRuns          extensionLoopRunReader
 	ProcessRegistry   *toolruntime.Registry
@@ -214,10 +220,15 @@ type extensionLoopRunReader interface {
 type Daemon struct {
 	mu sync.Mutex
 
+	sessionMonitorOptions []monitor.Option
+	observeTerminal       func(terminal.Manager)
+
 	accountOptions       []account.Option
+	remoteAuthNow        func() time.Time
 	remoteHostClock      clockwork.Clock
 	automationClock      clockwork.Clock
 	computersOptions     []computers.Option
+	worktreeOptions      []worktree.Option
 	wrapRemoteTunnel     func(http.Handler) http.Handler
 	sshSetupOptions      sshsetup.Options
 	installCloudflared   func(context.Context, string) (string, error)

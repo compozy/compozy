@@ -41,7 +41,7 @@ func terminalInteractionTransition(
 ) store.PendingInteractionTransition {
 	status := store.PendingInteractionStatusCanceled
 	if interaction.ExpiresAt != nil && !at.Before(*interaction.ExpiresAt) {
-		status, reason = store.PendingInteractionStatusTimedOut, "expired"
+		status, reason = store.PendingInteractionStatusTimedOut, sessionStateExpired
 	}
 	return store.PendingInteractionTransition{
 		InteractionID: interaction.InteractionID, Status: status, Resolution: reason,

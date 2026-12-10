@@ -290,6 +290,15 @@ func (h *BaseHandlers) extensionScopedActorContext(
 	action string,
 	requireWorkspace bool,
 ) (actorpkg.Context, bool) {
+	return h.extensionScopedActorContextWithWorkspace(c, action, c.Query("workspace"), requireWorkspace, false)
+}
+
+func (h *BaseHandlers) extensionScopedActorContextWithWorkspace(
+	c *gin.Context,
+	action string,
+	workspaceRef string,
+	requireWorkspace, enforceWorkspace bool,
+) (actorpkg.Context, bool) {
 	action = "extensions." + strings.TrimSpace(action)
 	if h.ActorContextResolver != nil {
 		actor, err := h.ActorContextResolver(c, action)
@@ -299,6 +308,9 @@ func (h *BaseHandlers) extensionScopedActorContext(
 		}
 		if requireWorkspace && strings.TrimSpace(actor.Scope.WorkspaceID) == "" {
 			h.respondExtensionError(c, http.StatusBadRequest, errors.New("workspace_id is required"))
+			return actorpkg.Context{}, false
+		}
+		if enforceWorkspace && !h.extensionActorMatchesWorkspace(c, actor, workspaceRef) {
 			return actorpkg.Context{}, false
 		}
 		return h.extensionActorProfileScope(c, actor)
@@ -314,9 +326,12 @@ func (h *BaseHandlers) extensionScopedActorContext(
 			h.respondExtensionError(c, http.StatusBadRequest, errors.New("workspace_id is required"))
 			return actorpkg.Context{}, false
 		}
+		if enforceWorkspace && !h.extensionActorMatchesWorkspace(c, caller.Actor, workspaceRef) {
+			return actorpkg.Context{}, false
+		}
 		return h.extensionActorProfileScope(c, caller.Actor)
 	}
-	workspaceID, err := h.resolveExpectedWorkspaceID(c.Request.Context(), c.Query("workspace"))
+	workspaceID, err := h.resolveExpectedWorkspaceID(c.Request.Context(), workspaceRef)
 	if err != nil {
 		h.respondExtensionError(c, http.StatusBadRequest, err)
 		return actorpkg.Context{}, false

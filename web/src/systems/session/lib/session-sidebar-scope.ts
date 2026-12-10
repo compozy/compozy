@@ -34,6 +34,17 @@ export const SESSION_FOLD_ALLS = [
 export type SessionFoldSet = Pick<ReadonlySet<string>, "has">;
 
 /**
+ * Child-session folds. `has` answers for a branch that starts open. `hasFoldedByDefault` answers
+ * for a branch whose rows fold by default (`annotation.fold`): only a stored open or Expand all
+ * opens it. A set without it folds such a branch.
+ */
+export interface SessionThreadFoldSet extends SessionFoldSet {
+  hasFoldedByDefault?: (id: string) => boolean;
+  /** A search narrows the list: a server-searched thread's child rows are matches to show. */
+  filtering?: boolean;
+}
+
+/**
  * Open subagent lists. After Expand all a row with no child sessions opens its subagents
  * (`whenChildless`); a row with both keeps its children, since one list shows at a time.
  */
@@ -297,7 +308,7 @@ export function sessionThreadFolds(input: {
   foldAll: SessionFoldAll;
   /** A search shows what it matches: `foldAll` never hides a matching child. */
   filtering: boolean;
-}): { collapsedThreads: SessionFoldSet; subagentThreads: SessionSubagentFolds } {
+}): { collapsedThreads: SessionThreadFoldSet; subagentThreads: SessionSubagentFolds } {
   const collapsed = new Set(input.collapsedThreadIds);
   const open = new Set(input.openThreadIds);
   const subagents = new Set(input.subagentThreadIds);
@@ -307,6 +318,8 @@ export function sessionThreadFolds(input: {
   return {
     collapsedThreads: {
       has: id => collapsed.has(id) || (foldsThreads && !open.has(id)),
+      hasFoldedByDefault: id => collapsed.has(id) || (!open.has(id) && foldAll !== "expanded"),
+      filtering: input.filtering,
     },
     subagentThreads: {
       has: id => subagents.has(id),

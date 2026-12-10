@@ -27,7 +27,8 @@ func ValidatePermissionRules(rules []PermissionRule) error {
 			return fmt.Errorf("permission_rules[%d] requires kind or path", i)
 		}
 		switch rule.Kind {
-		case "", "read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other":
+		case "", "read", "edit", "delete", sessionMoveConfigKey, "search",
+			"execute", "think", "fetch", "switch_mode", "other":
 		default:
 			return fmt.Errorf("permission_rules[%d].kind is unknown", i)
 		}

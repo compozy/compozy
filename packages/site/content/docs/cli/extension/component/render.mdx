@@ -1,0 +1,52 @@
+---
+title: "compozy extension component render"
+description: "Preview a transcript component"
+---
+
+## compozy extension component render
+
+Preview a transcript component
+
+### Synopsis
+
+Experimental: names and output may change in the next release.
+
+Render and validate a transcript component preview.
+
+```
+compozy extension component render <component-id> [flags]
+```
+
+### Options
+
+```
+  -h, --help               help for render
+      --props string       Component props as JSON or @file
+      --workspace string   Select the workspace extension context
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy extension component render <component-id> -o json
+```

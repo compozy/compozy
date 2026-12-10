@@ -111,6 +111,8 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		enumQueryParam("type", "Filter by exact session type", sessionCatalogTypeValues()),
 		queryParam("agent", "Filter by exact agent definition name", false),
+		queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),
+		queryParam("annotation_key", "Filter by exact session annotation group key", false),
 		enumQueryParam(
 			"subagents",
 			"Subagent session visibility (default include)",
@@ -146,8 +148,6 @@ func sessionCatalogListParameters() []ParameterSpec {
 			Description: "Repeatable board column filter: needs_you, working, waiting, in_review, done",
 		},
 		queryParam("badge", "Filter by comma-separated exact session badges", false),
-	}
-	return withProfileScope(append(params,
 		enumQueryParam(
 			"archive",
 			"Archived session visibility",
@@ -171,7 +171,8 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		queryParam("cursor", "Opaque next_cursor from the previous page", false),
 		intQueryParam("limit", "Sessions per page (1-100)"),
-	)...)
+	}
+	return withProfileScope(params...)
 }
 
 func sessionPresenceOperation() OperationSpec {
@@ -318,6 +319,8 @@ func sessionCatalogFacetsOperation() OperationSpec {
 			workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 			queryParam("worktree", "Filter by bound worktree id", false),
 			queryParam("agent", "Filter by exact agent name", false),
+			queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),
+			queryParam("annotation_key", "Filter by exact session annotation group key", false),
 			enumQueryParam(
 				"subagents",
 				"Subagent session visibility (default include)",

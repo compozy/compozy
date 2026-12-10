@@ -3,6 +3,7 @@ package globaldb
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -12,6 +13,7 @@ import (
 
 // worktreeRemovalKeepBranch is the removal_mode of a removal that keeps its branch.
 const worktreeRemovalKeepBranch = "keep_branch"
+const worktreeRemovalGuardedPrefix = "guarded:"
 
 func worktreeFromSQLC(row sqlcgen.Worktree) (*worktree.Worktree, error) {
 	createdAt, err := store.ParseTimestamp(row.CreatedAt)
@@ -22,6 +24,10 @@ func worktreeFromSQLC(row sqlcgen.Worktree) (*worktree.Worktree, error) {
 	if err != nil {
 		return nil, err
 	}
+	landedIn, guarded := strings.CutPrefix(row.RemovalMode, worktreeRemovalGuardedPrefix)
+	if !guarded {
+		landedIn = ""
+	}
 	return &worktree.Worktree{
 		ID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Name: row.Name, Branch: row.Branch,
 		Path: row.Path, GitDir: row.GitDir, State: worktree.State(row.State),
@@ -30,6 +36,9 @@ func worktreeFromSQLC(row sqlcgen.Worktree) (*worktree.Worktree, error) {
 		CreateRollbackError: row.CreateRollbackError,
 		BaseRef:             row.BaseRef, CreatedBranch: row.CreatedBranch != 0,
 		RunNamespace: row.RunNamespace, CreatedHead: row.CreatedHead, RunID: row.RunID,
+		ExtensionOwner:     row.ExtensionOwner,
+		RemovalLandedIn:    landedIn,
+		RemovalGuarded:     guarded,
 		RemovalKeepsBranch: row.RemovalMode == worktreeRemovalKeepBranch,
 		CreatedAt:          createdAt, UpdatedAt: updatedAt,
 	}, nil

@@ -197,6 +197,7 @@ func Boundaries(ctx context.Context) error {
 		{"internal/computers", "internal/store/globaldb"},
 		{"internal/remotehost", "internal/computers"},
 		{"internal/store/globaldb", "internal/computers"},
+		{"internal/mcp", "internal/components"},
 	}
 	for _, rule := range prefixForbidden {
 		importerDir := rule.importer
@@ -222,9 +223,30 @@ func Boundaries(ctx context.Context) error {
 	}
 
 	leafRules := []struct {
-		importer string
-		allowed  map[string]struct{}
+		importer      string
+		allowed       map[string]struct{}
+		allowedByFile map[string]string
 	}{
+		{
+			importer: "extensions/swarm",
+			allowed: map[string]struct{}{
+				compozyModulePath + "extensions/swarm":            {}, // manifest generator
+				compozyModulePath + "internal/config":             {},
+				compozyModulePath + "internal/extension/contract": {},
+				compozyModulePath + "sdk/go":                      {},
+				compozyModulePath + "sdk/go/contracts":            {},
+				compozyModulePath + "sdk/go/panel":                {},
+				"github.com/pressly/goose/v3":                     {},
+				"modernc.org/sqlite":                              {},
+				"golang.org/x/image/draw":                         {},
+				"golang.org/x/image/riff":                         {},
+				"golang.org/x/image/webp":                         {},
+			},
+			allowedByFile: map[string]string{
+				"embed.go":    compozyModulePath + "internal/extension",       // bundled enrollment only
+				"captures.go": compozyModulePath + "internal/extensionassets", // shared asset validation and storage
+			},
+		},
 		{importer: "internal/heartbeat/source", allowed: map[string]struct{}{
 			"github.com/compozy/compozy/internal/diagnostics": {},
 			"github.com/compozy/compozy/internal/fileutil":    {},
@@ -251,6 +273,7 @@ func Boundaries(ctx context.Context) error {
 			"github.com/compozy/compozy/internal/actor": {},
 		}},
 		{importer: "internal/extensionprotocol", allowed: map[string]struct{}{}},
+		{importer: "internal/transcriptblock", allowed: map[string]struct{}{}},
 		{importer: "internal/mcppolicy", allowed: map[string]struct{}{}},
 		{
 			importer: "internal/extension/agentplugin",
@@ -297,7 +320,7 @@ func Boundaries(ctx context.Context) error {
 		},
 	}
 	for _, rule := range leafRules {
-		files, err := productionFilesImportingOutsideLeaf(rule.importer, rule.allowed)
+		files, err := productionFilesImportingOutsideLeaf(rule.importer, rule.allowed, rule.allowedByFile)
 		if err != nil {
 			return fmt.Errorf("inspect leaf boundary importer %q: %w", rule.importer, err)
 		}
@@ -368,6 +391,7 @@ func Boundaries(ctx context.Context) error {
 func productionFilesImportingOutsideLeaf(
 	root string,
 	allowed map[string]struct{},
+	allowedByFile map[string]string,
 ) ([]string, error) {
 	if _, err := os.Stat(root); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -399,6 +423,15 @@ func productionFilesImportingOutsideLeaf(
 			}
 			if _, ok := allowed[importPath]; ok {
 				continue
+			}
+			if allowedByFile != nil {
+				relative, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				if allowedByFile[relative] == importPath {
+					continue
+				}
 			}
 			files = append(files, path)
 			break

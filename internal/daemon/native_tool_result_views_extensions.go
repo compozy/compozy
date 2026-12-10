@@ -6,14 +6,15 @@ import (
 )
 
 type compactExtension struct {
-	InstallationProfile string                                     `json:"installation_profile,omitempty"`
-	Origin              *contract.MarketplaceOriginPayload         `json:"origin,omitzero"`
-	OverridesPublished  bool                                       `json:"overrides_published,omitzero"`
-	Inputs              []contract.ExtensionInputStatePayload      `json:"inputs,omitempty"`
-	MCPServers          []contract.MarketplaceServerPayload        `json:"mcp_servers,omitempty"`
-	DeclaredProfiles    []contract.ExtensionDeclaredProfilePayload `json:"declared_profiles,omitempty"`
-	Placements          []contract.ExtensionPlacementPayload       `json:"placements,omitempty"`
-	DormantPlacements   []contract.ExtensionPlacementPayload       `json:"dormant_placements,omitempty"`
+	TranscriptComponents []contract.CompactExtensionComponent       `json:"transcript_components,omitempty"`
+	InstallationProfile  string                                     `json:"installation_profile,omitempty"`
+	Origin               *contract.MarketplaceOriginPayload         `json:"origin,omitzero"`
+	OverridesPublished   bool                                       `json:"overrides_published,omitzero"`
+	Inputs               []contract.ExtensionInputStatePayload      `json:"inputs,omitempty"`
+	MCPServers           []contract.MarketplaceServerPayload        `json:"mcp_servers,omitempty"`
+	DeclaredProfiles     []contract.ExtensionDeclaredProfilePayload `json:"declared_profiles,omitempty"`
+	Placements           []contract.ExtensionPlacementPayload       `json:"placements,omitempty"`
+	DormantPlacements    []contract.ExtensionPlacementPayload       `json:"dormant_placements,omitempty"`
 	// UnmetDependencies is the experimental repair signal a forced dependency removal leaves on a dependent.
 	UnmetDependencies []compactUnmetDependency `json:"unmet_dependencies,omitempty"`
 
@@ -46,42 +47,47 @@ type compactExtension struct {
 }
 
 func projectCompactExtension(p *contract.ExtensionPayload) compactExtension {
+	components := make([]contract.CompactExtensionComponent, 0, len(p.TranscriptComponents))
+	for _, component := range p.TranscriptComponents {
+		components = append(components, component.CompactExtensionComponent)
+	}
 	return compactExtension{
-		InstallationProfile: p.InstallationProfile,
-		Origin:              p.Origin,
-		OverridesPublished:  p.OverridesPublished,
-		Inputs:              p.Inputs,
-		MCPServers:          p.MCPServers,
-		DeclaredProfiles:    p.DeclaredProfiles,
-		Placements:          p.Placements,
-		DormantPlacements:   p.DormantPlacements,
-		UnmetDependencies:   compactUnmetDependencies(p.UnmetDependencies),
-		MissingInputs:       p.MissingInputs,
-		Name:                p.Name,
-		Profile:             p.Profile,
-		WorkspaceID:         p.WorkspaceID,
-		Version:             p.Version,
-		Type:                p.Type,
-		Format:              p.Format,
-		Source:              p.Source,
-		Enabled:             p.Enabled,
-		State:               p.State,
-		MissingEnv:          p.MissingEnv,
-		Health:              p.Health,
-		HealthMessage:       p.HealthMessage,
-		LastError:           p.LastError,
-		FailureCode:         p.FailureCode,
-		ConsecutiveFailures: p.ConsecutiveFailures,
-		RestartBackoffMS:    p.RestartBackoffMS,
-		GenerationHash:      p.GenerationHash,
-		Dev:                 p.Dev,
-		OriginPath:          p.OriginPath,
-		UpdateAvailable:     p.UpdateAvailable,
-		RemoteVersion:       p.RemoteVersion,
-		DigestMatched:       p.DigestMatched,
-		DaemonRunning:       p.DaemonRunning,
-		Trust:               compactTrust(p.Trust),
-		Diagnostics:         compactPlatformDiagnostics(p.Diagnostics),
+		TranscriptComponents: components,
+		InstallationProfile:  p.InstallationProfile,
+		Origin:               p.Origin,
+		OverridesPublished:   p.OverridesPublished,
+		Inputs:               p.Inputs,
+		MCPServers:           p.MCPServers,
+		DeclaredProfiles:     p.DeclaredProfiles,
+		Placements:           p.Placements,
+		DormantPlacements:    p.DormantPlacements,
+		UnmetDependencies:    compactUnmetDependencies(p.UnmetDependencies),
+		MissingInputs:        p.MissingInputs,
+		Name:                 p.Name,
+		Profile:              p.Profile,
+		WorkspaceID:          p.WorkspaceID,
+		Version:              p.Version,
+		Type:                 p.Type,
+		Format:               p.Format,
+		Source:               p.Source,
+		Enabled:              p.Enabled,
+		State:                p.State,
+		MissingEnv:           p.MissingEnv,
+		Health:               p.Health,
+		HealthMessage:        p.HealthMessage,
+		LastError:            p.LastError,
+		FailureCode:          p.FailureCode,
+		ConsecutiveFailures:  p.ConsecutiveFailures,
+		RestartBackoffMS:     p.RestartBackoffMS,
+		GenerationHash:       p.GenerationHash,
+		Dev:                  p.Dev,
+		OriginPath:           p.OriginPath,
+		UpdateAvailable:      p.UpdateAvailable,
+		RemoteVersion:        p.RemoteVersion,
+		DigestMatched:        p.DigestMatched,
+		DaemonRunning:        p.DaemonRunning,
+		Trust:                compactTrust(p.Trust),
+		Diagnostics:          compactPlatformDiagnostics(p.Diagnostics),
 	}
 }
 

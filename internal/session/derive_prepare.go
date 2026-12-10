@@ -64,7 +64,10 @@ func (m *Manager) prepareDerive(
 	now := m.now().UTC()
 	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
 	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
-	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
+	switch {
+	case snapshot.sealedMove != nil:
+		seed.refusalReason = nativeForkReasonMoved
+	case spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide:
 		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
 	}
 	derivation := &store.SessionDerivation{
@@ -78,15 +81,11 @@ func (m *Manager) prepareDerive(
 		Kind: spec.kind, Outcome: deriveOutcome(imported, outcomePrompt, seed, spec.replaceSource), CreatedAt: now,
 	}
 	opts := CreateOpts{
-		DesiredSessionID: childID,
-		ProfileID:        profileID,
-		AgentName:        agentName,
-		Name:             deriveChildName(spec.name, meta.Name),
-		Workspace:        meta.WorkspaceID,
-		Scope:            workspace.Scope,
-		Worktree:         meta.WorktreeIDValue(),
-		CWD:              deriveSourceCWD(meta),
-		Type:             SessionTypeUser,
+		DesiredSessionID: childID, ProfileID: profileID,
+		AgentName: agentName, Name: deriveChildName(spec.name, meta.Name),
+		Workspace: meta.WorkspaceID, Scope: workspace.Scope,
+		Worktree: meta.WorktreeIDValue(), CWD: deriveSourceCWD(meta),
+		Type: SessionTypeUser,
 		Lineage: &store.SessionLineage{
 			ParentSessionID: meta.ID, Kind: spec.kind,
 			OriginAgentName: strings.TrimSpace(meta.AgentName), OriginMessageID: spec.messageID,

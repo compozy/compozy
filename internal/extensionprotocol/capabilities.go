@@ -17,8 +17,12 @@ const (
 	// CapabilityProvideForgeProvider is the provide surface for remote code-forge operations.
 	CapabilityProvideForgeProvider = "forge.provider"
 	// CapabilityProvideViewProvider is the provide surface for programmable command-palette views.
-	CapabilityProvideViewProvider = "view.provider"
+	CapabilityProvideViewProvider                = "view.provider"
+	CapabilitySessionSubscriber                  = "session.subscriber"
+	CapabilityProvideTranscriptComponentProvider = "transcript.component_provider"
 )
+
+const TranscriptComponentsFloor = "0.9.0"
 
 // ExtensionServiceMethod identifies one Compozy -> extension capability service request.
 type ExtensionServiceMethod string
@@ -36,10 +40,13 @@ const (
 	ExtensionServiceMethodForgePRCreate       ExtensionServiceMethod = "forge/pr_create"
 	ExtensionServiceMethodViewOpen            ExtensionServiceMethod = "view/open"
 	ExtensionServiceMethodViewEvent           ExtensionServiceMethod = "view/event"
+	ExtensionServiceMethodSessionsChanged     ExtensionServiceMethod = "sessions/changed"
 	ExtensionServiceMethodViewClose           ExtensionServiceMethod = "view/close"
+	ExtensionServiceMethodComponentRender     ExtensionServiceMethod = "component/render"
 )
 
 var capabilityServiceMethods = map[string][]ExtensionServiceMethod{
+	CapabilitySessionSubscriber: {ExtensionServiceMethodSessionsChanged},
 	CapabilityToolProvider: {
 		ExtensionServiceMethodProvideTools,
 		ExtensionServiceMethodToolsCall,
@@ -56,6 +63,7 @@ var capabilityServiceMethods = map[string][]ExtensionServiceMethod{
 		ExtensionServiceMethodForgeStatus,
 		ExtensionServiceMethodForgePRCreate,
 	},
+	CapabilityProvideTranscriptComponentProvider: {ExtensionServiceMethodComponentRender},
 	CapabilityProvideViewProvider: {
 		ExtensionServiceMethodViewOpen,
 		ExtensionServiceMethodViewEvent,

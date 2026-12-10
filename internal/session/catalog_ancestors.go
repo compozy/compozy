@@ -22,7 +22,7 @@ func (m *Manager) decorateCatalogPage(
 ) error {
 	m.decorateMCPAuthorities(ctx, page.Sessions, nil)
 	if err := m.populateCatalogRelations(
-		ctx, filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches,
+		ctx, filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 	); err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (m *Manager) addCatalogAncestors(
 		frontier := projectSessionCatalogPage(rows, activeByID)
 		m.decorateMCPAuthorities(ctx, frontier, nil)
 		if err := m.populateCatalogRelations(
-			ctx, filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches,
+			ctx, filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 		); err != nil {
 			return err
 		}

@@ -51,6 +51,9 @@ func decodeStoredCanonicalPayload(raw []byte) (canonicalEventPayload, bool, erro
 }
 
 func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
+	if storedEvent.Type == store.ComponentBlockEvent {
+		return decodeComponentEvent(storedEvent)
+	}
 	trimmed := strings.TrimSpace(storedEvent.Content)
 	if trimmed != "" {
 		if payload, hasLegacyToolCallID, err := decodeStoredCanonicalPayload([]byte(trimmed)); err == nil {

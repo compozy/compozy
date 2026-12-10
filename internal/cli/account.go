@@ -287,7 +287,7 @@ func applyLoginNews(
 			return err
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
-		news = new(answer == "y" || answer == "yes")
+		news = new(answer == "y" || answer == yesFlagName)
 	}
 	if news == nil {
 		return nil

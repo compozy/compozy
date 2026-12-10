@@ -1,0 +1,4 @@
+{
+    "title": "Panel",
+    "pages": ["index", "list", "read"]
+}

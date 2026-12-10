@@ -47,6 +47,8 @@ func (e *Extension) handleToolCall(
 		handler:          call.Handler,
 		sessionID:        call.SessionID,
 		invocationID:     call.InvocationID,
+		caller:           call.Caller,
+		subjectSessionID: call.SubjectSessionID,
 		trustedWorkspace: call.TrustedWorkspace,
 	})
 	if err != nil {
