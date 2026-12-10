@@ -8,10 +8,9 @@ import (
 	"sync"
 	"time"
 
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
-
-const viewSessionFrameBuffer = 16
 
 type viewSession struct {
 	id                 string
@@ -25,16 +24,27 @@ type viewSession struct {
 	kind               ViewKind
 	cancel             context.CancelFunc
 	ctx                context.Context
-	owner              ViewSessionOwner
-	liveTokenHash      [32]byte
-	footer             string
-	providerBlock      *transcriptblock.Block
-	blockRedacted      bool
-	liveRevisions      map[string]struct{}
-	idleTimer          *time.Timer
-	idleDeadline       time.Time
-	idleTimerVersion   uint64
-	closeReason        string
+	resync             bool
+	collection         bool
+	hiddenTimeout      time.Duration
+	hidden             *hiddenViewSession
+
+	panel                 *BoundPanelView
+	panelTree             *extensionprotocol.Panel
+	lastPanelFrame        time.Time
+	panelRevision         string
+	panelPreviousRevision string
+
+	owner            ViewSessionOwner
+	liveTokenHash    [32]byte
+	footer           string
+	providerBlock    *transcriptblock.Block
+	blockRedacted    bool
+	liveRevisions    map[string]struct{}
+	idleTimer        *time.Timer
+	idleDeadline     time.Time
+	idleTimerVersion uint64
+	closeReason      string
 
 	lastFrame           ViewFrame
 	currentRevision     string
@@ -42,7 +52,7 @@ type viewSession struct {
 	handlers            map[string]uint64
 	coalescibleHandlers map[string]struct{}
 	ackedEffects        map[string]struct{}
-	subscribers         map[uint64]chan ViewFrame
+	subscribers         map[uint64]*viewFrameSubscriber
 	nextSubscriber      uint64
 
 	lastSeq                int64
@@ -52,6 +62,7 @@ type viewSession struct {
 	coalescible            *viewEventFlight
 	actions                map[uint64]viewEventFlight
 	hardMisses             int
+	resyncGeneration       uint64
 }
 
 type viewEventFlight struct {
@@ -101,8 +112,10 @@ func (s *Service) subscribeSessionFrames(
 	session.nextSubscriber++
 	id := session.nextSubscriber
 	frames := make(chan ViewFrame, viewSessionFrameBuffer)
-	session.subscribers[id] = frames
-	replay := cloneViewFrame(session.lastFrame)
+	session.subscribers[id] = &viewFrameSubscriber{frames: frames}
+	replay := cloneViewFrame(panelReplayFrame(session))
+	replay.Resync = session.resync && replay.Payload == nil
+	replay = panelClientFrame(session, replay)
 	if session.isTranscript() && replay.Patch != nil {
 		replay.Patch = nil
 		replay.Block = cloneTranscriptBlock(replay.patchedBlock)
@@ -115,7 +128,7 @@ func (s *Service) subscribeSessionFrames(
 		if current == session {
 			if subscriber, exists := session.subscribers[id]; exists {
 				delete(session.subscribers, id)
-				close(subscriber)
+				close(subscriber.frames)
 				s.armLiveIdleLocked(session)
 			}
 		}
@@ -140,6 +153,12 @@ func (s *Service) CloseSession(ctx context.Context, token SessionToken, reason s
 			return nil
 		}
 		return err
+	}
+	if reason == "" {
+		reason = "palette_dismissed"
+		if session.hiddenTimeout > 0 {
+			reason = "client_closed"
+		}
 	}
 	err = s.removeViewSession(session.id, session, reason)
 	if err != nil && session.isTranscript() {
@@ -172,8 +191,11 @@ func (s *Service) CloseClientSessions(
 	var closeErr error
 	for _, session := range closed {
 		s.emitViewSessionEvent(ctx, EventViewSessionClosed, session)
+		if session.staticPanel() {
+			continue
+		}
 		if err := s.closeViewProgram(
-			ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
+			ctx, session.profileLens, session.providerWorkspace(), session.extension, ViewCloseRequest{
 				ViewSession: session.id,
 				ProfileLens: session.profileLens,
 				Reason:      "client_disconnected",
@@ -242,7 +264,9 @@ func (s *Service) authorizeViewSession(
 		return session, nil
 	}
 	if token.Extension != "" {
-		if token.Extension != session.extension {
+		if token.Extension != session.extension ||
+			(session.panel != nil && ((token.ExtensionProfile != "" && token.ExtensionProfile != session.profileLens.ID) ||
+				(token.ExtensionWorkspace != "" && token.ExtensionWorkspace != session.providerWorkspace()))) {
 			return nil, ErrViewSessionForbidden
 		}
 		return session, nil
@@ -282,11 +306,11 @@ func (s *Service) removeViewSession(id string, session *viewSession, reason stri
 
 func (s *Service) finishViewSessionClose(session *viewSession, reason string) error {
 	s.emitViewSessionEvent(session.ctx, EventViewSessionClosed, session)
-	if s.viewPrograms == nil {
+	if s.viewPrograms == nil || session.staticPanel() {
 		return nil
 	}
 	if err := s.closeViewProgram(
-		session.ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
+		session.ctx, session.profileLens, session.providerWorkspace(), session.extension, ViewCloseRequest{
 			ViewSession: session.id,
 			ProfileLens: session.profileLens,
 			Reason:      strings.TrimSpace(reason),
@@ -318,6 +342,10 @@ func (s *Service) detachViewSessionLocked(session *viewSession, reason string) {
 		session.idleTimer = nil
 	}
 	session.cancel()
+	if session.hidden != nil {
+		session.hidden.timer.Stop()
+		session.hidden = nil
+	}
 	if session.coalescible != nil {
 		session.coalescible.cancel()
 		session.coalescible = nil
@@ -327,7 +355,7 @@ func (s *Service) detachViewSessionLocked(session *viewSession, reason string) {
 		delete(session.actions, generation)
 	}
 	for id, subscriber := range session.subscribers {
-		close(subscriber)
+		close(subscriber.frames)
 		delete(session.subscribers, id)
 	}
 }

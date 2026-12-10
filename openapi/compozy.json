@@ -6650,6 +6650,12 @@
             "additionalProperties": {},
             "type": "object"
           },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "workspace": {
             "type": "string"
           }
@@ -25319,6 +25325,1209 @@
         ],
         "type": "object"
       },
+      "Panel": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "focus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelFocus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "header": {
+            "$ref": "#/components/schemas/PanelBlock"
+          },
+          "protocol_version": {
+            "type": "integer"
+          },
+          "requires": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/PanelTab"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "PanelAction": {
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelConfirmation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "label": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "input",
+          "label",
+          "tool"
+        ],
+        "type": "object"
+      },
+      "PanelActionRequest": {
+        "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "idempotency_key",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "PanelActionResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/ToolResult"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
+      "PanelAttention": {
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/PanelAttentionItem"
+            },
+            "type": "array"
+          },
+          "unavailable_sessions": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "PanelAttentionItem": {
+        "properties": {
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "interaction_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interaction_id",
+          "kind",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "PanelBadge": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "open_once": {
+            "type": "boolean"
+          },
+          "tone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "tone"
+        ],
+        "type": "object"
+      },
+      "PanelBlock": {
+        "properties": {
+          "action": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelAction"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PanelAction"
+            },
+            "type": "array"
+          },
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelMedia"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "attention": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelAttention"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelMedia"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "collapsed": {
+            "type": "boolean"
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelConfirmation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/PanelEdge"
+            },
+            "type": "array"
+          },
+          "fallback": {
+            "$ref": "#/components/schemas/PanelBlock"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/PanelField"
+            },
+            "type": "array"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFilter"
+            },
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRowGroup"
+            },
+            "type": "array"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PanelItem"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lanes": {
+            "items": {
+              "$ref": "#/components/schemas/PanelNode"
+            },
+            "type": "array"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMark"
+            },
+            "type": "array"
+          },
+          "mentions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "menu": {
+            "items": {
+              "$ref": "#/components/schemas/PanelAction"
+            },
+            "type": "array"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMetric"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/PanelNode"
+            },
+            "type": "array"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "playhead": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "primary": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "rail": {
+            "type": "boolean"
+          },
+          "range": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelRange"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "replay": {
+            "type": "boolean"
+          },
+          "roster": {
+            "type": "boolean"
+          },
+          "search": {
+            "type": "boolean"
+          },
+          "secondary": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/PanelSegment"
+            },
+            "type": "array"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMediaSeries"
+            },
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/PanelSpan"
+            },
+            "type": "array"
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelState"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "submit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelSubmit"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "table_label": {
+            "type": "string"
+          },
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/PanelTab"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "total": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": {
+            "type": "string"
+          },
+          "unread_from": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelWindow"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PanelConfirmation": {
+        "properties": {
+          "action_label": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_label",
+          "body",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelDescriptor": {
+        "properties": {
+          "badge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelBadge"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "default_size": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "extension",
+          "healthy",
+          "icon",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelEdge": {
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "weight": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "weight"
+        ],
+        "type": "object"
+      },
+      "PanelError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "PanelField": {
+        "properties": {
+          "default": {},
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type"
+        ],
+        "type": "object"
+      },
+      "PanelFilter": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "PanelFocus": {
+        "properties": {
+          "ref": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tab": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "tab"
+        ],
+        "type": "object"
+      },
+      "PanelHostCapabilities": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protocol_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocks",
+          "capabilities",
+          "protocol_version"
+        ],
+        "type": "object"
+      },
+      "PanelItem": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PanelAction"
+            },
+            "type": "array"
+          },
+          "author": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMedia"
+            },
+            "type": "array"
+          },
+          "number": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "since": {
+            "type": "string"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/PanelSpan"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PanelListResponse": {
+        "properties": {
+          "panels": {
+            "items": {
+              "$ref": "#/components/schemas/PanelDescriptor"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "panels"
+        ],
+        "type": "object"
+      },
+      "PanelMark": {
+        "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "lane",
+          "ref"
+        ],
+        "type": "object"
+      },
+      "PanelMedia": {
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset"
+        ],
+        "type": "object"
+      },
+      "PanelMediaSeries": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMedia"
+            },
+            "type": "array"
+          },
+          "originals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "items",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelMetric": {
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PanelNode": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelOpenRequest": {
+        "properties": {
+          "attachment_token": {
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protocol_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attachment_token"
+        ],
+        "type": "object"
+      },
+      "PanelOpenResponse": {
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/PanelHostCapabilities"
+          },
+          "first_frame": {
+            "$ref": "#/components/schemas/ViewFrame"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "stream_token": {
+            "type": "string"
+          },
+          "view_session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "capabilities",
+          "first_frame",
+          "revision",
+          "stream_token",
+          "view_session"
+        ],
+        "type": "object"
+      },
+      "PanelRange": {
+        "properties": {
+          "from": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "PanelReadResponse": {
+        "properties": {
+          "more": {
+            "type": "boolean"
+          },
+          "panel": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tree": {
+            "$ref": "#/components/schemas/Panel"
+          }
+        },
+        "required": [
+          "more",
+          "panel",
+          "revision",
+          "text",
+          "tree"
+        ],
+        "type": "object"
+      },
+      "PanelRow": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PanelAction"
+            },
+            "type": "array"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRow"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "secondary_state": {
+            "type": "string"
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelRowSession"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelRowGroup": {
+        "properties": {
+          "collapsed": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PanelRow"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "rows",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelRowSession": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "last_activity": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "worktree_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "PanelSegment": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          },
+          "value": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "tone",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PanelSpan": {
+        "properties": {
+          "from": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "to": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tone": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PanelState": {
+        "properties": {
+          "tone": {
+            "type": "string"
+          },
+          "word": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tone",
+          "word"
+        ],
+        "type": "object"
+      },
+      "PanelSubmit": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PanelAction"
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "PanelTab": {
+        "properties": {
+          "badge": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocks",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PanelWindow": {
+        "properties": {
+          "first": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "has_earlier": {
+            "type": "boolean"
+          },
+          "last": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first",
+          "has_earlier",
+          "last",
+          "total"
+        ],
+        "type": "object"
+      },
       "PatchComputerRequest": {
         "properties": {
           "enabled": {
@@ -30508,6 +31717,19 @@
           "target_workspace_id": {
             "type": "string"
           },
+          "tool_grant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionToolGrantResult"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "turn_id": {
             "type": "string"
           }
@@ -30716,6 +31938,56 @@
         "required": [
           "active",
           "total"
+        ],
+        "type": "object"
+      },
+      "SessionAnnotatedPayload": {
+        "properties": {
+          "needs_you": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          },
+          "working": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you",
+          "total",
+          "waiting",
+          "working"
+        ],
+        "type": "object"
+      },
+      "SessionAnnotationPayload": {
+        "properties": {
+          "fold": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fold",
+          "key",
+          "kind",
+          "name",
+          "namespace"
         ],
         "type": "object"
       },
@@ -34300,6 +35572,17 @@
         ],
         "type": "object"
       },
+      "SessionPanelErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/PanelError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
       "SessionPayload": {
         "properties": {
           "activity": {
@@ -34317,6 +35600,32 @@
           },
           "agent_name": {
             "type": "string"
+          },
+          "annotated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionAnnotatedPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "annotation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionAnnotationPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "archived_at": {
             "format": "date-time",
@@ -34706,6 +36015,14 @@
               "shutdown",
               "session_move"
             ],
+            "type": "string"
+          },
+          "stop_seq": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "stopped_by": {
             "type": "string"
           },
           "subagent_summary": {
@@ -36154,6 +37471,87 @@
           "state",
           "status",
           "verified"
+        ],
+        "type": "object"
+      },
+      "SessionToolGrant": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "pattern",
+          "publisher",
+          "revoked_at",
+          "source"
+        ],
+        "type": "object"
+      },
+      "SessionToolGrantListResponse": {
+        "properties": {
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/SessionToolGrant"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "grants"
+        ],
+        "type": "object"
+      },
+      "SessionToolGrantResult": {
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied"
+        ],
+        "type": "object"
+      },
+      "SessionToolGrantRevocation": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revoked_at"
         ],
         "type": "object"
       },
@@ -48048,12 +49446,59 @@
         },
         "type": "object"
       },
+      "ViewCollection": {
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "first_seq": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "items": {
+            "items": {},
+            "type": "array"
+          },
+          "last_seq": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "op": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "from",
+          "items",
+          "op"
+        ],
+        "type": "object"
+      },
       "ViewFrame": {
         "properties": {
           "block": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Block"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "collection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ViewCollection"
               },
               {
                 "enum": [
@@ -48109,6 +49554,9 @@
                 "nullable": true
               }
             ]
+          },
+          "resync": {
+            "type": "boolean"
           },
           "revision": {
             "type": "string"
@@ -48223,6 +49671,9 @@
                 "nullable": true
               }
             ]
+          },
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
           },
           "sections": {
             "items": {
@@ -83848,6 +85299,22 @@
             }
           },
           {
+            "description": "Filter by exact session annotation namespace",
+            "in": "query",
+            "name": "annotation_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation group key",
+            "in": "query",
+            "name": "annotation_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Subagent session visibility (default include)",
             "in": "query",
             "name": "subagents",
@@ -84564,6 +86031,22 @@
             "description": "Filter by exact agent name",
             "in": "query",
             "name": "agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation namespace",
+            "in": "query",
+            "name": "annotation_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation group key",
+            "in": "query",
+            "name": "annotation_key",
             "schema": {
               "type": "string"
             }
@@ -97526,6 +99009,135 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}": {
+      "get": {
+        "operationId": "readExtensionAsset",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Extension name",
+            "in": "path",
+            "name": "extension",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Registered asset ID",
+            "in": "path",
+            "name": "asset",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Registered image"
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image byte range"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Asset read failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Asset read failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Asset read failed"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Asset read failed"
+          },
+          "416": {
+            "description": "Requested range not satisfiable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Asset read failed"
+          }
+        },
+        "summary": "Read a registered extension image",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
     "/api/workspaces/{workspace_id}/files/content": {
       "get": {
         "operationId": "readFileContent",
@@ -104847,6 +106459,22 @@
             }
           },
           {
+            "description": "Filter by exact session annotation namespace",
+            "in": "query",
+            "name": "annotation_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation group key",
+            "in": "query",
+            "name": "annotation_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Subagent session visibility (default include)",
             "in": "query",
             "name": "subagents",
@@ -110967,6 +112595,464 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/panels": {
+      "get": {
+        "operationId": "listSessionPanels",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelListResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          }
+        },
+        "summary": "List session panels",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}": {
+      "get": {
+        "operationId": "readSessionPanel",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Canonical panel ID",
+            "in": "path",
+            "name": "panel",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Select one panel tab",
+            "in": "query",
+            "name": "tab",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Collection sequence cursor",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum collection items",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelReadResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          }
+        },
+        "summary": "Read a session panel as data",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions": {
+      "post": {
+        "operationId": "invokeSessionPanelAction",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Canonical panel ID",
+            "in": "path",
+            "name": "panel",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelActionRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelActionResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          }
+        },
+        "summary": "Run a session panel action",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open": {
+      "post": {
+        "operationId": "openSessionPanel",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Canonical panel ID",
+            "in": "path",
+            "name": "panel",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelOpenRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelOpenResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPanelErrorResponse"
+                }
+              }
+            },
+            "description": "Session panel error"
+          }
+        },
+        "summary": "Open a live session panel",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{session_id}/parent": {
       "delete": {
         "operationId": "clearSessionParent",
@@ -114291,6 +116377,203 @@
           "sessions"
         ],
         "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants": {
+      "get": {
+        "operationId": "listSessionToolGrants",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionToolGrantListResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator access required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or grant not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session tool grants are unavailable"
+          }
+        },
+        "summary": "List session tool grants",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}": {
+      "delete": {
+        "operationId": "revokeSessionToolGrant",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Grant ID",
+            "in": "path",
+            "name": "grant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionToolGrantRevocation"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator access required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or grant not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session tool grants are unavailable"
+          }
+        },
+        "summary": "Revoke a session tool grant",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"

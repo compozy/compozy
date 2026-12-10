@@ -7,8 +7,11 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const PromptOriginKindSession = "session"
-const PromptOriginKindComponent = store.SessionInputOriginKindComponent
+const (
+	PromptOriginKindSession   = "session"
+	PromptOriginKindOperator  = "operator"
+	PromptOriginKindComponent = store.SessionInputOriginKindComponent
+)
 const MaxSessionMessageHops = 8
 
 // MaxPromptOriginInReplyToLength bounds the message id an explicit reply may reference.
@@ -22,6 +25,7 @@ type PromptOriginMeta struct {
 	AgentName        string `json:"agent_name,omitempty"`
 	TitleAtSend      string `json:"title_at_send,omitempty"`
 	Hop              int    `json:"hop"`
+	AfterTurnOnly    bool   `json:"after_turn_only,omitempty"`
 	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
 	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
 	// InReplyTo is the message id this send answers; it threads the reply for the receiver.
@@ -56,10 +60,16 @@ func (m *PromptOriginMeta) IsComponent() bool {
 
 func (m PromptOriginMeta) Validate() error {
 	m = m.Normalize()
+	if m.Kind == PromptOriginKindOperator {
+		if m != (PromptOriginMeta{Kind: PromptOriginKindOperator}) {
+			return invalidPromptMetadata("acp: operator prompt origin cannot include session metadata")
+		}
+		return nil
+	}
 	if m.IsComponent() {
 		id, prefixed := strings.CutPrefix(m.Provenance, "component:ext.")
 		if !prefixed || id == "" || m.SessionID != "" || m.Hop != 0 ||
-			m.NotifyOnComplete || m.ReplyWatchID != "" || m.InReplyTo != "" {
+			m.AfterTurnOnly || m.NotifyOnComplete || m.ReplyWatchID != "" || m.InReplyTo != "" {
 			return invalidPromptMetadata("acp: component prompt provenance is invalid")
 		}
 		return nil

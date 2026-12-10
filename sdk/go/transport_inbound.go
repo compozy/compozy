@@ -22,6 +22,20 @@ func (t *StdioTransport) sendCancel(id json.RawMessage) {
 	}()
 }
 
+func (t *StdioTransport) dispatchNotification(ctx context.Context, request JSONRPCRequestEnvelope) {
+	t.mu.Lock()
+	handler := t.handlers[strings.TrimSpace(request.Method)]
+	t.mu.Unlock()
+	if handler != nil {
+		go func() {
+			// Notifications have no response slot. SDK service handlers report their own errors.
+			if _, err := handler(ctx, request.Params, request); err != nil {
+				return
+			}
+		}()
+	}
+}
+
 func (t *StdioTransport) startRequest(parent context.Context, request JSONRPCRequestEnvelope) {
 	requestCtx, cancel := context.WithCancel(parent)
 	key := pendingKey(request.ID)

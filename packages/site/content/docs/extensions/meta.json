@@ -7,11 +7,13 @@
         "transcript-components",
         "transcript-components-vocabulary",
         "cmd-palette",
+        "session-panels",
         "permissions",
         "commands",
         "publish",
         "install",
         "open-design",
+        "swarm",
         "agent-plugins",
         "secrets"
     ]

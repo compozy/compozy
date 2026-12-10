@@ -143,7 +143,7 @@ func (m *Manager) viewProgramProcess(
 	if err != nil {
 		return nil, InstanceKey{}, 0, nil, fmt.Errorf("extension: wait for view call slot: %w", err)
 	}
-	process, name, err := m.extensionServiceProcessForRuntime(key, method)
+	process, resolved, err := m.extensionServiceProcessForRuntime(key, method)
 	if err != nil {
 		release()
 		return nil, InstanceKey{}, 0, nil, err
@@ -158,7 +158,7 @@ func (m *Manager) viewProgramProcess(
 		release()
 		return nil, InstanceKey{}, 0, nil, fmt.Errorf(
 			"extension: extension %q changed while opening a view: %w",
-			name,
+			resolved.Name,
 			toolspkg.ErrToolUnavailable,
 		)
 	}

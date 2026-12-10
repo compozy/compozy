@@ -98,6 +98,7 @@ const (
 
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
 type CatalogEvent struct {
+	DeletedSession           *Info
 	InstanceID               string
 	NameChanged              bool
 	ExecutionLocationChanged bool
@@ -237,11 +238,18 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 	}
 	m.catalogEventsMu.Lock()
 	broadcaster := m.catalogEvents
+	observe := m.extensionCatalogObserver
 	m.catalogEventsMu.Unlock()
+	published := 0
 	if broadcaster != nil {
-		return broadcaster.publish(event)
+		catalogEvent := event
+		catalogEvent.DeletedSession = nil
+		published = broadcaster.publish(catalogEvent)
 	}
-	return 0
+	if observe != nil && event.Name == CatalogEventNameChanged && event.SessionID != "" {
+		observe(event)
+	}
+	return published
 }
 
 func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.AgentEvent) {
@@ -296,8 +304,15 @@ func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent
 
 func catalogWakeEventType(eventType string) bool {
 	switch eventType {
-	case acp.EventTypePermission, acp.EventTypeClarify, acp.EventTypeDone, acp.EventTypeError,
-		acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeRuntimeProgress, acp.EventTypeUserMessage:
+	case acp.EventTypePermission,
+		acp.EventTypeClarify,
+		acp.EventTypeDone,
+		acp.EventTypeError,
+		acp.EventTypeSyntheticReentry,
+		acp.EventTypeToolCall,
+		acp.EventTypeToolResult,
+		acp.EventTypeRuntimeProgress,
+		acp.EventTypeUserMessage:
 		return true
 	default:
 		return false

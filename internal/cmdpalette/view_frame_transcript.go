@@ -16,7 +16,7 @@ func validateFrameForSession(v *viewSession, frame *ViewFrame) (ViewFrame, error
 	if !v.isTranscript() {
 		return validateViewFrame(v.kind, *frame)
 	}
-	if frame.Payload != nil || (frame.Block == nil) == (frame.Patch == nil) {
+	if frame.Payload != nil || frame.Collection != nil || (frame.Block == nil) == (frame.Patch == nil) {
 		return ViewFrame{}, errors.New("transcript view: frame requires exactly one of block or patch")
 	}
 	for _, effect := range frame.Effects {

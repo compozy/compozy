@@ -141,7 +141,7 @@ func marketplaceSourcesBundle(value any, sources []contract.MarketplaceSourcePay
 	}
 	bundle := listBundle(value, sources, "Marketplace Sources (experimental)",
 		[]string{"Name", cliOutputKindValue, authoredContextStateValue, "Plugins", "Source"}, "marketplace_sources",
-		[]string{"name", cliOutputKindKey, cliOutputStateKey, "plugins", cmdPaletteSourceFlag}, row, row)
+		[]string{"name", cliOutputKindKey, cliOutputStateKey, "plugins", cliOutputSourceKey}, row, row)
 	bundle.json = func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, value) }
 	return bundle
 }

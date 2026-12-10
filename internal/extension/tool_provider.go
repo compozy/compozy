@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const extensionToolProviderOwner = "extensions"
@@ -232,7 +233,9 @@ func (h *extensionToolHandle) Call(ctx context.Context, req toolspkg.CallRequest
 			toolspkg.ReasonExtensionInactive,
 		)
 	}
+	caller, subjectSessionID := extensionToolCaller(h.scope)
 	callRequest := toolspkg.ExtensionToolCallRequest{
+		Caller: caller, SubjectSessionID: subjectSessionID,
 		ToolID:    h.manifest.descriptor.Tool.ID,
 		Handler:   h.manifest.descriptor.Tool.Backend.Handler,
 		SessionID: req.SessionID,
@@ -255,6 +258,27 @@ func (h *extensionToolHandle) Call(ctx context.Context, req toolspkg.CallRequest
 		result.Component = new(*h.manifest.descriptor.resultComponent)
 	}
 	return result, err
+}
+
+func extensionToolCaller(scope toolspkg.Scope) (toolspkg.ToolCaller, string) {
+	kind := workspaceaccess.ActorKind(strings.TrimSpace(scope.ActorKind))
+	sessionID := strings.TrimSpace(scope.SessionID)
+	switch kind {
+	case workspaceaccess.ActorAutomation, workspaceaccess.ActorExtension, workspaceaccess.ActorDaemon:
+		return toolspkg.ToolCaller{Kind: string(kind)}, ""
+	case workspaceaccess.ActorHuman:
+		return toolspkg.ToolCaller{Kind: string(kind)}, sessionID
+	}
+	switch {
+	case scope.Automation:
+		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorAutomation)}, ""
+	case scope.Operator:
+		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorHuman)}, sessionID
+	case sessionID != "":
+		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorAgentSession), SessionID: sessionID}, ""
+	default:
+		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorDaemon)}, ""
+	}
 }
 
 func (h *extensionToolHandle) runtimeState() (ExtensionToolRuntimeState, ExtensionToolRuntime) {

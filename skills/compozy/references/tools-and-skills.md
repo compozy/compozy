@@ -487,6 +487,22 @@ Inactive skills stay manageable and readable with structured reasons but are abs
 Keep administrative `enabled` separate from runtime `activation.active`.
 Tool-gated skills re-evaluate on the next projection without a daemon restart.
 
+## Session tool grants
+
+An operator's admitted slash command on an extension skill can grant the receiving session access
+to tools declared in the skill's `allowed-tools`. Only tools published by the providing extension
+qualify. The grant applies at the agent allow-list. Session ceilings, deny lists, tool placement,
+source policy, and approvals apply independently. Agent skill loads leave grants unchanged.
+
+`compozy__session_describe` returns active `tool_grants`. Operators can list active and revoked
+grants with `compozy__session_tool_grant_list` or `compozy session tool-grant list <session-id>`.
+Revoke one with `compozy__session_tool_grant_revoke` using `session_id` and `grant_id`, or use
+`compozy session tool-grant revoke <session-id> <grant-id>`. The next tool resolution uses the
+updated grants. Replaying the original admission receipt preserves the revoke.
+
+Extension children receive delegated consent with `grant_own_tools: true` when the invoking session
+holds an active grant from the same extension. Each child grant is revoked independently.
+
 ## Skill Sources And Exposure
 
 The watcher checks skill and agent metadata on `skills.poll_interval` (default `3s`) and reuses

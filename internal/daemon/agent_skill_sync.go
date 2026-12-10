@@ -69,10 +69,10 @@ func newAgentSkillSourceSyncer(deps agentSkillSourceSyncerDeps) *agentSkillSourc
 func agentSkillSyncActor() resources.MutationActor {
 	return resources.MutationActor{
 		Kind: resources.MutationActorKindDaemon,
-		ID:   "agent-skill-sync",
+		ID:   skillspkg.ManagedSkillResourceSourceID,
 		Source: resources.ResourceSource{
 			Kind: resources.ResourceSourceKind("daemon"),
-			ID:   "agent-skill-sync",
+			ID:   skillspkg.ManagedSkillResourceSourceID,
 		},
 		MaxScope: resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
 	}

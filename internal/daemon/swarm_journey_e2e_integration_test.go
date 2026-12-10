@@ -1,0 +1,190 @@
+//go:build integration && !windows
+
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/tools"
+)
+
+const (
+	swarmJourneyTimeout = 40 * time.Second
+	journeyLead         = "billing-lead"
+	journeyMember       = "billing-member"
+	journeyObjective    = "Migrate the billing pages to the new table"
+)
+
+func TestDaemonE2ESwarmRestrictedLead(t *testing.T) {
+	t.Parallel()
+	t.Run("Should land a two-member swarm through the transcript and CLI [E2E-001]", testSwarmRestrictedLeadJourney)
+}
+
+func testSwarmRestrictedLeadJourney(t *testing.T) {
+	t.Parallel()
+	acpmock.RequireDriver(t)
+	gate := filepath.Join(t.TempDir(), "allow-lead-to-return")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(t.TempDir(), "billing-swarm.json")
+	writeSessionOriginFixture(t, fixture, billingSwarmFixture(gate))
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		Workspace:  e2etest.WorkspaceSeedOptions{Root: initWorktreeE2ERepository(t)},
+		ConfigSeed: e2etest.ConfigSeedOptions{PermissionMode: config.PermissionModeApproveAll},
+		MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: journeyLead, AgentName: journeyLead,
+				Tools: []string{tools.ToolIDSessionStatus.String()}},
+			{FixturePath: fixture, FixtureAgent: journeyMember, AgentName: journeyMember},
+		},
+	})
+	ctx := t.Context()
+	lead, err := h.CreateSession(ctx, contract.CreateSessionRequest{
+		AgentName: journeyLead, Name: "Billing", WorkspacePath: h.WorkspaceRoot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSwarmSessionToolCallable(t, h, swarmSessionPath(h, lead.ID), false)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.PromptSession(ctx, lead.ID, "/swarm "+journeyObjective)
+		done <- err
+	}()
+	invoiceCheckout := waitForBillingReports(t, h, gate)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	awaitSwarmState(t, h, lead.ID, "finished")
+	assertBillingSwarmFinished(t, ctx, h, lead.ID)
+	if _, err := os.Stat(invoiceCheckout); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invoices working copy still exists or could not be checked: %s, %v", invoiceCheckout, err)
+	}
+}
+
+func waitForBillingReports(t *testing.T, h *e2etest.RuntimeHarness, gate string) string {
+	t.Helper()
+	var release *os.File
+	testutil.Eventually(t, "lead waits for both billing reports", swarmJourneyTimeout, func() bool {
+		var err error
+		release, err = os.OpenFile(gate, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		return err == nil
+	})
+	defer func() {
+		if err := release.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	db := openSwarmIntegrationDB(t, h)
+	testutil.Eventually(t, "two members finish their assignments", swarmJourneyTimeout, func() bool {
+		return swarmDBCount(t, db, "SELECT COUNT(*) FROM members WHERE assignment_state = 'finished'") == 2
+	})
+	var path string
+	if err := db.QueryRowContext(t.Context(), "SELECT worktree_path FROM members WHERE name = 'invoices'").
+		Scan(&path); err != nil || path == "" {
+		t.Fatalf("invoices working copy = %q, %v", path, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("invoices working copy missing before retire: %v", err)
+	}
+	return path
+}
+
+func assertBillingSwarmFinished(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead string) {
+	t.Helper()
+	var status struct {
+		swarmRecoveryStatus
+		Assignments   struct{ Finished, Total int }
+		KeptWorktrees []json.RawMessage `json:"kept_worktrees"`
+		Members       []struct {
+			Name, Kind string
+			SessionID  string `json:"session_id"`
+		}
+	}
+	invokeSwarmControl(t, ctx, h, lead, "status", "{}", &status)
+	if status.State != "finished" || status.Assignments.Finished != 2 || status.Assignments.Total != 2 ||
+		status.Wakes.Outstanding != 0 || len(status.KeptWorktrees) != 0 || len(status.Members) != 3 {
+		t.Fatalf("finished billing swarm = %+v", status)
+	}
+	for _, item := range status.Members {
+		if item.Kind != "lead" {
+			assertArchivedSwarmMember(t, ctx, h, item.SessionID)
+		}
+	}
+	file, err := os.ReadFile(filepath.Join(h.WorkspaceRoot, "invoice-table.txt"))
+	if err != nil || string(file) != "billing table\n" {
+		t.Fatalf("invoices commit was not landed: %q, %v", file, err)
+	}
+}
+
+func billingSwarmFixture(gate string) acpmock.Fixture {
+	return acpmock.Fixture{
+		Version: acpmock.FixtureVersion,
+		Agents: []acpmock.AgentFixture{
+			{Name: journeyLead, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+				{Name: "plan-billing", Match: acpmock.TurnMatch{RawUserTextContains: journeyObjective},
+					Steps: []acpmock.Step{
+						billingTool("start", "start", `{"objective":"`+journeyObjective+`","request_id":"billing"}`),
+						billingTool("plan", "plan", `{"title":"Billing table","groups":[{"name":"pages","title":"Pages"}]}`),
+						billingTool("add", "invoices", `{"name":"invoices","group":"pages","assignment":"Invoices",
+							"brief":"Write the invoice table file","workspace":"own","agent":"billing-member","request_id":"invoices"}`),
+						billingTool("add", "receipts", `{"name":"receipts","group":"pages","assignment":"Receipts",
+							"brief":"Review receipt table consumers","workspace":"own","agent":"billing-member","request_id":"receipts"}`),
+						{Kind: acpmock.StepKindCommand, Command: "cat", Args: []string{gate}, ToolCallID: "wait-billing"},
+					}},
+				{Name: "land-billing", Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
+					Steps: billingFinishSteps()},
+			}},
+			{Name: journeyMember, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+				{Name: "invoices", Match: acpmock.TurnMatch{RawUserTextContains: "Write the invoice table file"},
+					Steps: []acpmock.Step{
+						{Kind: acpmock.StepKindCommand, Command: "sh", ToolCallID: "commit-invoices", ExpectExitCode: new(0),
+							Args: []string{"-ec", `printf 'billing table\n' > invoice-table.txt
+git add invoice-table.txt
+git -c user.name=Swarm -c user.email=swarm@example.com commit -m 'Migrate invoice table'`}},
+						billingTool("post", "invoices-post", `{"text":"Invoice table committed","request_id":"invoices-post"}`),
+						billingTool("done", "invoices-done", `{"summary":"Invoice table is ready","request_id":"invoices-done"}`),
+					}},
+				{Name: "receipts", Match: acpmock.TurnMatch{RawUserTextContains: "Review receipt table consumers"},
+					Steps: []acpmock.Step{
+						billingTool("post", "receipts-post", `{"text":"Receipt consumers reviewed","request_id":"receipts-post"}`),
+						billingTool("done", "receipts-done", `{"summary":"Receipt consumers are ready","request_id":"receipts-done"}`),
+					}},
+			}},
+		},
+	}
+}
+
+func billingFinishSteps() []acpmock.Step {
+	return []acpmock.Step{
+		billingTool("read", "read-billing", "{}"),
+		{Kind: acpmock.StepKindCommand, Command: "sh", ToolCallID: "merge-invoices", ExpectExitCode: new(0),
+			Args: []string{"-ec", `branch=$(git for-each-ref --format='%(refname)' 'refs/heads/swarm/*/invoices')
+git merge --ff-only "$branch"`}},
+		billingTool("retire", "retire-invoices", `{"name":"invoices"}`),
+		billingTool("retire", "retire-receipts", `{"name":"receipts"}`),
+		billingTool("finish", "finish-billing", `{"summary":"Billing table migration landed"}`),
+	}
+}
+
+func billingTool(name, id, input string) acpmock.Step {
+	return acpmock.Step{Kind: acpmock.StepKindNativeToolCall, ToolID: "ext__swarm__" + name,
+		ToolCallID: id, RawInput: json.RawMessage(input)}
+}

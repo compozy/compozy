@@ -28,3 +28,8 @@ text and the references block omits D (no block when it was the only one). Resta
 `Read @a.go`, restart the daemon before the turn ends, and confirm the queued input still lists its
 mention and dispatches with the same link. Promote a queued input with a token and confirm its link
 is delivered.
+
+2026-12-09 Swarm S7 impact. While a swarm member runs a turn, queue a swarm wake and an
+operator input. Pause the swarm and confirm the operator input remains queued and the running
+turn finishes. Resume as the operator and confirm exactly one wake arrives with operator
+attribution. `TestDaemonSwarmWakes` covers this path in CI. The integrated Swarm walk is pending.

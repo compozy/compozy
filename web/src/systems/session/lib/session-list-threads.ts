@@ -9,11 +9,23 @@ import {
 import { isNeedsYouBadge, sessionBadgeOf } from "./session-badge";
 import { isSessionWorkRunning } from "./session-running";
 import { sessionRowKeyFor } from "./session-row-ref";
-import type { SessionFoldSet } from "./session-sidebar-scope";
+import {
+  annotatedThreadBranches,
+  foldsByDefault,
+  sessionBranchFolded,
+} from "./session-annotated-fold";
+import type { SessionThreadFoldSet } from "./session-sidebar-scope";
 
 export interface SessionThreadModel {
   session: SessionPayload;
   childSessions: SessionPayload[];
+  /** A child row carries `annotation.fold`: the branch folds by default (US-018). */
+  foldsByDefault?: boolean;
+  /**
+   * A client-side filter matched a child row: the branch shows it with its parent. `undefined`
+   * when no client-side filter ran; a server search then reveals through the fold set.
+   */
+  revealed?: boolean;
 }
 
 /** A session matches a normalized (trimmed, lowercased) filter by its shown title or agent name. */
@@ -70,7 +82,18 @@ function groupSessionThreads(
     );
     if (childSessions === null) continue;
     // Rows, keyboard cycles and selection ranges all walk this one order.
-    threads.push({ session: root, childSessions: activeChildSessionsFirst(childSessions) });
+    threads.push({
+      session: root,
+      childSessions: activeChildSessionsFirst(childSessions),
+      foldsByDefault: foldsByDefault(childSessions),
+      ...(normalizedFilter === ""
+        ? {}
+        : {
+            revealed: childSessions.some(child =>
+              sessionMatchesFilter(child, normalizedFilter, agentLabelOf)
+            ),
+          }),
+    });
   }
   return threads;
 }
@@ -101,23 +124,77 @@ export function countNeedsYouThreadSessions(threads: readonly SessionThreadModel
   return needsYou;
 }
 
-/** The ids of the rows on screen in order: a collapsed thread keeps only its root and a revealed subagent. */
+/**
+ * Whether a search shows a thread's child rows. A client-side filter says which rows matched. A
+ * server search (`q`) returns only matches and their ancestors, so any child row it served is one
+ * to show. The rendered list and the closed-rail cycle read this same input.
+ */
+export function threadRevealed(
+  thread: SessionThreadModel,
+  collapsedThreads: SessionThreadFoldSet
+): boolean {
+  if (thread.revealed !== undefined) return thread.revealed;
+  return collapsedThreads.filtering === true && thread.childSessions.length > 0;
+}
+
+/** Whether a thread's child rows are folded away: the one predicate rows and orders share. */
+export function threadCollapsed(
+  thread: SessionThreadModel,
+  collapsedThreads: SessionThreadFoldSet
+): boolean {
+  return sessionBranchFolded(collapsedThreads, sessionRowKeyFor(thread.session), {
+    foldsByDefault: thread.foldsByDefault === true,
+    revealed: threadRevealed(thread, collapsedThreads),
+  });
+}
+
+/**
+ * The ids of the rows on screen in order: a collapsed thread keeps only its root and a revealed
+ * subagent. An annotated thread nests each row's descendants under it, behind its own fold.
+ */
 export function threadVisibleOrder(
   threads: readonly SessionThreadModel[],
-  collapsedThreads: SessionFoldSet
+  collapsedThreads: SessionThreadFoldSet
 ): string[] {
   return threads.flatMap(thread => {
     const rootKey = sessionRowKeyFor(thread.session);
+    const collapsed = threadCollapsed(thread, collapsedThreads);
+    if (thread.foldsByDefault) {
+      return [rootKey, ...annotatedVisibleOrder(thread, collapsedThreads, collapsed)];
+    }
     return [
       rootKey,
       // A revealed subagent session never folds away (see SessionListThread).
       ...thread.childSessions.flatMap(session =>
-        !collapsedThreads.has(rootKey) || isSubagentSession(session)
-          ? [sessionRowKeyFor(session)]
-          : []
+        !collapsed || isSubagentSession(session) ? [sessionRowKeyFor(session)] : []
       ),
     ];
   });
+}
+
+function annotatedVisibleOrder(
+  thread: SessionThreadModel,
+  collapsedThreads: SessionThreadFoldSet,
+  collapsed: boolean
+): string[] {
+  const foldable: SessionPayload[] = [];
+  const subagents: string[] = [];
+  for (const child of thread.childSessions) {
+    if (isSubagentSession(child)) subagents.push(sessionRowKeyFor(child));
+    else foldable.push(child);
+  }
+  if (collapsed) return subagents;
+  const { top, nested } = annotatedThreadBranches(foldable);
+  const rows = top.flatMap(child => {
+    const childKey = sessionRowKeyFor(child);
+    const below = nested.get(childKey) ?? [];
+    const folded = sessionBranchFolded(collapsedThreads, childKey, {
+      foldsByDefault: foldsByDefault(below),
+      revealed: threadRevealed(thread, collapsedThreads),
+    });
+    return [childKey, ...(folded ? [] : below.map(row => sessionRowKeyFor(row)))];
+  });
+  return [...rows, ...subagents];
 }
 
 export type SessionListShortcut = "clear" | "select-all" | "delete";

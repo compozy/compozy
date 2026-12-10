@@ -21,6 +21,9 @@ func (m *Manager) CreateAccepted(ctx context.Context, optsInput *CreateAcceptedO
 	if err := m.checkSessionCreationAdmission(ctx); err != nil {
 		return nil, err
 	}
+	if opts.Annotation != nil {
+		opts.Session.deriveSelectsRuntime = true
+	}
 	spec, err := m.prepareCreateStart(ctx, &opts.Session)
 	if err != nil {
 		return nil, err
@@ -28,12 +31,18 @@ func (m *Manager) CreateAccepted(ctx context.Context, optsInput *CreateAcceptedO
 	// A logical session has no ACP process yet. Catalog validation belongs to
 	// the first runtime bind, where the concrete per-prompt selection is known.
 	spec.deferRuntimeValidation = true
+	spec.annotation = opts.Annotation
+	spec.annotationIntent = opts.AnnotationIntent
+	spec.childToolGrant = opts.ChildToolGrant
 	accepted, err := m.acceptSessionStart(ctx, m.lifecycleCtx, &spec)
 	if err != nil {
 		return nil, err
 	}
 	if err := m.activateAcceptedLogicalSession(accepted); err != nil {
 		return nil, err
+	}
+	if opts.ChildToolGrant != nil && opts.ChildToolGrant.Applied {
+		m.invalidateSessionToolGrants()
 	}
 	return accepted.session.Info(), nil
 }

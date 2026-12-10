@@ -177,9 +177,38 @@ func decodeSkillMeta(frontmatter string, paths ...string) (SkillMeta, error) {
 		return SkillMeta{}, err
 	}
 
+	meta.AllowedTools = decodeAllowedTools(&document)
 	meta.Name = strings.TrimSpace(meta.Name)
 	meta.Description = strings.TrimSpace(meta.Description)
 	meta.Version = strings.TrimSpace(meta.Version)
 
 	return meta, nil
+}
+
+// allowed-tools was previously ignored. Preserve support for skills supplying unsupported shapes.
+func decodeAllowedTools(document *yaml.Node) []string {
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil
+	}
+	fields := document.Content[0].Content
+	for i := 0; i+1 < len(fields); i += 2 {
+		if fields[i].Value != "allowed-tools" {
+			continue
+		}
+		value := fields[i+1]
+		if value.Kind == yaml.ScalarNode && value.ShortTag() == "!!str" {
+			return strings.Fields(value.Value)
+		}
+		if value.Kind == yaml.SequenceNode {
+			var patterns []string
+			for _, node := range value.Content {
+				if node.Kind == yaml.ScalarNode && node.ShortTag() == "!!str" {
+					patterns = append(patterns, strings.TrimSpace(node.Value))
+				}
+			}
+			return patterns
+		}
+		return nil
+	}
+	return nil
 }

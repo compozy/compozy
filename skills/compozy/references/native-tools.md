@@ -166,6 +166,9 @@ interleaved beyond the cursor. `before_sequence`
 cannot be combined with `after_sequence`. `compozy__session_describe` applies the same defaults and
 returns `events_page` and `history_page`; page further through the dedicated tools.
 
+When a session carries extension-owned metadata, `compozy__session_describe` includes
+`session.annotation` with `namespace`, `key`, `kind`, `name`, and `fold` in both result views.
+
 For an agent's answer, call `compozy__session_history` with `session_id`,
 `type: "agent_message"`, and `limit: 1`; include `turn_id` when recovering a specific reply.
 This existing filter applies before content is read, so tool calls, tool results, and thoughts

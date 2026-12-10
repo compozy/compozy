@@ -72,12 +72,14 @@ var selfEscalationToolPrefixes = []string{
 // asksAtEditLevel lists builtin mutations that keep asking at approve-edits and
 // auto whatever their declared risk: terminal input or execution, answering
 // another session's prompts, reshaping lineage, authoring or running agent
-// definitions or the agent a task runs, dispatching arbitrary palette commands,
-// archiving sessions or workspaces, and the families above.
+// definitions or the agent a task runs, changing a session's tool access,
+// dispatching arbitrary palette commands, archiving sessions or workspaces,
+// and the families above.
 func asksAtEditLevel(id ToolID) bool {
 	switch id {
 	case ToolIDTerminalExec, ToolIDTerminalWrite, ToolIDTerminalOpen, ToolIDTerminalSignal, ToolIDTerminalClose,
 		ToolIDSessionApprove, ToolIDSessionClarifyAnswer, ToolIDSessionComputerMoveCancel,
+		ToolIDSessionToolGrantRevoke,
 		ToolIDSessionReparent, ToolIDAgentCreate, ToolIDAgentInstanceCreate, ToolIDAgentInstanceEnsureMain,
 		ToolIDAgentInstancePause, ToolIDAgentInstanceResume, ToolIDCmdPaletteInvoke,
 		ToolIDSessionArchive, ToolIDSubagentArchive, ToolIDSessionArchiveStopped, ToolIDWorkspaceArchive,

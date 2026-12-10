@@ -183,6 +183,9 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		Sort:                 strings.TrimSpace(c.Query("sort")),
 		Cursor:               strings.TrimSpace(c.Query("cursor")),
 		Limit:                limit,
+		AnnotationFilter: &store.SessionAnnotationFilter{
+			Namespace: c.Query("annotation_namespace"), Key: c.Query("annotation_key"),
+		},
 	}
 	return query, flags.includeHealth, nil
 }

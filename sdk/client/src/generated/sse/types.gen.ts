@@ -586,6 +586,250 @@ export type Pagination = {
   page_size?: number;
 };
 
+export type Panel = {
+  blocks?: Array<PanelBlock>;
+  focus?: PanelFocus | null;
+  header?: PanelBlock;
+  protocol_version?: number;
+  requires?: Array<string>;
+  tabs?: Array<PanelTab>;
+};
+
+export type PanelAction = {
+  confirm?: PanelConfirmation | null;
+  fields?: Array<string>;
+  id: string;
+  input: {
+    [key: string]: unknown;
+  };
+  label: string;
+  tone?: string;
+  tool: string;
+};
+
+export type PanelAttention = {
+  pending?: Array<PanelAttentionItem>;
+  unavailable_sessions?: number;
+};
+
+export type PanelAttentionItem = {
+  choices?: Array<string>;
+  interaction_id: string;
+  kind: string;
+  session_id: string;
+  text?: string;
+};
+
+export type PanelBlock = {
+  action?: PanelAction | null;
+  actions?: Array<PanelAction>;
+  after?: PanelMedia | null;
+  attention?: PanelAttention | null;
+  before?: PanelMedia | null;
+  blocks?: Array<PanelBlock>;
+  collapsed?: boolean;
+  confirm?: PanelConfirmation | null;
+  edges?: Array<PanelEdge>;
+  fallback?: PanelBlock;
+  fields?: Array<PanelField>;
+  filters?: Array<PanelFilter>;
+  groups?: Array<PanelRowGroup>;
+  hint?: string;
+  id?: string;
+  input?: {
+    [key: string]: unknown;
+  };
+  items?: Array<PanelItem>;
+  label?: string;
+  lanes?: Array<PanelNode>;
+  marks?: Array<PanelMark>;
+  mentions?: Array<string>;
+  menu?: Array<PanelAction>;
+  metrics?: Array<PanelMetric>;
+  nodes?: Array<PanelNode>;
+  placeholder?: string;
+  playhead?: number | null;
+  primary?: Array<PanelBlock>;
+  rail?: boolean;
+  range?: PanelRange | null;
+  replay?: boolean;
+  roster?: boolean;
+  search?: boolean;
+  secondary?: Array<PanelBlock>;
+  segments?: Array<PanelSegment>;
+  series?: Array<PanelMediaSeries>;
+  sessions?: Array<string>;
+  spans?: Array<PanelSpan>;
+  state?: PanelState | null;
+  submit?: PanelSubmit | null;
+  subtitle?: string;
+  table_label?: string;
+  tabs?: Array<PanelTab>;
+  text?: string;
+  title?: string;
+  tone?: string;
+  tool?: string;
+  total?: number;
+  type?: string;
+  unread_from?: number | null;
+  window?: PanelWindow | null;
+};
+
+export type PanelConfirmation = {
+  action_label: string;
+  body: string;
+  title: string;
+};
+
+export type PanelEdge = {
+  from: string;
+  to: string;
+  weight: number;
+};
+
+export type PanelField = {
+  default?: unknown;
+  id: string;
+  label: string;
+  options?: Array<string>;
+  required?: boolean;
+  type: string;
+};
+
+export type PanelFilter = {
+  id: string;
+  label: string;
+};
+
+export type PanelFocus = {
+  ref: number;
+  tab: string;
+};
+
+export type PanelItem = {
+  actions?: Array<PanelAction>;
+  author?: string;
+  id?: string;
+  key?: string;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  number?: number | null;
+  since?: string;
+  spans?: Array<PanelSpan>;
+  text?: string;
+  time?: string;
+};
+
+export type PanelMark = {
+  at: number;
+  lane: string;
+  ref: string;
+};
+
+export type PanelMedia = {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+  time?: string;
+};
+
+export type PanelMediaSeries = {
+  id: string;
+  items: Array<PanelMedia>;
+  originals?: Array<string>;
+  title: string;
+};
+
+export type PanelMetric = {
+  hint?: string;
+  label: string;
+  value: unknown;
+};
+
+export type PanelNode = {
+  id: string;
+  session_id?: string;
+  title: string;
+};
+
+export type PanelRange = {
+  from: number;
+  to: number;
+};
+
+export type PanelRow = {
+  actions?: Array<PanelAction>;
+  children?: Array<PanelRow>;
+  detail?: Array<PanelBlock>;
+  id: string;
+  secondary_state?: string;
+  session?: PanelRowSession | null;
+  session_id?: string;
+  subtitle?: string;
+  tags?: Array<string>;
+  title: string;
+};
+
+export type PanelRowGroup = {
+  collapsed?: boolean;
+  count: number;
+  rows: Array<PanelRow>;
+  title: string;
+};
+
+export type PanelRowSession = {
+  available: boolean;
+  last_activity?: string;
+  model?: string;
+  provider?: string;
+  state?: string;
+  worktree_id?: string;
+};
+
+export type PanelSegment = {
+  label: string;
+  tone: string;
+  value: number;
+};
+
+export type PanelSpan = {
+  from?: number;
+  id?: string;
+  lane?: string;
+  name?: string;
+  ref?: string;
+  text?: string;
+  to?: number;
+  tone?: string;
+  type?: string;
+  url?: string;
+};
+
+export type PanelState = {
+  tone: string;
+  word: string;
+};
+
+export type PanelSubmit = {
+  action: PanelAction;
+  field?: string;
+};
+
+export type PanelTab = {
+  badge?: number | null;
+  blocks: Array<PanelBlock>;
+  id: string;
+  title: string;
+};
+
+export type PanelWindow = {
+  first: number;
+  has_earlier: boolean;
+  last: number;
+  total: number;
+};
+
 export type PatchOp = {
   op: string;
   path: string;
@@ -1054,14 +1298,25 @@ export type ViewChrome = {
   throttle_ms?: number;
 };
 
+export type ViewCollection = {
+  block: string;
+  first_seq?: number | null;
+  from: string;
+  items: Array<unknown>;
+  last_seq?: number | null;
+  op: string;
+};
+
 export type ViewFrame = {
   block?: Block | null;
+  collection?: ViewCollection | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
   in_reply_to?: number;
   patch?: ViewPatch | null;
   payload?: ViewPayload | null;
+  resync?: boolean;
   revision: string;
   view_session: string;
 };
@@ -1080,6 +1335,7 @@ export type ViewPayload = {
   empty?: EmptyState | null;
   form?: FormBody | null;
   grid?: GridBody | null;
+  panel?: Panel;
   sections?: Array<Section>;
   view: string;
 };

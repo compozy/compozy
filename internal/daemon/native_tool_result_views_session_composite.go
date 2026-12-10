@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type compactSessionListRecord struct {
@@ -31,16 +32,18 @@ var sessionListViews = resultViews[contract.SessionCatalogResponse]{
 }
 
 type sessionDescribeResult struct {
-	Session     contract.SessionPayload `json:"session"`
-	Events      []any                   `json:"events"`
-	EventsPage  nativeSessionPage       `json:"events_page"`
-	History     []any                   `json:"history"`
-	HistoryPage nativeSessionPage       `json:"history_page"`
+	ToolGrants  []store.SessionToolGrant `json:"tool_grants"`
+	Session     contract.SessionPayload  `json:"session"`
+	Events      []any                    `json:"events"`
+	EventsPage  nativeSessionPage        `json:"events_page"`
+	History     []any                    `json:"history"`
+	HistoryPage nativeSessionPage        `json:"history_page"`
 }
 
 var sessionDescribeViews = resultViews[sessionDescribeResult]{
 	Compact: func(p sessionDescribeResult) any {
 		return map[string]any{
+			"tool_grants":         p.ToolGrants,
 			nativeToolsSessionKey: compactSession(&p.Session),
 			nativeToolsEventsKey:  p.Events, nativeToolsEventsPageKey: p.EventsPage,
 			nativeToolsHistoryKey: p.History, nativeToolsHistoryPageKey: p.HistoryPage,
@@ -48,6 +51,7 @@ var sessionDescribeViews = resultViews[sessionDescribeResult]{
 	},
 	Full: func(p sessionDescribeResult) any {
 		return map[string]any{
+			"tool_grants":         p.ToolGrants,
 			nativeToolsSessionKey: p.Session,
 			nativeToolsEventsKey:  p.Events, nativeToolsEventsPageKey: p.EventsPage,
 			nativeToolsHistoryKey: p.History, nativeToolsHistoryPageKey: p.HistoryPage,

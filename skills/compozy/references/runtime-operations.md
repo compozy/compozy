@@ -2317,3 +2317,6 @@ move leaves sides with the archived original; the new copy has none. Later exclu
 cannot fork/continue, open another side, spawn/delegate/adopt, change its parent/profile/worktree,
 set a Goal, be pinned/filed/reordered, or enter Later. Daemon auto-title helpers remain supported.
 The Web keymap action `session.side.toggle` defaults to `meta+alt+KeyS` and `control+alt+KeyS`.
+The Web keymap action `session.panel.toggle` defaults to `meta+alt+KeyP` and `control+alt+KeyP`. It
+toggles the extension panel of the focused session window. The session's right region shows one
+surface at a time: Review, the Inspector or one extension panel.

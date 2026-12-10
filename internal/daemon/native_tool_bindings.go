@@ -24,6 +24,8 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 		n.sessionToolBindings(availability.sessions, availability.sessionCatalog, availability.sessionRuntime),
 	)
 	addNativeToolBindings(bindings, n.sessionComputerMoveToolBindings(availability.sessionCatalog))
+	addNativeToolBindings(bindings, n.sessionPanelBindings())
+	addNativeToolBindings(bindings, n.sessionToolGrantBindings())
 	addNativeToolBindings(bindings, n.sessionLaterToolBindings(availability.sessionCatalog))
 	addNativeToolBindings(bindings, n.sessionWorktreeToolBindings())
 	addNativeToolBindings(bindings, n.sessionLayoutToolBindings(availability.sessionCatalog))

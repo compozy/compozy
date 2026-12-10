@@ -53,11 +53,13 @@
         "input",
         "mcp",
         "move-to-computer",
+        "panel",
         "processes",
         "runtime",
         "side",
         "soul",
         "subagents",
+        "tool-grant",
         "worktree"
     ]
 }

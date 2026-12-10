@@ -100,6 +100,8 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionHistory.String(),
 			toolspkg.ToolIDSessionEvents.String(),
 			toolspkg.ToolIDSessionDescribe.String(),
+			toolspkg.ToolIDSessionPanelList.String(),
+			toolspkg.ToolIDSessionPanelRead.String(),
 			toolspkg.ToolIDSessionHealth.String(),
 			toolspkg.ToolIDNotify.String(),
 			toolspkg.ToolIDSessionWait.String(),

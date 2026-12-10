@@ -86,7 +86,10 @@ type CreateOpts struct {
 
 // CreateAcceptedOpts carries one logical user-session creation request.
 type CreateAcceptedOpts struct {
-	Session CreateOpts
+	ChildToolGrant   *store.ChildToolGrant
+	Session          CreateOpts
+	Annotation       *store.SessionAnnotation
+	AnnotationIntent string
 }
 
 // StoreOpener opens the per-session events store for the exact immutable owner.
@@ -118,6 +121,7 @@ type HostedMCPLauncher interface {
 // HostedMCPLaunchRequest describes the session identity for a hosted MCP entry.
 type HostedMCPLaunchRequest struct {
 	EagerTools  bool
+	Automation  bool
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
@@ -211,12 +215,15 @@ type Manager struct {
 	resumeLifecycle               sessionResumeLifecycle
 	processWatchLifecycle         sessionProcessWatchLifecycle
 
-	soulLocksMu             sync.Mutex
-	soulLocks               map[string]chan struct{}
-	sessionHealthHookMu     sync.Mutex
-	sessionHealthHookLast   map[string]time.Time
-	streamEventsMu          sync.Mutex
-	streamEvents            *sessionEventBroadcaster
+	soulLocksMu           sync.Mutex
+	soulLocks             map[string]chan struct{}
+	sessionHealthHookMu   sync.Mutex
+	sessionHealthHookLast map[string]time.Time
+	streamEventsMu        sync.Mutex
+	streamEvents          *sessionEventBroadcaster
+
+	extensionCatalogObserver func(CatalogEvent)
+
 	catalogEventsMu         sync.Mutex
 	catalogEvents           *sessionCatalogBroadcaster
 	historyCleanupMu        sync.Mutex

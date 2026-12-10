@@ -1861,7 +1861,8 @@ func BenchmarkWorktreeAggregateInspection(b *testing.B) {
 		if listing == nil || len(listing.Worktrees) != 64 {
 			b.Fatalf("incomplete listing: %#v", listing)
 		}
-		for index, item := range listing.Worktrees {
+		for index := range listing.Worktrees {
+			item := &listing.Worktrees[index]
 			if item.Status == nil || item.Status.WorktreeID != item.Worktree.ID || item.Status.DirtyFiles == nil ||
 				item.ForgeStatus == nil || item.ForgeStatus.PRNumber == nil ||
 				*item.ForgeStatus.PRNumber != *item.Status.DirtyFiles+1 {

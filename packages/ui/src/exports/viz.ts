@@ -27,3 +27,13 @@ export {
 } from "../components/custom/metric-grid";
 export { Timeline, type TimelineProps } from "../components/custom/timeline";
 export { TimelineEvent, type TimelineEventProps } from "../components/custom/timeline-event";
+export {
+  LaneChart,
+  type LaneChartLane,
+  type LaneChartLegendItem,
+  type LaneChartMark,
+  type LaneChartMarkTone,
+  type LaneChartProps,
+  type LaneChartSpan,
+  type LaneChartSpanTone,
+} from "../components/custom/lane-chart";

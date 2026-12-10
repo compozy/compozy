@@ -11,6 +11,8 @@ import (
 type compactSessionRecord struct {
 	ComputerMove           *contract.ComputerMovePayload        `json:"computer_move,omitempty"`
 	ComputerMoveRequest    *contract.ComputerMoveRequestPayload `json:"computer_move_request,omitempty"`
+	Annotation             *contract.SessionAnnotationPayload   `json:"annotation,omitempty"`
+	Annotated              *contract.SessionAnnotatedPayload    `json:"annotated,omitempty"`
 	ReplyWatches           []contract.ReplyWatchPayload         `json:"reply_watches,omitempty"`
 	PermissionModeDegraded bool                                 `json:"permission_mode_degraded"`
 	Branch                 string                               `json:"branch,omitempty"`
@@ -34,6 +36,8 @@ type compactSessionRecord struct {
 	ArchivedAt             *time.Time                           `json:"archived_at"`
 	PinnedAt               *time.Time                           `json:"pinned_at,omitempty"`
 	Later                  *contract.SessionLaterPayload        `json:"later,omitempty"`
+	StoppedBy              string                               `json:"stopped_by,omitempty"`
+	StopSeq                *int64                               `json:"stop_seq,omitempty"`
 	StopReason             store.StopReason                     `json:"stop_reason,omitempty"`
 	StopCause              string                               `json:"stop_cause,omitempty"`
 	Attention              string                               `json:"attention,omitempty"`
@@ -66,6 +70,8 @@ func compactSession(p *contract.SessionPayload) compactSessionRecord {
 	result := compactSessionRecord{
 		ComputerMove:           p.ComputerMove,
 		ComputerMoveRequest:    p.ComputerMoveRequest,
+		Annotation:             p.Annotation,
+		Annotated:              p.Annotated,
 		ReplyWatches:           p.ReplyWatches,
 		PermissionModeDegraded: p.PermissionModeDegraded,
 		Branch:                 p.Branch,
@@ -89,6 +95,8 @@ func compactSession(p *contract.SessionPayload) compactSessionRecord {
 		ArchivedAt:             p.ArchivedAt,
 		PinnedAt:               p.PinnedAt,
 		Later:                  p.Later,
+		StoppedBy:              p.StoppedBy,
+		StopSeq:                p.StopSeq,
 		StopReason:             p.StopReason,
 		StopCause:              p.StopCause,
 		Attention:              p.Attention,

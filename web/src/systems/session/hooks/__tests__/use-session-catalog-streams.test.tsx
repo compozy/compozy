@@ -21,9 +21,9 @@ import { filesKeys } from "@/systems/files";
 
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
+import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
   requestSessionReviewChanges,
-  sessionReviewPanelStore,
   useSessionReviewPanelState,
 } from "../use-session-review-panel-state";
 import {
@@ -1696,7 +1696,7 @@ describe("useSessionCatalogStreams", () => {
     }
     vi.mocked(fetchSession).mockResolvedValue(sessionWithState("active"));
     requestSessionReviewChanges(SESSION_ID, { path: "a.ts" });
-    sessionReviewPanelStore.trigger.changesPreferenceChanged({
+    sessionRightRegionStore.trigger.reviewPreferenceChanged({
       sessionId: SESSION_ID,
       patch: { base: "origin/old" },
     });

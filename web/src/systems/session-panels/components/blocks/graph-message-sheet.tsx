@@ -1,0 +1,111 @@
+import { Button } from "@compozy/ui";
+import { ArrowRight, ArrowUpRight, X } from "@compozy/ui/icons";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { feedItemNumber } from "../../lib/panel-feed";
+import { panelKeyedEntries } from "../../lib/panel-keys";
+import type { PanelBlock } from "../../types";
+import { PanelFeedItemRow } from "./feed-item-row";
+import { PanelMemberAvatar } from "./panel-member-avatar";
+
+function Participant({ name }: { name: string }) {
+  return (
+    <>
+      <PanelMemberAvatar name={name} size={18} />
+      <span className="max-w-28 truncate font-medium text-fg-strong" title={name}>
+        {name}
+      </span>
+    </>
+  );
+}
+
+export function GraphMessageSheet({
+  feed,
+  mentionCount,
+  onClose,
+  onName,
+}: {
+  feed: PanelBlock;
+  mentionCount: number;
+  onClose: () => void;
+  onName: (name: string) => void;
+}) {
+  const { assetUrl, onTabLink } = usePanelBlockHost();
+  const rows = panelKeyedEntries(
+    feed.items ?? [],
+    item => item.key ?? item.id ?? String(item.number ?? JSON.stringify(item))
+  ).map(({ entry: item, key }) => ({
+    item,
+    key,
+    number: feedItemNumber(item),
+    day: null,
+    unread: false,
+  }));
+  const participants = feed.spans?.flatMap(span =>
+    span.type === "mention" && span.name ? [span.name] : []
+  );
+  const [from, to] = participants ?? [];
+  const tab = feed.spans?.find(span => span.type === "tab");
+  const openMessages = tab?.id ? onTabLink?.(tab.id) : undefined;
+
+  return (
+    <section
+      aria-label={feed.title || "Related messages"}
+      className="flex min-h-0 flex-col border-t border-line bg-canvas"
+      data-slot="panel-graph-message-sheet"
+    >
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft bg-canvas-soft px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-micro">
+          {from ? <Participant name={from} /> : null}
+          {to ? (
+            <>
+              <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+              <Participant name={to} />
+            </>
+          ) : null}
+          <span aria-hidden="true" className="text-subtle">
+            ·
+          </span>
+          <span className="shrink-0 text-muted-foreground tabular-nums">
+            {mentionCount.toLocaleString()} {mentionCount === 1 ? "mention" : "mentions"}
+          </span>
+        </div>
+        {openMessages ? (
+          <Button onClick={openMessages} size="xs" type="button" variant="quiet">
+            {tab?.text || "Messages"}
+            <ArrowUpRight aria-hidden="true" className="size-3" />
+          </Button>
+        ) : null}
+        <Button
+          aria-label="Close message list"
+          onClick={onClose}
+          size="icon-xs"
+          type="button"
+          variant="quiet"
+        >
+          <X aria-hidden="true" className="size-3.5" />
+        </Button>
+      </div>
+      <div className="max-h-[min(36vh,22rem)] min-h-0 overflow-y-auto px-3 py-1.5">
+        {rows.map((row, index) => (
+          <PanelFeedItemRow
+            assetUrl={assetUrl}
+            flashing={false}
+            highlight=""
+            key={row.key}
+            marked={false}
+            onCite={number => {
+              if (tab?.id) onTabLink?.(tab.id, String(number))?.();
+            }}
+            onFlashEnd={() => undefined}
+            onName={onName}
+            row={row}
+            separated={index > 0}
+          />
+        ))}
+        {rows.length === 0 ? (
+          <p className="m-0 py-3 text-small-body text-muted-foreground">{feed.text}</p>
+        ) : null}
+      </div>
+    </section>
+  );
+}

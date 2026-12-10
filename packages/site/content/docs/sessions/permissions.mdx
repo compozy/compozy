@@ -113,6 +113,32 @@ Allow patterns match exactly. Rules apply to provider requests. CompozyOS tool a
 level. CompozyOS sets rules when the session starts. A session gets its rules from its own definition.
 Extension-authored rules are ignored.
 
+## Session tool grants
+
+Sending an extension skill's slash command as an operator grants its declared `allowed-tools`
+for the receiving session. The grant records your consent when CompozyOS accepts the message,
+including when it queues the message for a busy session. Each matching tool must come from the
+extension that provided the skill.
+
+A grant lets a matching tool pass the agent's tool allow-list. Session and instance restrictions,
+agent and registry deny rules, extension placement, source policy, and tool approvals still apply.
+A session policy that blocks the grant produces `tool_grant.reason: "session_policy"` and a
+transcript notice. Loading a skill with `compozy__skill_view` leaves grants unchanged.
+
+The extension can pass consent to a child that it creates from a session with an active grant from
+that same extension. Each child has its own grant and can be revoked independently.
+
+```sh
+compozy session tool-grant list <session-id> -o json
+compozy session tool-grant revoke <session-id> <grant-id>
+```
+
+Operators can also use `compozy__session_tool_grant_list` and `compozy__session_tool_grant_revoke`,
+or use `GET /api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants` and
+`DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}` over HTTP or UDS.
+Session describe includes the active grants. Revocation takes effect at the next tool resolution
+and lets running calls finish. Send a new slash command to grant access again.
+
 ## Approving another session
 
 An always-on lineage can answer permission and clarification requests only for its descendants.

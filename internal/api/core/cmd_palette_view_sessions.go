@@ -38,6 +38,7 @@ func (h *BaseHandlers) OpenCmdPaletteViewSession(c *gin.Context) {
 		Workspace:       workspaceID,
 		View:            h.canonicalPaletteViewID(c.Request.Context(), c.Param("id")),
 		Args:            body.Args,
+		Capabilities:    body.Capabilities,
 		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
 		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
 	})
@@ -149,7 +150,7 @@ func (h *BaseHandlers) CloseCmdPaletteViewSession(c *gin.Context) {
 		ViewSession:     strings.TrimSpace(c.Param("session")),
 		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
 		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
-	}, "palette_dismissed")
+	}, "")
 	if err != nil {
 		h.respondCmdPaletteViewSessionError(c, "", err)
 		return

@@ -65,6 +65,10 @@ func (g *generator) emitHostMethodMap() {
 		out.WriteString(";\n")
 		out.WriteString("    result: ")
 		out.WriteString(resultType)
+		if spec.AlternateResult.Name != "" {
+			out.WriteString(" | ")
+			out.WriteString(spec.AlternateResult.Name)
+		}
 		out.WriteString(";\n")
 		out.WriteString("  };\n")
 	}

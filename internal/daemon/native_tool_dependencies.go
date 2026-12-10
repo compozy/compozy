@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/sessionmove"
 
@@ -70,6 +72,7 @@ type daemonNativeToolsDeps struct {
 	Logger                  *slog.Logger
 	Registry                func() toolspkg.Registry
 	CmdPalette              func() cmdpalette.Registry
+	SessionPanels           func() *sessionpanel.Service
 	ToolArtifacts           toolspkg.ToolArtifactStore
 	Config                  compozyconfig.Config
 	Skills                  daemonNativeSkillsRegistry

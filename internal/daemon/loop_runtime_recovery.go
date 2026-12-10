@@ -46,7 +46,9 @@ func (s executionSessionStopper) StopExecutionSession(
 	if trimmed == "" {
 		return nil
 	}
-	err := s.sessions.StopWithCause(ctx, trimmed, executionStopCause(reason), executionStopDetail(reason))
+	err := s.sessions.StopWithCause(
+		session.WithDaemonStopActor(ctx), trimmed, executionStopCause(reason), executionStopDetail(reason),
+	)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotActive) {
 		return nil
 	}

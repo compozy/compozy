@@ -19,6 +19,8 @@ export type SliderTone = "brand" | "neutral";
 type SliderProps<Value extends number | readonly number[]> = SliderPrimitive.Root.Props<Value> & {
   /** Gives each thumb an explicit name when a range needs domain-specific language. */
   getAriaLabel?: NonNullable<SliderPrimitive.Thumb.Props["getAriaLabel"]>;
+  /** Gives each thumb a spoken value (`aria-valuetext`) when the number alone does not say enough. */
+  getAriaValueText?: NonNullable<SliderPrimitive.Thumb.Props["getAriaValueText"]>;
   /** Neutral (the inverted primary ink) is the default fill. Accent is reserved for a range that flags attention. */
   tone?: SliderTone;
 };
@@ -33,6 +35,7 @@ function Slider<Value extends number | readonly number[] = number>({
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   getAriaLabel,
+  getAriaValueText,
   ...props
 }: SliderProps<Value>) {
   const resolved = value ?? defaultValue;
@@ -99,6 +102,7 @@ function Slider<Value extends number | readonly number[] = number>({
               )}
               data-slot="slider-thumb"
               getAriaLabel={resolvedGetAriaLabel}
+              getAriaValueText={getAriaValueText}
             />
           </span>
         ))}

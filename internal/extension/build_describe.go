@@ -59,13 +59,14 @@ func manifestFromDescribe(input *extensioncontract.DescribePayload) (*Manifest, 
 		Inputs:              inputs,
 		Profiles:            manifestProfilesFromDescribe(payload.Profiles),
 		Resources: ResourcesConfig{
-			Skills:     manifestResourcePathsFromDescribe(payload.Resources.Skills),
-			Loops:      manifestResourcePathsFromDescribe(payload.Resources.Loops),
-			Agents:     manifestResourcePathsFromDescribe(payload.Resources.Agents),
-			Automation: manifestResourcePathsFromDescribe(payload.Resources.Automation),
-			Layouts:    manifestResourcePathsFromDescribe(payload.Resources.Layouts),
-			CmdPalette: payload.Resources.CmdPalette,
-			Transcript: payload.Resources.Transcript,
+			Skills:        manifestResourcePathsFromDescribe(payload.Resources.Skills),
+			Loops:         manifestResourcePathsFromDescribe(payload.Resources.Loops),
+			Agents:        manifestResourcePathsFromDescribe(payload.Resources.Agents),
+			Automation:    manifestResourcePathsFromDescribe(payload.Resources.Automation),
+			Layouts:       manifestResourcePathsFromDescribe(payload.Resources.Layouts),
+			CmdPalette:    payload.Resources.CmdPalette,
+			SessionPanels: cloneSessionPanels(payload.Resources.SessionPanels),
+			Transcript:    payload.Resources.Transcript,
 		},
 		Capabilities: CapabilitiesConfig{
 			Provides: payload.Provides,
@@ -130,13 +131,14 @@ func effectiveMinCompozyVersion(declared string) (string, error) {
 
 func normalizeDescribeResources(resources extensioncontract.DescribeResources) extensioncontract.DescribeResources {
 	return extensioncontract.DescribeResources{
-		Skills:     normalizeDescribeResourcePaths(resources.Skills),
-		Loops:      normalizeDescribeResourcePaths(resources.Loops),
-		Agents:     normalizeDescribeResourcePaths(resources.Agents),
-		Automation: normalizeDescribeResourcePaths(resources.Automation),
-		Layouts:    normalizeDescribeResourcePaths(resources.Layouts),
-		CmdPalette: normalizeCmdPaletteConfig(resources.CmdPalette),
-		Transcript: cloneTranscriptConfig(resources.Transcript),
+		Skills:        normalizeDescribeResourcePaths(resources.Skills),
+		Loops:         normalizeDescribeResourcePaths(resources.Loops),
+		Agents:        normalizeDescribeResourcePaths(resources.Agents),
+		Automation:    normalizeDescribeResourcePaths(resources.Automation),
+		Layouts:       normalizeDescribeResourcePaths(resources.Layouts),
+		CmdPalette:    normalizeCmdPaletteConfig(resources.CmdPalette),
+		SessionPanels: cloneSessionPanels(resources.SessionPanels),
+		Transcript:    cloneTranscriptConfig(resources.Transcript),
 	}
 }
 

@@ -7,7 +7,12 @@ import extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 const (
 	HostAPIMethodSessionsList             = extensionprotocol.HostAPIMethodSessionsList
 	HostAPIMethodSessionsCreate           = extensionprotocol.HostAPIMethodSessionsCreate
+	HostAPIMethodSessionsChildCreate      = extensionprotocol.HostAPIMethodSessionsChildCreate
+	HostAPIMethodSessionsAnnotate         = extensionprotocol.HostAPIMethodSessionsAnnotate
 	HostAPIMethodSessionsPrompt           = extensionprotocol.HostAPIMethodSessionsPrompt
+	HostAPIMethodSessionsPromptStatus     = extensionprotocol.HostAPIMethodSessionsPromptStatus
+	HostAPIMethodWorktreesGet             = extensionprotocol.HostAPIMethodWorktreesGet
+	HostAPIMethodWorktreesRemove          = extensionprotocol.HostAPIMethodWorktreesRemove
 	HostAPIMethodSessionsRuntimeSet       = extensionprotocol.HostAPIMethodSessionsRuntimeSet
 	HostAPIMethodSessionsRuntimeClear     = extensionprotocol.HostAPIMethodSessionsRuntimeClear
 	HostAPIMethodSessionsInputsList       = extensionprotocol.HostAPIMethodSessionsInputsList
@@ -25,6 +30,7 @@ const (
 	HostAPIMethodSessionsStatusGet        = extensionprotocol.HostAPIMethodSessionsStatusGet
 	HostAPIMethodSessionsVerdict          = extensionprotocol.HostAPIMethodSessionsVerdict
 	HostAPIMethodSessionsUsage            = extensionprotocol.HostAPIMethodSessionsUsage
+	HostAPIMethodSessionsUsageSummary     = extensionprotocol.HostAPIMethodSessionsUsageSummary
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
 	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
@@ -46,6 +52,8 @@ const (
 	HostAPIMethodAgentsHeartbeatRollback  = extensionprotocol.HostAPIMethodAgentsHeartbeatRollback
 	HostAPIMethodAgentsHeartbeatStatus    = extensionprotocol.HostAPIMethodAgentsHeartbeatStatus
 	HostAPIMethodAgentsHeartbeatWake      = extensionprotocol.HostAPIMethodAgentsHeartbeatWake
+	HostAPIMethodAssetsRegister           = extensionprotocol.HostAPIMethodAssetsRegister
+	HostAPIMethodPanelsBadge              = extensionprotocol.HostAPIMethodPanelsBadge
 	HostAPIMethodViewPatch                = extensionprotocol.HostAPIMethodViewPatch
 	HostAPIMethodAutomationJobs           = extensionprotocol.HostAPIMethodAutomationJobs
 	HostAPIMethodAutomationJobsGet        = extensionprotocol.HostAPIMethodAutomationJobsGet

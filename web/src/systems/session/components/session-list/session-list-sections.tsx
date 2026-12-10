@@ -29,6 +29,8 @@ import {
   countNeedsYouThreadSessions,
   countRunningThreadSessions,
   countThreadSessions,
+  threadCollapsed,
+  threadRevealed,
   type SessionThreadModel,
 } from "../../lib/session-list-threads";
 import type { SessionFolderPayload, SessionListTarget, SessionPayload } from "../../types";
@@ -44,7 +46,11 @@ import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type {
+  SessionFoldSet,
+  SessionThreadFoldSet,
+  SessionSubagentFolds,
+} from "../../lib/session-sidebar-scope";
 
 export interface SessionListSectionsProps {
   ownerOf?: (session: ProfileOwnerLabel) => ProfileOwner;
@@ -58,7 +64,7 @@ export interface SessionListSectionsProps {
   orderable: boolean;
   /** A filter is active: every surviving folder opens. */
   filtering: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   collapsedFolders: SessionFoldSet;
   currentSessionId?: string;
@@ -342,7 +348,10 @@ function SectionThreads({
         ownerOf={ownerOf}
         childSessions={thread.childSessions}
         currentSessionId={currentSessionId}
-        collapsed={collapsedThreads.has(rowKey)}
+        collapsed={threadCollapsed(thread, collapsedThreads)}
+        foldsByDefault={thread.foldsByDefault}
+        revealed={threadRevealed(thread, collapsedThreads)}
+        threadFolds={collapsedThreads}
         subagentThreads={subagentThreads}
         onThreadBranchChange={onThreadBranchChange}
         onSelectSession={onSelectSession}

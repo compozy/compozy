@@ -15,17 +15,19 @@ import (
 type CreateOptions struct {
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
-	ID             string
-	ProfileID      string
-	Name           string
-	Branch         string
-	BaseRef        string
-	ExistingBranch string
-	Path           string
-	Origin         Origin
-	RunID          string
-	RunNamespace   string
-	DeferSetup     bool
+	ID                string
+	ProfileID         string
+	Name              string
+	Branch            string
+	BaseRef           string
+	ExistingBranch    string
+	Path              string
+	Origin            Origin
+	RunID             string
+	RunNamespace      string
+	ExtensionOwner    string
+	DeferSetup        bool
+	skipBootstrapCopy bool
 }
 
 type RunWorktreeRequest struct {
@@ -306,7 +308,8 @@ func (s *Service) prepareCreate(
 		ID:        id, WorkspaceID: workspace.ID, Name: names.Directory, Branch: branch, Path: path,
 		State: StatePending, Origin: origin, SetupState: SetupNone, BaseRef: strings.TrimSpace(options.BaseRef),
 		RunID: strings.TrimSpace(options.RunID), RunNamespace: strings.TrimSpace(options.RunNamespace),
-		CreatedAt: now, UpdatedAt: now,
+		ExtensionOwner: options.ExtensionOwner,
+		CreatedAt:      now, UpdatedAt: now,
 	}, nil
 }
 
@@ -403,12 +406,16 @@ func (s *Service) materializePending(
 	if options.DeferSetup {
 		return nil
 	}
-	return s.completeBootstrap(ctx, workspace, item, explicitPath)
+	return s.completeBootstrap(ctx, workspace, item, explicitPath, !options.skipBootstrapCopy)
 }
 
-func (s *Service) completeBootstrap(ctx context.Context, workspace Workspace, item *Worktree, explicitPath bool) error {
-	if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
-		return err
+func (s *Service) completeBootstrap(
+	ctx context.Context, workspace Workspace, item *Worktree, explicitPath, copyFiles bool,
+) error {
+	if copyFiles {
+		if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
+			return err
+		}
 	}
 	if item.PendingPhase != PhaseSetup {
 		if err := s.setPending(ctx, item, PhaseSetup); err != nil {

@@ -1,21 +1,20 @@
-// The RFC 6902 subset the daemon validates for view frames: `add`, `remove`, `replace`, and
-// `test`. Palette views and live transcript components apply their patches with it.
-
-type JSONContainer = unknown[] | Record<string, unknown>;
-
+/**
+ * The RFC 6902 subset that the daemon accepts for programmable views and session panels
+ * (`add`, `remove`, `replace`, `test`). Shared by the command palette, session panels, and live transcript
+ * components. The input document stays unchanged: the result is a patched copy.
+ */
 export interface JSONPatchOperation {
   op: string;
   path: string;
   value?: unknown;
 }
 
-/** Applies the operations to a copy of the document. A failed operation throws. */
-export function applyJSONPatch(
-  document: unknown,
-  operations: readonly JSONPatchOperation[]
-): unknown {
+type JSONContainer = unknown[] | Record<string, unknown>;
+
+/** Applies `ops` in order to a copy of `document`. Throws on the first invalid operation. */
+export function applyJSONPatch(document: unknown, ops: readonly JSONPatchOperation[]): unknown {
   let result: unknown = structuredClone(document);
-  for (const operation of operations) {
+  for (const operation of ops) {
     result = applyOperation(result, operation.op, operation.path, operation.value);
   }
   return result;

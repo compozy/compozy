@@ -7,6 +7,7 @@ import (
 )
 
 var sdkHostControlTypes = []NamedType{
+	{Name: "SessionChangedNotification", Value: SessionChangedNotification{}},
 	{Name: "LoopExecutionRecord", Value: execution.Record{}},
 	{Name: "LoopExecutionKind", Value: execution.Kind("")},
 	{Name: "LoopExecutionStatus", Value: execution.Status("")},

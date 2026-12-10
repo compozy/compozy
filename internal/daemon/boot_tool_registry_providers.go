@@ -25,6 +25,9 @@ func (d *Daemon) bootToolProviders(
 		return nil, fmt.Errorf("daemon: create extension tool provider: %w", err)
 	}
 	if extensionProvider != nil {
+		if commands, ok := state.commandService.(*sessionCommandService); ok {
+			commands.grantTools = extensionProvider.List
+		}
 		providers = append(providers, extensionProvider)
 	}
 

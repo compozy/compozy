@@ -55,6 +55,8 @@ func NotificationSessionFromInfo(info *Info) *Session {
 		Type:                     info.Type,
 		Lineage:                  store.CloneSessionLineage(info.Lineage),
 		State:                    info.State,
+		stopActor:                info.StopActor,
+		stopSeq:                  info.StopSeq,
 		stopReason:               info.StopReason,
 		stopDetail:               info.StopDetail,
 		stopEscalated:            info.StopEscalated,

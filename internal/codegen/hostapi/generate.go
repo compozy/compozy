@@ -125,6 +125,9 @@ func renderMethodSpec(source *strings.Builder, entry method) {
 	fmt.Fprintf(source, "\t\tMethod: HostAPIMethod(%q),\n", entry.Wire)
 	fmt.Fprintf(source, "\t\tParams: NamedType{Name: %q, Value: %s},\n", entry.Params.Name, entry.Params.Value)
 	fmt.Fprintf(source, "\t\tResult: NamedType{Name: %q, Value: %s},\n", entry.Result.Name, entry.Result.Value)
+	if alternate := entry.AlternateResult; alternate != nil {
+		fmt.Fprintf(source, "\t\tAlternateResult: NamedType{Name: %q, Value: %s},\n", alternate.Name, alternate.Value)
+	}
 	if entry.OptionalParams {
 		source.WriteString("\t\tOptionalParams: true,\n")
 	}

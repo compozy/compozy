@@ -159,7 +159,7 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	}
 	switch {
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
-		payload.Code = "session_not_found"
+		payload.Code = sessionNotFoundCode
 	case errors.Is(err, workspace.ErrWorkspaceReserved), errors.Is(err, session.ErrWorkspaceSelectionReserved):
 		payload.Code = "workspace_reserved"
 	case errors.Is(err, session.ErrWorkspaceSelectionInvalid):

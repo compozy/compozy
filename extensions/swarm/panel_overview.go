@@ -1,0 +1,132 @@
+package swarm
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const assignmentFoldThreshold = 80
+
+func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBlock {
+	blocks := make([]contracts.PanelBlock, 0, 3)
+	switch {
+	case attention.count > 0:
+		blocks = append(blocks, panel.Attention(contracts.PanelBlock{
+			ID: "operator-attention", Title: "Needs you", Sessions: attention.sessions, Items: attention.items,
+		}))
+	case r.State != stateFinished:
+		blocks = append(blocks, panel.Text(contracts.PanelBlock{Text: "Nothing needs your input right now."}))
+	}
+	if waiting := waitingChain(r.Members); r.State != stateFinished && len(waiting) > 0 {
+		blocks = append(blocks, panel.List(contracts.PanelBlock{
+			ID: "waiting-chain", Groups: []contracts.PanelRowGroup{{
+				Title: "Waiting on another member", Count: len(waiting), Rows: waiting,
+			}},
+		}))
+	}
+	return append(blocks, assignmentGroups(r))
+}
+
+func waitingChain(members []memberSummary) []contracts.PanelRow {
+	var rows []contracts.PanelRow
+	for _, member := range members {
+		if len(member.BlockedOn) == 0 {
+			continue
+		}
+		rows = append(rows, contracts.PanelRow{
+			ID:        "waiting-" + member.Name,
+			Title:     member.Name,
+			Subtitle:  "waits on " + strings.Join(member.BlockedOn, ", "),
+			SessionID: member.SessionID,
+		})
+	}
+	return rows
+}
+
+func assignmentGroups(r statusResult) contracts.PanelBlock {
+	block := contracts.PanelBlock{ID: "assignments", Title: "Assignments"}
+	if r.Assignments.Total == 0 {
+		message := "Lead is splitting the objective into groups and adding members."
+		if r.State == stateFinished {
+			message = "No assignments."
+		}
+		block.Blocks = []contracts.PanelBlock{panel.Text(contracts.PanelBlock{Text: message})}
+		return panel.Section(block)
+	}
+	byGroup := make(map[string][]memberSummary)
+	for _, member := range r.Members {
+		if member.Assignment != nil && member.State != stateAdding && member.State != stateAddFailed {
+			byGroup[member.Group] = append(byGroup[member.Group], member)
+		}
+	}
+	fold := r.Assignments.Total >= assignmentFoldThreshold
+	for _, group := range r.Groups {
+		block.Blocks = append(block.Blocks, assignmentGroup(group, byGroup[group.Name], fold))
+		delete(byGroup, group.Name)
+	}
+	var ungrouped []memberSummary
+	for _, member := range r.Members {
+		if _, exists := byGroup[member.Group]; exists &&
+			member.Assignment != nil && member.State != stateAdding && member.State != stateAddFailed {
+			ungrouped = append(ungrouped, member)
+		}
+	}
+	if len(ungrouped) > 0 {
+		block.Blocks = append(block.Blocks, assignmentGroup(group{Title: "Ungrouped"}, ungrouped, fold))
+	}
+	return panel.Section(block)
+}
+
+func assignmentGroup(g group, members []memberSummary, fold bool) contracts.PanelBlock {
+	var active, finished []contracts.PanelRow
+	var failed int
+	for _, member := range members {
+		row := contracts.PanelRow{
+			ID: member.Name, Title: member.Name, Subtitle: member.Assignment.Title, SessionID: member.SessionID,
+		}
+		if member.Assignment.State == stateFinished {
+			row.SecondaryState = panelLabelFinished
+			finished = append(finished, row)
+			continue
+		}
+		if member.Activity == activityFailed {
+			failed++
+		}
+		active = append(active, row)
+	}
+	label := fmt.Sprintf("%d of %d finished", len(finished), len(members))
+	block := contracts.PanelBlock{
+		ID: "group-" + g.Name, Title: g.Title, Collapsed: fold, Subtitle: label,
+	}
+	if len(members) > 0 {
+		block.Blocks = []contracts.PanelBlock{panel.Progress(contracts.PanelBlock{
+			Label: label, Total: float64(len(members)),
+			Segments: []contracts.PanelSegment{
+				{Value: float64(len(finished)), Tone: panelToneNeutral, Label: panelLabelFinished},
+				{Value: float64(failed), Tone: panelToneDestructive, Label: "Failed"},
+			},
+		})}
+	}
+	if fold {
+		block.Blocks = appendAssignmentRows(block.Blocks, "In progress", active, false)
+		block.Blocks = appendAssignmentRows(block.Blocks, panelLabelFinished, finished, true)
+	} else {
+		block.Blocks = appendAssignmentRows(block.Blocks, "", append(active, finished...), false)
+	}
+	return panel.Section(block)
+}
+
+func appendAssignmentRows(
+	blocks []contracts.PanelBlock, title string, rows []contracts.PanelRow, collapsed bool,
+) []contracts.PanelBlock {
+	for window := range slices.Chunk(rows, 200) {
+		blocks = append(blocks, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{
+			Title: title, Count: len(rows), Rows: window, Collapsed: collapsed,
+		}}}))
+	}
+	return blocks
+}

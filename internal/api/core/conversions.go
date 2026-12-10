@@ -30,8 +30,8 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 	if info.WorkspaceID == "" {
 		scope = userScopeValue
 	}
-
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
+	badge := session.BadgeForInfo(info)
 	payload := contract.SessionPayload{
 		ComputerMove:              computerMovePayload(info.ComputerMove),
 		ComputerMoveRequest:       computerMoveRequestPayload(info.ComputerMoveRequest),
@@ -54,9 +54,9 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		WorktreeID:                strings.TrimSpace(info.WorktreeID),
 		Type:                      info.Type,
 		State:                     info.State,
-		Badge:                     session.BadgeForInfo(info),
-		BoardColumn:               session.BoardColumnFor(session.BadgeForInfo(info), ""),
-		WaitingOn:                 sessionPayloadWaitingOn(info, session.BadgeForInfo(info)),
+		Badge:                     badge,
+		BoardColumn:               session.BoardColumnFor(badge, ""),
+		WaitingOn:                 sessionPayloadWaitingOn(info, badge),
 		Attachable:                session.AttachableForInfo(info, now),
 		AttachedTo:                strings.TrimSpace(info.AttachedTo),
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
@@ -67,6 +67,8 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		PinnedAt:                  cloneTimePtr(info.PinnedAt),
 		Later:                     sessionLaterPayload(info.Later),
 		ReturnedFromLaterAt:       cloneTimePtr(info.LaterReturnedAt),
+		StoppedBy:                 info.StopActor,
+		StopSeq:                   new(info.StopSeq),
 		StopReason:                info.StopReason,
 		StopCause:                 sessionStopCause(info),
 		Verified:                  new(info.State == session.StateStopped),
@@ -77,6 +79,9 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		Failure:                   SessionFailurePayloadFromStore(info.Failure),
 		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),
 		Lineage:                   contract.SessionLineagePayloadFromStore(info.Lineage),
+		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
+		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
+		Children:                  sessionChildrenPayload(info.Children),
 		CreatedAt:                 info.CreatedAt,
 		UpdatedAt:                 info.UpdatedAt,
 	}
@@ -87,21 +92,24 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 	payload.Derivation = sessionDerivationPayload(info.Derivation)
 	payload.ParentTitle = info.ParentTitle
 	payload.TreeParentSessionID = info.TreeParentSessionID
-	if info.Children != nil {
-		counts := info.Children
-		payload.Children = &contract.SessionChildrenPayload{
-			Total:    counts.Total(),
-			NeedsYou: counts.NeedsYou,
-			Working:  counts.Working,
-			Waiting:  counts.Waiting,
-			InReview: counts.InReview,
-			Done:     counts.Done,
-		}
-	}
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
 	}
 	return payload
+}
+
+func sessionChildrenPayload(counts *store.SessionBoardCounts) *contract.SessionChildrenPayload {
+	if counts == nil {
+		return nil
+	}
+	return &contract.SessionChildrenPayload{
+		Total:    counts.Total(),
+		NeedsYou: counts.NeedsYou,
+		Working:  counts.Working,
+		Waiting:  counts.Waiting,
+		InReview: counts.InReview,
+		Done:     counts.Done,
+	}
 }
 
 func populateSessionRuntimePayload(payload *contract.SessionPayload, info *session.Info) {
@@ -145,6 +153,8 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		WorktreeID:               strings.TrimSpace(info.WorktreeID),
 		Type:                     session.Type(strings.TrimSpace(info.SessionType)),
 		State:                    state,
+		StopActor:                info.StopActor,
+		StopSeq:                  info.StopSeq,
 		StopReason:               info.StopReason,
 		StopDetail:               strings.TrimSpace(info.StopDetail),
 		StopEscalated:            info.StopEscalated,
@@ -152,6 +162,7 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		Failure:                  store.CloneSessionFailure(info.Failure),
 		ACPSessionID:             stringPointerValue(info.ACPSessionID),
 		Lineage:                  store.NormalizeSessionLineage(info.ID, info.Lineage),
+		Annotation:               info.Annotation,
 		Liveness:                 store.CloneSessionLivenessMeta(info.Liveness),
 		SoulSnapshotID:           strings.TrimSpace(info.SoulSnapshotID),
 		SoulDigest:               strings.TrimSpace(info.SoulDigest),

@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/remoteproto"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -169,6 +170,10 @@ func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
+	}
+	switch id {
+	case toolspkg.ToolIDSessionPrompt, toolspkg.ToolIDSessionToolGrantList, toolspkg.ToolIDSessionToolGrantRevoke:
+		scope.ActorKind = string(workspaceaccess.OriginFromContext(c.Request.Context()).Kind)
 	}
 	scope.SessionID = firstNonEmpty(req.SessionID, scope.SessionID)
 	scope.WorkspaceID = firstNonEmpty(req.WorkspaceID, scope.WorkspaceID)

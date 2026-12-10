@@ -45,6 +45,14 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 ---
 
+### Session annotation
+
+Optional metadata owned by an extension. A session can have one annotation containing the
+extension namespace, group key, member kind, unique member name, and default fold preference.
+Names are unique within a workspace, namespace, and group key.
+
+---
+
 ### Compaction
 
 The agent's own compaction of its live context window. CompozyOS never compacts a session itself: it observes agent compaction when the agent supports the ACP compaction capability (a `compaction` item in session history, `session.compaction_fired`, usage markers, and the observation-only `context.pre_compact` / `context.post_compact` hooks) and requests it only through the command the agent advertises (`compact`, else `compress`). The surfaces are experimental while the upstream ACP contract is unstable.
@@ -327,6 +335,19 @@ The two agent kinds, set by the AGENT.md `kind` field and fixed at creation. Wir
 A different concept from the agent kind: a boolean on a skill source preset meaning "always loaded" (`internal/config/skill_source_presets.go`). Settings → Skill sources keeps its own wording, and no agent copy reuses it.
 
 ---
+
+### Swarm
+
+A lead session, its member sessions, and their shared numbered feed for one
+objective. The lead owns the objective. A member owns one assignment,
+consisting of a title and a brief. A member can add a helper when helpers are
+enabled.
+
+A mention addresses a member or group. A wake prompts an addressed session
+to read its messages. A live member with no running turn is **standing by**.
+A **retired** member has permanently left its swarm and keeps its reserved
+name. A **capture** is an image attached to a message. Cite a message by number,
+such as `#12`.
 
 ## Identity
 

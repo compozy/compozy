@@ -106,6 +106,9 @@ func trimListQueryText(query *ListQuery) {
 	query.Archive = store.SessionArchiveFilter(strings.TrimSpace(string(query.Archive)))
 	query.Sort = strings.TrimSpace(query.Sort)
 	query.Cursor = strings.TrimSpace(query.Cursor)
+	if query.AnnotationFilter != nil && *query.AnnotationFilter == (store.SessionAnnotationFilter{}) {
+		query.AnnotationFilter = nil
+	}
 }
 
 func validateListQueryEnums(query *ListQuery) error {
@@ -228,7 +231,7 @@ func sessionMatchesIdentityFilters(info *Info, query ListQuery) bool {
 		(query.SessionType == "" && isInternalVerificationSession(info)) {
 		return false
 	}
-	return query.ReadScope.Matches(info.ProfileID) &&
+	return query.AnnotationFilter.Matches(info.Annotation) && query.ReadScope.Matches(info.ProfileID) &&
 		(query.WorkspaceID == "" || strings.TrimSpace(info.WorkspaceID) == query.WorkspaceID ||
 			(query.WorkspaceID == workspaceaccess.UserSelector && info.WorkspaceID == "")) &&
 		sessionMatchesWorkspaceIDs(info.WorkspaceID, query.WorkspaceIDs) &&

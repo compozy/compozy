@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -98,6 +99,8 @@ type HostAPIOption func(*HostAPIHandler)
 // HostAPIHandler handles extension -> Compozy Host API JSON-RPC requests.
 type HostAPIHandler struct {
 	sessions         hostAPISessionManager
+	children         hostAPISessionChildren
+	childCreateMu    [32]sync.Mutex
 	automation       HostAPIAutomationManager
 	loopExecutions   execution.Reader
 	observer         hostAPIObserver
@@ -105,6 +108,8 @@ type HostAPIHandler struct {
 	modelCatalog     hostAPIModelCatalogService
 	loopRuns         hostAPILoopRunReader
 	workspaces       workspacepkg.RuntimeResolver
+	managedWorktrees hostAPIWorktreeService
+	worktreeSessions hostAPIWorktreeSessionReader
 	profiles         hostAPIProfileReader
 	resourceStore    resources.RawStore
 	resourceCodecs   *resources.CodecRegistry
@@ -114,6 +119,8 @@ type HostAPIHandler struct {
 	heartbeatStatus  hostAPIHeartbeatStatusService
 	heartbeatWake    hostAPIHeartbeatWakeService
 	views            cmdpalette.ViewService
+	panelBadge       PanelBadgeWriter
+	assets           hostAPIAssetStorage
 	viewPatches      ViewPatchPublisher
 	sessionHealth    hostAPISessionHealthReader
 	wakeEvents       hostAPIHeartbeatWakeEventReader
@@ -125,7 +132,8 @@ type HostAPIHandler struct {
 	now              func() time.Time
 	rateLimit        int
 	rateBurst        int
-	clarify          *hostAPIClarifyRuntime
+	clarifyBroker    toolspkg.ClarifyBroker
+	toolInvocations  hostAPIToolInvocations
 	verdictMu        sync.Mutex
 	verdictActive    map[string]int
 	// verdictPolicy validates and narrows the requested verdict runtime against

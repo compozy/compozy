@@ -82,6 +82,8 @@ type ReplyWatchPayload struct {
 type SessionPayload struct {
 	ComputerMove        *ComputerMovePayload        `json:"computer_move,omitempty"`
 	ComputerMoveRequest *ComputerMoveRequestPayload `json:"computer_move_request,omitempty"`
+	Annotation          *SessionAnnotationPayload   `json:"annotation,omitempty"`
+	Annotated           *SessionAnnotatedPayload    `json:"annotated,omitempty"`
 	// SupportsSourceReplacement advertises the Continue request's replace_source option.
 	SupportsSourceReplacement bool `json:"supports_source_replacement,omitempty"`
 	// ReplacedBySessionID names the current successor at the end of the replacement chain.
@@ -139,6 +141,8 @@ type SessionPayload struct {
 	PinnedAt            *time.Time           `json:"pinned_at,omitempty"`
 	Later               *SessionLaterPayload `json:"later,omitempty"`
 	ReturnedFromLaterAt *time.Time           `json:"returned_from_later_at,omitempty"`
+	StoppedBy           string               `json:"stopped_by,omitempty"`
+	StopSeq             *int64               `json:"stop_seq,omitempty"`
 	// StopReason is the session-level stop classification, distinct from AgentEventPayload.StopReason.
 	StopReason store.StopReason `json:"stop_reason,omitempty"`
 	StopCause  string           `json:"stop_cause,omitempty"`
