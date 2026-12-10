@@ -1,12 +1,24 @@
 import { Button, PropertyRow } from "@compozy/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClientContext, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext } from "react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { clearSessionSurface } from "../adapters/session-surface-api";
 import { sessionSurfacesOptions } from "../lib/query-options";
 import type { SessionPayload } from "../types";
 import { SessionInspectorSection, SessionInspectorSectionHead } from "./session-inspector-section";
 
+/**
+ * The inspector renders inside windows that may not own a query client (a
+ * focused section preview, a story). Without one, the live inventory query has
+ * nothing to read from, so the section stays absent instead of throwing.
+ */
 export function SessionInspectorSurfaces({ session }: { session: SessionPayload }) {
+  const queryClient = useContext(QueryClientContext);
+  if (!queryClient) return null;
+  return <SessionInspectorSurfacesQuery session={session} />;
+}
+
+function SessionInspectorSurfacesQuery({ session }: { session: SessionPayload }) {
   const computerId = useCurrentComputerId(session.computerId);
   const workspaceId = session.workspace_id ?? "";
   const queryClient = useQueryClient();
