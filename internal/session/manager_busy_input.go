@@ -62,6 +62,13 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if preparation.request.hasPromptAdmissionIdentity() {
 		return m.submitAdmittedPromptByTarget(ctx, preparation)
 	}
+	return m.submitPromptWithoutAdmission(ctx, &preparation)
+}
+
+func (m *Manager) submitPromptWithoutAdmission(
+	ctx context.Context,
+	preparation *sendPromptPreparation,
+) (SendPromptResult, error) {
 	session, err := m.lookupPromptRequestSession(ctx, preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
@@ -83,7 +90,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	return m.submitPreparedPrompt(ctx, session, preparation)
+	return m.submitPreparedPrompt(ctx, session, *preparation)
 }
 
 func normalizePromptRuntimeSelectionFromMeta(
@@ -217,19 +224,29 @@ func (m *Manager) prepareSendPrompt(
 	if req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{request: req, mode: mode}, nil, nil
 	}
+	return m.preparePromptWithoutAdmission(ctx, &req, mode, opts)
+}
+
+func (m *Manager) preparePromptWithoutAdmission(
+	ctx context.Context,
+	req *promptRequest,
+	mode BusyInputMode,
+	opts SendPromptOpts,
+) (sendPromptPreparation, *SendPromptResult, error) {
 	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, &req, opts)
+	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, req, opts)
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
 	return sendPromptPreparation{
-		request:      req,
+		request:      *req,
 		mode:         mode,
 		rejectIfBusy: rejectIfBusy,
 	}, goalResult, nil
 }
+
 func (m *Manager) submitPreparedPrompt(
 	ctx context.Context,
 	session *Session,

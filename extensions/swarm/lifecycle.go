@@ -24,19 +24,19 @@ func controlActor(ctx context.Context, c call, in controlInput, allowMember bool
 	if err != nil {
 		return a, err
 	}
-	if a.role != roleLead && a.role != roleOperator && !(allowMember && a.role == roleMember) {
+	if a.role != roleLead && a.role != roleOperator && (!allowMember || a.role != roleMember) {
 		return a, forbidden("the swarm lead or operator")
 	}
 	a.swarmID, err = resolveSwarm(a, in.SwarmID)
 	return a, err
 }
 
-func mutableSwarm(ctx context.Context, q rowQuery, id string) (string, error) {
+func requireMutableSwarm(ctx context.Context, q rowQuery, id string) error {
 	state, err := messageSwarmState(ctx, q, id)
 	if err == nil && state == stateFinished {
 		err = invalidState(state)
 	}
-	return state, err
+	return err
 }
 
 type pauseResult struct {
@@ -63,7 +63,7 @@ func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 // pauseSwarm runs under the lifecycle gate shared with wake delivery.
 func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) error {
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
-		if _, err := mutableSwarm(ctx, tx, id); err != nil {
+		if err := requireMutableSwarm(ctx, tx, id); err != nil {
 			return err
 		}
 		update, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'paused', epoch = epoch + 1, pause_cause = ?,
@@ -245,18 +245,18 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 func stopWorkingMember(
 	ctx context.Context, c call, m lifecycleMember, row contracts.AnnotatedSessionSummary,
 ) (stopMemberResult, error) {
-	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), "stopped")}
-	if row.Archived || (row.Activity != "working" && (row.Turn == nil || row.Turn.State != "running")) {
+	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), activityStopped)}
+	if row.Archived || (row.Activity != activityWorking && (row.Turn == nil || row.Turn.State != turnStateRunning)) {
 		return r, nil
 	}
 	var reply struct{}
 	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStop, target(c, m.sessionID), &reply)
 	if isMissingWakeSession(err) {
-		r.Activity = "stopped"
+		r.Activity = activityStopped
 		return r, nil
 	}
 	if err == nil {
-		r.Stopped, r.Activity = true, "stopped"
+		r.Stopped, r.Activity = true, activityStopped
 	}
 	return r, err
 }
@@ -278,10 +278,10 @@ func finish(ctx context.Context, c call, in finishInput) (finishResult, error) {
 		return finishResult{}, err
 	}
 	if strings.TrimSpace(in.Summary) == "" {
-		return finishResult{}, invalid("summary", "provide a summary")
+		return finishResult{}, invalid(fieldSummary, "provide a summary")
 	}
 	if len(in.Summary) > maxMessageBytes {
-		return finishResult{}, tooLarge("summary", "bytes", maxMessageBytes, len(in.Summary))
+		return finishResult{}, tooLarge(fieldSummary, "bytes", maxMessageBytes, len(in.Summary))
 	}
 	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
 	if err != nil {

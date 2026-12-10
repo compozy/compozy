@@ -29,13 +29,13 @@ func attachActivityMessages(
 		return err
 	}
 	feed := panel.Feed(activityMessagesFeed, page.window, page.items...)
-	feed.Spans = []contracts.PanelSpan{{Type: "mention", Name: subject.From}}
+	feed.Spans = []contracts.PanelSpan{{Type: panelSpanMention, Name: subject.From}}
 	feed.Title = "Messages involving " + subject.From
 	if subject.To != "" {
-		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: "mention", Name: subject.To})
+		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanMention, Name: subject.To})
 		feed.Title = "Messages where " + subject.From + " mentioned " + subject.To
 	}
-	feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: "tab", ID: messagesTab, Text: "Messages"})
+	feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: "Messages"})
 	feed.Text = "No messages recorded in the current replay window."
 	graph.Blocks = []contracts.PanelBlock{feed}
 	return nil

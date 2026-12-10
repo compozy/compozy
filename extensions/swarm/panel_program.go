@@ -2,12 +2,19 @@ package swarm
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const (
+	panelEventRange  = "range"
+	panelEventFocus  = "focus"
+	panelEventFilter = "filter"
 )
 
 const panelHistoryFilter = "history"
@@ -42,7 +49,7 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpenRequest) (contracts.Panel, error) {
 	view := &swarmPanelView{
 		scope:   c,
-		input:   panelReadInput{PanelReadRequest: sdk.PanelReadRequest{SessionID: req.Session.ID, Tab: overviewTab}},
+		input:   panelReadInput{SessionID: req.Session.ID, Tab: overviewTab},
 		updates: req.Updates,
 	}
 	tree, _, err := renderSwarmPanel(ctx, c, view.input)
@@ -58,19 +65,22 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	if !found {
 		return nil
 	}
-	view := value.(*swarmPanelView)
+	view, ok := value.(*swarmPanelView)
+	if !ok {
+		return errors.New("swarm: invalid registered panel view")
+	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
 	if handled, err := view.activityProgressEvent(ctx, event); handled {
 		return err
 	}
 	switch event.Name {
-	case "filter":
+	case panelEventFilter:
 		if len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
 			return view.selectHistory(ctx, event)
 		}
 		return view.feedEvent(ctx, event)
-	case "range", "search", "focus":
+	case panelEventRange, "search", panelEventFocus:
 		return view.feedEvent(ctx, event)
 	case "resync":
 		return event.Updates.Reset(view.tree)
@@ -145,7 +155,11 @@ func (v *swarmPanelView) patchTree(next contracts.Panel, updates sdk.PanelSessio
 
 func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
 	p.panelViews.Range(func(_, value any) bool {
-		view := value.(*swarmPanelView)
+		view, ok := value.(*swarmPanelView)
+		if !ok {
+			slog.ErrorContext(ctx, "Invalid registered swarm panel view")
+			return ctx.Err() == nil
+		}
 		if view.scope.workspace != workspace {
 			return ctx.Err() == nil
 		}

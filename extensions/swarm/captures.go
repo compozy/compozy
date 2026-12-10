@@ -54,9 +54,9 @@ type stagedCapture struct {
 }
 
 func captureRejected(reason string, limit int) error {
-	data := details{"reason": reason}
+	data := details{fieldReason: reason}
 	if limit != 0 {
-		data["limit"] = limit
+		data[fieldLimit] = limit
 	}
 	return failure("capture_rejected", "Capture rejected: "+reason+".", data)
 }
@@ -72,8 +72,9 @@ func ingestCaptures(
 		return err
 	}
 	var used int64
-	err = tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(bytes + thumb_bytes), 0) FROM captures WHERE swarm_id = ?", a.swarmID).
-		Scan(&used)
+	err = tx.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(bytes + thumb_bytes), 0) FROM captures WHERE swarm_id = ?", a.swarmID,
+	).Scan(&used)
 	if err != nil {
 		return err
 	}
@@ -184,8 +185,8 @@ func stageCapture(
 		return stagedCapture{}, captureRejected("storage_full", captureCapacity)
 	}
 	item := stagedCapture{
-		capture: capture{ID: "cap_" + uuid.NewV4().String(), Series: input.Series, Caption: input.Caption,
-			Bytes: size, Width: width, Height: height},
+		ID: "cap_" + uuid.NewV4().String(), Series: input.Series, Caption: input.Caption,
+		Bytes: size, Width: width, Height: height,
 		media: media, thumbnailBytes: int64(len(thumb)),
 	}
 	item.path = filepath.Join(staging, item.ID)

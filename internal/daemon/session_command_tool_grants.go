@@ -17,9 +17,10 @@ func (s *sessionCommandService) PlanPromptToolGrants(
 	ctx context.Context, info *session.Info, agent compozyconfig.AgentDef, invocations []commandpkg.Invocation,
 ) (store.PromptToolGrantPlan, error) {
 	var plan store.PromptToolGrantPlan
-	if s.grantTools == nil || s.grantPolicy == nil || !slices.ContainsFunc(invocations, func(inv commandpkg.Invocation) bool {
-		return inv.Ref.Source.Kind == "extension"
-	}) {
+	if s.grantTools == nil || s.grantPolicy == nil ||
+		!slices.ContainsFunc(invocations, func(inv commandpkg.Invocation) bool {
+			return inv.Ref.Source.Kind == "extension"
+		}) {
 		return plan, nil
 	}
 	_, candidates, err := s.project(ctx, info, agent)

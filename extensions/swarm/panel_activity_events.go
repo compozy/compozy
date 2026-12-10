@@ -27,7 +27,7 @@ type panelFocusEvent struct {
 
 func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.PanelEvent) (bool, error) {
 	switch event.Name {
-	case "range":
+	case panelEventRange:
 		var args panelFeedEvent
 		if decodeSwarmPanelEvent(event.Args, &args) {
 			switch args.Block {
@@ -37,7 +37,7 @@ func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.Pa
 		}
 	case "replay":
 		return true, v.replayActivity(ctx, event)
-	case "focus":
+	case panelEventFocus:
 		var args panelFocusEvent
 		if decodeSwarmPanelEvent(event.Args, &args) && (args.Block == activityGraph || args.Block == progressCaptures) {
 			return true, v.focusSwarmPanel(ctx, event, args)

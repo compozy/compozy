@@ -13,6 +13,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const toolGrantSourceColumn = "source"
+
 type sessionToolGrantClient interface {
 	ListSessionToolGrants(context.Context, string) (contract.SessionToolGrantListResponse, error)
 	RevokeSessionToolGrant(context.Context, string, string) (store.SessionToolGrantRevocation, error)
@@ -40,7 +42,7 @@ func newSessionToolGrantCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, listBundle(result, result.Grants, "Session Tool Grants",
 				[]string{"ID", "PUBLISHER", "PATTERN", "SOURCE", "REVOKED AT"}, "grants",
-				[]string{"id", "publisher", "pattern", "source", "revoked_at"}, row, row))
+				[]string{"id", "publisher", "pattern", toolGrantSourceColumn, "revoked_at"}, row, row))
 		},
 	})
 	cmd.AddCommand(&cobra.Command{

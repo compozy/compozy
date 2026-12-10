@@ -51,7 +51,6 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 		Namespace: hostAPIExtensionNameFromContext(ctx), ExpectedKey: expectedKey, Annotation: annotation,
 	})
 	if errors.Is(err, store.ErrSessionAnnotationConflict) {
-
 		if target.Annotation != nil && target.Annotation.Namespace != hostAPIExtensionNameFromContext(ctx) {
 			return nil, subprocess.NewRPCError(
 				HostAPIInvalidParamsCode,

@@ -87,7 +87,12 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 	if err := registerTools(ext, p); err != nil {
 		return nil, err
 	}
-	if err := sdk.SessionSubscriber(ext, p.sessionChanged); err != nil {
+	if err := sdk.SessionSubscriber(ext, func(
+		_ context.Context, _ sdk.ExtensionContext, frame sdk.SessionChangedNotification,
+	) error {
+		p.queueSessionChange(&frame)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if err := ext.SessionPanel(Name, p.panelHandlers()); err != nil {
@@ -121,7 +126,9 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
-	ext.OnReady(p.runReconciliation)
+	ext.OnReady(func(ctx context.Context, host *sdk.HostAPI, _ sdk.ExtensionSession) error {
+		return p.runReconciliation(ctx, host)
+	})
 	return ext.Run(ctx)
 }
 

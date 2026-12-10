@@ -33,7 +33,10 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	if err != nil {
 		return usageCheck{}, err
 	}
-	result := usageCheck{complete: summary.Complete, reported: make(map[string]contracts.SessionUsage, len(summary.Sessions))}
+	result := usageCheck{
+		complete: summary.Complete,
+		reported: make(map[string]contracts.SessionUsage, len(summary.Sessions)),
+	}
 	costComplete := true
 	for _, row := range summary.Sessions {
 		if tokens := row.Usage.TotalTokens; tokens != nil {
@@ -115,6 +118,6 @@ func allowSpendResume(ctx context.Context, c call, id, state string, limit *int6
 		}
 	}
 	return failure(codeSwarmState, "Raise or remove the spend limit before resuming.", details{
-		"state": statePaused, "total_tokens": summary.totalTokens, "spend_tokens": *limit,
+		"state": statePaused, "total_tokens": summary.totalTokens, fieldSpendTokens: *limit,
 	})
 }

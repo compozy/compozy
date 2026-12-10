@@ -66,9 +66,13 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerSessionPromptRoutes(workspaceSessions, handlers)
 	registerSessionReadRoutes(workspaceSessions, handlers)
 	registerSessionSummaryRoutes(workspaceSessions, handlers)
-	workspaceSessions.POST("/:session_id/approve", handlers.approveSession)
-	workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
-	workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+	registerSessionDecisionRoutes(workspaceSessions, handlers)
+}
+
+func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/:session_id/approve", handlers.approveSession)
+	sessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
+	sessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
 }
 
 func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {

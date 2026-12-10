@@ -9,6 +9,12 @@ import (
 )
 
 const (
+	fieldLimit           = "limit"
+	fieldReason          = "reason"
+	codeWorktreeNotFound = "worktree_not_found"
+)
+
+const (
 	codeSwarmState             = "swarm_state"
 	codeRuntimeUnavailable     = "runtime_unavailable"
 	codeParentPolicyRestricted = "parent_policy_restricted"
@@ -34,11 +40,11 @@ func failure(code, message string, data details) *sdk.RPCError {
 }
 
 func invalid(field, reason string) error {
-	return failure("invalid_input", "Invalid "+field+": "+reason+".", details{"field": field, "reason": reason})
+	return failure("invalid_input", "Invalid "+field+": "+reason+".", details{"field": field, fieldReason: reason})
 }
 
 func tooLarge(field, unit string, limit, actual int) error {
-	return failure("too_large", field+" exceeds the limit.", details{"limit": limit, "actual": actual, "unit": unit})
+	return failure("too_large", field+" exceeds the limit.", details{fieldLimit: limit, "actual": actual, "unit": unit})
 }
 
 func forbidden(required string) error {

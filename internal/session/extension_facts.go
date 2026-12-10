@@ -14,6 +14,8 @@ type ExtensionSessionTurn struct {
 	State string `json:"state"`
 }
 
+const extensionTurnCompleted = "completed"
+
 type extensionSessionEventReader interface {
 	Events(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
 }
@@ -42,7 +44,7 @@ func ReadExtensionSessionTurn(
 	if err != nil {
 		return nil, err
 	}
-	turn.State = "completed"
+	turn.State = extensionTurnCompleted
 	if event.PromptStopReason == acp.PromptStopReasonCancelled {
 		turn.State = "canceled"
 	}

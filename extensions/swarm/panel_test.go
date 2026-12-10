@@ -49,7 +49,7 @@ func testPanelAttention(t *testing.T) {
 	}
 	p.refreshPanelBadges(t.Context(), c, catalog)
 
-	in := panelReadInput{PanelReadRequest: sdk.PanelReadRequest{SessionID: lead.ID}}
+	in := panelReadInput{SessionID: lead.ID}
 	c.sessionID, c.caller = lead.ID, sdk.ToolCaller{Kind: "daemon"}
 	source, err := panelRead(t.Context(), c, in)
 	if err != nil {
@@ -91,7 +91,7 @@ func testPanelHistory(t *testing.T) {
 	old := startTestSwarm(t, p, c)
 	operator := c
 	operator.caller, operator.subject = sdk.ToolCaller{Kind: "human"}, c.caller.SessionID
-	in := panelReadInput{PanelReadRequest: sdk.PanelReadRequest{SessionID: c.caller.SessionID}}
+	in := panelReadInput{SessionID: c.caller.SessionID}
 	only, err := panelRead(t.Context(), operator, in)
 	if err != nil || len(only.Tree.Header.Filters) != 0 {
 		t.Fatalf("one swarm read = %+v, %v", only.Tree, err)
@@ -198,9 +198,9 @@ func testPanelMessagesAndMembers(t *testing.T) {
 	}
 
 	err = p.panelEvent(t.Context(), sdk.PanelEvent{
-		ViewEvent: contracts.ViewEvent{ViewSession: "volume", Args: []any{
+		ViewSession: "volume", Args: []any{
 			map[string]any{"block": messagesFeed, "first": 1, "last": 50},
-		}},
+		},
 		Name: "range", Updates: updates,
 	})
 	if err != nil {
@@ -264,7 +264,7 @@ func testPanelRosterUrgency(t *testing.T) {
 		m.SessionID, m.State = "sess-"+m.Name, stateLive
 		catalog[m.SessionID] = snapshot("swarm", m.SessionID, m.Kind, m.Name, m.Activity)
 	}
-	roster := &panelRoster{statusResult: statusResult{Members: members}, catalog: catalog}
+	roster := &panelRoster{Members: members, catalog: catalog}
 	groups := roster.tab().Blocks[0].Groups
 	var titles []string
 	for _, group := range groups {

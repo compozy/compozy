@@ -14,20 +14,17 @@ import (
 
 const reconcileInterval = 30 * time.Second
 
-func (p *provider) sessionChanged(
-	_ context.Context, _ sdk.ExtensionContext, frame sdk.SessionChangedNotification,
-) error {
+func (p *provider) queueSessionChange(frame *sdk.SessionChangedNotification) {
 	if frame.Annotation.Namespace == Name && frame.WorkspaceID != "" {
 		select {
-		case p.changes <- frame:
+		case p.changes <- *frame:
 		default:
 			// The periodic check repairs dropped notifications.
 		}
 	}
-	return nil
 }
 
-func (p *provider) runReconciliation(ctx context.Context, host *sdk.HostAPI, _ sdk.ExtensionSession) error {
+func (p *provider) runReconciliation(ctx context.Context, host *sdk.HostAPI) error {
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
 	requests := time.NewTicker(reconcileRequestInterval)

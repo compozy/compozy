@@ -85,12 +85,12 @@ func validateRead(in readInput) error {
 	case in.After != nil && *in.After < 0:
 		return invalid("after", "use a nonnegative message number")
 	case in.Limit != nil && *in.Limit < 1:
-		return invalid("limit", "use a positive page limit")
+		return invalid(fieldLimit, "use a positive page limit")
 	case in.Seq != nil && *in.Seq < 1:
 		return invalid("seq", "use a positive message number")
 	}
 	switch in.Kind {
-	case "", "brief", kindNote, kindBlocked, kindDone, kindError, "system":
+	case "", "brief", kindNote, kindBlocked, kindDone, kindError, system:
 		return nil
 	default:
 		return invalid("kind", "use a feed message kind")

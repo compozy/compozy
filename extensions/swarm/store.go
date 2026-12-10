@@ -18,7 +18,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // Register the SQLite driver for database/sql.
 )
 
 const (
@@ -256,7 +256,6 @@ func appendMessage(ctx context.Context, tx *sql.Tx, swarmID string, message mess
 }
 
 func appendSystemMessage(ctx context.Context, tx *sql.Tx, swarmID, body string) error {
-	const system = "system"
 	_, err := appendMessage(ctx, tx, swarmID, messageDraft{author: system, role: system, kind: system, body: body})
 	return err
 }

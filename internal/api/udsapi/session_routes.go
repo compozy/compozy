@@ -67,10 +67,14 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.GET("/:session_id/recap", handlers.SessionRecap)
 		workspaceSessions.GET("/:session_id/usage", handlers.SessionUsage)
 		workspaceSessions.GET("/:session_id/usage/turns", handlers.SessionUsageTurns)
-		workspaceSessions.POST("/:session_id/approve", handlers.approveSession)
-		workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
-		workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+		registerSessionDecisionRoutes(workspaceSessions, handlers)
 	}
+}
+
+func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/:session_id/approve", handlers.approveSession)
+	sessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
+	sessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
 }
 
 func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {

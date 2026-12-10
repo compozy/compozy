@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 )
 
+const mentionAll = "all"
+
 var references = regexp.MustCompile(`@[a-z][a-z0-9-]*|#[0-9]+`)
 
 type wakeTarget struct {
@@ -45,14 +47,15 @@ func parseReferences(text string, author actor, roster []wakeTarget, report bool
 			continue
 		}
 		value := text[span[0]+1 : span[1]]
-		if text[span[0]] == '#' {
+		switch {
+		case text[span[0]] == '#':
 			if seq, err := strconv.Atoi(value); err == nil && seq > 0 && !seenCites[seq] {
 				p.cites = append(p.cites, seq)
 				seenCites[seq] = true
 			}
-		} else if value == roleOperator {
+		case value == roleOperator:
 			p.operator = author.role != roleOperator
-		} else if !seenNames[value] {
+		case !seenNames[value]:
 			seenNames[value] = true
 			if warning := resolveMention(value, author, roster, add); warning != "" {
 				p.warnings = append(p.warnings, warning)
@@ -70,12 +73,12 @@ func referenceBoundary(text string, start, end int) bool {
 }
 
 func resolveMention(name string, author actor, roster []wakeTarget, add func(wakeTarget)) string {
-	if name == "all" && author.role != roleLead && author.role != roleOperator {
+	if name == mentionAll && author.role != roleLead && author.role != roleOperator {
 		return "Only the lead and the operator can address @all."
 	}
-	found := name == "all"
+	found := name == mentionAll
 	for _, target := range roster {
-		if name == target.name || (target.state == stateLive && (name == "all" || name == target.group)) {
+		if name == target.name || (target.state == stateLive && (name == mentionAll || name == target.group)) {
 			found = true
 			add(target)
 		}

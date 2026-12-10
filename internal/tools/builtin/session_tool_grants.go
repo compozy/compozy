@@ -9,7 +9,8 @@ import (
 func sessionToolGrantDescriptors() []toolspkg.Descriptor {
 	list := nativeDescriptor(
 		toolspkg.ToolIDSessionToolGrantList, "session_tool_grant_list", "List Session Tool Grants",
-		"List a session's active and revoked tool grants. Requires operator access.", `{"type":"object","required":["session_id"],"properties":{
+		"List a session's active and revoked tool grants. Requires operator access.",
+		`{"type":"object","required":["session_id"],"properties":{
 			"session_id":{"type":"string","minLength":1}},"additionalProperties":false}`,
 		toolspkg.RiskRead, true, false, false, nil, []string{"session", "tools"}, []string{"list tool grants"},
 	)
@@ -31,7 +32,8 @@ func sessionToolGrantDescriptors() []toolspkg.Descriptor {
 	return []toolspkg.Descriptor{list, revoke}
 }
 
-const sessionToolGrantRowSchema = `{"type":"object","required":["id","publisher","pattern","source","created_at","revoked_at"],
+const sessionToolGrantRowSchema = `{"type":"object",` +
+	`"required":["id","publisher","pattern","source","created_at","revoked_at"],
 			"properties":{"id":{"type":"string"},"publisher":{"type":"string"},"pattern":{"type":"string"},
 				"source":{"type":"string"},"created_at":{"type":"string"},"revoked_at":{"type":["string","null"]}},
 			"additionalProperties":false}`

@@ -122,7 +122,7 @@ func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 	}
 	if live+adding >= limit {
 		return 0, failure("limit_live_members", "The swarm has no free member slots.",
-			details{"limit": limit, "live": live, "adding": adding})
+			details{fieldLimit: limit, "live": live, "adding": adding})
 	}
 	return epoch, nil
 }
@@ -156,8 +156,7 @@ func insertAdd(ctx context.Context, tx *sql.Tx, a actor, input addInput, epoch i
 	if a.role == roleMember {
 		kind = roleHelper
 	}
-	intent := addIntent{actor: a, input: input, epoch: epoch, state: stateAdding}
-	intent.Name = input.Name
+	intent := addIntent{Name: input.Name, actor: a, input: input, epoch: epoch, state: stateAdding}
 	if input.Workspace == checkoutOwn {
 		var b [8]byte
 		rand.Read(b[:])
@@ -166,7 +165,8 @@ func insertAdd(ctx context.Context, tx *sql.Tx, a actor, input addInput, epoch i
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO members (swarm_id, name, kind, added_by, state, request_id,
 		request_json, epoch, group_name, assignment_title, workspace_mode, worktree_id, branch, add_started_ms)
-		VALUES (?, ?, ?, ?, 'adding', ?, ?, ?, ?, ?, ?, ?, ?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`, a.swarmID, input.Name, kind, a.name,
+		VALUES (?, ?, ?, ?, 'adding', ?, ?, ?, ?, ?, ?, ?, ?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`,
+		a.swarmID, input.Name, kind, a.name,
 		input.RequestID, raw, epoch, input.Group, input.Assignment, input.Workspace, intent.worktreeID, intent.branch)
 	return intent, err
 }

@@ -110,9 +110,13 @@ func (m *Manager) newPromptAdmissionRequest(
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, fmt.Errorf("session: generate prompt admission event id: %w", err)
 	}
+	var toolGrantPlan store.PromptToolGrantPlan
+	if req.toolGrantPlan != nil {
+		toolGrantPlan = *req.toolGrantPlan
+	}
 	return store.SessionPromptAdmissionRequest{
 		HumanSpawnOrigin:         req.humanSpawnOrigin,
-		ToolGrantPlan:            req.toolGrantPlan,
+		ToolGrantPlan:            toolGrantPlan,
 		ID:                       admissionID,
 		WorkspaceID:              workspaceID,
 		SessionID:                req.target,

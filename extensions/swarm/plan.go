@@ -31,7 +31,7 @@ type planResult struct {
 
 func validName(name string) bool {
 	switch name {
-	case "all", "lead", "operator", "everyone", "system":
+	case mentionAll, "lead", "operator", "everyone", system:
 		return false
 	}
 	return memberName.MatchString(name)

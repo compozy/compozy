@@ -14,15 +14,17 @@ import (
 )
 
 func (n *daemonNativeTools) sessionToolGrantBindings() map[toolspkg.ToolID]nativeToolBinding {
-	availability := &toolspkg.NativeAvailabilityGroup{Check: func(_ context.Context, scope toolspkg.Scope) toolspkg.Availability {
-		if !nativeHumanOperator(scope) {
-			return toolspkg.Unavailable(toolspkg.ReasonPolicyDenied)
-		}
-		if _, ok := n.deps.Sessions.(store.SessionToolGrantStore); !ok {
-			return toolspkg.Unavailable(toolspkg.ReasonDependencyMissing)
-		}
-		return toolspkg.Available()
-	}}
+	availability := &toolspkg.NativeAvailabilityGroup{
+		Check: func(_ context.Context, scope toolspkg.Scope) toolspkg.Availability {
+			if !nativeHumanOperator(scope) {
+				return toolspkg.Unavailable(toolspkg.ReasonPolicyDenied)
+			}
+			if _, ok := n.deps.Sessions.(store.SessionToolGrantStore); !ok {
+				return toolspkg.Unavailable(toolspkg.ReasonDependencyMissing)
+			}
+			return toolspkg.Available()
+		},
+	}
 	return map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDSessionToolGrantList:   {call: n.sessionToolGrants, availability: availability},
 		toolspkg.ToolIDSessionToolGrantRevoke: {call: n.sessionToolGrants, availability: availability},
@@ -34,7 +36,10 @@ func (n *daemonNativeTools) sessionToolGrants(
 ) (toolspkg.ToolResult, error) {
 	if !nativeHumanOperator(scope) {
 		return toolspkg.ToolResult{}, toolspkg.NewToolError(
-			toolspkg.ErrorCodeDenied, req.ToolID, "Session tool grants require operator access.", toolspkg.ErrToolDenied,
+			toolspkg.ErrorCodeDenied,
+			req.ToolID,
+			"Session tool grants require operator access.",
+			toolspkg.ErrToolDenied,
 		)
 	}
 	var input struct {

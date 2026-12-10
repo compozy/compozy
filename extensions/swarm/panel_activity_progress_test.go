@@ -290,7 +290,7 @@ func sendPanelFixtureEvent(t *testing.T, p *provider, name string, payload map[s
 	t.Helper()
 	event := sdk.PanelEvent{
 		Name: name, Updates: &panelTestUpdates{},
-		ViewEvent: contracts.ViewEvent{ViewSession: "view", Args: []any{payload}},
+		ViewSession: "view", Args: []any{payload},
 	}
 	if err := p.panelEvent(t.Context(), event); err != nil {
 		t.Fatal(err)

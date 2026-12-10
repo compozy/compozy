@@ -122,7 +122,8 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(d Descriptor, decision *Eff
 		decision.SessionPolicyResult = policyResultAllowed
 	}
 	if e.agentPolicyRestricts() {
-		if _, ok := e.agentAllowed[d.ID]; !ok && !e.matchesAny(e.inputs.Agent.Tools, d.ID) && !e.hasSessionToolGrant(d) {
+		if _, ok := e.agentAllowed[d.ID]; !ok && !e.matchesAny(e.inputs.Agent.Tools, d.ID) &&
+			!e.hasSessionToolGrant(d) {
 			denyDecision(decision, ReasonPolicyDenied)
 			decision.AgentPolicyResult = policyResultDenied
 			return true

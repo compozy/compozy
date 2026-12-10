@@ -56,32 +56,22 @@ func (d *Daemon) extensionManagerDeps(
 		ResourceStore:     resourceRawStore(state.resourceKernel),
 		SourceSessions:    resourceSourceSessions(state.resourceKernel),
 		ResourceCodecs:    state.resourceCodecs,
-		ResourceTrigger: func(
-			ctx context.Context,
-			kind resources.ResourceKind,
-			reason resources.ReconcileReason,
-		) error {
-			if state.resourceReconcile == nil {
-				return nil
-			}
-			_, err := state.resourceReconcile.Trigger(ctx, kind, reason)
-			return err
-		},
-		SoulAuthoring:   state.deps.SoulAuthoring,
-		SoulRefresher:   state.deps.SoulRefresher,
-		HeartbeatAuthor: state.deps.HeartbeatAuthor,
-		HeartbeatStatus: state.deps.HeartbeatStatus,
-		HeartbeatWake:   state.deps.HeartbeatWake,
-		SessionHealth:   state.deps.SessionHealth,
-		WakeEvents:      state.deps.WakeEvents,
-		CmdPalette:      cmdPaletteViews,
-		PanelBadge:      sessionPanelBadgeWriter(state),
-		ViewPatches:     state.viewPatches,
-		LoopRuns:        loopRuns,
-		ProcessRegistry: state.processRegistry,
-		SecretResolver:  state.providerVault,
-		EnvBindings:     envBindings,
-		InputRows:       state.extensionInputs,
+		ResourceTrigger:   extensionResourceTrigger(state),
+		SoulAuthoring:     state.deps.SoulAuthoring,
+		SoulRefresher:     state.deps.SoulRefresher,
+		HeartbeatAuthor:   state.deps.HeartbeatAuthor,
+		HeartbeatStatus:   state.deps.HeartbeatStatus,
+		HeartbeatWake:     state.deps.HeartbeatWake,
+		SessionHealth:     state.deps.SessionHealth,
+		WakeEvents:        state.deps.WakeEvents,
+		CmdPalette:        cmdPaletteViews,
+		PanelBadge:        sessionPanelBadgeWriter(state),
+		ViewPatches:       state.viewPatches,
+		LoopRuns:          loopRuns,
+		ProcessRegistry:   state.processRegistry,
+		SecretResolver:    state.providerVault,
+		EnvBindings:       envBindings,
+		InputRows:         state.extensionInputs,
 		LifecycleEvents: extensionPaletteLifecycleEventSink{
 			primary: extensionLifecycleEventStoreSink{
 				writer: extensionEventSummaryStore(state.registry),
@@ -90,5 +80,17 @@ func (d *Daemon) extensionManagerDeps(
 			notifier: newExtensionPaletteNotifier(state),
 		},
 		CompozyExecutable: d.executable,
+	}
+}
+
+func extensionResourceTrigger(
+	state *bootState,
+) func(context.Context, resources.ResourceKind, resources.ReconcileReason) error {
+	return func(ctx context.Context, kind resources.ResourceKind, reason resources.ReconcileReason) error {
+		if state.resourceReconcile == nil {
+			return nil
+		}
+		_, err := state.resourceReconcile.Trigger(ctx, kind, reason)
+		return err
 	}
 }

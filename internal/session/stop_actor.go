@@ -94,8 +94,10 @@ func checkPromptStopActor(ctx context.Context, state State, actor, pending strin
 }
 
 func promptStopActors(ctx context.Context) []string {
-	excluded, _ := ctx.Value(promptStopActorsKey{}).([]string)
-	return excluded
+	if excluded, ok := ctx.Value(promptStopActorsKey{}).([]string); ok {
+		return excluded
+	}
+	return nil
 }
 
 func checkStopActor(state State, actor, pending string, excluded []string) error {

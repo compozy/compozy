@@ -234,8 +234,8 @@ func publish(assets *os.Root, file source) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, removeSource(assets, tmp)) }()
-	_, err = out.Write(file.data)
-	if err = errors.Join(err, out.Close()); err != nil {
+	_, writeErr := out.Write(file.data)
+	if err := errors.Join(writeErr, out.Close()); err != nil {
 		return err
 	}
 	return assets.Rename(tmp, file.id)

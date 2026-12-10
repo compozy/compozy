@@ -51,7 +51,7 @@ func readSettings(ctx context.Context, q rowQuery) (settings, error) {
 }
 
 func configure(ctx context.Context, c call, input settingsInput) (settingsResult, error) {
-	if c.caller.Kind != "human" {
+	if c.caller.Kind != callerHuman {
 		return settingsResult{}, forbidden("the operator")
 	}
 	if input.Set == nil {

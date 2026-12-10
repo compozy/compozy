@@ -7,6 +7,11 @@ import (
 )
 
 const (
+	callerHuman    = "human"
+	stopActorHuman = "human"
+)
+
+const (
 	roleLead           = "lead"
 	roleMember         = "member"
 	roleHelper         = "helper"
@@ -34,7 +39,7 @@ type actor struct {
 
 func (c call) actor(ctx context.Context) (actor, error) {
 	switch c.caller.Kind {
-	case "human":
+	case callerHuman:
 		member, err := lookupSession(ctx, c.db, c.subject)
 		return actor{role: roleOperator, name: roleOperator, swarmID: member.swarmID}, err
 	case callerSession:

@@ -13,6 +13,11 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const (
+	fieldRuntime     = "runtime"
+	fieldSpendTokens = "spend_tokens"
+)
+
 type limitsInput struct {
 	controlInput
 	LiveMembers *int            `json:"live_members,omitempty"`
@@ -36,7 +41,7 @@ func changeLimits(ctx context.Context, c call, in limitsInput) (limitsResult, er
 	defer unlock()
 	var result limitsResult
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
-		if _, err := mutableSwarm(ctx, tx, a.swarmID); err != nil {
+		if err := requireMutableSwarm(ctx, tx, a.swarmID); err != nil {
 			return err
 		}
 		return applyLimits(ctx, tx, a.swarmID, in, &result.Limits)
@@ -73,7 +78,7 @@ func applyLimits(ctx context.Context, tx *sql.Tx, id string, in limitsInput, res
 		var spendTokens *int64
 		if err := json.Unmarshal(in.SpendTokens, &spendTokens); err != nil ||
 			(spendTokens != nil && *spendTokens <= 0) {
-			return invalid("spend_tokens", "use a positive integer or null")
+			return invalid(fieldSpendTokens, "use a positive integer or null")
 		}
 		result.SpendTokens = spendTokens
 	}

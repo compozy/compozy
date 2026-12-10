@@ -42,7 +42,7 @@ func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
 		tab.Badge = new(page.unread)
 	}
 	if r.State != stateFinished {
-		mentions := []string{"all"}
+		mentions := []string{mentionAll}
 		for _, member := range r.Members {
 			if member.State == stateLive {
 				mentions = append(mentions, member.Name)
@@ -69,10 +69,10 @@ func messageFilters(r statusResult) []contracts.PanelFilter {
 
 func messageComposer(r statusResult, target string, mentions []string) contracts.PanelBlock {
 	action := swarmAction(r, "post", "Send")
-	action.Fields = []string{"text"}
+	action.Fields = []string{fieldText}
 	block := contracts.PanelBlock{
 		ID: action.ID, Placeholder: "Write a message", Mentions: mentions,
-		Submit: &contracts.PanelSubmit{Action: action, Field: "text"},
+		Submit: &contracts.PanelSubmit{Action: action, Field: fieldText},
 	}
 	if target != "" {
 		block.ID += "-" + target
@@ -106,7 +106,7 @@ func messageSpans(message feedMessage) []contracts.PanelSpan {
 			continue
 		}
 		token := text[match[0]:match[1]]
-		span := contracts.PanelSpan{Type: "mention", Name: token[1:]}
+		span := contracts.PanelSpan{Type: panelSpanMention, Name: token[1:]}
 		if token[0] == '#' {
 			seq, err := strconv.Atoi(token[1:])
 			if err != nil || !slices.Contains(message.Cites, seq) {
@@ -115,19 +115,19 @@ func messageSpans(message feedMessage) []contracts.PanelSpan {
 			span = contracts.PanelSpan{Type: "cite", Ref: strconv.Itoa(seq), Text: token}
 		}
 		if match[0] > start {
-			spans = append(spans, contracts.PanelSpan{Type: "text", Text: text[start:match[0]]})
+			spans = append(spans, contracts.PanelSpan{Type: panelText, Text: text[start:match[0]]})
 		}
 		spans = append(spans, span)
 		start = match[1]
 	}
 	if start < len(text) {
-		spans = append(spans, contracts.PanelSpan{Type: "text", Text: text[start:]})
+		spans = append(spans, contracts.PanelSpan{Type: panelText, Text: text[start:]})
 	}
 	return spans
 }
 
 func messageTabLink(number int64, label string) contracts.PanelSpan {
-	return contracts.PanelSpan{Type: "tab", ID: messagesTab, Ref: strconv.FormatInt(number, 10), Text: label}
+	return contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Ref: strconv.FormatInt(number, 10), Text: label}
 }
 
 func messageLink(number int64) contracts.PanelSpan {

@@ -36,7 +36,8 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 	if err := jsonv2.Unmarshal(wire, &payload); err != nil {
 		return nil
 	}
-	if event.Name == "focus" && (payload.Block == membersList || strings.HasPrefix(payload.Block, membersList+"-")) {
+	if event.Name == panelEventFocus &&
+		(payload.Block == membersList || strings.HasPrefix(payload.Block, membersList+"-")) {
 		input := v.input
 		input.member = payload.Member
 		return v.updateInput(ctx, input, event.Updates)
@@ -47,14 +48,14 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 	input := v.input
 	query := &input.messages
 	switch event.Name {
-	case "range":
+	case panelEventRange:
 		return v.messageRange(ctx, event.Updates, payload)
-	case "filter":
+	case panelEventFilter:
 		query.filters = v.validFeedFilters(payload.Filters)
-	case "focus":
+	case panelEventFocus:
 		return v.focusMessages(ctx, event.Updates, payload)
 	}
-	if payload.Query != nil && (event.Name == "filter" || event.Name == "search") {
+	if payload.Query != nil && (event.Name == panelEventFilter || event.Name == "search") {
 		if len(*payload.Query) > maxMessageBytes {
 			return invalid("query", "use a shorter search")
 		}
@@ -146,7 +147,7 @@ func (v *swarmPanelView) messageRange(
 	recordMessageCollection(block, collection, page.items)
 	query.first, query.last = block.Window.First, block.Window.Last
 	v.input.messages = query
-	return v.patchMessageRange(updates, block, page, collection.Op == "prepend")
+	return v.patchMessageRange(updates, block, page, collection.Op == panelCollectionPrepend)
 }
 
 func (v *swarmPanelView) patchMessageRange(
@@ -194,26 +195,38 @@ func messageCollection(
 		}
 		update.Items = append(update.Items, raw)
 	}
-	if prepend && canPrependMessages(block, p) {
-		update.Op, update.LastSeq = "prepend", &block.Window.Last
+	if prepend {
+		fits, err := canPrependMessages(block, p)
+		if err != nil {
+			return update, err
+		}
+		if fits {
+			update.Op, update.LastSeq = panelCollectionPrepend, &block.Window.Last
+		}
 	}
 	return update, nil
 }
 
-func canPrependMessages(block *contracts.PanelBlock, p panelMessagePage) bool {
+func canPrependMessages(block *contracts.PanelBlock, p panelMessagePage) (bool, error) {
 	if len(p.items) == 0 || p.window.Last >= block.Window.First ||
 		len(p.items)+len(block.Items) > panelFeedLimit {
-		return false
+		return false, nil
 	}
-	prefix, _ := json.Marshal(p.items)
-	suffix, _ := json.Marshal(block.Items)
-	return len(prefix)+len(suffix) <= panelFeedBytes
+	prefix, err := json.Marshal(p.items)
+	if err != nil {
+		return false, err
+	}
+	suffix, err := json.Marshal(block.Items)
+	if err != nil {
+		return false, err
+	}
+	return len(prefix)+len(suffix) <= panelFeedBytes, nil
 }
 
 func recordMessageCollection(
 	block *contracts.PanelBlock, change contracts.ViewCollection, items []contracts.PanelItem,
 ) {
-	if change.Op == "prepend" {
+	if change.Op == panelCollectionPrepend {
 		items = append(items, block.Items...)
 	}
 	block.Items = items

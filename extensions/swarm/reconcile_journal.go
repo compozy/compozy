@@ -221,7 +221,7 @@ func removeExpiredAddCheckout(ctx context.Context, c call, m addIntent, parent s
 		LandedIn: &contracts.WorktreeLandedIn{SessionID: parent},
 	}, &result)
 	code, _ := hostError(err)
-	if (err == nil && result.Removed) || code == "worktree_not_found" {
+	if (err == nil && result.Removed) || code == codeWorktreeNotFound {
 		return &retirementWorktree{Removed: true}, nil
 	}
 	if err == nil {
@@ -241,7 +241,7 @@ func recoveredKeptCheckout(ctx context.Context, c call, id, reason string) (*ret
 	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
 		WorkspaceID: c.workspace, WorktreeID: id,
 	}, &facts)
-	if code, _ := hostError(err); code == "worktree_not_found" {
+	if code, _ := hostError(err); code == codeWorktreeNotFound {
 		return &retirementWorktree{Removed: true}, nil
 	}
 	return &retirementWorktree{Path: facts.Path, KeptReason: reason}, err

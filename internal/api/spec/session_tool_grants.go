@@ -11,8 +11,14 @@ func sessionToolGrantOperations() []OperationSpec {
 	return []OperationSpec{
 		sessionToolGrantOperation(httpMethodGet, base, "listSessionToolGrants", "List session tool grants",
 			scope, contract.SessionToolGrantListResponse{}),
-		sessionToolGrantOperation(httpMethodDelete, base+"/{grant}", "revokeSessionToolGrant", "Revoke a session tool grant",
-			append(scope, pathParam("grant", "Grant ID")), store.SessionToolGrantRevocation{}),
+		sessionToolGrantOperation(
+			httpMethodDelete,
+			base+"/{grant}",
+			"revokeSessionToolGrant",
+			"Revoke a session tool grant",
+			append(scope, pathParam("grant", "Grant ID")),
+			store.SessionToolGrantRevocation{},
+		),
 	}
 }
 

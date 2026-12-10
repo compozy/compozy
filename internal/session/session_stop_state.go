@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -137,7 +138,7 @@ func (s *Session) finishPromptSetup() {
 }
 
 func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bool, <-chan struct{}, error) {
-	return s.prepareStopWithIdleGuard(now, cause, detail, false, stopActorForRequest(nil, cause))
+	return s.prepareStopWithIdleGuard(now, cause, detail, false, stopActorForRequest(context.Background(), cause))
 }
 
 func (s *Session) prepareStopWithIdleGuard(

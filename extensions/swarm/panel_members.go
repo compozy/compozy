@@ -149,9 +149,9 @@ func (r *panelRoster) group(m memberSummary) int {
 		return rosterNeedsYou
 	case rateLimitedMember(m):
 		return rosterStandingBy
-	case m.Activity == "failed":
+	case m.Activity == activityFailed:
 		return rosterFailed
-	case m.Activity == "working" || m.Activity == "starting":
+	case m.Activity == activityWorking || m.Activity == "starting":
 		return rosterWorking
 	case len(m.BlockedOn) > 0:
 		return rosterWaiting
@@ -200,7 +200,7 @@ func (r *panelRoster) secondaryState(m memberSummary) string {
 		return "Rate limited"
 	case len(m.BlockedOn) > 0:
 		return "Waiting on " + strings.Join(m.BlockedOn, ", ")
-	case m.Activity == "stopped" && m.OperatorStopped:
+	case m.Activity == activityStopped && m.OperatorStopped:
 		return "Standing by"
 	default:
 		return ""
@@ -214,7 +214,7 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 	}
 	if branch := r.branch(m); branch != "" {
 		if len(spans) > 0 {
-			spans = append(spans, contracts.PanelSpan{Type: "text", Text: " · "})
+			spans = append(spans, contracts.PanelSpan{Type: panelText, Text: " · "})
 		}
 		spans = append(spans, contracts.PanelSpan{Type: "code", Text: branch})
 	}
@@ -246,7 +246,7 @@ func (r *panelRoster) branch(m memberSummary) string {
 }
 
 func worktreeCounts(ahead, uncommitted int) contracts.PanelSpan {
-	return contracts.PanelSpan{Type: "text", Text: fmt.Sprintf(" · %d ahead · %d uncommitted", ahead, uncommitted)}
+	return contracts.PanelSpan{Type: panelText, Text: fmt.Sprintf(" · %d ahead · %d uncommitted", ahead, uncommitted)}
 }
 
 func appendMemberMessages(
@@ -269,7 +269,7 @@ func appendRosterMessages(blocks []contracts.PanelBlock, messages []rosterMessag
 	for _, message := range messages {
 		children = append(children, panel.Text(contracts.PanelBlock{Spans: []contracts.PanelSpan{
 			messageLink(message.seq),
-			{Type: "text", Text: " " + message.author + " · " + messageLine(message.text)},
+			{Type: panelText, Text: " " + message.author + " · " + messageLine(message.text)},
 		}}))
 	}
 	return append(blocks, panel.Section(contracts.PanelBlock{Title: "Last messages", Blocks: children}))
@@ -294,7 +294,7 @@ func (r *panelRoster) loadWorktree(ctx context.Context, c call) {
 func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 	var actions []contracts.PanelAction
 	session := r.catalog[m.SessionID]
-	if session.Activity == "working" || session.Turn != nil && session.Turn.State == "running" {
+	if session.Activity == activityWorking || session.Turn != nil && session.Turn.State == turnStateRunning {
 		stop := r.action(m.Name, "stop_member", "Stop turn")
 		stop.Confirm = &contracts.PanelConfirmation{
 			Title:       "Stop " + m.Name + "'s turn?",
@@ -304,7 +304,7 @@ func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 		actions = append(actions, stop)
 	}
 	retire := r.action(m.Name, "retire", "Retire")
-	retire.Tone = "destructive"
+	retire.Tone = panelToneDestructive
 	retire.Confirm = &contracts.PanelConfirmation{
 		Title:       "Retire " + m.Name + "?",
 		Body:        m.Name + " stops and leaves the swarm. Its session stays in your history and its name stays taken.",
@@ -322,8 +322,8 @@ func (r *panelRoster) action(name, tool, label string) contracts.PanelAction {
 
 func (r *panelRoster) runtimeForm(m memberSummary) contracts.PanelBlock {
 	action := r.action(m.Name, "set_runtime", "Save model")
-	action.Fields = []string{"runtime"}
-	field := contracts.PanelField{ID: "runtime", Label: "Model", Type: "runtime", Required: true}
+	action.Fields = []string{fieldRuntime}
+	field := contracts.PanelField{ID: fieldRuntime, Label: "Model", Type: "runtime", Required: true}
 	session := r.catalog[m.SessionID]
 	if runtime := cmp.Or(m.Runtime, session.Runtime.Selected, effectiveSelection(session.Runtime)); runtime != nil {
 		field.Default = panelJSON(contracts.SessionRuntimeSelectionPayload{

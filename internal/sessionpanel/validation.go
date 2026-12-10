@@ -14,14 +14,16 @@ import (
 const ProtocolVersion = 1
 
 const (
-	feedBlockType = "feed"
-	listBlockType = "list"
+	attentionBlockType = "attention"
+	textFieldType      = "text"
+	feedBlockType      = "feed"
+	listBlockType      = "list"
 )
 
 var blockTypes = []string{
 	"header", "tabs", "section", "banner", "split", "metric_grid", "progress", listBlockType,
 	feedBlockType, "timeline", "graph", "media_strip", "compare", "text", "form", "action",
-	"menu", "composer", "attention", "empty",
+	"menu", "composer", attentionBlockType, "empty",
 }
 
 func HostCapabilities(blocks, capabilities []string) extensionprotocol.PanelHostCapabilities {
@@ -303,7 +305,7 @@ func submitFields(block *extensionprotocol.PanelBlock, path string) ([]extension
 		}
 	case "composer":
 		if block.Submit != nil && block.Submit.Field != "" {
-			return []extensionprotocol.PanelField{{ID: block.Submit.Field, Type: "text", Required: true}}, nil
+			return []extensionprotocol.PanelField{{ID: block.Submit.Field, Type: textFieldType, Required: true}}, nil
 		}
 	default:
 		if block.Submit == nil {
@@ -367,7 +369,7 @@ func bindFields(
 			return nil, fmt.Errorf("%s.fields: field %q overlaps another field or bound input", path, field.ID)
 		}
 		switch field.Type {
-		case "text", "number", "toggle", "select", "runtime":
+		case textFieldType, "number", "toggle", "select", "runtime":
 		default:
 			return nil, fmt.Errorf("%s.fields: unknown type %q", path, field.Type)
 		}

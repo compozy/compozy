@@ -43,7 +43,7 @@ func (p *provider) refreshPanelBadges(
 		}
 		params := contracts.PanelsBadgeParams{
 			WorkspaceID: c.workspace, SessionID: sessionID, Panel: Name,
-			Count: r.Counts.NeedsOperator, Tone: "neutral",
+			Count: r.Counts.NeedsOperator, Tone: panelToneNeutral,
 		}
 		if params.Count > 0 {
 			params.Tone = "attention"

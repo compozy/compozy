@@ -56,8 +56,11 @@ func (m *Manager) preparePromptToolGrants(ctx context.Context, req *promptReques
 	if err != nil {
 		return err
 	}
-	req.toolGrantPlan = plan
-	if hasPromptToolGrantPlan(plan) && !req.hasPromptAdmissionIdentity() {
+	if !hasPromptToolGrantPlan(plan) {
+		return nil
+	}
+	req.toolGrantPlan = &plan
+	if !req.hasPromptAdmissionIdentity() {
 		id, err := store.NewID("msg")
 		if err != nil {
 			return err
@@ -101,7 +104,13 @@ func (m *Manager) observeQueuedToolGrants(
 	ctx context.Context, session *Session, admission *store.SessionPromptAdmission, plan store.PromptToolGrantPlan,
 ) {
 	if admission.Result != nil {
-		m.observePromptToolGrant(ctx, session, session.CurrentTurnID(), admission.Result.ToolGrant, plan.RestrictedCommand)
+		m.observePromptToolGrant(
+			ctx,
+			session,
+			session.CurrentTurnID(),
+			admission.Result.ToolGrant,
+			plan.RestrictedCommand,
+		)
 	}
 }
 

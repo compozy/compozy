@@ -62,25 +62,7 @@ func (d *Daemon) bootToolRegistry(
 			state.toolArtifacts,
 		)),
 	}
-	if state.hooks != nil {
-		registryOptions = append(registryOptions, toolspkg.WithHookRunner(&nativeToolHookRunner{
-			hooks: state.hooks, binder: workspaceBinder, now: d.now,
-		}))
-	}
-	if state.toolProjectionEpoch != nil {
-		registryOptions = append(
-			registryOptions,
-			toolspkg.WithProjectionInvalidator(func() { state.toolProjectionEpoch.Advance() }),
-			toolspkg.WithProjectionGeneration(state.toolProjectionEpoch.Snapshot),
-		)
-	}
-	registryOptions = appendToolEventSinkOption(
-		ctx,
-		registryOptions,
-		state.registry,
-		d.now,
-		optionalDaemonSessionProfileResolver(state.sessions, "daemon: tool event session profile is unavailable"),
-	)
+	registryOptions = d.toolRegistryObservabilityOptions(ctx, state, workspaceBinder, registryOptions)
 	registry, err = toolspkg.NewRegistry(registryOptions...)
 	if err != nil {
 		return fmt.Errorf("daemon: create tool registry: %w", err)
@@ -97,6 +79,33 @@ func (d *Daemon) bootToolRegistry(
 	state.deps.Toolsets = registry
 	state.deps.ToolApprovals = state.toolApprovals
 	return nil
+}
+
+func (d *Daemon) toolRegistryObservabilityOptions(
+	ctx context.Context,
+	state *bootState,
+	workspaceBinder *nativeWorkspaceInputBinder,
+	registryOptions []toolspkg.RegistryOption,
+) []toolspkg.RegistryOption {
+	if state.hooks != nil {
+		registryOptions = append(registryOptions, toolspkg.WithHookRunner(&nativeToolHookRunner{
+			hooks: state.hooks, binder: workspaceBinder, now: d.now,
+		}))
+	}
+	if state.toolProjectionEpoch != nil {
+		registryOptions = append(
+			registryOptions,
+			toolspkg.WithProjectionInvalidator(func() { state.toolProjectionEpoch.Advance() }),
+			toolspkg.WithProjectionGeneration(state.toolProjectionEpoch.Snapshot),
+		)
+	}
+	return appendToolEventSinkOption(
+		ctx,
+		registryOptions,
+		state.registry,
+		d.now,
+		optionalDaemonSessionProfileResolver(state.sessions, "daemon: tool event session profile is unavailable"),
+	)
 }
 
 func nativeWorkspaceIDResolver(state *bootState) func(context.Context, string) (string, error) {

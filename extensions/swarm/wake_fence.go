@@ -58,10 +58,10 @@ func takeBackWake(ctx context.Context, c call, w wake) error {
 	if err != nil {
 		return err
 	}
-	if current.State == "canceled" && w.lastError == pauseCancelPending {
+	if current.State == promptStateCanceled && w.lastError == pauseCancelPending {
 		return holdCanceledWake(ctx, c.db, w)
 	}
-	if current.State != "queued" || current.TurnID != "" {
+	if current.State != promptStateQueued || current.TurnID != "" {
 		return recordUnqueuedWake(ctx, c.db, w, current)
 	}
 	if current.QueueEntryID == "" {
@@ -74,9 +74,14 @@ func takeBackWake(ctx context.Context, c call, w wake) error {
 	return cancelSwarmInput(ctx, c, w, current.QueueEntryID)
 }
 
-func recordUnqueuedWake(ctx context.Context, db *swarmStore, w wake, current contracts.SessionPromptStatusResult) error {
+func recordUnqueuedWake(
+	ctx context.Context,
+	db *swarmStore,
+	w wake,
+	current contracts.SessionPromptStatusResult,
+) error {
 	switch current.State {
-	case "running":
+	case turnStateRunning:
 		result := admissionSettlement(current)
 		result.state = w.state
 		if w.state == promptSending {
@@ -84,7 +89,7 @@ func recordUnqueuedWake(ctx context.Context, db *swarmStore, w wake, current con
 		}
 		_, err := settleWake(ctx, db, w, result)
 		return err
-	case "completed", "failed", "canceled":
+	case promptStateCompleted, promptStateFailed, promptStateCanceled:
 		result := admissionSettlement(current)
 		result.state = wakeConsumed
 		result.queueID = ""
@@ -93,7 +98,7 @@ func recordUnqueuedWake(ctx context.Context, db *swarmStore, w wake, current con
 		}
 		_, err := db.ExecContext(ctx, "UPDATE outbox SET queue_entry_id = NULL WHERE id = ?", w.id)
 		return err
-	case "unknown":
+	case promptStateUnknown:
 		if w.state == promptSending {
 			_, err := settleWake(ctx, db, w, wakeSettlement{state: wakeLost, reason: wakeLost})
 			return err
@@ -116,9 +121,9 @@ func cancelSwarmInput(ctx context.Context, c call, w wake, entryID string) error
 	switch {
 	case checkErr != nil:
 		return errors.Join(err, checkErr)
-	case current.State == "canceled":
+	case current.State == promptStateCanceled:
 		return holdCanceledWake(ctx, c.db, w)
-	case current.State == "running" || current.State == "completed" || current.State == "failed":
+	case current.State == turnStateRunning || current.State == promptStateCompleted || current.State == promptStateFailed:
 		return recordUnqueuedWake(ctx, c.db, w, current)
 	default:
 		return err

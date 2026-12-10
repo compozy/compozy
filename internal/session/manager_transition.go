@@ -61,7 +61,15 @@ func (m *Manager) persistSessionLifecycleStateWithAnnotation(
 		}
 		meta := session.Meta()
 		if identity := creationIdentityFromMeta(&meta); identity != nil && m.creationStore != nil {
-			if err := m.registerAnnotatedSessionCreation(ctx, info, &meta, *identity, annotation, intent, grant); err != nil {
+			if err := m.registerAnnotatedSessionCreation(
+				ctx,
+				info,
+				&meta,
+				*identity,
+				annotation,
+				intent,
+				grant,
+			); err != nil {
 				return err
 			}
 		} else {

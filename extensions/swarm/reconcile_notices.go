@@ -82,7 +82,6 @@ func evaluateStall(ctx context.Context, tx *sql.Tx, id string, s *stallCheck, no
 }
 
 func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
-	const system = "system"
 	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: system, body: stallNotice})
 	if err != nil {
 		return err
@@ -110,5 +109,11 @@ func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 	if err != nil {
 		return err
 	}
-	return queueProviderNotice(ctx, tx, id, fmt.Sprintf("unread:%d", seq), fmt.Sprintf("Unread reports through #%d.", seq))
+	return queueProviderNotice(
+		ctx,
+		tx,
+		id,
+		fmt.Sprintf("unread:%d", seq),
+		fmt.Sprintf("Unread reports through #%d.", seq),
+	)
 }

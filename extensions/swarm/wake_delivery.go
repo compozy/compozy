@@ -17,6 +17,11 @@ const (
 	wakeHostTimeout = 5 * time.Second
 )
 
+const (
+	wakeRefusalStopped  = "stopped"
+	hostResourceSession = "session"
+)
+
 func deliverWake(ctx context.Context, c call, id int64, from string) error {
 	w, err := loadWake(ctx, c.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -43,19 +48,19 @@ func deliverWake(ctx context.Context, c call, id int64, from string) error {
 
 func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if w.refuseHumanStop && w.operatorStopped {
-		return wakeSettlement{state: wakeRefused, reason: "stopped"}, nil
+		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, nil
 	}
 	if c.invocation == "" {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
 	params := contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
-		InvocationID: c.invocation, Wait: "admission", WhenBusy: "queue",
+		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: "queue",
 		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
 			w.swarmID, w.firstUnread, w.author),
 	}
 	if w.refuseHumanStop {
-		params.RefuseIfStoppedBy = []string{"human"}
+		params.RefuseIfStoppedBy = []string{stopActorHuman}
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
 	result, err := c.host.PromptSession(requestCtx, params)
@@ -76,7 +81,7 @@ func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	case "message_hop_limit", "message_rate_limited":
 		return wakeSettlement{state: wakeRefused, reason: code}, true
 	case "session_stopped":
-		return wakeSettlement{state: wakeRefused, reason: "stopped"}, true
+		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, true
 	}
 	if isMissingWakeSession(err) {
 		return wakeSettlement{state: wakeCanceled, reason: stateRetired}, true
@@ -92,7 +97,7 @@ func isMissingWakeSession(err error) bool {
 	var info struct {
 		Resource string `json:"resource"`
 	}
-	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == "session"
+	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == hostResourceSession
 }
 
 func recoverWakeAttempt(ctx context.Context, c call, w wake, canRetry bool) (wakeSettlement, error) {
@@ -105,7 +110,7 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, canRetry bool) (wak
 	if err != nil {
 		return wakeSettlement{state: promptSending, reason: wakeUncertain}, err
 	}
-	if status.State != "unknown" {
+	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
 	if !canRetry || w.attempt >= maxWakeAttempts || ctx.Err() != nil {
@@ -122,7 +127,12 @@ func promptStatus(ctx context.Context, c call, w wake) (contracts.SessionPromptS
 		return status, err
 	}
 	switch status.State {
-	case "unknown", "queued", "running", "completed", "failed", "canceled":
+	case promptStateUnknown,
+		promptStateQueued,
+		turnStateRunning,
+		promptStateCompleted,
+		promptStateFailed,
+		promptStateCanceled:
 		return status, nil
 	default:
 		return status, fmt.Errorf("unexpected swarm prompt status %q", status.State)
@@ -131,8 +141,8 @@ func promptStatus(ctx context.Context, c call, w wake) (contracts.SessionPromptS
 
 func admissionSettlement(status contracts.SessionPromptStatusResult) wakeSettlement {
 	disposition := "started"
-	if status.State == "queued" || status.QueueEntryID != "" {
-		disposition = "queued"
+	if status.State == promptStateQueued || status.QueueEntryID != "" {
+		disposition = promptStateQueued
 	}
 	return wakeSettlement{state: promptAdmitted, disposition: disposition,
 		turnID: status.TurnID, queueID: status.QueueEntryID}
@@ -164,14 +174,14 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		result = wakeSettlement{state: wakeCanceled, reason: stateRetired}
 	case err != nil:
 		return err
-	case status.State == "completed" || status.State == "failed" || status.State == "canceled":
-		if status.State == "canceled" && w.lastError == pauseCancelPending {
+	case status.State == promptStateCompleted || status.State == promptStateFailed || status.State == promptStateCanceled:
+		if status.State == promptStateCanceled && w.lastError == pauseCancelPending {
 			// Pause owns this cancellation and may still need to return the wake to held.
 			return nil
 		}
 		result = admissionSettlement(status)
 		result.state = wakeConsumed
-	case status.State == "unknown":
+	case status.State == promptStateUnknown:
 		if w.state != promptSending || w.lastError != wakeUncertain {
 			return nil
 		}

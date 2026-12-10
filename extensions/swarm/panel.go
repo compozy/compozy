@@ -53,7 +53,7 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 
 func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
 	switch c.caller.Kind {
-	case "human":
+	case callerHuman:
 		return nil
 	case callerSession:
 		a, err := c.actor(ctx)

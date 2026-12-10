@@ -235,7 +235,7 @@ func loadActivityWindow(
 			continue
 		}
 		if replay != nil && span.To > replay.at {
-			span.To, span.Tone = replay.at, "working"
+			span.To, span.Tone = replay.at, activityWorking
 		}
 		block.Spans = append(block.Spans, span)
 	}
@@ -264,7 +264,7 @@ func activitySpan(span contracts.PanelSpan, from string, to sql.NullString, reas
 	if err != nil {
 		return span, err
 	}
-	span.From, span.To, span.Tone = start.UnixMilli(), max(start.UnixMilli(), now), "working"
+	span.From, span.To, span.Tone = start.UnixMilli(), max(start.UnixMilli(), now), activityWorking
 	if to.Valid {
 		end, err := time.Parse(time.RFC3339Nano, to.String)
 		if err != nil {

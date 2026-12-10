@@ -22,7 +22,7 @@ func readWorktreeReport(ctx context.Context, c call, a actor) (worktreeReport, e
 		WorkspaceID: c.workspace, WorktreeID: id,
 	}, &facts)
 	if err != nil {
-		if code, _ := hostError(err); code != "worktree_not_found" {
+		if code, _ := hostError(err); code != codeWorktreeNotFound {
 			slog.WarnContext(ctx, "Swarm report worktree facts unavailable", "member", a.name, "error", err)
 		}
 		return result, nil

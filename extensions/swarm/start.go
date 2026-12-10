@@ -127,7 +127,7 @@ func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expecte
 		return startIntent{}, err
 	}
 	result := startIntent{
-		startResult: startResult{State: stateStarting, Lead: roleLead, Limits: defaults.limits()},
+		State: stateStarting, Lead: roleLead, Limits: defaults.limits(),
 		expectedKey: expected,
 	}
 	for {

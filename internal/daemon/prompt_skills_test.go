@@ -1161,7 +1161,8 @@ func TestSessionCommandToolGrantPlan(t *testing.T) {
 		}
 		info.Type = session.SessionTypeSpawned
 		info.Lineage = &store.SessionLineage{
-			Kind: store.LineageKindSpawn, PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: store.PermissionList},
+			Kind:             store.LineageKindSpawn,
+			PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: store.PermissionList},
 		}
 		restricted, err := service.PlanPromptToolGrants(t.Context(), info, agent, invocations)
 		if err != nil || restricted.RestrictedCommand != "/swarm" {

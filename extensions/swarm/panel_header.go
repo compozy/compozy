@@ -3,11 +3,23 @@ package swarm
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const (
+	panelSpanMention       = "mention"
+	panelSpanTab           = "tab"
+	panelSpanSession       = "session"
+	panelToneNeutral       = "neutral"
+	panelToneDestructive   = "destructive"
+	panelLabelFinished     = "Finished"
+	panelCollectionPrepend = "prepend"
+	panelText              = "text"
 )
 
 func panelHeader(r statusResult, count int, history []contracts.PanelFilter) contracts.PanelBlock {
@@ -16,7 +28,7 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 		State: panelSwarmState(r),
 		Metrics: []contracts.PanelMetric{
 			panelMetric("Needs you", count), panelMetric("Working", r.Counts.Working),
-			panelMetric("Standing by", r.Counts.StandingBy), panelMetric("Finished", r.Assignments.Finished),
+			panelMetric("Standing by", r.Counts.StandingBy), panelMetric(panelLabelFinished, r.Assignments.Finished),
 		},
 	}
 	activity := r.lastMessageAt
@@ -27,14 +39,14 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 	}
 	header.Blocks = []contracts.PanelBlock{panelUsage(r), panel.Text(contracts.PanelBlock{
 		Spans: []contracts.PanelSpan{
-			{Type: "text", Text: "Last activity "},
+			{Type: panelText, Text: "Last activity "},
 			{Type: "time", Text: firstNonempty(activity, r.createdAt)},
 		},
 	})}
 	if lost := r.Wakes.Lost + r.Wakes.Refused; lost > 0 {
 		header.Blocks = append(header.Blocks, panel.Text(contracts.PanelBlock{
 			ID:    "wake-delivery",
-			Spans: []contracts.PanelSpan{{Type: "tab", ID: "messages", Text: wakeDeliveryLabel(lost)}},
+			Spans: []contracts.PanelSpan{{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(lost)}},
 			Hint:  fmt.Sprintf("%d lost · %d refused", r.Wakes.Lost, r.Wakes.Refused),
 		}))
 	}
@@ -43,13 +55,14 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 		header.Subtitle = firstNonempty(r.finalSummary, header.Subtitle)
 		return panel.Header(header)
 	}
-	return panel.Header(withPanelControls(header, r))
+	withPanelControls(&header, r)
+	return panel.Header(header)
 }
 
 func panelSwarmState(r statusResult) *contracts.PanelState {
 	switch {
 	case r.State == stateFinished:
-		return &contracts.PanelState{Word: "Finished", Tone: "success"}
+		return &contracts.PanelState{Word: panelLabelFinished, Tone: "success"}
 	case r.State == statePaused:
 		word := "Paused"
 		switch r.PauseCause {
@@ -64,7 +77,7 @@ func panelSwarmState(r statusResult) *contracts.PanelState {
 	case r.Stalled:
 		return &contracts.PanelState{Word: "Stalled", Tone: "attention"}
 	default:
-		return &contracts.PanelState{Word: "Working", Tone: "neutral"}
+		return &contracts.PanelState{Word: "Working", Tone: panelToneNeutral}
 	}
 }
 
@@ -85,7 +98,7 @@ func panelUsage(r statusResult) contracts.PanelBlock {
 	used := min(r.Usage.TotalTokens, *r.Limits.SpendTokens)
 	return panel.Progress(contracts.PanelBlock{
 		Label: label, Total: float64(*r.Limits.SpendTokens),
-		Segments: []contracts.PanelSegment{{Value: float64(used), Tone: "neutral", Label: "Used"}},
+		Segments: []contracts.PanelSegment{{Value: float64(used), Tone: panelToneNeutral, Label: "Used"}},
 	})
 }
 
@@ -94,13 +107,19 @@ func panelMetric(label string, value any) contracts.PanelMetric {
 }
 
 func panelJSON(value any) json.RawMessage {
-	// Callers pass JSON primitives.
-	raw, _ := json.Marshal(value)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		slog.Error("Could not encode swarm panel value", "error", err)
+		return nil
+	}
 	return raw
 }
 
 func panelTime(value string) time.Time {
-	at, _ := time.Parse(time.RFC3339Nano, value)
+	at, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}
+	}
 	return at
 }
 
@@ -111,9 +130,9 @@ func wakeDeliveryLabel(count int) string {
 	return strconv.Itoa(count) + " wakes not delivered"
 }
 
-func withPanelControls(header contracts.PanelBlock, r statusResult) contracts.PanelBlock {
+func withPanelControls(header *contracts.PanelBlock, r statusResult) {
 	if r.finalSummary != "" {
-		return header
+		return
 	}
 	toggle := "pause"
 	label := "Pause swarm"
@@ -126,7 +145,6 @@ func withPanelControls(header contracts.PanelBlock, r statusResult) contracts.Pa
 	}
 	header.Menu = []contracts.PanelAction{stopPanelAction(r)}
 	header.Blocks = append(header.Blocks, finishPanelForm(r), limitsPanelForm(r))
-	return header
 }
 
 func swarmAction(r statusResult, tool, label string) contracts.PanelAction {
@@ -147,8 +165,8 @@ func stopPanelAction(r statusResult) contracts.PanelAction {
 
 func finishPanelForm(r statusResult) contracts.PanelBlock {
 	action := swarmAction(r, "finish", "Finish swarm")
-	action.Tone = "destructive"
-	action.Fields = []string{"summary"}
+	action.Tone = panelToneDestructive
+	action.Fields = []string{fieldSummary}
 	action.Confirm = &contracts.PanelConfirmation{
 		Title: "Finish the swarm?",
 		Body: "Every member is retired. Messages and captures stay readable. " +
@@ -157,16 +175,16 @@ func finishPanelForm(r statusResult) contracts.PanelBlock {
 	}
 	return panel.Form(contracts.PanelBlock{
 		ID: action.ID, Title: action.Label, Tone: action.Tone, Submit: &contracts.PanelSubmit{Action: action},
-		Fields: []contracts.PanelField{{ID: "summary", Label: "Final summary", Type: "text", Required: true}},
+		Fields: []contracts.PanelField{{ID: fieldSummary, Label: "Final summary", Type: panelText, Required: true}},
 	})
 }
 
 func limitsPanelForm(r statusResult) contracts.PanelBlock {
 	action := swarmAction(r, "limits", "Save limits")
-	action.Fields = []string{"live_members", "spend_tokens", "helpers"}
+	action.Fields = []string{"live_members", fieldSpendTokens, "helpers"}
 	fields := []contracts.PanelField{
 		{ID: "live_members", Label: "Live members (1–64)", Type: "number", Default: panelJSON(r.Limits.LiveMembers)},
-		{ID: "spend_tokens", Label: "Spend limit (tokens)", Type: "number"},
+		{ID: fieldSpendTokens, Label: "Spend limit (tokens)", Type: "number"},
 		{ID: "helpers", Label: "Allow members to add helpers", Type: "toggle", Default: panelJSON(r.Limits.Helpers)},
 	}
 	block := contracts.PanelBlock{
@@ -174,10 +192,10 @@ func limitsPanelForm(r statusResult) contracts.PanelBlock {
 	}
 	if r.Limits.SpendTokens != nil {
 		block.Fields[1].Default = panelJSON(*r.Limits.SpendTokens)
-		clear := swarmAction(r, "limits", "Remove spend limit")
-		clear.ID += "-remove-spend"
-		clear.Input["spend_tokens"] = panelJSON(nil)
-		block.Blocks = []contracts.PanelBlock{panel.Action(contracts.PanelBlock{Action: &clear})}
+		removeLimit := swarmAction(r, "limits", "Remove spend limit")
+		removeLimit.ID += "-remove-spend"
+		removeLimit.Input[fieldSpendTokens] = panelJSON(nil)
+		block.Blocks = []contracts.PanelBlock{panel.Action(contracts.PanelBlock{Action: &removeLimit})}
 	}
 	return panel.Form(block)
 }

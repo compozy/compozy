@@ -38,7 +38,9 @@ func waitingChain(members []memberSummary) []contracts.PanelRow {
 			continue
 		}
 		rows = append(rows, contracts.PanelRow{
-			ID: "waiting-" + member.Name, Title: member.Name, Subtitle: "waits on " + strings.Join(member.BlockedOn, ", "),
+			ID:        "waiting-" + member.Name,
+			Title:     member.Name,
+			Subtitle:  "waits on " + strings.Join(member.BlockedOn, ", "),
 			SessionID: member.SessionID,
 		})
 	}
@@ -86,16 +88,15 @@ func assignmentGroup(g group, members []memberSummary, fold bool) contracts.Pane
 		row := contracts.PanelRow{
 			ID: member.Name, Title: member.Name, Subtitle: member.Assignment.Title, SessionID: member.SessionID,
 		}
-		switch {
-		case member.Assignment.State == stateFinished:
-			row.SecondaryState = "Finished"
+		if member.Assignment.State == stateFinished {
+			row.SecondaryState = panelLabelFinished
 			finished = append(finished, row)
-		default:
-			if member.Activity == "failed" {
-				failed++
-			}
-			active = append(active, row)
+			continue
 		}
+		if member.Activity == activityFailed {
+			failed++
+		}
+		active = append(active, row)
 	}
 	label := fmt.Sprintf("%d of %d finished", len(finished), len(members))
 	block := contracts.PanelBlock{
@@ -105,14 +106,14 @@ func assignmentGroup(g group, members []memberSummary, fold bool) contracts.Pane
 		block.Blocks = []contracts.PanelBlock{panel.Progress(contracts.PanelBlock{
 			Label: label, Total: float64(len(members)),
 			Segments: []contracts.PanelSegment{
-				{Value: float64(len(finished)), Tone: "neutral", Label: "Finished"},
-				{Value: float64(failed), Tone: "destructive", Label: "Failed"},
+				{Value: float64(len(finished)), Tone: panelToneNeutral, Label: panelLabelFinished},
+				{Value: float64(failed), Tone: panelToneDestructive, Label: "Failed"},
 			},
 		})}
 	}
 	if fold {
 		block.Blocks = appendAssignmentRows(block.Blocks, "In progress", active, false)
-		block.Blocks = appendAssignmentRows(block.Blocks, "Finished", finished, true)
+		block.Blocks = appendAssignmentRows(block.Blocks, panelLabelFinished, finished, true)
 	} else {
 		block.Blocks = appendAssignmentRows(block.Blocks, "", append(active, finished...), false)
 	}

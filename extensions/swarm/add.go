@@ -164,7 +164,7 @@ func prepareChildRuntime(ctx context.Context, c call, m *addIntent) error {
 		}
 		runtime = effectiveSelection(session.Runtime)
 		if runtime == nil {
-			return invalid("runtime", "the caller has no resolved runtime; specify a runtime explicitly")
+			return invalid(fieldRuntime, "the caller has no resolved runtime; specify a runtime explicitly")
 		}
 	}
 	m.runtime = runtime
@@ -217,7 +217,7 @@ func addFailure(code string) error {
 		return failure(code, "Add members from a session without a parent tool restriction.", nil)
 	default:
 		return failure(firstNonempty(code, "child_create_failed"), "CompozyOS could not create the member.",
-			details{"reason": code})
+			details{fieldReason: code})
 	}
 }
 

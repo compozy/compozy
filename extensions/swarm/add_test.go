@@ -276,7 +276,7 @@ func TestAddHelpers(t *testing.T) {
 		wantCode(t, err, "limit_depth")
 		_, err = p.add(ctx, c, addTestInput("over-capacity"))
 		wantCode(t, err, "limit_live_members")
-		_, err = retire(ctx, api, retireInput{memberInput: memberInput{Name: "api"}})
+		_, err = retire(ctx, api, retireInput{Name: "api"})
 		wantCode(t, err, "forbidden")
 		var landedIn string
 		h.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
@@ -287,7 +287,7 @@ func TestAddHelpers(t *testing.T) {
 			out.(*contracts.WorktreesRemoveResult).Removed = true
 			return true, nil
 		}
-		if _, err := retire(ctx, c, retireInput{memberInput: memberInput{Name: "api"}}); err != nil {
+		if _, err := retire(ctx, c, retireInput{Name: "api"}); err != nil {
 			t.Fatal(err)
 		}
 		if landedIn != "sess-api" || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 {

@@ -54,12 +54,12 @@ func (p *provider) reconcileWorkspace(
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {
-	if frame == nil || frame.StoppedBy != "human" {
+	if frame == nil || frame.StoppedBy != stopActorHuman {
 		return
 	}
 	row, ok := catalog[frame.SessionID]
 	if ok && row.Annotation == frame.Annotation && row.StopSeq >= frame.StopSeq {
-		row.StoppedBy = "human"
+		row.StoppedBy = stopActorHuman
 		catalog[row.ID] = row
 	}
 }
@@ -98,7 +98,7 @@ func reconcileLead(ctx context.Context, c call, s *swarmCheck, lead contracts.An
 		s.state = stateFinished
 		return nil
 	}
-	if s.state == stateOpen && lead.StoppedBy == "human" && lead.StopSeq > leadStopSequence(*s) {
+	if s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s) {
 		if err := pauseSwarm(ctx, c, s.id, "operator_stopped", nil); err != nil {
 			return err
 		}
@@ -212,7 +212,7 @@ func saveMemberSnapshot(
 			return nil
 		}
 		body := fmt.Sprintf("%s is %s.", name, row.Activity)
-		if row.StoppedBy == "human" && row.StopSeq > seenStop {
+		if row.StoppedBy == stopActorHuman && row.StopSeq > seenStop {
 			body = name + " was stopped by the operator."
 		}
 		return reportProviderError(ctx, tx, id, body)
@@ -221,12 +221,12 @@ func saveMemberSnapshot(
 
 func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previousError string, seenStop int64) bool {
 	switch {
-	case row.Activity == "failed":
-		return previous != "failed" || previousError != row.LastProviderError
-	case row.StopSeq > seenStop && row.StoppedBy == "human":
+	case row.Activity == activityFailed:
+		return previous != activityFailed || previousError != row.LastProviderError
+	case row.StopSeq > seenStop && row.StoppedBy == stopActorHuman:
 		return true
-	case row.Activity == "stopped" && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
-		return previous != "stopped" || row.StopSeq > seenStop
+	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
+		return previous != activityStopped || row.StopSeq > seenStop
 	default:
 		return false
 	}
@@ -239,7 +239,7 @@ func writeMemberSnapshot(
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, '') WHERE swarm_id = ? AND name = ?`,
 		activity(row), row.Pending.Questions, row.Pending.Approvals, row.LastProviderError,
-		row.StopSeq, row.StoppedBy == "human", row.StopSeq, sessionTurnID(row), id, name)
+		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row), id, name)
 	return err
 }
 
@@ -251,7 +251,7 @@ func sessionTurnID(row contracts.AnnotatedSessionSummary) string {
 }
 
 func reportProviderError(ctx context.Context, tx *sql.Tx, id, body string) error {
-	seq, err := appendMessage(ctx, tx, id, messageDraft{author: "system", role: "system", kind: kindError, body: body})
+	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: kindError, body: body})
 	if err != nil {
 		return err
 	}

@@ -130,19 +130,7 @@ func seedRows(
 		result.Archived = append(result.Archived, id)
 	}
 	if parsed.family {
-		fail := func(id string) error {
-			// Registration does not write failure facts; the state update does.
-			if err := database.UpdateSessionState(ctx, store.SessionStateUpdate{
-				ID:            id,
-				State:         "stopped",
-				RuntimeStatus: store.SessionRuntimeUnbound,
-				FailureSet:    true,
-				Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "seeded failure"},
-			}); err != nil {
-				return fmt.Errorf("fail seeded session %q: %w", id, err)
-			}
-			return nil
-		}
+		fail := func(id string) error { return markSeededSessionFailed(ctx, database, id) }
 		parent, children, err := seedFamily(base, parsed.prefix, row, register, fail)
 		if err != nil {
 			return seeded{}, err
@@ -165,6 +153,20 @@ func seedRows(
 		result.Annotated = parsed.annotateSession
 	}
 	return result, nil
+}
+
+func markSeededSessionFailed(ctx context.Context, database *globaldb.GlobalDB, id string) error {
+	// Registration does not write failure facts; the state update does.
+	if err := database.UpdateSessionState(ctx, store.SessionStateUpdate{
+		ID:            id,
+		State:         "stopped",
+		RuntimeStatus: store.SessionRuntimeUnbound,
+		FailureSet:    true,
+		Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "seeded failure"},
+	}); err != nil {
+		return fmt.Errorf("fail seeded session %q: %w", id, err)
+	}
+	return nil
 }
 
 // annotateLiveSession annotates an existing session row as the lead of a group.
@@ -291,7 +293,12 @@ func parseOptions(args []string) (options, error) {
 	flags.IntVar(&parsed.archived, "archived", 0, "archived sessions to seed")
 	flags.BoolVar(&parsed.family, "family", false, "seed a parent with three children, one failed")
 	flags.BoolVar(&parsed.annotated, "annotated", false, "seed an annotated lead with three members and a helper")
-	flags.StringVar(&parsed.annotationNamespace, "annotation-namespace", "swarm", "namespace of every seeded annotation")
+	flags.StringVar(
+		&parsed.annotationNamespace,
+		"annotation-namespace",
+		"swarm",
+		"namespace of every seeded annotation",
+	)
 	flags.StringVar(&parsed.annotateSession, "annotate-session", "", "existing session id to annotate as a lead")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err

@@ -35,10 +35,10 @@ func testSpendPause(t *testing.T) {
 		snapshot(id, "sess-api", roleMember, "api", "idle"))
 	ctx := t.Context()
 	var tokens int64 = 59
-	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+	host.onPrompt = func(_ contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
 		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "q-api"}, nil
 	}
-	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+	host.onPromptStatus = func(_ contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
 		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q-api"}, nil
 	}
 	var cancellations int
@@ -146,7 +146,7 @@ func testFinishKeptWorktrees(t *testing.T) {
 		}
 		return false, nil
 	}
-	retirement, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+	retirement, err := retire(t.Context(), c, retireInput{Name: "api"})
 	if err != nil || retirement.Worktree.KeptReason != "worktree_unmerged" {
 		t.Fatalf("retire before finish = %#v, %v", retirement, err)
 	}
@@ -172,7 +172,7 @@ func testRetireShared(t *testing.T) {
 	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'shared', worktree_id = 'wt-lead',
 		worktree_path = '/lead' WHERE name = 'api'`)
 	for range 2 {
-		result, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+		result, err := retire(t.Context(), c, retireInput{Name: "api"})
 		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) {
 			t.Fatalf("shared retirement = %#v, %v", result, err)
 		}
@@ -239,7 +239,7 @@ func testLifecycleTransitions(t *testing.T) {
 	wantCode(t, err, codeSwarmState)
 	_, err = changeLimits(ctx, c, limitsInput{})
 	wantCode(t, err, codeSwarmState)
-	_, err = retire(ctx, c, retireInput{memberInput: memberInput{Name: "api"}})
+	_, err = retire(ctx, c, retireInput{Name: "api"})
 	wantCode(t, err, codeSwarmState)
 	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'lead' AND state = 'live'") != 1 {
 		t.Fatal("finish changed the lead session")
@@ -321,7 +321,7 @@ func testRetireWorktree(t *testing.T) {
 				}
 				return true, nil
 			}
-			r, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+			r, err := retire(t.Context(), c, retireInput{Name: "api"})
 			want := retirementWorktree{Removed: code == "", KeptReason: code}
 			if code != "" {
 				want.Path = "/current"
@@ -329,7 +329,7 @@ func testRetireWorktree(t *testing.T) {
 			if err != nil || r.State != stateRetired || r.Worktree != want {
 				t.Fatalf("retire = %#v, %v, want worktree %#v", r, err, want)
 			}
-			again, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+			again, err := retire(t.Context(), c, retireInput{Name: "api"})
 			methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,
 				sdk.HostAPIMethodWorktreesGet, sdk.HostAPIMethodWorktreesRemove}
 			if err != nil || again != r || !slices.Equal(calls, methods) {
@@ -348,12 +348,12 @@ func testRetireMissing(t *testing.T) {
 		}
 		return true, sdk.NewRPCError(sdk.HostAPINotFoundCode, "not found", details{"resource": "session"})
 	}
-	_, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: roleLead}})
+	_, err := retire(t.Context(), c, retireInput{Name: roleLead})
 	wantCode(t, err, "forbidden")
 	if !strings.Contains(err.Error(), "ext__swarm__finish") {
 		t.Fatalf("missing finish pointer: %v", err)
 	}
-	got, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+	got, err := retire(t.Context(), c, retireInput{Name: "api"})
 	if err != nil || got.State != stateRetired {
 		t.Fatalf("missing member retire = %#v, %v", got, err)
 	}
@@ -394,8 +394,8 @@ func testChangeRuntime(t *testing.T) {
 	t.Parallel()
 	c, id, h := messageFixture(t, "api")
 	in := runtimeInput{
-		memberInput: memberInput{Name: "api"},
-		Runtime:     contracts.SessionRuntimeSelectionPayload{Provider: "codex", Model: "replacement"},
+		Name:    "api",
+		Runtime: contracts.SessionRuntimeSelectionPayload{Provider: "codex", Model: "replacement"},
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, params, reply any) (bool, error) {
 		if method != sdk.HostAPIMethod(contracts.HostAPIMethodSessionsRuntimeSet) {

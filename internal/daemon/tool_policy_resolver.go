@@ -121,7 +121,9 @@ func newNativeToolPolicyResolverForBoot(state *bootState) (*nativeToolPolicyReso
 	if err != nil {
 		return nil, err
 	}
-	resolver.toolGrants, _ = state.registry.(store.SessionToolGrantStore)
+	if grants, ok := state.registry.(store.SessionToolGrantStore); ok {
+		resolver.toolGrants = grants
+	}
 	resolver.readFence = state.sessionMCPReadFence
 	resolver.heartbeatCatalogRevision = state.heartbeatCatalog.Revision
 	if provider, ok := state.registry.(instanceRepositoryProvider); ok {

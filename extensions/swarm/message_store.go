@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	wakeLimit        = 16
-	postBurst        = 20
-	postRefill       = 2 * time.Second
-	wakeReasonReport = "report"
+	wakeLimit         = 16
+	postBurst         = 20
+	postRefill        = 2 * time.Second
+	wakeReasonReport  = "report"
+	wakeReasonMention = "mention"
 )
 
 func recordPost(
@@ -185,7 +186,7 @@ func reserveMessageWakes(
 	results := make([]postTarget, 0, len(targets))
 	privileged := a.role == roleLead || a.role == roleOperator
 	for _, target := range targets {
-		item := postTarget{wakeOutcome: wakeOutcome{Name: target.name}}
+		item := postTarget{Name: target.name}
 		switch {
 		case target.state != stateLive || target.sessionID == "":
 			item.Reason = stateRetired
@@ -196,7 +197,7 @@ func reserveMessageWakes(
 		case !privileged && len(reserved) == wakeLimit:
 			item.Reason = "wake_limit"
 		default:
-			reason := "mention"
+			reason := wakeReasonMention
 			if report && target.name == roleLead {
 				reason = wakeReasonReport
 			}

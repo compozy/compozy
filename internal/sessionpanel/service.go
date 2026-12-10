@@ -90,6 +90,8 @@ func (key panelKey) storageKey() panelKey {
 	return key
 }
 
+const badgeToneAttention = "attention"
+
 type Service struct {
 	status        func(context.Context, string) (*session.Info, error)
 	contributions func(string, cmdpalette.ProfileLens) ([]Contribution, error)
@@ -211,7 +213,7 @@ func (s *Service) Badge(
 	extension string,
 	params extensionprotocol.PanelBadgeParams,
 ) error {
-	if params.Count < 0 || (params.Tone != "neutral" && params.Tone != "attention") {
+	if params.Count < 0 || (params.Tone != "neutral" && params.Tone != badgeToneAttention) {
 		return invalidInput("badge requires a non-negative count and a neutral or attention tone")
 	}
 	panel := params.Panel

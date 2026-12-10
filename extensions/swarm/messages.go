@@ -9,6 +9,12 @@ import (
 )
 
 const (
+	fieldSummary = "summary"
+	system       = "system"
+	fieldText    = "text"
+)
+
+const (
 	maxMessageBytes = 32 * 1024
 	kindNote        = "note"
 	kindBlocked     = "blocked"
@@ -74,7 +80,7 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 	default:
 		return postResult{}, invalid("kind", "use note, blocked, or error")
 	}
-	if in.RequestID == "" && c.caller.Kind == "human" && c.subject != "" && c.invocation != "" {
+	if in.RequestID == "" && c.caller.Kind == callerHuman && c.subject != "" && c.invocation != "" {
 		in.RequestID = c.invocation
 	}
 	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
@@ -175,9 +181,9 @@ func dispatchMessage(
 }
 
 func validateMessage(draft messageDraft) error {
-	field := "text"
+	field := fieldText
 	if draft.kind == kindDone {
-		field = "summary"
+		field = fieldSummary
 	}
 	switch {
 	case strings.TrimSpace(draft.body) == "":

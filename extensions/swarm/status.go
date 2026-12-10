@@ -11,6 +11,12 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const (
+	activityWorking = "working"
+	activityFailed  = "failed"
+	activityStopped = "stopped"
+)
+
 type statusInput struct {
 	SwarmID string `json:"swarm_id,omitempty"`
 }
@@ -174,7 +180,7 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 			m.Activity = activity(row)
 			m.pending = row.Pending.Questions + row.Pending.Approvals
 			m.providerError = row.LastProviderError
-			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == "human" && row.Activity == "stopped"
+			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == stopActorHuman && row.Activity == activityStopped
 		}
 		if m.Kind != roleLead {
 			r.Counts.countActivity(m.Activity)
@@ -210,7 +216,7 @@ func removedKeptWorktree(ctx context.Context, c call, wt keptWorktree, row contr
 		WorkspaceID: c.workspace, WorktreeID: wt.worktreeID,
 	}, &result)
 	code, _ := hostError(err)
-	return code == "worktree_not_found"
+	return code == codeWorktreeNotFound
 }
 
 func refreshStatus(ctx context.Context, c call, id string) (usageCheck, error) {
@@ -231,7 +237,7 @@ func refreshStatus(ctx context.Context, c call, id string) (usageCheck, error) {
 
 func (c *counts) countActivity(current string) {
 	switch current {
-	case "working":
+	case activityWorking:
 		c.Working++
 	case "standing_by":
 		c.StandingBy++

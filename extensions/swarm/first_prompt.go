@@ -10,6 +10,16 @@ import (
 )
 
 const (
+	waitForAdmission     = "admission"
+	promptStateUnknown   = "unknown"
+	promptStateQueued    = "queued"
+	turnStateRunning     = "running"
+	promptStateCompleted = "completed"
+	promptStateFailed    = "failed"
+	promptStateCanceled  = "canceled"
+)
+
+const (
 	promptPending  = "pending"
 	promptSending  = "sending"
 	promptAdmitted = "admitted"
@@ -72,7 +82,7 @@ func sendFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 	}
 	result, err := c.host.PromptSession(ctx, contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: m.SessionID, IdempotencyKey: key, MessageID: key,
-		InvocationID: c.invocation, Wait: "admission", WhenBusy: "queue", Message: firstPromptText(m),
+		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: "queue", Message: firstPromptText(m),
 	})
 	if err != nil {
 		if admitted, lookupErr := recoverFirstPrompt(ctx, c, m); lookupErr != nil || !admitted {
@@ -108,11 +118,11 @@ func recoverFirstPrompt(ctx context.Context, c call, m *addIntent) (bool, error)
 		return false, err
 	}
 	switch status.State {
-	case "unknown":
+	case promptStateUnknown:
 		return false, nil
-	case "queued":
-		return true, settleFirstPrompt(ctx, c.db, m.promptKey(), "queued", status.TurnID, status.QueueEntryID)
-	case "running", "completed", "failed", "canceled":
+	case promptStateQueued:
+		return true, settleFirstPrompt(ctx, c.db, m.promptKey(), promptStateQueued, status.TurnID, status.QueueEntryID)
+	case turnStateRunning, promptStateCompleted, promptStateFailed, promptStateCanceled:
 		return true, settleFirstPrompt(ctx, c.db, m.promptKey(), "started", status.TurnID, status.QueueEntryID)
 	default:
 		return false, fmt.Errorf("unexpected first prompt status %q", status.State)

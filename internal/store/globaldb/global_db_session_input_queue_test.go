@@ -5646,12 +5646,29 @@ func TestSessionPromptToolGrantAdmission(t *testing.T) {
 		if grants, err := db.ListSessionToolGrants(ctx, id, false); err != nil || len(grants) != 0 {
 			t.Fatalf("reserved receipt grants = %+v, %v", grants, err)
 		}
-		grant, err := db.CommitSessionPromptDispatchWithToolGrants(ctx, req.WorkspaceID, id, req.IdempotencyKey, now, plan)
+		grant, err := db.CommitSessionPromptDispatchWithToolGrants(
+			ctx,
+			req.WorkspaceID,
+			id,
+			req.IdempotencyKey,
+			now,
+			plan,
+		)
 		if err != nil || grant == nil || !grant.Applied {
 			t.Fatalf("dispatch grant = %+v, %v", grant, err)
 		}
-		acceptance := store.SessionPromptAdmissionResult{Status: store.SessionPromptResultStatusAccepted, ToolGrant: grant}
-		if _, err := db.CompleteSessionPromptAdmission(ctx, req.WorkspaceID, id, req.IdempotencyKey, acceptance, now); err != nil {
+		acceptance := store.SessionPromptAdmissionResult{
+			Status:    store.SessionPromptResultStatusAccepted,
+			ToolGrant: grant,
+		}
+		if _, err := db.CompleteSessionPromptAdmission(
+			ctx,
+			req.WorkspaceID,
+			id,
+			req.IdempotencyKey,
+			acceptance,
+			now,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.RevokeSessionToolGrant(ctx, id, grant.GrantID); err != nil {

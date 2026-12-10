@@ -21,7 +21,7 @@ type attentionSession struct {
 func (s *Service) fillAttention(ctx context.Context, scope Scope, tree *extensionprotocol.Panel) {
 	cache := make(map[string]attentionSession)
 	walkPanel(tree, func(block *extensionprotocol.PanelBlock) bool {
-		if block.Type == "attention" && len(block.Sessions) != 0 {
+		if block.Type == attentionBlockType && len(block.Sessions) != 0 {
 			block.Attention = s.readAttention(ctx, scope, block.Sessions, cache)
 		}
 		return true

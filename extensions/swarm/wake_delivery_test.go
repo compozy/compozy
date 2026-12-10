@@ -164,7 +164,12 @@ func testWakeStartup(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	host.annotations["sess-api"] = contracts.SessionAnnotationPayload{Namespace: Name, Key: id, Kind: roleMember, Name: "api"}
+	host.annotations["sess-api"] = contracts.SessionAnnotationPayload{
+		Namespace: Name,
+		Key:       id,
+		Kind:      roleMember,
+		Name:      "api",
+	}
 	for range 2 {
 		if err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now(), nil); err != nil {
 			t.Fatal(err)

@@ -88,10 +88,9 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 		return nil
 	}
 	at := event.Timestamp.UTC().Format(time.RFC3339Nano)
-	data, _ := event.Data.(map[string]any)
 	switch event.Type {
 	case sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry:
-		messageID, _ := data["message_id"].(string)
+		messageID := turnEventString(event.Data, "message_id")
 		notice := name == roleLead && strings.HasPrefix(messageID, "swarm:"+id+":wake-notice:")
 		_, err := tx.ExecContext(
 			ctx,
@@ -111,7 +110,7 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 		}
 		return err
 	case sdk.SessionEventDone, sdk.SessionEventError:
-		reason, _ := data["prompt_stop_reason"].(string)
+		reason := turnEventString(event.Data, "prompt_stop_reason")
 		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, ended_at, end_reason)
 			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
 			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason`,
@@ -120,4 +119,15 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 	default:
 		return nil
 	}
+}
+
+func turnEventString(data any, key string) string {
+	fields, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if value, ok := fields[key].(string); ok {
+		return value
+	}
+	return ""
 }

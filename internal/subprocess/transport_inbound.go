@@ -81,8 +81,10 @@ type inboundRequestIDKey struct{}
 
 // InboundRequestID returns the normalized JSON-RPC request identity for a handler call.
 func InboundRequestID(ctx context.Context) string {
-	id, _ := ctx.Value(inboundRequestIDKey{}).(string)
-	return id
+	if id, ok := ctx.Value(inboundRequestIDKey{}).(string); ok {
+		return id
+	}
+	return ""
 }
 
 func (t *transport) rejectRequestForProcessState(id rpcID) bool {

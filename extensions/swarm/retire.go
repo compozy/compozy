@@ -61,7 +61,7 @@ func readLifecycleMember(ctx context.Context, db *swarmStore, id, name string) (
 }
 
 func controlTarget(ctx context.Context, db *swarmStore, a actor, name string) (lifecycleMember, error) {
-	if _, err := mutableSwarm(ctx, db, a.swarmID); err != nil {
+	if err := requireMutableSwarm(ctx, db, a.swarmID); err != nil {
 		return lifecycleMember{}, err
 	}
 	if name == roleLead {
@@ -135,7 +135,7 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 		return m.retiredResult(), nil
 	case stateLive, stateRetiring:
 		if len(in.Reason) > maxMessageBytes {
-			return retireResult{}, tooLarge("reason", "bytes", maxMessageBytes, len(in.Reason))
+			return retireResult{}, tooLarge(fieldReason, "bytes", maxMessageBytes, len(in.Reason))
 		}
 		return retireMember(ctx, c, a.swarmID, m, in.Reason)
 	default:
@@ -262,7 +262,7 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 		return retirementWorktree{Removed: true}, nil
 	}
 	code, _ := hostError(err)
-	if code == "worktree_not_found" && m.step == retireRemoving && archivedMemberExists(ctx, c, m.sessionID) {
+	if code == codeWorktreeNotFound && m.step == retireRemoving && archivedMemberExists(ctx, c, m.sessionID) {
 		return retirementWorktree{Removed: true}, nil
 	}
 	return retirementWorktree{Path: m.path, KeptReason: firstNonempty(code, "worktree_removal_failed")}, nil
