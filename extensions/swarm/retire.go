@@ -230,6 +230,18 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 	if c.db.readOnly {
 		return retireResult{}, invalidState("read_only")
 	}
+	unlock, err := c.db.retirements.lock(ctx, id+"\x00"+m.name)
+	if err != nil {
+		return retireResult{}, err
+	}
+	defer unlock()
+	m, err = readLifecycleMember(ctx, c.db, id, m.name)
+	if err != nil {
+		return retireResult{}, err
+	}
+	if m.state == stateRetired {
+		return m.retiredResult(), nil
+	}
 	if m.state != stateRetiring {
 		_, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_reason = NULLIF(?, '')
 			WHERE swarm_id = ? AND name = ?`, reason, id, m.name)
@@ -254,6 +266,20 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 			Next: retireNextHint(worktree, m.worktreeID),
 		},
 		recordRetirement(ctx, c.db, id, m, worktree)
+}
+
+func stopMemberForFinish(ctx context.Context, c call, id string, m lifecycleMember) (lifecycleMember, error) {
+	unlock, err := c.db.retirements.lock(ctx, id+"\x00"+m.name)
+	if err != nil {
+		return m, err
+	}
+	defer unlock()
+	m, err = readLifecycleMember(ctx, c.db, id, m.name)
+	if err != nil || m.state == stateRetired {
+		return m, err
+	}
+	err = advanceMemberRetirement(ctx, c, id, &m, retireStopped)
+	return m, err
 }
 
 func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycleMember, through int) error {

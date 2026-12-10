@@ -28,25 +28,31 @@ type memberCheck struct {
 const externalRetirementReason = "session_archived_or_deleted"
 
 func (p *provider) reconcileWorkspace(
-	ctx context.Context, workspace string, host sessionHost, now time.Time, frame *sdk.SessionChangedNotification,
+	ctx context.Context, workspace string, host sessionHost, now time.Time, frames ...*sdk.SessionChangedNotification,
 ) error {
 	db, err := p.stores.open(ctx, workspace)
 	if err != nil || db.readOnly {
 		return err
 	}
 	c := call{db: db, host: pacedHost{sessionHost: host, budget: &db.hostBudget, background: true}, workspace: workspace}
-	swarms, err := loadSwarmChecks(ctx, db)
+	id := ""
+	if len(frames) > 0 && frames[0] != nil && frames[0].Annotation.Namespace == Name {
+		id = frames[0].Annotation.Key
+	}
+	swarms, err := loadSwarmChecks(ctx, db, id)
 	if err != nil {
 		return err
 	}
-	catalog, err := annotatedSessions(ctx, c, "")
+	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
 		return err
 	}
-	observePushedStop(catalog, frame)
+	for _, frame := range frames {
+		observePushedStop(catalog, frame)
+	}
 	var result error
 	for _, s := range swarms {
-		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now, frame))
+		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
 			return errors.Join(result, ctx.Err())
 		}
@@ -67,70 +73,98 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 
 func (p *provider) reconcileSwarm(
 	ctx context.Context, c call, s swarmCheck, catalog map[string]contracts.AnnotatedSessionSummary, now time.Time,
-	frame *sdk.SessionChangedNotification,
 ) error {
 	if s.state == stateStarting {
 		return p.recoverStart(ctx, c, s, catalog[s.lead], now)
 	}
+	if s.state == stateFinished {
+		return reconcileKeptWorktrees(ctx, c, s.id, catalog)
+	}
+	usage, usageErr := readSwarmUsage(ctx, c, s.id)
+	lead := catalog[s.lead]
+	stateErr := reconcileSwarmState(ctx, c, &s, lead, usage, usageErr)
+	if s.summary != nil {
+		_, err := finishSwarm(ctx, c, s.id, *s.summary)
+		return errors.Join(stateErr, err)
+	}
+	if stateErr != nil || s.state == stateFinished {
+		return stateErr
+	}
+	var fenceErr error
+	if s.state == statePaused {
+		fenceErr = takeBackQueuedWakes(ctx, c, s.id)
+	}
+	if !isSwarmLead(s.id, lead.Annotation) {
+		return fenceErr
+	}
+	return errors.Join(fenceErr, p.reconcileOpenRoster(ctx, c, s, catalog, now))
+}
+
+func reconcileSwarmState(
+	ctx context.Context, c call, s *swarmCheck, lead contracts.AnnotatedSessionSummary,
+	usage usageCheck, usageErr error,
+) error {
 	unlock, err := c.db.lockLifecycle(ctx, s.id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := c.db.QueryRowContext(ctx, "SELECT state, final_summary FROM swarms WHERE id = ?", s.id).
-		Scan(&s.state, &s.summary); err != nil {
+	var limit *int64
+	if err := c.db.QueryRowContext(ctx, "SELECT state, final_summary, limit_spend_tokens FROM swarms WHERE id = ?", s.id).
+		Scan(&s.state, &s.summary, &limit); err != nil {
 		return err
 	}
-	if s.state == stateFinished {
+	if s.state == stateFinished || s.summary != nil {
 		return nil
 	}
-	lead := catalog[s.lead]
-	if err := reconcileLead(ctx, c, &s, lead, frame); err != nil || s.state == stateFinished ||
-		!isSwarmLead(s.id, lead.Annotation) {
+	if err := reconcileLead(ctx, c.db, s, lead); err != nil {
 		return err
 	}
-	spendErr := checkSpendLimit(ctx, c, s.id, nil)
-	return errors.Join(spendErr, p.reconcileOpenRoster(ctx, c, s, catalog, now))
+	if usageErr == nil {
+		if err := storeUsageSummary(ctx, c.db, s.id, usage); err != nil {
+			return err
+		}
+	}
+	if s.state == stateOpen && limit != nil {
+		if usageErr != nil {
+			if err := noteIncompleteSpend(ctx, c.db, s.id); err != nil {
+				return errors.Join(usageErr, err)
+			}
+		} else {
+			paused, err := evaluateSpendLimit(ctx, c.db, s.id, *limit, usage)
+			if err != nil {
+				return err
+			}
+			if paused {
+				s.state = statePaused
+			}
+		}
+	}
+	return nil
 }
 
 func isSwarmLead(id string, annotation contracts.SessionAnnotationPayload) bool {
 	return annotation.Namespace == Name && annotation.Key == id && annotation.Kind == roleLead
 }
 
-func reconcileLead(
-	ctx context.Context, c call, s *swarmCheck, lead contracts.AnnotatedSessionSummary,
-	frame *sdk.SessionChangedNotification,
-) error {
-	removed := lead.ID == "" && frame != nil && frame.WorkspaceID == c.workspace && frame.SessionID == s.lead &&
-		isSwarmLead(s.id, frame.Annotation) && frame.Deleted
-	if s.summary != nil || removed {
-		summary := "The lead session was deleted."
-		if _, err := finishSwarm(ctx, c, s.id, summary); err != nil {
-			return err
-		}
-		s.state = stateFinished
-		return nil
-	}
-	if lead.Archived {
-		if err := pauseSwarm(ctx, c, s.id, leadArchivedCause, nil); err != nil {
-			return err
-		}
-		s.state = statePaused
-		return nil
-	}
+func reconcileLead(ctx context.Context, db *swarmStore, s *swarmCheck, lead contracts.AnnotatedSessionSummary) error {
 	// A scoped catalog cannot distinguish a moved lead from a missing one. Preserve the
 	// roster until the operator can recover the lead or deliberately finish the swarm.
-	if !isSwarmLead(s.id, lead.Annotation) && s.state == stateOpen {
-		return pauseSwarm(ctx, c, s.id, leadUnavailableCause, nil)
+	var cause string
+	switch {
+	case lead.Archived:
+		cause = leadArchivedCause
+	case s.state == stateOpen && !isSwarmLead(s.id, lead.Annotation):
+		cause = leadUnavailableCause
+	case s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s):
+		cause = "operator_stopped"
+	default:
+		return nil
 	}
-	if s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s) {
-		if err := pauseSwarm(ctx, c, s.id, "operator_stopped", nil); err != nil {
-			return err
-		}
-		s.state = statePaused
-	} else if s.state == statePaused {
-		return takeBackQueuedWakes(ctx, c, s.id)
+	if err := recordSwarmPause(ctx, db, s.id, cause, nil); err != nil {
+		return err
 	}
+	s.state = statePaused
 	return nil
 }
 
@@ -146,7 +180,6 @@ func leadStopSequence(s swarmCheck) int64 {
 func (p *provider) reconcileOpenRoster(
 	ctx context.Context, c call, s swarmCheck, catalog map[string]contracts.AnnotatedSessionSummary, now time.Time,
 ) error {
-	wakeErr := settleAbandonedWakes(ctx, c.db, s.id, now.UnixMilli())
 	byName := make(map[string]contracts.AnnotatedSessionSummary)
 	for _, row := range catalog {
 		if row.Annotation.Key == s.id && row.Annotation.Kind == roleMember && row.CreatedByExtension {
@@ -168,7 +201,7 @@ func (p *provider) reconcileOpenRoster(
 		}
 		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
 	}
-	wakeErr = errors.Join(wakeErr, refreshWakeStatuses(ctx, c, s.id, ""))
+	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id), refreshWakeStatuses(ctx, c, s.id, ""))
 	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now))
 }
 
@@ -204,13 +237,44 @@ func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) 
 	current.step = retireArchived
 	current.state, current.keptReason = stateRetiring, externalRetirementReason
 	// The session is already gone or archived. Journal that progress before cascading to helpers.
-	if _, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
+	updated, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
 		worktree_kept_reason = CASE WHEN workspace_mode = 'own' AND worktree_path <> '' THEN ? END
-		WHERE swarm_id = ? AND name = ?`, current.step, current.keptReason, id, current.name); err != nil {
+		WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id = ?`,
+		current.step, current.keptReason, id, current.name, m.sessionID)
+	if err != nil {
+		return err
+	}
+	if count, err := updated.RowsAffected(); err != nil || count == 0 {
 		return err
 	}
 	_, err = retireMember(ctx, c, id, current, "")
 	return err
+}
+
+func reconcileKeptWorktrees(
+	ctx context.Context, c call, id string, catalog map[string]contracts.AnnotatedSessionSummary,
+) error {
+	r, err := readStatus(ctx, c.db, id)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, wt := range r.KeptWorktrees {
+		// A deleted session loses the ownership receipt needed for this read.
+		if !catalog[wt.sessionID].Archived || wt.worktreeID == "" {
+			continue
+		}
+		var facts contracts.WorktreesGetResult
+		err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
+			WorkspaceID: c.workspace, WorktreeID: wt.worktreeID,
+		}, &facts)
+		if code, _ := hostError(err); code == codeWorktreeNotFound {
+			_, err = c.db.ExecContext(ctx, `UPDATE members SET worktree_id = NULL, worktree_kept_reason = NULL,
+				retire_step = ? WHERE swarm_id = ? AND name = ? AND worktree_id = ?`, retireRemoved, id, wt.Name, wt.worktreeID)
+		}
+		result = errors.Join(result, err)
+	}
+	return result
 }
 
 func saveMemberSnapshot(

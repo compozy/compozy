@@ -3,8 +3,10 @@ package swarm
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -63,6 +65,52 @@ type usageCheck struct {
 	reported     map[string]contracts.SessionUsage
 	cost         float64
 	costCurrency string
+}
+
+type storedUsage struct {
+	TotalTokens  int64    `json:"total_tokens"`
+	Complete     bool     `json:"complete"`
+	Reported     []string `json:"reported"`
+	Cost         float64  `json:"cost"`
+	CostCurrency string   `json:"cost_currency"`
+}
+
+func storeUsageSummary(ctx context.Context, db *swarmStore, id string, summary usageCheck) error {
+	snapshot := storedUsage{TotalTokens: summary.totalTokens, Complete: summary.complete,
+		Cost: summary.cost, CostCurrency: summary.costCurrency}
+	for sessionID := range summary.reported {
+		snapshot.Reported = append(snapshot.Reported, sessionID)
+	}
+	slices.Sort(snapshot.Reported)
+	wire, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE swarms SET usage_snapshot = ? WHERE id = ?`, string(wire), id)
+	return err
+}
+
+func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly bool) error {
+	var summary usageCheck
+	var wire *string
+	if !readOnly {
+		if err := q.QueryRowContext(ctx, `SELECT usage_snapshot FROM swarms WHERE id = ?`, r.SwarmID).Scan(&wire); err != nil {
+			return err
+		}
+	}
+	if wire != nil {
+		var snapshot storedUsage
+		if err := json.Unmarshal([]byte(*wire), &snapshot); err != nil {
+			return err
+		}
+		summary = usageCheck{totalTokens: snapshot.TotalTokens, complete: snapshot.Complete,
+			cost: snapshot.Cost, costCurrency: snapshot.CostCurrency, reported: make(map[string]contracts.SessionUsage)}
+		for _, id := range snapshot.Reported {
+			summary.reported[id] = contracts.SessionUsage{}
+		}
+	}
+	r.Usage = usageForStatus(summary, r.Members)
+	return nil
 }
 
 func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) {
@@ -158,14 +206,26 @@ func checkSpendLimit(ctx context.Context, c call, id string, known *usageCheck) 
 		}
 		known = &summary
 	}
+	saveErr := storeUsageSummary(ctx, c.db, id, *known)
+	paused, err := evaluateSpendLimit(ctx, c.db, id, *limit, *known)
+	if paused {
+		err = errors.Join(err, takeBackQueuedWakes(ctx, c, id))
+	}
+	return errors.Join(saveErr, err)
+}
+
+// evaluateSpendLimit changes only durable state. Its caller fences wake admissions
+// while recording the pause and withdraws older queued wakes after it is committed.
+func evaluateSpendLimit(ctx context.Context, db *swarmStore, id string, limit int64, usage usageCheck) (bool, error) {
 	var noticeErr error
-	if !known.complete {
-		noticeErr = noteIncompleteSpend(ctx, c.db, id)
+	if !usage.complete {
+		noticeErr = noteIncompleteSpend(ctx, db, id)
 	}
-	if known.totalTokens >= *limit {
-		return errors.Join(noticeErr, pauseSwarm(ctx, c, id, spendLimitCause, nil))
+	if usage.totalTokens >= limit {
+		err := recordSwarmPause(ctx, db, id, spendLimitCause, nil)
+		return err == nil, errors.Join(noticeErr, err)
 	}
-	return noticeErr
+	return false, noticeErr
 }
 
 func noteIncompleteSpend(ctx context.Context, db *swarmStore, id string) error {

@@ -32,6 +32,7 @@ func takeBackQueuedWakes(ctx context.Context, c call, id string) error {
 func pauseCandidates(ctx context.Context, db *swarmStore, id string) (wakes []wake, err error) {
 	// A read in an older turn can consume a wake that the daemon still has queued.
 	rows, err := db.QueryContext(ctx, wakeSelect+` WHERE o.swarm_id = ? AND o.reason IN ('mention', 'report')
+		AND EXISTS (SELECT 1 FROM swarms WHERE id = o.swarm_id AND state = 'paused')
 		AND (o.state = 'sending' OR (o.state IN ('admitted', 'consumed')
 			AND COALESCE(o.queue_entry_id, '') <> '' AND COALESCE(o.turn_id, '') = ''))
 		ORDER BY o.id`, id)
@@ -67,8 +68,14 @@ func takeBackWake(ctx context.Context, c call, w wake) error {
 	if current.QueueEntryID == "" {
 		return fmt.Errorf("swarm wake %d is queued without an entry ID", w.id)
 	}
-	if _, err := c.db.ExecContext(ctx, "UPDATE outbox SET last_error = ?, queue_entry_id = ? WHERE id = ?",
-		pauseCancelPending, current.QueueEntryID, w.id); err != nil {
+	updated, err := c.db.ExecContext(ctx, `UPDATE outbox SET last_error = ?, queue_entry_id = ?
+		WHERE id = ? AND idempotency_key = ? AND attempt = ? AND state IN ('sending', 'admitted', 'consumed')
+		AND EXISTS (SELECT 1 FROM swarms WHERE id = outbox.swarm_id AND state = 'paused')`,
+		pauseCancelPending, current.QueueEntryID, w.id, w.key, w.attempt)
+	if err != nil {
+		return err
+	}
+	if count, err := updated.RowsAffected(); err != nil || count == 0 {
 		return err
 	}
 	return cancelSwarmInput(ctx, c, w, current.QueueEntryID)
@@ -96,7 +103,8 @@ func recordUnqueuedWake(
 		if _, err := settleWake(ctx, db, w, result); err != nil {
 			return err
 		}
-		_, err := db.ExecContext(ctx, "UPDATE outbox SET queue_entry_id = NULL WHERE id = ?", w.id)
+		_, err := db.ExecContext(ctx, `UPDATE outbox SET queue_entry_id = NULL
+			WHERE id = ? AND idempotency_key = ? AND state = 'consumed'`, w.id, w.key)
 		return err
 	case promptStateUnknown:
 		if w.state == promptSending {

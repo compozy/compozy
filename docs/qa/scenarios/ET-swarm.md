@@ -110,10 +110,12 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     swarm pauses with its roster intact. Verify the message explains the
     absent lead. Archive a lead and verify `lead_archived`, with no member
     or working copy removed. Unarchive it and resume the same swarm.
-    Confirm that a scoped deletion of the lead still finishes the swarm.
+    Confirm that a scoped deletion of the lead also preserves the roster
+    until the operator finishes the swarm explicitly.
 17. Interrupt a wake batch after its message commits. Verify each delivered
-    wake still has its receipt and the next reconciliation releases abandoned
-    reservations and notifies the lead. Post a new mention to retry a lost wake.
+    wake still has its receipt and the next reconciliation retries the abandoned
+    reservations with that same identity. Verify the lead is notified when
+    delivery remains lost. Post a new mention to retry a lost wake.
 18. Start stopping a roster while a member is admitting its first turn.
     Verify Stop includes that member. When a member is missing from the
     catalog, verify Stop returns a warning. If one member fails to stop
@@ -126,6 +128,13 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 20. Reconcile an orphan member with an owned checkout whose commits are
     integrated. Verify guarded removal uses the parent's landing checkout.
     Repeat with a shared or unmerged checkout and verify it is retained.
+21. Queue several refreshes for two open panels while a member works.
+    Verify the panels catch up without losing their own selection, and that
+    Status reports the persisted snapshot without changing the swarm.
+22. Start a swarm from a lead with earlier token usage. Verify the limit
+    counts usage from the moment each session joined. If one provider gives
+    no usage data, verify Status reports incomplete usage and the feed warns
+    once. Wakes pause when known usage reaches the limit.
 
 S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,

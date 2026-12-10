@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -55,6 +57,11 @@ func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 	if err != nil {
 		return pauseResult{}, err
 	}
+	release, err := c.db.controls.lock(ctx, a.swarmID)
+	if err != nil {
+		return pauseResult{}, err
+	}
+	defer release()
 	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
 	if err != nil {
 		return pauseResult{}, err
@@ -68,7 +75,14 @@ func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 
 // pauseSwarm runs under the lifecycle gate shared with wake delivery.
 func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) error {
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	if err := recordSwarmPause(ctx, c.db, id, cause, summary); err != nil {
+		return err
+	}
+	return takeBackQueuedWakes(ctx, c, id)
+}
+
+func recordSwarmPause(ctx context.Context, db *swarmStore, id, cause string, summary *string) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
 		if err := requireMutableSwarm(ctx, tx, id); err != nil {
 			return err
 		}
@@ -96,10 +110,6 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 			AND reason IN ('mention', 'report')`, id)
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	return takeBackQueuedWakes(ctx, c, id)
 }
 
 func recordPause(ctx context.Context, tx *sql.Tx, id, cause string, update sql.Result) error {
@@ -139,6 +149,11 @@ func resume(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 	if err != nil {
 		return pauseResult{}, err
 	}
+	release, err := c.db.controls.lock(ctx, a.swarmID)
+	if err != nil {
+		return pauseResult{}, err
+	}
+	defer release()
 	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
 	if err != nil {
 		return pauseResult{}, err
@@ -205,44 +220,88 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 	if err != nil {
 		return stopResult{}, err
 	}
-	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	release, err := c.db.controls.lock(ctx, a.swarmID)
 	if err != nil {
 		return stopResult{}, err
 	}
-	defer unlock()
-	if err := pauseSwarm(ctx, c, a.swarmID, "stop", nil); err != nil {
+	defer release()
+	members, err := prepareSwarmStop(ctx, c.db, a.swarmID)
+	if err != nil {
 		return stopResult{}, err
 	}
-	members, err := lifecycleMembers(ctx, c.db, a.swarmID, "", stateAdding)
-	if err != nil || len(members) == 0 {
-		return stopResult{State: statePaused, Stopped: []string{}}, err
+	fenceErr := takeBackQueuedWakes(ctx, c, a.swarmID)
+	stopped, err := stopWorkingMembers(ctx, c, a.swarmID, members)
+	return stopped, errors.Join(fenceErr, err)
+}
+
+func prepareSwarmStop(ctx context.Context, db *swarmStore, id string) ([]lifecycleMember, error) {
+	unlock, err := db.lockLifecycle(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	return stopWorkingMembers(ctx, c, a.swarmID, members)
+	defer unlock()
+	if err := recordSwarmPause(ctx, db, id, "stop", nil); err != nil {
+		return nil, err
+	}
+	return lifecycleMembers(ctx, db, id, "", stateAdding)
 }
 
 func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecycleMember) (stopResult, error) {
 	result := stopResult{State: statePaused, Stopped: []string{}}
+	if len(members) == 0 {
+		return result, nil
+	}
 	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
 		return result, err
 	}
-	var stopErr error
+	var available []lifecycleMember
 	for _, m := range members {
 		if m.sessionID == "" {
 			continue
 		}
-		row, found := catalog[m.sessionID]
-		if !found {
+		if _, found := catalog[m.sessionID]; !found {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("Could not find %s in the swarm session catalog.", m.name))
 			continue
 		}
-		stopped, err := stopWorkingMember(ctx, c, m, row)
-		stopErr = errors.Join(stopErr, err)
-		if stopped.Stopped {
-			result.Stopped = append(result.Stopped, m.name)
+		available = append(available, m)
+	}
+	var stopErr error
+	for _, outcome := range stopMemberBatch(ctx, available, func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
+		return stopWorkingMember(ctx, c, m, catalog[m.sessionID])
+	}) {
+		stopErr = errors.Join(stopErr, outcome.err)
+		if outcome.value.Stopped {
+			result.Stopped = append(result.Stopped, outcome.value.Name)
 		}
 	}
 	return result, stopErr
+}
+
+type stopOutcome[T any] struct {
+	value T
+	err   error
+}
+
+func stopMemberBatch[T any](ctx context.Context, members []lifecycleMember, stop func(context.Context, lifecycleMember) (T, error)) []stopOutcome[T] {
+	const parallelStops, memberStopTimeout = 8, 25 * time.Second
+	results := make([]stopOutcome[T], len(members))
+	var workers errgroup.Group
+	workers.SetLimit(parallelStops)
+	for i, member := range members {
+		workers.Go(func() error {
+			stopCtx, cancel := context.WithTimeout(ctx, memberStopTimeout)
+			defer cancel()
+			value, err := stop(stopCtx, member)
+			if err != nil {
+				err = fmt.Errorf("stop %s: %w", member.name, err)
+			}
+			results[i] = stopOutcome[T]{value: value, err: err}
+			return nil
+		})
+	}
+	_ = workers.Wait() // Worker errors belong to the corresponding member outcome.
+	return results
 }
 
 type stopMemberResult struct {
@@ -313,32 +372,41 @@ func finish(ctx context.Context, c call, in finishInput) (finishResult, error) {
 	if len(in.Summary) > maxMessageBytes {
 		return finishResult{}, tooLarge(fieldSummary, "bytes", maxMessageBytes, len(in.Summary))
 	}
-	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
-	if err != nil {
-		return finishResult{}, err
-	}
-	defer unlock()
 	return finishSwarm(ctx, c, a.swarmID, in.Summary)
 }
 
 func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult, error) {
-	if err := pauseSwarm(ctx, c, id, "finish", &summary); err != nil {
+	release, err := c.db.controls.lock(ctx, id)
+	if err != nil {
 		return finishResult{}, err
 	}
+	defer release()
+	unlock, err := c.db.lockLifecycle(ctx, id)
+	if err != nil {
+		return finishResult{}, err
+	}
+	err = recordSwarmPause(ctx, c.db, id, "finish", &summary)
+	unlock()
+	if err != nil {
+		return finishResult{}, err
+	}
+	fenceErr := takeBackQueuedWakes(ctx, c, id)
 	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring)
 	if err != nil {
 		return finishResult{}, err
 	}
 	var stopErr error
 	ready := members[:0]
-	for _, m := range members {
-		if err := advanceMemberRetirement(ctx, c, id, &m, retireStopped); err != nil {
-			stopErr = errors.Join(stopErr, fmt.Errorf("stop %s: %w", m.name, err))
+	for _, outcome := range stopMemberBatch(ctx, members, func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
+		return stopMemberForFinish(ctx, c, id, m)
+	}) {
+		if outcome.err != nil {
+			stopErr = errors.Join(stopErr, outcome.err)
 			continue
 		}
-		ready = append(ready, m)
+		ready = append(ready, outcome.value)
 	}
-	if err := errors.Join(stopErr, retireRoster(ctx, c, id, ready)); err != nil {
+	if err := errors.Join(fenceErr, stopErr, retireRoster(ctx, c, id, ready)); err != nil {
 		return finishResult{}, err
 	}
 	return completeFinish(ctx, c.db, id)

@@ -19,7 +19,7 @@ func (p *provider) refreshPanels(ctx context.Context, workspace string, host ses
 	if err == nil {
 		p.refreshPanelBadges(ctx, c, catalog)
 	}
-	p.refreshPanelViews(ctx, workspace)
+	p.refreshPanelViews(ctx, workspace, catalog)
 }
 
 func (p *provider) refreshPanelBadges(

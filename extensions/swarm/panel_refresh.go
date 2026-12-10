@@ -2,6 +2,10 @@ package swarm
 
 import (
 	"context"
+	"slices"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -23,6 +27,8 @@ type panelRefresh struct {
 	selections map[panelSwarmSelection]string
 	sources    map[string]panelRefreshSource
 	history    map[string][]contracts.PanelFilter
+	catalog    map[string]contracts.AnnotatedSessionSummary
+	background bool
 }
 
 func newPanelRefresh() *panelRefresh {
@@ -48,7 +54,7 @@ func (r *panelRefresh) base(
 	}
 	source, ok := r.sources[id]
 	if !ok {
-		loaded, err := loadPanelRefreshSource(ctx, c, id)
+		loaded, err := r.loadSource(ctx, c, id)
 		if err != nil {
 			return panelRefreshSource{}, nil, err
 		}
@@ -67,23 +73,71 @@ func (r *panelRefresh) base(
 	return source, history, nil
 }
 
-func loadPanelRefreshSource(ctx context.Context, c call, id string) (panelRefreshSource, error) {
+func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panelRefreshSource, error) {
 	status, err := readStatus(ctx, c.db, id)
 	if err != nil {
 		return panelRefreshSource{}, err
 	}
-	var catalog map[string]contracts.AnnotatedSessionSummary
+	catalog := r.catalog
 	if status.State != stateFinished {
-		catalog, err = annotatedSessions(ctx, c, id)
-		if err != nil {
-			return panelRefreshSource{}, err
+		if catalog == nil {
+			catalog, err = annotatedSessions(ctx, c, id)
+			if err != nil {
+				return panelRefreshSource{}, err
+			}
 		}
 		status.applySessionActivity(catalog)
 	}
-	usage, err := readSwarmUsage(ctx, c, id)
+	var usage usageCheck
+	if r.background {
+		usage, err = c.db.panelUsage.read(ctx, c, id, catalog)
+	} else {
+		usage, err = readSwarmUsage(ctx, c, id)
+	}
 	if err != nil && ctx.Err() != nil {
 		return panelRefreshSource{}, ctx.Err()
 	}
 	status.Usage = usageForStatus(usage, status.Members)
 	return panelRefreshSource{status: status, catalog: catalog, usage: usage.reported}, nil
+}
+
+type panelUsageSample struct {
+	turns   string
+	checked time.Time
+	usage   usageCheck
+}
+
+type panelUsageCache struct {
+	mu      sync.Mutex
+	bySwarm map[string]panelUsageSample
+}
+
+func (cache *panelUsageCache) read(
+	ctx context.Context, c call, id string, catalog map[string]contracts.AnnotatedSessionSummary,
+) (usageCheck, error) {
+	var ended []string
+	for _, session := range catalog {
+		if session.Annotation.Key == id && session.Turn != nil && session.Turn.State != turnStateRunning {
+			ended = append(ended, session.ID+"\x00"+session.Turn.ID+"\x00"+session.Turn.State)
+		}
+	}
+	slices.Sort(ended)
+	turns := strings.Join(ended, "\n")
+	now := time.Now()
+	cache.mu.Lock()
+	last, found := cache.bySwarm[id]
+	cache.mu.Unlock()
+	if found && last.turns == turns && now.Sub(last.checked) < reconcileInterval {
+		return last.usage, nil
+	}
+	usage, err := readSwarmUsage(ctx, c, id)
+	if err == nil {
+		cache.mu.Lock()
+		if cache.bySwarm == nil {
+			cache.bySwarm = make(map[string]panelUsageSample)
+		}
+		cache.bySwarm[id] = panelUsageSample{turns: turns, checked: now, usage: usage}
+		cache.mu.Unlock()
+	}
+	return usage, err
 }

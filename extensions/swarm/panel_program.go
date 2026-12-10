@@ -180,8 +180,10 @@ func (v *swarmPanelView) resetTree(next contracts.Panel, updates sdk.PanelSessio
 	return nil
 }
 
-func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
+func (p *provider) refreshPanelViews(ctx context.Context, workspace string, catalog map[string]contracts.AnnotatedSessionSummary) {
 	refresh := newPanelRefresh()
+	refresh.catalog = catalog
+	refresh.background = true
 	p.panelViews.Range(func(_, value any) bool {
 		view, ok := value.(*swarmPanelView)
 		if !ok {
@@ -212,9 +214,5 @@ func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
 }
 
 func (p *provider) queuePanelRefresh(workspace string) {
-	select {
-	case p.panelChanges <- workspace:
-	default:
-		// Reconciliation also refreshes stored workspaces.
-	}
+	p.background.refresh(workspace)
 }

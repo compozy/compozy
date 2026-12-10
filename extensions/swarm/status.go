@@ -3,11 +3,7 @@ package swarm
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"slices"
-	"time"
 
-	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -136,33 +132,11 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	if err != nil {
 		return statusResult{}, err
 	}
-	summary, err := refreshStatus(ctx, c, id)
-	if err != nil {
-		slog.WarnContext(ctx, "Could not refresh swarm status", "swarm_id", id, "error", err)
-	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
 		return statusResult{}, err
 	}
-	r.Usage = usageForStatus(summary, r.Members)
-	if r.State == stateFinished && len(r.KeptWorktrees) == 0 {
-		return r, nil
-	}
-	catalog, err := annotatedSessions(ctx, c, id)
-	if err != nil {
-		if r.State == stateFinished {
-			slog.WarnContext(ctx, "Could not refresh kept swarm worktrees", "swarm_id", id, "error", err)
-			return r, nil
-		}
-		return statusResult{}, err
-	}
-	r.KeptWorktrees = slices.DeleteFunc(r.KeptWorktrees, func(wt keptWorktree) bool {
-		return removedKeptWorktree(ctx, c, wt, catalog[wt.sessionID])
-	})
-	if r.State == stateFinished {
-		return r, nil
-	}
-	r.applySessionActivity(catalog)
+	r.applySessionActivity(nil)
 	r.Counts.NeedsOperator = operatorAttention(r).count
 	return r, nil
 }
@@ -204,35 +178,6 @@ func loadBlockedOn(members []memberSummary) {
 			}
 		}
 	}
-}
-
-func removedKeptWorktree(ctx context.Context, c call, wt keptWorktree, row contracts.AnnotatedSessionSummary) bool {
-	// A deleted session also loses the ownership receipt needed for this read.
-	if !row.Archived || wt.worktreeID == "" {
-		return false
-	}
-	var result contracts.WorktreesGetResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
-		WorkspaceID: c.workspace, WorktreeID: wt.worktreeID,
-	}, &result)
-	code, _ := hostError(err)
-	return code == codeWorktreeNotFound
-}
-
-func refreshStatus(ctx context.Context, c call, id string) (usageCheck, error) {
-	unlock, err := c.db.lockLifecycle(ctx, id)
-	if err != nil {
-		return usageCheck{}, err
-	}
-	defer unlock()
-	if _, err := messageSwarmState(ctx, c.db, id); err != nil {
-		return usageCheck{}, err
-	}
-	summary, err := readSwarmUsage(ctx, c, id)
-	if err == nil {
-		err = checkSpendLimit(ctx, c, id, &summary)
-	}
-	return summary, errors.Join(err, refreshWakeStatuses(ctx, c, id, ""), sendWakeNotice(ctx, c, id, time.Now()))
 }
 
 func (c *counts) countActivity(current string) {

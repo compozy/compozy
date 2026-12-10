@@ -11,9 +11,10 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-func loadSwarmChecks(ctx context.Context, db *swarmStore) (checks []swarmCheck, err error) {
+func loadSwarmChecks(ctx context.Context, db *swarmStore, id string) (checks []swarmCheck, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at
-		FROM swarms WHERE state <> 'finished' ORDER BY rowid`)
+		FROM swarms WHERE (? = '' OR id = ?) AND (state <> 'finished' OR EXISTS (
+			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)) ORDER BY rowid`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -33,6 +34,9 @@ func loadSwarmChecks(ctx context.Context, db *swarmStore) (checks []swarmCheck, 
 		return nil, err
 	}
 	for i := range checks {
+		if checks[i].state == stateFinished {
+			continue
+		}
 		checks[i].members, err = loadMemberChecks(ctx, db, checks[i].id)
 		if err != nil {
 			return nil, err

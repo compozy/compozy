@@ -170,11 +170,14 @@ func testSpendBaselines(t *testing.T) {
 	setTestSpendLimit(t, c, "1000")
 	leadUsage += 60
 	childUsage += 70
+	p.stores = &stores{opened: map[string]*swarmStore{c.workspace: c.db}}
+	requireReconciliation(t, p, c, time.Now())
 	got, err := status(t.Context(), c, statusInput{})
 	if err != nil || got.State != stateOpen || got.Usage.TotalTokens != 130 || !got.Usage.Complete {
 		t.Fatalf("initial Swarm spend = %+v, state = %s, error = %v", got.Usage, got.State, err)
 	}
 	leadUsage += 900
+	requireReconciliation(t, p, c, time.Now())
 	got, err = status(t.Context(), c, statusInput{SwarmID: started.SwarmID})
 	if err != nil || got.State != statePaused || got.PauseCause != spendLimitCause || got.Usage.TotalTokens != 1030 {
 		t.Fatalf("Swarm spend at limit = %+v, state = %s, error = %v", got.Usage, got.State, err)
@@ -356,13 +359,13 @@ func testFinishStopFailure(t *testing.T) {
 		id := in.(contracts.SessionTargetParams).SessionID
 		if method == sdk.HostAPIMethodSessionsArchive {
 			if len(stops) < 2 {
-				t.Fatal("archive started before the roster was stopped")
+				t.Error("archive started before the roster was stopped")
 			}
 			archived = append(archived, id)
 			return true, nil
 		}
 		stops = append(stops, id)
-		if len(stops) == 1 {
+		if id == "sess-api" && !slices.Contains(stops[:len(stops)-1], id) {
 			return true, errInterrupted
 		}
 		return true, nil
@@ -374,7 +377,8 @@ func testFinishStopFailure(t *testing.T) {
 		t.Fatalf("finish fault = %v, archives = %v", err, archived)
 	}
 	got, err := finish(t.Context(), c, input)
-	if err != nil || got.State != stateFinished || !slices.Equal(stops, []string{"sess-api", "sess-docs", "sess-api"}) {
+	slices.Sort(stops)
+	if err != nil || got.State != stateFinished || !slices.Equal(stops, []string{"sess-api", "sess-api", "sess-docs"}) {
 		t.Fatalf("finish retry = %#v, stops = %v, error = %v", got, stops, err)
 	}
 }

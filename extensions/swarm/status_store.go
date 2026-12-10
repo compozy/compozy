@@ -42,6 +42,9 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	if err := loadMemberSummaries(ctx, tx, &r); err != nil {
 		return r, err
 	}
+	if err := loadStoredUsage(ctx, tx, &r, db.readOnly); err != nil {
+		return r, err
+	}
 	loadBlockedOn(r.Members)
 	err = tx.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),

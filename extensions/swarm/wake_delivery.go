@@ -19,8 +19,10 @@ const (
 )
 
 const (
-	wakeRefusalStopped  = "stopped"
-	hostResourceSession = "session"
+	wakeRefusalStopped    = "stopped"
+	hostResourceSession   = "session"
+	extensionWakeOrigin   = "extension"
+	wakeInvocationExpired = "invocation_expired"
 )
 
 func deliverWake(ctx context.Context, c call, id int64, from string) error {
@@ -36,22 +38,27 @@ func deliverWake(ctx context.Context, c call, id int64, from string) error {
 		if err != nil || !claimed {
 			return err
 		}
-		result, lookupErr := sendWake(ctx, c, w)
-		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
-		updated, err := settleWake(settleCtx, c.db, w, result)
-		cancel()
-		if err != nil || lookupErr != nil || !updated || result.state != promptPending {
-			return errors.Join(err, lookupErr)
+		retry, err := sendClaimedWake(ctx, c, w)
+		if err != nil || !retry {
+			return err
 		}
 		w.state = promptPending
 	}
+}
+
+func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
+	result, lookupErr := sendWake(ctx, c, w)
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
+	defer cancel()
+	updated, err := settleWake(settleCtx, c.db, w, result)
+	return updated && result.state == promptPending && result.reason == "", errors.Join(err, lookupErr)
 }
 
 func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if w.refuseHumanStop && w.operatorStopped {
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, nil
 	}
-	if c.invocation == "" {
+	if c.invocation == "" && w.origin != extensionWakeOrigin {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
 	params := contracts.SessionsPromptParams{
@@ -74,7 +81,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if result, terminal := rejectedWake(err, code); terminal {
 		return result, nil
 	}
-	return recoverWakeAttempt(ctx, c, w, code != "invocation_not_found")
+	return recoverWakeAttempt(ctx, c, w, code == "invocation_not_found")
 }
 
 // admittedTurnID returns the turn that the prompt itself started. For a queued or Later
@@ -112,7 +119,7 @@ func isMissingWakeSession(err error) bool {
 	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == hostResourceSession
 }
 
-func recoverWakeAttempt(ctx context.Context, c call, w wake, canRetry bool) (wakeSettlement, error) {
+func recoverWakeAttempt(ctx context.Context, c call, w wake, invocationExpired bool) (wakeSettlement, error) {
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()
 	status, err := promptStatus(checkCtx, c, w)
@@ -125,7 +132,10 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, canRetry bool) (wak
 	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
-	if !canRetry || w.attempt >= maxWakeAttempts || ctx.Err() != nil {
+	if invocationExpired {
+		return wakeSettlement{state: promptPending, reason: wakeInvocationExpired}, nil
+	}
+	if w.attempt >= maxWakeAttempts || ctx.Err() != nil {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
 	return wakeSettlement{state: promptPending}, nil

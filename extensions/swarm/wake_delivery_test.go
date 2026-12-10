@@ -125,7 +125,7 @@ func testWakeStatus(t *testing.T) {
 				t.Fatalf("queued wake was replaced after a working notice: %v", host.prompts)
 			}
 			promptState = terminal
-			if _, err := status(t.Context(), c, statusInput{}); err != nil {
+			if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
 				t.Fatal(err)
 			}
 			requirePost(t, c, postInput{Text: "@api Three", RequestID: "three"})
@@ -183,8 +183,9 @@ func testWakeStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := readStatus(t.Context(), c.db, id)
-	if err != nil || result.Wakes.Lost != 1 || result.Wakes.Outstanding != 0 || len(host.prompts) != 1 ||
-		host.prompts[0].SessionID != "sess-lead" || host.prompts[0].InvocationID != "" {
+	if err != nil || result.Wakes.Lost != 0 || result.Wakes.Outstanding != 0 || len(host.prompts) != 1 ||
+		host.prompts[0].SessionID != "sess-api" || host.prompts[0].InvocationID != "" ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed' AND origin = 'extension'") != 1 {
 		t.Fatalf("recovered status = %#v, %v, prompts = %#v", result.Wakes, err, host.prompts)
 	}
 }
@@ -200,7 +201,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should guard member wakes against operator stops [UT-021]", testOperatorStopWake)
 	t.Run("Should take back only queued swarm wakes and resume under a new key [UT-062]", testQueuedWakeFence)
 	t.Run("Should settle the committed batch after a caller cancels", testCanceledPostWakes)
-	t.Run("Should release abandoned pending and held reservations and notify the lead", testAbandonedWakes)
+	t.Run("Should replay abandoned reservations and notify the lead when a delivery is lost", testAbandonedWakes)
 	t.Run("Should retry Host API backpressure with the same wake identity", testHostBackpressure)
 }
 
@@ -226,17 +227,31 @@ func testHostBackpressure(t *testing.T) {
 
 func testCanceledPostWakes(t *testing.T) {
 	t.Parallel()
-	c, _, host := messageFixture(t, "api", "docs")
+	c, id, host := messageFixture(t, "api", "docs")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	host.onPrompt = func(_ contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-		cancel()
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" {
+			cancel()
+		}
+		if p.SessionID == "sess-docs" && p.InvocationID != "" {
+			return contracts.SessionPromptResult{}, hostFailure("invocation_not_found", "")
+		}
 		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
 	}
 	_, err := post(ctx, c, postInput{Text: "@api @docs Continue", RequestID: "cancel-batch"})
 	if !errors.Is(err, context.Canceled) || len(host.prompts) != 2 ||
-		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 2 {
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'pending'") != 1 {
 		t.Fatalf("dispatch after cancellation = %v, prompts = %v", err, host.prompts)
+	}
+	c.invocation = ""
+	if err := recoverAbandonedWakes(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 3 || host.prompts[2].InvocationID != "" ||
+		host.prompts[2].IdempotencyKey != host.prompts[1].IdempotencyKey ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 2 {
+		t.Fatalf("recovered dispatch prompts = %#v", host.prompts)
 	}
 }
 
@@ -254,11 +269,20 @@ func testAbandonedWakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	applySQL(t, c.db, "UPDATE outbox SET state = 'pending' WHERE target_name = 'api'")
-	requireReconciliation(t, p, c, time.Now())
-	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'lost'") != 2 ||
-		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 ||
-		len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
-		!strings.Contains(host.prompts[0].Message, "Wake to docs: lost") {
+	applySQL(t, c.db, "UPDATE outbox SET attempt = ? WHERE target_name = 'docs'", maxWakeAttempts-1)
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-docs" {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(wakeNoticeInterval+time.Second))
+	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE target_name = 'docs' AND state = 'lost'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'docs' AND outstanding_wake_id IS NOT NULL") != 0 ||
+		len(host.prompts) != 3 || host.prompts[0].SessionID != "sess-api" || host.prompts[2].SessionID != "sess-lead" ||
+		!strings.Contains(host.prompts[2].Message, "Wake to docs: lost") {
 		t.Fatalf("abandoned reservations were not released and reported: %v", host.prompts)
 	}
 }

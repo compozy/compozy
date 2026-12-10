@@ -20,6 +20,7 @@ type wake struct {
 	attempt, firstUnread          int
 	swarmID, target, sessionID    string
 	key, state, author, lastError string
+	origin                        string
 	refuseHumanStop               bool
 	operatorStopped               bool
 }
@@ -58,13 +59,13 @@ func reserveWake(
 
 const wakeSelect = `SELECT o.id, o.swarm_id, o.target_name, COALESCE(m.session_id, ''),
 	o.idempotency_key, o.state, o.attempt, o.first_unread_seq, f.author_name, COALESCE(o.last_error, ''),
-	o.refuse_human_stop, m.operator_stopped
+	o.refuse_human_stop, m.operator_stopped, o.origin
 	FROM outbox o JOIN members m ON m.swarm_id = o.swarm_id AND m.name = o.target_name
 	JOIN messages f ON f.swarm_id = o.swarm_id AND f.seq = o.first_unread_seq`
 
 func (w *wake) scan(scanner interface{ Scan(...any) error }) error {
 	return scanner.Scan(&w.id, &w.swarmID, &w.target, &w.sessionID, &w.key, &w.state, &w.attempt,
-		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop, &w.operatorStopped)
+		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop, &w.operatorStopped, &w.origin)
 }
 
 func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {
@@ -74,11 +75,11 @@ func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {
 }
 
 func claimWake(ctx context.Context, db *swarmStore, w *wake) (bool, error) {
-	result, err := db.ExecContext(ctx, `UPDATE outbox SET state = 'sending', attempt = attempt + 1, last_error = NULL
+	result, err := db.ExecContext(ctx, `UPDATE outbox SET state = 'sending', attempt = attempt + 1, last_error = NULL, origin = ?
 		WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
 		AND EXISTS (SELECT 1 FROM swarms s WHERE s.id = outbox.swarm_id AND s.state = 'open')
 		AND EXISTS (SELECT 1 FROM members m WHERE m.swarm_id = outbox.swarm_id AND m.name = outbox.target_name
-			AND m.state = 'live' AND m.outstanding_wake_id = outbox.id)`, w.id, w.state, w.attempt, w.key)
+			AND m.state = 'live' AND m.outstanding_wake_id = outbox.id)`, w.origin, w.id, w.state, w.attempt, w.key)
 	if err != nil {
 		return false, err
 	}
@@ -145,13 +146,7 @@ func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) err
 
 func recoverWakeReservations(ctx context.Context, db *swarmStore) error {
 	return db.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE outbox SET state = 'lost', last_error = 'lost',
-			settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-			WHERE state = 'pending' AND reason IN ('mention','report')`)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
+		_, err := tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
 			WHERE outstanding_wake_id IN (SELECT id FROM outbox WHERE state = 'lost')`)
 		if err != nil {
 			return err
@@ -169,28 +164,22 @@ func recoverWakeReservations(ctx context.Context, db *swarmStore) error {
 	})
 }
 
-// The lifecycle gate excludes active dispatch and resume loops. Their invocation
-// authority cannot be recreated by the reconciler, so release the reservation and notify.
-func settleAbandonedWakes(ctx context.Context, db *swarmStore, id string, nowMS int64) error {
-	return db.write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE outbox SET state = 'lost', last_error = 'lost',
-			settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-			WHERE swarm_id = ? AND state IN ('pending', 'held') AND reason IN ('mention', 'report')
-			AND EXISTS (SELECT 1 FROM swarms WHERE id = outbox.swarm_id AND state = 'open')`, id)
-		if err != nil {
-			return err
+func abandonedWakeIDs(ctx context.Context, db *swarmStore, id string) (ids []int64, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT o.id FROM outbox o JOIN swarms s ON s.id = o.swarm_id
+		WHERE s.id = ? AND s.state = 'open' AND o.state IN ('pending','held') AND o.reason IN ('mention','report')
+		ORDER BY o.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
 		}
-		count, err := result.RowsAffected()
-		if err != nil || count == 0 {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
-			WHERE swarm_id = ? AND outstanding_wake_id IN
-			(SELECT id FROM outbox WHERE swarm_id = ? AND state = 'lost')`, id, id); err != nil {
-			return err
-		}
-		return scheduleWakeNotice(ctx, tx, id, nowMS)
-	})
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error) {

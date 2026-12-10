@@ -349,6 +349,17 @@ func testStartRepair(t *testing.T) {
 
 func TestPlanAndCallerRoles(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read stored status without making a Host API call or changing rows", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		id := startTestSwarm(t, p, c).SwarmID
+		before := number(t, c.db, "SELECT total_changes()")
+		c.host = nil
+		got, err := status(t.Context(), c, statusInput{})
+		if err != nil || got.SwarmID != id || got.State != stateOpen || number(t, c.db, "SELECT total_changes()") != before {
+			t.Fatalf("status changed the store: %+v, %v", got, err)
+		}
+	})
 	t.Run("Should validate group names and keep the last valid plan", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)

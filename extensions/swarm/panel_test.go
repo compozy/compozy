@@ -71,14 +71,30 @@ func testPanelSharedRefresh(t *testing.T) {
 		}
 	}
 	requirePost(t, c, postInput{Text: "Shared refresh update", RequestID: "shared-refresh"})
-	reads := 0
+	reads, usageReads := 0, 0
 	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
 		reads++
 		return contracts.SessionsAnnotatedListResult{Sessions: []contracts.AnnotatedSessionSummary{lead}, Complete: true}, nil
 	}
-	p.refreshPanelViews(t.Context(), c.workspace)
-	if reads != 1 || updates[0].patchCalls != 1 || updates[1].patchCalls != 1 {
-		t.Fatalf("refresh catalog reads = %d, views updated = %d and %d", reads, updates[0].patchCalls, updates[1].patchCalls)
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsUsageSummary {
+			usageReads++
+			return true, nil
+		}
+		return false, nil
+	}
+	for range 40 {
+		p.queuePanelRefresh(c.workspace)
+	}
+	p.runBackgroundBatch(t.Context(), host)
+	if reads != 1 || usageReads != 1 || updates[0].patchCalls != 1 || updates[1].patchCalls != 1 {
+		t.Fatalf("refresh read catalog %d times and usage %d times, updated %d and %d views",
+			reads, usageReads, updates[0].patchCalls, updates[1].patchCalls)
+	}
+	p.queuePanelRefresh(c.workspace)
+	p.runBackgroundBatch(t.Context(), host)
+	if usageReads != 1 {
+		t.Fatalf("unchanged turns caused %d usage reads", usageReads)
 	}
 }
 
@@ -137,6 +153,7 @@ func testPanelAttention(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(source.Tree, &open) {
 		t.Fatalf("open and read differ: open = %+v, read = %+v, error = %v", open, source.Tree, err)
 	}
+	requireReconciliation(t, p, c, time.Now())
 	status, err := status(t.Context(), c, statusInput{SwarmID: id})
 	if err != nil {
 		t.Fatal(err)

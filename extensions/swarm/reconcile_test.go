@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -17,7 +18,8 @@ import (
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
 	t.Run("Should latch an operator stop and preserve the roster through lead archive and unarchive", testReconcileLead)
-	t.Run("Should preserve members when the lead leaves the catalog and finish on confirmed deletion", testMissingLead)
+	t.Run("Should preserve members until an operator confirms finish after the lead leaves the catalog", testMissingLead)
+	t.Run("Should let a post commit while reconciliation reads usage from the host", testReconcileHostDoesNotFencePost)
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
 	t.Run("Should remove only an orphan checkout with a distinct landing checkout", testReconcileOrphanCheckout)
@@ -129,7 +131,45 @@ func testMissingLead(t *testing.T) {
 	if err := p.reconcileWorkspace(t.Context(), c.workspace, host, now, &frame); err != nil {
 		t.Fatal(err)
 	}
+	assertReconcileState(t, c.db, id, statePaused)
+	if len(host.retired) != 0 {
+		t.Fatalf("lead deletion retired members: %v", host.retired)
+	}
+	operator := c
+	operator.caller = sdk.ToolCaller{Kind: callerHuman}
+	if _, err := finish(t.Context(), operator, finishInput{controlInput: controlInput{SwarmID: id}, Summary: "Lead deleted."}); err != nil {
+		t.Fatal(err)
+	}
 	assertReconcileState(t, c.db, id, stateFinished)
+}
+
+func testReconcileHostDoesNotFencePost(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		close(started)
+		<-release
+		return true, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- p.reconcileWorkspace(ctx, c.workspace, host, time.Now(), nil) }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	got, err := post(ctx, c, postInput{Text: "Posted during reconciliation", RequestID: "during-reconcile"})
+	if err != nil || got.Seq == 0 {
+		t.Fatalf("post blocked behind background host I/O: %+v, %v", got, err)
+	}
 }
 
 func testReconcileMember(t *testing.T) {

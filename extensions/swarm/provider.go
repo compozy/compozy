@@ -30,12 +30,11 @@ type sessionHost interface {
 }
 
 type provider struct {
-	stores       *stores
-	intents      swarmLocks
-	changes      chan sdk.SessionChangedNotification
-	panelChanges chan string
-	panelViews   sync.Map
-	panelBadges  map[string]contracts.PanelsBadgeParams
+	stores      *stores
+	intents     swarmLocks
+	background  backgroundWork
+	panelViews  sync.Map
+	panelBadges map[string]contracts.PanelsBadgeParams
 }
 
 type call struct {
@@ -117,8 +116,6 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 		stores: &stores{
 			paths: config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
 		},
-		changes:      make(chan sdk.SessionChangedNotification, 32),
-		panelChanges: make(chan string, 32),
 	}
 	defer func() { err = errors.Join(err, p.stores.close()) }()
 	ext, err := newProvider(p, sdk.WithStdio(stdin, stdout), sdk.WithStderr(stderr))

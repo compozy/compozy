@@ -70,6 +70,10 @@ func panelSwarmState(r statusResult) *contracts.PanelState {
 			word = "Paused · Spend limit reached"
 		case "operator_stopped":
 			word = "Paused · Lead stopped"
+		case leadArchivedCause:
+			word = "Paused · Lead archived"
+		case leadUnavailableCause:
+			word = "Paused · Lead unavailable"
 		case "finish":
 			word = "Finishing"
 		}
