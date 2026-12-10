@@ -93,6 +93,7 @@ vi.mock("@/systems/session", () => ({
     mocks.sessionCommands(...args);
     return { catalog: [], isPending: false, refetch: vi.fn() };
   },
+  useSessionCommandCatalog: () => ({ data: undefined, isLoading: false }),
   useSessionGoalHeader: () => ({
     hasLiveGoal: mocks.hasLiveGoal,
     onApprove: vi.fn(),
