@@ -15,6 +15,31 @@ import (
 //nolint:revive,staticcheck // This sentinel is the exact public message required by the session message contract.
 var ErrSessionMessageHopLimit = errors.New("Message chain limit reached (8 hops). Ask the operator to continue.")
 
+func prepareSendPromptOrigin(req *promptRequest, opts SendPromptOpts, mode BusyInputMode) (BusyInputMode, error) {
+	origin := acp.ClonePromptOriginMeta(opts.Origin)
+	req.meta.Origin = origin
+	req.notifyOnComplete = opts.NotifyOnComplete
+	if origin == nil {
+		if opts.NotifyOnComplete {
+			return mode, errors.New("session: notify_on_complete requires origin")
+		}
+		return mode, nil
+	}
+	origin.NotifyOnComplete = opts.NotifyOnComplete
+	if origin.Hop > acp.MaxSessionMessageHops {
+		return mode, ErrSessionMessageHopLimit
+	}
+	if err := origin.Validate(); err != nil {
+		return mode, err
+	}
+	req.supersede = !origin.IsComponent() && opts.Supersede
+	if origin.IsSessionMessage() {
+		origin.AfterTurnOnly = opts.WhenBusyQueue
+		mode = agentBusyInputMode(mode)
+	}
+	return mode, nil
+}
+
 func encodePromptOrigin(origin *acp.PromptOriginMeta) (json.RawMessage, error) {
 	if origin == nil {
 		return nil, nil

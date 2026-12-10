@@ -141,44 +141,56 @@ func (v *swarmPanelView) messageRange(
 	if err != nil {
 		return err
 	}
-	if err := updates.Collection(collection); err != nil {
+	if err := v.publishMessageRange(updates, block, page, collection); err != nil {
 		return err
 	}
-	recordMessageCollection(block, collection, page.items)
 	query.first, query.last = block.Window.First, block.Window.Last
 	v.input.messages = query
-	return v.patchMessageRange(updates, block, page, collection.Op == panelCollectionPrepend)
+	return nil
+}
+
+func (v *swarmPanelView) publishMessageRange(
+	updates sdk.PanelSession, block *contracts.PanelBlock, page panelMessagePage, collection contracts.ViewCollection,
+) error {
+	window := page.window
+	window.First, window.Last = *collection.FirstSeq, *collection.LastSeq
+	var label string
+	items := page.items
+	switch {
+	case collection.Op == panelCollectionPrepend:
+		label = block.Label
+		items = append(items, block.Items...)
+	case page.more:
+		label = "Go to newest"
+	}
+	if window.HasEarlier != block.Window.HasEarlier || window.Total != block.Window.Total || label != block.Label {
+		if err := v.patchMessageRange(updates, collection, window, label); err != nil {
+			return err
+		}
+	} else if err := updates.Collection(collection); err != nil {
+		return err
+	}
+	block.Items, block.Window, block.Label = items, &window, label
+	return nil
 }
 
 func (v *swarmPanelView) patchMessageRange(
-	updates sdk.PanelSession, block *contracts.PanelBlock, p panelMessagePage, prepended bool,
+	updates sdk.PanelSession, collection contracts.ViewCollection, window contracts.PanelWindow, label string,
 ) error {
 	tab := slices.IndexFunc(v.tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == messagesTab })
 	path := "/tabs/" + strconv.Itoa(tab) + "/blocks/0"
-	window := *block.Window
-	window.HasEarlier, window.Total = p.window.HasEarlier, p.window.Total
-	var ops []contracts.PatchOp
-	if window != *block.Window {
-		ops = append(ops, contracts.PatchOp{Op: "replace", Path: path + "/window", Value: panelJSON(window)})
+	ops := []contracts.PatchOp{
+		{Op: "replace", Path: path + "/window", Value: panelJSON(window)},
+		{Op: "add", Path: path + "/label", Value: panelJSON(label)},
 	}
-	label := block.Label
-	if !prepended {
-		label = ""
-		if p.more {
-			label = "Go to newest"
+	if collection.Op == panelCollectionPrepend {
+		for _, item := range slices.Backward(collection.Items) {
+			ops = append(ops, contracts.PatchOp{Op: "add", Path: path + "/items/0", Value: item})
 		}
+	} else {
+		ops = append(ops, contracts.PatchOp{Op: "add", Path: path + "/items", Value: panelJSON(collection.Items)})
 	}
-	if label != block.Label {
-		ops = append(ops, contracts.PatchOp{Op: "add", Path: path + "/label", Value: panelJSON(label)})
-	}
-	if len(ops) == 0 {
-		return nil
-	}
-	if err := updates.Patch(ops...); err != nil {
-		return err
-	}
-	block.Window, block.Label = &window, label
-	return nil
+	return updates.Patch(ops...)
 }
 
 func messageCollection(
@@ -221,16 +233,6 @@ func canPrependMessages(block *contracts.PanelBlock, p panelMessagePage) (bool, 
 		return false, err
 	}
 	return len(prefix)+len(suffix) <= panelFeedBytes, nil
-}
-
-func recordMessageCollection(
-	block *contracts.PanelBlock, change contracts.ViewCollection, items []contracts.PanelItem,
-) {
-	if change.Op == panelCollectionPrepend {
-		items = append(items, block.Items...)
-	}
-	block.Items = items
-	block.Window.First, block.Window.Last = *change.FirstSeq, *change.LastSeq
 }
 
 func messagesBlock(tree contracts.Panel) *contracts.PanelBlock {

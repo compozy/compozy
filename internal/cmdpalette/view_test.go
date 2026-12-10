@@ -484,9 +484,9 @@ func TestViewProgramSessions(t *testing.T) {
 		t.Parallel()
 		testViewSessionVisibility(t)
 	})
-	t.Run("Should deliver the full tree that answers a panel resync inside the frame limit", func(t *testing.T) {
+	t.Run("Should pace panel updates and deliver resync recovery immediately", func(t *testing.T) {
 		t.Parallel()
-		testPanelViewResyncFrameLimit(t)
+		testPanelViewFrameLimit(t)
 	})
 
 	t.Run("Should emit the correlated programmable-view lifecycle [IT-033]", func(t *testing.T) {
@@ -936,65 +936,6 @@ func testViewSessionResync(t *testing.T) {
 		frame.Revision != full.Revision {
 		t.Fatalf("recovered subscriber received %+v, want full frame %q", frame, full.Revision)
 	}
-}
-
-func testPanelViewResyncFrameLimit(t *testing.T) {
-	t.Helper()
-	now := time.Unix(1000, 0)
-	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
-	service := testProgramViewService(
-		t, testProgramViewClients("client-a"), program, WithClock(func() time.Time { return now }),
-	)
-	opened, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
-		ProfileLens: testProfileLens, Workspace: "workspace-a", Client: "client-a", AttachmentToken: "token-a",
-		View: "swarm", Capabilities: []string{ViewCapabilityResync},
-		Panel: &BoundPanelView{
-			Extension: "notes",
-			Session:   extensionprotocol.PanelSessionContext{ID: "sess-panel"},
-			Accept: func(previous *extensionprotocol.Panel, frame ViewFrame) (*extensionprotocol.Panel, error) {
-				if frame.Payload != nil {
-					return frame.Payload.Panel, nil
-				}
-				return previous, nil
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := SessionToken{ViewSession: opened.Token.ViewSession, AttachmentToken: "token-a"}
-	t.Cleanup(func() {
-		if err := service.CloseSession(context.WithoutCancel(t.Context()), client, "test_complete"); err != nil {
-			t.Errorf("close view session: %v", err)
-		}
-	})
-	_, frames, cancel, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancel()
-	extension := SessionToken{ViewSession: client.ViewSession, Extension: "notes"}
-
-	// The clock stands still, so every frame after the open frame is inside the 100 ms window.
-	unsolicited := testPanelViewFrame(client.ViewSession, "vr_2", 0, 0)
-	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, unsolicited), "frame")
-
-	event := ViewEvent{Handler: ViewEventResync, Revision: opened.FirstFrame.Revision, Seq: 1}
-	if err := service.AdmitEvent(t.Context(), client, event); err != nil {
-		t.Fatalf("admit resync: %v", err)
-	}
-	call := <-program.events
-	recovery := testPanelViewFrame(client.ViewSession, "vr_3", call.event.Generation, call.event.Seq)
-	if err := service.PublishFrame(t.Context(), extension, recovery); err != nil {
-		t.Fatalf("publish resync recovery frame inside the frame limit: %v", err)
-	}
-	if frame := readTransportTestFrame(t, frames); frame.Payload == nil || frame.Payload.Panel == nil {
-		t.Fatalf("subscriber received %+v, want the full recovery tree", frame)
-	}
-
-	// One resync admits one recovery frame; the limit applies again after it.
-	next := testPanelViewFrame(client.ViewSession, "vr_4", call.event.Generation, call.event.Seq)
-	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, next), "frame")
 }
 
 func testViewSessionCollection(t *testing.T) {

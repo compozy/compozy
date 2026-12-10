@@ -65,10 +65,22 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 		s.viewSessionMu.Unlock()
 		return ErrViewBusy
 	}
+	flightCtx := s.startViewEventFlightLocked(session, &event, control, coalescible)
+	extension := session.extension
+	s.viewSessionMu.Unlock()
+
+	go s.watchViewEventDeadline(flightCtx, session, event.Generation)
+	go s.runViewEvent(flightCtx, session, extension, event, coalescible)
+	return nil
+}
+
+func (s *Service) startViewEventFlightLocked(
+	session *viewSession, event *ViewEvent, control string, coalescible bool,
+) context.Context {
 	session.lastSeq = event.Seq
 	session.nextGeneration++
 	event.Generation = session.nextGeneration
-	s.applyViewControlEventLocked(session, control, event)
+	s.applyViewControlEventLocked(session, control, *event)
 	event.ViewSession = session.id
 	if session.panel != nil {
 		event.Revision = session.currentRevision
@@ -85,12 +97,7 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	} else {
 		session.actions[event.Generation] = flight
 	}
-	extension := session.extension
-	s.viewSessionMu.Unlock()
-
-	go s.watchViewEventDeadline(flightCtx, session, event.Generation)
-	go s.runViewEvent(flightCtx, session, extension, event, coalescible)
-	return nil
+	return flightCtx
 }
 
 func (s *Service) checkViewEventLocked(session *viewSession, event ViewEvent) (string, error) {
@@ -185,47 +192,68 @@ func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame Vi
 	if validated.ViewSession != session.id {
 		return ErrViewSessionForbidden
 	}
+	for {
+		delay, err := s.tryPublishViewFrame(ctx, session, validated)
+		if err != nil || delay == 0 {
+			return err
+		}
+		if err := waitForPanelFrame(ctx, session.ctx, delay); err != nil {
+			return err
+		}
+	}
+}
 
+func (s *Service) tryPublishViewFrame(
+	ctx context.Context,
+	session *viewSession,
+	frame ViewFrame,
+) (time.Duration, error) {
 	s.viewSessionMu.Lock()
 	defer s.viewSessionMu.Unlock()
 	if s.viewSessions[session.id] != session {
-		return ErrViewSessionGone
+		return 0, ErrViewSessionGone
 	}
-	if err := validateViewFrameCausalityLocked(session, validated); err != nil {
-		return err
+	if err := ctx.Err(); session.panel != nil && err != nil {
+		return 0, err
 	}
-	if err := validateViewCollectionRevision(session, validated.Collection); err != nil {
-		return err
+	if err := validateViewFrameCausalityLocked(session, frame); err != nil {
+		return 0, err
 	}
-	if session.resyncGeneration != 0 && validated.Generation >= session.resyncGeneration && validated.Payload == nil {
-		return viewValidationError("payload", "the next frame after resync requires a full payload")
+	if err := validateViewCollectionRevision(session, frame.Collection); err != nil {
+		return 0, err
 	}
-	if validated.Patch != nil {
-		if strings.TrimSpace(validated.Patch.ViewID) != session.view {
-			return fmt.Errorf(
+	if session.resyncGeneration != 0 && frame.Generation >= session.resyncGeneration && frame.Payload == nil {
+		return 0, viewValidationError("payload", "the next frame after resync requires a full payload")
+	}
+	if frame.Patch != nil {
+		if strings.TrimSpace(frame.Patch.ViewID) != session.view {
+			return 0, fmt.Errorf(
 				"cmd palette view: patch view %q does not match session %q",
-				validated.Patch.ViewID,
+				frame.Patch.ViewID,
 				session.view,
 			)
 		}
-		if validated.Patch.From != session.currentRevision {
-			return fmt.Errorf(
+		if frame.Patch.From != session.currentRevision {
+			return 0, fmt.Errorf(
 				"cmd palette view: patch revision %q does not match %q",
-				validated.Patch.From,
+				frame.Patch.From,
 				session.currentRevision,
 			)
 		}
 	}
-	if err := s.acceptBoundPanelFrameLocked(session, validated); err != nil {
-		return err
+	if delay := session.panelFrameDelayLocked(frame); delay > 0 {
+		return delay, nil
+	}
+	if err := s.acceptBoundPanelFrameLocked(session, frame); err != nil {
+		return 0, err
 	}
 	if session.isTranscript() {
-		if err := applyTranscriptFrameLocked(session, &validated); err != nil {
-			return err
+		if err := applyTranscriptFrameLocked(session, &frame); err != nil {
+			return 0, err
 		}
 	}
-	s.acceptViewFrameLocked(session, validated)
-	return nil
+	s.acceptViewFrameLocked(session, frame)
+	return 0, nil
 }
 
 // AckEffects fences acknowledged effect ids from every replay path.

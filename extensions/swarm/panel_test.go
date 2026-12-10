@@ -206,18 +206,46 @@ func testPanelMessagesAndMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	collection := updates.collection
-	if collection.Block != messagesFeed || collection.Op != "reset" || len(collection.Items) != 50 ||
-		collection.FirstSeq == nil || *collection.FirstSeq != 1 ||
-		collection.LastSeq == nil || *collection.LastSeq != 50 {
-		t.Fatalf("range = %+v", collection)
+	if updates.collection.Block != "" || updates.patchCalls != 1 {
+		t.Fatalf(
+			"range published collection %q and %d patches, want one patch",
+			updates.collection.Block,
+			updates.patchCalls,
+		)
 	}
-	if !slices.ContainsFunc(updates.patch, func(op contracts.PatchOp) bool {
-		var window contracts.PanelWindow
-		return strings.HasSuffix(op.Path, "/window") && json.Unmarshal(op.Value, &window) == nil &&
-			window.Total == 300 && !window.HasEarlier && window.First == 1 && window.Last == 50
-	}) {
-		t.Fatalf("range metadata patch = %+v", updates.patch)
+	assertMessageRangePatch(t, updates.patch)
+}
+
+func assertMessageRangePatch(t *testing.T, ops []contracts.PatchOp) {
+	t.Helper()
+	var result contracts.PanelBlock
+	for _, op := range ops {
+		var dest any
+		switch {
+		case strings.HasSuffix(op.Path, "/window"):
+			dest = &result.Window
+		case strings.HasSuffix(op.Path, "/items"):
+			dest = &result.Items
+		case strings.HasSuffix(op.Path, "/label"):
+			dest = &result.Label
+		default:
+			t.Fatalf("unexpected range patch path %q", op.Path)
+		}
+		if err := json.Unmarshal(op.Value, dest); err != nil {
+			t.Fatalf("decode %s: %v", op.Path, err)
+		}
+	}
+	wantWindow := contracts.PanelWindow{First: 1, Last: 50, Total: 300}
+	if result.Window == nil || *result.Window != wantWindow || result.Label != "Go to newest" {
+		t.Fatalf("range navigation = %+v, %q", result.Window, result.Label)
+	}
+	if len(result.Items) != 50 {
+		t.Fatalf("range returned %d items, want 50", len(result.Items))
+	}
+	for i, item := range result.Items {
+		if item.Number == nil || *item.Number != int64(i+1) {
+			t.Fatalf("range item %d = %+v", i, item)
+		}
 	}
 }
 
@@ -338,6 +366,7 @@ type panelTestUpdates struct {
 	sdk.PanelSession
 	collection contracts.ViewCollection
 	patch      []contracts.PatchOp
+	patchCalls int
 }
 
 func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
@@ -346,6 +375,7 @@ func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
 }
 
 func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
+	u.patchCalls++
 	u.patch = append(u.patch, ops...)
 	return nil
 }

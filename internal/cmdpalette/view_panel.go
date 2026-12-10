@@ -47,14 +47,31 @@ func ApplyPanelPatch(tree *extensionprotocol.Panel, patch ViewPatch) (*extension
 	return result, nil
 }
 
+const panelFrameInterval = time.Second / 10
+
+func (session *viewSession) panelFrameDelayLocked(frame ViewFrame) time.Duration {
+	if session.panel == nil || session.lastPanelFrame.IsZero() || resyncRecoveryFrame(session, frame) {
+		return 0
+	}
+	return max(0, time.Until(session.lastPanelFrame.Add(panelFrameInterval)))
+}
+
+func waitForPanelFrame(ctx, sessionCtx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-sessionCtx.Done():
+		return ErrViewSessionGone
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (s *Service) acceptBoundPanelFrameLocked(session *viewSession, frame ViewFrame) error {
 	if session.panel == nil {
 		return nil
-	}
-	now := s.now()
-	if !resyncRecoveryFrame(session, frame) && !session.lastPanelFrame.IsZero() &&
-		now.Sub(session.lastPanelFrame) < time.Second/10 {
-		return viewValidationError("frame", "panel exceeds 10 frames per second")
 	}
 	if frame.Patch != nil && frame.Patch.To != frame.Revision {
 		return viewValidationError("patch.to", "must match the frame revision")
@@ -68,7 +85,7 @@ func (s *Service) acceptBoundPanelFrameLocked(session *viewSession, frame ViewFr
 	}
 	session.panelTree = tree
 	session.panelPreviousRevision, session.panelRevision = session.panelRevision, revision
-	session.lastPanelFrame = now
+	session.lastPanelFrame = time.Now()
 	return nil
 }
 

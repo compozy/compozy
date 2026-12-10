@@ -127,7 +127,8 @@ elsewhere in the provider, and release it from your `Close` handler. Use `ev.Upd
 inside an event callback so the host can correlate it with the triggering event.
 
 - Use `panel.Diff(previous, next)` with `Updates.Patch(ops...)` for tree changes. Patch paths start at
-  the tree root, for example `/header/state/word`.
+  the tree root, for example `/header/state/word`. Include both the items and the window metadata
+  in one patch when an update changes them together.
 - When the host advertises `collection`, use `Append`, `Prepend` or `ReplaceRange` to update a
   feed with a stable block ID. Range bounds are inclusive. `Collection` accepts the generated frame
   body for a list or feed operation. A list update targets a list with one group.
@@ -138,7 +139,9 @@ inside an event callback so the host can correlate it with the triggering event.
   `search`, `focus`, `replay`, `visibility` and `resync` events.
 - Declare the `view/patch` permission for live updates. The host validates frames before delivery.
   Keep each frame within 256 KiB and each feed or list window within 200 items. A panel can have
-  up to 1,500 blocks and eight tabs. A view session accepts up to ten frames per second.
+  up to 1,500 blocks and eight tabs. A view session delivers up to ten ordinary frames per second.
+  If a publication arrives early, it waits for the next slot and is checked against the current
+  session revision before delivery. A full tree answering `resync` can arrive immediately.
 - Declare `panels/badge` in `permissions.requires` to update your extension's panel badge. The
   permission appears under Panels in extension consent.
 

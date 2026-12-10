@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
-
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -179,24 +177,9 @@ func (m *Manager) prepareSendPrompt(
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	req.meta.Origin = acp.ClonePromptOriginMeta(opts.Origin)
-	req.notifyOnComplete = opts.NotifyOnComplete
-	if req.meta.Origin == nil && opts.NotifyOnComplete {
-		return sendPromptPreparation{}, nil, errors.New("session: notify_on_complete requires origin")
-	}
-	if req.meta.Origin != nil {
-		req.meta.Origin.NotifyOnComplete = opts.NotifyOnComplete
-		if req.meta.Origin.Hop > acp.MaxSessionMessageHops {
-			return sendPromptPreparation{}, nil, ErrSessionMessageHopLimit
-		}
-		if err := req.meta.Origin.Validate(); err != nil {
-			return sendPromptPreparation{}, nil, err
-		}
-		req.supersede = !req.meta.Origin.IsComponent() && opts.Supersede
-		if req.meta.Origin.IsSessionMessage() {
-			req.meta.Origin.AfterTurnOnly = opts.WhenBusyQueue
-			mode = agentBusyInputMode(mode)
-		}
+	mode, err = prepareSendPromptOrigin(&req, opts, mode)
+	if err != nil {
+		return sendPromptPreparation{}, nil, err
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)

@@ -75,8 +75,9 @@ originals. An item can include a `time` in ISO 8601.
 
 A web `feed` sends `range` `{block, first, last}`, `filter` `{block, filters}`,
 `search` `{block, query}` and `focus` `{block, read_through}` events. Answer a
-range with `Prepend`, `ReplaceRange` or a collection reset. Update the window
-metadata after the item frame. Answer a filter or a search with the
+range with `Prepend`, `ReplaceRange` or a collection reset when only the items
+and range bounds change. When navigation metadata also changes, send the items
+and metadata in one patch. Answer a filter or a search with the
 matching items and set `window.total` to the match count. A filter whose ID or
 label names an item author shows as a member chip. Prefix the ID with `member:`
 to show the chip even before that author posts. Other filters show in a kind
@@ -96,6 +97,7 @@ row ID. Closing the details sends an empty member ID.
 To author a panel, register its program with Go `Extension.SessionPanel` and
 the `sdk/go/panel` builders, or TypeScript `extension.sessionPanel` and
 `panelBlocks`. The React extension SDK exposes the same TypeScript builders.
-Declare `view/patch` when the program sends live frames. Reply to `resync`
-with the full tree using the event's update handle. See the site extension
+Declare `view/patch` when the program sends live frames. An ordinary publication
+can wait for the next slot under the ten-frames-per-second limit. Reply to
+`resync` with the full tree using the event's update handle. See the site extension
 guide, **Session Panels**, for a complete activity panel.

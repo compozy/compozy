@@ -60,7 +60,10 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 10. Open Messages while members post. Verify the day divider and message
     numbers, then combine a member filter, a kind filter, and a search.
     Inspect a citation outside the loaded window, load earlier messages to
-    the start, and return to the newest. Navigate the position rail by pointer
+    the start, and return to the newest. At the start, verify that **Load earlier**
+    disappears when the earliest message arrives. Change filters and select a
+    range in quick succession and verify the feed and navigation reflect the
+    final selection without a reload. Navigate the position rail by pointer
     and keyboard, including the unread tick and a preview tooltip. Mark the
     feed read, reopen it, and verify the unread count only includes later
     messages. Pause, send a message to a group, and verify the composer explains that

@@ -132,12 +132,7 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSess
 	}
 	switch request.Surface {
 	case ViewSurfaceTranscript:
-		if request.Panel != nil || request.Owner.Kind != ViewOwnerTranscriptBlock || request.Owner.SessionID == "" ||
-			request.Owner.BlockID == "" || request.View == "" || request.Extension == "" ||
-			request.ProfileLens.IsAggregate() {
-			return ErrViewSessionForbidden
-		}
-		return nil
+		return validateTranscriptViewOpen(request)
 	case "", ViewSurfacePalette:
 		if request.Owner != (ViewSessionOwner{}) && request.Owner != (ViewSessionOwner{Kind: ViewOwnerPaletteClient}) {
 			return ErrViewSessionForbidden
@@ -147,6 +142,15 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSess
 	}
 	if s.clients == nil || strings.TrimSpace(request.AttachmentToken) == "" {
 		return ErrClientUnauthorized
+	}
+	return nil
+}
+
+func validateTranscriptViewOpen(request *ViewSessionOpenRequest) error {
+	if request.Panel != nil || request.Owner.Kind != ViewOwnerTranscriptBlock || request.Owner.SessionID == "" ||
+		request.Owner.BlockID == "" || request.View == "" || request.Extension == "" ||
+		request.ProfileLens.IsAggregate() {
+		return ErrViewSessionForbidden
 	}
 	return nil
 }
