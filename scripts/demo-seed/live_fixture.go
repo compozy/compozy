@@ -208,8 +208,8 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 	return steps
 }
 
-func mockTurns() []map[string]any {
-	turns := pixSwarmTurns()
+func mockTurns(compozyPath string) []map[string]any {
+	turns := pixSwarmTurns(compozyPath)
 	for _, scenario := range liveScenarios {
 		if scenario.behavior == liveSwarm {
 			continue
@@ -242,7 +242,7 @@ func configOption(id, name, current string, values ...string) map[string]any {
 	return map[string]any{"id": id, fieldName: name, "current": current, "values": choices}
 }
 
-func mockAgent(name, provider, model string) map[string]any {
+func mockAgent(name, provider, model string, turns []map[string]any) map[string]any {
 	modes := []string{"default", "plan", "bypassPermissions"}
 	if provider == "codex" {
 		modes = []string{"default", "plan", "agent", "agent-full-access"}
@@ -254,16 +254,17 @@ func mockAgent(name, provider, model string) map[string]any {
 			configOption("mode", "Mode", "default", modes...),
 			configOption("reasoning_effort", "Effort", "medium", "low", "medium", "high", "xhigh"),
 		},
-		"turns": mockTurns(),
+		"turns": turns,
 	}
 }
 
-func mockFixture() ([]byte, error) {
+func mockFixture(compozyPath string) ([]byte, error) {
+	turns := mockTurns(compozyPath)
 	return json.MarshalIndent(map[string]any{
 		"version": 2,
 		"agents": []map[string]any{
-			mockAgent(mockClaudeAgent, "claude", mockClaudeModel),
-			mockAgent(mockCodexAgent, "codex", mockCodexModel),
+			mockAgent(mockClaudeAgent, "claude", mockClaudeModel, turns),
+			mockAgent(mockCodexAgent, "codex", mockCodexModel, turns),
 		},
 	}, "", "  ")
 }

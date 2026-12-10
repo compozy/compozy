@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 
 const session = process.env.COMPOZY_SESSION_ID;
 if (!session) throw new Error("Run the decision check in the Swarm lead session.");
-const command = process.env.COMPOZY_BIN || "compozy";
+const [command, ...required] = process.argv.slice(2);
 const raw = execFileSync(
   command,
   [
@@ -22,7 +22,6 @@ const raw = execFileSync(
 const status = JSON.parse(raw).result?.structured;
 if (status?.lead_session_id !== session)
   throw new Error("This session does not own the Pix review.");
-const required = process.argv.slice(2);
 const pending = required.filter(
   name =>
     !status.members.some(member => member.name === name && member.assignment?.state === "finished")

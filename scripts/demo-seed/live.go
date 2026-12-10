@@ -109,7 +109,7 @@ func nestedTable(root map[string]any, keys ...string) map[string]any {
 // configureMockProviders routes the seeded agents' providers to the mock and returns the undo.
 func (r *liveRun) configureMockProviders() (func() error, error) {
 	fixturePath := filepath.Join(r.options.home, "demo-live-fixture.json")
-	fixture, err := mockFixture()
+	fixture, err := mockFixture(r.options.compozy)
 	if err != nil {
 		return nil, fmt.Errorf("demo seed: build live fixture: %w", err)
 	}

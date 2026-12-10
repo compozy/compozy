@@ -122,9 +122,9 @@ func pixDone(name, summary string) map[string]any {
 	return swarmStep("done", "done-"+name, map[string]any{fieldSummary: summary, swarmRequestID: "pix-done-" + name})
 }
 
-func pixDecision(name, prompt, summary string) map[string]any {
+func pixDecision(compozyPath, name, prompt, summary string) map[string]any {
 	team := slices.Concat(pixTriageTeam, pixRecoveryTeam)
-	args := []string{"evidence/decision-ready.mjs"}
+	args := []string{"evidence/decision-ready.mjs", compozyPath}
 	for _, member := range team {
 		args = append(args, member.name)
 	}
@@ -152,7 +152,7 @@ func pixDecision(name, prompt, summary string) map[string]any {
 	}
 }
 
-func pixSwarmTurns() []map[string]any {
+func pixSwarmTurns(compozyPath string) []map[string]any {
 	turns := []map[string]any{
 		pixStaffedTurn(
 			"triage-pix",
@@ -185,16 +185,23 @@ func pixSwarmTurns() []map[string]any {
 	}
 	turns = append(turns, pixInvestigationTurns()...)
 	turns = append(turns, pixRecoveryTurns()...)
-	return append(turns,
+	return append(
+		turns,
 		pixDecision(
+			compozyPath,
 			"approve",
 			pixApprove,
 			"Decision: authorize Costa at 5% for 30 minutes. Serra stays at 0%. Traffic watches "+
 				"latency and timeouts. Ledger watches duplicate debits and drift. Halt intake on any "+
 				"breach.",
 		),
-		pixDecision("hold", pixHold, "Decision: hold both routes at 0%. Release owns the hold. Retain the replay and "+
-			"reconciliation evidence for the next review."),
+		pixDecision(
+			compozyPath,
+			"hold",
+			pixHold,
+			"Decision: hold both routes at 0%. Release owns the hold. Retain the replay and "+
+				"reconciliation evidence for the next review.",
+		),
 		pixTurn(
 			"read-swarm-feed",
 			"Read them with ext__swarm__read.",
