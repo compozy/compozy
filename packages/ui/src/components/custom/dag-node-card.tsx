@@ -52,6 +52,61 @@ const STATUS_TO_GLYPH: Record<DagNodeStatus, StateGlyphState> = {
   queued: "queued",
 };
 
+function dataFlag(on: boolean): "true" | undefined {
+  return on ? "true" : undefined;
+}
+
+function surfaceClass(status: DagNodeStatus, selected: boolean): string {
+  if (selected) return "border-line-focus bg-selected text-fg-strong shadow-card";
+  if (status === "running") return "border-line-strong bg-surface-2 text-fg-strong";
+  if (status === "done") return "border-line bg-canvas text-fg hover:border-line-strong";
+  return "border-line bg-canvas-soft text-fg hover:border-line-strong";
+}
+
+/** Pure class resolver for the card shell: size, surface, queued dash and dimming. */
+function dagNodeCardClass({
+  status,
+  selected,
+  dimmed,
+  compact,
+}: {
+  status: DagNodeStatus;
+  selected: boolean;
+  dimmed: boolean;
+  compact: boolean;
+}): string {
+  return cn(
+    "relative flex min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors duration-fast ease-out motion-reduce:transition-none",
+    compact ? "w-[124px] gap-1 px-2.5 py-1.5" : "w-[124px] gap-1 px-2.5 py-2",
+    surfaceClass(status, selected),
+    status === "queued" && !selected && "border-dashed",
+    dimmed && !selected && "opacity-40"
+  );
+}
+
+function DagNodeReturnsBadge({ returns }: { returns: number }) {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-pill bg-surface-2 px-1 py-0.5 text-micro text-muted-foreground tabular-nums"
+      data-slot="dag-node-card-returns"
+      title={returnsLabel(returns)}
+    >
+      <RotateCcw aria-hidden="true" className="size-2.5" />
+      <span aria-hidden="true">{returns}</span>
+      <span className="sr-only">{returnsLabel(returns)}</span>
+    </span>
+  );
+}
+
+function DagNodeFooter({ avatar, meta }: { avatar?: ReactNode; meta?: string }) {
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
+      {avatar ? <span className="shrink-0">{avatar}</span> : null}
+      {meta ? <span className="min-w-0 truncate font-mono text-mono-id">{meta}</span> : null}
+    </div>
+  );
+}
+
 /**
  * Calm fixed-width dependency DAG node card. Shows status, group, and a readable 13 px
  * plain title by default; technical IDs, commits, and session owners open in the detail card.
@@ -71,25 +126,14 @@ export function DagNodeCard({
   className,
 }: DagNodeCardProps) {
   const glyph = STATUS_TO_GLYPH[status];
+  const showFooter = !compact && Boolean(avatar || meta);
+  const mutedTitle = status === "queued" && !selected;
 
   return (
     <div
-      className={cn(
-        "relative flex min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors duration-fast ease-out motion-reduce:transition-none",
-        compact ? "w-[124px] gap-1 px-2.5 py-1.5" : "w-[124px] gap-1 px-2.5 py-2",
-        selected
-          ? "border-line-focus bg-selected text-fg-strong shadow-card"
-          : status === "running"
-            ? "border-line-strong bg-surface-2 text-fg-strong"
-            : status === "done"
-              ? "border-line bg-canvas text-fg hover:border-line-strong"
-              : "border-line bg-canvas-soft text-fg hover:border-line-strong",
-        status === "queued" && !selected && "border-dashed",
-        dimmed && !selected && "opacity-40",
-        className
-      )}
-      data-critical={critical ? "true" : undefined}
-      data-selected={selected ? "true" : undefined}
+      className={cn(dagNodeCardClass({ status, selected, dimmed, compact }), className)}
+      data-critical={dataFlag(critical)}
+      data-selected={dataFlag(selected)}
       data-slot="dag-node-card"
       data-status={status}
       title={code ? `${code}: ${title}` : title}
@@ -118,30 +162,15 @@ export function DagNodeCard({
         <span
           className={cn(
             "min-w-0 flex-1 truncate text-small-body leading-snug font-medium",
-            status === "queued" && !selected ? "text-muted-foreground" : "text-fg-strong"
+            mutedTitle ? "text-muted-foreground" : "text-fg-strong"
           )}
         >
           {title}
         </span>
-        {returns > 0 ? (
-          <span
-            className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-pill bg-surface-2 px-1 py-0.5 text-micro text-muted-foreground tabular-nums"
-            data-slot="dag-node-card-returns"
-            title={returnsLabel(returns)}
-          >
-            <RotateCcw aria-hidden="true" className="size-2.5" />
-            <span aria-hidden="true">{returns}</span>
-            <span className="sr-only">{returnsLabel(returns)}</span>
-          </span>
-        ) : null}
+        {returns > 0 ? <DagNodeReturnsBadge returns={returns} /> : null}
       </div>
 
-      {!compact && (avatar || meta) ? (
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
-          {avatar ? <span className="shrink-0">{avatar}</span> : null}
-          {meta ? <span className="min-w-0 truncate font-mono text-mono-id">{meta}</span> : null}
-        </div>
-      ) : null}
+      {showFooter ? <DagNodeFooter avatar={avatar} meta={meta} /> : null}
     </div>
   );
 }

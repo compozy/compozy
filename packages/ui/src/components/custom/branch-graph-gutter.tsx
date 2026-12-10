@@ -4,11 +4,15 @@ import { Check } from "../../icons";
 import { cn } from "../../lib/utils";
 import { StateGlyph } from "./state-glyph";
 import {
+  LandedMergeIn,
+  MainRailTop,
+  PendingSideBranch,
+  SideLaneSegments,
+} from "./branch-graph-gutter-lanes";
+import {
   BRANCH_MAIN_X,
   BRANCH_NODE_Y,
   BRANCH_TOP_H,
-  buildForkUpPath,
-  buildMergeInPath,
   laneX,
   type ActiveLaneSegment,
   type BranchCommitStatus,
@@ -124,25 +128,11 @@ export function BranchRowGutter({
   gutterWidth: number;
   highlightedId: string | null;
 }) {
-  const {
-    commit,
-    sideLane,
-    nodeLane,
-    baseRow,
-    isLast,
-    mainAbove,
-    mainBelow,
-    passThroughLanes,
-    lanesBelow,
-    forksOut,
-  } = item;
+  const { commit, sideLane, nodeLane, baseRow, mainBelow, lanesBelow } = item;
   const isLanded = commit.status === "landed";
   const isFocused = highlightedId === commit.id || highlightedId === commit.conflictsWithId;
-
-  const branchStroke = (id: string, emphasize = false) => {
-    if (!highlightedId) return emphasize ? "stroke-fg-2" : "stroke-indicator";
-    return highlightedId === id || emphasize ? "stroke-fg-strong" : "stroke-line-strong";
-  };
+  const hasSideLane = sideLane > 0;
+  const hasBelowRails = mainBelow !== "none" || lanesBelow.length > 0;
 
   return (
     <div
@@ -156,142 +146,38 @@ export function BranchRowGutter({
           className="pointer-events-none block h-full w-full overflow-visible"
           viewBox={`0 0 ${gutterWidth} ${BRANCH_TOP_H}`}
         >
-          {mainAbove !== "none" ? (
-            <line
-              className={mainAbove === "dashed" ? "stroke-indicator" : "stroke-fg-2"}
-              strokeDasharray={mainAbove === "dashed" ? "3 2" : undefined}
-              strokeWidth={2}
-              x1={BRANCH_MAIN_X}
-              x2={BRANCH_MAIN_X}
-              y1={0}
-              y2={BRANCH_NODE_Y}
+          <MainRailTop
+            mainAbove={item.mainAbove}
+            mainBelow={mainBelow}
+            showEndCap={item.isLast && isLanded}
+          />
+
+          <SideLaneSegments
+            forksOut={item.forksOut}
+            highlightedId={highlightedId}
+            passThroughLanes={item.passThroughLanes}
+          />
+
+          {hasSideLane && isLanded ? (
+            <LandedMergeIn
+              commitId={commit.id}
+              emphasize={item.isConflictPartner && Boolean(highlightedId)}
+              focused={isFocused}
+              fromBottom={baseRow !== null}
+              highlightedId={highlightedId}
+              sideLane={sideLane}
             />
           ) : null}
 
-          {mainBelow !== "none" ? (
-            <line
-              className={mainBelow === "dashed" ? "stroke-indicator" : "stroke-fg-2"}
-              strokeDasharray={mainBelow === "dashed" ? "3 2" : undefined}
-              strokeWidth={2}
-              x1={BRANCH_MAIN_X}
-              x2={BRANCH_MAIN_X}
-              y1={BRANCH_NODE_Y}
-              y2={BRANCH_TOP_H}
+          {hasSideLane && !isLanded ? (
+            <PendingSideBranch
+              commitId={commit.id}
+              focused={isFocused}
+              hasBase={baseRow !== null}
+              highlightedId={highlightedId}
+              sideLane={sideLane}
+              status={commit.status}
             />
-          ) : isLast && isLanded ? (
-            <>
-              <line
-                className="stroke-line-strong"
-                strokeLinecap="round"
-                strokeWidth={1.75}
-                x1={BRANCH_MAIN_X}
-                x2={BRANCH_MAIN_X}
-                y1={BRANCH_NODE_Y}
-                y2={BRANCH_TOP_H - 6}
-              />
-              <circle
-                className="fill-canvas stroke-line-strong"
-                cx={BRANCH_MAIN_X}
-                cy={BRANCH_TOP_H - 6}
-                r={2.4}
-                strokeWidth={1.25}
-              />
-            </>
-          ) : null}
-
-          {passThroughLanes.map(seg => {
-            const lx = laneX(seg.lane);
-            const active = highlightedId === seg.commitId;
-            return (
-              <line
-                className={branchStroke(seg.commitId)}
-                key={`pass-${seg.commitId}-${seg.lane}`}
-                strokeDasharray={seg.status === "landed" ? undefined : "3 2"}
-                strokeWidth={active ? 2 : 1.5}
-                x1={lx}
-                x2={lx}
-                y1={0}
-                y2={BRANCH_TOP_H}
-              />
-            );
-          })}
-
-          {forksOut.map(seg => {
-            const active = highlightedId === seg.commitId;
-            return (
-              <path
-                className={cn("fill-none", branchStroke(seg.commitId))}
-                d={buildForkUpPath(seg.lane)}
-                key={`fork-${seg.commitId}-${seg.lane}`}
-                strokeDasharray={seg.status === "landed" ? undefined : "3 2"}
-                strokeWidth={active ? 2 : 1.5}
-              />
-            );
-          })}
-
-          {sideLane > 0 && isLanded ? (
-            <>
-              <path
-                className={cn(
-                  "fill-none",
-                  branchStroke(commit.id, item.isConflictPartner && Boolean(highlightedId))
-                )}
-                d={buildMergeInPath(sideLane, baseRow !== null)}
-                strokeWidth={isFocused ? 2 : 1.5}
-              />
-              {baseRow === null ? (
-                <circle
-                  className="fill-surface-2 stroke-indicator"
-                  cx={laneX(sideLane)}
-                  cy={BRANCH_TOP_H - 6}
-                  r={2.5}
-                  strokeWidth={1.25}
-                />
-              ) : null}
-            </>
-          ) : null}
-
-          {sideLane > 0 && !isLanded ? (
-            <>
-              {baseRow !== null ? (
-                <line
-                  className={branchStroke(commit.id, true)}
-                  strokeDasharray="3 2"
-                  strokeWidth={isFocused ? 2 : 1.6}
-                  x1={laneX(sideLane)}
-                  x2={laneX(sideLane)}
-                  y1={BRANCH_NODE_Y}
-                  y2={BRANCH_TOP_H}
-                />
-              ) : null}
-              <line
-                className={commit.status === "conflict" ? "stroke-fg-2" : "stroke-indicator"}
-                strokeDasharray="3 2"
-                strokeWidth={1.5}
-                x1={laneX(sideLane)}
-                x2={BRANCH_MAIN_X + 4}
-                y1={BRANCH_NODE_Y}
-                y2={BRANCH_NODE_Y}
-              />
-              <path
-                className={cn(
-                  "fill-none",
-                  commit.status === "conflict" ? "stroke-fg-2" : "stroke-indicator"
-                )}
-                d={`M ${BRANCH_MAIN_X + 8} ${BRANCH_NODE_Y - 3} L ${BRANCH_MAIN_X + 4.5} ${BRANCH_NODE_Y} L ${BRANCH_MAIN_X + 8} ${BRANCH_NODE_Y + 3}`}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.4}
-              />
-              <circle
-                className="fill-canvas stroke-fg-2"
-                cx={BRANCH_MAIN_X}
-                cy={BRANCH_NODE_Y}
-                r={3.2}
-                strokeDasharray={commit.status === "integrating" ? "2 1.5" : undefined}
-                strokeWidth={1.4}
-              />
-            </>
           ) : null}
         </svg>
 
@@ -307,7 +193,7 @@ export function BranchRowGutter({
         </span>
       </div>
 
-      {mainBelow !== "none" || lanesBelow.length > 0 ? (
+      {hasBelowRails ? (
         <div className="relative flex-1">
           <VerticalRailsSvg
             gutterWidth={gutterWidth}

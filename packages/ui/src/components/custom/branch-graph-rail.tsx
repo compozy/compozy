@@ -139,10 +139,14 @@ export function layoutBranchCommits(
     sideLaneOf.push(chosen + 1);
   });
 
+  const commitById = new Map<string, BranchGraphCommit>();
+  for (const commit of commits) {
+    if (!commitById.has(commit.id)) commitById.set(commit.id, commit);
+  }
   const partnerTagById = new Map<string, string>();
   for (const commit of commits) {
     if (commit.conflictsWithId) {
-      const target = commits.find(c => c.id === commit.conflictsWithId);
+      const target = commitById.get(commit.conflictsWithId);
       if (target) {
         partnerTagById.set(target.id, commit.tag ?? commit.id);
         partnerTagById.set(commit.id, target.tag ?? target.id);

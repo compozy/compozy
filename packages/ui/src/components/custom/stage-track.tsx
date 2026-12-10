@@ -5,6 +5,7 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNod
 import { cn } from "../../lib/utils";
 import {
   buildStageArcLayout,
+  type StageArcGeometry,
   type StageTrackLoop,
   type StageTrackStage,
 } from "./stage-track-geometry";
@@ -42,6 +43,66 @@ const NO_LOOPS: readonly StageTrackLoop[] = [];
 
 type Selection = { kind: "stage"; id: string } | { kind: "loop"; id: string } | null;
 
+function initialSelection(loopId: string | null, stageId: string | null): Selection {
+  if (loopId) return { kind: "loop", id: loopId };
+  if (stageId) return { kind: "stage", id: stageId };
+  return null;
+}
+
+function selectionIdOf(selection: Selection, kind: "stage" | "loop"): string | null {
+  return selection?.kind === kind ? selection.id : null;
+}
+
+/**
+ * Pure focus resolver: maps the selection and hover state onto the active stage, the active
+ * folded arc and the inspected stage or loops. Selecting any folded loop selects its arc.
+ */
+function resolveStageTrackFocus(
+  stages: readonly StageTrackStage[],
+  primaryArc: StageArcGeometry | null,
+  selection: Selection,
+  hovered: Selection
+) {
+  const selectedLoopId = selectionIdOf(selection, "loop");
+  const loopIsFolded = primaryArc?.foldedLoops.some(item => item.id === selectedLoopId) ?? false;
+  const resolvedLoopSelectionId = primaryArc && loopIsFolded ? primaryArc.loop.id : null;
+  const selectedStageId = selectionIdOf(selection, "stage");
+  const activeLoopId = selectionIdOf(hovered, "loop") ?? resolvedLoopSelectionId;
+
+  return {
+    resolvedLoopSelectionId,
+    activeStageId: hovered?.kind === "stage" ? hovered.id : selectedStageId,
+    activeLoopId,
+    activeArc: activeLoopId && primaryArc?.loop.id === activeLoopId ? primaryArc : null,
+    selectedStage: stages.find(stage => stage.id === selectedStageId) ?? null,
+    selectedLoops: resolvedLoopSelectionId && primaryArc ? primaryArc.foldedLoops : null,
+  };
+}
+
+function StageTrackHeader({
+  title,
+  accessory,
+  summary,
+}: {
+  title?: string;
+  accessory?: ReactNode;
+  summary?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1">
+        {title ? (
+          <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3>
+        ) : null}
+        {accessory}
+      </div>
+      {summary ? (
+        <span className="ml-auto truncate text-xs text-subtle tabular-nums">{summary}</span>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Calm continuous horizontal stage rail with round health badges, progress bar, neutral
  * return arcs, and click-to-open detail card. Ported from AffectUI `agent-roadmap-clean.tsx`.
@@ -60,11 +121,7 @@ export function StageTrack({
   className,
 }: StageTrackProps) {
   const [selection, setSelection] = useState<Selection>(() =>
-    defaultSelectedLoopId
-      ? { kind: "loop", id: defaultSelectedLoopId }
-      : defaultSelectedStageId
-        ? { kind: "stage", id: defaultSelectedStageId }
-        : null
+    initialSelection(defaultSelectedLoopId, defaultSelectedStageId)
   );
   const [hovered, setHovered] = useState<Selection>(null);
   const [rovingIndex, setRovingIndex] = useState(() => {
@@ -80,21 +137,14 @@ export function StageTrack({
   const primaryArc = arcLayout.arcs[0] ?? null;
   const stageLabelById = new Map(stages.map(stage => [stage.id, stage.label]));
 
-  const resolvedLoopSelectionId =
-    selection?.kind === "loop" && primaryArc
-      ? primaryArc.foldedLoops.some(item => item.id === selection.id)
-        ? primaryArc.loop.id
-        : null
-      : null;
-
-  const activeStageId =
-    hovered?.kind === "stage" ? hovered.id : selection?.kind === "stage" ? selection.id : null;
-  const activeLoopId = hovered?.kind === "loop" ? hovered.id : resolvedLoopSelectionId;
-  const activeArc = activeLoopId && primaryArc?.loop.id === activeLoopId ? primaryArc : null;
-
-  const selectedStage =
-    selection?.kind === "stage" ? (stages.find(stage => stage.id === selection.id) ?? null) : null;
-  const selectedLoops = resolvedLoopSelectionId && primaryArc ? primaryArc.foldedLoops : null;
+  const {
+    resolvedLoopSelectionId,
+    activeStageId,
+    activeLoopId,
+    activeArc,
+    selectedStage,
+    selectedLoops,
+  } = resolveStageTrackFocus(stages, primaryArc, selection, hovered);
 
   const updateSelection = (next: Selection) => {
     setSelection(next);
@@ -130,17 +180,7 @@ export function StageTrack({
       data-slot="stage-track"
     >
       {title || headerAccessory || summary ? (
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1">
-            {title ? (
-              <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3>
-            ) : null}
-            {headerAccessory}
-          </div>
-          {summary ? (
-            <span className="ml-auto truncate text-xs text-subtle tabular-nums">{summary}</span>
-          ) : null}
-        </div>
+        <StageTrackHeader accessory={headerAccessory} summary={summary} title={title} />
       ) : null}
 
       <div className="flex min-w-0 flex-col">

@@ -96,6 +96,78 @@ export function FindingActorRow({
   );
 }
 
+function FindingRowGlyph({
+  showRedGlyph,
+  isSettled,
+}: {
+  showRedGlyph: boolean;
+  isSettled: boolean;
+}) {
+  if (showRedGlyph) return <StateGlyph size="sm" state="failed" still />;
+  if (isSettled) return <Check aria-hidden="true" className="size-3.5 text-subtle" />;
+  return <span aria-hidden="true" className="mt-1 block size-1.5 rounded-pill bg-indicator" />;
+}
+
+function FindingTechnicalDetails({
+  finding,
+  technicalEvidence,
+}: {
+  finding: FindingRecord;
+  technicalEvidence: string | undefined;
+}) {
+  return (
+    <Disclosure label="Technical details" size="sm" variant="inline">
+      <div className="flex flex-col gap-2.5 text-xs text-muted-foreground">
+        {technicalEvidence ? (
+          <p className="m-0 rounded-md border border-line bg-canvas px-3 py-2 font-mono leading-relaxed text-fg">
+            {technicalEvidence}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-subtle">
+          {finding.location ? (
+            <MonoId className="text-muted-foreground" preserveCase value={finding.location} />
+          ) : null}
+          {finding.reference ? (
+            <span>
+              Ref <MonoId className="text-fg-2" preserveCase value={finding.reference} />
+            </span>
+          ) : null}
+          {finding.timeLabel ? <span className="ml-auto">{finding.timeLabel}</span> : null}
+        </div>
+      </div>
+    </Disclosure>
+  );
+}
+
+/** Expanded finding body: plain explanation, repair status, then collapsed technical facts. */
+function FindingDetail({ finding, isSettled }: { finding: FindingRecord; isSettled: boolean }) {
+  const plainExplanation = finding.summary ?? finding.evidence;
+  const technicalEvidence = finding.summary ? finding.evidence : undefined;
+  const hasTechnical = Boolean(technicalEvidence || finding.location || finding.reference);
+
+  return (
+    <div
+      className="mt-1.5 mb-1 flex flex-col gap-3.5 rounded-lg border border-line bg-canvas-soft p-4 text-meta"
+      data-slot="findings-detail"
+    >
+      {plainExplanation ? (
+        <p className="m-0 text-small-body leading-relaxed text-fg">{plainExplanation}</p>
+      ) : null}
+
+      {finding.repairStatus && !isSettled ? (
+        <div className="flex items-center gap-2 text-xs text-fg-2">
+          <StateGlyph size="sm" state="running" />
+          <span>{finding.repairStatus}</span>
+        </div>
+      ) : null}
+
+      {hasTechnical ? (
+        <FindingTechnicalDetails finding={finding} technicalEvidence={technicalEvidence} />
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Calm read-only finding row (>= 44 px): plain title and one quiet meta line on the surface.
  * Expanding shows: 1) plain explanation, 2) the repair status when present, and
@@ -123,9 +195,6 @@ export function FindingItemRow({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const isSettled = finding.disposition === "verified" || finding.disposition === "fixed";
-  const plainExplanation = finding.summary ?? finding.evidence;
-  const technicalEvidence = finding.summary ? finding.evidence : undefined;
-  const hasTechnical = Boolean(technicalEvidence || finding.location || finding.reference);
 
   return (
     <li className="flex flex-col" data-finding-id={finding.id}>
@@ -146,13 +215,7 @@ export function FindingItemRow({
         type="button"
       >
         <span className="mt-1 shrink-0">
-          {showRedGlyph ? (
-            <StateGlyph size="sm" state="failed" still />
-          ) : isSettled ? (
-            <Check aria-hidden="true" className="size-3.5 text-subtle" />
-          ) : (
-            <span aria-hidden="true" className="mt-1 block size-1.5 rounded-pill bg-indicator" />
-          )}
+          <FindingRowGlyph isSettled={isSettled} showRedGlyph={showRedGlyph} />
         </span>
 
         <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -193,50 +256,7 @@ export function FindingItemRow({
         />
       </button>
 
-      {expanded ? (
-        <div
-          className="mt-1.5 mb-1 flex flex-col gap-3.5 rounded-lg border border-line bg-canvas-soft p-4 text-meta"
-          data-slot="findings-detail"
-        >
-          {plainExplanation ? (
-            <p className="m-0 text-small-body leading-relaxed text-fg">{plainExplanation}</p>
-          ) : null}
-
-          {finding.repairStatus && !isSettled ? (
-            <div className="flex items-center gap-2 text-xs text-fg-2">
-              <StateGlyph size="sm" state="running" />
-              <span>{finding.repairStatus}</span>
-            </div>
-          ) : null}
-
-          {hasTechnical ? (
-            <Disclosure label="Technical details" size="sm" variant="inline">
-              <div className="flex flex-col gap-2.5 text-xs text-muted-foreground">
-                {technicalEvidence ? (
-                  <p className="m-0 rounded-md border border-line bg-canvas px-3 py-2 font-mono leading-relaxed text-fg">
-                    {technicalEvidence}
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-subtle">
-                  {finding.location ? (
-                    <MonoId
-                      className="text-muted-foreground"
-                      preserveCase
-                      value={finding.location}
-                    />
-                  ) : null}
-                  {finding.reference ? (
-                    <span>
-                      Ref <MonoId className="text-fg-2" preserveCase value={finding.reference} />
-                    </span>
-                  ) : null}
-                  {finding.timeLabel ? <span className="ml-auto">{finding.timeLabel}</span> : null}
-                </div>
-              </div>
-            </Disclosure>
-          ) : null}
-        </div>
-      ) : null}
+      {expanded ? <FindingDetail finding={finding} isSettled={isSettled} /> : null}
     </li>
   );
 }

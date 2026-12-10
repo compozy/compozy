@@ -69,55 +69,64 @@ function PlanAcceptanceBody({ item, slices }: AttentionBodyProps) {
   );
 }
 
-function BlockedChildBody({ item }: AttentionBodyProps) {
-  const hasTechnicalDetails = Boolean(
-    item.excerpt || item.sliceId || (item.unblocks && item.unblocks.length > 0)
+function BlockerPartRefs({ sliceId, unblocks }: { sliceId?: string; unblocks: readonly string[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+      {sliceId ? (
+        <span className="inline-flex items-center gap-1.5">
+          <span>Part</span>
+          <MonoId
+            className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-fg"
+            preserveCase
+            value={sliceId}
+          />
+        </span>
+      ) : null}
+      {unblocks.length > 0 ? (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <span>Waiting parts</span>
+          {unblocks.map(id => (
+            <MonoId
+              className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-fg"
+              key={id}
+              preserveCase
+              value={id}
+            />
+          ))}
+        </span>
+      ) : null}
+    </div>
   );
+}
 
+/** Collapsed blocker facts: the raw excerpt, the blocked part and the parts waiting on it. */
+function BlockerTechnicalDetails({ item }: { item: SpecAttentionItem }) {
+  const unblocks = item.unblocks ?? [];
+  const hasPartRefs = Boolean(item.sliceId) || unblocks.length > 0;
+  if (!item.excerpt && !hasPartRefs) return null;
+
+  return (
+    <Disclosure label="Technical details" size="sm" variant="inline">
+      <div className="flex flex-col gap-2.5">
+        {item.excerpt ? (
+          <Dock.Pre className="overflow-x-auto px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap">
+            {item.excerpt}
+          </Dock.Pre>
+        ) : null}
+        {hasPartRefs ? <BlockerPartRefs sliceId={item.sliceId} unblocks={unblocks} /> : null}
+      </div>
+    </Disclosure>
+  );
+}
+
+function BlockedChildBody({ item }: AttentionBodyProps) {
   return (
     <>
       <Dock.Body className="text-small-body leading-relaxed text-muted-foreground">
         {item.why}
       </Dock.Body>
 
-      {hasTechnicalDetails ? (
-        <Disclosure label="Technical details" size="sm" variant="inline">
-          <div className="flex flex-col gap-2.5">
-            {item.excerpt ? (
-              <Dock.Pre className="overflow-x-auto px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap">
-                {item.excerpt}
-              </Dock.Pre>
-            ) : null}
-            {item.sliceId || (item.unblocks && item.unblocks.length > 0) ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-                {item.sliceId ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>Part</span>
-                    <MonoId
-                      className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-fg"
-                      preserveCase
-                      value={item.sliceId}
-                    />
-                  </span>
-                ) : null}
-                {item.unblocks && item.unblocks.length > 0 ? (
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <span>Waiting parts</span>
-                    {item.unblocks.map(id => (
-                      <MonoId
-                        className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-fg"
-                        key={id}
-                        preserveCase
-                        value={id}
-                      />
-                    ))}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </Disclosure>
-      ) : null}
+      <BlockerTechnicalDetails item={item} />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
         <ReplyInChatNote />

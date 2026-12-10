@@ -7,12 +7,12 @@ import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import {
   computeTickAllocation,
-  formatSharePercent,
-  resolveSegmentTone,
   safeNonNegative,
+  type TickAllocationResult,
   type TickMeterSegment,
   type TickMeterTone,
 } from "./tick-meter-math";
+import { TickMeterHeader, TickMeterLegend } from "./tick-meter-parts";
 
 export type { TickMeterSegment, TickMeterTone } from "./tick-meter-math";
 
@@ -55,13 +55,15 @@ const TONE_FILL_CLASS: Record<TickMeterTone | "empty", string> = {
   empty: "bg-surface-2",
 };
 
-const TONE_BAR_ACCENT_CLASS: Record<TickMeterTone, string> = {
-  strong: "bg-fg-2",
-  mid: "bg-indicator",
-  soft: "bg-viz-bar",
-  attention: "bg-attn",
-  destructive: "bg-destructive",
-};
+function usagePercent(allocation: TickAllocationResult): number | null {
+  if (allocation.ratio === null) return null;
+  return Math.min(999, Math.round(allocation.ratio * 100));
+}
+
+function limitLinePercent(allocation: TickAllocationResult): number | null {
+  if (allocation.limitTickIndex === null) return null;
+  return (allocation.limitTickIndex / allocation.slots.length) * 100;
+}
 
 function PartialUsageReadout({
   title,
@@ -157,12 +159,8 @@ export function TickMeter({
   }
 
   const allocation = computeTickAllocation(segments, ticks, limit, warnAt, live && !reduced);
-  const pct = allocation.ratio !== null ? Math.min(999, Math.round(allocation.ratio * 100)) : null;
   const visibleSegments = segments.filter(seg => safeNonNegative(seg.value) > 0);
-  const limitPct =
-    allocation.limitTickIndex !== null
-      ? (allocation.limitTickIndex / allocation.slots.length) * 100
-      : null;
+  const limitPct = limitLinePercent(allocation);
 
   return (
     <section
@@ -171,31 +169,15 @@ export function TickMeter({
       data-slot="tick-meter"
       data-state={allocation.state}
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <div className="flex min-w-0 items-center gap-1">
-          {title ? (
-            <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3>
-          ) : null}
-          {headerAccessory}
-        </div>
-        <div className="ml-auto flex items-baseline gap-1.5 text-meta tabular-nums">
-          {allocation.state === "limit" ? (
-            <span className="font-medium text-destructive" data-slot="tick-meter-limit-reached">
-              Limit reached
-            </span>
-          ) : allocation.state === "warn" ? (
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 self-center rounded-pill bg-attn"
-              data-slot="tick-meter-warn-dot"
-            />
-          ) : null}
-          <span className="font-medium text-fg-strong">{totalLabel}</span>
-          {limitLabel ? <span className="text-muted-foreground">of {limitLabel}</span> : null}
-          {pct !== null ? <span className="text-subtle">({pct}%)</span> : null}
-          {summaryNote ? <span className="text-subtle">· {summaryNote}</span> : null}
-        </div>
-      </div>
+      <TickMeterHeader
+        headerAccessory={headerAccessory}
+        limitLabel={limitLabel}
+        pct={usagePercent(allocation)}
+        state={allocation.state}
+        summaryNote={summaryNote}
+        title={title}
+        totalLabel={totalLabel}
+      />
 
       {limit !== null && limit > 0 ? (
         <meter
@@ -247,59 +229,15 @@ export function TickMeter({
       </div>
 
       {visibleSegments.length > 0 ? (
-        <ul
-          aria-label={`${ariaLabel} parts`}
-          className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-1.5 p-0 @min-[26rem]/tick-meter:flex @min-[26rem]/tick-meter:flex-wrap @min-[26rem]/tick-meter:gap-x-4"
-        >
-          {visibleSegments.map((segment, index) => {
-            const tone = resolveSegmentTone(segment, index);
-            const active = focusedId === segment.id;
-            const pinned = pinnedId === segment.id;
-            const dimmed = focusedId !== null && !active;
-            const share = formatSharePercent(segment.value, allocation.usedTotal);
-            return (
-              <li className="min-w-0" key={segment.id}>
-                <button
-                  aria-pressed={pinned}
-                  className={cn(
-                    "group relative flex w-full min-w-0 flex-col pl-2.5 text-left outline-none",
-                    "rounded-xs transition-colors duration-fast ease-out focus-visible:shadow-focus-ring",
-                    dimmed ? "text-subtle" : "text-fg"
-                  )}
-                  onBlur={() => setPreviewId(null)}
-                  onClick={() => setPinnedId(prev => (prev === segment.id ? null : segment.id))}
-                  onFocus={() => setPreviewId(segment.id)}
-                  onMouseEnter={() => setPreviewId(segment.id)}
-                  onMouseLeave={() => setPreviewId(null)}
-                  type="button"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute top-0.5 bottom-0.5 left-0 w-0.5 rounded-pill transition-colors duration-fast",
-                      dimmed ? "bg-line" : TONE_BAR_ACCENT_CLASS[tone]
-                    )}
-                  />
-                  <span className="flex items-baseline gap-1 text-micro tabular-nums">
-                    <span
-                      className={cn(
-                        "font-medium",
-                        dimmed ? "text-muted-foreground" : "text-fg-strong"
-                      )}
-                    >
-                      {segment.formatted ?? segment.value.toLocaleString("en-US")}
-                    </span>
-                    <span className="text-subtle">{share}</span>
-                  </span>
-                  <span className="truncate text-micro text-muted-foreground">
-                    {segment.label}
-                    {segment.secondary ? ` · ${segment.secondary}` : ""}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <TickMeterLegend
+          ariaLabel={ariaLabel}
+          focusedId={focusedId}
+          onPreview={setPreviewId}
+          onTogglePin={id => setPinnedId(prev => (prev === id ? null : id))}
+          pinnedId={pinnedId}
+          segments={visibleSegments}
+          usedTotal={allocation.usedTotal}
+        />
       ) : null}
     </section>
   );

@@ -5,6 +5,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import {
   computeCriticalPath,
+  type CriticalPathLayout,
   type CriticalPathLane,
   type CriticalPathSpan,
   type PlacedCriticalSpan,
@@ -68,6 +69,60 @@ function findVerticalNeighbor(
   return null;
 }
 
+function resolveRovingId(layout: CriticalPathLayout, rovingId: string | null): string | null {
+  if (rovingId && layout.placed.some(item => item.span.id === rovingId)) return rovingId;
+  return layout.bottleneck?.span.id ?? layout.placed[0]?.span.id ?? null;
+}
+
+function criticalSummaryText(layout: CriticalPathLayout): string {
+  if (layout.remainingCriticalCount === 0) {
+    return `${layout.criticalChain.length} in chain · all done`;
+  }
+  const bottleneck = layout.bottleneck;
+  if (bottleneck && bottleneck.succs.length > 0) {
+    const name = bottleneck.span.shortLabel ?? bottleneck.span.label;
+    return `${layout.remainingCriticalCount} left · ${name} unblocks ${bottleneck.succs.length}`;
+  }
+  return `${layout.remainingCriticalCount} left on critical path`;
+}
+
+function CriticalPathHeading({ title, accessory }: { title: string; accessory: ReactNode }) {
+  return (
+    <div className="flex items-center gap-1">
+      {title ? <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3> : null}
+      {accessory}
+    </div>
+  );
+}
+
+function CriticalOnlyToggle({
+  criticalOnly,
+  chainCount,
+  totalCount,
+  onToggle,
+}: {
+  criticalOnly: boolean;
+  chainCount: number;
+  totalCount: number;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      aria-pressed={criticalOnly}
+      className={cn(
+        "inline-flex h-5.5 shrink-0 items-center rounded-sm px-1.5 text-micro tabular-nums outline-none",
+        "transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring",
+        criticalOnly ? "bg-selected font-medium text-fg-strong" : "text-muted-foreground"
+      )}
+      data-slot="critical-path-filter"
+      onClick={onToggle}
+      type="button"
+    >
+      {criticalOnly ? `Critical chain (${chainCount} of ${totalCount})` : `All (${totalCount})`}
+    </button>
+  );
+}
+
 /**
  * Full-width dependency critical-path lane plot ported from AffectUI `critical-path-clean.tsx`.
  * Uses inline lane dividers (no wasted side label column), non-crossing critical-chain curves,
@@ -99,10 +154,7 @@ export function CriticalPath({
   const layout = computeCriticalPath(lanes, spans, criticalOnly, focusedSpanId);
   const placedById = new Map(layout.placed.map(item => [item.span.id, item]));
   const selectedItem = selectedId ? (placedById.get(selectedId) ?? null) : null;
-  const activeRovingId =
-    rovingId && placedById.has(rovingId)
-      ? rovingId
-      : (layout.bottleneck?.span.id ?? layout.placed[0]?.span.id ?? null);
+  const activeRovingId = resolveRovingId(layout, rovingId);
 
   const selectSpan = (id: string | null) => {
     setSelectedId(id);
@@ -146,12 +198,7 @@ export function CriticalPath({
         data-slot="critical-path"
       >
         {title || headerAccessory ? (
-          <div className="flex items-center gap-1">
-            {title ? (
-              <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3>
-            ) : null}
-            {headerAccessory}
-          </div>
+          <CriticalPathHeading accessory={headerAccessory} title={title} />
         ) : null}
         <p className="m-0 text-small-body text-muted-foreground">{emptyMessage}</p>
       </section>
@@ -159,12 +206,7 @@ export function CriticalPath({
   }
 
   const hasNonCritical = layout.totalCount > layout.criticalChain.length;
-  const summaryText =
-    layout.remainingCriticalCount === 0
-      ? `${layout.criticalChain.length} in chain · all done`
-      : layout.bottleneck && layout.bottleneck.succs.length > 0
-        ? `${layout.remainingCriticalCount} left · ${layout.bottleneck.span.shortLabel ?? layout.bottleneck.span.label} unblocks ${layout.bottleneck.succs.length}`
-        : `${layout.remainingCriticalCount} left on critical path`;
+  const summaryText = criticalSummaryText(layout);
 
   return (
     <section
@@ -174,31 +216,17 @@ export function CriticalPath({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="flex items-center gap-1">
-            {title ? (
-              <h3 className="m-0 text-meta font-medium text-muted-foreground">{title}</h3>
-            ) : null}
-            {headerAccessory}
-          </div>
+          <CriticalPathHeading accessory={headerAccessory} title={title} />
           <span className="truncate text-xs text-subtle tabular-nums">{summaryText}</span>
         </div>
 
         {hasNonCritical ? (
-          <button
-            aria-pressed={criticalOnly}
-            className={cn(
-              "inline-flex h-5.5 shrink-0 items-center rounded-sm px-1.5 text-micro tabular-nums outline-none",
-              "transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring",
-              criticalOnly ? "bg-selected font-medium text-fg-strong" : "text-muted-foreground"
-            )}
-            data-slot="critical-path-filter"
-            onClick={() => setCriticalOnly(prev => !prev)}
-            type="button"
-          >
-            {criticalOnly
-              ? `Critical chain (${layout.criticalChain.length} of ${layout.totalCount})`
-              : `All (${layout.totalCount})`}
-          </button>
+          <CriticalOnlyToggle
+            chainCount={layout.criticalChain.length}
+            criticalOnly={criticalOnly}
+            onToggle={() => setCriticalOnly(prev => !prev)}
+            totalCount={layout.totalCount}
+          />
         ) : null}
       </div>
 

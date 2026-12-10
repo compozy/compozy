@@ -1,8 +1,12 @@
 import type { ActivityLogEntry } from "@compozy/ui";
 
-import type { ActivityDataset, ActivityEventRow } from "../spec-cycle-shared/fixtures/activity";
+import type {
+  ActivityDataset,
+  ActivityEventRow,
+  ActivityLaneFixture,
+} from "../spec-cycle-shared/fixtures/activity";
 import { selectSpecCounts } from "../spec-cycle-shared/fixtures/snapshots";
-import type { SpecCycleSnapshot } from "../spec-cycle-shared/model";
+import type { SpecCycleSnapshot, SpecSlice } from "../spec-cycle-shared/model";
 
 /** Matches `lane-chart-axis.ts` `CLOCK_FORMATTER` so story feed, axis, and scrubber share one clock. */
 const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, {
@@ -74,11 +78,21 @@ export function buildLiveActivityItems(
     });
   }
 
+  const laneById = new Map<string, ActivityLaneFixture>();
+  for (const lane of dataset.lanes) {
+    if (!laneById.has(lane.id)) laneById.set(lane.id, lane);
+  }
+  const sliceByLowerId = new Map<string, SpecSlice>();
+  for (const slice of snapshot.slices) {
+    const key = slice.id.toLowerCase();
+    if (!sliceByLowerId.has(key)) sliceByLowerId.set(key, slice);
+  }
+
   for (const span of dataset.spans) {
     if (span.tone !== "running") continue;
     if (span.lane === "conductor") continue;
-    const lane = dataset.lanes.find(item => item.id === span.lane);
-    const slice = snapshot.slices.find(item => item.id.toLowerCase() === span.lane.toLowerCase());
+    const lane = laneById.get(span.lane);
+    const slice = sliceByLowerId.get(span.lane.toLowerCase());
     const title = slice ? slice.scope : lane ? lane.title.replace(/^S\d+\s+/, "") : span.label;
     items.push({
       id: `live-${span.id}`,

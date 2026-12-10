@@ -11,35 +11,31 @@ export function useActivityReplay(initialCursor = 1) {
   const [panelOpen, setPanelOpen] = useState(true);
   const [filesOpen, setFilesOpen] = useState(false);
   const [cursor, setCursor] = useState(initialCursor);
-  const [playing, setPlaying] = useState(false);
+  const [playRequested, setPlayRequested] = useState(false);
   const [speedIndex, setSpeedIndex] = useState(0);
 
   const speed = SPEEDS[speedIndex]!;
+  // Playback stops by itself at the end: the cursor reaching 1 ends `playing` without a setter.
+  const playing = playRequested && cursor < 1;
 
   useEffect(() => {
     if (!playing) return undefined;
     const stepMs = reduced ? 400 : 120;
     const increment = (reduced ? 0.08 : 0.02) * speed;
     const id = window.setInterval(() => {
-      setCursor(prev => {
-        const next = prev + increment;
-        if (next >= 1) {
-          setPlaying(false);
-          return 1;
-        }
-        return next;
-      });
+      setCursor(prev => Math.min(1, prev + increment));
     }, stepMs);
     return () => window.clearInterval(id);
   }, [playing, speed, reduced]);
 
   const togglePlay = () => {
+    const nextPlaying = !playing;
     if (cursor >= 0.99) setCursor(0.05);
-    setPlaying(prev => !prev);
+    setPlayRequested(nextPlaying);
   };
 
   const jumpTo = (fraction: number) => {
-    setPlaying(false);
+    setPlayRequested(false);
     setCursor(fraction);
   };
 
@@ -54,7 +50,7 @@ export function useActivityReplay(initialCursor = 1) {
     setFilesOpen,
     cursor,
     setCursor: (next: number) => {
-      setPlaying(false);
+      setPlayRequested(false);
       setCursor(next);
     },
     playing,

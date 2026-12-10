@@ -32,6 +32,106 @@ export interface SliceDetailCardProps {
   onClose: () => void;
 }
 
+function SliceNeighborLinks({
+  label,
+  slices,
+  onSelectSlice,
+}: {
+  label: string;
+  slices: readonly SpecSlice[];
+  onSelectSlice: (id: string) => void;
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span>{label}</span>
+      {slices.map(item => (
+        <button
+          className={cn(
+            "rounded-sm bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg",
+            "outline-none transition-colors duration-fast hover:bg-selected focus-visible:shadow-focus-ring"
+          )}
+          key={item.id}
+          onClick={() => onSelectSlice(item.id)}
+          type="button"
+        >
+          {item.shortScope}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** Collapsed technical facts: slice ID, spec refs, builder, worktree and landed commit. */
+function SliceTechnicalDetails({ slice }: { slice: SpecSlice }) {
+  return (
+    <Disclosure label="Technical details" size="sm" variant="inline">
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-meta">
+        <dt className="text-subtle">Slice ID</dt>
+        <dd className="m-0 text-fg">
+          <MonoId preserveCase value={slice.id} />
+        </dd>
+
+        <dt className="text-subtle">Spec refs</dt>
+        <dd className="m-0 flex flex-wrap gap-1.5">
+          {slice.specRefs.map(ref => (
+            <MonoId
+              className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-fg"
+              key={ref}
+              preserveCase
+              value={ref}
+            />
+          ))}
+        </dd>
+
+        <dt className="text-subtle">Builder</dt>
+        <dd className="m-0 flex items-center gap-1.5 text-fg">
+          {slice.implementerName ? (
+            <>
+              <AgentAvatar
+                appearance={{ avatar: "generated", seed: slice.implementerName }}
+                label={slice.scope}
+                quietIdle
+                size={16}
+                still
+              />
+              <span className="truncate">{slice.model ?? slice.implementerName}</span>
+            </>
+          ) : (
+            <span className="text-subtle">Not started yet</span>
+          )}
+        </dd>
+
+        <dt className="text-subtle">Worktree</dt>
+        <dd className="m-0 flex flex-wrap items-center gap-1.5 text-fg">
+          {slice.worktree ? (
+            <>
+              <GitBranch aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+              <MonoId value={slice.worktree} />
+              {slice.sourceHead ? (
+                <MonoId className="text-subtle" value={slice.sourceHead} />
+              ) : null}
+            </>
+          ) : (
+            <span className="text-subtle">Not created yet</span>
+          )}
+        </dd>
+
+        <dt className="text-subtle">Landed commit</dt>
+        <dd className="m-0 flex flex-wrap items-center gap-1.5 text-fg tabular-nums">
+          {slice.integratedCommit ? (
+            <MonoId className="font-medium text-fg-strong" value={slice.integratedCommit} />
+          ) : (
+            <span className="text-subtle">Not landed yet</span>
+          )}
+          {!slice.estimatedSlot ? (
+            <span className="text-subtle">· {formatCompactDuration(slice.durationMs)}</span>
+          ) : null}
+        </dd>
+      </dl>
+    </Disclosure>
+  );
+}
+
 /**
  * Selected part inspection card: plain status, scope, and neighbor links on the surface;
  * slice ID, spec references, worktree, commits, and model tucked inside `Technical details`.
@@ -101,40 +201,14 @@ export function SliceDetailCard({
         <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-subtle">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {waitsOn.length > 0 ? (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
-                <span>Waits on</span>
-                {waitsOn.map(dep => (
-                  <button
-                    className={cn(
-                      "rounded-sm bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg",
-                      "outline-none transition-colors duration-fast hover:bg-selected focus-visible:shadow-focus-ring"
-                    )}
-                    key={dep.id}
-                    onClick={() => onSelectSlice(dep.id)}
-                    type="button"
-                  >
-                    {dep.shortScope}
-                  </button>
-                ))}
-              </span>
+              <SliceNeighborLinks label="Waits on" onSelectSlice={onSelectSlice} slices={waitsOn} />
             ) : null}
             {unblocks.length > 0 ? (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
-                <span>Unblocks</span>
-                {unblocks.map(next => (
-                  <button
-                    className={cn(
-                      "rounded-sm bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg",
-                      "outline-none transition-colors duration-fast hover:bg-selected focus-visible:shadow-focus-ring"
-                    )}
-                    key={next.id}
-                    onClick={() => onSelectSlice(next.id)}
-                    type="button"
-                  >
-                    {next.shortScope}
-                  </button>
-                ))}
-              </span>
+              <SliceNeighborLinks
+                label="Unblocks"
+                onSelectSlice={onSelectSlice}
+                slices={unblocks}
+              />
             ) : null}
           </div>
 
@@ -152,71 +226,7 @@ export function SliceDetailCard({
         </div>
       ) : null}
 
-      <Disclosure label="Technical details" size="sm" variant="inline">
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-meta">
-          <dt className="text-subtle">Slice ID</dt>
-          <dd className="m-0 text-fg">
-            <MonoId preserveCase value={slice.id} />
-          </dd>
-
-          <dt className="text-subtle">Spec refs</dt>
-          <dd className="m-0 flex flex-wrap gap-1.5">
-            {slice.specRefs.map(ref => (
-              <MonoId
-                className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-fg"
-                key={ref}
-                preserveCase
-                value={ref}
-              />
-            ))}
-          </dd>
-
-          <dt className="text-subtle">Builder</dt>
-          <dd className="m-0 flex items-center gap-1.5 text-fg">
-            {slice.implementerName ? (
-              <>
-                <AgentAvatar
-                  appearance={{ avatar: "generated", seed: slice.implementerName }}
-                  label={slice.scope}
-                  quietIdle
-                  size={16}
-                  still
-                />
-                <span className="truncate">{slice.model ?? slice.implementerName}</span>
-              </>
-            ) : (
-              <span className="text-subtle">Not started yet</span>
-            )}
-          </dd>
-
-          <dt className="text-subtle">Worktree</dt>
-          <dd className="m-0 flex flex-wrap items-center gap-1.5 text-fg">
-            {slice.worktree ? (
-              <>
-                <GitBranch aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-                <MonoId value={slice.worktree} />
-                {slice.sourceHead ? (
-                  <MonoId className="text-subtle" value={slice.sourceHead} />
-                ) : null}
-              </>
-            ) : (
-              <span className="text-subtle">Not created yet</span>
-            )}
-          </dd>
-
-          <dt className="text-subtle">Landed commit</dt>
-          <dd className="m-0 flex flex-wrap items-center gap-1.5 text-fg tabular-nums">
-            {slice.integratedCommit ? (
-              <MonoId className="font-medium text-fg-strong" value={slice.integratedCommit} />
-            ) : (
-              <span className="text-subtle">Not landed yet</span>
-            )}
-            {!slice.estimatedSlot ? (
-              <span className="text-subtle">· {formatCompactDuration(slice.durationMs)}</span>
-            ) : null}
-          </dd>
-        </dl>
-      </Disclosure>
+      <SliceTechnicalDetails slice={slice} />
     </section>
   );
 }

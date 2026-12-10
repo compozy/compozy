@@ -51,6 +51,147 @@ function deliveryStorySentence(delivery: DeliveryDataset | null): string {
   return `Automated checks are running now (${passed} of ${delivery.checks.length} passed). Nothing needs your input yet.`;
 }
 
+type DeliveryCheck = DeliveryDataset["checks"][number];
+
+function checksSummaryText(delivery: DeliveryDataset, failedItem: DeliveryCheck | null): string {
+  const passed = delivery.checks.filter(c => c.status === "passed").length;
+  const running = delivery.checks.filter(c => c.status === "running").length;
+  const base = `${passed} of ${delivery.checks.length} passed`;
+  if (failedItem) return `${base} · 1 failed`;
+  if (running > 0) return `${base} · ${running} running`;
+  return base;
+}
+
+/** Review bots move above the checks only while they are the last open step. */
+function areBotsWaiting(
+  delivery: DeliveryDataset,
+  failedItem: DeliveryCheck | null,
+  qaActive: boolean
+): boolean {
+  if (failedItem || qaActive) return false;
+  if (!delivery.checks.every(c => c.status === "passed")) return false;
+  return delivery.bots.some(b => b.status !== "approved");
+}
+
+function MergeTransit({ delivery }: { delivery: DeliveryDataset }) {
+  const isMerged = Boolean(delivery.merged);
+  const prLink = delivery.prNumber
+    ? { label: `Open #${delivery.prNumber}`, href: `#pull-request-${delivery.prNumber}` }
+    : undefined;
+  const mergedLabel = delivery.prNumber ? `Merged via #${delivery.prNumber}` : delivery.toLabel;
+
+  return (
+    <RunTransit
+      badge={isMerged ? "Merged" : delivery.transitBadge}
+      from={{ code: delivery.fromCode, label: delivery.fromLabel }}
+      headerAccessory={
+        <HelpTip label="About merge readiness">
+          Shows how close the combined changes are to merging into main once automated checks,
+          reviews, and product journeys pass.
+        </HelpTip>
+      }
+      link={prLink}
+      progress={isMerged ? 1 : delivery.transitProgress}
+      status={isMerged ? "done" : delivery.transitStatus}
+      title="Merge readiness"
+      to={{
+        code: isMerged ? "Main branch" : delivery.toCode,
+        label: isMerged ? mergedLabel : delivery.toLabel,
+      }}
+    />
+  );
+}
+
+function DeliveryTechnicalDetails({ snapshot }: { snapshot: SpecCycleSnapshot }) {
+  return (
+    <Disclosure
+      label={
+        <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+          <span className="text-small-body font-medium text-fg-2">Technical details</span>
+          <span className="truncate text-xs font-normal text-subtle">Branch & commit</span>
+        </span>
+      }
+      size="md"
+      variant="framed"
+    >
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 p-4 text-meta">
+        <dt className="text-subtle">Branch</dt>
+        <dd className="m-0 min-w-0 truncate text-fg">
+          <MonoId value={snapshot.integrationBranch} />
+        </dd>
+        {snapshot.integrationHead ? (
+          <>
+            <dt className="text-subtle">Commit</dt>
+            <dd className="m-0 text-fg">
+              <MonoId value={snapshot.integrationHead} />
+            </dd>
+          </>
+        ) : null}
+      </dl>
+    </Disclosure>
+  );
+}
+
+function DeliveryBody({
+  delivery,
+  snapshot,
+  defaultExpandedCheckId,
+}: {
+  delivery: DeliveryDataset;
+  snapshot: SpecCycleSnapshot;
+  defaultExpandedCheckId?: string | null;
+}) {
+  const isMerged = Boolean(delivery.merged);
+  const failedItem = delivery.checks.find(c => c.status === "failed") ?? null;
+  const qaActive = delivery.qaJourneys.some(j => j.status === "running");
+  const botsWaiting = areBotsWaiting(delivery, failedItem, qaActive);
+  const mergeWaitSince = snapshot.attention.find(item => item.kind === "merge_ready")?.since;
+
+  return (
+    <>
+      <MergeTransit delivery={delivery} />
+
+      {delivery.mergeReady && !isMerged ? (
+        <MergeReadyCard
+          noForgeNote={delivery.noForgeNote}
+          prNumber={delivery.prNumber}
+          since={mergeWaitSince}
+        />
+      ) : null}
+
+      {failedItem ? (
+        <FailedCheckCard
+          item={failedItem}
+          repairPart={delivery.repairPart}
+          repairSince={delivery.repairSince}
+        />
+      ) : null}
+
+      {qaActive ? <QaJourneysSection journeys={delivery.qaJourneys} /> : null}
+      {botsWaiting ? <ReviewBotsSection bots={delivery.bots} /> : null}
+
+      <ChecksTrack
+        defaultExpandedId={defaultExpandedCheckId}
+        headerAccessory={
+          <HelpTip label="About automated checks">
+            Tests and build checks run automatically against the combined work. Bars show timing on
+            a shared clock; click any check with details to inspect it.
+          </HelpTip>
+        }
+        items={delivery.checks}
+        summary={checksSummaryText(delivery, failedItem)}
+        title="Automated checks"
+        totalDurationMs={delivery.totalDurationMs}
+      />
+
+      {!qaActive ? <QaJourneysSection journeys={delivery.qaJourneys} /> : null}
+      {!botsWaiting ? <ReviewBotsSection bots={delivery.bots} /> : null}
+
+      <DeliveryTechnicalDetails snapshot={snapshot} />
+    </>
+  );
+}
+
 /**
  * Read-only Delivery tab (`spec-cycle-06-delivery`): story sentence, always-visible
  * `RunTransit`, read-only conductor repair card above `ChecksTrack` on failure, Case 3
@@ -60,27 +201,7 @@ function deliveryStorySentence(delivery: DeliveryDataset | null): string {
 export function DeliveryScreen({ preset }: { preset: DeliveryPreset }) {
   const [panelOpen, setPanelOpen] = useState(true);
   const [filesOpen, setFilesOpen] = useState(false);
-
   const { delivery } = preset;
-  const isMerged = Boolean(delivery?.merged);
-  const passedChecks = delivery?.checks.filter(c => c.status === "passed").length ?? 0;
-  const failedItem = delivery?.checks.find(c => c.status === "failed") ?? null;
-  const runningChecks = delivery?.checks.filter(c => c.status === "running").length ?? 0;
-  const qaActive = Boolean(delivery?.qaJourneys.some(j => j.status === "running"));
-  const botsWaiting = Boolean(
-    delivery &&
-    !failedItem &&
-    !qaActive &&
-    delivery.checks.every(c => c.status === "passed") &&
-    delivery.bots.some(b => b.status !== "approved")
-  );
-  const mergeWaitSince = preset.snapshot.attention.find(item => item.kind === "merge_ready")?.since;
-
-  const checksSummary = failedItem
-    ? `${passedChecks} of ${delivery?.checks.length ?? 0} passed · 1 failed`
-    : runningChecks > 0
-      ? `${passedChecks} of ${delivery?.checks.length ?? 0} passed · ${runningChecks} running`
-      : `${passedChecks} of ${delivery?.checks.length ?? 0} passed`;
 
   return (
     <SpecWindow
@@ -109,110 +230,19 @@ export function DeliveryScreen({ preset }: { preset: DeliveryPreset }) {
               {deliveryStorySentence(delivery)}
             </p>
 
-            {!delivery ? (
+            {delivery ? (
+              <DeliveryBody
+                defaultExpandedCheckId={preset.defaultExpandedCheckId}
+                delivery={delivery}
+                snapshot={preset.snapshot}
+              />
+            ) : (
               <Empty
                 description="Pull request, automated checks, and product journeys start once review finishes."
                 icon={GitPullRequest}
                 size="compact"
                 title="Shipping has not started"
               />
-            ) : (
-              <>
-                <RunTransit
-                  badge={isMerged ? "Merged" : delivery.transitBadge}
-                  from={{ code: delivery.fromCode, label: delivery.fromLabel }}
-                  headerAccessory={
-                    <HelpTip label="About merge readiness">
-                      Shows how close the combined changes are to merging into main once automated
-                      checks, reviews, and product journeys pass.
-                    </HelpTip>
-                  }
-                  link={
-                    delivery.prNumber
-                      ? {
-                          label: `Open #${delivery.prNumber}`,
-                          href: `#pull-request-${delivery.prNumber}`,
-                        }
-                      : undefined
-                  }
-                  progress={isMerged ? 1 : delivery.transitProgress}
-                  status={isMerged ? "done" : delivery.transitStatus}
-                  title="Merge readiness"
-                  to={{
-                    code: isMerged ? "Main branch" : delivery.toCode,
-                    label:
-                      isMerged && delivery.prNumber
-                        ? `Merged via #${delivery.prNumber}`
-                        : delivery.toLabel,
-                  }}
-                />
-
-                {delivery.mergeReady && !isMerged ? (
-                  <MergeReadyCard
-                    noForgeNote={delivery.noForgeNote}
-                    prNumber={delivery.prNumber}
-                    since={mergeWaitSince}
-                  />
-                ) : null}
-
-                {failedItem ? (
-                  <FailedCheckCard
-                    item={failedItem}
-                    repairPart={delivery.repairPart}
-                    repairSince={delivery.repairSince}
-                  />
-                ) : null}
-
-                {qaActive ? <QaJourneysSection journeys={delivery.qaJourneys} /> : null}
-                {botsWaiting ? <ReviewBotsSection bots={delivery.bots} /> : null}
-
-                <ChecksTrack
-                  defaultExpandedId={preset.defaultExpandedCheckId}
-                  headerAccessory={
-                    <HelpTip label="About automated checks">
-                      Tests and build checks run automatically against the combined work. Bars show
-                      timing on a shared clock; click any check with details to inspect it.
-                    </HelpTip>
-                  }
-                  items={delivery.checks}
-                  summary={checksSummary}
-                  title="Automated checks"
-                  totalDurationMs={delivery.totalDurationMs}
-                />
-
-                {!qaActive ? <QaJourneysSection journeys={delivery.qaJourneys} /> : null}
-                {!botsWaiting ? <ReviewBotsSection bots={delivery.bots} /> : null}
-
-                <Disclosure
-                  label={
-                    <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                      <span className="text-small-body font-medium text-fg-2">
-                        Technical details
-                      </span>
-                      <span className="truncate text-xs font-normal text-subtle">
-                        Branch & commit
-                      </span>
-                    </span>
-                  }
-                  size="md"
-                  variant="framed"
-                >
-                  <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 p-4 text-meta">
-                    <dt className="text-subtle">Branch</dt>
-                    <dd className="m-0 min-w-0 truncate text-fg">
-                      <MonoId value={preset.snapshot.integrationBranch} />
-                    </dd>
-                    {preset.snapshot.integrationHead ? (
-                      <>
-                        <dt className="text-subtle">Commit</dt>
-                        <dd className="m-0 text-fg">
-                          <MonoId value={preset.snapshot.integrationHead} />
-                        </dd>
-                      </>
-                    ) : null}
-                  </dl>
-                </Disclosure>
-              </>
             )}
           </div>
         </SpecCyclePanel>
