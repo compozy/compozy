@@ -1150,7 +1150,7 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			resp := performRequest(t, fixture.Engine, http.MethodGet, "/sessions?all_workspaces=true&"+tc.query, nil)
 			var payload contract.ErrorPayload
 			testutil.DecodeJSONResponse(t, resp, &payload)
-			if resp.Code != http.StatusBadRequest || payload.Code != "session_list_query_invalid" ||
+			if resp.Code != http.StatusBadRequest || payload.Code != "invalid_request" ||
 				!strings.Contains(payload.Error, tc.message) {
 				t.Fatalf("selector %s: status=%d body=%s", tc.query, resp.Code, resp.Body.String())
 			}
