@@ -430,6 +430,7 @@ type PanelNode struct {
 // PanelOpenRequest is a daemon API value.
 type PanelOpenRequest struct {
 	AttachmentToken string   `json:"attachment_token"`
+	HostID          string   `json:"host_id,omitempty"`
 	ProtocolVersion int      `json:"protocol_version,omitzero"`
 	Capabilities    []string `json:"capabilities,omitempty"`
 	Blocks          []string `json:"blocks,omitempty"`
@@ -439,6 +440,7 @@ type PanelOpenRequest struct {
 type PanelOpenResponse struct {
 	ViewSession  string                `json:"view_session"`
 	StreamToken  string                `json:"stream_token"`
+	LastEventSeq int64                 `json:"last_event_seq,omitempty"`
 	Revision     string                `json:"revision"`
 	FirstFrame   ViewFrame             `json:"first_frame"`
 	Capabilities PanelHostCapabilities `json:"capabilities"`

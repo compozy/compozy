@@ -4,6 +4,8 @@ package contracts
 
 import "time"
 
+type SessionRuntimeTransition string
+
 type SessionSoulRefreshParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
@@ -98,6 +100,12 @@ type SessionUsageRow struct {
 	Usage     SessionUsage `json:"usage"`
 }
 
+type SessionUsageWindow struct {
+	SessionID string `json:"session_id"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+}
+
 type SessionsAnnotateParams struct {
 	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
 	InvocationID         string                    `json:"invocation_id"`
@@ -169,6 +177,7 @@ type SessionsPromptParams struct {
 type SessionsUsageSummaryParams struct {
 	WorkspaceID string                  `json:"workspace_id"`
 	Annotation  SessionAnnotationFilter `json:"annotation"`
+	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
 }
 
 type SessionsUsageSummaryResult struct {
@@ -202,13 +211,4 @@ type SessionsVerdictResult struct {
 type ShutdownRequest struct {
 	Reason     string `json:"reason"`
 	DeadlineMS int64  `json:"deadline_ms"`
-}
-
-type ShutdownResponse struct {
-	Acknowledged bool `json:"acknowledged"`
-}
-
-type SkillActivationPayload struct {
-	Active  bool                           `json:"active"`
-	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
 }

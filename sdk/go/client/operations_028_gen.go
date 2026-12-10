@@ -157,10 +157,11 @@ func (c *Client) OpenSessionComponentLive(ctx context.Context, params OpenSessio
 
 // OpenSessionPanelParams carries the path, query, and header parameters.
 type OpenSessionPanelParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Panel       string  `url:"panel"`
-	Profile     *string `url:"profile"`
+	WorkspaceID             string  `url:"workspace_id"`
+	SessionID               string  `url:"session_id"`
+	Panel                   string  `url:"panel"`
+	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
+	Profile                 *string `url:"profile"`
 }
 
 // OpenSessionPanel Open a live session panel Experimental: pin the exact SDK version.
@@ -169,6 +170,10 @@ func (c *Client) OpenSessionPanel(ctx context.Context, params OpenSessionPanelPa
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	path = strings.ReplaceAll(path, "{panel}", url.PathEscape(params.Panel))
+	headers := http.Header{}
+	if params.XCompozyClientWorkspace != nil {
+		headers.Set("X-Compozy-Client-Workspace", *params.XCompozyClientWorkspace)
+	}
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -177,7 +182,7 @@ func (c *Client) OpenSessionPanel(ctx context.Context, params OpenSessionPanelPa
 		path += "?" + query.Encode()
 	}
 	var out PanelOpenResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

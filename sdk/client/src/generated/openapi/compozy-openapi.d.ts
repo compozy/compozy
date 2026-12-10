@@ -16434,11 +16434,14 @@ export interface components {
       attachment_token: string;
       blocks?: string[];
       capabilities?: string[];
+      host_id?: string;
       protocol_version?: number;
     };
     PanelOpenResponse: {
       capabilities: components["schemas"]["PanelHostCapabilities"];
       first_frame: components["schemas"]["ViewFrame"];
+      /** Format: int64 */
+      last_event_seq?: number;
       missing?: string[];
       revision: string;
       stream_token: string;
@@ -22378,6 +22381,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -22601,6 +22605,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -64877,7 +64882,10 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
       };
-      header?: never;
+      header?: {
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
+        "X-Compozy-Client-Workspace"?: string;
+      };
       path: {
         /** @description Workspace ID */
         workspace_id: string;
@@ -68686,7 +68694,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {
@@ -69589,7 +69597,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {

@@ -135,7 +135,9 @@ export function PanelBlockedState({
   const timedOut = phase === "timeout";
   return (
     <Empty
-      action={<RetryButton onRetry={onRetry} />}
+      action={
+        failure?.code === "profile_switch_required" ? undefined : <RetryButton onRetry={onRetry} />
+      }
       className="px-6 py-10"
       data-testid={timedOut ? "session-panel-timeout" : "session-panel-unavailable"}
       description={

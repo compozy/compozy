@@ -24,11 +24,12 @@ const (
 )
 
 type postInput struct {
-	Text      string         `json:"text"`
-	Kind      string         `json:"kind,omitempty"`
-	Captures  []captureInput `json:"captures,omitempty"`
-	RequestID string         `json:"request_id"`
-	SwarmID   string         `json:"swarm_id,omitempty"`
+	Text          string         `json:"text"`
+	Kind          string         `json:"kind,omitempty"`
+	Captures      []captureInput `json:"captures,omitempty"`
+	RequestID     string         `json:"request_id"`
+	SwarmID       string         `json:"swarm_id,omitempty"`
+	ignoredFields bool
 }
 
 type doneInput struct {
@@ -48,8 +49,9 @@ type doneResult struct {
 	Seq        int    `json:"seq"`
 	Assignment string `json:"assignment"`
 	worktreeReport
-	Woken []string `json:"woken"`
-	Next  string   `json:"next,omitempty"`
+	Woken    []string `json:"woken"`
+	Next     string   `json:"next,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type worktreeReport struct {
@@ -68,6 +70,7 @@ type postReceipt struct {
 	Targets  []postTarget   `json:"targets"`
 	Warnings []string       `json:"warnings"`
 	Worktree worktreeReport `json:"worktree"`
+	created  bool
 }
 
 type postTarget struct {
@@ -88,6 +91,15 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
 		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
 	}, time.Now())
+	if err == nil {
+		result.Warnings = captureCompatibilityWarnings(result.Warnings, in.Captures)
+		if in.ignoredFields {
+			result.Warnings = append(
+				result.Warnings,
+				"Unknown post fields are ignored and will be rejected from v0.9.0.",
+			)
+		}
+	}
 	return result, err
 }
 
@@ -101,6 +113,7 @@ func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	return doneResult{
 		Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree,
 		Woken: result.Woken, Next: doneNextHint,
+		Warnings: captureCompatibilityWarnings(nil, in.Captures),
 	}, nil
 }
 
@@ -158,8 +171,15 @@ func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (w
 func dispatchMessage(
 	ctx context.Context, c call, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
 ) (postResult, worktreeReport, error) {
+	captures, releaseCaptures, err := prepareCaptures(ctx, c, a, draft)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
 	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
 	if err != nil {
+		if releaseCaptures != nil {
+			releaseCaptures(false)
+		}
 		return postResult{}, worktreeReport{}, err
 	}
 	defer unlock()
@@ -167,18 +187,26 @@ func dispatchMessage(
 	var reserved []int64
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
-		receipt, reserved, err = recordPost(ctx, tx, c, a, draft, worktree, now)
+		receipt, reserved, err = recordPost(ctx, tx, a, draft, captures, worktree, now)
 		return err
 	})
+	if releaseCaptures != nil {
+		releaseCaptures(err == nil && receipt.created)
+	}
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
+	deliveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().wakeBatch)
+	defer cancel()
 	for _, id := range reserved {
-		if err := deliverWake(ctx, c, id, promptPending); err != nil {
+		if deliveryCtx.Err() != nil {
+			break
+		}
+		if err := deliverWake(deliveryCtx, c, id, promptPending); err != nil {
 			slog.WarnContext(ctx, "Swarm wake dispatch interrupted", "wake_id", id, "error", err)
 		}
 	}
-	if err := sendWakeNotice(ctx, c, a.swarmID, now); err != nil {
+	if err := sendWakeNotice(deliveryCtx, c, a.swarmID, now); err != nil {
 		slog.WarnContext(ctx, "Swarm lead notice interrupted", "swarm_id", a.swarmID, "error", err)
 	}
 	result, err := readPostOutcome(ctx, c.db, receipt)
@@ -195,9 +223,8 @@ func validateMessage(draft messageDraft) error {
 		return invalid(field, "provide a message")
 	case len(draft.body) > maxMessageBytes:
 		return tooLarge(field, "bytes", maxMessageBytes, len(draft.body))
-	default:
-		return requireRequestID(draft.requestID)
 	}
+	return requireRequestID(draft.requestID)
 }
 
 func authorizeMessage(a actor, kind string) error {

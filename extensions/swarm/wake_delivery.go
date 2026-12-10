@@ -18,8 +18,11 @@ const (
 )
 
 const (
-	wakeRefusalStopped  = "stopped"
-	hostResourceSession = "session"
+	wakeRefusalStopped    = "stopped"
+	hostResourceSession   = "session"
+	extensionWakeOrigin   = "extension"
+	wakeInvocationExpired = "invocation_expired"
+	sessionInLater        = "session_in_later"
 )
 
 func deliverWake(ctx context.Context, c call, id int64, from string) error {
@@ -35,22 +38,35 @@ func deliverWake(ctx context.Context, c call, id int64, from string) error {
 		if err != nil || !claimed {
 			return err
 		}
-		result, lookupErr := sendWake(ctx, c, w)
-		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
-		updated, err := settleWake(settleCtx, c.db, w, result)
-		cancel()
-		if err != nil || lookupErr != nil || !updated || result.state != promptPending {
-			return errors.Join(err, lookupErr)
+		retry, err := sendClaimedWake(ctx, c, w)
+		if err != nil || !retry {
+			return err
 		}
 		w.state = promptPending
 	}
+}
+
+func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
+	result, lookupErr := sendWake(ctx, c, w)
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
+	defer cancel()
+	updated, err := settleWake(settleCtx, c.db, w, result)
+	if err != nil {
+		return false, errors.Join(err, lookupErr)
+	}
+	var handled bool
+	if updated && (result.state == promptPending || result.state == promptAdmitted) {
+		w.state = result.state
+		handled, err = withdrawReadWake(settleCtx, c, w, result.queueID)
+	}
+	return updated && !handled && result.state == promptPending && result.reason == "", errors.Join(err, lookupErr)
 }
 
 func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if w.refuseHumanStop && w.operatorStopped {
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, nil
 	}
-	if c.invocation == "" {
+	if c.invocation == "" && w.origin != extensionWakeOrigin {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
 	params := contracts.SessionsPromptParams{
@@ -73,7 +89,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if result, terminal := rejectedWake(err, code); terminal {
 		return result, nil
 	}
-	return recoverWakeAttempt(ctx, c, w, code != "invocation_not_found")
+	return recoverWakeAttempt(ctx, c, w, code == "invocation_not_found")
 }
 
 // admittedTurnID returns the turn that the prompt itself started. For a queued or Later
@@ -89,8 +105,11 @@ func admittedTurnID(result contracts.SessionPromptResult) string {
 
 func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	switch code {
-	case "message_hop_limit", "message_rate_limited":
+	case "message_hop_limit", "message_rate_limited", "session_not_active",
+		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
 		return wakeSettlement{state: wakeRefused, reason: code}, true
+	case sessionInLater:
+		return wakeSettlement{state: wakeHeld, reason: code}, true
 	case "session_stopped":
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, true
 	}
@@ -101,6 +120,9 @@ func rejectedWake(err error, code string) (wakeSettlement, bool) {
 }
 
 func isMissingWakeSession(err error) bool {
+	if code, _ := hostError(err); code == "session_archived" {
+		return true
+	}
 	rpc, ok := errors.AsType[*sdk.RPCError](err)
 	if !ok || rpc.Code != sdk.HostAPINotFoundCode {
 		return false
@@ -111,7 +133,7 @@ func isMissingWakeSession(err error) bool {
 	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == hostResourceSession
 }
 
-func recoverWakeAttempt(ctx context.Context, c call, w wake, canRetry bool) (wakeSettlement, error) {
+func recoverWakeAttempt(ctx context.Context, c call, w wake, invocationExpired bool) (wakeSettlement, error) {
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()
 	status, err := promptStatus(checkCtx, c, w)
@@ -124,7 +146,10 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, canRetry bool) (wak
 	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
-	if !canRetry || w.attempt >= maxWakeAttempts || ctx.Err() != nil {
+	if invocationExpired {
+		return wakeSettlement{state: promptPending, reason: wakeInvocationExpired}, nil
+	}
+	if w.attempt >= maxWakeAttempts || ctx.Err() != nil {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
 	return wakeSettlement{state: promptPending}, nil
@@ -185,13 +210,17 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		result = wakeSettlement{state: wakeCanceled, reason: stateRetired}
 	case err != nil:
 		return err
-	case status.State == promptStateCompleted || status.State == promptStateFailed || status.State == promptStateCanceled:
+	case terminalWakeStatus(status.State):
 		if status.State == promptStateCanceled && w.lastError == pauseCancelPending {
 			// Pause owns this cancellation and may still need to return the wake to held.
 			return nil
 		}
 		result = admissionSettlement(status)
 		result.state = wakeConsumed
+		if status.State == promptStateCompleted || status.State == promptStateFailed ||
+			status.State == promptStateCanceled && w.lastError == readCancelPending {
+			result.replayAfter = w.firstUnread
+		}
 	case status.State == promptStateUnknown:
 		if w.state != promptSending || w.lastError != wakeUncertain {
 			return nil
@@ -199,9 +228,30 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		result = wakeSettlement{state: wakeLost, reason: wakeLost}
 	case w.state == promptSending:
 		result = admissionSettlement(status)
+	case status.State == promptStateQueued || status.State == turnStateRunning:
+		queueID := status.QueueEntryID
+		if status.State == turnStateRunning {
+			queueID = ""
+		}
+		_, err := withdrawReadWake(ctx, c, w, queueID)
+		return err
 	default:
 		return nil
 	}
-	_, err = settleWake(ctx, c.db, w, result)
+	updated, err := settleWake(ctx, c.db, w, result)
+	if err != nil || !updated || result.state != promptAdmitted {
+		return err
+	}
+	w.state = result.state
+	_, err = withdrawReadWake(ctx, c, w, result.queueID)
 	return err
+}
+
+func terminalWakeStatus(state contracts.PromptAdmissionState) bool {
+	switch state {
+	case promptStateCompleted, promptStateFailed, promptStateCanceled:
+		return true
+	default:
+		return false
+	}
 }

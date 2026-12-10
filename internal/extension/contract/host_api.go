@@ -14,6 +14,9 @@ import (
 // HostAPIMethod identifies one extension -> Compozy Host API request.
 type HostAPIMethod = extensionprotocol.HostAPIMethod
 
+// HostAPIRateLimitedCode is the JSON-RPC error code for Host API backpressure.
+const HostAPIRateLimitedCode = -32002
+
 // NamedType links a generated TypeScript export name to a Go type.
 type NamedType struct {
 	Name  string
@@ -188,6 +191,13 @@ type SessionInputPromoteParams struct {
 type SessionTargetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
+}
+
+// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
+type SessionArchiveParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Processes   string `json:"processes,omitempty"`
 }
 
 // SessionReadParams identifies one session within the extension's workspace.

@@ -7363,12 +7363,14 @@ export type PanelOpenRequest = {
   attachment_token: string;
   blocks?: Array<string>;
   capabilities?: Array<string>;
+  host_id?: string;
   protocol_version?: number;
 };
 
 export type PanelOpenResponse = {
   capabilities: PanelHostCapabilities;
   first_frame: ViewFrame;
+  last_event_seq?: number;
   missing?: Array<string>;
   revision: string;
   stream_token: string;
@@ -13248,6 +13250,7 @@ export type ToolCallEventPayload = {
     | "attention_requires_action"
     | "compaction_unsupported"
     | "daemon_starting"
+    | "extension_logs_scope_unavailable"
     | "generation_fenced"
     | "input_request_already_answered"
     | "input_request_limit_reached"
@@ -13466,6 +13469,7 @@ export type ToolErrorPayload = {
     | "attention_requires_action"
     | "compaction_unsupported"
     | "daemon_starting"
+    | "extension_logs_scope_unavailable"
     | "generation_fenced"
     | "input_request_already_answered"
     | "input_request_limit_reached"
@@ -44862,6 +44866,12 @@ export type OpenSessionPanelData = {
    * JSON request body
    */
   body: PanelOpenRequest;
+  headers?: {
+    /**
+     * Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.
+     */
+    "X-Compozy-Client-Workspace"?: string;
+  };
   path: {
     /**
      * Workspace ID
@@ -47777,7 +47787,7 @@ export type CreateTerminalData = {
      */
     "X-Compozy-Client-Token"?: string;
     /**
-     * Browser client registration partition (project id, global, or user); defaults to the terminal workspace
+     * Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.
      */
     "X-Compozy-Client-Workspace"?: string;
   };
@@ -48356,7 +48366,7 @@ export type MintTerminalAttachTicketData = {
      */
     "X-Compozy-Client-Token"?: string;
     /**
-     * Browser client registration partition (project id, global, or user); defaults to the terminal workspace
+     * Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.
      */
     "X-Compozy-Client-Workspace"?: string;
   };

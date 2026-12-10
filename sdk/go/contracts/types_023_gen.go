@@ -4,6 +4,15 @@ package contracts
 
 import "time"
 
+type ShutdownResponse struct {
+	Acknowledged bool `json:"acknowledged"`
+}
+
+type SkillActivationPayload struct {
+	Active  bool                           `json:"active"`
+	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
+}
+
 type SkillActivationReasonCode string
 
 type SkillActivationReasonPayload struct {
@@ -275,14 +284,4 @@ type StuckLoopExecution struct {
 	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
 	SessionID   string              `json:"session_id,omitempty"`
 	AgeMillis   int64               `json:"age_ms"`
-}
-
-type SubagentObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type SubagentPullRequestPayload struct {
-	URL    string `json:"url"`
-	Number int    `json:"number"`
-	State  string `json:"state"`
 }

@@ -65,6 +65,24 @@ func TestSessionPanelTransport(t *testing.T) {
 		}
 	})
 
+	t.Run("Should authorize the desktop partition and keep the session data workspace [IT-017]", func(t *testing.T) {
+		t.Parallel()
+		fixture := &panelTransportFixture{attachmentWorkspace: "global"}
+		engine := panelTransportEngine(t, fixture)
+		path := panelFixturePath + panelFixtureID + "/open"
+		const body = `{"attachment_token":"transport-test-token"}`
+		for _, partition := range []string{"", "workspace-canonical", "workspace-foreign"} {
+			response := panelTransportRequest(t, engine, http.MethodPost, path, body, partition)
+			requirePanelResponse(t, response, http.StatusUnauthorized, "attachment_token_invalid")
+		}
+		response := panelTransportRequest(t, engine, http.MethodPost, path, body, "global")
+		requirePanelResponse(t, response, http.StatusCreated, "first_frame")
+		if req := fixture.open; req.Session == nil || req.Session.Workspace != "workspace-canonical" ||
+			req.Workspace != "workspace-canonical" {
+			t.Fatalf("provider open = %+v, want the session data workspace", req)
+		}
+	})
+
 	t.Run("Should read scoped session truth and run the confirmed headless binding [IT-018]", func(t *testing.T) {
 		t.Parallel()
 		fixture := &panelTransportFixture{}
@@ -107,12 +125,15 @@ func TestSessionPanelTransport(t *testing.T) {
 }
 
 func panelTransportRequest(
-	t *testing.T, engine *gin.Engine, method, path, body string,
+	t *testing.T, engine *gin.Engine, method, path, body string, attachmentWorkspace ...string,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	request := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Compozy-Client-Token", "transport-test-token")
+	if len(attachmentWorkspace) > 0 && attachmentWorkspace[0] != "" {
+		request.Header.Set("X-Compozy-Client-Workspace", attachmentWorkspace[0])
+	}
 	result := httptest.NewRecorder()
 	engine.ServeHTTP(result, request)
 	return result
@@ -149,8 +170,12 @@ func panelTransportEngine(t *testing.T, fixture *panelTransportFixture) *gin.Eng
 	}
 	t.Cleanup(func() {
 		lens := cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(store.DefaultProfileID), "default")
+		workspace := cmdpalette.WorkspaceID("workspace-canonical")
+		if fixture.attachmentWorkspace != "" {
+			workspace = fixture.attachmentWorkspace
+		}
 		if err := service.CloseClientSessions(
-			context.WithoutCancel(t.Context()), lens, "workspace-canonical", "transport-test-client",
+			context.WithoutCancel(t.Context()), lens, workspace, "transport-test-client",
 		); err != nil {
 			t.Error(err)
 		}
@@ -175,10 +200,24 @@ func panelTransportEngine(t *testing.T, fixture *panelTransportFixture) *gin.Eng
 type panelTransportFixture struct {
 	viewTransportFixture
 	toolspkg.Registry
-	open          cmdpalette.ViewOpenRequest
-	operator      toolspkg.Scope
-	unavailable   bool
-	foreignAction bool
+	open                cmdpalette.ViewOpenRequest
+	operator            toolspkg.Scope
+	unavailable         bool
+	foreignAction       bool
+	attachmentWorkspace cmdpalette.WorkspaceID
+}
+
+func (f *panelTransportFixture) Authorize(
+	ctx context.Context, profile cmdpalette.ProfileLens, workspace cmdpalette.WorkspaceID,
+	client cmdpalette.ClientID, token string,
+) error {
+	if f.attachmentWorkspace != "" {
+		if workspace != f.attachmentWorkspace {
+			return cmdpalette.ErrClientUnauthorized
+		}
+		workspace = "workspace-canonical"
+	}
+	return f.viewTransportFixture.Authorize(ctx, profile, workspace, client, token)
 }
 
 func (*panelTransportFixture) status(_ context.Context, id string) (*session.Info, error) {

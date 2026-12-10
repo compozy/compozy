@@ -75,6 +75,7 @@ func toolErrorCodeValues() []string {
 		admission.StartingCode,
 		admission.LocalExecutionDisabledCode,
 		"remote_scope_denied",
+		"extension_logs_scope_unavailable",
 		string(tools.ErrorCodeNotFound),
 		string(tools.ErrorCodeConflict),
 		string(tools.ErrorCodeSessionBusy),

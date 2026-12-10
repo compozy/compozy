@@ -64,12 +64,15 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 	if err := requireRequestID(in.RequestID); err != nil {
 		return addResult{}, err
 	}
-	unlock := p.lockIntent("add\x00" + c.workspace + "\x00" + c.caller.SessionID + "\x00" + in.RequestID)
-	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, addTimeout)
 	defer cancel()
+	unlock, err := p.intents.lock(ctx, "add\x00"+c.workspace+"\x00"+c.caller.SessionID+"\x00"+in.RequestID)
+	if err != nil {
+		return addResult{}, fmt.Errorf("reserve Swarm add request: %w", err)
+	}
+	defer unlock()
 	var intent addIntent
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		intent, err = reserveAdd(ctx, tx, c.caller.SessionID, in)
 		return err
@@ -188,7 +191,7 @@ func provisionChild(ctx context.Context, c call, m *addIntent) error {
 	}
 	m.SessionID, m.Worktree = result.SessionID, result.Worktree
 	m.Uncommitted, m.Grant = result.UncommittedInCaller, firstNonempty(result.Grant, "skipped")
-	return recordChild(ctx, c.db, m)
+	return recordChild(ctx, c, m)
 }
 
 func prepareChildRuntime(ctx context.Context, c call, m *addIntent) error {

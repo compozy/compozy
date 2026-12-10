@@ -193,6 +193,16 @@ func TestAddCapacityAndFence(t *testing.T) {
 			wantCode(t, err, "swarm_state")
 		}
 	})
+	t.Run("Should count retired members against the lifetime limit", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		id := startTestSwarm(t, p, c).SwarmID
+		applySQL(t, c.db, `WITH RECURSIVE roster(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM roster WHERE n < ?)
+			INSERT INTO members (swarm_id, name, kind, state, added_by, request_id, request_json)
+			SELECT ?, 'retired-' || n, 'member', 'retired', 'lead', 'retired-' || n, '{}' FROM roster`, maxLifetimeMembers, id)
+		_, err := p.add(t.Context(), c, addTestInput("api"))
+		wantCode(t, err, "limit_lifetime_members")
+	})
 	t.Run("Should reserve the final slot once under concurrent adds", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)

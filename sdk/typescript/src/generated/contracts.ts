@@ -4316,6 +4316,12 @@ export interface Run {
   metadata?: Record<string, JSONValue>;
 }
 
+export interface SessionArchiveParams {
+  workspace_id: string;
+  session_id: string;
+  processes?: string;
+}
+
 export interface SessionAttentionChangedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -5259,6 +5265,7 @@ export interface AnnotatedSessionSummary {
   annotation: SessionAnnotationPayload;
   activity: string;
   archived: boolean;
+  later?: boolean;
   released: boolean;
   pending: SessionAnnotationPending;
   created_by_extension?: boolean;
@@ -5343,9 +5350,16 @@ export interface SessionsPromptParams {
   when_busy?: PromptWhenBusy;
 }
 
+export interface SessionUsageWindow {
+  session_id: string;
+  from: string;
+  to: string;
+}
+
 export interface SessionsUsageSummaryParams {
   workspace_id: string;
   annotation: SessionAnnotationFilter;
+  windows?: SessionUsageWindow[];
 }
 
 export interface SessionUsageRow {
@@ -7122,7 +7136,7 @@ export interface HostAPIMethodMap {
     result: EmptyResult;
   };
   "sessions/archive": {
-    params: SessionTargetParams;
+    params: SessionArchiveParams;
     result: SessionStatus;
   };
   "sessions/unarchive": {

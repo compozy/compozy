@@ -40,3 +40,9 @@ QA result 2026-08-12: the first browser pass found
 same deep link rendered `epoch-two-observed`; pausing Follow retained the row, and a page reload read
 the same canonical snapshot before following again. The independent HTTP read matched the Web row,
 the browser reported no page errors, and teardown was clean.
+
+From a project workspace, request logs for a bundled extension as an operator.
+Verify the result uses the same profile log stream as an operator request
+without a workspace. Request it from a workspace-scoped agent and verify
+`extension_logs_scope_unavailable` explains that bundled logs require operator
+scope. A workspace development instance still has its own log stream.

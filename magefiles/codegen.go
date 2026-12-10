@@ -17,13 +17,17 @@ func Codegen() error {
 	if err := storeschema.GenerateSQLC(ctx, "."); err != nil {
 		return err
 	}
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "host-api"); err != nil {
+		return err
+	}
+	// Bundled manifest generators compile their providers against the Go SDK.
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "sdk-contracts-go"); err != nil {
+		return fmt.Errorf("generate Go SDK contracts: %w", err)
+	}
 	if err := runCommandInDir(ctx, ".", "go", "generate", "./extensions/swarm", "./extensions/spec-cycle"); err != nil {
 		return err
 	}
 	if err := OpenDesignGenerate(); err != nil {
-		return err
-	}
-	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-codegen", "host-api"); err != nil {
 		return err
 	}
 	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-codegen", "all"); err != nil {

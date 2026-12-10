@@ -46,13 +46,15 @@ Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry
 ## Run the swarm
 
 - Call `ext__swarm__status` for roster, activity (`working`, `standing_by`, `needs_operator`, `stopped`, `failed`), usage, and limits. On `failed`, read the provider error in `compozy__session_status` or the Swarm panel. Change the runtime only on quota or capacity failure.
-- Call `ext__swarm__read` without arguments for unread messages while `more` is true. Pass `seq` to read one cited message without moving your cursor.
+- Call `ext__swarm__read` without arguments for unread messages while `more` is true. Pass `seq` to read one cited message without moving your cursor. When a message has `truncated: true`, pass its number as `after` to continue with the next message.
 - Reuse members standing by (`@name`) before you add new members.
 - Cite `#seq` (`@verifier check #4 and #6`). Never copy or summarize one member's report for another.
 - Integrate incrementally. Have the entrypoint member land a compiling, runnable path with stubs at its first checkpoint. Wire sibling slices as checkpoints and `done` reports arrive.
 - Never copy or commit files a working member still edits. Integrate only from a reported commit or finished files.
 - If every live member is standing by and work remains, the swarm waits on you. Post next steps or add a member.
 - A helper report also wakes you. Leave it to the member in `added_by` unless that member is retired.
+
+Sessions in this workspace and profile can read the swarm feed and status. Only roster participants and the operator can post. Keep secrets out of messages and captures.
 
 ## Address targets
 
@@ -61,7 +63,7 @@ An `@mention` asks that target to act, never a CC.
 - Use `@name` for one member and `@group` for a group.
 - Use `@all` only for swarm-wide rules, decisions, or shared interfaces, never for status.
 - On handoffs between members, tell members to mention only who acts next. Mention `@lead` only for checkpoints, lead decisions, or completion.
-- Pass a new `request_id` to `ext__swarm__post` (reuse on retry), then check `not_woken` and `warnings`.
+- Pass a new `request_id` to `ext__swarm__post` (reuse on retry), then check `not_woken` and `warnings`. Send a fresh mention when `not_woken` reports `lost` and the target still needs to act.
 - Use `@operator` to flag a message for the operator filter. It wakes no session. Use native question or approval tools for blocking operator input.
 
 ## Runtime and controls
@@ -70,9 +72,9 @@ Omit `runtime` on `ext__swarm__add` so members inherit your runtime. Pass `runti
 
 Call `ext__swarm__set_runtime` only on operator request or quota/capacity failure, and state why. It applies on `next_turn` and starts nothing. After the switch, post `@name` with the task to resume, then check `not_woken` and `warnings`. Never retire and replace a member to switch runtimes.
 
-- `ext__swarm__pause` holds wakes while running turns finish. `ext__swarm__resume` delivers held wakes.
+- `ext__swarm__pause` holds wakes while running turns finish. `ext__swarm__resume` delivers held wakes. Call it again if `held_wakes` stays above zero. An archived lead pauses the swarm. Unarchive the lead before resuming.
 - `ext__swarm__stop_member` stops one running turn. `ext__swarm__stop` pauses and stops all working members.
-- `ext__swarm__limits` reads or changes `live_members`, `spend_tokens`, or `helpers`.
+- `ext__swarm__limits` reads or changes `live_members`, `spend_tokens`, or `helpers`. The spend limit is unset by default. Setting a soft limit pauses new wakes when known tokens since joining reach it. Check `usage.complete` before relying on the total.
 
 ## Finish by size
 
@@ -80,6 +82,6 @@ Call `ext__swarm__set_runtime` only on operator request or quota/capacity failur
 - **2 members:** Merge both slices, then run one integration check (or read CI results, or compare cited read-only findings). Send fixes to the assigned member.
 - **3+ members (or requested verifier):** Have the verifier check the full contract. Batch fixes to assigned members, merge them, and re-run the full suite after each fix batch until clean.
 
-Remove unrequested scratch files and stop background processes. Merge each `own` branch into your landing checkout before you call `ext__swarm__retire`. A cherry-pick or squash keeps the working copy. Retirement stops and archives the member and its helpers, and never retries removal. If a working copy stays, check `worktree.kept_reason` and `worktree.path`. Keep it while another session uses it or Git status is unreadable. Resolve the cause first, then remove it with `compozy__worktree_remove` (`ref` = worktree ID) or `compozy worktree remove <ref>`.
+Remove unrequested scratch files and stop background processes. Merge each `own` branch into your landing checkout before you call `ext__swarm__retire`. A cherry-pick or squash keeps the working copy. Retirement stops and archives the member and its helpers, and terminates their remaining processes. A successfully removed checkout also releases its merged Swarm-created branch when Git permits it. Repeating retirement preserves its recorded checkout outcome. If a working copy stays, check `worktree.kept_reason` and `worktree.path`. Keep it while another session uses it or Git status is unreadable. Resolve the cause first, then remove it with `compozy__worktree_remove` (`ref` = worktree ID) or `compozy worktree remove <ref>`.
 
-Call `ext__swarm__finish` with the final summary. It retires remaining members, reports kept working copies, and leaves the feed readable. Then answer the operator concisely.
+Call `ext__swarm__finish` with the final summary. It retires remaining members, reports kept working copies, and keeps the feed readable through the configured retention period. Then answer the operator concisely.

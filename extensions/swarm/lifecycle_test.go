@@ -3,6 +3,7 @@ package swarm
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,8 +17,15 @@ func TestLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("Should fence open and paused swarms, stop working members and finish [UT-032]", testLifecycleTransitions)
 	t.Run("Should continue unfinished retirements and preserve the original summary [UT-032]", testFinishRetry)
+	t.Run(
+		"Should stop the whole roster before archiving and continue after a stop fails [UT-032]",
+		testFinishStopFailure,
+	)
+	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
+	t.Run("Should archive with a warning and retain a checkout on an unsupported host", testRetireUnsupportedProcesses)
+	t.Run("Should treat a checkout already gone before retirement as removed [UT-033]", testRetireMissingWorktree)
 	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
 	t.Run("Should retire a shared member without touching the inherited checkout [UT-033]", testRetireShared)
 	t.Run("Should stop only a working live member under the caller's authority [UT-061]", testStopMember)
@@ -25,6 +33,7 @@ func TestLifecycle(t *testing.T) {
 	t.Run("Should validate current limits and keep them separate from defaults [UT-035]", testChangeLimits)
 	t.Run("Should pause at the spend limit, hold queued wakes, and resume after an increase [UT-038]", testSpendPause)
 	t.Run("Should count known usage and pause when the limit is lowered [UT-038]", testPartialSpend)
+	t.Run("Should count only usage after the lead and member join [UT-038]", testSpendBaselines)
 }
 
 func testSpendPause(t *testing.T) {
@@ -118,6 +127,9 @@ func testPartialSpend(t *testing.T) {
 		got.Usage.Complete || !slices.Equal(got.Usage.MissingMembers, []string{"api"}) {
 		t.Fatalf("partial usage = %#v, status = %s, err = %v", got.Usage, got.State, err)
 	}
+	if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", incompleteSpendMessage) != 1 {
+		t.Fatal("the partial spend report did not produce exactly one warning")
+	}
 	setTestSpendLimit(t, c, "99")
 	if state, err := messageSwarmState(ctx, c.db, got.SwarmID); err != nil || state != statePaused {
 		t.Fatalf("state after lowering limit = %q, %v", state, err)
@@ -125,6 +137,55 @@ func testPartialSpend(t *testing.T) {
 	setTestSpendLimit(t, c, "null")
 	if opened, err := resume(ctx, c, controlInput{}); err != nil || opened.State != stateOpen {
 		t.Fatalf("resume without spend limit = %#v, %v", opened, err)
+	}
+}
+
+func testSpendBaselines(t *testing.T) {
+	t.Parallel()
+	p, c, host := newTestSwarm(t)
+	const leadBaseline, childBaseline = int64(2_000_000), int64(3_000)
+	var childID string
+	leadUsage, childUsage := leadBaseline, childBaseline
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodSessionsUsage:
+			baseline := childBaseline
+			if in.(contracts.SessionTargetParams).SessionID == "sess-lead" {
+				baseline = leadBaseline
+			}
+			*out.(*contracts.SessionUsage) = contracts.SessionUsage{TotalTokens: &baseline}
+		case sdk.HostAPIMethodSessionsUsageSummary:
+			*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+				Complete: true, Sessions: []contracts.SessionUsageRow{
+					{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: &leadUsage}},
+					{SessionID: childID, Usage: contracts.SessionUsage{TotalTokens: &childUsage}},
+				},
+			}
+		default:
+			return false, nil
+		}
+		return true, nil
+	}
+	started := startTestSwarm(t, p, c)
+	member, err := p.add(t.Context(), c, addTestInput("api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	childID = member.SessionID
+	setTestSpendLimit(t, c, "1000")
+	leadUsage += 60
+	childUsage += 70
+	p.stores = &stores{opened: map[string]*swarmStore{c.workspace: c.db}}
+	requireReconciliation(t, p, c, time.Now())
+	got, err := status(t.Context(), c, statusInput{})
+	if err != nil || got.State != stateOpen || got.Usage.TotalTokens != 130 || !got.Usage.Complete {
+		t.Fatalf("initial Swarm spend = %+v, state = %s, error = %v", got.Usage, got.State, err)
+	}
+	leadUsage += 900
+	requireReconciliation(t, p, c, time.Now())
+	got, err = status(t.Context(), c, statusInput{SwarmID: started.SwarmID})
+	if err != nil || got.State != statePaused || got.PauseCause != spendLimitCause || got.Usage.TotalTokens != 1030 {
+		t.Fatalf("Swarm spend at limit = %+v, state = %s, error = %v", got.Usage, got.State, err)
 	}
 }
 
@@ -253,7 +314,10 @@ func testFinishRetry(t *testing.T) {
 	stops := make(map[string]int)
 	archives := make(map[string]int)
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
-		sessionID := in.(contracts.SessionTargetParams).SessionID
+		if method != sdk.HostAPIMethodSessionsArchive && method != sdk.HostAPIMethodSessionsStop {
+			return false, nil
+		}
+		sessionID := lifecycleTargetID(t, in)
 		if method == sdk.HostAPIMethodSessionsStop {
 			stops[sessionID]++
 			return true, nil
@@ -266,7 +330,7 @@ func testFinishRetry(t *testing.T) {
 	}
 	_, err := finish(t.Context(), c, finishInput{Summary: "First summary"})
 	if !errors.Is(err, errInterrupted) ||
-		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 {
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 3 {
 		t.Fatalf("interrupted finish = %v", err)
 	}
 	_, err = resume(t.Context(), c, controlInput{})
@@ -288,6 +352,54 @@ func testFinishRetry(t *testing.T) {
 	if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%First summary%'") != 1 ||
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%Changed on retry%'") != 0 {
 		t.Fatal("finish duplicated or replaced its summary")
+	}
+}
+
+func testFinishStopFailure(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "api", "docs")
+	var stops []string
+	var archived []string
+	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsArchive && method != sdk.HostAPIMethodSessionsStop {
+			return false, nil
+		}
+		id := lifecycleTargetID(t, in)
+		if method == sdk.HostAPIMethodSessionsArchive {
+			if len(stops) < 2 {
+				t.Error("archive started before the roster was stopped")
+			}
+			archived = append(archived, id)
+			return true, nil
+		}
+		stops = append(stops, id)
+		if id == "sess-api" && !slices.Contains(stops[:len(stops)-1], id) {
+			return true, errInterrupted
+		}
+		return true, nil
+	}
+	input := finishInput{Summary: "Ready."}
+	_, err := finish(t.Context(), c, input)
+	if !errors.Is(err, errInterrupted) || !slices.Equal(archived, []string{"sess-docs"}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND state = 'retiring'") != 1 {
+		t.Fatalf("finish fault = %v, archives = %v", err, archived)
+	}
+	got, err := finish(t.Context(), c, input)
+	slices.Sort(stops)
+	if err != nil || got.State != stateFinished || !slices.Equal(stops, []string{"sess-api", "sess-api", "sess-docs"}) {
+		t.Fatalf("finish retry = %#v, stops = %v, error = %v", got, stops, err)
+	}
+}
+
+func testStopAdding(t *testing.T) {
+	t.Parallel()
+	c, id, h := messageFixture(t, "starting", "missing")
+	applySQL(t, c.db, "UPDATE members SET state = 'adding' WHERE name = 'starting'")
+	setTestActivities(h, id, map[string]string{"starting": activityWorking})
+	got, err := stop(t.Context(), c, controlInput{})
+	if err != nil || !slices.Equal(got.Stopped, []string{"starting"}) || len(got.Warnings) != 1 ||
+		!strings.Contains(got.Warnings[0], "missing") {
+		t.Fatalf("stop during add = %#v, %v", got, err)
 	}
 }
 
@@ -355,10 +467,63 @@ func testRetireWorktree(t *testing.T) {
 			again, err := retire(t.Context(), c, retireInput{Name: "api"})
 			methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,
 				sdk.HostAPIMethodWorktreesGet, sdk.HostAPIMethodWorktreesRemove}
-			if err != nil || again != r || !slices.Equal(calls, methods) {
+			if err != nil || !reflect.DeepEqual(again, r) || !slices.Equal(calls, methods) {
 				t.Fatalf("retire replay = %#v, %v, methods = %v", again, err, calls)
 			}
 		})
+	}
+}
+
+func testRetireUnsupportedProcesses(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET worktree_id = 'wt-api', worktree_path = '/api',
+		workspace_mode = 'own' WHERE name = 'api'`)
+	var fallback int
+	host.onRequest = func(method sdk.HostAPIMethod, input, _ any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodSessionsArchive:
+			if _, terminate := input.(contracts.SessionArchiveParams); terminate {
+				return true, hostFailure(cleanupUnsupported, "")
+			}
+			fallback++
+			return true, nil
+		case sdk.HostAPIMethodWorktreesRemove:
+			t.Fatal("retirement removed a checkout before verifying its processes")
+		}
+		return false, nil
+	}
+	member := memberInput{Name: "api"}
+	in := retireInput{memberInput: member}
+	for range 2 {
+		got, err := retire(t.Context(), c, in)
+		if err != nil || got.State != stateRetired || got.Worktree.Removed ||
+			got.Worktree.KeptReason != cleanupUnsupported || len(got.Warnings) != 1 {
+			t.Fatalf("unsupported retirement = %+v, %v", got, err)
+		}
+	}
+	if fallback != 1 {
+		t.Fatalf("plain archive calls = %d, want 1", fallback)
+	}
+}
+
+func testRetireMissingWorktree(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET workspace_mode = 'own', worktree_id = 'wt-api',
+		worktree_path = '/removed' WHERE name = 'api'`)
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodWorktreesGet:
+			return true, hostFailure(codeWorktreeNotFound, "")
+		case sdk.HostAPIMethodWorktreesRemove:
+			t.Fatal("the provider attempted to remove a missing checkout")
+		}
+		return false, nil
+	}
+	got, err := retire(t.Context(), c, retireInput{Name: "api"})
+	if err != nil || !got.Worktree.Removed || got.Worktree.KeptReason != "" || got.Next != "" {
+		t.Fatalf("missing checkout retirement = %#v, %v", got, err)
 	}
 }
 

@@ -3,12 +3,14 @@ package swarm
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 )
 
 func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult, err error) {
 	r.SwarmID = id
+	r.ReadOnly = db.readOnly
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return r, err
@@ -40,6 +42,9 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 		return r, err
 	}
 	if err := loadMemberSummaries(ctx, tx, &r); err != nil {
+		return r, err
+	}
+	if err := loadStoredUsage(ctx, tx, &r, db.readOnly); err != nil {
 		return r, err
 	}
 	loadBlockedOn(r.Members)
@@ -142,30 +147,73 @@ func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 	}
 }
 
-func listSwarms(ctx context.Context, db *swarmStore, input listInput) (swarms []swarmSummary, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id,
+const (
+	defaultSwarmListLimit = 50
+	maxSwarmListLimit     = 100
+)
+
+type swarmListCursor struct {
+	Created string `json:"created"`
+	RowID   int64  `json:"row"`
+}
+
+func decodeSwarmListQuery(in listInput) (int, swarmListCursor, error) {
+	var cursor swarmListCursor
+	limit := in.Limit
+	if limit == 0 {
+		limit = defaultSwarmListLimit
+	}
+	if limit < 1 || limit > maxSwarmListLimit {
+		return 0, cursor, invalid(fieldLimit, "use a limit from 1 to 100")
+	}
+	if in.Cursor != "" {
+		if len(in.Cursor) > 256 {
+			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
+		if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Created == "" || cursor.RowID < 1 {
+			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		}
+	}
+	return limit, cursor, nil
+}
+
+func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int, cursor swarmListCursor) (
+	swarms []swarmSummary, next string, err error,
+) {
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id, s.created_at, s.rowid,
 		COUNT(*) FILTER (WHERE m.state = 'live'), COUNT(*) FILTER (WHERE m.state = 'retired')
 		FROM swarms s LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead'
 		WHERE s.state <> 'starting' AND (? = '' OR s.state = ?) AND (? = '' OR s.id = ?)
-		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC`, input.State, input.State, input.SwarmID, input.SwarmID)
+			AND (? = '' OR (s.created_at, s.rowid) < (?, ?))
+		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC LIMIT ?`,
+		input.State, input.State, input.SwarmID, input.SwarmID, cursor.Created, cursor.Created, cursor.RowID, limit+1)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	swarms = make([]swarmSummary, 0)
+	var last swarmListCursor
 	for rows.Next() {
+		if len(swarms) == limit {
+			wire, err := json.Marshal(last)
+			return swarms, base64.RawURLEncoding.EncodeToString(wire), err
+		}
 		var s swarmSummary
+		s.ReadOnly = db.readOnly
 		if err := rows.Scan(
 			&s.SwarmID,
 			&s.Title,
 			&s.State,
 			&s.LeadSessionID,
+			&last.Created,
+			&last.RowID,
 			&s.Counts.Live,
 			&s.Counts.Retired,
 		); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		swarms = append(swarms, s)
 	}
-	return swarms, rows.Err()
+	return swarms, "", rows.Err()
 }
