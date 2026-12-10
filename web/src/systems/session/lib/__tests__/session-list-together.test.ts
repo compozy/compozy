@@ -294,7 +294,11 @@ describe("Together layout helpers (T-F6)", () => {
       id: "match",
       name: "Audit the needle",
       computerId: offline.key,
-      lineage: { kind: "subagent", parent_session_id: parent.id } as SessionPayload["lineage"],
+      lineage: {
+        kind: "spawn",
+        spawn_role: "subagent",
+        parent_session_id: parent.id,
+      } as SessionPayload["lineage"],
     });
     const client = new QueryClient();
     client.setQueryData(
