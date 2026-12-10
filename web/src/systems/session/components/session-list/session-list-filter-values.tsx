@@ -1,10 +1,13 @@
-/** The marks a Filter option wears: the provider's logo, or the agent's face. */
+/** The marks and values the session list's Filter facets draw in their menus and chips. */
 import { KindIcon, providerKindIconRegistry, type FilterOption } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
+import { RuntimeModelFilter, runtimeModelFilterOptions } from "@/systems/runtime";
 
-export function ProviderMark({ provider }: { provider: string }) {
+import { useSessionListModelCatalog } from "../../hooks/use-session-list-filter-sources";
+
+export function SessionListProviderMark({ provider }: { provider: string }) {
   return (
     <KindIcon
       className="size-3.5 shrink-0"
@@ -15,7 +18,7 @@ export function ProviderMark({ provider }: { provider: string }) {
   );
 }
 
-export function AgentOptionMark({ name }: { name: string }) {
+export function SessionListAgentOptionMark({ name }: { name: string }) {
   const agent = useAgentIdentityView(name);
   return <AgentMark appearance={agent.appearance} label={agent.label} quietIdle size={16} />;
 }
@@ -24,16 +27,16 @@ export function AgentOptionMark({ name }: { name: string }) {
  * A chip's values, named: one or two labels in full, then "+N". The marks of the first two lead,
  * so a chip reads "Model is Opus 5.5, GPT-6.2 Sol" instead of "2 selected".
  */
-export function ChipValues({
+export function SessionListFilterChipValues({
   values,
   options,
 }: {
   values: readonly string[];
   options: readonly FilterOption<string>[];
 }) {
-  const picked = values
-    .map(value => options.find(option => option.value === value))
-    .filter((option): option is FilterOption<string> => option !== undefined);
+  const picked = values.map(
+    value => options.find(option => option.value === value) ?? { value, label: value }
+  );
   const shown = picked.slice(0, 2);
   const rest = picked.length - shown.length;
   return (
@@ -44,7 +47,7 @@ export function ChipValues({
             className="grid size-3 shrink-0 place-items-center overflow-hidden *:size-3!"
             key={option.value}
           >
-            {option.icon}
+            {"icon" in option ? option.icon : null}
           </span>
         ))}
       </span>
@@ -53,5 +56,29 @@ export function ChipValues({
       </span>
       {rest > 0 ? <span className="shrink-0 text-subtle tabular-nums">+{rest}</span> : null}
     </span>
+  );
+}
+
+/** The Model chip names its models from the catalog the picker lists. */
+export function SessionListModelChipValues({ values }: { values: readonly string[] }) {
+  const { providers, models } = useSessionListModelCatalog();
+  const options = runtimeModelFilterOptions(providers, models, values).map(option => ({
+    value: option.value,
+    label: option.label,
+    icon: <SessionListProviderMark provider={option.provider} />,
+  }));
+  return <SessionListFilterChipValues options={options} values={values} />;
+}
+
+export function SessionListModelFilterPanel({
+  values,
+  onChange,
+}: {
+  values: string[];
+  onChange: (values: string[]) => void;
+}) {
+  const { providers, models } = useSessionListModelCatalog();
+  return (
+    <RuntimeModelFilter models={models} onChange={onChange} providers={providers} values={values} />
   );
 }

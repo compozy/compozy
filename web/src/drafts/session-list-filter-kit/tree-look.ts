@@ -1,19 +1,16 @@
 import { createContext } from "react";
 
+import type { SessionThreadFoldSet } from "@/systems/session/lib/session-sidebar-scope";
+
+/** The draft's own state for its rows: the open session and the list's thread folds. */
 export interface TreeLook {
-  /** The list is the Archived shelf. */
-  archive: boolean;
   /** The open session's row. */
   currentRow: string | null;
-  /** Threads whose branch starts open. */
-  expanded: ReadonlySet<string>;
-  /** Filters apply: a context thread opens on its matches. */
-  filtering: boolean;
+  /** The production fold rule: the archive folds, a Filter opens its context threads. */
+  folds: SessionThreadFoldSet;
 }
 
 export const TreeLookContext = createContext<TreeLook>({
-  archive: false,
   currentRow: null,
-  expanded: new Set(),
-  filtering: false,
+  folds: { has: () => false },
 });

@@ -333,6 +333,8 @@ export function useComputerSessionsSources(options: {
   lens: ProfileScopeParams;
   shelf: SessionListShelf;
   showAutomation: boolean;
+  /** The Filter's value facets: every computer's counts cover only matches. */
+  filterParams?: SessionListFilters;
   search?: string;
   worktreeId?: string;
   population?: Pick<SessionListFilters, "children" | "subagents">;
@@ -343,7 +345,8 @@ export function useComputerSessionsSources(options: {
 }): ComputerSessionsSourcesResult {
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
-  const { scope, lens, shelf, showAutomation, search, worktreeId, population } = options;
+  const { scope, lens, shelf, showAutomation, filterParams, search, worktreeId, population } =
+    options;
   const includeProfiles = options.includeProfiles === true || options.includeResidents === true;
   const localProfiles = useProfilePerProfileScope();
   const enabled = (options.enabled ?? true) && contextClient !== undefined;
@@ -358,7 +361,7 @@ export function useComputerSessionsSources(options: {
   );
 
   const basePopulation: SessionListFilters = {
-    ...buildComputerPopulationFilters({ shelf, showAutomation, search, worktreeId }),
+    ...buildComputerPopulationFilters({ shelf, showAutomation, filterParams, search, worktreeId }),
     ...population,
   };
 

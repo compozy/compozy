@@ -1,43 +1,41 @@
 /**
- * The Model facet's picker: the runtime selector's search, provider chips and model rows, made
- * multi-select. A provider chip also offers "Any <provider> model", so Provider needs no facet.
+ * The runtime selector's picker as a multi-select filter: its search, provider chips and model
+ * rows choose any number of models. A provider chip also offers "Any <provider> model", so a
+ * provider needs no filter of its own.
  */
 import { Check } from "@compozy/ui/icons";
 import { useRef, type KeyboardEvent } from "react";
 
 import { Button, KindIcon, cn, providerKindIconRegistry } from "@compozy/ui";
 
-import { ModelList } from "@/systems/runtime/components/runtime-selector/model-list";
-import { ProviderChips } from "@/systems/runtime/components/runtime-selector/provider-chips";
-import { SelectorSearch } from "@/systems/runtime/components/runtime-selector/selector-search";
+import { ModelList } from "./model-list";
+import { ProviderChips } from "./provider-chips";
+import { SelectorSearch } from "./selector-search";
+import { useRuntimeModelFilter, type RuntimeModelFilterArgs } from "./use-runtime-model-filter";
 
-import {
-  PROVIDER_BY_ID,
-  useModelFilterPanel,
-  type ModelFilterPanelArgs,
-} from "./use-model-filter-panel";
+export type RuntimeModelFilterProps = RuntimeModelFilterArgs;
 
 const noop = () => {};
 
-// The menu owns Escape; every other key stays in the picker so the menu's typeahead
-// never steals the search text.
+// A surrounding menu owns Escape; every other key stays in the picker, so the menu's typeahead
+// never takes the search text.
 function keepKeys(event: KeyboardEvent<HTMLDivElement>) {
   if (event.key !== "Escape") event.stopPropagation();
 }
 
-const providerName = (id: string) => PROVIDER_BY_ID.get(id)?.name ?? id;
-const providerKind = (id: string) => PROVIDER_BY_ID.get(id)?.runtime_provider ?? id;
-
 function AnyProviderRow({
   provider,
+  kind,
+  name,
   checked,
   onToggle,
 }: {
   provider: string;
+  kind: string;
+  name: string;
   checked: boolean;
   onToggle: () => void;
 }) {
-  const name = PROVIDER_BY_ID.get(provider)?.name ?? provider;
   return (
     <div className="shrink-0 border-b border-line-soft px-1 py-1">
       <button
@@ -46,14 +44,15 @@ function AnyProviderRow({
           "flex h-7 w-full items-center gap-2 rounded-md pr-1.5 pl-2 text-left transition-colors hover:bg-surface-2",
           checked && "bg-selected"
         )}
-        data-testid="draft-model-filter-any"
+        data-provider={provider}
+        data-testid="runtime-model-filter-any"
         onClick={onToggle}
         role="checkbox"
         type="button"
       >
         <KindIcon
           className="size-3.5 shrink-0"
-          kind={provider}
+          kind={kind}
           registry={providerKindIconRegistry}
           size="sm"
         />
@@ -66,18 +65,21 @@ function AnyProviderRow({
   );
 }
 
-export function ModelFilterPanel(props: ModelFilterPanelArgs) {
-  const picker = useModelFilterPanel(props);
+export function RuntimeModelFilter(props: RuntimeModelFilterProps) {
+  const { providers, values, onChange } = props;
+  const picker = useRuntimeModelFilter(props);
   const searchRef = useRef<HTMLInputElement>(null);
   const { baseId, list, highlight } = picker;
-  const { values } = props;
   const listId = `${baseId}-list`;
   const optionId = (index: number) => `${baseId}-option-${index}`;
+  const providerById = new Map(providers.map(provider => [provider.id, provider]));
+  const providerName = (id: string) => providerById.get(id)?.name ?? id;
+  const providerKind = (id: string) => providerById.get(id)?.runtime_provider ?? id;
 
   return (
     <div
       className="flex max-h-[min(440px,var(--available-height))] flex-col"
-      data-testid="draft-model-filter"
+      data-testid="runtime-model-filter"
       onKeyDown={keepKeys}
     >
       <SelectorSearch
@@ -95,13 +97,15 @@ export function ModelFilterPanel(props: ModelFilterPanelArgs) {
       />
       <ProviderChips
         onRail={picker.changeRail}
-        providers={picker.providers}
+        providers={[...providers]}
         railFilter={picker.rail}
         searching={list.searching}
       />
       {picker.providerRail ? (
         <AnyProviderRow
           checked={picker.anyChecked}
+          kind={providerKind(picker.providerRail)}
+          name={providerName(picker.providerRail)}
           onToggle={picker.toggleAny}
           provider={picker.providerRail}
         />
@@ -126,7 +130,7 @@ export function ModelFilterPanel(props: ModelFilterPanelArgs) {
         <Button
           className="h-5 px-1 text-micro"
           disabled={values.length === 0}
-          onClick={() => props.onChange([])}
+          onClick={() => onChange([])}
           size="xs"
           type="button"
           variant="quiet"

@@ -34,9 +34,6 @@ export interface SessionListToolbarProps {
   /** Project grouping also lists projects with no sessions in view (#1085). */
   showEmptyProjects: boolean;
   onShowEmptyProjectsChange: (show: boolean) => void;
-  /** "Show automation runs" (#1355): automation job and trigger sessions join the list. */
-  showAutomation: boolean;
-  onShowAutomationChange: (show: boolean) => void;
   /** How deep the list opens: Expand groups, Expand all or Collapse all (#1846). */
   foldAll: SessionFoldAll;
   onFoldAllChange: (foldAll: Exclude<SessionFoldAll, null>) => void;
@@ -52,8 +49,8 @@ export interface SessionListToolbarProps {
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
   /**
-   * The list's Filter control, after the fold menu. When present it owns the filters, so
-   * View options keeps only order, grouping and computers.
+   * The list's Filter control, after the fold menu. It owns the filters, so View options keeps
+   * only order, grouping and computers.
    */
   filter?: ReactNode;
   testIdPrefix: string;
@@ -63,7 +60,7 @@ export interface SessionListToolbarProps {
  * Contents, order, grouping, and the create action for a session list. Breadth
  * is the topbar globe's (ADR-004); this toolbar has no breadth control.
  *
- * Order, grouping and filters live in one View options menu; the fold menu sits beside it. They persist per window and are
+ * Order and grouping live in the View options menu; the fold menu and the Filter sit before it. They persist per window and are
  * shared with that window's Kanban; the archive, Later and Pinned are ways of
  * looking right now, so they reset when the list is reopened. Turning one on
  * turns the others off; turning it off returns to the active list.
@@ -83,8 +80,6 @@ export function SessionListToolbar({
   onGroupByChange,
   showEmptyProjects,
   onShowEmptyProjectsChange,
-  showAutomation,
-  onShowAutomationChange,
   foldAll,
   onFoldAllChange,
   onNewSession,
@@ -133,10 +128,8 @@ export function SessionListToolbar({
         groupBy={groupBy}
         groupByOptions={groupByOptions}
         onGroupByChange={onGroupByChange}
-        onShowAutomationChange={filter ? undefined : onShowAutomationChange}
         onShowEmptyProjectsChange={onShowEmptyProjectsChange}
         onSortChange={onSortChange}
-        showAutomation={filter ? false : showAutomation}
         showEmptyProjects={showEmptyProjects}
         sort={sort}
         testId={testIdPrefix}

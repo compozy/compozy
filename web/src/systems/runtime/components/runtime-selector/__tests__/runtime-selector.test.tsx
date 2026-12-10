@@ -18,6 +18,8 @@ import { runtimeModelKey } from "../model-key";
 import { openCodeModelProvider } from "../runtime-list-model";
 import { SelectorFooter } from "../selector-footer";
 import { RuntimeSelector, type RuntimeSelectorProps } from "../runtime-selector";
+import { RuntimeModelFilter } from "../runtime-model-filter";
+import { runtimeModelFilterOptions } from "../runtime-model-filter-model";
 import {
   hydrateRuntimeFavoritesFromStorage,
   runtimeFavoritesStore,
@@ -3103,5 +3105,74 @@ describe("RuntimeSelector disabled providers", () => {
     rerender(selector([codexProvider, disabledClaude], value));
     popup = await openSelector(user);
     expect(within(popup).queryByRole("radio", { name: /Claude/ })).toBeNull();
+  });
+});
+
+// The session list's Model filter reuses the picker as a multi-select: values are
+// `provider/model` for one model and `provider/*` for any model of a provider.
+describe("RuntimeModelFilter multi-select", () => {
+  const providers = [codexProvider, claudeProvider];
+  const models = [
+    model("codex-a", { provider: "codex", name: "Codex A" }),
+    model("claude-a", { provider: "claude", name: "Claude A" }),
+  ];
+
+  function renderFilter(initial: string[]) {
+    const onChange = vi.fn<(next: string[]) => void>();
+    function Harness() {
+      const [values, setValues] = useState<string[]>(initial);
+      return (
+        <UIProvider reducedMotion="never" skipAnimations>
+          <TooltipProvider delay={0}>
+            <RuntimeModelFilter
+              models={models}
+              onChange={next => {
+                onChange(next);
+                setValues(next);
+              }}
+              providers={providers}
+              values={values}
+            />
+          </TooltipProvider>
+        </UIProvider>
+      );
+    }
+    render(<Harness />);
+    return { onChange };
+  }
+
+  it("Should add and remove models, and offer Any <provider> model on a provider chip", async () => {
+    const user = userEvent.setup();
+    const { onChange } = renderFilter(["codex/*"]);
+    const filter = screen.getByTestId("runtime-model-filter");
+    expect(filter).toHaveTextContent("1 selected");
+
+    await user.click(rowFor("claude", "claude-a"));
+    expect(onChange).toHaveBeenLastCalledWith(["codex/*", "claude/claude-a"]);
+    expect(rowFor("claude", "claude-a")).toHaveAttribute("aria-selected", "true");
+
+    await user.click(document.querySelector('[data-rail="claude"]')!);
+    const any = await screen.findByTestId("runtime-model-filter-any");
+    expect(any).toHaveTextContent("Any Claude model");
+    expect(any).toHaveAttribute("aria-checked", "false");
+    await user.click(any);
+    expect(onChange).toHaveBeenLastCalledWith(["codex/*", "claude/claude-a", "claude/*"]);
+
+    await user.click(rowFor("claude", "claude-a"));
+    expect(onChange).toHaveBeenLastCalledWith(["codex/*", "claude/*"]);
+    await user.click(within(filter).getByRole("button", { name: "Clear" }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it("Should label every value, a stored one the catalog no longer lists included", () => {
+    const options = runtimeModelFilterOptions(providers, models, ["codex/retired", "gone/*"]);
+    expect(options.map(option => [option.value, option.label])).toEqual([
+      ["codex/*", "Any Codex model"],
+      ["claude/*", "Any Claude model"],
+      ["codex/codex-a", "Codex A"],
+      ["claude/claude-a", "Claude A"],
+      ["codex/retired", "retired"],
+      ["gone/*", "Any gone model"],
+    ]);
   });
 });

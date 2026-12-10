@@ -10,7 +10,11 @@ import {
   foldsByDefault as branchFoldsByDefault,
   sessionBranchFolded,
 } from "../../lib/session-annotated-fold";
-import { childSessionSignalState, isSubagentSession } from "../../lib/session-hierarchy";
+import {
+  childSessionSignalState,
+  isOrphanedSubagentSession,
+  isSubagentSession,
+} from "../../lib/session-hierarchy";
 import { hasRunningDescendant } from "../../lib/session-running";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { sessionSubagentCounts } from "../../lib/session-subagent-summary";
@@ -99,9 +103,13 @@ function SessionListThreadView({
   layoutFor,
 }: SessionListThreadProps) {
   // A revealed subagent session is not a plain child: it adds no toggle count and
-  // never folds away while the operator is viewing it (nav VC-02).
-  const foldable = childSessions.filter(child => !isSubagentSession(child));
-  const revealed = childSessions.filter(isSubagentSession);
+  // never folds away while the operator is viewing it (nav VC-02). In the archive and a filtered
+  // list, subagent rows are the list's own rows: they fold with the thread, but the viewed one.
+  const foldsSubagents = threadFolds?.foldsSubagents === true;
+  const isRevealed = (child: SessionPayload) =>
+    isSubagentSession(child) && (!foldsSubagents || sessionRowKeyFor(child) === currentSessionId);
+  const foldable = childSessions.filter(child => !isRevealed(child));
+  const revealed = childSessions.filter(isRevealed);
   // A child's listed parent is the root or another row of this thread.
   const parentArchived = (child: SessionPayload) => {
     const parentId = child.lineage?.parent_session_id;
@@ -160,7 +168,7 @@ function SessionListThreadView({
           {...layoutFor?.(session)}
           session={session}
           // Context rules make a subagent a root only when its ancestry was deleted.
-          orphanedSubagent={isSubagentSession(session)}
+          orphanedSubagent={isOrphanedSubagentSession(session)}
           // Running work anywhere below shows in the root's own mark column (#1926). Only the
           // root aggregates: the thread is one nesting level, every descendant a row beneath it,
           // and a child row lifts for its own live subagents (the row view's default).

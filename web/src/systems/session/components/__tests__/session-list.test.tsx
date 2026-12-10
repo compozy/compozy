@@ -75,6 +75,7 @@ import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
 import { formatLaterReturn } from "../../lib/session-later";
+import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { SessionSidebar } from "../session-sidebar";
 import { SessionViewOptionsMenu } from "../session-view-options-menu";
@@ -5322,26 +5323,72 @@ describe("SessionList breadth and Group by", () => {
     expect(screen.queryByRole("menuitemcheckbox", { name: "Hide child sessions" })).toBeNull();
   });
 
-  // #1355: automation runs stay out of the list until the window shows them; showing them marks
-  // the trigger because hiding them is the default.
+  // #1355: automation runs stay out of the list until the Filter shows them. The toggle left View
+  // options for the Filter, whose trigger and chips say it applies.
+  it("Should offer Automation runs in the Filter, not in View options", async () => {
+    const user = userEvent.setup();
+    const setListFilters = vi.fn();
+    const listFilters = { ...DEFAULT_SESSION_LIST_FILTERS, automation: true };
+    renderList({ view: { ...view, listFilters, setListFilters } });
+
+    const trigger = screen.getByRole("button", { name: "Filter, 1 applied" });
+    expect(trigger.classList.contains("text-brand-strong")).toBe(true);
+    const chips = screen.getByTestId("session-sidebar-filter-chips");
+    expect(chips).toHaveTextContent("Automation runs");
+
+    await user.click(within(chips).getByRole("button", { name: "Clear" }));
+    expect(setListFilters).toHaveBeenCalledWith(DEFAULT_SESSION_LIST_FILTERS);
+
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    expect(await screen.findByRole("menuitemradio", { name: "Created" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemcheckbox", { name: /automation runs/i })).toBeNull();
+  });
+
+  it("Should show no chips and a quiet Filter trigger while no filter applies", () => {
+    renderList({ view });
+    expect(screen.getByRole("button", { name: "Filter" })).not.toHaveClass("text-brand-strong");
+    expect(screen.queryByTestId("session-sidebar-filter-chips")).not.toBeInTheDocument();
+  });
+
+  it("Should offer Clear filters when the applied filters match no session", async () => {
+    const user = userEvent.setup();
+    const setListFilters = vi.fn();
+    const listFilters = {
+      ...DEFAULT_SESSION_LIST_FILTERS,
+      type: { match: "is" as const, values: ["subagent"] },
+    };
+    renderList({ sessions: [], view: { ...view, listFilters, setListFilters, filtering: true } });
+
+    const empty = await screen.findByTestId("session-sidebar-filter-empty");
+    expect(empty).toHaveTextContent("No sessions match these filters");
+    await user.click(within(empty).getByRole("button", { name: "Clear filters" }));
+    expect(setListFilters).toHaveBeenCalledWith(DEFAULT_SESSION_LIST_FILTERS);
+  });
+
+  // The archive reads whole threads: a parent that is not archived holds its archived children as
+  // a quiet context row, and the thread starts folded. A Filter opens the threads it matched into.
   it.each([
-    { showAutomation: false, marked: false, next: true },
-    { showAutomation: true, marked: true, next: false },
-  ])(
-    "Should offer Show automation runs in the List's View options (checked: $showAutomation)",
-    async ({ showAutomation, marked, next }) => {
-      const user = userEvent.setup();
-      const setShowAutomation = vi.fn();
-      renderList({ view: { ...view, showAutomation, setShowAutomation } });
-      const trigger = screen.getByRole("button", { name: "View options" });
-      expect(trigger.classList.contains("text-brand-strong")).toBe(marked);
-      await user.click(trigger);
-      const toggle = await screen.findByRole("menuitemcheckbox", { name: "Show automation runs" });
-      expect(toggle).toHaveAttribute("aria-checked", String(showAutomation));
-      await user.click(toggle);
-      expect(setShowAutomation).toHaveBeenCalledWith(next);
-    }
-  );
+    { case: "the archive", patch: { shelf: "archive" }, open: false, note: "Not archived" },
+    { case: "a filtered list", patch: { filtering: true }, open: true, note: null },
+  ] as const)("Should show a context parent in $case", ({ patch, open, note }) => {
+    const parent = { ...row("parent", "ws-alpha"), listContext: true as const };
+    const child = row("child", "ws-alpha", {
+      lineage: lineage("parent"),
+      archived_at: "2026-12-01T00:00:00Z",
+      state: "stopped",
+    });
+    renderList({ sessions: [parent, child], view: { ...view, ...patch } });
+
+    const parentRow = screen.getByTestId("session-sidebar-session-parent");
+    expect(parentRow.closest("[data-slot=session-list-row]")).toHaveClass("opacity-70");
+    if (note) expect(parentRow).toHaveTextContent(note);
+    expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
+      "aria-expanded",
+      String(open)
+    );
+    if (open) expect(screen.getByTestId("session-sidebar-session-child")).toBeVisible();
+    else expect(screen.queryByTestId("session-sidebar-session-child")).not.toBeInTheDocument();
+  });
 
   // #1085: "Show empty projects" belongs to project grouping and reports the operator's choice.
   it.each([

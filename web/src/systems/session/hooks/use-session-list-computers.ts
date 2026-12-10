@@ -16,6 +16,7 @@ import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
 import { useMultiComputerPinned } from "./use-multi-computer-pinned";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import type { SessionListViewModel } from "./use-session-list-view";
+import { computerFilterParams } from "../lib/session-list-filter";
 
 export function useSessionListComputers(view: SessionListViewModel) {
   const queryClient = useContext(QueryClientContext);
@@ -28,7 +29,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
     scope: dataScope,
     lens: profile.params,
     shelf: view.shelf,
-    showAutomation: view.showAutomation,
+    showAutomation: view.listFilters.automation,
+    filterParams: computerFilterParams(view),
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
     includeResidents:

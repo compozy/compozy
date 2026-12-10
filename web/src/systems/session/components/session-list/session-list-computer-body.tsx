@@ -16,7 +16,8 @@ import { useSessionListComputerView } from "../../hooks/use-session-list-compute
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
-import { buildSessionListThreads, threadVisibleOrder } from "../../lib/session-list-threads";
+import { threadVisibleOrder } from "../../lib/session-list-threads";
+import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, WorkspaceFolderPayload } from "../../types";
@@ -123,7 +124,10 @@ function SessionListComputerLiveBody({
   const projectFolderDialog = externalProjectDialog ?? dialogState.projectFolderDialog;
   const setProjectFolderDialog = onProjectFolderDialogChange ?? dialogState.setProjectFolderDialog;
 
-  const threads = buildSessionListThreads(listedSessions, "");
+  const { listed, threads } = useSessionListContextThreads(listedSessions, {
+    search,
+    shelf: computerView.shelf,
+  });
   const folders = useSessionListFolderLayout(computerView, threads, filtering);
   const grouped = computerView.groupBy !== "none";
   usePublishSessionListGroupRows(
@@ -132,7 +136,7 @@ function SessionListComputerLiveBody({
     {
       rank: sessionListGroupRank([sectionRank]),
       computerId: source.key,
-      sessions: listedSessions,
+      sessions: listed,
       visibleOrder: threadVisibleOrder(folders.visibleThreads, collapsedThreads),
       pair: computerView.pair ?? null,
     }

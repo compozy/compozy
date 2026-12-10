@@ -2,7 +2,7 @@ import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
-import { withCatalogAncestors } from "./session-catalog-ancestors";
+import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { sessionBadgeSignal } from "./session-badge";
@@ -164,7 +164,7 @@ export function mergeTogetherFlatRows(
   if (hierarchyEntries.length === 0) return visible;
   const context = hierarchyEntries.flatMap(entry =>
     (entry.ancestors ?? []).map(session => ({
-      session,
+      session: asListContext(session),
       computerId: entry.source.key,
       computerName: entry.source.name,
       offline: entry.source.read === "offline",

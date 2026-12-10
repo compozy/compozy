@@ -1,5 +1,8 @@
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
+import { use } from "react";
+
+import { isSessionListContextRow, SessionListLookContext } from "../../lib/session-list-look";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
@@ -25,6 +28,7 @@ export function SessionListRow(props: SessionListRowProps) {
     onSelect,
     parentArchived,
   } = props;
+  const look = use(SessionListLookContext);
   const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
   const runtime = useSessionRowRuntimeLabel(session);
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
@@ -38,6 +42,8 @@ export function SessionListRow(props: SessionListRowProps) {
   return (
     <SessionListRowView
       {...props}
+      archiveShelf={props.archiveShelf ?? look.archive}
+      contextRow={props.contextRow ?? isSessionListContextRow(row, look)}
       session={session}
       preloadHandlers={preloadHandlers}
       rowActions={

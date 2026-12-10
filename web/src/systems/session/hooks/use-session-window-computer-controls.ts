@@ -11,6 +11,7 @@ import { useActiveWorkspace } from "@/systems/workspace";
 import { useComputerSessionsSources } from "./use-computer-sessions-sources";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
+import { computerFilterParams } from "../lib/session-list-filter";
 
 export function useSessionWindowComputerControls() {
   const queryClient = useContext(QueryClientContext);
@@ -25,6 +26,7 @@ export function useSessionWindowComputerControls() {
     lens,
     shelf: sidebar.shelf,
     showAutomation: sidebar.showAutomation,
+    filterParams: computerFilterParams({ listFilters: sidebar.filters }),
   });
   const scopeState = useSessionComputerScope();
 

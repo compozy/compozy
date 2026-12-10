@@ -66,6 +66,46 @@ describe("Filters public surface", () => {
     ]);
   });
 
+  // A field that draws its own picker (`optionsRenderer`) opens it without a static option list.
+  it("Should open a field's own picker when it lists no options", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    render(
+      <Filters<string>
+        allowMultiple={false}
+        fields={[
+          {
+            key: "model",
+            label: "Model",
+            type: "multiselect",
+            options: [],
+            optionsRenderer: ({ onChange: pick }) => (
+              <button type="button" onClick={() => pick(["codex/gpt"])}>
+                Pick GPT
+              </button>
+            ),
+          },
+        ]}
+        filters={[]}
+        onChange={onChange}
+        trigger={
+          <Button size="sm" variant="ghost" aria-label="Add filter">
+            Filter
+          </Button>
+        }
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    await user.click(await screen.findByRole("option", { name: "Model" }));
+    await user.click(await screen.findByRole("button", { name: "Pick GPT" }));
+
+    expect(onChange).toHaveBeenCalledWith([
+      expect.objectContaining({ field: "model", values: ["codex/gpt"] }),
+    ]);
+  });
+
   it("Should resolve FiltersWithSearch from @compozy/ui as a distinct searchable variant", () => {
     const onChange = vi.fn();
 

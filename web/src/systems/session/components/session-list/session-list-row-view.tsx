@@ -236,6 +236,7 @@ function SessionListRowBody({
   selection,
   orphanedSubagent = false,
   archiveShelf = false,
+  contextRow = false,
   runtime,
   preloadHandlers,
   rowActions,
@@ -300,8 +301,9 @@ function SessionListRowBody({
       <SessionRowMetaLine
         className={location ? "row-start-3" : undefined}
         session={session}
-        model={modelView.model}
-        nextModel={modelView.nextModel}
+        // A context row is there for what it holds: its model would push its note out.
+        model={contextRow ? "" : modelView.model}
+        nextModel={contextRow ? "" : modelView.nextModel}
         badge={badge}
         computer={computer}
         owner={owner}

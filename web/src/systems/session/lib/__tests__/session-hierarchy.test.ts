@@ -3,7 +3,8 @@
 // forked sessions and continuations of top-level sessions are top-level, while a
 // continuation takes its predecessor's place under the catalog-resolved tree parent),
 // thread collection flattens descendants in list order, and collapsed-thread
-// signals surface the most urgent child state.
+// signals surface the most urgent child state. Only a subagent whose named parent has no
+// catalog title reads as orphaned: a parent outside the page keeps its title.
 // Owning layer: unit (systems/session/lib)
 import { describe, expect, it } from "vitest";
 
@@ -14,6 +15,7 @@ import {
   childSessionSignalState,
   collectThreadSessions,
   filterThreadSessions,
+  isOrphanedSubagentSession,
 } from "../session-hierarchy";
 import { subagentContextRequests, withSubagentContext } from "../session-subagent-context";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
@@ -186,6 +188,32 @@ describe("buildSessionTree", () => {
     expect(tree.childrenByParent.get("sess-first")?.map(session => session.id)).toEqual([
       "sess-child",
     ]);
+  });
+});
+
+describe("isOrphanedSubagentSession", () => {
+  const subagent = (parent: string, parentTitle?: string): SessionPayload => {
+    const session = treeSession("sub", { parent });
+    return {
+      ...session,
+      lineage: { ...session.lineage!, spawn_role: "subagent" },
+      ...(parentTitle === undefined ? {} : { parent_title: parentTitle }),
+    };
+  };
+
+  it.each([
+    { case: "a parent with no title", session: subagent("gone", ""), orphaned: true },
+    { case: "a parent the catalog never titled", session: subagent("gone"), orphaned: true },
+    { case: "a titled parent off the page", session: subagent("p", "Plan"), orphaned: false },
+    { case: "a blank parent id", session: subagent("  ", ""), orphaned: false },
+    {
+      case: "a child, not a subagent",
+      session: treeSession("c", { parent: "x" }),
+      orphaned: false,
+    },
+    { case: "a root session", session: treeSession("root"), orphaned: false },
+  ])("Should read $case as orphaned: $orphaned", ({ session, orphaned }) => {
+    expect(isOrphanedSubagentSession(session)).toBe(orphaned);
   });
 });
 

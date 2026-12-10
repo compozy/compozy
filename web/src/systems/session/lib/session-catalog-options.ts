@@ -136,6 +136,7 @@ export function sessionFacetsOptions(
     sort: _sort,
     include_health: _health,
     include_ancestors: _ancestors,
+    ancestor_scope: _ancestorScope,
     search_fields: _fields,
     board_column: _column,
     folder: _folder,

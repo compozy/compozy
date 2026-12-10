@@ -10,9 +10,13 @@
  */
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import type { Filter } from "@compozy/ui";
-
 import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
+import { SessionListModelCatalogContext } from "@/systems/session/hooks/use-session-list-filter-sources";
+import {
+  DEFAULT_SESSION_LIST_FILTERS,
+  type SessionListFacet,
+  type SessionListFilterState,
+} from "@/systems/session/lib/session-list-filter";
 import { agentCatalog } from "@/systems/session/mocks/session-list-declutter-fixtures";
 import type { SessionListShelf } from "@/systems/session/lib/session-list-shelf";
 
@@ -21,9 +25,10 @@ import {
   ARCHIVED,
   ARCHIVED_TODAY,
   ARCHIVE_CONTEXT,
+  RUNTIME_MODELS,
+  RUNTIME_PROVIDERS,
   VOLUME,
 } from "../session-list-filter-kit/fixtures";
-import { chip } from "../session-list-filter-kit/filter-model";
 import { FilterRail, type RailData } from "../session-list-filter-kit/rail";
 import { useOpenOnMount, type OpenStep } from "../session-list-filter-kit/use-open-on-mount";
 import { FilterWindow } from "../session-list-filter-kit/window";
@@ -56,7 +61,7 @@ export const meta = definePrototype({
 
 interface Preset {
   shelf: SessionListShelf;
-  filters?: Filter<string>[];
+  filters?: SessionListFilterState;
   expanded?: string[];
   open?: OpenStep[];
   today?: boolean;
@@ -65,6 +70,13 @@ interface Preset {
 
 const DATA: RailData = { active: ACTIVE, archived: ARCHIVED, archiveContext: ARCHIVE_CONTEXT };
 const TODAY: RailData = { ...DATA, archived: ARCHIVED_TODAY };
+const is = (...values: string[]): SessionListFacet => ({ match: "is", values });
+const filtersOf = (patch: Partial<SessionListFilterState>): SessionListFilterState => ({
+  ...DEFAULT_SESSION_LIST_FILTERS,
+  ...patch,
+});
+const MODEL_CATALOG = { providers: RUNTIME_PROVIDERS, models: RUNTIME_MODELS };
+
 const FILTER_TRIGGER = '[data-testid="draft-rail-filter-trigger"]';
 const MENU_OPTION = '[role="option"]';
 
@@ -85,7 +97,7 @@ const PRESETS: Record<string, Preset> = {
   },
   "filter-model-provider": {
     shelf: "active",
-    filters: [chip("model", ["claude/claude-opus-5-5"])],
+    filters: filtersOf({ model: is("claude/claude-opus-5-5") }),
     open: [
       { selector: FILTER_TRIGGER },
       { selector: MENU_OPTION, text: "Model" },
@@ -98,20 +110,23 @@ const PRESETS: Record<string, Preset> = {
   },
   "filter-applied": {
     shelf: "active",
-    filters: [
-      chip("model", ["claude/claude-opus-5-5", "codex/gpt-6.2-sol"]),
-      chip("type", ["root"]),
-    ],
+    filters: filtersOf({
+      type: is("root"),
+      model: is("claude/claude-opus-5-5", "codex/gpt-6.2-sol"),
+    }),
   },
-  "filter-context": { shelf: "active", filters: [chip("agent", ["code_implementer"])] },
-  "filter-archive": { shelf: "archive", filters: [chip("model", ["claude/claude-haiku-5-5"])] },
+  "filter-context": { shelf: "active", filters: filtersOf({ agent: is("code_implementer") }) },
+  "filter-archive": {
+    shelf: "archive",
+    filters: filtersOf({ model: is("claude/claude-haiku-5-5") }),
+  },
   "filter-empty": {
     shelf: "active",
-    filters: [chip("agent", ["reviewer"]), chip("model", ["agy/*"])],
+    filters: filtersOf({ agent: is("reviewer"), model: is("agy/*") }),
   },
   "filter-volume": {
     shelf: "active",
-    filters: [chip("agent", ["code_implementer"])],
+    filters: filtersOf({ agent: is("code_implementer") }),
     data: { ...DATA, active: [...ACTIVE, ...VOLUME] },
   },
 };
@@ -123,7 +138,7 @@ function Screen({ preset }: { preset: Preset }) {
       currentRow="a2"
       data={preset.data ?? DATA}
       expanded={preset.expanded}
-      initialFilters={preset.filters ?? []}
+      initialFilters={preset.filters}
       initialShelf={preset.shelf}
       today={preset.today}
     />
@@ -134,9 +149,11 @@ export default function SessionListFilterDraft({ state }: PrototypeProps) {
   const catalog = agentCatalog();
   return (
     <AgentIdentityCatalogContext value={() => catalog}>
-      <FilterWindow>
-        <Screen key={state} preset={PRESETS[state] ?? PRESETS["archive-threads"]!} />
-      </FilterWindow>
+      <SessionListModelCatalogContext value={() => MODEL_CATALOG}>
+        <FilterWindow>
+          <Screen key={state} preset={PRESETS[state] ?? PRESETS["archive-threads"]!} />
+        </FilterWindow>
+      </SessionListModelCatalogContext>
     </AgentIdentityCatalogContext>
   );
 }

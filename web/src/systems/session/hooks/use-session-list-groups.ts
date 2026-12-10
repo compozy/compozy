@@ -29,6 +29,8 @@ export interface SessionListGroupsInput {
   shelf: SessionListShelf;
   /** The window's "Show automation runs" (#1355). */
   showAutomation?: boolean;
+  /** The Filter's value facets as query parameters: groups and counts cover only matches. */
+  filterParams?: SessionListFilters;
   search?: string;
   /** The list's worktree restriction: groups and counts cover only its sessions. */
   worktreeId?: string;
@@ -72,6 +74,7 @@ export function useSessionListGroups({
   workspaces,
   shelf,
   showAutomation,
+  filterParams,
   search,
   worktreeId,
   enabled,
@@ -94,6 +97,7 @@ export function useSessionListGroups({
           lens,
           shelf,
           showAutomation,
+          filterParams,
           search,
           worktreeId,
           population,
@@ -179,6 +183,7 @@ export function sessionListFacetFilters({
   lens,
   shelf,
   showAutomation,
+  filterParams,
   search,
   worktreeId,
   population,
@@ -190,6 +195,7 @@ export function sessionListFacetFilters({
   | "lens"
   | "shelf"
   | "showAutomation"
+  | "filterParams"
   | "search"
   | "worktreeId"
   | "population"
@@ -214,6 +220,7 @@ export function sessionListFacetFilters({
     ...(worktreeId ? { worktree: worktreeId } : {}),
     ...shelfFilters,
     ...(hideAutomation && !search?.trim() ? { exclude_automation: true } : {}),
+    ...filterParams,
     ...lens,
   };
 }
@@ -262,6 +269,7 @@ export function useSessionListTotals({
   worktreeId,
   shelf,
   showAutomation,
+  filterParams,
   enabled: listEnabled,
   computerId = LOCAL_COMPUTER_ID,
   matchedWorkspaceIds,
@@ -274,6 +282,8 @@ export function useSessionListTotals({
   shelf: SessionListShelf;
   /** The window's "Show automation runs" (#1355): the totals count what the list shows. */
   showAutomation?: boolean;
+  /** The Filter's value facets: the totals count what the list shows. */
+  filterParams?: SessionListFilters;
   enabled: boolean;
   computerId?: ComputerId;
   matchedWorkspaceIds?: readonly string[] | null;
@@ -291,6 +301,7 @@ export function useSessionListTotals({
         lens,
         shelf: "active",
         showAutomation,
+        filterParams,
         search,
         worktreeId,
         computerId,

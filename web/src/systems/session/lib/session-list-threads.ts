@@ -145,6 +145,7 @@ export function threadCollapsed(
   return sessionBranchFolded(collapsedThreads, sessionRowKeyFor(thread.session), {
     foldsByDefault: thread.foldsByDefault === true,
     revealed: threadRevealed(thread, collapsedThreads),
+    context: thread.session.listContext === true,
   });
 }
 
@@ -164,9 +165,12 @@ export function threadVisibleOrder(
     }
     return [
       rootKey,
-      // A revealed subagent session never folds away (see SessionListThread).
+      // A revealed subagent session never folds away, except where subagents are the list's own
+      // rows (the archive and a filtered list; see SessionListThread).
       ...thread.childSessions.flatMap(session =>
-        !collapsed || isSubagentSession(session) ? [sessionRowKeyFor(session)] : []
+        !collapsed || (isSubagentSession(session) && collapsedThreads.foldsSubagents !== true)
+          ? [sessionRowKeyFor(session)]
+          : []
       ),
     ];
   });
@@ -183,7 +187,7 @@ function annotatedVisibleOrder(
     if (isSubagentSession(child)) subagents.push(sessionRowKeyFor(child));
     else foldable.push(child);
   }
-  if (collapsed) return subagents;
+  if (collapsed) return collapsedThreads.foldsSubagents === true ? [] : subagents;
   const { top, nested } = annotatedThreadBranches(foldable);
   const rows = top.flatMap(child => {
     const childKey = sessionRowKeyFor(child);

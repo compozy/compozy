@@ -69,9 +69,6 @@ export const RUNTIME_MODELS: readonly RuntimeModelOption[] = MODELS.map(model =>
   curated: true,
 }));
 
-/** The operator's starred models in the picker. */
-export const FAVORITE_MODELS: readonly string[] = ["claude/claude-opus-5-5", "codex/gpt-6.2-sol"];
-
 const MODEL_BY_ID = new Map(MODELS.map(model => [model.id, model]));
 const PROVIDER_BY_ID = new Map(PROVIDERS.map(provider => [provider.id, provider]));
 
@@ -93,18 +90,6 @@ export function runtimeLabel(session: SessionPayload): SessionRuntimeLabel {
   const words = model ? [model.label, effort].filter(Boolean).join(" ") : "";
   return { provider, label: words ? `${providerLabel} · ${words}` : providerLabel, model: words };
 }
-
-/** Agents in the catalog of `session-list-declutter-fixtures`, so faces and icons resolve. */
-export const AGENTS: readonly { name: string; label: string }[] = [
-  { name: "general", label: "General" },
-  { name: "code_implementer", label: "Code implementer" },
-  { name: "orchestrator", label: "Orchestrator" },
-  { name: "reviewer", label: "Reviewer" },
-  { name: "spec_conductor", label: "Spec conductor" },
-  { name: "open-design-designer", label: "Open Design designer" },
-  { name: "release-captain", label: "Release captain" },
-  { name: "docs-writer", label: "Docs writer" },
-];
 
 const NOW = Date.now();
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -187,10 +172,6 @@ function session(spec: Spec): SessionPayload {
     pull_request: null,
     pull_request_lookup: null,
   };
-}
-
-export interface SessionKind {
-  kind: Kind;
 }
 
 /** What the Type filter reads: lineage, spawn role and the always-on instance. */

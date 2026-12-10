@@ -195,8 +195,10 @@ function FiltersMenuFieldList<T = unknown>({
   return filteredFields.map((field, index) => {
     const isHighlighted = rootHighlightedIndex === index;
     const itemId = `${rootId}-item-${index}`;
+    // A field with its own picker (`optionsRenderer`) needs no option list to open a submenu.
     const hasSubMenu =
-      (field.type === "select" || field.type === "multiselect") && field.options?.length;
+      (field.type === "select" || field.type === "multiselect") &&
+      (Boolean(field.options?.length) || field.optionsRenderer !== undefined);
 
     if (hasSubMenu) {
       const isMultiSelect = field.type === "multiselect";

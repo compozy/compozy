@@ -67,3 +67,9 @@ and one subagent.
    context row shows **Not archived**, opening its thread reveals the child, and the archive count
    includes the child only. Repeat with an Agent filter that matches the child and excludes the
    parent. Verify that switching to a different project or profile hides the entire thread.
+
+4. In the toolbar, confirm that **Filter** sits after the fold menu, takes brand ink with a count
+   while filters apply, and that View options keeps only Sort by, Group by and Computers. Confirm
+   each applied filter shows as a small chip under the search field, followed by **Clear**. Pick
+   filters that match nothing and confirm the empty state offers **Clear filters**. Confirm
+   **Project** shows only in All projects on this computer.

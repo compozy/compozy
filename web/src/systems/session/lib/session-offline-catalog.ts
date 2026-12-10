@@ -88,6 +88,7 @@ function compatibleOfflinePopulation(cached: SessionListFilters, wanted: Session
     limit: _limit,
     include_health: _health,
     include_ancestors: _ancestors,
+    ancestor_scope: _ancestorScope,
     skip_total: _total,
     workspace_id: _workspace,
     workspace_ids: _workspaces,

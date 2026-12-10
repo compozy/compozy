@@ -2,6 +2,8 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
+import { buildSessionListThreads } from "../lib/session-list-threads";
+import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import {
   subagentContextRequests,
@@ -66,4 +68,22 @@ export function useSubagentContextSessions(
     ),
   });
   return withSubagentContext({ sessions, loaded, deleted, revealed, searching, archiveShelf });
+}
+
+/**
+ * A list's threads with the subagent context nested in (S9). Every list path reads its rows
+ * through this: the flat list, each group, each computer and the merged computers list alike, so
+ * a matched or archived subagent nests under its parent wherever the list shows it.
+ */
+export function useSessionListContextThreads(
+  sessions: readonly SessionPayload[],
+  options: { search: string; shelf: SessionListShelf; revealed?: SessionPayload | null }
+) {
+  const listed = useSubagentContextSessions(
+    sessions,
+    options.revealed ?? null,
+    options.search.trim() !== "",
+    options.shelf === "archive"
+  );
+  return { listed, threads: buildSessionListThreads(listed, "") };
 }

@@ -11,6 +11,11 @@ export interface SessionBranchFold {
   foldsByDefault: boolean;
   /** An active search matched a row of the branch: it shows with its parent. */
   revealed: boolean;
+  /**
+   * The branch hangs off a context row: a parent the list shows only for its matches. While a
+   * Filter facet applies (`hasContext`), only a fold by hand closes it.
+   */
+  context?: boolean;
 }
 
 /** A branch folds by default when one of its rows asks for it (`annotation.fold`). */
@@ -22,13 +27,14 @@ export function foldsByDefault(children: readonly SessionPayload[]): boolean {
  * The one fold predicate of a child-session branch. Rows, visible order, keyboard cycles and
  * selection ranges all read it. A branch without annotated rows behaves as before: the stored
  * folds alone decide. An annotated branch folds by default, a stored choice wins, and a search
- * match shows it.
+ * match shows it. A context row's branch opens while a Filter facet applies.
  */
 export function sessionBranchFolded(
   folds: SessionThreadFoldSet,
   rowKey: string,
   branch: SessionBranchFold
 ): boolean {
+  if (branch.context && folds.hasContext) return folds.hasContext(rowKey);
   if (!branch.foldsByDefault) return folds.has(rowKey);
   if (branch.revealed) return false;
   return folds.hasFoldedByDefault?.(rowKey) ?? true;
