@@ -72,19 +72,6 @@ export function SessionListSubagentBranch({
     canOperate,
     parentArchived
   );
-  // The branch's rows carry this parent's scope; the actions owner lives above
-  // the threads, so a confirmation outlives this branch.
-  const { verbsOf, bulkOf } = useSubagentBranchVerbs({
-    workspaceId,
-    sessionId,
-    profile,
-    ...(remote ? { computerId } : {}),
-    canOperate,
-    parentArchived,
-    rows: branch.rows,
-    roster: branch.roster,
-    selection,
-  });
   // A subagent the thread shows as a session row (a match, the one on screen) is not listed twice.
   const rows = shownRowKeys?.size
     ? branch.rows.filter(
@@ -93,6 +80,20 @@ export function SessionListSubagentBranch({
           !shownRowKeys.has(sessionRowKeyFor({ id: subagent.child_session_id, computerId }))
       )
     : branch.rows;
+  // The branch's rows carry this parent's scope; the actions owner lives above
+  // the threads, so a confirmation outlives this branch. Selection reaches only the rows the
+  // branch shows; the complete roster still reconciles every row it holds.
+  const { verbsOf, bulkOf } = useSubagentBranchVerbs({
+    workspaceId,
+    sessionId,
+    profile,
+    ...(remote ? { computerId } : {}),
+    canOperate,
+    parentArchived,
+    rows,
+    roster: branch.roster,
+    selection,
+  });
   const open = (subagent: SubagentView, event: MouseEvent<HTMLButtonElement>) => {
     if (drawer) {
       drawer.open(

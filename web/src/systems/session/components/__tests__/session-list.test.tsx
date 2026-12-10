@@ -2480,6 +2480,30 @@ describe("SessionList subagents", () => {
   const openSubagent = (index: number) =>
     screen.findByRole("button", { name: `Open Subagent ${index} · claude · Coder` });
 
+  // Invariant: Select all reaches only the rows on screen. A subagent the thread shows as a session
+  // row outside its fold is left out of the parent's roster, and out of the selection's rows too.
+  it("Should leave a roster row hidden behind its session row out of Select all", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([wireSubagent(1, "running"), wireSubagent(2, "running")])
+    );
+    const viewed = row("child-1", { lineage: lineage("parent", "subagent") });
+    renderList({
+      sessions: [row("parent", summary(2, 2))],
+      revealedSession: viewed,
+      subagentThreadIds: ["parent"],
+    });
+
+    await openSubagent(2);
+    expect(
+      screen.queryByRole("button", { name: "Open Subagent 1 · claude · Coder" })
+    ).not.toBeInTheDocument();
+    const parent = screen.getByTestId("session-sidebar-session-parent");
+    fireEvent.click(parent, { metaKey: true });
+    fireEvent.keyDown(parent, { key: "a", metaKey: true });
+    // The parent, the viewed subagent's session row and Subagent 2: never the hidden roster row.
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("3 selected");
+  });
+
   // Invariant: mixed selection counts. Delegated subagent rows join the rail's selection beside
   // session rows under one count, and every count names the members it acts on; a
   // provider-native row has no checkbox and its ⌘-click never selects it. Owner: the rail's bulk
