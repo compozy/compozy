@@ -476,14 +476,14 @@ func sideMigrationRows(
 			t.Error(err)
 		}
 	}()
-	columns, err := rows.Columns()
+	names, err := rows.Columns()
 	if err != nil {
 		t.Fatal(err)
 	}
 	all := [][]any{}
 	for rows.Next() {
-		values := make([]any, len(columns))
-		dest := make([]any, len(columns))
+		values := make([]any, len(names))
+		dest := make([]any, len(names))
 		for i := range dest {
 			dest[i] = &values[i]
 		}
