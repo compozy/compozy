@@ -143,7 +143,8 @@ func TestValidationHelpersAndPathUtilities(t *testing.T) {
 			validate: func() error {
 				return (EventQuery{Limit: 1, AfterSequence: 1, BeforeSequence: 9}).Validate()
 			},
-			wantError: true,
+			wantError:         true,
+			wantErrorContains: "cannot be combined with before sequence",
 		},
 		{
 			name: "token usage valid",

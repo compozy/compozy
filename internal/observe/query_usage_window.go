@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -109,12 +110,10 @@ func addUsageWindowPage(
 		if err != nil {
 			return fmt.Errorf("decode completed turn %q: %w", row.ID, err)
 		}
-		id := row.TurnID
-		// A recorded Goal command response never dispatches a provider prompt.
-		// A synthetic cancellation can follow provider work, so it still needs a receipt.
-		if id != "" && row.ID == "goal-command-completed:"+id && !hasBudgetUsageEvidence(event) {
+		if isLocalUsageCompletion(row.ID, event) {
 			continue
 		}
+		id := row.TurnID
 		if id == "" {
 			stat.ReceiptCoverageComplete = false
 			stat.TurnCount++
@@ -150,6 +149,17 @@ func addUsageWindowPage(
 	}
 	stat.ReceiptCoverageComplete = stat.ReceiptCoverageComplete && len(receipts) == len(ids)
 	return source.ConfirmZeroTokenUsageReceipts(ctx, q.SessionID, q.ProfileID, confirmedZero)
+}
+
+// isLocalUsageCompletion reports a Done that never gets a usage receipt. Live
+// receipt handling and recovery both skip a Done without budget usage evidence,
+// such as a local cancellation or a recorded Goal command response.
+func isLocalUsageCompletion(eventID string, event acp.AgentEvent) bool {
+	if hasBudgetUsageEvidence(event) {
+		return false
+	}
+	return event.PromptStopReason == acp.PromptStopReasonCancelled ||
+		strings.HasPrefix(eventID, "goal-command-completed:")
 }
 
 func doneReportsZeroTokens(usage *acp.TokenUsage) bool {

@@ -604,8 +604,8 @@ select turns from `from` inclusive to `to` exclusive. It looks up their receipts
 by turn ID in the acting workspace and profile. The bounded response reports tokens
 and turns. It sets `complete: false` when a completed turn has no receipt, a receipt
 lacks token counts, or the session event history is unavailable. An explicitly
-reported zero still counts as known. A canceled turn still requires a receipt
-because the provider may have used tokens before cancellation.
+reported zero still counts as known. A local cancellation or a Goal command
+response without usage evidence never gets a receipt, so it does not count as a turn.
 Omitting `windows` keeps the lifetime summary.
 
 Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.

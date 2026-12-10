@@ -454,16 +454,9 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		}
 		recordDone("synthetic-cancel-event", canceled)
 		got, err = h.observer.QueryTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
+		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete || got[0].TurnCount != 3 ||
 			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
-			t.Fatalf("usage window with unreceipted synthetic cancellation = %+v, %v", got, err)
-		}
-		canceled.Usage = &acp.TokenUsage{TurnID: canceled.TurnID, TotalTokens: new(int64(7)), Timestamp: h.now}
-		h.observer.OnAgentEvent(ctx, sess.ID, canceled)
-		got, err = h.observer.QueryTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
-			got[0].TotalTokens == nil || *got[0].TotalTokens != 17 {
-			t.Fatalf("usage window with receipted synthetic cancellation = %+v, %v", got, err)
+			t.Fatalf("usage window with an evidence-free local cancellation = %+v, %v", got, err)
 		}
 		missing := acp.AgentEvent{
 			Type: acp.EventTypeDone, TurnID: "provider-cancel", Timestamp: from,
@@ -472,8 +465,8 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 		recordDone("provider-cancel-event", missing)
 		h.observer.OnAgentEvent(ctx, sess.ID, missing)
 		got, err = h.observer.QueryTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 5 ||
-			got[0].TotalTokens == nil || *got[0].TotalTokens != 17 {
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
 			t.Fatalf("unknown provider usage was misclassified: %+v, %v", got, err)
 		}
 	})
