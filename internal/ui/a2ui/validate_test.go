@@ -128,7 +128,7 @@ func TestApplyBatchRecreateAfterDeleteResumesRevision(t *testing.T) {
 	applied, _, err := validator.ApplyBatch(nil, []json.RawMessage{
 		original,
 		deleteMessage,
-		json.RawMessage(recreated),
+		recreated,
 	})
 	if err != nil {
 		t.Fatalf("ApplyBatch() error = %v", err)
@@ -265,6 +265,13 @@ func TestBudgets(t *testing.T) {
 				`{"version":"1.0","createSurface":{"surfaceId":"s1","components":[{"id":"root","component":"Column","children":[%s]},%s]}}`,
 				strings.TrimSuffix(strings.Repeat(`"c0",`, MaxComponents), ","),
 				strings.Join(tooManyComponents, ","),
+			),
+		},
+		{
+			name: "depth",
+			raw: fmt.Sprintf(
+				`{"version":"1.0","createSurface":{"surfaceId":"s1","components":[%s]}}`,
+				strings.Join(tooDeep, ","),
 			),
 		},
 		{

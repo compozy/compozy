@@ -174,26 +174,34 @@ func (m *Manager) appendAppliedSurfaceEvents(
 	return through, nil
 }
 
-// PublishSurfaceRef records one parent-side reference to a hosted child
-// surface revision. The reference is idempotent per revision and never copies
-// the child's components or data model.
-func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) error {
+func validateSurfaceRef(ref SurfaceRefBatch) (string, string, string, error) {
 	sessionID := strings.TrimSpace(ref.SessionID)
 	childSessionID := strings.TrimSpace(ref.ChildSessionID)
 	surfaceID := strings.TrimSpace(ref.SurfaceID)
 	if sessionID == "" || childSessionID == "" || surfaceID == "" || ref.Revision < 1 {
-		return a2ui.Errorf(
+		return "", "", "", a2ui.Errorf(
 			a2ui.ReasonInvalidMessage,
 			"/surface_ref",
 			"surface reference requires a parent, a child, a surface id, and a revision",
 		)
 	}
 	if sessionID == childSessionID {
-		return a2ui.Errorf(
+		return "", "", "", a2ui.Errorf(
 			a2ui.ReasonInvalidMessage,
 			"/surface_ref",
 			"a surface reference must point at a child session",
 		)
+	}
+	return sessionID, childSessionID, surfaceID, nil
+}
+
+// PublishSurfaceRef records one parent-side reference to a hosted child
+// surface revision. The reference is idempotent per revision and never copies
+// the child's components or data model.
+func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) error {
+	sessionID, childSessionID, surfaceID, err := validateSurfaceRef(ref)
+	if err != nil {
+		return err
 	}
 	content, err := json.Marshal(a2ui.SurfaceRef{
 		ChildSessionID: childSessionID,
