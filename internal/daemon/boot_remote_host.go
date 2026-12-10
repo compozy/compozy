@@ -36,6 +36,13 @@ func WithRemoteHostClock(clock clockwork.Clock) Option {
 	return func(d *Daemon) { d.remoteHostClock = clock }
 }
 
+func (d *Daemon) remoteAuthTime() time.Time {
+	if d.remoteAuthNow != nil {
+		return d.remoteAuthNow()
+	}
+	return d.now()
+}
+
 type remoteOperatorHandler struct {
 	current atomic.Pointer[http.Handler]
 }
@@ -79,7 +86,7 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		workers.account,
 		state.cfg.Remote,
 		remotehost.HostOptions{
-			Now:                  d.now,
+			Now:                  d.remoteAuthTime,
 			MoveKeyRetirement:    retireMoveKey,
 			Clock:                d.remoteHostClock,
 			Logger:               state.logger,

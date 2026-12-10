@@ -10,11 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-// WithMoveFixtureClocks lets move deadlines advance independently of Cloud credentials.
-func WithMoveFixtureClocks(moveNow, cloudNow func() time.Time) Option {
+// WithMoveFixtureClocks lets move deadlines advance independently of Cloud and tunnel authentication.
+func WithMoveFixtureClocks(moveNow, authNow func() time.Time) Option {
 	return func(d *Daemon) {
 		d.now = moveNow
-		d.accountCloudNow = cloudNow
+		d.remoteAuthNow = authNow
 	}
 }
 

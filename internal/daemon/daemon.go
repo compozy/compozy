@@ -221,7 +221,7 @@ type Daemon struct {
 	observeTerminal       func(terminal.Manager)
 
 	accountOptions       []account.Option
-	accountCloudNow      func() time.Time
+	remoteAuthNow        func() time.Time
 	remoteHostClock      clockwork.Clock
 	automationClock      clockwork.Clock
 	computersOptions     []computers.Option
