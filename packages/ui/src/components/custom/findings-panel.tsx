@@ -47,6 +47,11 @@ const SEVERITY_ITEMS: readonly { value: FindingsSeverityFilter; label: string }[
   { value: "deferred", label: "Later" },
 ];
 
+/** The disclosure label for findings past the first rows, singular for one. */
+function moreFindingsLabel(count: number): string {
+  return `Show ${count} more ${count === 1 ? "finding" : "findings"}`;
+}
+
 /**
  * Multi-actor agreement strip and expandable findings feed ported from AffectUI
  * `agent-consensus-clean.tsx` and `agent-findings-clean.tsx`. Keeps rows calm and plain,
@@ -186,7 +191,7 @@ export function FindingsPanel({
 
           {visible.length > primaryCount ? (
             <Disclosure
-              label={`Show ${visible.length - primaryCount} more ${visible.length - primaryCount === 1 ? "finding" : "findings"}`}
+              label={moreFindingsLabel(visible.length - primaryCount)}
               size="sm"
               variant="inline"
             >
