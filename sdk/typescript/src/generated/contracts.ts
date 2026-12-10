@@ -1237,6 +1237,59 @@ export interface CompactionMatcher {
   compaction_trigger?: string;
 }
 
+export type TranscriptOrigin = "tool" | "agent" | "preview";
+
+export interface ComponentContext {
+  session_id?: string;
+  workspace: string;
+  origin: TranscriptOrigin;
+  tool_call_id?: string;
+}
+
+export interface ComponentRenderRequest {
+  component: string;
+  props: JSONValue;
+  context: ComponentContext;
+}
+
+export type TranscriptNodeType =
+  | "card"
+  | "stack"
+  | "text"
+  | "markdown"
+  | "badge"
+  | "metadata"
+  | "table"
+  | "stat"
+  | "progress"
+  | "image"
+  | "actions"
+  | "chart"
+  | "breakdown"
+  | "list"
+  | "timeline"
+  | "gallery"
+  | "draft"
+  | "sources"
+  | "choice";
+
+export interface TranscriptNode {
+  type: TranscriptNodeType;
+  id?: string;
+  props: JSONValue;
+  children?: TranscriptNode[];
+}
+
+export interface TranscriptBlock {
+  block: string;
+  root: TranscriptNode;
+  footer?: string;
+}
+
+export interface ComponentRenderResponse {
+  block: TranscriptBlock;
+}
+
 export interface ConsentArea {
   area: string;
   access: string;
@@ -1466,6 +1519,20 @@ export interface SessionPanelManifest {
   default_size?: string;
 }
 
+export interface TranscriptComponent {
+  id: string;
+  name: string;
+  title: string;
+  description?: string;
+  props_schema: JSONValue;
+  args?: string[];
+  live?: boolean;
+}
+
+export interface TranscriptConfig {
+  components?: TranscriptComponent[];
+}
+
 export interface DescribeResources {
   skills?: DescribeResourcePath[];
   loops?: DescribeResourcePath[];
@@ -1474,6 +1541,7 @@ export interface DescribeResources {
   layouts?: DescribeResourcePath[];
   session_panels?: SessionPanelManifest[];
   cmd_palette?: CmdPaletteConfig;
+  transcript?: TranscriptConfig;
 }
 
 export interface DescribeSubprocess {
@@ -1501,6 +1569,7 @@ export interface ExtensionToolRuntimeDescriptor {
   friendly_verb?: string;
   preview?: string;
   input_schema?: JSONValue;
+  result_component?: string;
   output_schema?: JSONValue;
   input_schema_digest: string;
   output_schema_digest?: string;
@@ -1650,7 +1719,22 @@ export interface EventRecordPayload {
   content?: JSONValue;
 }
 
+export type ExtensionComponentStatus = "ok" | "extension_inactive" | "name_conflict";
+
+export interface ExtensionComponentListItem {
+  extension: string;
+  id: string;
+  openui_name: string;
+  live: boolean;
+  status: ExtensionComponentStatus;
+  title: string;
+  description: string;
+  tools: string[];
+  args: string[];
+}
+
 export interface ExtensionManifestSummary {
+  transcript_components?: ExtensionComponentListItem[];
   name: string;
   version: string;
   description?: string;
@@ -5907,6 +5991,29 @@ export interface ToolResultPatch {
   error?: string;
 }
 
+export type TranscriptActionKind =
+  | "tool"
+  | "url"
+  | "copy"
+  | "navigate"
+  | "prompt_session"
+  | "handler";
+
+export interface TranscriptAction {
+  id: string;
+  title: string;
+  icon?: string;
+  primary?: boolean;
+  destructive?: boolean;
+  kind: TranscriptActionKind;
+  tool?: string;
+  input?: JSONValue;
+  url?: string;
+  content?: string;
+  app?: string;
+  handler?: string;
+}
+
 export interface TriggerResult {
   matched: number;
   runs?: Run[];
@@ -6263,6 +6370,7 @@ export interface ViewFrame {
   resync?: boolean;
   effects?: Effect[];
   handlers: string[];
+  block?: TranscriptBlock;
 }
 
 export interface PanelAnnotation {
@@ -6290,6 +6398,8 @@ export type WorkspaceID = string;
 
 export type ClientID = string;
 
+export type ViewSurface = string;
+
 export interface ViewOpenRequest {
   session?: PanelSessionContext;
   host?: PanelHostCapabilities;
@@ -6300,6 +6410,11 @@ export interface ViewOpenRequest {
   client: ClientID;
   args?: Record<string, JSONValue>;
   capabilities?: string[];
+  surface?: ViewSurface;
+  component?: string;
+  props?: JSONValue;
+  block_id?: string;
+  session_id?: string;
 }
 
 export interface WindowManagerChanges {
@@ -7045,6 +7160,8 @@ export interface HostAPIMethodMap {
   };
 }
 
+export const TRANSCRIPT_COMPONENTS_FLOOR = "0.9.0";
+
 export const REQUIRED_METHODS_BY_PROVIDE = {
   "forge.provider": ["forge/capabilities", "forge/pr_create", "forge/status"],
   "heartbeat.source": ["heartbeat/source_poll"],
@@ -7052,6 +7169,7 @@ export const REQUIRED_METHODS_BY_PROVIDE = {
   "model.source": ["models/list"],
   "session.subscriber": ["sessions/changed"],
   "tool.provider": ["provide_tools", "tools/call"],
+  "transcript.component_provider": ["component/render"],
   "view.provider": ["view/close", "view/event", "view/open"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
@@ -7076,5 +7194,9 @@ export const PUBLIC_PROVIDE_CONFORMANCE_FIXTURES: readonly ProvideConformanceFix
     required_methods: REQUIRED_METHODS_BY_PROVIDE["session.subscriber"],
   },
   { provide: "tool.provider", required_methods: REQUIRED_METHODS_BY_PROVIDE["tool.provider"] },
+  {
+    provide: "transcript.component_provider",
+    required_methods: REQUIRED_METHODS_BY_PROVIDE["transcript.component_provider"],
+  },
   { provide: "view.provider", required_methods: REQUIRED_METHODS_BY_PROVIDE["view.provider"] },
 ];

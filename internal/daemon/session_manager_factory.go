@@ -27,6 +27,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 		return session.NewManager(
 			session.WithHomePaths(deps.HomePaths),
 			session.WithLifecycleContext(ctx),
+			session.WithComponentLifetimeID(deps.ComponentLifetimeID),
 			session.WithLogger(deps.Logger),
 			session.WithNotifier(deps.Notifier),
 			session.WithSpawnWakeNotifier(deps.SpawnWakeNotifier),

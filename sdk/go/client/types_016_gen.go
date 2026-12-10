@@ -7,6 +7,88 @@ import (
 	"time"
 )
 
+// PanelItem is a daemon API value.
+type PanelItem struct {
+	Key     string        `json:"key,omitempty"`
+	Number  *int64        `json:"number,omitempty"`
+	Author  string        `json:"author,omitempty"`
+	Kind    string        `json:"kind,omitempty"`
+	Time    string        `json:"time,omitempty"`
+	Spans   []PanelSpan   `json:"spans,omitempty"`
+	Media   []PanelMedia  `json:"media,omitempty"`
+	ID      string        `json:"id,omitempty"`
+	Text    string        `json:"text,omitempty"`
+	Since   string        `json:"since,omitempty"`
+	Actions []PanelAction `json:"actions,omitempty"`
+}
+
+// PanelListResponse is a daemon API value.
+type PanelListResponse struct {
+	Panels []PanelDescriptor `json:"panels"`
+}
+
+// PanelMark is a daemon API value.
+type PanelMark struct {
+	Lane string `json:"lane"`
+	At   int64  `json:"at"`
+	Ref  string `json:"ref"`
+}
+
+// PanelMedia is a daemon API value.
+type PanelMedia struct {
+	Asset   string `json:"asset"`
+	Caption string `json:"caption,omitempty"`
+	Meta    string `json:"meta,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
+}
+
+// PanelMediaSeries is a daemon API value.
+type PanelMediaSeries struct {
+	ID        string       `json:"id"`
+	Title     string       `json:"title"`
+	Items     []PanelMedia `json:"items"`
+	Originals []string     `json:"originals,omitempty"`
+}
+
+// PanelMetric is a daemon API value.
+type PanelMetric struct {
+	Label string          `json:"label"`
+	Value json.RawMessage `json:"value"`
+	Hint  string          `json:"hint,omitempty"`
+}
+
+// PanelNode is a daemon API value.
+type PanelNode struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// PanelOpenRequest is a daemon API value.
+type PanelOpenRequest struct {
+	AttachmentToken string   `json:"attachment_token"`
+	ProtocolVersion int      `json:"protocol_version,omitzero"`
+	Capabilities    []string `json:"capabilities,omitempty"`
+	Blocks          []string `json:"blocks,omitempty"`
+}
+
+// PanelOpenResponse is a daemon API value.
+type PanelOpenResponse struct {
+	ViewSession  string                `json:"view_session"`
+	StreamToken  string                `json:"stream_token"`
+	Revision     string                `json:"revision"`
+	FirstFrame   ViewFrame             `json:"first_frame"`
+	Capabilities PanelHostCapabilities `json:"capabilities"`
+	Missing      []string              `json:"missing,omitempty"`
+}
+
+// PanelRange is a daemon API value.
+type PanelRange struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
 // PanelReadResponse is a daemon API value.
 type PanelReadResponse struct {
 	Panel    string `json:"panel"`
@@ -340,6 +422,7 @@ type PromptMode string
 
 // PromptOriginMeta is a daemon API value.
 type PromptOriginMeta struct {
+	Provenance       string `json:"provenance,omitempty"`
 	Kind             string `json:"kind"`
 	SessionID        string `json:"session_id"`
 	WorkspaceID      string `json:"workspace_id"`
@@ -364,84 +447,4 @@ type PromptRuntimeSelectionPayload struct {
 type ProtocolRange struct {
 	Min int `json:"min"`
 	Max int `json:"max"`
-}
-
-// ProvenancePayload is a daemon API value.
-type ProvenancePayload struct {
-	Slug                   string                    `json:"slug,omitempty"`
-	Registry               string                    `json:"registry,omitempty"`
-	Version                string                    `json:"version,omitempty"`
-	InstalledAt            *time.Time                `json:"installed_at,omitempty"`
-	InstalledFromExtension string                    `json:"installed_from_extension,omitempty"`
-	PrecedenceTier         string                    `json:"precedence_tier"`
-	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
-}
-
-// ProviderAuthProbeResponse is a daemon API value.
-type ProviderAuthProbeResponse struct {
-	Provider   string                    `json:"provider"`
-	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
-	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
-}
-
-// ProviderAuthProbeResult is a daemon API value.
-type ProviderAuthProbeResult struct {
-	ExitCode   int    `json:"exit_code"`
-	Stdout     string `json:"stdout,omitempty"`
-	Stderr     string `json:"stderr,omitempty"`
-	DurationMs int64  `json:"duration_ms"`
-}
-
-// ProviderAuthStatusPayload is a daemon API value.
-type ProviderAuthStatusPayload struct {
-	Mode        string                         `json:"mode"`
-	EnvPolicy   string                         `json:"env_policy"`
-	HomePolicy  string                         `json:"home_policy"`
-	State       string                         `json:"state"`
-	Code        string                         `json:"code,omitempty"`
-	Message     string                         `json:"message,omitempty"`
-	StatusCmd   string                         `json:"status_command,omitempty"`
-	Login       ProviderLoginDescriptorPayload `json:"login"`
-	LastProbeAt *time.Time                     `json:"last_probe_at,omitempty"`
-}
-
-// ProviderErrorDiagnostic is a daemon API value.
-type ProviderErrorDiagnostic struct {
-	Code            string                `json:"code"`
-	Provider        string                `json:"provider"`
-	NextAction      ProviderFailureAction `json:"next_action"`
-	Guidance        string                `json:"guidance"`
-	OccurrenceCount uint64                `json:"occurrence_count"`
-	FirstSeenAt     time.Time             `json:"first_seen_at"`
-	LastSeenAt      time.Time             `json:"last_seen_at"`
-}
-
-// ProviderFailureAction is a daemon API value.
-type ProviderFailureAction string
-
-// ProviderListResponse is a daemon API value.
-type ProviderListResponse struct {
-	Providers []ProviderSummaryPayload `json:"providers"`
-}
-
-// ProviderLoginDescriptorPayload is a daemon API value.
-type ProviderLoginDescriptorPayload struct {
-	Configured        bool                      `json:"configured"`
-	Source            ProviderLoginSource       `json:"source,omitempty"`
-	Executable        string                    `json:"executable,omitempty"`
-	Presence          ProviderLoginPresence     `json:"presence"`
-	RecommendedAction ProviderRecommendedAction `json:"recommended_action,omitempty"`
-}
-
-// ProviderLoginPresence is a daemon API value.
-type ProviderLoginPresence string
-
-// ProviderLoginSource is a daemon API value.
-type ProviderLoginSource string
-
-// ProviderModelConfigurationPayload is a daemon API value.
-type ProviderModelConfigurationPayload struct {
-	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
-	Fast            *bool   `json:"fast,omitempty"`
-	Thinking        *bool   `json:"thinking,omitempty"`
 }

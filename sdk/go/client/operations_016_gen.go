@@ -11,6 +11,76 @@ import (
 	"strings"
 )
 
+// GetTool Get one operator-visible registry tool
+func (c *Client) GetTool(ctx context.Context, params GetToolParams) (*ToolResponse, error) {
+	path := "/api/tools/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.AgentName != nil {
+		query.Set("agent_name", *params.AgentName)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetToolsetParams carries the path, query, and header parameters.
+type GetToolsetParams struct {
+	ID          string  `url:"id"`
+	WorkspaceID *string `url:"workspace_id"`
+	Workspace   *string `url:"workspace"`
+	SessionID   *string `url:"session_id"`
+	AgentName   *string `url:"agent_name"`
+	Profile     *string `url:"profile"`
+}
+
+// GetToolset Inspect one named toolset expansion
+func (c *Client) GetToolset(ctx context.Context, params GetToolsetParams) (*ToolsetResponse, error) {
+	path := "/api/toolsets/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.AgentName != nil {
+		query.Set("agent_name", *params.AgentName)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolsetResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetVaultSecretMetadataParams carries the path, query, and header parameters.
 type GetVaultSecretMetadataParams struct {
 	Ref string `url:"ref"`
@@ -370,80 +440,4 @@ func (f InvokeToolFrame) MarshalJSON() ([]byte, error) {
 
 func (f *InvokeToolFrame) setResponseStatus(status int) {
 	f.StatusCode = status
-}
-
-// AsToolInvokeResponse decodes this payload as ToolInvokeResponse.
-func (f InvokeToolFrame) AsToolInvokeResponse() (*ToolInvokeResponse, error) {
-	var out ToolInvokeResponse
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsToolErrorResponse decodes this payload as ToolErrorResponse.
-func (f InvokeToolFrame) AsToolErrorResponse() (*ToolErrorResponse, error) {
-	var out ToolErrorResponse
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// InvokeTool Invoke a registry tool through executable dispatch
-func (c *Client) InvokeTool(ctx context.Context, params InvokeToolParams, body ToolInvokeRequest) (*InvokeToolFrame, error) {
-	path := "/api/tools/{id}/invoke"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out InvokeToolFrame
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// LinkRemote Link this computer from the local daemon
-func (c *Client) LinkRemote(ctx context.Context, body RemoteLinkRequest) (*RemoteLinkResponse, error) {
-	path := "/api/remote/link"
-	var out RemoteLinkResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountApprovals List pending and recently decided approvals
-func (c *Client) ListAccountApprovals(ctx context.Context) (*AccountApprovalsResponse, error) {
-	path := "/api/account/approvals"
-	var out AccountApprovalsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountDevices List the account's devices
-func (c *Client) ListAccountDevices(ctx context.Context) (*AccountDevicesResponse, error) {
-	path := "/api/account/devices"
-	var out AccountDevicesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountTokens List account tokens
-func (c *Client) ListAccountTokens(ctx context.Context) (*AccountTokenList, error) {
-	path := "/api/account/tokens"
-	var out AccountTokenList
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

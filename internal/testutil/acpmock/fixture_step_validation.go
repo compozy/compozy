@@ -107,9 +107,8 @@ func validateNativeToolCallStep(path string, step Step) error {
 	if strings.TrimSpace(step.ToolCallID) == "" {
 		return fmt.Errorf("acpmock: %s.tool_call_id is required", path)
 	}
-	prefix, name, found := strings.Cut(step.ToolID, "__")
-	if !found || strings.TrimSpace(name) == "" || (prefix != "compozy" && prefix != "ext") {
-		return fmt.Errorf("acpmock: %s.tool_id must name a hosted tool", path)
+	if !isHostedToolID(step.ToolID) {
+		return fmt.Errorf("acpmock: %s.tool_id must name a hosted compozy__ or ext__ tool", path)
 	}
 	var arguments map[string]any
 	if err := json.Unmarshal(step.RawInput, &arguments); err != nil || arguments == nil {
@@ -119,4 +118,15 @@ func validateNativeToolCallStep(path string, step Step) error {
 		return fmt.Errorf("acpmock: %s native tool output and status come from the MCP result", path)
 	}
 	return nil
+}
+
+// isHostedToolID reports whether id names a tool the hosted MCP server serves:
+// a compozy__ native tool or an ext__ extension tool.
+func isHostedToolID(id string) bool {
+	for _, prefix := range []string{"compozy__", "ext__"} {
+		if rest, ok := strings.CutPrefix(id, prefix); ok && strings.TrimSpace(rest) != "" {
+			return true
+		}
+	}
+	return false
 }

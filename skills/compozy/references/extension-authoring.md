@@ -14,6 +14,7 @@ reload semantics, logs, install trust, publish credentials — live in
 - Permissions and consent
 - Provide surfaces
 - Contributed commands
+- Transcript components
 - Command palette contributions
 - Generated manifest
 - Structured workflows
@@ -51,13 +52,15 @@ inputs and fails on a secret default or an unlisted binding name.
 `compozy extension init <name> --template <template> [--dir <path>]` writes source plus
 `package.json` or `go.mod` and nothing else.
 
-| Template               | Use for                                                            |
-| ---------------------- | ------------------------------------------------------------------ |
-| `tool-provider-ts`     | Agent-callable tools in TypeScript (default).                      |
-| `tool-provider-go`     | Agent-callable tools in Go.                                        |
-| `view-provider-ts`     | A programmable palette view with React.                            |
-| `loop-watch-source-go` | The `loop.watch_source` provide surface.                           |
-| `heartbeat-source-go`  | Check-in source polling with bounded keyed items and opaque state. |
+| Template                  | Use for                                                            |
+| ------------------------- | ------------------------------------------------------------------ |
+| `tool-provider-ts`        | Agent-callable tools in TypeScript (default).                      |
+| `tool-provider-go`        | Agent-callable tools in Go.                                        |
+| `transcript-component-ts` | A static transcript component and a bound tool in TypeScript.      |
+| `transcript-component-go` | A static transcript component and a bound tool in Go.              |
+| `view-provider-ts`        | A programmable palette view with React.                            |
+| `loop-watch-source-go`    | The `loop.watch_source` provide surface.                           |
+| `heartbeat-source-go`     | Check-in source polling with bounded keyed items and opaque state. |
 
 ## Declaration Shape
 
@@ -232,14 +235,15 @@ digest in the extension.
 
 Closed set, validated at build, install, and load.
 
-| Provide             | Extension must implement                                | Public |
-| ------------------- | ------------------------------------------------------- | ------ |
-| `tool.provider`     | `provide_tools`, `tools/call`                           | yes    |
-| `model.source`      | `models/list`                                           | yes    |
-| `loop.watch_source` | `watch/poll`                                            | yes    |
-| `heartbeat.source`  | `heartbeat/source_poll`                                 | yes    |
-| `view.provider`     | `view/open`, `view/event`, `view/close`                 | yes    |
-| `forge.provider`    | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes    |
+| Provide                         | Extension must implement                                | Public       |
+| ------------------------------- | ------------------------------------------------------- | ------------ |
+| `tool.provider`                 | `provide_tools`, `tools/call`                           | yes          |
+| `model.source`                  | `models/list`                                           | yes          |
+| `loop.watch_source`             | `watch/poll`                                            | yes          |
+| `heartbeat.source`              | `heartbeat/source_poll`                                 | yes          |
+| `view.provider`                 | `view/open`, `view/event`, `view/close`                 | yes          |
+| `transcript.component_provider` | `component/render`                                      | experimental |
+| `forge.provider`                | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes          |
 
 Missing a required service method fails the build.
 
@@ -284,6 +288,56 @@ Objects, nested arrays, tuples, `oneOf`/`anyOf`/`allOf`/`not`, conditional schem
 `compozy extension exec <ext> --cmd <path>` performs exactly one
 `POST /api/tools/ext__<ext>__<tool>/invoke`, so policy, approvals, risk gates, and
 `trusted_workspace` apply unchanged. Agents do not need `exec` — call the tool ID directly.
+
+## Transcript Components
+
+Use `transcript-component-ts` or `transcript-component-go` with the exact SDK version that
+matches the daemon. This authoring surface is experimental. Declare the component in
+`resources.transcript.components` with a local `id`, PascalCase `name`, `title`, and an object
+`props_schema`. Set `args` explicitly in positional order and include every required schema
+property. Leave `args` absent or empty to expose it only through tool binding.
+
+Register the matching renderer with `extension.component(id, handler)` in TypeScript or
+`ext.Component(id, handler)` in Go. It provides `transcript.component_provider` and implements
+`component/render`. Use builders from `@compozy/extension-sdk/transcript` or
+`github.com/compozy/compozy/sdk/go/transcript` to return a v1 block. Bind a tool with
+`resultComponent` (TypeScript) or `ResultComponent` (Go), then populate its structured result
+with props that satisfy the component's schema. Describe raises the compatibility floor to
+0.9.0 for transcript declarations. Live components additionally require `view.provider` and
+a TypeScript extension.
+
+After a bound hosted tool succeeds, CompozyOS passes its structured result to the renderer.
+A text-only result supplies `{}`. Rendering has a three-second limit. The session retains the
+validated snapshot, or a render error, when the extension updates or is no longer available.
+The tool response follows the ordinary hosted call path.
+
+Run `compozy extension components <extension> --json` to get component IDs, OpenUI names,
+bound tools, argument order, and status. Run `compozy extension component render <component-id>
+--props @props.json --json` or pass inline JSON to preview the validated block without saving it.
+If the CLI reports `component_props_invalid`, fix the property named by the JSON pointer.
+
+In agent messages, use an `openui` fence with positional arguments and a `root` assignment.
+For example, `root = Card("Issue", [Ext_Linear_IssueCard("ENG-142")])`. The startup component
+catalog lists available extension signatures. Use `Link(title, url)` and `Copy(title, text)`
+for actions written directly in a fence. The session retains resolved snapshots across reopen,
+including after an extension update or disable. Set `session.component_catalog = false` to
+omit the startup catalog from new sessions.
+
+Extension-rendered blocks can add `tool`, `navigate`, and `prompt_session` actions. Reference a
+tool by its local name or its canonical ID under the rendering extension. Tool actions run under the
+session policy with operator attribution. For `prompt_session`, request `sessions/prompt` in
+`permissions.requires` and supply the exact message the operator sees before confirming. Use
+`"$active_draft"` to send the currently selected draft body. The message carries
+`component:<component_id>` provenance. Availability follows the current extension and session state.
+
+For a live transcript component, set `live = true` and register the React component with
+`registerReactComponents` from `@compozy/extension-react/transcript`. It registers both the
+snapshot renderer and the live renderer, so do not call `extension.component` for the same ID.
+Read stored props with `useComponentProps`. The `view/open` request identifies the surface as
+`transcript` and includes the local component ID, agent session ID, and block ID. Return a block
+on open, then send blocks or revision-fenced patches. Declare `view/patch` in
+`permissions.requires` for updates pushed between handler replies. The host accepts the
+`toast`, `copy`, and `open_url` effects.
 
 ## Command Palette Contributions
 

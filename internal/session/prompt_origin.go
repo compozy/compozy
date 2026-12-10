@@ -44,7 +44,7 @@ func decodePromptOrigin(raw json.RawMessage) (*acp.PromptOriginMeta, error) {
 // a leading operator-authored section above the attribution. The sender's text
 // cannot open that section's envelope: its tag is neutralized below the header.
 func promptOriginMessageAfter(origin *acp.PromptOriginMeta, message string, sections []acp.PromptSection) string {
-	if origin == nil {
+	if !origin.IsSessionMessage() {
 		return message
 	}
 	for _, section := range sections {
@@ -74,7 +74,7 @@ func (m *Manager) attributeProviderPrompt(
 
 func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 	origin = acp.ClonePromptOriginMeta(origin)
-	if origin == nil {
+	if !origin.IsSessionMessage() {
 		return message
 	}
 	if origin.Kind == acp.PromptOriginKindOperator {

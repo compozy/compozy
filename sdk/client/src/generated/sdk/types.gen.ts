@@ -1432,6 +1432,12 @@ export type BindingsConfig = {
   top_center: string;
 };
 
+export type Block = {
+  block: string;
+  footer?: string;
+  root: TranscriptblockNode;
+};
+
 export type Blocker = {
   expired?: boolean;
   expires_at?: string | null;
@@ -1650,6 +1656,10 @@ export type ClarifyAnswer = {
   choice: number | null;
   fallback: boolean;
   text: string;
+};
+
+export type CloseSessionComponentLiveResponse = {
+  closed: boolean;
 };
 
 export type CmdPaletteClient = {
@@ -2723,6 +2733,33 @@ export type ExtensionCommandsResponse = {
   groups: Array<ExtensionCommandGroupPayload>;
 };
 
+export type ExtensionComponent = {
+  args: Array<string>;
+  description: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentListItem = {
+  args: Array<string>;
+  description: string;
+  extension: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentsResponse = {
+  components: Array<ExtensionComponentListItem>;
+};
+
 export type ExtensionContentsPayload = {
   agents: number;
   hooks: number;
@@ -2941,6 +2978,7 @@ export type ExtensionPayload = {
   restart_backoff_ms: number;
   source: string;
   state: string;
+  transcript_components?: Array<ExtensionComponent>;
   trust?: ExtensionTrustReportPayload | null;
   type: string;
   unmet_dependencies?: Array<ExtensionDependencyPayload>;
@@ -6286,6 +6324,13 @@ export type OpenAppEffect = {
   app: string;
 };
 
+export type OpenSessionComponentLiveResponse = {
+  first_frame: SessionComponentLiveFrame;
+  live_token: string;
+  stream_token: string;
+  view_session: string;
+};
+
 export type OpenSessionSideRequest = {
   idempotency_key: string;
   message: string;
@@ -6953,17 +6998,23 @@ export type PromptAttachmentRef = {
   width: number;
 };
 
-export type PromptOriginMeta = {
-  agent_name?: string;
-  hop: number;
-  in_reply_to?: string;
-  kind: string;
-  notify_on_complete?: boolean;
-  reply_watch_id?: string;
-  session_id: string;
-  title_at_send?: string;
-  workspace_id: string;
-};
+export type PromptOriginMeta =
+  | {
+      agent_name?: string;
+      hop: number;
+      in_reply_to?: string;
+      kind: string;
+      notify_on_complete?: boolean;
+      reply_watch_id?: string;
+      session_id: string;
+      title_at_send?: string;
+      workspace_id: string;
+    }
+  | {
+      kind: "component";
+      provenance: string;
+      title_at_send?: string;
+    };
 
 export type PromptRuntimeSelectionPayload = {
   acp_options?: Array<AgentACPOptionSelection>;
@@ -7519,6 +7570,19 @@ export type RenameWorkspaceFolderRequest = {
   name: string;
 };
 
+export type RenderExtensionComponentRequest = {
+  component: string;
+  props: unknown;
+  workspace?: string;
+};
+
+export type RenderExtensionComponentResponse = {
+  block: Block;
+  bytes: number;
+  component: string;
+  nodes: number;
+};
+
 export type ReorderSessionFoldersRequest = {
   folder_ids: Array<string>;
 };
@@ -7577,6 +7641,18 @@ export type Resolution = {
   reason?: "capability_absent" | "capability_ambiguous" | "value_ambiguous" | "provider_rejected";
   requested: "normal" | "fast";
   status: "applied" | "unsupported" | "rejected";
+};
+
+export type ResolveSessionComponentRequest = {
+  component: string;
+  entry_key: string;
+  fence_index: number;
+  node_path: string;
+  props: unknown;
+};
+
+export type ResolveSessionComponentResponse = {
+  record: SessionComponentRecord;
 };
 
 export type ResolveToolApprovalRequest = {
@@ -7862,6 +7938,16 @@ export type RunPayload = {
 
 export type RunResponse = {
   run: RunPayload;
+};
+
+export type RunSessionComponentActionRequest = {
+  draft_variant?: string;
+  revision?: string;
+  view_session?: string;
+};
+
+export type RunSessionComponentActionResponse = {
+  result: SessionComponentActionResult;
 };
 
 export type RunUsage = {
@@ -8404,6 +8490,77 @@ export type SessionCompactionPayload = {
   status: string;
   trigger: string;
   turn_id: string;
+};
+
+export type SessionComponentActionResult = {
+  app?: string;
+  approval_id?: string;
+  input_id?: string;
+  kind: string;
+  tool_call?: SessionComponentActionToolCall | null;
+};
+
+export type SessionComponentActionToolCall = {
+  status: string;
+};
+
+export type SessionComponentActionsResponse = {
+  available_action_ids: Array<string>;
+};
+
+export type SessionComponentDescriptor = {
+  args: Array<string>;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+};
+
+export type SessionComponentLibraryResponse = {
+  components: Array<SessionComponentDescriptor>;
+  library_schema: unknown;
+  root: string;
+};
+
+export type SessionComponentLiveEventRequest = {
+  ack_effects?: Array<string>;
+  args?: Array<unknown>;
+  effect_result?: EffectResult | null;
+  handler: string;
+  revision: string;
+  seq: number;
+};
+
+export type SessionComponentLiveEventResponse = {
+  accepted: boolean;
+};
+
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
+};
+
+export type SessionComponentRecord = {
+  block?: Block | null;
+  block_id: string;
+  component_id: string;
+  error_code?: string;
+  extension: string;
+  fence_index: number;
+  live: boolean;
+  node_path: string;
+  openui_name: string;
+  origin: string;
+  status: string;
+  title: string;
 };
 
 export type SessionConfigOptionPayload = {
@@ -12966,6 +13123,13 @@ export type TranscriptMarkerPayload = {
   summary: string;
 };
 
+export type TranscriptblockNode = {
+  children?: Array<TranscriptblockNode>;
+  id?: string;
+  props: unknown;
+  type: string;
+};
+
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
@@ -13299,6 +13463,7 @@ export type ViewCollection = {
 };
 
 export type ViewFrame = {
+  block?: Block | null;
   collection?: ViewCollection | null;
   effects?: Array<Effect>;
   generation: number;
@@ -22311,6 +22476,109 @@ export type ListExtensionCommandsResponses = {
 export type ListExtensionCommandsResponse =
   ListExtensionCommandsResponses[keyof ListExtensionCommandsResponses];
 
+export type ListExtensionComponentsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Filter by exact extension name
+     */
+    extension?: string;
+    /**
+     * Operator workspace reference; omit for the global instance
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components";
+};
+
+export type ListExtensionComponentsErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Extension service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListExtensionComponentsError =
+  ListExtensionComponentsErrors[keyof ListExtensionComponentsErrors];
+
+export type ListExtensionComponentsResponses = {
+  /**
+   * OK
+   */
+  200: ExtensionComponentsResponse;
+};
+
+export type ListExtensionComponentsResponse =
+  ListExtensionComponentsResponses[keyof ListExtensionComponentsResponses];
+
+export type RenderExtensionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: RenderExtensionComponentRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components/render";
+};
+
+export type RenderExtensionComponentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Component extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Unknown component, invalid props, or invalid block
+   */
+  422: ErrorPayload;
+  /**
+   * Component extension is unavailable
+   */
+  503: ErrorPayload;
+  /**
+   * Component render timed out
+   */
+  504: ErrorPayload;
+};
+
+export type RenderExtensionComponentError =
+  RenderExtensionComponentErrors[keyof RenderExtensionComponentErrors];
+
+export type RenderExtensionComponentResponses = {
+  /**
+   * OK
+   */
+  200: RenderExtensionComponentResponse;
+};
+
+export type RenderExtensionComponentResponse2 =
+  RenderExtensionComponentResponses[keyof RenderExtensionComponentResponses];
+
 export type DevExtensionData = {
   /**
    * JSON request body
@@ -28494,6 +28762,386 @@ export type GetSessionByIDResponses = {
 };
 
 export type GetSessionByIDResponse = GetSessionByIDResponses[keyof GetSessionByIDResponses];
+
+export type GetSessionComponentLibraryData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/library";
+};
+
+export type GetSessionComponentLibraryErrors = {
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentLibraryError =
+  GetSessionComponentLibraryErrors[keyof GetSessionComponentLibraryErrors];
+
+export type GetSessionComponentLibraryResponses = {
+  /**
+   * OK
+   */
+  200: SessionComponentLibraryResponse;
+};
+
+export type GetSessionComponentLibraryResponse =
+  GetSessionComponentLibraryResponses[keyof GetSessionComponentLibraryResponses];
+
+export type ResolveSessionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: ResolveSessionComponentRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/resolve";
+};
+
+export type ResolveSessionComponentErrors = {
+  /**
+   * Aggregate or invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive
+   */
+  409: ErrorPayload;
+  /**
+   * component_unknown, component_props_invalid or component_resolve_limit
+   */
+  422: ErrorPayload;
+};
+
+export type ResolveSessionComponentError =
+  ResolveSessionComponentErrors[keyof ResolveSessionComponentErrors];
+
+export type ResolveSessionComponentResponses = {
+  /**
+   * Finalized snapshot
+   */
+  200: ResolveSessionComponentResponse;
+};
+
+export type ResolveSessionComponentResponse2 =
+  ResolveSessionComponentResponses[keyof ResolveSessionComponentResponses];
+
+export type GetSessionComponentActionsData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions";
+};
+
+export type GetSessionComponentActionsErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Session or component block not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentActionsError =
+  GetSessionComponentActionsErrors[keyof GetSessionComponentActionsErrors];
+
+export type GetSessionComponentActionsResponses = {
+  /**
+   * Available action ids
+   */
+  200: SessionComponentActionsResponse;
+};
+
+export type GetSessionComponentActionsResponse =
+  GetSessionComponentActionsResponses[keyof GetSessionComponentActionsResponses];
+
+export type RunSessionComponentActionData = {
+  /**
+   * JSON request body
+   */
+  body: RunSessionComponentActionRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Action id in the component
+     */
+    action_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}";
+};
+
+export type RunSessionComponentActionErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * component_block_not_found, component_action_not_found or component_live_not_found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive or component_action_stale
+   */
+  409: ErrorPayload;
+  /**
+   * component_action_invalid_input
+   */
+  422: ErrorPayload;
+};
+
+export type RunSessionComponentActionError =
+  RunSessionComponentActionErrors[keyof RunSessionComponentActionErrors];
+
+export type RunSessionComponentActionResponses = {
+  /**
+   * Action completed
+   */
+  200: RunSessionComponentActionResponse;
+  /**
+   * Tool approval pending
+   */
+  202: RunSessionComponentActionResponse;
+};
+
+export type RunSessionComponentActionResponse2 =
+  RunSessionComponentActionResponses[keyof RunSessionComponentActionResponses];
+
+export type OpenSessionComponentLiveData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live";
+};
+
+export type OpenSessionComponentLiveErrors = {
+  /**
+   * Component block or agent session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Component does not support live updates or its extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Live session limit reached
+   */
+  429: ErrorPayload;
+};
+
+export type OpenSessionComponentLiveError =
+  OpenSessionComponentLiveErrors[keyof OpenSessionComponentLiveErrors];
+
+export type OpenSessionComponentLiveResponses = {
+  /**
+   * Live session and first frame
+   */
+  200: OpenSessionComponentLiveResponse;
+};
+
+export type OpenSessionComponentLiveResponse2 =
+  OpenSessionComponentLiveResponses[keyof OpenSessionComponentLiveResponses];
+
+export type CloseSessionComponentLiveData = {
+  body?: never;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}";
+};
+
+export type CloseSessionComponentLiveErrors = {
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+};
+
+export type CloseSessionComponentLiveError =
+  CloseSessionComponentLiveErrors[keyof CloseSessionComponentLiveErrors];
+
+export type CloseSessionComponentLiveResponses = {
+  /**
+   * Live session closed
+   */
+  200: CloseSessionComponentLiveResponse;
+};
+
+export type CloseSessionComponentLiveResponse2 =
+  CloseSessionComponentLiveResponses[keyof CloseSessionComponentLiveResponses];
+
+export type AdmitSessionComponentLiveEventData = {
+  /**
+   * JSON request body
+   */
+  body: SessionComponentLiveEventRequest;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events";
+};
+
+export type AdmitSessionComponentLiveEventErrors = {
+  /**
+   * Invalid event request
+   */
+  400: ErrorPayload;
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Stale frame revision or handler already running
+   */
+  409: ErrorPayload;
+  /**
+   * Live session has closed
+   */
+  410: ErrorPayload;
+};
+
+export type AdmitSessionComponentLiveEventError =
+  AdmitSessionComponentLiveEventErrors[keyof AdmitSessionComponentLiveEventErrors];
+
+export type AdmitSessionComponentLiveEventResponses = {
+  /**
+   * Event accepted
+   */
+  202: SessionComponentLiveEventResponse;
+};
+
+export type AdmitSessionComponentLiveEventResponse =
+  AdmitSessionComponentLiveEventResponses[keyof AdmitSessionComponentLiveEventResponses];
 
 export type ListGlobalSessionEventsData = {
   body?: never;

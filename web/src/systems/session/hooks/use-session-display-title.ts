@@ -1,6 +1,8 @@
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { use } from "react";
 
+// Deep imports keep this hook off the agent barrel, which re-exports data hooks. Session views and
+// their prototypes use it, and the prototype network guard rejects the barrel's query imports.
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { resolveAgentIdentity, type AgentIdentitySource } from "@/systems/agent/lib/agent-identity";
 import {

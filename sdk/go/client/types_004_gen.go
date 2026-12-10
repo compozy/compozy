@@ -4,6 +4,23 @@ package client
 
 import "time"
 
+// AppTokenResponse is a daemon API value.
+type AppTokenResponse struct {
+	AppToken AppTokenPayload `json:"app_token"`
+}
+
+// AppTokenRevokeResponse is a daemon API value.
+type AppTokenRevokeResponse struct {
+	AppToken AppTokenPayload `json:"app_token"`
+	Changed  bool            `json:"changed"`
+	Canceled int             `json:"canceled"`
+}
+
+// AppTokensResponse is a daemon API value.
+type AppTokensResponse struct {
+	AppTokens []AppTokenPayload `json:"app_tokens"`
+}
+
 // Approval is a daemon API value.
 type Approval struct {
 	ID        string     `json:"id"`
@@ -299,6 +316,13 @@ type BindingsConfig struct {
 	BottomCenter string `json:"bottom_center"`
 }
 
+// Block is a daemon API value.
+type Block struct {
+	Block  string `json:"block"`
+	Root   Node   `json:"root"`
+	Footer string `json:"footer,omitempty"`
+}
+
 // Blocker is a daemon API value.
 type Blocker struct {
 	Kind         string     `json:"kind"`
@@ -419,27 +443,4 @@ type ChangeBasePayload struct {
 	Ref          string `json:"ref"`
 	Source       string `json:"source"`
 	MergeBaseSHA string `json:"merge_base_sha"`
-}
-
-// ChangeBaseRefPayload is a daemon API value.
-type ChangeBaseRefPayload struct {
-	Ref       string `json:"ref"`
-	Kind      string `json:"kind"`
-	IsDefault bool   `json:"is_default,omitzero"`
-	Source    string `json:"source,omitempty"`
-}
-
-// ChangeHeadPayload is a daemon API value.
-type ChangeHeadPayload struct {
-	Branch string `json:"branch"`
-	SHA    string `json:"sha"`
-}
-
-// ChangePatchPayload is a daemon API value.
-type ChangePatchPayload struct {
-	Path        string `json:"path"`
-	Patch       string `json:"patch,omitempty"`
-	TooLarge    bool   `json:"too_large,omitzero"`
-	Sensitive   bool   `json:"sensitive,omitzero"`
-	Fingerprint string `json:"fingerprint"`
 }

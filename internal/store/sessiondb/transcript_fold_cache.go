@@ -144,7 +144,7 @@ func takeMatchingCachedFold(
 	return cachedTranscriptFold{}, false
 }
 
-func (s *SessionDB) prepareAssistantEntry(
+func (s *SessionDB) prepareFoldedEntry(
 	ctx context.Context,
 	tx projectionDB,
 	generation int64,

@@ -49,6 +49,7 @@ type Extension struct {
 	mu                   sync.RWMutex
 	handlers             map[string]ExtensionHandler
 	toolHandlers         map[string]registeredTool
+	componentHandlers    map[string]ComponentHandler
 	commandGroups        []contracts.ExtensionCommandGroupSpec
 	heartbeatHandlers    map[string]registeredHeartbeatSource
 	watchHandlers        map[string]registeredWatchSource
@@ -143,6 +144,9 @@ func (e *Extension) Handle(method string, handler ExtensionHandler) error {
 	defer e.mu.Unlock()
 	if e.initialized {
 		return NewInvalidParamsError("extension registration is closed after initialize", nil)
+	}
+	if len(e.componentHandlers) > 0 && cleanMethod == ExtensionServiceMethodComponentRender {
+		return NewInvalidParamsError("component/render is reserved by Component", nil)
 	}
 	if len(e.toolHandlers) > 0 && isToolProviderMethod(cleanMethod) {
 		return NewInvalidParamsError(cleanMethod+" is reserved by Tool", nil)

@@ -21,6 +21,7 @@ const (
 	cliPathKey        = "path"
 	cliSourceKey      = "source"
 	cliSourcesKey     = "sources"
+	cliToolsKey       = "tools"
 	cliWorkspaceIDKey = "workspace_id"
 	cliNameHeader     = "NAME"
 	cliLoopHeader     = "LOOP"

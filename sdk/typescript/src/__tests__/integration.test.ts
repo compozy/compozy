@@ -109,6 +109,7 @@ describe("SDK integration", () => {
       "model.source",
       "session.subscriber",
       "tool.provider",
+      "transcript.component_provider",
       "view.provider",
     ]);
 

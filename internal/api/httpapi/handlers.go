@@ -37,6 +37,7 @@ type handlerConfig struct {
 	subagents             session.SubagentService
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
+	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -200,6 +201,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Subagents:              cfg.subagents,
 		SessionMonitors:        cfg.sessionMonitors,
 		SessionProcesses:       cfg.sessionProcesses,
+		SessionComponents:      cfg.sessionComponents,
 		SessionCatalog:         cfg.sessionCatalog,
 		Scheduler:              cfg.scheduler,
 		FinishedSessions:       cfg.finishedSessions,

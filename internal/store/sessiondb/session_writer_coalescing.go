@@ -24,7 +24,7 @@ func (s *SessionDB) writePendingChunks(first sessionWriteRequest) (*sessionWrite
 		if result.err != nil {
 			return nil, 0
 		}
-		return nil, sessionWriteCheckpointWeight(first, result)
+		return nil, sessionWriteCheckpointWeight(first.kind, len(result.events))
 	}
 	requests, pending := s.collectPendingChunks(first, candidate)
 	accepted := requests[:0]

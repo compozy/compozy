@@ -1,7 +1,7 @@
 /**
  * The RFC 6902 subset that the daemon accepts for programmable views and session panels
- * (`add`, `remove`, `replace`, `test`). Shared by the command palette and the session panel host
- * (ADR-006 decision 4). The input document stays unchanged: the result is a patched copy.
+ * (`add`, `remove`, `replace`, `test`). Shared by the command palette, session panels, and live transcript
+ * components. The input document stays unchanged: the result is a patched copy.
  */
 export interface JSONPatchOperation {
   op: string;

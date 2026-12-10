@@ -36,6 +36,7 @@ type BaseHandlerConfig struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -137,6 +138,7 @@ type BaseHandlers struct {
 	Subagents                    session.SubagentService
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
+	SessionComponents            SessionComponentService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -272,6 +274,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		Subagents:                    cfg.Subagents,
 		SessionMonitors:              cfg.SessionMonitors,
 		SessionProcesses:             cfg.SessionProcesses,
+		SessionComponents:            cfg.SessionComponents,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,

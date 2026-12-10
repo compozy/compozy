@@ -7,6 +7,149 @@ import (
 	"time"
 )
 
+type ToolResult struct {
+	Content    []ToolContent              `json:"content,omitempty"`
+	Structured json.RawMessage            `json:"structured,omitempty"`
+	Preview    string                     `json:"preview,omitempty"`
+	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
+	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
+	Redactions []Redaction                `json:"redactions,omitempty"`
+	Truncated  bool                       `json:"truncated"`
+	Bytes      int64                      `json:"bytes"`
+	DurationMS int64                      `json:"duration_ms"`
+	Trust      ResultTrust                `json:"trust,omitempty"`
+}
+
+type ToolResultPatch struct {
+	Deny       bool            `json:"deny,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+	Title      *string         `json:"title,omitempty"`
+	ToolResult json.RawMessage `json:"tool_result,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+}
+
+type ToolsetID string
+
+type TranscriptAction struct {
+	ID          string               `json:"id"`
+	Title       string               `json:"title"`
+	Icon        string               `json:"icon,omitempty"`
+	Primary     bool                 `json:"primary,omitzero"`
+	Destructive bool                 `json:"destructive,omitzero"`
+	Kind        TranscriptActionKind `json:"kind"`
+	Tool        string               `json:"tool,omitempty"`
+	Input       json.RawMessage      `json:"input,omitempty"`
+	URL         string               `json:"url,omitempty"`
+	Content     string               `json:"content,omitempty"`
+	App         string               `json:"app,omitempty"`
+	Handler     string               `json:"handler,omitempty"`
+}
+
+type TranscriptActionKind string
+
+const (
+	TranscriptActionKindTool          TranscriptActionKind = "tool"
+	TranscriptActionKindUrl           TranscriptActionKind = "url"
+	TranscriptActionKindCopy          TranscriptActionKind = "copy"
+	TranscriptActionKindNavigate      TranscriptActionKind = "navigate"
+	TranscriptActionKindPromptSession TranscriptActionKind = "prompt_session"
+	TranscriptActionKindHandler       TranscriptActionKind = "handler"
+)
+
+type TranscriptBlock struct {
+	Block  string         `json:"block"`
+	Root   TranscriptNode `json:"root"`
+	Footer string         `json:"footer,omitempty"`
+}
+
+type TranscriptComponent struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Description string          `json:"description,omitempty"`
+	PropsSchema json.RawMessage `json:"props_schema"`
+	Args        []string        `json:"args,omitempty"`
+	Live        bool            `json:"live,omitzero"`
+}
+
+type TranscriptConfig struct {
+	Components []TranscriptComponent `json:"components,omitempty"`
+}
+
+type TranscriptNode struct {
+	Type     TranscriptNodeType `json:"type"`
+	ID       string             `json:"id,omitempty"`
+	Props    json.RawMessage    `json:"props"`
+	Children []TranscriptNode   `json:"children,omitempty"`
+}
+
+type TranscriptNodeType string
+
+const (
+	TranscriptNodeTypeCard      TranscriptNodeType = "card"
+	TranscriptNodeTypeStack     TranscriptNodeType = "stack"
+	TranscriptNodeTypeText      TranscriptNodeType = "text"
+	TranscriptNodeTypeMarkdown  TranscriptNodeType = "markdown"
+	TranscriptNodeTypeBadge     TranscriptNodeType = "badge"
+	TranscriptNodeTypeMetadata  TranscriptNodeType = "metadata"
+	TranscriptNodeTypeTable     TranscriptNodeType = "table"
+	TranscriptNodeTypeStat      TranscriptNodeType = "stat"
+	TranscriptNodeTypeProgress  TranscriptNodeType = "progress"
+	TranscriptNodeTypeImage     TranscriptNodeType = "image"
+	TranscriptNodeTypeActions   TranscriptNodeType = "actions"
+	TranscriptNodeTypeChart     TranscriptNodeType = "chart"
+	TranscriptNodeTypeBreakdown TranscriptNodeType = "breakdown"
+	TranscriptNodeTypeList      TranscriptNodeType = "list"
+	TranscriptNodeTypeTimeline  TranscriptNodeType = "timeline"
+	TranscriptNodeTypeGallery   TranscriptNodeType = "gallery"
+	TranscriptNodeTypeDraft     TranscriptNodeType = "draft"
+	TranscriptNodeTypeSources   TranscriptNodeType = "sources"
+	TranscriptNodeTypeChoice    TranscriptNodeType = "choice"
+)
+
+type TranscriptOrigin string
+
+const (
+	TranscriptOriginTool    TranscriptOrigin = "tool"
+	TranscriptOriginAgent   TranscriptOrigin = "agent"
+	TranscriptOriginPreview TranscriptOrigin = "preview"
+)
+
+type Trigger struct {
+	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
+	ID                   string                    `json:"id"`
+	ProfileID            string                    `json:"profile_id"`
+	ProfileName          string                    `json:"profile_name"`
+	ProfileColor         string                    `json:"profile_color,omitempty"`
+	ProfileIcon          string                    `json:"profile_icon,omitempty"`
+	Scope                Scope                     `json:"scope"`
+	Name                 string                    `json:"name"`
+	TargetKind           TargetKind                `json:"target_kind"`
+	AgentName            string                    `json:"agent_name"`
+	WorkspaceID          string                    `json:"workspace_id,omitempty"`
+	Prompt               string                    `json:"prompt"`
+	Event                string                    `json:"event"`
+	Filter               map[string]string         `json:"filter,omitempty"`
+	LoopTarget           *LoopTarget               `json:"loop_target,omitempty"`
+	Enabled              bool                      `json:"enabled"`
+	Retry                RetryConfig               `json:"retry"`
+	FireLimit            FireLimitConfig           `json:"fire_limit"`
+	Source               JobSource                 `json:"source"`
+	WebhookID            string                    `json:"webhook_id,omitempty"`
+	EndpointSlug         string                    `json:"endpoint_slug,omitempty"`
+	WebhookSecretPresent bool                      `json:"webhook_secret_present"`
+	WebhookSecretHash    string                    `json:"webhook_secret_hash,omitempty"`
+	Ingress              *IngressPayload           `json:"ingress,omitempty"`
+	CreatedAt            time.Time                 `json:"created_at"`
+	UpdatedAt            time.Time                 `json:"updated_at"`
+	LastRun              *AutomationLastRunPayload `json:"last_run,omitzero"`
+}
+
+type TriggerResult struct {
+	Matched int   `json:"matched"`
+	Runs    []Run `json:"runs,omitempty"`
+}
+
 type TurnContext struct {
 	TurnID string `json:"turn_id,omitempty"`
 }
@@ -138,123 +281,4 @@ type ViewCloseRequest struct {
 	ViewSession string      `json:"view_session"`
 	ProfileLens ProfileLens `json:"profile_lens"`
 	Reason      string      `json:"reason,omitempty"`
-}
-
-type ViewCollection struct {
-	From     string            `json:"from"`
-	Block    string            `json:"block"`
-	Op       ViewCollectionOp  `json:"op"`
-	Items    []json.RawMessage `json:"items"`
-	FirstSeq *int64            `json:"first_seq,omitempty"`
-	LastSeq  *int64            `json:"last_seq,omitempty"`
-}
-
-type ViewCollectionOp string
-
-type ViewEvent struct {
-	ViewSession  string        `json:"view_session"`
-	Handler      string        `json:"handler"`
-	Args         []any         `json:"args,omitempty"`
-	Revision     string        `json:"revision"`
-	Seq          int64         `json:"seq"`
-	Generation   uint64        `json:"generation"`
-	AckEffects   []string      `json:"ack_effects,omitempty"`
-	EffectResult *EffectResult `json:"effect_result,omitempty"`
-}
-
-type ViewFrame struct {
-	ViewSession string          `json:"view_session"`
-	Revision    string          `json:"revision"`
-	InReplyTo   int64           `json:"in_reply_to,omitempty"`
-	Generation  uint64          `json:"generation"`
-	Payload     *ViewPayload    `json:"payload,omitempty"`
-	Patch       *ViewPatch      `json:"patch,omitempty"`
-	Collection  *ViewCollection `json:"collection,omitempty"`
-	Resync      bool            `json:"resync,omitempty"`
-	Effects     []Effect        `json:"effects,omitempty"`
-	Handlers    []string        `json:"handlers"`
-}
-
-type ViewOpenRequest struct {
-	Session      *PanelSessionContext   `json:"session,omitempty"`
-	Host         *PanelHostCapabilities `json:"host,omitempty"`
-	ViewSession  string                 `json:"view_session"`
-	View         string                 `json:"view"`
-	ProfileLens  ProfileLens            `json:"profile_lens"`
-	Workspace    WorkspaceID            `json:"workspace"`
-	Client       ClientID               `json:"client"`
-	Args         map[string]any         `json:"args,omitempty"`
-	Capabilities []string               `json:"capabilities,omitempty"`
-}
-
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
-}
-
-type ViewPayload struct {
-	Panel    *Panel      `json:"panel,omitempty"`
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
-}
-
-type Visibility string
-
-type WindowManagerActor struct {
-	Kind string `json:"kind,omitempty"`
-	ID   string `json:"id,omitempty"`
-}
-
-type WindowManagerChanges struct {
-	TabIDs         []string `json:"tab_ids,omitempty"`
-	TabSplit       []string `json:"tab_split,omitempty"`
-	TabUnsplit     []string `json:"tab_unsplit,omitempty"`
-	DesktopIDs     []string `json:"desktop_ids,omitempty"`
-	WindowIDs      []string `json:"window_ids,omitempty"`
-	GroupIDs       []string `json:"group_ids,omitempty"`
-	NodeIDs        []string `json:"node_ids,omitempty"`
-	ClientIDs      []string `json:"client_ids,omitempty"`
-	StackGrouped   []string `json:"stack_grouped,omitempty"`
-	StackUngrouped []string `json:"stack_ungrouped,omitempty"`
-}
-
-type WindowManagerDesktopCreatedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
-type WindowManagerDesktopDeletedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
-type WindowManagerLayoutAppliedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
 }

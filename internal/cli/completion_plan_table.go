@@ -211,6 +211,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension provenance":    singleArgSpec(kindExtension),
 	"extension inventory":     singleArgSpec(kindExtension),
 	"extension commands":      singleArgSpec(kindExtension),
+	"extension components":    singleArgSpec(kindExtension),
 	"extension reload":        {args: []completionArgSpec{{kind: kindExtension}, {file: true}}},
 	"extension logs":          singleArgSpec(kindExtension),
 	"extension exec":          singleArgSpec(kindExtension),
@@ -219,6 +220,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension secrets list":  singleArgSpec(kindExtension),
 	"extension secrets unset": singleArgSpec(kindExtension),
 	"extension setup":         singleArgSpec(kindExtension),
+
+	"extension component render": singleArgSpec(kindExtensionComponent),
 
 	// Computer commands
 	"computer status":  singleArgSpec(kindComputer),

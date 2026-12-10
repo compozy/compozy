@@ -192,8 +192,8 @@ func (m *Manager) prepareSendPrompt(
 		if err := req.meta.Origin.Validate(); err != nil {
 			return sendPromptPreparation{}, nil, err
 		}
-		req.supersede = opts.Supersede
-		if req.meta.Origin.Kind == acp.PromptOriginKindSession {
+		req.supersede = !req.meta.Origin.IsComponent() && opts.Supersede
+		if req.meta.Origin.IsSessionMessage() {
 			req.meta.Origin.AfterTurnOnly = opts.WhenBusyQueue
 			mode = agentBusyInputMode(mode)
 		}
@@ -202,7 +202,7 @@ func (m *Manager) prepareSendPrompt(
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
-	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == ""
+	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
 	if opts.AllowCommands {
 		if err := m.preparePromptSkillInvocations(ctx, &req); err != nil {
 			return sendPromptPreparation{}, nil, err

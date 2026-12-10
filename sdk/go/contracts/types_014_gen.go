@@ -4,6 +4,45 @@ package contracts
 
 import "encoding/json"
 
+type ModelsListParams struct {
+	ProviderID   string `json:"provider_id,omitempty"`
+	SourceID     string `json:"source_id,omitempty"`
+	Refresh      bool   `json:"refresh,omitempty"`
+	IncludeStale bool   `json:"include_stale,omitempty"`
+}
+
+type ModelsRefreshParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+	SourceID   string `json:"source_id,omitempty"`
+	Force      bool   `json:"force,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+}
+
+type ModelsStatusParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+}
+
+type ObserveHealth struct {
+	Status             string                  `json:"status"`
+	UptimeSeconds      int64                   `json:"uptime_seconds"`
+	ActiveSessions     int                     `json:"active_sessions"`
+	ActiveAgents       int                     `json:"active_agents"`
+	GlobalDBSizeBytes  int64                   `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64                   `json:"session_db_size_bytes"`
+	Persistence        PersistenceHealth       `json:"persistence"`
+	Retention          RetentionHealth         `json:"retention"`
+	Failures           FailureHealth           `json:"failures"`
+	AgentProbes        []ProbeResult           `json:"agent_probes,omitempty"`
+	LoopExecutions     LoopExecutionHealth     `json:"loop_executions"`
+	SchedulerPause     SchedulerPauseHealth    `json:"scheduler_pause"`
+	Activities         []SessionActivityHealth `json:"activities,omitempty"`
+	Version            string                  `json:"version"`
+}
+
+type OpenAppEffect struct {
+	App string `json:"app"`
+}
+
 type OpenURLEffect struct {
 	URL string `json:"url"`
 }
@@ -172,36 +211,4 @@ type PanelMark struct {
 	Lane string `json:"lane"`
 	At   int64  `json:"at"`
 	Ref  string `json:"ref"`
-}
-
-type PanelMedia struct {
-	Asset   string `json:"asset"`
-	Caption string `json:"caption,omitempty"`
-	Meta    string `json:"meta,omitempty"`
-	Ref     string `json:"ref,omitempty"`
-	Time    string `json:"time,omitempty"`
-}
-
-type PanelMediaSeries struct {
-	ID        string       `json:"id"`
-	Title     string       `json:"title"`
-	Items     []PanelMedia `json:"items"`
-	Originals []string     `json:"originals,omitempty"`
-}
-
-type PanelMetric struct {
-	Label string          `json:"label"`
-	Value json.RawMessage `json:"value"`
-	Hint  string          `json:"hint,omitempty"`
-}
-
-type PanelNode struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
 }

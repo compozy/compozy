@@ -16,6 +16,8 @@ export const VIEW_PROVIDER_CAPABILITY = "view.provider";
 export const VIEW_OPEN_METHOD = "view/open";
 export const VIEW_EVENT_METHOD = "view/event";
 export const VIEW_CLOSE_METHOD = "view/close";
+/** The `view/open` surface of a live transcript component. */
+export const TRANSCRIPT_VIEW_SURFACE = "transcript";
 
 export interface ViewProviderHandlers {
   open: (context: ExtensionContext, request: ViewOpenRequest) => Promise<ViewFrame> | ViewFrame;
@@ -160,16 +162,55 @@ function parseOpenRequest(params: unknown): ViewOpenRequest {
     throw new InvalidParamsError(`${VIEW_OPEN_METHOD} capabilities must be an array of strings`);
   }
   const panel = parsePanelContext(record);
-  return {
+  const request: ViewOpenRequest = {
     ...panel,
     view_session: requiredString(VIEW_OPEN_METHOD, record, "view_session"),
     view: requiredString(VIEW_OPEN_METHOD, record, "view"),
     profile_lens: parseProfileLens(VIEW_OPEN_METHOD, record, panel.session !== undefined),
-    workspace: panel.session?.workspace ?? requiredString(VIEW_OPEN_METHOD, record, "workspace"),
-    client: requiredString(VIEW_OPEN_METHOD, record, "client"),
+    workspace: "",
+    client: "",
     ...(args === undefined ? {} : { args: args as NonNullable<ViewOpenRequest["args"]> }),
     ...(capabilities === undefined ? {} : { capabilities: capabilities as string[] }),
   };
+  if (record.surface === TRANSCRIPT_VIEW_SURFACE) {
+    return parseTranscriptOpenRequest(record, request);
+  }
+  request.workspace =
+    panel.session?.workspace ?? requiredString(VIEW_OPEN_METHOD, record, "workspace");
+  request.client = requiredString(VIEW_OPEN_METHOD, record, "client");
+  return request;
+}
+
+/**
+ * A live transcript component has no palette client, and a User-scope session has no workspace.
+ * Both arrive empty. The component, its props, the block, and the agent session are required.
+ */
+function parseTranscriptOpenRequest(
+  record: Record<string, unknown>,
+  request: ViewOpenRequest
+): ViewOpenRequest {
+  if (!isRequestRecord(record.props)) {
+    throw new InvalidParamsError(`${VIEW_OPEN_METHOD} props must be an object`);
+  }
+  return {
+    ...request,
+    workspace: optionalString(VIEW_OPEN_METHOD, record, "workspace"),
+    client: optionalString(VIEW_OPEN_METHOD, record, "client"),
+    surface: TRANSCRIPT_VIEW_SURFACE,
+    component: requiredString(VIEW_OPEN_METHOD, record, "component"),
+    props: record.props as NonNullable<ViewOpenRequest["props"]>,
+    block_id: requiredString(VIEW_OPEN_METHOD, record, "block_id"),
+    session_id: requiredString(VIEW_OPEN_METHOD, record, "session_id"),
+  };
+}
+
+function optionalString(method: string, record: Record<string, unknown>, field: string): string {
+  const value = record[field];
+  if (value === undefined) return "";
+  if (typeof value !== "string") {
+    throw new InvalidParamsError(`${method} ${field} must be a string`);
+  }
+  return value;
 }
 
 function parsePanelContext(
@@ -282,10 +323,12 @@ function validateFrame(frame: ViewFrame, viewSession: string): void {
   if (!Number.isSafeInteger(frame.generation) || frame.generation < 0) {
     throw new InvalidParamsError("view frame generation must be a non-negative integer");
   }
-  const bodies = [frame.payload, frame.patch, frame.collection].filter(body => body !== undefined);
+  const bodies = [frame.payload, frame.block, frame.patch, frame.collection].filter(
+    body => body !== undefined
+  );
   if (bodies.length !== 1) {
     throw new InvalidParamsError(
-      "view frame must include exactly one of payload, patch or collection"
+      "view frame must include exactly one of payload, block, patch, or collection"
     );
   }
   if (!Array.isArray(frame.handlers)) {

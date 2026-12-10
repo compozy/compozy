@@ -34,6 +34,7 @@ type RuntimeDeps struct {
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
 	SessionProcesses    core.SessionProcessService
+	SessionComponents   core.SessionComponentService
 	Config              compozyconfig.Config
 	AgentProbeConfig    *agentProbeConfigState
 	HomePaths           compozyconfig.HomePaths

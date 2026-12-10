@@ -79,7 +79,7 @@ both places with different values.
 A manifest whose `min_compozy_version` is above the running daemon is rejected at install and at
 load. For a subprocess extension `build` never copies a hand-written manifest value: it writes the
 higher of the SDK release floor and the floor the extension declares
-(`ExtensionDefinition.MinCompozyVersion` in the Go SDK). An empty declaration keeps the SDK floor,
+(`ExtensionDefinition.MinCompozyVersion` in Go or `min_compozy_version` in TypeScript). An empty declaration keeps the SDK floor,
 while a declared floor above it raises the requirement. A declared value that is not a semantic
 version fails the build.
 
@@ -99,15 +99,16 @@ generated manifest can be installed on a daemon the extension's SDK does not act
 `provides` is a closed set. Registering a tool through the SDK adds `tool.provider` automatically, so
 most authors never write this block.
 
-| Provide              | CompozyOS calls the extension with                      | Public |
-| -------------------- | ------------------------------------------------------- | ------ |
-| `tool.provider`      | `provide_tools`, `tools/call`                           | yes    |
-| `model.source`       | `models/list`                                           | yes    |
-| `loop.watch_source`  | `watch/poll`                                            | yes    |
-| `session.subscriber` | `sessions/changed`                                      | yes    |
-| `heartbeat.source`   | `heartbeat/source_poll`                                 | yes    |
-| `view.provider`      | `view/open`, `view/event`, `view/close`                 | yes    |
-| `forge.provider`     | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes    |
+| Provide                         | CompozyOS calls the extension with                      | Public       |
+| ------------------------------- | ------------------------------------------------------- | ------------ |
+| `tool.provider`                 | `provide_tools`, `tools/call`                           | yes          |
+| `model.source`                  | `models/list`                                           | yes          |
+| `loop.watch_source`             | `watch/poll`                                            | yes          |
+| `session.subscriber`            | `sessions/changed`                                      | yes          |
+| `heartbeat.source`              | `heartbeat/source_poll`                                 | yes          |
+| `view.provider`                 | `view/open`, `view/event`, `view/close`                 | yes          |
+| `transcript.component_provider` | `component/render`                                      | experimental |
+| `forge.provider`                | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes          |
 
 An unknown value fails manifest load with the valid set in the error. There is no shape-only
 validation and no silent no-op.
@@ -116,6 +117,10 @@ A `forge.provider` must register all three daemon-initiated methods and return t
 capabilities/status/create contract. See
 [Develop Extensions](/docs/extensions/develop#forge-providers) for vocabulary, draft, compare URL,
 credential-source, and idempotency requirements.
+
+Declare [transcript components](/docs/extensions/transcript-components) under
+`resources.transcript.components`. A tool can bind its structured result to one of those
+components with `result_component`.
 
 ## `[permissions]`
 

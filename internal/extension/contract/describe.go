@@ -88,6 +88,7 @@ type DescribeResources struct {
 	Layouts       []DescribeResourcePath                   `json:"layouts,omitempty"`
 	SessionPanels []extensionprotocol.SessionPanelManifest `json:"session_panels,omitempty"`
 	CmdPalette    CmdPaletteConfig                         `json:"cmd_palette,omitzero"`
+	Transcript    *TranscriptConfig                        `json:"transcript,omitempty"`
 }
 
 // DescribeSubprocess declares the generated manifest's extension process entrypoint.

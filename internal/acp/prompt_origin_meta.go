@@ -3,11 +3,14 @@ package acp
 import (
 	"strings"
 	"unicode"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
-	PromptOriginKindSession  = "session"
-	PromptOriginKindOperator = "operator"
+	PromptOriginKindSession   = "session"
+	PromptOriginKindOperator  = "operator"
+	PromptOriginKindComponent = store.SessionInputOriginKindComponent
 )
 const MaxSessionMessageHops = 8
 
@@ -15,6 +18,7 @@ const MaxSessionMessageHops = 8
 const MaxPromptOriginInReplyToLength = 200
 
 type PromptOriginMeta struct {
+	Provenance       string `json:"provenance,omitempty"`
 	Kind             string `json:"kind"`
 	SessionID        string `json:"session_id"`
 	WorkspaceID      string `json:"workspace_id"`
@@ -30,6 +34,7 @@ type PromptOriginMeta struct {
 
 func (m PromptOriginMeta) Normalize() PromptOriginMeta {
 	m.Kind = strings.TrimSpace(m.Kind)
+	m.Provenance = strings.TrimSpace(m.Provenance)
 	m.SessionID = strings.TrimSpace(m.SessionID)
 	m.WorkspaceID = strings.TrimSpace(m.WorkspaceID)
 	m.AgentName = strings.TrimSpace(m.AgentName)
@@ -45,11 +50,27 @@ func (m PromptOriginMeta) Normalize() PromptOriginMeta {
 
 func (m PromptOriginMeta) IsZero() bool { return m.Normalize() == (PromptOriginMeta{}) }
 
+func (m *PromptOriginMeta) IsSessionMessage() bool {
+	return m != nil && m.Kind == PromptOriginKindSession
+}
+
+func (m *PromptOriginMeta) IsComponent() bool {
+	return m != nil && m.Kind == PromptOriginKindComponent
+}
+
 func (m PromptOriginMeta) Validate() error {
 	m = m.Normalize()
 	if m.Kind == PromptOriginKindOperator {
 		if m != (PromptOriginMeta{Kind: PromptOriginKindOperator}) {
 			return invalidPromptMetadata("acp: operator prompt origin cannot include session metadata")
+		}
+		return nil
+	}
+	if m.IsComponent() {
+		id, prefixed := strings.CutPrefix(m.Provenance, "component:ext.")
+		if !prefixed || id == "" || m.SessionID != "" || m.Hop != 0 ||
+			m.AfterTurnOnly || m.NotifyOnComplete || m.ReplyWatchID != "" || m.InReplyTo != "" {
+			return invalidPromptMetadata("acp: component prompt provenance is invalid")
 		}
 		return nil
 	}

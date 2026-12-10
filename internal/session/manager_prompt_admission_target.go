@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -165,7 +164,7 @@ func mergePromptReplayRuntime(defaults, requested *RuntimeSelection) (*RuntimeSe
 }
 
 func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (bool, error) {
-	if (req.meta.Origin == nil || req.meta.Origin.Kind != acp.PromptOriginKindSession) && req.meta.Synthetic == nil {
+	if !req.meta.Origin.IsSessionMessage() && req.meta.Synthetic == nil {
 		return false, nil
 	}
 	reader, ok := m.promptAdmissionStore.(interface {

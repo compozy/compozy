@@ -30,7 +30,7 @@ vi.mock("@/systems/loops", async () => await import("@/systems/loops/lib/loop-re
 // Only the Settings deep-link builder; the barrel's hook graph is not exercised.
 vi.mock(
   "@/systems/settings",
-  async () => await import("@/systems/settings/lib/mcp-auth-notice-target")
+  async () => await import("@/systems/settings/lib/mcp-sign-in-notice-target")
 );
 vi.mock("@/systems/terminal", () => ({
   terminalAttentionLocation: (terminalId: string) => ({

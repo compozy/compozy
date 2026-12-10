@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type EmptyResult struct{}
+
+type EmptyState struct {
+	Title string `json:"title"`
+	Hint  string `json:"hint,omitempty"`
+	Icon  string `json:"icon,omitempty"`
+}
+
+type ErrorCode string
+
 type EventPostRecordPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
@@ -107,13 +117,28 @@ type ExtensionCommandSpec struct {
 	Flags   map[string]string `json:"flags,omitempty"`
 }
 
+type ExtensionComponentListItem struct {
+	Extension   string                   `json:"extension"`
+	ID          string                   `json:"id"`
+	OpenUIName  string                   `json:"openui_name"`
+	Live        bool                     `json:"live"`
+	Status      ExtensionComponentStatus `json:"status"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Tools       []string                 `json:"tools"`
+	Args        []string                 `json:"args"`
+}
+
+type ExtensionComponentStatus string
+
 type ExtensionManifestSummary struct {
-	Name              string   `json:"name"`
-	Version           string   `json:"version"`
-	Description       string   `json:"description,omitempty"`
-	MinCompozyVersion string   `json:"min_compozy_version"`
-	Provides          []string `json:"provides"`
-	Permissions       []string `json:"permissions"`
+	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
+	Name                 string                       `json:"name"`
+	Version              string                       `json:"version"`
+	Description          string                       `json:"description,omitempty"`
+	MinCompozyVersion    string                       `json:"min_compozy_version"`
+	Provides             []string                     `json:"provides"`
+	Permissions          []string                     `json:"permissions"`
 }
 
 type ExtensionProvideToolsResponse struct {
@@ -148,6 +173,7 @@ type ExtensionToolRuntimeDescriptor struct {
 	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
 	Preview             string                `json:"preview,omitempty"`
 	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
+	ResultComponent     string                `json:"result_component,omitempty"`
 	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
 	InputSchemaDigest   string                `json:"input_schema_digest"`
 	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
@@ -189,48 +215,3 @@ type FailureHealth struct {
 }
 
 type FailureKind string
-
-type FireLimitConfig struct {
-	Max    int    `json:"max"`
-	Window string `json:"window"`
-}
-
-type ForgeCapabilitiesRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-}
-
-type ForgeCapabilitiesResponse struct {
-	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
-	Served              bool       `json:"served"`
-	Available           bool       `json:"available"`
-	Winner              string     `json:"winner,omitempty"`
-	Provider            string     `json:"provider,omitempty"`
-	ServedRemote        string     `json:"served_remote,omitempty"`
-	RequestNoun         string     `json:"request_noun,omitempty"`
-	OpenActionLabel     string     `json:"open_action_label,omitempty"`
-	ViewActionLabel     string     `json:"view_action_label,omitempty"`
-	SupportsDraft       bool       `json:"supports_draft,omitempty"`
-	CompareURLTemplate  string     `json:"compare_url_template,omitempty"`
-	TemplatePaths       []string   `json:"template_paths,omitempty"`
-	CredentialSource    string     `json:"credential_source,omitempty"`
-	DefaultBranch       string     `json:"default_branch,omitempty"`
-	Cause               string     `json:"cause,omitempty"`
-	RetryAfter          *time.Time `json:"retry_after,omitempty"`
-}
-
-type ForgeChecks struct {
-	State       string   `json:"state"`
-	Passed      int      `json:"passed"`
-	Failed      int      `json:"failed"`
-	Pending     int      `json:"pending"`
-	FailedNames []string `json:"failed_names"`
-}
-
-type ForgePRCandidate struct {
-	HeadRepository string `json:"head_repository,omitempty"`
-	Number         int    `json:"number"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url"`
-	Branch         string `json:"branch"`
-	State          string `json:"state"`
-}

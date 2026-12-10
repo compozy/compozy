@@ -1,6 +1,15 @@
 package contract
 
+import (
+	"encoding/json"
+
+	"github.com/compozy/compozy/internal/acp"
+)
+
+const ComponentPromptProvenancePattern = `^component:ext[.].+$`
+
 type PromptOriginMeta struct {
+	Provenance       string `json:"provenance,omitempty"`
 	Kind             string `json:"kind"`
 	SessionID        string `json:"session_id"`
 	WorkspaceID      string `json:"workspace_id"`
@@ -10,4 +19,17 @@ type PromptOriginMeta struct {
 	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
 	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
 	InReplyTo        string `json:"in_reply_to,omitempty"`
+}
+
+// MarshalJSON emits only the provenance fields for component-origin input.
+func (m *PromptOriginMeta) MarshalJSON() ([]byte, error) {
+	if m.Kind == acp.PromptOriginKindComponent {
+		return json.Marshal(struct {
+			Kind        string `json:"kind"`
+			Provenance  string `json:"provenance"`
+			TitleAtSend string `json:"title_at_send,omitempty"`
+		}{Kind: m.Kind, Provenance: m.Provenance, TitleAtSend: m.TitleAtSend})
+	}
+	type sessionOrigin PromptOriginMeta
+	return json.Marshal(sessionOrigin(*m))
 }

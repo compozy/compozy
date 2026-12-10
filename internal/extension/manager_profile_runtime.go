@@ -231,7 +231,8 @@ func profileRuntimeManifest(source *Manifest) *Manifest {
 		manifest.Capabilities.Provides,
 		func(capability string) bool {
 			switch strings.TrimSpace(capability) {
-			case extensionprotocol.CapabilitySessionSubscriber, extensionprotocol.CapabilityToolProvider,
+			case extensionprotocol.CapabilityToolProvider, extensionprotocol.CapabilitySessionSubscriber,
+				extensionprotocol.CapabilityProvideTranscriptComponentProvider,
 				extensionprotocol.CapabilityProvideViewProvider:
 				return false
 			default:

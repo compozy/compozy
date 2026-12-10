@@ -1,4 +1,8 @@
+import type { TranscriptNodeType } from "@compozy/extension-sdk/transcript";
 import type { ReactNode } from "react";
+
+/** Host elements of transcript components: one per `TranscriptBlock v1` node, plus actions. */
+export type TranscriptHostType = `transcript-${TranscriptNodeType}` | "transcript-action";
 
 export type HostNodeType =
   | "view-list"
@@ -15,7 +19,8 @@ export type HostNodeType =
   | "view-form-option"
   | "view-action-panel"
   | "view-action-section"
-  | "view-action";
+  | "view-action"
+  | TranscriptHostType;
 
 export type HostProps = Record<string, unknown> & { children?: ReactNode };
 

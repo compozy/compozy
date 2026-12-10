@@ -398,11 +398,11 @@ func (s *Service) CurrentGeneration(ctx context.Context, sessionID string) (int6
 
 func (s *Service) newInsert(spec insertSpec) (store.SessionInputQueueInsert, error) {
 	target := strings.TrimSpace(spec.sessionID)
-	message := strings.TrimSpace(spec.text)
+	message := store.NormalizeSessionInputText(spec.text, spec.origin)
 	if target == "" {
 		return store.SessionInputQueueInsert{}, errors.New("inputqueue: session id is required")
 	}
-	if message == "" && len(spec.attachments) == 0 {
+	if strings.TrimSpace(message) == "" && len(spec.attachments) == 0 {
 		return store.SessionInputQueueInsert{}, ErrInputTextRequired
 	}
 	if len([]byte(message)) > s.cfg.MaxTextBytes {

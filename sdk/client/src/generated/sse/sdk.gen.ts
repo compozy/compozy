@@ -53,6 +53,10 @@ import type {
   StreamSessionCatalogErrors,
   StreamSessionCatalogResponse,
   StreamSessionCatalogResponses,
+  StreamSessionComponentLiveData,
+  StreamSessionComponentLiveErrors,
+  StreamSessionComponentLiveResponse,
+  StreamSessionComponentLiveResponses,
   StreamSessionData,
   StreamSessionErrors,
   StreamSessionResponse,
@@ -248,6 +252,25 @@ export const streamSessionCatalog = <ThrowOnError extends boolean = true>(
   >({
     responseStyle: "data",
     url: "/api/sessions/catalog-stream",
+    ...options,
+  });
+
+/**
+ * Stream live transcript component frames
+ *
+ * @stability experimental
+ */
+export const streamSessionComponentLive = <ThrowOnError extends boolean = true>(
+  options: Options<StreamSessionComponentLiveData, ThrowOnError, StreamSessionComponentLiveResponse>
+): Promise<ServerSentEventsResult<StreamSessionComponentLiveResponses>> =>
+  (options.client ?? client).sse.get<
+    StreamSessionComponentLiveResponses,
+    StreamSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  >({
+    responseStyle: "data",
+    url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream",
     ...options,
   });
 

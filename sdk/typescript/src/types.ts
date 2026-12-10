@@ -59,6 +59,7 @@ export interface ToolConfig {
   description?: string;
   input_schema?: JSONValue;
   output_schema?: JSONValue;
+  result_component?: string;
   handler?: string;
   backend?: {
     kind?: "extension_host" | "mcp";
@@ -117,7 +118,7 @@ export interface ExtensionManifest {
 
 export interface ExtensionDefinition extends Pick<
   ExtensionManifest,
-  "name" | "version" | "description" | "capabilities" | "permissions"
+  "name" | "version" | "description" | "capabilities" | "permissions" | "min_compozy_version"
 > {
   requires_env?: string[];
   inputs?: DescribeInput[];

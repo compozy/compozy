@@ -63,8 +63,7 @@ func (s *Service) expireHiddenViewSession(session *viewSession, hidden *hiddenVi
 		s.viewSessionMu.Unlock()
 		return
 	}
-	delete(s.viewSessions, session.id)
-	cancelViewSessionLocked(session)
+	s.detachViewSessionLocked(session, "view_hidden")
 	s.viewSessionMu.Unlock()
 	if err := s.finishViewSessionClose(session, "view_hidden"); err != nil {
 		s.logger.Warn("cmd palette hidden view close failed", "view_session", session.id, "error", err)

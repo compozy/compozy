@@ -22,6 +22,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 	sessions.GET("/:session_id/owner", handlers.GetSessionOwner)
 	registerSessionReadRoutes(sessions, handlers)
+	registerSessionComponentRoutes(sessions, handlers)
 	sessions.POST("", handlers.CreateSession)
 
 	registerSubagentRoutes(sessionOperations, handlers)
@@ -210,4 +211,31 @@ func registerSessionDeriveRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/derive/preview", handlers.PreviewSessionDerive)
 	sessions.POST("/:session_id/sides", handlers.OpenSessionSide)
 	sessions.GET("/:session_id/sides", handlers.ListSessionSides)
+}
+
+func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/:session_id/components/library", handlers.SessionComponentLibrary)
+	sessions.POST("/:session_id/components/resolve", handlers.ResolveSessionComponent)
+	sessions.GET("/:session_id/components/:block_id/actions", handlers.SessionComponentActions)
+	sessions.POST(
+		"/:session_id/components/:block_id/actions/:action_id",
+		handlers.privilegedMutationGuard(),
+		handlers.RunSessionComponentAction,
+	)
+	sessions.POST(
+		"/:session_id/components/:block_id/live",
+		handlers.privilegedMutationGuard(),
+		handlers.OpenSessionComponentLive,
+	)
+	sessions.GET("/:session_id/components/:block_id/live/:view_session/stream", handlers.StreamSessionComponentLive)
+	sessions.POST(
+		"/:session_id/components/:block_id/live/:view_session/events",
+		handlers.privilegedMutationGuard(),
+		handlers.AdmitSessionComponentLiveEvent,
+	)
+	sessions.DELETE(
+		"/:session_id/components/:block_id/live/:view_session",
+		handlers.privilegedMutationGuard(),
+		handlers.CloseSessionComponentLive,
+	)
 }

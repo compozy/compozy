@@ -11,6 +11,7 @@ import {
   type ExtensionWatchSourceHandler,
   type ExtensionWatchSourceOptions,
 } from "./watch-source.js";
+import { ExtensionComponents, type ComponentHandler } from "./extension-components.js";
 import { HostAPI } from "./host-api.js";
 import type {
   ExtensionDefinition,
@@ -74,6 +75,7 @@ export class Extension {
   private readonly stderr: NodeJS.WritableStream;
   private readonly sdkVersion: string;
   private readonly describeProcess: NonNullable<ExtensionOptions["describeProcess"]>;
+  private readonly components = new ExtensionComponents();
   private readonly handlers = new Map<string, ExtensionHandler>();
   private readonly toolHandlers = new Map<string, RegisteredTool>();
   private readonly panels = new ExtensionSessionPanels();
@@ -85,7 +87,6 @@ export class Extension {
     makeContext: request => this.makeContext(request),
   });
   private readonly readyCallbacks = new Set<ReadyCallback>();
-  private readonly transportBindings = new Set<string>();
   private readonly requestSignals = new Map<string, AbortSignal>();
   private readonly provideSurfaces = new ExtensionProvideSurfaces({
     handlers: this.handlers,
@@ -100,10 +101,7 @@ export class Extension {
       }
     },
     bindMethod: method => this.bindMethod(method),
-    unbindMethod: method => {
-      this.transport.unhandle(method);
-      this.transportBindings.delete(method);
-    },
+    unbindMethod: method => this.transport.unhandle(method),
   });
   private readonly host: HostAPI;
   private initialized = false;
@@ -138,7 +136,6 @@ export class Extension {
       throw new Error("transport may only be swapped before start()");
     }
     this.transport = transport;
-    this.transportBindings.clear();
     this.bindTransportHandlers();
     return this;
   }
@@ -185,6 +182,12 @@ export class Extension {
   public sessionPanel(id: string, handlers: PanelHandlers): this {
     this[assertRegistrationOpen]();
     this.panels.register(this, id, handlers);
+    return this;
+  }
+
+  public component<Props>(id: string, handler: ComponentHandler<Props>): this {
+    this[assertRegistrationOpen]();
+    this.components.register(this, id, handler);
     return this;
   }
 
@@ -315,18 +318,10 @@ export class Extension {
   }
 
   private bindMethod(method: string): void {
-    if (this.transportBindings.has(method)) {
-      this.transport.handle(
-        method,
-        async (params, request, signal) => await this.dispatch(method, params, request, signal)
-      );
-      return;
-    }
     this.transport.handle(
       method,
       async (params, request, signal) => await this.dispatch(method, params, request, signal)
     );
-    this.transportBindings.add(method);
   }
 
   private async dispatch(

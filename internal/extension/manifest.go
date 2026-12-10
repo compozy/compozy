@@ -67,6 +67,9 @@ const (
 
 type manifestCommandSpec = toolspkg.ExtensionCommandSpec
 type manifestCommandGroupSpec = extensioncontract.ExtensionCommandGroupSpec
+type TranscriptConfig = extensioncontract.TranscriptConfig
+type TranscriptComponent = extensioncontract.TranscriptComponent
+
 type CmdPaletteConfig = extensioncontract.CmdPaletteConfig
 type CmdPaletteCommand = extensioncontract.CmdPaletteCommand
 type CmdPaletteArgument = extensioncontract.CmdPaletteArgument
@@ -133,6 +136,7 @@ type ResourcesConfig struct {
 	CmdPalette    CmdPaletteConfig                         `toml:"cmd_palette,omitempty"    json:"cmd_palette,omitzero"`
 	MCPServers    map[string]MCPServerConfig               `toml:"mcp_servers,omitempty"    json:"mcp_servers,omitempty"`
 	Publish       ResourceGrantRequest                     `toml:"publish,omitempty"        json:"publish"`
+	Transcript    *TranscriptConfig                        `toml:"transcript,omitempty"     json:"transcript,omitempty"`
 }
 
 // ResourceGrantRequest declares the resource families and scope ceiling an extension requests.
@@ -242,6 +246,7 @@ type ToolConfig struct {
 	Handler              string            `toml:"handler,omitempty"               json:"handler,omitempty"`
 	Backend              ToolBackendConfig `toml:"backend,omitempty"               json:"backend"`
 	InputSchema          json.RawMessage   `toml:"input_schema,omitempty"          json:"input_schema,omitempty"`
+	ResultComponent      string            `toml:"result_component,omitempty"      json:"result_component,omitempty"`
 	OutputSchema         json.RawMessage   `toml:"output_schema,omitempty"         json:"output_schema,omitempty"`
 	Risk                 string            `toml:"risk,omitempty"                  json:"risk,omitempty"`
 	ReadOnly             bool              `toml:"read_only,omitempty"             json:"read_only,omitzero"`

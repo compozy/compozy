@@ -81,6 +81,16 @@ func buildBundle(ctx context.Context, req BuildRequest, runner buildCommandRunne
 	if err != nil {
 		return nil, err
 	}
+	if toolchain.Go && payload.Resources.Transcript != nil {
+		for index, component := range payload.Resources.Transcript.Components {
+			if component.Live {
+				return nil, fmt.Errorf(
+					"resources.transcript.components[%d].live: live components require a TypeScript extension this release",
+					index,
+				)
+			}
+		}
+	}
 	manifest, err := manifestFromDescribe(&payload)
 	if err != nil {
 		return nil, err

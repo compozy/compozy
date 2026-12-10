@@ -98,6 +98,47 @@
   }
 }
 
+/* Indeterminate progress: a soft band crosses a clipped track
+   (`relative overflow-hidden`). Transform only. Reduced motion parks the band
+   in the middle of the track, so the state still reads as "working". */
+@keyframes progress-glint {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+@utility progress-glint {
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 38%;
+    border-radius: 9999px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--color-fg) 34%, transparent),
+      transparent
+    );
+    animation: progress-glint 2.2s var(--ease-out) infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      left: 31%;
+    }
+  }
+
+  html[data-reduce-motion="true"] &::after {
+    animation: none;
+    left: 31%;
+  }
+}
+
 /* Delayed reveal. The box is laid out at once, so a skeleton that mirrors real
    geometry reserves its space and the delay costs no layout shift, but it stays
    transparent for one `base` beat and then fades in over `fast`: a load that

@@ -237,7 +237,7 @@ func (m *Manager) lookupPromptSession(ctx context.Context, target string) (*Sess
 // operatorAuthored reports whether the operator typed this prompt, as opposed
 // to an agent message, a daemon wake, or a synthetic continuation.
 func (req promptRequest) operatorAuthored() bool {
-	return req.humanIngress && req.meta.Origin == nil && req.turnSource != TurnSourceSynthetic
+	return req.humanIngress && !req.meta.Origin.IsSessionMessage() && req.turnSource != TurnSourceSynthetic
 }
 
 func (m *Manager) augmentPromptMessage(ctx context.Context, session *Session, message string) (string, error) {

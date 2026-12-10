@@ -2,6 +2,7 @@ package udsapi
 
 func (s *Server) handlerConfig() *handlerConfig {
 	config := s.handlerDependencies()
+	s.configureSessionHandlers(config)
 	config.sessionChanges = s.sessionChanges
 	config.sessionPanels = s.sessionPanels
 	config.telemetryStatus = s.telemetryStatus
@@ -10,14 +11,18 @@ func (s *Server) handlerConfig() *handlerConfig {
 	return config
 }
 
+func (s *Server) configureSessionHandlers(config *handlerConfig) {
+	config.sessions = s.sessions
+	config.drainController = s.drainController
+	config.sessionMonitors = s.sessionMonitors
+	config.sessionProcesses = s.sessionProcesses
+	config.sessionComponents = s.sessionComponents
+	config.sessionCatalog = s.sessionCatalog
+}
+
 func (s *Server) handlerDependencies() *handlerConfig {
 	return &handlerConfig{
-		sessions:              s.sessions,
-		drainController:       s.drainController,
 		subagents:             s.subagents,
-		sessionMonitors:       s.sessionMonitors,
-		sessionProcesses:      s.sessionProcesses,
-		sessionCatalog:        s.sessionCatalog,
 		skillExposureStore:    s.skillExposureStore,
 		skillExposureEvents:   s.skillExposureEvents,
 		scheduler:             s.scheduler,

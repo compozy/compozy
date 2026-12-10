@@ -22,7 +22,7 @@ func toolListBundle(response ToolsResponseRecord) outputBundle {
 			"CALLABLE",
 			"REASONS",
 		},
-		"tools",
+		cliToolsKey,
 		[]string{
 			toolOperatorToolIDKey,
 			toolOperatorBackendKey,

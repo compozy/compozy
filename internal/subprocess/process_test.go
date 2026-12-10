@@ -1309,6 +1309,39 @@ func TestValidateInitializeResponseRejectsInvalidContracts(t *testing.T) {
 	}
 }
 
+// The subprocess handshake owns service method coverage for accepted capabilities.
+func TestInitializeTranscriptComponentCapability(t *testing.T) {
+	t.Parallel()
+	provides := []string{extensionprotocol.CapabilityProvideTranscriptComponentProvider}
+	request := InitializeRequest{
+		SupportedProtocolVersion: []string{defaultProtocolVersion},
+		Capabilities:             InitializeCapabilities{Provides: provides},
+	}
+	for _, tc := range []struct {
+		name      string
+		extra     []string
+		wantError bool
+	}{
+		{"Should require component/render for the accepted capability [UT-021]", nil, true},
+		{"Should accept a component provider that implements component/render [UT-021]", []string{"component/render"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateInitializeResponse(request, InitializeResponse{
+				ProtocolVersion:      defaultProtocolVersion,
+				AcceptedCapabilities: AcceptedCapabilities{Provides: provides},
+				ImplementedMethods:   append([]string{"health_check", "shutdown"}, tc.extra...),
+				Supports:             InitializeSupports{HealthCheck: true},
+			})
+			if tc.wantError {
+				assertErrorContains(t, err, `missing required capability service method "component/render"`)
+			} else if err != nil {
+				t.Fatalf("validateInitializeResponse() error = %v", err)
+			}
+		})
+	}
+}
+
 func TestRPCErrorFormattingAndIDParsing(t *testing.T) {
 	t.Parallel()
 

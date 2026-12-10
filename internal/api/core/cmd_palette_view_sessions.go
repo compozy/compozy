@@ -40,6 +40,7 @@ func (h *BaseHandlers) OpenCmdPaletteViewSession(c *gin.Context) {
 		Args:            body.Args,
 		Capabilities:    body.Capabilities,
 		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
+		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
 	})
 	if err != nil {
 		h.respondCmdPaletteViewSessionError(c, workspaceID, err)
@@ -63,6 +64,7 @@ func (h *BaseHandlers) StreamCmdPaletteViewSession(c *gin.Context) {
 		cmdpalette.SessionToken{
 			ViewSession: strings.TrimSpace(c.Param("session")),
 			StreamToken: strings.TrimSpace(c.Query("token")),
+			Owner:       cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
 		},
 	)
 	if err != nil {
@@ -125,6 +127,7 @@ func (h *BaseHandlers) AdmitCmdPaletteViewSessionEvent(c *gin.Context) {
 	err := service.AdmitEvent(c.Request.Context(), cmdpalette.SessionToken{
 		ViewSession:     sessionID,
 		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
+		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
 	}, cmdpalette.ViewEvent{
 		ViewSession: sessionID,
 		Handler:     strings.TrimSpace(body.Handler), Args: body.Args,
@@ -146,6 +149,7 @@ func (h *BaseHandlers) CloseCmdPaletteViewSession(c *gin.Context) {
 	err := service.CloseSession(c.Request.Context(), cmdpalette.SessionToken{
 		ViewSession:     strings.TrimSpace(c.Param("session")),
 		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
+		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
 	}, "")
 	if err != nil {
 		h.respondCmdPaletteViewSessionError(c, "", err)
