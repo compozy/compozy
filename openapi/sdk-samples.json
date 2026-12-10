@@ -3025,6 +3025,13 @@
             "resource": "sessions",
             "app_access": "denied"
         },
+        "postSessionSurfaceAction": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.postSessionSurfaceAction({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"surface_id\": \"surface_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PostSessionSurfaceAction(ctx, client.PostSessionSurfaceActionParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", SurfaceID: \"surface_id\"}, client.SurfaceActionRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "prepareProfileArchive": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.profiles.prepareProfileArchive({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PrepareProfileArchive(ctx, client.PrepareProfileArchiveParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",

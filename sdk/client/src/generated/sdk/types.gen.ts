@@ -11503,6 +11503,12 @@ export type SupportBundleOperationResponse = {
   operation: SupportBundleOperationPayload;
 };
 
+export type SurfaceActionRequest = {
+  action: unknown;
+  expected_revision: number;
+  idempotency_key: string;
+};
+
 export type TaskBlockPayload = {
   clear_note?: string;
   cleared_at?: string | null;
@@ -46382,6 +46388,78 @@ export type ListSessionSubagentsResponses = {
 
 export type ListSessionSubagentsResponse =
   ListSessionSubagentsResponses[keyof ListSessionSubagentsResponses];
+
+export type PostSessionSurfaceActionData = {
+  /**
+   * JSON request body
+   */
+  body: SurfaceActionRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Surface id
+     */
+    surface_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions";
+};
+
+export type PostSessionSurfaceActionErrors = {
+  /**
+   * Invalid surface action
+   */
+  400: ErrorPayload;
+  /**
+   * Action requires an authenticated operator
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Stale revision or an undeclared action
+   */
+  409: ErrorPayload;
+  /**
+   * Session input queue is full
+   */
+  413: ErrorPayload;
+  /**
+   * Unsupported A2UI feature
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type PostSessionSurfaceActionError =
+  PostSessionSurfaceActionErrors[keyof PostSessionSurfaceActionErrors];
+
+export type PostSessionSurfaceActionResponses = {
+  /**
+   * Surface action queued
+   */
+  202: SendPromptResultResponse;
+};
+
+export type PostSessionSurfaceActionResponse =
+  PostSessionSurfaceActionResponses[keyof PostSessionSurfaceActionResponses];
 
 export type ListSessionToolsData = {
   body?: never;

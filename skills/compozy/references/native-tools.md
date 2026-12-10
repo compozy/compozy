@@ -1003,6 +1003,23 @@ node list/pause/resume/cancel/requeue; request list/get/respond/amend; and diff/
 No `compozy__loop_edit`. See references/loops.md for publishing, approval/self-approval, and Goal report
 binding semantics.
 
+## UI Surface Tools
+
+Toolset `compozy__ui` has two tools for declarative A2UI 1.0 surfaces:
+
+- `compozy__ui_catalog` (read-only) returns the compact `compozy/ui/v1` catalog: component names,
+  props, enums, action rules, the `surfaceId` rule and budgets. Call it before publishing a surface.
+- `compozy__ui` (mutating, coordination) publishes ordered A2UI messages
+  (`createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`) into the current
+  session. Each message is validated against the official A2UI schemas and the closed catalog;
+  a rejection returns a named `a2ui_*` reason plus a `path`, and nothing is persisted unless the
+  whole batch is valid.
+
+The host owns rendering: no HTML, JavaScript, media URL, or component outside the catalog is ever
+accepted. Actions fire only from an authenticated operator click and enter the existing session
+input queue through `POST /sessions/{id}/surfaces/{sid}/actions`; cancellation reuses
+`DELETE /sessions/{id}/prompt/queue/{queue_entry_id}`. Agent and app tokens cannot dispatch actions.
+
 ## Config, Hooks, Automation, Marketplace, Extensions, Resources, And MCP Tools
 
 Config tools live under `compozy__config_*` for show/list/get/set/unset/diff/path. Hook tools live under `compozy__hooks_*` for list/info/events/runs/create/update/delete/enable/disable; hooks are typed dispatch, not an event bus.

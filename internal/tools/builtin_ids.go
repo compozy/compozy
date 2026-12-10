@@ -20,6 +20,10 @@ const (
 	ToolIDToolApprovalsRevoke ToolID = "compozy__tool_approvals_revoke"
 	// ToolIDClarify asks the user one bounded session-scoped question.
 	ToolIDClarify ToolID = "compozy__clarify"
+	// ToolIDUI publishes A2UI 1.0 surfaces into the current session transcript.
+	ToolIDUI ToolID = "compozy__ui"
+	// ToolIDUICatalog returns the closed compozy/ui/v1 catalog the model must render against.
+	ToolIDUICatalog ToolID = "compozy__ui_catalog"
 	// ToolIDSkillList lists skills through the existing skill registry.
 	ToolIDSkillList ToolID = "compozy__skill_list"
 	// ToolIDSkillSearch searches skills through the existing skill registry.
@@ -376,6 +380,8 @@ const (
 	ToolsetIDToolApprovals ToolsetID = "compozy__tool_approvals"
 	// ToolsetIDClarify exposes the session-scoped human clarification tool.
 	ToolsetIDClarify ToolsetID = "compozy__clarify"
+	// ToolsetIDUI exposes the A2UI surface publisher and its catalog reader.
+	ToolsetIDUI ToolsetID = "compozy__ui"
 	// ToolsetIDTasks groups bounded task tools.
 	ToolsetIDTasks ToolsetID = "compozy__tasks"
 	// ToolsetIDAutonomy groups session-bound task-run autonomy tools.

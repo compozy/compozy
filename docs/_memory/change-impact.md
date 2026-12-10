@@ -29,6 +29,32 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 
 # Compozy Change Impact
 
+## A2UI interactive surfaces (`spec/a2ui`)
+
+Declarative A2UI 1.0 surfaces in the session transcript: an agent publishes `compozy/ui/v1`
+messages, the daemon validates them against the official A2UI schemas, and the web renders a
+native card with two-way-bound inputs and queue-backed actions.
+
+- **Native tools / CLI / HTTP / UDS.** Two new native tools, `compozy__ui` (publish surfaces) and
+  `compozy__ui_catalog` (read the closed catalog), join the `compozy__ui` toolset. A new HTTP/UDS
+  route `POST /api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions`
+  queues an authenticated operator action through the existing `SendPrompt(Mode: queue)` path; it
+  reuses `DELETE .../prompt/queue/{queue_entry_id}` for cancellation, so no second queue, cap, or
+  cancel surface exists. New `a2ui_*` reason codes cover validation, budget, integrity, and stale
+  revision. App access is denied: only an authenticated operator (never an agent or app token)
+  may dispatch an action.
+- **Extensibility / hooks / config.** No new config keys, hooks, or extension contracts.
+- **User state / isolation.** A new durable event type `session.surface` and a new transcript entry
+  kind `EntryKindSurface` fold every surface message into one `data-compozy-surface` part. Surface
+  state is reconstructed by replaying these events; no schema migration is required because events
+  append with deterministic `surface:<id>:<revision>` IDs. Surface content is redacted across all
+  strings before display, and model-authored text is never rendered as HTML, links, or media.
+- **Web / Docs / official skill.** `web/src/components/assistant-ui/a2ui/` renders the closed
+  catalog over `@compozy/ui`, including a new generic `Chart` primitive in `packages/ui`. The
+  official skill documents the new tools in `references/native-tools.md`.
+- **QA.** New scenarios cover surface creation, replay, deletion, action queuing, and the
+  `a2ui_*` failure classes.
+
 ## Sessions by computer
 
 - **CLI, HTTP, and UDS.** `compozy config get|set shell.sessions.computers` manages the global default.

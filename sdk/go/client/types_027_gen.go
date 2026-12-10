@@ -237,6 +237,13 @@ type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
 }
 
+// SurfaceActionRequest is a daemon API value.
+type SurfaceActionRequest struct {
+	Action           json.RawMessage `json:"action"`
+	ExpectedRevision int             `json:"expected_revision"`
+	IdempotencyKey   string          `json:"idempotency_key"`
+}
+
 // TabID is a daemon API value.
 type TabID string
 
@@ -435,10 +442,4 @@ type TaskDashboardInProgressCardPayload struct {
 	ClaimedRuns  int    `json:"claimed_runs"`
 	QueuedRuns   int    `json:"queued_runs"`
 	HealthStatus string `json:"health_status"`
-}
-
-// TaskDashboardLatencyCardPayload is a daemon API value.
-type TaskDashboardLatencyCardPayload struct {
-	ClaimLatencyMillis TaskLatencyMetricPayload `json:"claim_latency_ms"`
-	StartLatencyMillis TaskLatencyMetricPayload `json:"start_latency_ms"`
 }

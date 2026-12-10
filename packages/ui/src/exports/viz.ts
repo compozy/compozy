@@ -10,6 +10,8 @@ export {
   type DayStackedBarsProps,
   type DayStackedBarsSeries,
 } from "../components/custom/day-stacked-bars";
+export { Chart, type ChartProps } from "../components/chart";
+export { chartScale, chartY, type ChartSeries } from "../lib/chart-scale";
 export { Sparkline, type SparklineProps } from "../components/custom/sparkline";
 export { IntensityMeter, type IntensityMeterProps } from "../components/custom/intensity-meter";
 export {

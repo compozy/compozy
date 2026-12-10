@@ -200,6 +200,8 @@ function isPersistentTurnRow(row: SessionRow): boolean {
   if (row.part.name === "data-compozy-compaction") return true;
   // A report is addressed to the operator; a settled turn never folds it away.
   if (row.part.name === "data-compozy-report") return true;
+  // A surface is an interactive card the agent left for the operator: it never folds away.
+  if (row.part.name === "data-compozy-surface") return true;
   if (row.part.name !== "data-compozy-event") return false;
   return row.parts.some(part => {
     const data = part.data;

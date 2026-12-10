@@ -588,6 +588,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/presence",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/wait",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/steer",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/surfaces/:surface_id/actions",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt/queue/:queue_entry_id/steer",
 		"DELETE /api/workspaces/:workspace_id/sessions/:session_id/prompt/queue/:queue_entry_id",
 		"DELETE /api/workspaces/:workspace_id/sessions/:session_id/prompt/queue",

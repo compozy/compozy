@@ -50,6 +50,7 @@ func registrySessionOperations() []OperationSpec {
 		replaceSessionInputOperationSpec(),
 		promoteSessionInputOperationSpec(),
 		cancelQueuedSessionPromptOperationSpec(),
+		surfaceActionOperationSpec(),
 		getSessionRecapOperationSpec(),
 		getSessionUsageOperationSpec(),
 		getSessionUsageTurnsOperationSpec(),
@@ -304,6 +305,34 @@ func cancelQueuedSessionPromptOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Queued prompt canceled", Body: contract.SendPromptResultResponse{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+		},
+	}
+}
+
+func surfaceActionOperationSpec() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodPost,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions",
+		AppAccess:   AppAccessDenied,
+		OperationID: "postSessionSurfaceAction",
+		Summary:     "Queue an authenticated A2UI surface action as the next session prompt",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: []ParameterSpec{
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Session id"),
+			pathParam("surface_id", "Surface id"),
+		},
+		RequestBody: contract.SurfaceActionRequest{},
+		Responses: []ResponseSpec{
+			{Status: 202, Description: "Surface action queued", Body: contract.SendPromptResultResponse{}},
+			{Status: 400, Description: "Invalid surface action", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: "Action requires an authenticated operator", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "Stale revision or an undeclared action", Body: contract.ErrorPayload{}},
+			{Status: 413, Description: "Session input queue is full", Body: contract.ErrorPayload{}},
+			{Status: 422, Description: "Unsupported A2UI feature", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		},
 	}

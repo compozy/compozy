@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// TaskDashboardLatencyCardPayload is a daemon API value.
+type TaskDashboardLatencyCardPayload struct {
+	ClaimLatencyMillis TaskLatencyMetricPayload `json:"claim_latency_ms"`
+	StartLatencyMillis TaskLatencyMetricPayload `json:"start_latency_ms"`
+}
+
 // TaskDashboardPayload is a daemon API value.
 type TaskDashboardPayload struct {
 	Totals          TaskDashboardTotalsPayload            `json:"totals"`

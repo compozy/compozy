@@ -24,6 +24,8 @@ import {
 import { SessionDataEventMarker, SessionMessageText } from "./session-message-parts";
 import { SessionChangedFilesRowView } from "./session-changed-files-row";
 import { SessionLiveToolRowView } from "./session-live-tool-row";
+import { SessionSurfacePart } from "./a2ui/session-surface-part";
+import { isSurfacePayload } from "@/systems/session/lib/surface-payload";
 import { SessionWorkEntryView } from "./session-work-entry";
 import { SessionToolGroupRow } from "./session-tool-group-row";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
@@ -111,6 +113,9 @@ function SessionDataRowView({ row }: { row: SessionDataRow }) {
   }
   if (row.part.name === "data-compozy-report" && isSessionReportData(row.part.data)) {
     return <SessionReportPart data={row.part.data} />;
+  }
+  if (row.part.name === "data-compozy-surface" && isSurfacePayload(row.part.data)) {
+    return <SessionSurfacePart data={row.part.data} />;
   }
 
   return <SessionDataEventMarker name={row.part.name} />;

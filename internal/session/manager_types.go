@@ -182,6 +182,9 @@ type Manager struct {
 	conversationFinalizing     map[string]chan struct{}
 	conversationOperationMu    sync.Mutex
 	conversationOperationLocks map[string]*conversationOperationLock
+	surfacesMu                 sync.Mutex
+	surfaces                   map[string]*surfaceSessionState
+	surfacesHighWater          int64
 	promptDrains               map[chan struct{}]struct{}
 	activePromptRuns           map[string]PromptRunIdentity
 	spawnMu                    sync.Mutex

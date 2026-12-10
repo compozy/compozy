@@ -189,6 +189,27 @@ const (
 	ReasonAutonomyLeaseAlreadyHeld ReasonCode = "autonomy_lease_already_held"
 	// ReasonAutonomyWorkspaceCapacity reports a workspace whose active-run capacity is full.
 	ReasonAutonomyWorkspaceCapacity ReasonCode = "autonomy_workspace_capacity"
+
+	// ReasonA2UIInvalidMessage reports a malformed A2UI envelope, wrong order, or missing surfaceId.
+	ReasonA2UIInvalidMessage ReasonCode = "a2ui_invalid_message"
+	// ReasonA2UIUnknownCatalog reports a catalogId other than compozy/ui/v1.
+	ReasonA2UIUnknownCatalog ReasonCode = "a2ui_unknown_catalog"
+	// ReasonA2UIUnknownComponent reports a component outside the closed catalog.
+	ReasonA2UIUnknownComponent ReasonCode = "a2ui_unknown_component"
+	// ReasonA2UIUnknownProperty reports a property outside the component schema.
+	ReasonA2UIUnknownProperty ReasonCode = "a2ui_unknown_property"
+	// ReasonA2UIInvalidValue reports a wrong type, enum, range, shape, or dangling reference.
+	ReasonA2UIInvalidValue ReasonCode = "a2ui_invalid_value"
+	// ReasonA2UIUnknownAction reports an action name outside the surface action registry.
+	ReasonA2UIUnknownAction ReasonCode = "a2ui_unknown_action"
+	// ReasonA2UIBudgetExceeded reports a component, byte, depth, surface, or context budget.
+	ReasonA2UIBudgetExceeded ReasonCode = "a2ui_budget_exceeded"
+	// ReasonA2UIUnsupportedFeature reports a v1 exclusion such as @checks, @call, media, or theme.
+	ReasonA2UIUnsupportedFeature ReasonCode = "a2ui_unsupported_feature"
+	// ReasonA2UIIntegrityError reports a duplicate createSurface or an event id collision.
+	ReasonA2UIIntegrityError ReasonCode = "a2ui_integrity_error"
+	// ReasonA2UIStaleRevision reports an action against an older surface revision.
+	ReasonA2UIStaleRevision ReasonCode = "a2ui_stale_revision"
 	// ReasonCheckInWriteNotAllowed reports check-in write not allowed.
 	ReasonCheckInWriteNotAllowed ReasonCode = "check_in_write_not_allowed"
 
@@ -315,6 +336,17 @@ var validReasonCodes = map[ReasonCode]struct{}{
 	ReasonAutonomyLeaseExpired:           {},
 	ReasonAutonomyLeaseAlreadyHeld:       {},
 	ReasonAutonomyWorkspaceCapacity:      {},
+
+	ReasonA2UIInvalidMessage:     {},
+	ReasonA2UIUnknownCatalog:     {},
+	ReasonA2UIUnknownComponent:   {},
+	ReasonA2UIUnknownProperty:    {},
+	ReasonA2UIInvalidValue:       {},
+	ReasonA2UIUnknownAction:      {},
+	ReasonA2UIBudgetExceeded:     {},
+	ReasonA2UIUnsupportedFeature: {},
+	ReasonA2UIIntegrityError:     {},
+	ReasonA2UIStaleRevision:      {},
 }
 
 // Validate ensures the reason code is documented.

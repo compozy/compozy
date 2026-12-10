@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/ui/a2ui"
 )
 
 // Projector routes ordered events to deterministic, independently rebuildable entries.
@@ -114,7 +116,8 @@ func (p *Projector) completeActiveBoundary(
 	boundarySequence int64,
 ) ([]string, error) {
 	// A report lands beside a running turn without ending the assistant message it interrupts.
-	if kind == EntryKindAssistant || kind == EntryKindReport || strings.TrimSpace(p.state.ActiveEntryKey) == "" {
+	if kind == EntryKindAssistant || kind == EntryKindReport || kind == EntryKindSurface ||
+		strings.TrimSpace(p.state.ActiveEntryKey) == "" {
 		return nil, nil
 	}
 	identity, ok, err := p.resolveIdentity(ctx, p.state.ActiveEntryKey)
@@ -140,6 +143,9 @@ func (p *Projector) routeExisting(
 ) (EntryIdentity, bool, error) {
 	if kind == EntryKindCompaction {
 		return p.resolveIdentity(ctx, p.compactionEntryKey(decoded))
+	}
+	if kind == EntryKindSurface {
+		return p.resolveIdentity(ctx, p.surfaceEntryKey(decoded))
 	}
 	if kind != EntryKindAssistant {
 		return EntryIdentity{}, false, nil
@@ -211,6 +217,9 @@ func (p *Projector) newIdentity(decoded *decodedStoredEvent, kind EntryKind) Ent
 	case EntryKindReport:
 		logicalID = strings.TrimSpace(decoded.stored.ID)
 		baseID = logicalID
+	case EntryKindSurface:
+		logicalID = "surface:" + surfaceIDFromStored(decoded.stored)
+		baseID = logicalID
 	case EntryKindMarker:
 		message := runtimeMarkerUIMessage(decoded)
 		logicalID = message.ID
@@ -222,6 +231,9 @@ func (p *Projector) newIdentity(decoded *decodedStoredEvent, kind EntryKind) Ent
 	key := fmt.Sprintf("g%d:s%d", p.state.Generation, sequence)
 	if kind == EntryKindCompaction {
 		key = p.compactionEntryKey(decoded)
+	}
+	if kind == EntryKindSurface {
+		key = p.surfaceEntryKey(decoded)
 	}
 	return EntryIdentity{
 		Key:             key,
@@ -302,6 +314,9 @@ func (p *Projector) resolveLatest(
 }
 
 func classifyProjectionEvent(decoded *decodedStoredEvent) EntryKind {
+	if decoded.stored.Type == a2ui.SurfaceEventType {
+		return EntryKindSurface
+	}
 	if decoded.stored.Type == ReportEventType {
 		return EntryKindReport
 	}
@@ -325,4 +340,19 @@ func classifyProjectionEvent(decoded *decodedStoredEvent) EntryKind {
 
 func (p *Projector) compactionEntryKey(decoded *decodedStoredEvent) string {
 	return fmt.Sprintf("g%d:compaction:%s", p.state.Generation, decoded.agent.Compaction.CompactionID)
+}
+
+func (p *Projector) surfaceEntryKey(decoded *decodedStoredEvent) string {
+	return fmt.Sprintf("g%d:surface:%s", p.state.Generation, surfaceIDFromStored(decoded.stored))
+}
+
+func surfaceIDFromStored(stored store.SessionEvent) string {
+	var envelope a2ui.Envelope
+	if err := json.Unmarshal([]byte(stored.Content), &envelope); err != nil {
+		return strings.TrimSpace(stored.ID)
+	}
+	if strings.TrimSpace(envelope.SurfaceID) == "" {
+		return strings.TrimSpace(stored.ID)
+	}
+	return envelope.SurfaceID
 }

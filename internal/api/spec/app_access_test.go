@@ -237,6 +237,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"postSessionSurfaceAction",
 			"getAccount",
 			"createAccountToken",
 			"deleteAccount",

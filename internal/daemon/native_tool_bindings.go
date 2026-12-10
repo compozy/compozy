@@ -18,6 +18,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.toolArtifactBindings(availability.toolArtifacts))
 	addNativeToolBindings(bindings, n.toolApprovalBindings(availability.toolApprovals))
 	addNativeToolBindings(bindings, n.clarifyToolBindings(availability.clarify))
+	addNativeToolBindings(bindings, n.uiToolBindings(availability.uiSurfaces))
 	addNativeToolBindings(bindings, n.skillToolBindings(availability.skills))
 	addNativeToolBindings(
 		bindings,

@@ -51,6 +51,10 @@ var builtinToolsets = []toolspkg.Toolset{
 		Tools: []string{toolspkg.ToolIDClarify.String()},
 	},
 	{
+		ID:    toolspkg.ToolsetIDUI,
+		Tools: []string{toolspkg.ToolIDUI.String(), toolspkg.ToolIDUICatalog.String()},
+	},
+	{
 		ID: toolspkg.ToolsetIDSessions,
 		Tools: []string{
 			toolspkg.ToolIDSessionList.String(),

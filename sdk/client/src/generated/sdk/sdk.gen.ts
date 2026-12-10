@@ -1304,6 +1304,9 @@ import type {
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
+  PostSessionSurfaceActionData,
+  PostSessionSurfaceActionErrors,
+  PostSessionSurfaceActionResponses,
   PrepareProfileArchiveData,
   PrepareProfileArchiveErrors,
   PrepareProfileArchiveResponses,
@@ -10954,6 +10957,33 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
       ...options,
+    });
+  }
+
+  /**
+   * Queue an authenticated A2UI surface action as the next session prompt
+   */
+  public postSessionSurfaceAction<ThrowOnError extends boolean = true>(
+    options: Options<PostSessionSurfaceActionData, ThrowOnError>
+  ): RequestResult<
+    PostSessionSurfaceActionResponses,
+    PostSessionSurfaceActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PostSessionSurfaceActionResponses,
+      PostSessionSurfaceActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
