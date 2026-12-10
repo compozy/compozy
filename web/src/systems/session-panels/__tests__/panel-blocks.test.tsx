@@ -369,10 +369,12 @@ describe("media blocks (US-034)", () => {
     );
     fireEvent.click(within(billing).getByRole("button", { name: /^Compare$/ }));
     // An edge-aligned Base UI thumb stays `visibility: hidden` until it measures its control, and
-    // jsdom has no layout, so the query includes hidden elements.
-    expect(
-      within(billing).getByRole("slider", { name: "Compare Billing", hidden: true })
-    ).toBeInTheDocument();
+    // jsdom has no layout, so the query includes hidden elements. Testing Library gives a hidden
+    // element an empty accessible name, so the label is read from its attribute.
+    expect(within(billing).getByRole("slider", { hidden: true })).toHaveAttribute(
+      "aria-label",
+      "Compare Billing"
+    );
     expect(
       within(billing)
         .getAllByRole("img", { name: "Before" })
