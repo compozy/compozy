@@ -12,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/workspace"
 )
@@ -29,7 +30,7 @@ func testLoopActionLivenessIntegration(t *testing.T) {
 		t,
 		"action-liveness",
 		quietLoopActionExecutor{},
-		taskpkg.MaxResultBytes,
+		execution.MaxControlResultBytes,
 		false,
 	)
 }
@@ -39,8 +40,8 @@ func testLoopActionWithinBudgetResultIntegration(t *testing.T) {
 	testLoopActionSettlementIntegration(
 		t,
 		"within-budget-result",
-		oversizedLoopActionExecutor{dataBytes: taskpkg.MaxResultBytes},
-		2*taskpkg.MaxResultBytes,
+		oversizedLoopActionExecutor{dataBytes: execution.MaxControlResultBytes},
+		2*execution.MaxControlResultBytes,
 		false,
 	)
 }
@@ -50,8 +51,8 @@ func testLoopActionAboveBudgetResultIntegration(t *testing.T) {
 	testLoopActionSettlementIntegration(
 		t,
 		"above-budget-result",
-		oversizedLoopActionExecutor{dataBytes: taskpkg.MaxResultBytes},
-		taskpkg.MaxResultBytes,
+		oversizedLoopActionExecutor{dataBytes: execution.MaxControlResultBytes},
+		execution.MaxControlResultBytes,
 		true,
 	)
 }
@@ -145,54 +146,52 @@ func testLoopActionSettlementIntegration(
 	if err != nil {
 		t.Fatalf("loop.NewCoordinatorRunner() error = %v", err)
 	}
-	manager, err := taskpkg.NewManager(
-		taskpkg.WithStore(db),
-		taskpkg.WithCoordinatorRunner(coordinator),
-		taskpkg.WithGenerationStateFinalizer(looppkg.NewStoreFinalizer()),
-		taskpkg.WithCoordinatorTerminalStatusValidator(func(status string) bool {
-			return looppkg.Status(status).Valid()
-		}),
-		taskpkg.WithCoordinatorTerminalHookStatusValidator(func(status string) bool {
-			return looppkg.Status(status).Terminal()
-		}),
-		taskpkg.WithActionResultMaxBytes(actionResultMaxBytes),
+	executions, err := execution.NewService(
+		execution.WithStore(db),
+		execution.WithActionResultMaxBytes(actionResultMaxBytes),
 	)
 	if err != nil {
-		t.Fatalf("task.NewManager() error = %v", err)
+		t.Fatalf("execution.NewService() error = %v", err)
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("loop-action", "daemon.loop-action")
+	coordExecutor, err := looppkg.NewCoordinatorExecutor(
+		executions,
+		db,
+		coordinator,
+		looppkg.NewStoreFinalizer(),
+	)
 	if err != nil {
-		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+		t.Fatalf("loop.NewCoordinatorExecutor() error = %v", err)
+	}
+	actor, err := actorpkg.DeriveDaemonContext("loop-action", "daemon.loop-action")
+	if err != nil {
+		t.Fatalf("DeriveDaemonContext() error = %v", err)
 	}
 
 	initial := claimLoopRunForIntegration(
 		t,
-		manager,
+		executions,
 		db,
 		created,
-		taskpkg.RunKindCoordinator,
+		execution.KindCoordinator,
 		"",
 		actor,
 	)
-	if _, err := manager.StartRun(ctx, initial.Run.ID, taskpkg.StartRun{
-		IdempotencyKey: "start-" + initial.Run.ID,
-		ClaimToken:     initial.ClaimToken,
+	if _, err := coordExecutor.Start(ctx, execution.Fence{
+		Key:        initial.Lease.Key,
+		ClaimToken: initial.ClaimToken,
+		CellEpoch:  initial.Lease.CellEpoch,
 	}, actor); err != nil {
-		t.Fatalf("StartRun(initial coordinator) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(initial coordinator) error = %v", err)
 	}
 
 	worker := queuedLoopWorkerForIntegration(t, db, created.ID, 1)
-	taskRecord, err := db.GetTask(ctx, worker.TaskID)
-	if err != nil {
-		t.Fatalf("GetTask(worker) error = %v", err)
-	}
 	runtime, err := newLoopActionRuntime(
-		manager,
 		db,
 		coordinator,
 		nil,
 		discardLogger(),
 		nil,
+		executions,
 	)
 	if err != nil {
 		t.Fatalf("newLoopActionRuntime() error = %v", err)
@@ -210,7 +209,7 @@ func testLoopActionSettlementIntegration(
 	for _, setup := range configure {
 		setup(db, runtime)
 	}
-	executeErr := runtime.executeQueuedRun(runtime.root, taskRecord, worker, loopActionRuntimeReasonEnqueued)
+	executeErr := runtime.executeQueuedRun(runtime.root, &worker, loopActionRuntimeReasonEnqueued)
 	if wantFailure {
 		if executeErr == nil || !errors.Is(executeErr, looppkg.ErrActionResultTooLarge) {
 			t.Fatalf(
@@ -221,13 +220,13 @@ func testLoopActionSettlementIntegration(
 	} else if executeErr != nil {
 		t.Fatalf("executeQueuedRun(quiet) error = %v", executeErr)
 	}
-	settled, err := db.GetTaskRun(ctx, worker.ID)
+	settled, err := db.GetExecution(ctx, worker.ID)
 	if err != nil {
-		t.Fatalf("GetTaskRun(settled worker) error = %v", err)
+		t.Fatalf("GetExecution(settled worker) error = %v", err)
 	}
-	wantStatus := taskpkg.TaskRunStatusCompleted
+	wantStatus := execution.StatusCompleted
 	if wantFailure {
-		wantStatus = taskpkg.TaskRunStatusFailed
+		wantStatus = execution.StatusFailed
 	}
 	if settled.Status.Normalize() != wantStatus || !settled.LeaseUntil.IsZero() {
 		t.Fatalf("worker lease state = %#v, want %s without an owned lease", settled, wantStatus)
@@ -254,15 +253,16 @@ func testLoopActionSettlementIntegration(
 		t.Fatalf("completed generation outputs = %#v, want succeeded", outputs)
 	}
 	if !wantFailure && strings.Contains(suffix, "within-budget") {
-		if len(settled.ResultValue()) != 0 || settled.ResultReference() == "" ||
-			settled.ResultByteCount() <= taskpkg.MaxResultBytes {
-			t.Fatalf("settled result = %#v, want external descriptor above envelope cap", settled)
+		if len(settled.ResultValue()) <= execution.MaxControlResultBytes ||
+			!looppkg.OutputPayloadRequiresRef(settled.ResultValue()) {
+			t.Fatalf("settled result = %d bytes, want payload above inline output threshold", len(settled.ResultValue()))
 		}
-		if outputs[0].OutputRef != settled.ResultReference() {
+		wantRef := looppkg.OutputRefForPayload(settled.ResultValue())
+		if outputs[0].OutputRef != wantRef {
 			t.Fatalf(
-				"generation output ref = %q, want settled ref %q",
+				"generation output ref = %q, want externalized blob ref %q",
 				outputs[0].OutputRef,
-				settled.ResultReference(),
+				wantRef,
 			)
 		}
 	}
@@ -330,40 +330,40 @@ func testLoopFailureBreakerIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loop.NewCoordinatorRunner() error = %v", err)
 	}
-	manager, err := taskpkg.NewManager(
-		taskpkg.WithStore(db),
-		taskpkg.WithCoordinatorRunner(coordinator),
-		taskpkg.WithGenerationStateFinalizer(looppkg.NewStoreFinalizer()),
-		taskpkg.WithCoordinatorTerminalStatusValidator(func(status string) bool {
-			return looppkg.Status(status).Valid()
-		}),
-		taskpkg.WithCoordinatorTerminalHookStatusValidator(func(status string) bool {
-			return looppkg.Status(status).Terminal()
-		}),
+	executions, err := execution.NewService(execution.WithStore(db))
+	if err != nil {
+		t.Fatalf("execution.NewService() error = %v", err)
+	}
+	coordExecutor, err := looppkg.NewCoordinatorExecutor(
+		executions,
+		db,
+		coordinator,
+		looppkg.NewStoreFinalizer(),
 	)
 	if err != nil {
-		t.Fatalf("task.NewManager() error = %v", err)
+		t.Fatalf("loop.NewCoordinatorExecutor() error = %v", err)
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("loop-breaker", "daemon.loop-breaker")
+	actor, err := actorpkg.DeriveDaemonContext("loop-breaker", "daemon.loop-breaker")
 	if err != nil {
-		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+		t.Fatalf("DeriveDaemonContext() error = %v", err)
 	}
 
-	initial := claimLoopRunForIntegration(t, manager, db, created, taskpkg.RunKindCoordinator, "", actor)
-	if _, err := manager.StartRun(ctx, initial.Run.ID, taskpkg.StartRun{
-		IdempotencyKey: "start-" + initial.Run.ID,
-		ClaimToken:     initial.ClaimToken,
+	initial := claimLoopRunForIntegration(t, executions, db, created, execution.KindCoordinator, "", actor)
+	if _, err := coordExecutor.Start(ctx, execution.Fence{
+		Key:        initial.Lease.Key,
+		ClaimToken: initial.ClaimToken,
+		CellEpoch:  initial.Lease.CellEpoch,
 	}, actor); err != nil {
-		t.Fatalf("StartRun(initial coordinator) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(initial coordinator) error = %v", err)
 	}
 
 	runtime, err := newLoopActionRuntime(
-		manager,
 		db,
 		coordinator,
 		nil,
 		discardLogger(),
 		nil,
+		executions,
 	)
 	if err != nil {
 		t.Fatalf("newLoopActionRuntime() error = %v", err)
@@ -392,14 +392,14 @@ func testLoopFailureBreakerIntegration(t *testing.T) {
 	}
 	firstRetry := claimLoopRunForIntegration(
 		t,
-		manager,
+		executions,
 		db,
 		created,
-		taskpkg.RunKindCoordinator,
+		execution.KindCoordinator,
 		firstWake.ID,
 		actor,
 	)
-	firstRetryPlan, err := coordinator.Run(ctx, taskpkg.RunID(firstRetry.Run.ID))
+	firstRetryPlan, err := coordinator.Run(ctx, firstRetry.Lease.ExecutionID)
 	if err != nil {
 		t.Fatalf("CoordinatorRunner.Run(first retry) error = %v", err)
 	}
@@ -410,26 +410,28 @@ func testLoopFailureBreakerIntegration(t *testing.T) {
 			firstRetryPlan.NextCoordinator,
 		)
 	}
-	if _, err := manager.StartRun(ctx, firstRetry.Run.ID, taskpkg.StartRun{
-		IdempotencyKey: "start-" + firstRetry.Run.ID,
-		ClaimToken:     firstRetry.ClaimToken,
+	if _, err := coordExecutor.Start(ctx, execution.Fence{
+		Key:        firstRetry.Lease.Key,
+		ClaimToken: firstRetry.ClaimToken,
+		CellEpoch:  firstRetry.Lease.CellEpoch,
 	}, actor); err != nil {
-		t.Fatalf("StartRun(first retry coordinator) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(first retry coordinator) error = %v", err)
 	}
 	generationTwoScheduler := claimLoopRunForIntegration(
 		t,
-		manager,
+		executions,
 		db,
 		created,
-		taskpkg.RunKindCoordinator,
+		execution.KindCoordinator,
 		"",
 		actor,
 	)
-	if _, err := manager.StartRun(ctx, generationTwoScheduler.Run.ID, taskpkg.StartRun{
-		IdempotencyKey: "start-" + generationTwoScheduler.Run.ID,
-		ClaimToken:     generationTwoScheduler.ClaimToken,
+	if _, err := coordExecutor.Start(ctx, execution.Fence{
+		Key:        generationTwoScheduler.Lease.Key,
+		ClaimToken: generationTwoScheduler.ClaimToken,
+		CellEpoch:  generationTwoScheduler.Lease.CellEpoch,
 	}, actor); err != nil {
-		t.Fatalf("StartRun(generation two scheduler) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(generation two scheduler) error = %v", err)
 	}
 
 	executeFailureBreakerGeneration(t, runtime, db, created.ID, 2, 1)
@@ -448,14 +450,14 @@ func testLoopFailureBreakerIntegration(t *testing.T) {
 	}
 	secondRetry := claimLoopRunForIntegration(
 		t,
-		manager,
+		executions,
 		db,
 		created,
-		taskpkg.RunKindCoordinator,
+		execution.KindCoordinator,
 		secondWake.ID,
 		actor,
 	)
-	plan, err := coordinator.Run(ctx, taskpkg.RunID(secondRetry.Run.ID))
+	plan, err := coordinator.Run(ctx, secondRetry.Lease.ExecutionID)
 	if err != nil {
 		t.Fatalf("CoordinatorRunner.Run(second retry) error = %v", err)
 	}
@@ -466,11 +468,12 @@ func testLoopFailureBreakerIntegration(t *testing.T) {
 			plan.NextCoordinator,
 		)
 	}
-	if _, err := manager.StartRun(ctx, secondRetry.Run.ID, taskpkg.StartRun{
-		IdempotencyKey: "start-" + secondRetry.Run.ID,
-		ClaimToken:     secondRetry.ClaimToken,
+	if _, err := coordExecutor.Start(ctx, execution.Fence{
+		Key:        secondRetry.Lease.Key,
+		ClaimToken: secondRetry.ClaimToken,
+		CellEpoch:  secondRetry.Lease.CellEpoch,
 	}, actor); err != nil {
-		t.Fatalf("StartRun(second retry coordinator) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(second retry coordinator) error = %v", err)
 	}
 	activeRun, err := db.GetLoopRunByID(ctx, created.ID)
 	if err != nil {
@@ -534,16 +537,13 @@ func executeFailureBreakerGeneration(
 	if len(runs) != wantRuns {
 		t.Fatalf("generation %d queued workers = %#v, want %d", generation, runs, wantRuns)
 	}
-	for _, run := range runs {
-		taskRecord, err := db.GetTask(ctx, run.TaskID)
-		if err != nil {
-			t.Fatalf("GetTask(%s) error = %v", run.TaskID, err)
-		}
+	for idx := range runs {
+		run := &runs[idx]
 		var metadata loopGoalIntegrationRunMetadata
 		if err := json.Unmarshal(run.Metadata, &metadata); err != nil {
 			t.Fatalf("decode generation %d worker metadata error = %v", generation, err)
 		}
-		executeErr := runtime.executeQueuedRun(ctx, taskRecord, run, loopActionRuntimeReasonEnqueued)
+		executeErr := runtime.executeQueuedRun(ctx, run, loopActionRuntimeReasonEnqueued)
 		if metadata.NodeID == "failing" {
 			if !errors.Is(executeErr, errLoopFailureBreakerIntegration) {
 				t.Fatalf(
@@ -563,22 +563,22 @@ func executeFailureBreakerGeneration(
 
 func queuedLoopWorkersForIntegration(
 	t *testing.T,
-	db taskStore,
+	db loopRuntimeStore,
 	loopRunID looppkg.RunID,
 	generation int,
-) []taskpkg.Run {
+) []execution.Execution {
 	t.Helper()
 
-	runs, err := db.ListTaskRunsByStatus(
+	runs, err := db.ListExecutionsByStatus(
 		testutil.Context(t),
-		[]taskpkg.RunStatus{taskpkg.TaskRunStatusQueued},
+		[]execution.Status{execution.StatusQueued},
 	)
 	if err != nil {
-		t.Fatalf("ListTaskRunsByStatus(queued) error = %v", err)
+		t.Fatalf("ListExecutionsByStatus(queued) error = %v", err)
 	}
-	workers := make([]taskpkg.Run, 0, len(runs))
+	workers := make([]execution.Execution, 0, len(runs))
 	for _, run := range runs {
-		if run.LoopRunID != string(loopRunID) || run.RunKind.Normalize() != taskpkg.RunKindWorker {
+		if run.LoopRunID != string(loopRunID) || !run.IsLoopWorker() {
 			continue
 		}
 		var metadata loopGoalIntegrationRunMetadata
@@ -615,21 +615,21 @@ func (failureBreakerActionExecutor) Harvest(
 
 func queuedLoopWorkerForIntegration(
 	t *testing.T,
-	db taskStore,
+	db loopRuntimeStore,
 	loopRunID looppkg.RunID,
 	generation int,
-) taskpkg.Run {
+) execution.Execution {
 	t.Helper()
 
-	runs, err := db.ListTaskRunsByStatus(
+	runs, err := db.ListExecutionsByStatus(
 		testutil.Context(t),
-		[]taskpkg.RunStatus{taskpkg.TaskRunStatusQueued},
+		[]execution.Status{execution.StatusQueued},
 	)
 	if err != nil {
-		t.Fatalf("ListTaskRunsByStatus(queued) error = %v", err)
+		t.Fatalf("ListExecutionsByStatus(queued) error = %v", err)
 	}
 	for _, run := range runs {
-		if run.LoopRunID != string(loopRunID) || run.RunKind.Normalize() != taskpkg.RunKindWorker {
+		if run.LoopRunID != string(loopRunID) || !run.IsLoopWorker() {
 			continue
 		}
 		var metadata loopGoalIntegrationRunMetadata
@@ -641,7 +641,7 @@ func queuedLoopWorkerForIntegration(
 		}
 	}
 	t.Fatalf("no queued Loop worker for generation %d", generation)
-	return taskpkg.Run{}
+	return execution.Execution{}
 }
 
 type quietLoopActionExecutor struct{}
@@ -699,7 +699,7 @@ func testLoopActionPersistenceContention(t *testing.T, oversized, duringExecutio
 	if oversized {
 		suffix = "contended-fail"
 	}
-	testLoopActionSettlementIntegration(t, suffix, executor, taskpkg.MaxResultBytes, oversized,
+	testLoopActionSettlementIntegration(t, suffix, executor, execution.MaxControlResultBytes, oversized,
 		func(db *globaldb.GlobalDB, runtime *loopActionRuntime) {
 			executor.db = db
 			runtime.persistenceAttemptTimeout = time.Second
@@ -781,7 +781,7 @@ func (e *contendedLoopActionExecutor) Execute(
 	}
 	value := map[string]any{"status": "complete"}
 	if e.oversized {
-		value["data"] = strings.Repeat("x", taskpkg.MaxResultBytes)
+		value["data"] = strings.Repeat("x", execution.MaxControlResultBytes)
 	}
 	return looppkg.ActionRawResult{Value: value}, nil
 }
@@ -798,11 +798,11 @@ func testLoopActionClaimContention(t *testing.T) {
 	t.Helper()
 	executor := &claimCheckingLoopActionExecutor{}
 	var observed *contendedLoopClaimManager
-	testLoopActionSettlementIntegration(t, "claim-contention", executor, taskpkg.MaxResultBytes, false,
+	testLoopActionSettlementIntegration(t, "claim-contention", executor, execution.MaxControlResultBytes, false,
 		func(db *globaldb.GlobalDB, runtime *loopActionRuntime) {
 			executor.db = db
-			observed = &contendedLoopClaimManager{loopActionTaskManager: runtime.manager, db: db, ctx: t.Context()}
-			runtime.manager = observed
+			observed = &contendedLoopClaimManager{loopActionExecutionService: runtime.executions, db: db, ctx: t.Context()}
+			runtime.executions = observed
 			runtime.persistenceAttemptTimeout = 100 * time.Millisecond
 		})
 	if observed.calls.Load() < 2 || executor.calls.Load() != 1 {
@@ -815,19 +815,19 @@ func testLoopActionClaimContention(t *testing.T) {
 }
 
 type contendedLoopClaimManager struct {
-	loopActionTaskManager
+	loopActionExecutionService
 	db    *globaldb.GlobalDB
 	ctx   context.Context
 	calls atomic.Int32
 }
 
-func (m *contendedLoopClaimManager) ClaimNextRun(
+func (m *contendedLoopClaimManager) Claim(
 	ctx context.Context,
-	criteria taskpkg.ClaimCriteria,
-	actor taskpkg.ActorContext,
-) (*taskpkg.ClaimResult, error) {
+	request execution.ClaimRequest,
+	actor actorpkg.Context,
+) (*execution.Claim, error) {
 	if m.calls.Add(1) != 1 {
-		return m.loopActionTaskManager.ClaimNextRun(ctx, criteria, actor)
+		return m.loopActionExecutionService.Claim(ctx, request, actor)
 	}
 	locked, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
@@ -851,7 +851,7 @@ func (m *contendedLoopClaimManager) ClaimNextRun(
 	}
 	attemptCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
-	claim, err := m.loopActionTaskManager.ClaimNextRun(attemptCtx, criteria, actor)
+	claim, err := m.loopActionExecutionService.Claim(attemptCtx, request, actor)
 	close(release)
 	writerErr := <-done
 	return claim, errors.Join(err, writerErr)
@@ -869,7 +869,11 @@ func (e *claimCheckingLoopActionExecutor) Execute(
 	in looppkg.ActionExecutionInput,
 ) (looppkg.ActionRawResult, error) {
 	e.calls.Add(1)
-	runs, err := e.db.ListTaskRunsByStatus(ctx, []taskpkg.RunStatus{taskpkg.TaskRunStatusClaimed})
+	runs, err := e.db.ListExecutionsByStatus(ctx, []execution.Status{
+		execution.StatusClaimed,
+		execution.StatusStarting,
+		execution.StatusRunning,
+	})
 	if err != nil {
 		return looppkg.ActionRawResult{}, err
 	}

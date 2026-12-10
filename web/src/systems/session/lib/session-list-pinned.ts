@@ -1,7 +1,15 @@
 import { createContext } from "react";
 
-import type { SessionListFilters } from "../types";
+import type { SessionListFilters, SessionPayload } from "../types";
 import type { SessionListShelf } from "./session-list-shelf";
+import { buildSessionListThreads } from "./session-list-threads";
+
+/** What the Pinned counts read from the Pinned read. */
+interface PinnedCountRead {
+  sessions: readonly SessionPayload[];
+  loading?: boolean;
+  more: boolean;
+}
 
 /** The Pinned read's page counts pins, each with the subtree it carries: pins past it show as "100+". */
 export const SESSION_LIST_PINNED_LIMIT = 100;
@@ -14,6 +22,14 @@ export const SESSION_LIST_PINNED_FOLD_KEY = "pinned";
  * mark instead, so its pin is visible while it waits to return.
  */
 export const SessionListPinnedSectionContext = createContext(false);
+
+/**
+ * The shelves that read pins: the active list's Pinned section, and the Pinned shelf that shows
+ * nothing else. Both read the active population, so an archived or parked pin is not listed.
+ */
+export function sessionListShelfReadsPins(shelf: SessionListShelf): boolean {
+  return shelf === "active" || shelf === "pinned";
+}
 
 /**
  * Only the active shelf has a Pinned section, so only there do the list's own reads leave pinned
@@ -42,10 +58,37 @@ export function sessionListHasPinnedRows(view: {
  * operator's Pinned order (a new pin on top).
  */
 export function sessionListPinnedFilters(groupFilters: SessionListFilters): SessionListFilters {
+  const { include_ancestors: _ancestors, ...filters } = groupFilters;
   return {
-    ...groupFilters,
+    ...filters,
     pinned: "only",
     sort: "pinned",
     limit: SESSION_LIST_PINNED_LIMIT,
   };
+}
+
+/**
+ * The header count: a search narrows the rows, so a count would name what the search hides; past
+ * the page, "100+". It counts pins: the sessions a pin carries list under it, uncounted.
+ */
+export function sessionListPinnedCount(
+  pinned: PinnedCountRead,
+  filtering: boolean
+): number | string | null {
+  if (filtering) return null;
+  const loaded = buildSessionListThreads(pinned.sessions, "").length;
+  return pinned.more ? `${Math.max(SESSION_LIST_PINNED_LIMIT, loaded)}+` : loaded;
+}
+
+/**
+ * The Pinned toggle's count (#2136): the pins the read holds, past its page "99+" on the toggle.
+ * None while the read is off (the archive, Later), loading, or narrowed by a search.
+ */
+export function sessionListPinnedToggleCount(
+  pinned: PinnedCountRead | undefined,
+  filtering: boolean
+): number | undefined {
+  if (!pinned || pinned.loading || filtering) return undefined;
+  const count = sessionListPinnedCount(pinned, false);
+  return typeof count === "number" ? count : SESSION_LIST_PINNED_LIMIT;
 }

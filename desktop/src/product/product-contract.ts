@@ -25,6 +25,7 @@ export const PRODUCT_METHOD_VALUES = [
   "files.open_in_editor",
   "files.list_open_targets",
   "files.open_with",
+  "attention.set_badge",
 ] as const;
 export type ProductMethod = (typeof PRODUCT_METHOD_VALUES)[number];
 export const PRODUCT_METHODS = new Set<string>(PRODUCT_METHOD_VALUES);
@@ -59,6 +60,24 @@ const REGISTRATION_KEYS = new Set([
   "reason",
   "settings_url",
 ]);
+
+/** Largest attention count the app icon badge accepts; far above any real backlog. */
+const MAX_ATTENTION_BADGE_COUNT = 1_000_000;
+
+/** A whole, non-negative attention count; `0` hides the badge. */
+export function isAttentionBadgeCount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_ATTENTION_BADGE_COUNT
+  );
+}
+
+/** Parameters and result of `attention.set_badge`: the open attention count to show. */
+export interface AttentionBadgeParams {
+  count: number;
+}
 
 /** Longest path the folder dialog accepts or reports; far above any real OS limit. */
 const MAX_DIRECTORY_PATH_LENGTH = 4096;
@@ -124,6 +143,9 @@ export function validProductParams(method: ProductMethod, value: unknown): boole
   if (method === "files.list_open_targets") return Object.keys(value).length === 0;
   if (method === "files.open_in_editor") return validOpenInEditorParams(value);
   if (method === "global_shortcuts.status") return Object.keys(value).length === 0;
+  if (method === "attention.set_badge") {
+    return Object.keys(value).length === 1 && isAttentionBadgeCount(value.count);
+  }
   if (method === "theme.set") {
     return Object.keys(value).length === 1 && isThemePreference(value.preference);
   }
@@ -147,6 +169,7 @@ export interface ProductResponses {
   "files.open_in_editor": OpenInEditorResult;
   "files.open_with": OpenInEditorResult;
   "files.list_open_targets": OpenTarget[];
+  "attention.set_badge": AttentionBadgeParams;
 }
 
 export function validProductResponse<M extends ProductMethod>(
@@ -159,6 +182,9 @@ export function validProductResponse<M extends ProductMethod>(
     );
   }
   if (method === "files.list_open_targets") return validOpenTargets(value);
+  if (method === "attention.set_badge") {
+    return isRecord(value) && Object.keys(value).length === 1 && isAttentionBadgeCount(value.count);
+  }
   if (method === "files.open_in_editor" || method === "files.open_with")
     return validOpenInEditorResult(value);
   if (method === "dialog.pick_directory") {

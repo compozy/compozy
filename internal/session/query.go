@@ -26,7 +26,7 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	}
 
 	ctx = m.MCPAuthorityReadContext(ctx)
-	active := m.List()
+	active := m.activeSessionInfos()
 	activeByID := make(map[string]*Info, len(active))
 	for _, info := range active {
 		if info == nil {
@@ -41,7 +41,7 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	case errors.Is(err, os.ErrNotExist):
 		m.pruneMetadataCache(nil)
 		m.decorateMCPAuthorities(ctx, active, nil)
-		return sortSessionInfos(active), nil
+		return m.projectSessionMoves(ctx, active, true)
 	default:
 		return nil, fmt.Errorf("session: read sessions directory %q: %w", m.homePaths.SessionsDir, err)
 	}
@@ -57,7 +57,18 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	infos, err := m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	if err != nil {
+		return nil, err
+	}
+	replacements, err := m.sessionReplacements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, info := range infos {
+		info.ReplacedBySessionID = currentReplacementFromEdges(replacements, info.ID)
+	}
+	return m.projectSessionMoves(ctx, infos, true)
 }
 
 func (m *Manager) mergePersistedSessionInfos(
@@ -133,7 +144,17 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := m.overlaySessionAnnotations(ctx, []*Info{info}); err != nil {
+		return nil, err
+	}
 	if err := m.overlayPinnedAt(ctx, []*Info{info}); err != nil {
+		return nil, err
+	}
+	if _, err := m.projectSessionMoves(ctx, []*Info{info}, false); err != nil {
+		return nil, err
+	}
+	info.ReplacedBySessionID, err = m.currentSessionReplacement(ctx, info.ID)
+	if err != nil {
 		return nil, err
 	}
 	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)
@@ -315,4 +336,16 @@ func (m *Manager) History(
 		return nil, fmt.Errorf("session: query history for %q: %w", target, err)
 	}
 	return nil, fmt.Errorf("session: query history for %q: %w", target, err)
+}
+
+func currentReplacementFromEdges(edges map[string]string, sourceID string) string {
+	var current string
+	next := edges[sourceID]
+	for range len(edges) {
+		if next == "" {
+			break
+		}
+		current, next = next, edges[next]
+	}
+	return current
 }

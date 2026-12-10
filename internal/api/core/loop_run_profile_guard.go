@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/gin-gonic/gin"
 )
@@ -17,7 +18,8 @@ func (h *BaseHandlers) requireLoopRunProfileByID(
 	runID string,
 	mutation bool,
 ) bool {
-	return h.requireLoopRunProfileWithResponder(c, service, runID, mutation, h.respondLoopError)
+	_, ok := h.requireLoopRunProfileWithResponder(c, service, runID, mutation, h.respondLoopError)
+	return ok
 }
 
 func (h *BaseHandlers) requireLoopRunProfileWithResponder(
@@ -26,9 +28,9 @@ func (h *BaseHandlers) requireLoopRunProfileWithResponder(
 	runID string,
 	mutation bool,
 	respond func(*gin.Context, error),
-) bool {
+) (actorpkg.ReadScope, bool) {
 	var (
-		scope interface{ Matches(string) bool }
+		scope actorpkg.ReadScope
 		err   error
 	)
 	if mutation {
@@ -38,20 +40,21 @@ func (h *BaseHandlers) requireLoopRunProfileWithResponder(
 	}
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
-		return false
+		return actorpkg.ReadScope{}, false
 	}
 	response, err := service.GetLoopRun(
 		c.Request.Context(),
 		c.Param("workspace_id"),
 		strings.TrimSpace(runID),
+		scope,
 	)
 	if err != nil {
 		respond(c, err)
-		return false
+		return actorpkg.ReadScope{}, false
 	}
 	if !scope.Matches(response.Run.ProfileID) {
 		respond(c, looppkg.ErrRunNotFound)
-		return false
+		return actorpkg.ReadScope{}, false
 	}
-	return true
+	return scope, true
 }

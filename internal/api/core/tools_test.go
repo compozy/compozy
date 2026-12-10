@@ -100,7 +100,6 @@ func TestToolHandlersExposeOperatorSessionInvokeAndToolsets(t *testing.T) {
 			TransportName:      "api-core-test",
 			Sessions:           testSessionManager("ws-workspace", "sess-1"),
 			Observer:           testutil.StubObserver{},
-			Tasks:              &testutil.StubTaskManager{},
 			Workspaces:         defaultCoreWorkspaceService(testutil.StubWorkspaceService{}),
 			Tools:              registry,
 			Toolsets:           registry,
@@ -711,9 +710,9 @@ func TestToolErrorResponses(t *testing.T) {
 		)
 		status := core.StatusForToolError(err)
 		payload := core.ToolErrorResponseForError(err, status, true).Error
-		if status != http.StatusForbidden || payload.Code != toolspkg.ErrorCodeDenied ||
-			payload.Message != "tool requires a session" || payload.Layer != "session_scope" ||
-			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSessionRequired}) {
+		if status != http.StatusBadRequest || payload.Code != toolspkg.ErrorCodeInvalidInput ||
+			payload.Message != "invalid tool request" || payload.Layer != "" ||
+			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSchemaInvalid}) {
 			t.Fatalf("status=%d payload=%#v", status, payload)
 		}
 		var cause, recovery string
@@ -724,7 +723,7 @@ func TestToolErrorResponses(t *testing.T) {
 		}
 		if unmarshalErr := json.Unmarshal(
 			payload.Details[contract.ToolOperatorRecoveryDetailKey], &recovery,
-		); unmarshalErr != nil || recovery != toolspkg.SessionRequiredRecovery {
+		); unmarshalErr != nil || !strings.Contains(recovery, "tool_denied / session_required") {
 			t.Fatalf("operator recovery = %q error=%v", recovery, unmarshalErr)
 		}
 	})
@@ -1036,7 +1035,6 @@ func TestToolApprovalHandlersMintAndConsumeSingleUseTokens(t *testing.T) {
 			Profiles:      sessionProfileServiceStub{},
 			Sessions:      &testutil.StubSessionManager{},
 			Observer:      testutil.StubObserver{},
-			Tasks:         &testutil.StubTaskManager{},
 			Workspaces:    testutil.StubWorkspaceService{},
 			Tools:         registry,
 			Toolsets:      registry,
@@ -1200,7 +1198,6 @@ func TestToolHandlersPropagateScopeDefaultsAndSanitizeErrors(t *testing.T) {
 			TransportName:      "api-core-test",
 			Sessions:           &testutil.StubSessionManager{},
 			Observer:           testutil.StubObserver{},
-			Tasks:              &testutil.StubTaskManager{},
 			Workspaces:         testutil.StubWorkspaceService{},
 			Tools:              registry,
 			Toolsets:           registry,
@@ -1249,7 +1246,6 @@ func TestToolHandlersPropagateScopeDefaultsAndSanitizeErrors(t *testing.T) {
 			TransportName:      "api-core-test",
 			Sessions:           &testutil.StubSessionManager{},
 			Observer:           testutil.StubObserver{},
-			Tasks:              &testutil.StubTaskManager{},
 			Workspaces:         testutil.StubWorkspaceService{},
 			Tools:              registry,
 			Toolsets:           registry,
@@ -1323,7 +1319,6 @@ func TestToolHandlersPropagateScopeDefaultsAndSanitizeErrors(t *testing.T) {
 					TransportName:      "api-core-test",
 					Sessions:           &testutil.StubSessionManager{},
 					Observer:           testutil.StubObserver{},
-					Tasks:              &testutil.StubTaskManager{},
 					Workspaces:         testutil.StubWorkspaceService{},
 					Tools:              registry,
 					Toolsets:           registry,
@@ -1387,7 +1382,6 @@ func TestSessionToolHandlersUseResolvedRouteScope(t *testing.T) {
 			TransportName:      "api-core-test",
 			Sessions:           testSessionManager("ws-registry", "sess-1"),
 			Observer:           testutil.StubObserver{},
-			Tasks:              &testutil.StubTaskManager{},
 			Workspaces:         workspaces,
 			Tools:              registry,
 			Toolsets:           registry,
@@ -1461,7 +1455,6 @@ func TestSessionToolHandlersUseResolvedRouteScope(t *testing.T) {
 			TransportName:      "api-core-test",
 			Sessions:           testSessionManager("ws-workspace", "sess-1"),
 			Observer:           testutil.StubObserver{},
-			Tasks:              &testutil.StubTaskManager{},
 			Workspaces:         defaultCoreWorkspaceService(testutil.StubWorkspaceService{}),
 			Tools:              registry,
 			Toolsets:           registry,

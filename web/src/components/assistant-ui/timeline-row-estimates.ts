@@ -22,6 +22,7 @@ import {
 import { deriveSessionRows, type SessionRow } from "./session-timeline.logic";
 import { CHANGED_FILES_VISIBLE_CAP } from "./session-timeline-changed-files";
 import { approvalCount } from "./session-timeline-permissions";
+import { componentCount } from "./session-timeline-components";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 
 // Single source of truth for the virtualizer's fallback row estimate.
@@ -51,6 +52,8 @@ const ROW_KIND_ESTIMATE: Record<SessionRow["kind"], number> = {
   subagents: 50,
   // The "Sent to" card: min-h 46px + gap (S3).
   "session-message": 50,
+  // A component card: header, one or two sections, and the provenance footer.
+  component: 200,
 };
 
 const estimateCache = new WeakMap<object, number>();
@@ -64,7 +67,8 @@ function rowEstimate(row: SessionRow): number {
     return (
       ROW_KIND_ESTIMATE.work * Math.max(1, row.entries.length) +
       (row.summary ? ROW_KIND_ESTIMATE.work : 0) +
-      ROW_KIND_ESTIMATE.data * approvalCount(row.approvals)
+      ROW_KIND_ESTIMATE.data * approvalCount(row.approvals) +
+      ROW_KIND_ESTIMATE.component * componentCount(row.components)
     );
   }
   if (row.kind === "live-tool") {

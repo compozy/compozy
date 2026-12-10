@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
@@ -28,7 +29,6 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/gin-gonic/gin"
 )
@@ -273,7 +273,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 		service := extensionServiceStub{updateBatchFn: func(
 			_ context.Context,
 			req contract.UpdateExtensionsRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) ([]contract.ManagedExtensionUpdatePayload, error) {
 			if !req.All || !req.CheckOnly || !actor.Authority.Write {
 				t.Fatalf("UpdateBatch() request=%#v actor=%#v, want writable all/check", req, actor)
@@ -315,7 +315,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 		service := extensionServiceStub{installFn: func(
 			context.Context,
 			contract.InstallExtensionRequest,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{}, &extensionpkg.ManifestValidationError{
 				Field: "capabilities.provides", Value: "invalid.capability",
@@ -374,7 +374,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 				service := extensionServiceStub{installFn: func(
 					context.Context,
 					contract.InstallExtensionRequest,
-					taskpkg.ActorContext,
+					actorpkg.Context,
 				) (contract.ExtensionPayload, error) {
 					return contract.ExtensionPayload{}, testCase.err
 				}}
@@ -403,7 +403,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 		service := extensionServiceStub{installFn: func(
 			context.Context,
 			contract.InstallExtensionRequest,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{}, &extensionpkg.AgentPluginManifestValidationError{
 				Path: "/tmp/plugin/.claude-plugin/plugin.json",
@@ -444,7 +444,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 		service := extensionServiceStub{previewInstallFn: func(
 			context.Context,
 			contract.InstallExtensionRequest,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionInstallPreviewPayload, error) {
 			return contract.ExtensionInstallPreviewPayload{}, &agentplugin.ManifestError{
 				ManifestPath: ".claude-plugin/plugin.json",
@@ -475,11 +475,11 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 		t.Run("Should reject retired runtime_name before "+operation, func(t *testing.T) {
 			t.Parallel()
 			service := extensionServiceStub{
-				installFn: func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+				installFn: func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error) {
 					t.Fatal("retired request dispatched install")
 					return contract.ExtensionPayload{}, nil
 				},
-				previewInstallFn: func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionInstallPreviewPayload, error) {
+				previewInstallFn: func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionInstallPreviewPayload, error) {
 					t.Fatal("retired request dispatched preview")
 					return contract.ExtensionInstallPreviewPayload{}, nil
 				},
@@ -524,7 +524,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 			installFn: func(
 				context.Context,
 				contract.InstallExtensionRequest,
-				taskpkg.ActorContext,
+				actorpkg.Context,
 			) (contract.ExtensionPayload, error) {
 				installCalled = true
 				return contract.ExtensionPayload{}, nil
@@ -532,7 +532,7 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 			previewInstallFn: func(
 				_ context.Context,
 				req contract.InstallExtensionRequest,
-				actor taskpkg.ActorContext,
+				actor actorpkg.Context,
 			) (contract.ExtensionInstallPreviewPayload, error) {
 				if req.Source != contract.InstallExtensionSourceLocalPath || req.Ref != "/tmp/growth-kit" ||
 					!req.AllowUnverified || !actor.Authority.Write {
@@ -564,29 +564,29 @@ func TestExtensionDistributionHandlers(t *testing.T) {
 
 type extensionServiceStub struct {
 	supersededFn       func(context.Context) ([]contract.DiagnosticItem, error)
-	updateFn           func(context.Context, string, contract.UpdateExtensionRequest, taskpkg.ActorContext) (contract.ManagedExtensionUpdatePayload, error)
+	updateFn           func(context.Context, string, contract.UpdateExtensionRequest, actorpkg.Context) (contract.ManagedExtensionUpdatePayload, error)
 	listFn             func(context.Context) ([]contract.ExtensionPayload, error)
 	searchFn           func(context.Context, contract.ExtensionSearchRequest) (contract.ExtensionSearchResponse, error)
-	updateBatchFn      func(context.Context, contract.UpdateExtensionsRequest, taskpkg.ActorContext) ([]contract.ManagedExtensionUpdatePayload, error)
-	installFn          func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error)
-	previewInstallFn   func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionInstallPreviewPayload, error)
-	enableFn           func(context.Context, string, contract.EnableExtensionRequest, taskpkg.ActorContext) (contract.ExtensionEnableResult, error)
-	inventoryFn        func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionInventoryPayload, error)
+	updateBatchFn      func(context.Context, contract.UpdateExtensionsRequest, actorpkg.Context) ([]contract.ManagedExtensionUpdatePayload, error)
+	installFn          func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error)
+	previewInstallFn   func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionInstallPreviewPayload, error)
+	enableFn           func(context.Context, string, contract.EnableExtensionRequest, actorpkg.Context) (contract.ExtensionEnableResult, error)
+	inventoryFn        func(context.Context, string, actorpkg.Context) (contract.ExtensionInventoryPayload, error)
 	previewFn          func(context.Context, string) (contract.ExtensionEnablePreviewPayload, error)
-	listSecretsFn      func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionSecretsPayload, error)
-	setSecretsFn       func(context.Context, string, contract.SetExtensionSecretsRequest, taskpkg.ActorContext) (contract.ExtensionSecretsPayload, error)
-	deleteSecretFn     func(context.Context, string, string, taskpkg.ActorContext) error
-	inputsFn           func(context.Context, string, string, taskpkg.ActorContext) (contract.ExtensionInputsPayload, error)
-	setInputsFn        func(context.Context, string, string, contract.SetExtensionInputsRequest, taskpkg.ActorContext) (contract.ExtensionInputsPayload, error)
+	listSecretsFn      func(context.Context, string, actorpkg.Context) (contract.ExtensionSecretsPayload, error)
+	setSecretsFn       func(context.Context, string, contract.SetExtensionSecretsRequest, actorpkg.Context) (contract.ExtensionSecretsPayload, error)
+	deleteSecretFn     func(context.Context, string, string, actorpkg.Context) error
+	inputsFn           func(context.Context, string, string, actorpkg.Context) (contract.ExtensionInputsPayload, error)
+	setInputsFn        func(context.Context, string, string, contract.SetExtensionInputsRequest, actorpkg.Context) (contract.ExtensionInputsPayload, error)
 	marketplaceTrustFn func(context.Context, extensionpkg.MarketplaceTrustEvidence) (contract.ExtensionTrustReportPayload, error)
-	devFn              func(context.Context, contract.DevLinkExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error)
-	reloadDevFn        func(context.Context, string, contract.ReloadExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error)
-	logsFn             func(context.Context, string, int64, string, taskpkg.ActorContext) (contract.ExtensionLogsResponse, error)
-	listScopedFn       func(context.Context, taskpkg.ActorContext) ([]contract.ExtensionPayload, error)
-	statusScopedFn     func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionPayload, error)
-	removeScopedFn     func(context.Context, string, taskpkg.ActorContext) (contract.ManagedExtensionRemovePayload, error)
+	devFn              func(context.Context, contract.DevLinkExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error)
+	reloadDevFn        func(context.Context, string, contract.ReloadExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error)
+	logsFn             func(context.Context, string, int64, string, actorpkg.Context) (contract.ExtensionLogsResponse, error)
+	listScopedFn       func(context.Context, actorpkg.Context) ([]contract.ExtensionPayload, error)
+	statusScopedFn     func(context.Context, string, actorpkg.Context) (contract.ExtensionPayload, error)
+	removeScopedFn     func(context.Context, string, actorpkg.Context) (contract.ManagedExtensionRemovePayload, error)
 	commandsFn         func(context.Context, string) (contract.ExtensionCommandsResponse, error)
-	commandsScopedFn   func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionCommandsResponse, error)
+	commandsScopedFn   func(context.Context, string, actorpkg.Context) (contract.ExtensionCommandsResponse, error)
 }
 
 func (s extensionServiceStub) SupersededBundledDiagnostics(ctx context.Context) ([]contract.DiagnosticItem, error) {
@@ -616,7 +616,7 @@ func (s extensionServiceStub) List(ctx context.Context) ([]contract.ExtensionPay
 func (s extensionServiceStub) Install(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.installFn != nil {
 		return s.installFn(ctx, req, actor)
@@ -627,7 +627,7 @@ func (s extensionServiceStub) Install(
 func (s extensionServiceStub) PreviewInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInstallPreviewPayload, error) {
 	if s.previewInstallFn != nil {
 		return s.previewInstallFn(ctx, req, actor)
@@ -639,7 +639,7 @@ func (s extensionServiceStub) Update(
 	ctx context.Context,
 	name string,
 	req contract.UpdateExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionUpdatePayload, error) {
 	if s.updateFn != nil {
 		return s.updateFn(ctx, name, req, actor)
@@ -650,7 +650,7 @@ func (s extensionServiceStub) Update(
 func (s extensionServiceStub) UpdateBatch(
 	ctx context.Context,
 	req contract.UpdateExtensionsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	if s.updateBatchFn != nil {
 		return s.updateBatchFn(ctx, req, actor)
@@ -661,7 +661,7 @@ func (s extensionServiceStub) UpdateBatch(
 func (extensionServiceStub) Remove(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	return contract.ManagedExtensionRemovePayload{}, nil
 }
@@ -670,7 +670,7 @@ func (s extensionServiceStub) Enable(
 	ctx context.Context,
 	name string,
 	req contract.EnableExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionEnableResult, error) {
 	if s.enableFn != nil {
 		return s.enableFn(ctx, name, req, actor)
@@ -678,7 +678,7 @@ func (s extensionServiceStub) Enable(
 	return contract.ExtensionEnableResult{}, nil
 }
 
-func (extensionServiceStub) Disable(context.Context, string, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+func (extensionServiceStub) Disable(context.Context, string, actorpkg.Context) (contract.ExtensionPayload, error) {
 	return contract.ExtensionPayload{}, nil
 }
 
@@ -693,7 +693,7 @@ func (extensionServiceStub) Provenance(context.Context, string) (contract.Extens
 func (s extensionServiceStub) InventoryScoped(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInventoryPayload, error) {
 	if s.inventoryFn != nil {
 		return s.inventoryFn(ctx, name, actor)
@@ -714,7 +714,7 @@ func (s extensionServiceStub) Preview(
 func (s extensionServiceStub) ListExtensionSecrets(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	if s.listSecretsFn != nil {
 		return s.listSecretsFn(ctx, name, actor)
@@ -726,7 +726,7 @@ func (s extensionServiceStub) SetExtensionSecrets(
 	ctx context.Context,
 	name string,
 	req contract.SetExtensionSecretsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	if s.setSecretsFn != nil {
 		return s.setSecretsFn(ctx, name, req, actor)
@@ -738,7 +738,7 @@ func (s extensionServiceStub) ExtensionInputs(
 	ctx context.Context,
 	name string,
 	scope string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	if s.inputsFn != nil {
 		return s.inputsFn(ctx, name, scope, actor)
@@ -751,7 +751,7 @@ func (s extensionServiceStub) SetExtensionInputs(
 	name string,
 	scope string,
 	req contract.SetExtensionInputsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	if s.setInputsFn != nil {
 		return s.setInputsFn(ctx, name, scope, req, actor)
@@ -763,7 +763,7 @@ func (s extensionServiceStub) DeleteExtensionSecret(
 	ctx context.Context,
 	name string,
 	envName string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	if s.deleteSecretFn != nil {
 		return s.deleteSecretFn(ctx, name, envName, actor)
@@ -784,7 +784,7 @@ func (s extensionServiceStub) MarketplaceTrust(
 func (s extensionServiceStub) Dev(
 	ctx context.Context,
 	req contract.DevLinkExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.devFn != nil {
 		return s.devFn(ctx, req, actor)
@@ -796,7 +796,7 @@ func (s extensionServiceStub) ReloadDev(
 	ctx context.Context,
 	name string,
 	req contract.ReloadExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.reloadDevFn != nil {
 		return s.reloadDevFn(ctx, name, req, actor)
@@ -809,7 +809,7 @@ func (s extensionServiceStub) ExtensionLogs(
 	name string,
 	after int64,
 	streamEpoch string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionLogsResponse, error) {
 	if s.logsFn != nil {
 		return s.logsFn(ctx, name, after, streamEpoch, actor)
@@ -819,7 +819,7 @@ func (s extensionServiceStub) ExtensionLogs(
 
 func (s extensionServiceStub) ListScoped(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) ([]contract.ExtensionPayload, error) {
 	if s.listScopedFn != nil {
 		return s.listScopedFn(ctx, actor)
@@ -830,7 +830,7 @@ func (s extensionServiceStub) ListScoped(
 func (s extensionServiceStub) StatusScoped(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if s.statusScopedFn != nil {
 		return s.statusScopedFn(ctx, name, actor)
@@ -841,7 +841,7 @@ func (s extensionServiceStub) StatusScoped(
 func (s extensionServiceStub) RemoveScoped(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if s.removeScopedFn != nil {
 		return s.removeScopedFn(ctx, name, actor)
@@ -862,7 +862,7 @@ func (s extensionServiceStub) Commands(
 func (s extensionServiceStub) CommandsScoped(
 	ctx context.Context,
 	extension string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionCommandsResponse, error) {
 	if s.commandsScopedFn != nil {
 		return s.commandsScopedFn(ctx, extension, actor)
@@ -898,7 +898,7 @@ func TestExtensionStatusCodeMapsDomainErrors(t *testing.T) {
 		{name: "Should map a missing development link to conflict", err: extensionpkg.ErrExtensionNotDevLinked, want: http.StatusConflict},
 		{name: "Should map an invalid generation to bad request", err: extensionpkg.ErrExtensionGenerationInvalid, want: http.StatusBadRequest},
 		{name: "Should map cross-workspace access to forbidden", err: extensionpkg.ErrExtensionWorkspaceDenied, want: http.StatusForbidden},
-		{name: "Should map denied extension writes to forbidden", err: taskpkg.ErrPermissionDenied, want: http.StatusForbidden},
+		{name: "Should map denied extension writes to forbidden", err: actorpkg.ErrPermissionDenied, want: http.StatusForbidden},
 		{name: "Should map unavailable marketplace sources to unavailable", err: extensionpkg.ErrMarketplaceSourceUnavailable, want: http.StatusServiceUnavailable},
 		{name: "Should map an unavailable git binary to unavailable", err: registrygit.ErrGitUnavailable, want: http.StatusServiceUnavailable},
 		{name: "Should map an unsupported git version to unavailable", err: registrygit.ErrGitVersionUnsupported, want: http.StatusServiceUnavailable},
@@ -951,7 +951,7 @@ func TestExtensionKitHandlersReturnDedicatedPayloads(t *testing.T) {
 			}},
 			AutomationStarting: []string{"kit/daily"},
 		}
-		var inventoryActor taskpkg.ActorContext
+		var inventoryActor actorpkg.Context
 		service := extensionServiceStub{
 			previewFn: func(_ context.Context, name string) (contract.ExtensionEnablePreviewPayload, error) {
 				if name != "kit" {
@@ -962,7 +962,7 @@ func TestExtensionKitHandlersReturnDedicatedPayloads(t *testing.T) {
 			inventoryFn: func(
 				_ context.Context,
 				name string,
-				actor taskpkg.ActorContext,
+				actor actorpkg.Context,
 			) (contract.ExtensionInventoryPayload, error) {
 				if name != "kit" {
 					t.Fatalf("InventoryScoped() name = %q, want kit", name)
@@ -1023,7 +1023,7 @@ func TestExtensionKitHandlersReturnDedicatedPayloads(t *testing.T) {
 			_ context.Context,
 			name string,
 			req contract.EnableExtensionRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionEnableResult, error) {
 			if name != "kit" || !actor.Authority.Write {
 				t.Fatalf("Enable() name=%q req=%#v actor=%#v", name, req, actor)
@@ -1064,7 +1064,7 @@ func TestExtensionKitHandlersReturnDedicatedPayloads(t *testing.T) {
 			_ context.Context,
 			name string,
 			req contract.EnableExtensionRequest,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionEnableResult, error) {
 			called = true
 			if name != "kit" || req != (contract.EnableExtensionRequest{}) {
@@ -1118,7 +1118,7 @@ func TestExtensionOperationErrorPayloads(t *testing.T) {
 		t.Run("Should report "+tc.name+" with structured details", func(t *testing.T) {
 			t.Parallel()
 			service := extensionServiceStub{
-				installFn: func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+				installFn: func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error) {
 					return contract.ExtensionPayload{}, tc.cause
 				},
 			}
@@ -1179,7 +1179,7 @@ func TestExtensionOperationErrorPayloads(t *testing.T) {
 			context.Context,
 			string,
 			contract.EnableExtensionRequest,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionEnableResult, error) {
 			return contract.ExtensionEnableResult{}, &extensionpkg.AgentConflictError{
 				Agents: []string{"writer", "coder"},
@@ -1230,7 +1230,7 @@ func TestExtensionOperationErrorPayloads(t *testing.T) {
 				context.Context,
 				string,
 				contract.SetExtensionSecretsRequest,
-				taskpkg.ActorContext,
+				actorpkg.Context,
 			) (contract.ExtensionSecretsPayload, error) {
 				return contract.ExtensionSecretsPayload{}, testCase.err
 			}}
@@ -1271,7 +1271,7 @@ func TestExtensionInputHandlers(t *testing.T) {
 		t.Parallel()
 		var gotScope string
 		service := extensionServiceStub{inputsFn: func(
-			_ context.Context, name, scope string, _ taskpkg.ActorContext,
+			_ context.Context, name, scope string, _ actorpkg.Context,
 		) (contract.ExtensionInputsPayload, error) {
 			gotScope = scope
 			return contract.ExtensionInputsPayload{Extension: name, Missing: []string{"project"}}, nil
@@ -1329,7 +1329,7 @@ func TestExtensionInputHandlers(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			service := extensionServiceStub{setInputsFn: func(
-				context.Context, string, string, contract.SetExtensionInputsRequest, taskpkg.ActorContext,
+				context.Context, string, string, contract.SetExtensionInputsRequest, actorpkg.Context,
 			) (contract.ExtensionInputsPayload, error) {
 				return contract.ExtensionInputsPayload{}, testCase.err
 			}}
@@ -1361,7 +1361,7 @@ func TestExtensionDependencyHandlers(t *testing.T) {
 		t.Parallel()
 		var got contract.InstallExtensionRequest
 		service := extensionServiceStub{installFn: func(
-			_ context.Context, req contract.InstallExtensionRequest, _ taskpkg.ActorContext,
+			_ context.Context, req contract.InstallExtensionRequest, _ actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			got = req
 			return contract.ExtensionPayload{
@@ -1484,7 +1484,7 @@ func TestExtensionDependencyHandlers(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			service := extensionServiceStub{installFn: func(
-				context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext,
+				context.Context, contract.InstallExtensionRequest, actorpkg.Context,
 			) (contract.ExtensionPayload, error) {
 				return contract.ExtensionPayload{}, testCase.err
 			}}
@@ -1513,7 +1513,7 @@ func TestExtensionDependencyValidationPayload(t *testing.T) {
 	t.Run("Should keep the expected_digest issue and name the dependency", func(t *testing.T) {
 		t.Parallel()
 		service := extensionServiceStub{installFn: func(
-			context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext,
+			context.Context, contract.InstallExtensionRequest, actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{}, &extensionpkg.DependenciesInstalledError{
 				Installed: []string{"acme-base"},
@@ -1556,7 +1556,7 @@ func TestExtensionDependencyValidationPayload(t *testing.T) {
 			t.Fatal("LoadManifest accepted the malformed fixture")
 		}
 		service := extensionServiceStub{installFn: func(
-			context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext,
+			context.Context, contract.InstallExtensionRequest, actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{}, &extensionpkg.DependenciesInstalledError{
 				Installed: []string{"acme-base"},
@@ -1600,7 +1600,7 @@ func mustJSONMarshal(t *testing.T, value any) []byte {
 func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 	t.Parallel()
 
-	trustedActor, err := taskpkg.DeriveAgentSessionActorContext("session-a", "workspace-a")
+	trustedActor, err := actorpkg.DeriveAgentSessionContext("session-a", "workspace-a")
 	if err != nil {
 		t.Fatalf("DeriveAgentSessionActorContext() error = %v", err)
 	}
@@ -1610,7 +1610,7 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 		method     string
 		path       string
 		body       []byte
-		configure  func(*extensionServiceStub, func(taskpkg.ActorContext))
+		configure  func(*extensionServiceStub, func(actorpkg.Context))
 		wantStatus int
 	}{
 		{
@@ -1619,11 +1619,11 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 			path:       "/extensions/dev",
 			body:       []byte(`{"origin_path":"/workspace/a/ext","generation_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","workspace_id":"workspace-b"}`),
 			wantStatus: http.StatusCreated,
-			configure: func(service *extensionServiceStub, record func(taskpkg.ActorContext)) {
+			configure: func(service *extensionServiceStub, record func(actorpkg.Context)) {
 				service.devFn = func(
 					_ context.Context,
 					_ contract.DevLinkExtensionRequest,
-					actor taskpkg.ActorContext,
+					actor actorpkg.Context,
 				) (contract.ExtensionPayload, error) {
 					record(actor)
 					return contract.ExtensionPayload{Name: "bound"}, nil
@@ -1636,12 +1636,12 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 			path:       "/extensions/bound/reload",
 			body:       []byte(`{"generation_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","workspace_id":"workspace-b"}`),
 			wantStatus: http.StatusOK,
-			configure: func(service *extensionServiceStub, record func(taskpkg.ActorContext)) {
+			configure: func(service *extensionServiceStub, record func(actorpkg.Context)) {
 				service.reloadDevFn = func(
 					_ context.Context,
 					_ string,
 					_ contract.ReloadExtensionRequest,
-					actor taskpkg.ActorContext,
+					actor actorpkg.Context,
 				) (contract.ExtensionPayload, error) {
 					record(actor)
 					return contract.ExtensionPayload{Name: "bound"}, nil
@@ -1653,13 +1653,13 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 			method:     http.MethodGet,
 			path:       "/extensions/bound/logs?workspace=workspace-b",
 			wantStatus: http.StatusOK,
-			configure: func(service *extensionServiceStub, record func(taskpkg.ActorContext)) {
+			configure: func(service *extensionServiceStub, record func(actorpkg.Context)) {
 				service.logsFn = func(
 					_ context.Context,
 					_ string,
 					_ int64,
 					_ string,
-					actor taskpkg.ActorContext,
+					actor actorpkg.Context,
 				) (contract.ExtensionLogsResponse, error) {
 					record(actor)
 					return contract.ExtensionLogsResponse{Logs: []contract.ExtensionLogPayload{}, StreamEpoch: "epoch-a"}, nil
@@ -1670,13 +1670,13 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			var recorded taskpkg.ActorContext
+			var recorded actorpkg.Context
 			service := extensionServiceStub{}
-			testCase.configure(&service, func(actor taskpkg.ActorContext) { recorded = actor })
+			testCase.configure(&service, func(actor actorpkg.Context) { recorded = actor })
 			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 				TransportName: "http",
 				Extensions:    service,
-				TaskActorContextResolver: func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+				ActorContextResolver: func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 					return trustedActor, nil
 				},
 			})
@@ -1713,7 +1713,7 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 				service.devFn = func(
 					_ context.Context,
 					_ contract.DevLinkExtensionRequest,
-					_ taskpkg.ActorContext,
+					_ actorpkg.Context,
 				) (contract.ExtensionPayload, error) {
 					*called = true
 					return contract.ExtensionPayload{Name: "bound"}, nil
@@ -1731,7 +1731,7 @@ func TestDevelopmentExtensionHandlersBindTrustedWorkspace(t *testing.T) {
 					_ context.Context,
 					_ string,
 					_ contract.ReloadExtensionRequest,
-					_ taskpkg.ActorContext,
+					_ actorpkg.Context,
 				) (contract.ExtensionPayload, error) {
 					*called = true
 					return contract.ExtensionPayload{Name: "bound"}, nil
@@ -1798,7 +1798,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 			}
 		}
 		service := extensionServiceStub{
-			updateFn: func(_ context.Context, name string, req contract.UpdateExtensionRequest, _ taskpkg.ActorContext) (contract.ManagedExtensionUpdatePayload, error) {
+			updateFn: func(_ context.Context, name string, req contract.UpdateExtensionRequest, _ actorpkg.Context) (contract.ManagedExtensionUpdatePayload, error) {
 				assertScope(req.Scope, req.WorkspaceID, req.Profile)
 				if string(req.Inputs["team"].Value) != `"updated-team"` {
 					t.Fatal("update lost typed input")
@@ -1808,7 +1808,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 					Status: extensionpkg.MarketplaceUpdateStatusUpdated,
 				}, nil
 			},
-			updateBatchFn: func(_ context.Context, req contract.UpdateExtensionsRequest, _ taskpkg.ActorContext) ([]contract.ManagedExtensionUpdatePayload, error) {
+			updateBatchFn: func(_ context.Context, req contract.UpdateExtensionsRequest, _ actorpkg.Context) ([]contract.ManagedExtensionUpdatePayload, error) {
 				assertScope(req.Scope, req.WorkspaceID, req.Profile)
 				if len(req.Names) != 1 || string(req.Inputs["team"].Value) != `"updated-team"` {
 					t.Fatal("batch lost selected input")
@@ -1850,7 +1850,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 			}
 		}
 		service := extensionServiceStub{
-			installFn: func(_ context.Context, req contract.InstallExtensionRequest, _ taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+			installFn: func(_ context.Context, req contract.InstallExtensionRequest, _ actorpkg.Context) (contract.ExtensionPayload, error) {
 				assertRequest(req)
 				return contract.ExtensionPayload{
 					Name:        "scoped-package",
@@ -1858,7 +1858,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 					WorkspaceID: req.WorkspaceID,
 				}, nil
 			},
-			previewInstallFn: func(_ context.Context, req contract.InstallExtensionRequest, _ taskpkg.ActorContext) (contract.ExtensionInstallPreviewPayload, error) {
+			previewInstallFn: func(_ context.Context, req contract.InstallExtensionRequest, _ actorpkg.Context) (contract.ExtensionInstallPreviewPayload, error) {
 				assertRequest(req)
 				return contract.ExtensionInstallPreviewPayload{Name: "scoped-package"}, nil
 			},
@@ -1903,10 +1903,10 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 		},
 	}, true, time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC))
 
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		"workspace-a",
-		taskpkg.OriginKindCLI,
+		actorpkg.OriginKindCLI,
 		"extension parity",
 	)
 	if err != nil {
@@ -1930,7 +1930,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 		updateBatchFn: func(
 			_ context.Context,
 			_ contract.UpdateExtensionsRequest,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) ([]contract.ManagedExtensionUpdatePayload, error) {
 			return []contract.ManagedExtensionUpdatePayload{
 				{Name: "a-good", Status: extensionpkg.MarketplaceUpdateStatusUpdated},
@@ -1943,7 +1943,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 		devFn: func(
 			_ context.Context,
 			req contract.DevLinkExtensionRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{
 				Name: "parity", WorkspaceID: actor.Scope.WorkspaceID,
@@ -1954,7 +1954,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 			_ context.Context,
 			name string,
 			req contract.ReloadExtensionRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{
 				Name: name, WorkspaceID: actor.Scope.WorkspaceID,
@@ -1966,7 +1966,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 			_ string,
 			_ int64,
 			_ string,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionLogsResponse, error) {
 			return contract.ExtensionLogsResponse{StreamEpoch: "epoch-a", Logs: []contract.ExtensionLogPayload{{
 				Sequence:    1,
@@ -1978,7 +1978,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 		commandsScopedFn: func(
 			_ context.Context,
 			filter string,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionCommandsResponse, error) {
 			if filter != "parity" || actor.Scope.WorkspaceID != "workspace-a" {
 				return contract.ExtensionCommandsResponse{}, fmt.Errorf(
@@ -2005,7 +2005,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 		inventoryFn: func(
 			_ context.Context,
 			name string,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionInventoryPayload, error) {
 			return contract.ExtensionInventoryPayload{
 				Extension: name,
@@ -2020,7 +2020,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 		listSecretsFn: func(
 			_ context.Context,
 			_ string,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionSecretsPayload, error) {
 			return contract.ExtensionSecretsPayload{DeclaredEnv: []string{"API_KEY"}}, nil
 		},
@@ -2028,7 +2028,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 			_ context.Context,
 			_ string,
 			_ contract.SetExtensionSecretsRequest,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionSecretsPayload, error) {
 			return contract.ExtensionSecretsPayload{
 				DeclaredEnv: []string{"API_KEY"}, BoundEnvKeys: []string{"API_KEY"},
@@ -2080,7 +2080,7 @@ func TestExtensionHandlersHaveHTTPUDSParity(t *testing.T) {
 				handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 					TransportName: transport,
 					Extensions:    service,
-					TaskActorContextResolver: func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+					ActorContextResolver: func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 						return actor, nil
 					},
 				})
@@ -2231,7 +2231,7 @@ func TestInstallExtensionReturnsDiagnosticsOverHTTP(t *testing.T) {
 			Extensions: extensionServiceStub{installFn: func(
 				context.Context,
 				contract.InstallExtensionRequest,
-				taskpkg.ActorContext,
+				actorpkg.Context,
 			) (contract.ExtensionPayload, error) {
 				return contract.ExtensionPayload{}, extensionpkg.ValidateUnverifiedSideLoad(
 					"acme/blocked", "local", false, true,
@@ -2299,7 +2299,7 @@ func TestInstallExtensionReturnsDiagnosticsOverHTTP(t *testing.T) {
 				Extensions: extensionServiceStub{installFn: func(
 					context.Context,
 					contract.InstallExtensionRequest,
-					taskpkg.ActorContext,
+					actorpkg.Context,
 				) (contract.ExtensionPayload, error) {
 					return contract.ExtensionPayload{}, fmt.Errorf("install extension: %w", testCase.installErr)
 				}},
@@ -2349,7 +2349,7 @@ func TestInstallExtensionEnableOutcome(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			service := extensionServiceStub{
-				installFn: func(_ context.Context, request contract.InstallExtensionRequest, _ taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+				installFn: func(_ context.Context, request contract.InstallExtensionRequest, _ actorpkg.Context) (contract.ExtensionPayload, error) {
 					if !request.Enable {
 						t.Fatal("enable was not forwarded")
 					}

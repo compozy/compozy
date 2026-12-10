@@ -30,6 +30,9 @@ export function buildRegisteredTool<TInput>(
     ...(options.description?.trim() ? { description: options.description.trim() } : {}),
     ...(options.friendlyVerb?.trim() ? { friendly_verb: options.friendlyVerb.trim() } : {}),
     ...(options.preview?.trim() ? { preview: options.preview.trim() } : {}),
+    ...(options.resultComponent?.trim()
+      ? { result_component: options.resultComponent.trim() }
+      : {}),
     input_schema: inputSchema,
     ...(outputSchema ? { output_schema: outputSchema } : {}),
     input_schema_digest: schemaDigest(inputSchema),

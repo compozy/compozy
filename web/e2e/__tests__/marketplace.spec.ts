@@ -108,7 +108,7 @@ test.describe("Marketplace source catalog", () => {
       await completeOnboardingIfPrompted(appPage);
       const response = await appPage.goto(runtime.url("/marketplace"));
       expect(response?.headers()["content-security-policy"]).toContain(
-        "img-src 'self' data: blob:"
+        "img-src 'self' data: blob: https:"
       );
       const win = appWindow(appPage, "marketplace");
       const assertImages = async () => {

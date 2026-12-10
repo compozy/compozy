@@ -38,9 +38,9 @@ export function useLoopSessionCatalog(workspaceId: string, value: string) {
       : undefined;
   return {
     ...catalog,
+    stale: catalog.placeholder || search !== remoteSearch,
     paging: catalog.paging || search !== remoteSearch,
-    next: search === remoteSearch && catalog.next,
-    previous: search === remoteSearch && catalog.previous,
+    hasMore: search === remoteSearch && catalog.hasMore,
     search,
     setSearch,
     selected: visibleSelection ?? scopedSelection,

@@ -31,6 +31,7 @@ export interface CodeBlockProps extends Omit<React.ComponentProps<"div">, "child
   language?: string;
   showLineNumbers?: boolean;
   showPrompt?: boolean;
+  streaming?: boolean;
   themeMode?: CodeBlockThemeMode;
   truncateLines?: number;
   wrapLines?: boolean;
@@ -173,6 +174,7 @@ function CodeBlock({
   showLineNumbers = false,
   highlightLines,
   highlighted,
+  streaming = false,
   wrapLines = false,
   className,
   ...props
@@ -190,6 +192,7 @@ function CodeBlock({
     highlightLines,
     language,
     prerendered: highlighted !== undefined,
+    streaming,
     themeMode,
     truncateLines,
   });

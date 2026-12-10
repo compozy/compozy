@@ -23,6 +23,14 @@ func (m *Manager) InheritedTranscript(
 	if !sameTranscriptOwner(&meta, child.WorkspaceID, child.ProfileID) {
 		return transcript.Page{}, 0, ErrSessionNotFound
 	}
+	if meta.Lineage != nil && meta.Lineage.Kind == store.LineageKindMove {
+		copied, err := m.readMovedTranscript(child.ID)
+		if err != nil {
+			return transcript.Page{}, 0, fmt.Errorf("%w: %w", ErrInheritedTranscriptUnavailable, err)
+		}
+		page, err := copied.page(query)
+		return page, 1, err
+	}
 	imported := meta.ImportedContext
 	if imported == nil || meta.Derivation == nil || imported.SourceSessionID == child.ID ||
 		meta.Derivation.SourceSessionID != imported.SourceSessionID ||
@@ -59,7 +67,7 @@ func (m *Manager) readInheritedTranscript(
 	if !sameTranscriptOwner(&source, child.WorkspaceID, child.ProfileID) {
 		return transcript.Page{}, ErrInheritedTranscriptUnavailable
 	}
-	if err := m.requireSessionUnarchived(ctx, source.WorkspaceID, sourceID); err != nil {
+	if err := m.requireInheritedSource(ctx, &source); err != nil {
 		return transcript.Page{}, err
 	}
 	epoch, active, err := m.deriveTranscriptEpoch(ctx, sourceID)
@@ -82,15 +90,32 @@ func (m *Manager) readInheritedTranscript(
 	if err != nil {
 		return transcript.Page{}, err
 	}
-	query.ThroughSequence = &through
-	page, err := reader.TranscriptPage(ctx, query)
+	var copied movedTranscript
+	if child.Derivation.ForkedFromMoved && source.Lineage != nil && source.Lineage.Kind == store.LineageKindMove {
+		copied, err = m.readMovedTranscript(sourceID)
+		if err != nil {
+			return transcript.Page{}, fmt.Errorf("%w: %w", ErrInheritedTranscriptUnavailable, err)
+		}
+	}
+	page, err := readInheritedPage(ctx, reader, query, through, imported.SourceGeneration, copied)
 	if err != nil {
 		return transcript.Page{}, err
 	}
-	if page.Generation != imported.SourceGeneration || page.MaxSequence != through {
-		return transcript.Page{}, ErrInheritedTranscriptUnavailable
+	return page, m.requireInheritedSource(ctx, &source)
+}
+
+func (m *Manager) requireInheritedSource(ctx context.Context, source *store.SessionMeta) error {
+	err := m.requireSessionUnarchived(ctx, source.WorkspaceID, source.ID)
+	if errors.Is(err, ErrSessionArchived) {
+		move, moveErr := m.sessionMove(ctx, source.ID)
+		if moveErr != nil {
+			return moveErr
+		}
+		if sealedMoveSource(&move) && sameTranscriptOwner(source, move.WorkspaceID, move.ProfileID) {
+			return nil
+		}
 	}
-	return page, m.requireSessionUnarchived(ctx, source.WorkspaceID, sourceID)
+	return err
 }
 
 func inheritedTranscriptCut(ctx context.Context, child *store.SessionMeta, recorder EventReadCloser) (int64, error) {

@@ -57,13 +57,18 @@ func (n *daemonNativeTools) setSessionArchived(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
+	target, err := n.nativeSessionInWorkspace(ctx, scope, req.ToolID, workspaceID, input.SessionID)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if err := authorizeNativeSubagentChildMutation(scope, req.ToolID, target); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if archived {
+		input.Stop = input.Stop || (target.Lineage != nil && target.Lineage.SpawnRole == store.SubagentSpawnRole)
 		if err := n.refuseCallerArchive(ctx, req.ToolID, scope.SessionID, input); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
-	}
-	if _, err := n.nativeSessionInWorkspace(ctx, scope, req.ToolID, workspaceID, input.SessionID); err != nil {
-		return toolspkg.ToolResult{}, err
 	}
 	manager, ok := n.deps.Sessions.(core.SessionArchiveManager)
 	if !ok {
@@ -96,6 +101,18 @@ func (n *daemonNativeTools) setSessionArchived(
 	}
 	payload := core.SessionPayloadFromInfo(info)
 	return sessionRecordViews.result(req.View, payload)
+}
+
+func authorizeNativeSubagentChildMutation(scope toolspkg.Scope, id toolspkg.ToolID, target *session.Info) error {
+	lineage := target.Lineage
+	if scope.Operator || lineage == nil || lineage.SpawnRole != store.SubagentSpawnRole {
+		return nil
+	}
+	caller := strings.TrimSpace(scope.SessionID)
+	if caller == "" || caller != lineage.ParentSessionID {
+		return nativeSessionOrchestrationError(id, session.ErrSessionNotFound)
+	}
+	return nil
 }
 
 // refuseCallerArchive denies an archive whose stop or tree reaches the caller,
@@ -152,6 +169,9 @@ func (n *daemonNativeTools) sessionArchiveError(
 	}
 	if errors.Is(err, session.ErrSessionTreeContainsCaller) {
 		return nativeSelfTargetError(toolID)
+	}
+	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return core.NativeToolError(toolID, replaced)
 	}
 	if errors.Is(err, session.ErrSessionArchiveStopFailed) {
 		return toolspkg.NewToolError(toolspkg.ErrorCodeSessionArchiveStopFailed, toolID, err.Error(), err)

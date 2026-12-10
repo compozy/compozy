@@ -1,0 +1,60 @@
+---
+title: "compozy session release-checkout"
+description: "Release a worktree kept by a moved session"
+---
+
+## compozy session release-checkout
+
+Release a worktree kept by a moved session
+
+### Synopsis
+
+Remove the worktree that a moved session kept on its old computer. The CLI always reads the release preview first: the path, the size, the files that the target did not receive and the ignored items that are deleted too. It asks before it removes anything. --preview prints the preview and changes nothing. When the worktree changed after the preview, the CLI prints the fresh preview and asks again. The branch stays. Use --computer for a worktree kept on another computer.
+
+```
+compozy session release-checkout <session> [flags]
+```
+
+### Examples
+
+```
+  # Read the preview only
+  compozy session release-checkout sess_abc --preview
+
+  # Remove a worktree kept on devbox
+  compozy session release-checkout sess_abc --computer devbox
+```
+
+### Options
+
+```
+  -h, --help      help for release-checkout
+      --preview   Show the worktree and changes that would be removed
+      --yes       Confirm the initial release preview
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy session release-checkout <session> -o json
+```

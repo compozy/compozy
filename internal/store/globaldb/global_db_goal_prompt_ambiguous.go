@@ -21,14 +21,14 @@ func (g *GoalRepo) MarkAmbiguous(ctx context.Context, req goal.AmbiguousRequest)
 		return err
 	}
 	now := g.now().UTC()
-	return g.withTaskImmediateTransaction(ctx, "mark Goal prompt ambiguous", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "mark Goal prompt ambiguous", func(exec globalSQLExecutor) error {
 		return markGoalPromptAmbiguousWithExecutor(ctx, exec, req, now)
 	})
 }
 
 func markGoalPromptAmbiguousWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AmbiguousRequest,
 	now time.Time,
 ) error {
@@ -61,7 +61,7 @@ func markGoalPromptAmbiguousWithExecutor(
 		return err
 	}
 	if err := requireGoalPromptOwner(
-		&row, req.Key, req.TaskRunID, req.QueueEntryID, req.ExpectedBindingEpoch,
+		&row, req.Key, req.ExecutionID, req.QueueEntryID, req.ExpectedBindingEpoch,
 	); err != nil {
 		return err
 	}
@@ -110,14 +110,14 @@ func markGoalPromptAmbiguousWithExecutor(
 func ambiguousGoalOwnerMatches(checkpoint goal.Checkpoint, req goal.AmbiguousRequest) bool {
 	return checkpoint.ControlEpoch == req.ExpectedControlEpoch &&
 		checkpoint.BindingEpoch == req.ExpectedBindingEpoch &&
-		checkpoint.TaskRunID == strings.TrimSpace(req.TaskRunID) &&
+		checkpoint.ExecutionID == strings.TrimSpace(req.ExecutionID) &&
 		checkpoint.QueueEntryID == strings.TrimSpace(req.QueueEntryID) &&
 		checkpoint.PromptID == strings.TrimSpace(req.PromptID)
 }
 
 func ensureAmbiguousGoalQueueTerminal(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	row *goalPromptRow,
 	req goal.AmbiguousRequest,
 	now time.Time,
@@ -150,7 +150,7 @@ func ensureAmbiguousGoalQueueTerminal(
 
 func finalizeAmbiguousGoalTurn(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AmbiguousRequest,
 	now time.Time,
 ) error {
@@ -167,7 +167,7 @@ func finalizeAmbiguousGoalTurn(
 
 func checkpointAmbiguousGoalPrompt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AmbiguousRequest,
 	now time.Time,
 ) error {
@@ -176,7 +176,7 @@ func checkpointAmbiguousGoalPrompt(
 		LoopRunID: string(req.Key.LoopRunID), Generation: int64(req.Key.Generation),
 		NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 		ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.ExpectedBindingEpoch),
-		TaskRunID: goalNullableString(req.TaskRunID), QueueEntryID: goalNullableString(req.QueueEntryID),
+		ExecutionID: goalNullableString(req.ExecutionID), QueueEntryID: goalNullableString(req.QueueEntryID),
 		PromptID: goalNullableString(req.PromptID),
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func validateGoalAmbiguousRequest(req goal.AmbiguousRequest) error {
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" ||
 		(req.Cause != looppkg.ReasonCodeGoalRecoveryAmbiguous &&
 			req.Cause != looppkg.ReasonCodeGoalControlRevokedInFlight) {

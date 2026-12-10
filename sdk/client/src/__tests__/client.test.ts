@@ -80,7 +80,7 @@ describe("connect and generated resources", () => {
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const request = new Request(input, init);
       requests.push(request);
-      return Response.json(request.url.endsWith("/identity") ? identity : { tasks: [] });
+      return Response.json(request.url.endsWith("/identity") ? identity : { executions: [] });
     };
     const client = await Compozy.connect({ baseUrl, token: "cpz_app_secret", fetch });
     expect(client.daemon).toMatchObject({
@@ -88,8 +88,10 @@ describe("connect and generated resources", () => {
       httpHost: "127.0.0.1",
       httpPort: 2123,
     });
-    expect(await client.tasks.listTasks({ query: { status: "in_progress" } })).toEqual({
-      tasks: [],
+    expect(
+      await client.loops.listLoopExecutionsAggregate({ query: { status: "running" } })
+    ).toEqual({
+      executions: [],
     });
     expect(requests).toHaveLength(2);
     for (const request of requests) {
@@ -164,14 +166,18 @@ describe("connect and generated resources", () => {
     const { client } = await connected(() => {
       throw new TypeError("connection refused");
     });
-    await expect(client.tasks.listTasks()).rejects.toBeInstanceOf(CompozyUnavailableError);
+    await expect(client.loops.listLoopExecutionsAggregate()).rejects.toBeInstanceOf(
+      CompozyUnavailableError
+    );
   });
 
   it("preserves generated operation names, request typing, and OpenAPI response helpers", async () => {
-    const { client } = await connected(() => Response.json({ tasks: [] }));
-    const taskRequest = client.tasks.listTasks({ query: { status: "in_progress" } });
-    expectTypeOf<Awaited<typeof taskRequest>>().toEqualTypeOf<
-      OperationResponse<"listTasks", 200>
+    const { client } = await connected(() => Response.json({ executions: [] }));
+    const executionRequest = client.loops.listLoopExecutionsAggregate({
+      query: { status: "running" },
+    });
+    expectTypeOf<Awaited<typeof executionRequest>>().toEqualTypeOf<
+      OperationResponse<"listLoopExecutionsAggregate", 200>
     >();
     expectTypeOf<CreateSessionResponse["session"]>().toEqualTypeOf<SessionPayload>();
     expectTypeOf<CreateSessionData["body"]>().not.toBeNever();
@@ -181,7 +187,7 @@ describe("connect and generated resources", () => {
       Extract<keyof typeof client.sessions, "streamSession" | "sendSessionPrompt">
     >().toBeNever();
     expectTypeOf(client.appTokens.createAppToken).toBeFunction();
-    await taskRequest;
+    await executionRequest;
     const invalidCreate = () => {
       // @ts-expect-error unknown request properties must not pass the generated contract
       return client.sessions.createSession({ body: { nope: 1 } });

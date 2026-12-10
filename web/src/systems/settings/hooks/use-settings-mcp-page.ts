@@ -8,7 +8,13 @@ import {
   deriveMCPManagementFilter,
   mcpDefinitionKey,
 } from "../lib/mcp-management-target";
-import type { SettingsMCPServerEntry, SettingsMCPServerListFilter } from "../types";
+import { mcpAuthNoticeMatches, mcpAuthNoticeWorkspaceId } from "../lib/mcp-sign-in-notice-target";
+import { deriveMCPAuthFilter } from "../lib/mcp-status-view-model";
+import type {
+  MCPAuthNoticeTarget,
+  SettingsMCPServerEntry,
+  SettingsMCPServerListFilter,
+} from "../types";
 import { useMCPDefinitionAuthorization } from "./use-mcp-definition-authorization";
 import { useMCPEditor } from "./use-mcp-editor";
 import { useMCPRuntimeManagement } from "./use-mcp-runtime-management";
@@ -24,6 +30,12 @@ interface UseMCPServerManagementOptions {
   enabled?: boolean;
   /** A host that owns the search (a route `?q=`) passes it; otherwise the hook keeps its own. */
   search?: { query: string; setQuery: (query: string) => void };
+  /**
+   * The sign-in target a notice opened the page on. It picks the target's project lane, narrows
+   * the list to its name and selects its row until the operator selects another one. A new
+   * target needs a new mount: the host keys the page by it.
+   */
+  focus?: MCPAuthNoticeTarget;
 }
 
 /**
@@ -34,12 +46,15 @@ interface UseMCPServerManagementOptions {
 export function useMCPServerManagement({
   enabled = true,
   search,
+  focus,
 }: UseMCPServerManagementOptions = {}) {
   const workspace = useActiveWorkspace();
   const { destination: profile } = useProfileReadScope();
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(() =>
+    focus ? mcpAuthNoticeWorkspaceId(focus) : null
+  );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [ownQuery, setOwnQuery] = useState("");
+  const [ownQuery, setOwnQuery] = useState(() => focus?.server_name ?? "");
   const query = search?.query ?? ownQuery;
   const setQuery = search?.setQuery ?? setOwnQuery;
   const filter = mcpListFilter(profile, workspaceId);
@@ -76,14 +91,19 @@ export function useMCPServerManagement({
 
   const override = useMCPOverrideEditor();
   const authorization = useMCPDefinitionAuthorization({ enabled });
-  const selected = servers.find(server => mcpDefinitionKey(server) === selectedKey) ?? null;
+  const selected =
+    servers.find(server => mcpDefinitionKey(server) === selectedKey) ??
+    (selectedKey === null && focus
+      ? (servers.find(server => mcpAuthNoticeMatches(server, focus)) ?? null)
+      : null);
   const filteredServers = filterMCPServers(servers, query);
   const edit = (entry: SettingsMCPServerEntry) => {
     if (entry.owner?.startsWith("extension:")) override.openEdit(entry);
     else editor.openEdit(entry);
   };
   const authorize = (entry: SettingsMCPServerEntry, trigger: HTMLElement) => {
-    const target = deriveMCPManagementFilter(entry);
+    // A project profile's own server has no management filter but still signs in.
+    const target = deriveMCPManagementFilter(entry) ?? deriveMCPAuthFilter(entry);
     if (target) authorization.authorize.requestAuthorize(target, entry, trigger);
   };
   const removal = useMCPServerRemoval();
@@ -206,7 +226,7 @@ function mcpEditorProject(
 export type MCPServerManagement = ReturnType<typeof useMCPServerManagement>;
 
 /** Settings › MCP servers: the shared management model plus the Settings page/restart model. */
-export function useSettingsMCPPage() {
+export function useSettingsMCPPage(focus?: MCPAuthNoticeTarget) {
   const page = useSettingsPage({ currentSlug: "mcp" });
-  return { ...useMCPServerManagement(), page };
+  return { ...useMCPServerManagement({ focus }), page };
 }

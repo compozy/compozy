@@ -85,6 +85,8 @@ export const LOOP_RUN_EVENT_KINDS = [
   "node_amended",
   "branch_pruned",
   "run_forked",
+  "execution.completed",
+  "execution.failed",
 ] as const;
 
 export type LoopRunEventKindValue = (typeof LOOP_RUN_EVENT_KINDS)[number];
@@ -149,21 +151,12 @@ export const LOOP_RUN_LIFECYCLE_EVENT_KINDS = [
 ] as const;
 
 export const LOOP_WATCH_EVENT_KINDS = [
-  "task.status_changed",
-  "task.blocked",
-  "task.unblocked",
-  "task.needs_attention",
-  "task.recovered",
-  "task.run.completed",
-  "task.run.failed",
   "loop.terminal",
   "loop.node.terminal",
+  "loop.execution.completed",
+  "loop.execution.failed",
   "automation.run.completed",
   "automation.run.failed",
-  "coordinator.spawned",
-  "coordinator.decision",
-  "coordinator.stopped",
-  "coordinator.failed",
   "event.post_record",
 ] as const;
 

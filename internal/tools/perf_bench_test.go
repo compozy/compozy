@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
 )
 
@@ -81,6 +82,54 @@ func BenchmarkCachedMCPExternalProjectionObservation(b *testing.B) {
 			b.Fatal("idle fingerprint changed")
 		}
 	}
+}
+
+// A temporary credential can disappear between two reads of the same catalog.
+func BenchmarkMCPDiscoverySecretRotation(b *testing.B) {
+	const value = "benchmark-transient-credential"
+	source := SourceRef{Kind: SourceMCP, Owner: "bench", RawServerName: "bench", Scope: "user"}
+	catalog := mcpDiscoverySnapshot{source: source}
+	for i := range 64 {
+		raw := MCPToolDescriptor{
+			RawName: fmt.Sprintf("search_%02d", i), ReadOnly: true, Description: value,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`),
+		}
+		descriptor, err := mcpRegistryDescriptor(source, raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		catalog.raw = append(catalog.raw, raw)
+		catalog.descriptors = append(catalog.descriptors, descriptor)
+	}
+	b.Run("Recurring", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			release := redact.RegisterRequiredSecret(value)
+			masked := catalog.currentDescriptors()
+			release()
+			plain := catalog.currentDescriptors()
+			if len(masked) != 64 || masked[0].Description != redact.Marker ||
+				len(plain) != 64 || plain[0].Description != value {
+				b.Fatal("catalog descriptions did not follow the active credential")
+			}
+		}
+	})
+	b.Run("Distinct", func(b *testing.B) {
+		b.Cleanup(redact.RegisterRequiredSecret(value))
+		sequence := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			sequence++
+			release := redact.RegisterRequiredSecret(fmt.Sprintf("unrelated-request-%d", sequence))
+			during := catalog.currentDescriptors()
+			release()
+			after := catalog.currentDescriptors()
+			if len(during) != 64 || len(after) != 64 ||
+				during[0].Description != redact.Marker || after[0].Description != redact.Marker {
+				b.Fatal("catalog descriptions lost redaction during credential rotation")
+			}
+		}
+	})
 }
 
 func BenchmarkSourceKindString(b *testing.B) {
@@ -205,6 +254,92 @@ func BenchmarkRuntimeRegistryNativeSessionProjection(b *testing.B) {
 				}
 				if len(views) != allowed {
 					b.Fatalf("SessionProjection() returned %d tools, want %d", len(views), allowed)
+				}
+			}
+		})
+	}
+}
+
+type benchMCPExecutor struct {
+	*fakeMCPExecutor
+}
+
+func (b *benchMCPExecutor) CallTool(
+	_ context.Context,
+	_ SourceRef,
+	_ MCPToolCallRequest,
+) (ToolResult, error) {
+	return ToolResult{Preview: "ok"}, nil
+}
+
+func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
+	nativeTools := make([]NativeTool, 128)
+	for i := range nativeTools {
+		descriptor := validDescriptor()
+		descriptor.ID = ToolID(fmt.Sprintf("compozy__native_%03d", i))
+		descriptor.Backend.NativeName = fmt.Sprintf("native_%03d", i)
+		descriptor.InputSchema = json.RawMessage(`{"type":"object"}`)
+		nativeTools[i] = NativeTool{
+			Descriptor: descriptor,
+			Call: func(context.Context, Scope, CallRequest) (ToolResult, error) {
+				return ToolResult{Preview: "ok"}, nil
+			},
+		}
+	}
+	nativeProvider, err := NewNativeProvider(nativeTools[0].Descriptor.Source, nativeTools...)
+	if err != nil {
+		b.Fatalf("NewNativeProvider() error = %v", err)
+	}
+	mcpDescriptors := make([]MCPToolDescriptor, 64)
+	for i := range mcpDescriptors {
+		mcpDescriptors[i] = MCPToolDescriptor{
+			RawName:     fmt.Sprintf("op_%02d", i),
+			ReadOnly:    true,
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		}
+	}
+	executor := &benchMCPExecutor{fakeMCPExecutor: newFakeMCPExecutor(mcpDescriptors)}
+	sources := make([]SourceRef, 4)
+	for i := range sources {
+		name := fmt.Sprintf("server_%02d", i)
+		sources[i] = SourceRef{Kind: SourceMCP, Owner: name, RawServerName: name, Scope: "user"}
+	}
+	mcpProvider, err := NewMCPProvider(MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+		return sources, nil
+	}), executor, executor)
+	if err != nil {
+		b.Fatalf("NewMCPProvider() error = %v", err)
+	}
+	scope := Scope{ProfileID: "profile", WorkspaceID: "workspace-1", SessionID: "session-1"}
+	listed, err := mcpProvider.List(b.Context(), scope)
+	if err != nil || len(listed) != len(sources)*len(mcpDescriptors) {
+		b.Fatalf("warm MCP provider len=%d err=%v", len(listed), err)
+	}
+	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	inputs.ExternalDefault = ExternalDefaultEnabled
+	registry, err := NewRegistry(
+		WithProviders(nativeProvider, mcpProvider),
+		WithPolicyInputs(inputs, ToolsetCatalog{}),
+	)
+	if err != nil {
+		b.Fatalf("NewRegistry() error = %v", err)
+	}
+	ctx := WithCachedMCPProjection(b.Context())
+	for _, tc := range []struct {
+		name   string
+		toolID ToolID
+	}{
+		{name: "Native", toolID: "compozy__native_064"},
+		{name: "MCP", toolID: "mcp__server_02__op_32"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := CallRequest{ToolID: tc.toolID, Input: json.RawMessage(`{}`)}
+			b.ReportAllocs()
+			for b.Loop() {
+				res, callErr := registry.Call(ctx, scope, req)
+				if callErr != nil || res.Preview != "ok" {
+					b.Fatalf("Call(%s) = (%+v, %v)", tc.toolID, res, callErr)
 				}
 			}
 		})

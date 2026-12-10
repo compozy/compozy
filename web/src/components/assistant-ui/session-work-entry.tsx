@@ -1,15 +1,24 @@
-import { PermissionDataPart, SessionToolCallRow, ThinkingBlock } from "@/systems/session";
+import { cn } from "@compozy/ui";
+
+import {
+  ComponentBlockRow,
+  PermissionDataPart,
+  SessionToolCallRow,
+  ThinkingBlock,
+} from "@/systems/session";
 import {
   useOptionalSessionNavigationTarget,
   useRevealHold,
 } from "./hooks/session-navigation-target-context";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
+import { toolComponentOf } from "./session-timeline-components";
 import { toolMessageFromPart } from "./session-timeline-tool-message";
 import {
   isStreamingState,
   isInterruptedState,
   type SessionTimelineDataPart,
   type SessionWorkApprovals,
+  type SessionWorkComponents,
   type SessionWorkEntry,
 } from "./session-timeline.logic";
 
@@ -22,10 +31,30 @@ function SessionWorkApprovalReceipt({ part }: { part: SessionTimelineDataPart })
   );
 }
 
+/**
+ * A card, skeleton, or failure notice directly under its tool row (S1), visible
+ * without opening the row. A notice sits closer to the row than a card.
+ */
+function SessionWorkComponent({ part }: { part: SessionTimelineDataPart }) {
+  const component = toolComponentOf(part);
+  if (!component) return null;
+  const notice = component.status !== "pending" && component.block === null;
+  return (
+    <div
+      className={cn("min-w-0 pl-transcript-detail-indent", notice ? "mt-1" : "mt-2")}
+      data-part-index={part.partIndex}
+      data-slot="transcript-attached-block"
+    >
+      <ComponentBlockRow part={component} />
+    </div>
+  );
+}
+
 /** Render the original part; grouping never replaces its detail or copy actions. */
 export function SessionWorkEntryView({
   entry,
   approvals,
+  components,
   active,
   turnFailed,
   disclosed = false,
@@ -34,6 +63,8 @@ export function SessionWorkEntryView({
   entry: SessionWorkEntry;
   /** Receipts of the row's calls; this entry draws its own under the tool. */
   approvals?: SessionWorkApprovals;
+  /** Cards of the row's calls; this entry draws its own under the tool. */
+  components?: SessionWorkComponents;
   active: boolean;
   turnFailed: boolean;
   disclosed?: boolean;
@@ -78,6 +109,9 @@ export function SessionWorkEntryView({
       />
       {approvals?.get(entry.toolCallId)?.map(part => (
         <SessionWorkApprovalReceipt key={part.id} part={part} />
+      ))}
+      {components?.get(entry.toolCallId)?.map(part => (
+        <SessionWorkComponent key={part.id} part={part} />
       ))}
     </>
   );

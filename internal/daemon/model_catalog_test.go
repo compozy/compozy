@@ -238,6 +238,31 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		if request := probe.LastRequest(t); request.ProviderID != overlay {
 			t.Fatalf("probe provider = %q", request.ProviderID)
 		}
+		callsBeforeDisable := probe.CallCount()
+		provider := cfg.Providers[overlay]
+		provider.Enabled = new(false)
+		cfg.Providers[overlay] = provider
+		if err := runtime.ReconcileConfig(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+		statuses, err := runtime.Refresh(ctx, modelcatalog.RefreshOptions{ProviderID: overlay, Force: true})
+		if err != nil {
+			t.Fatalf("Refresh(disabled overlay) error = %v", err)
+		}
+		if status, ok := findSourceStatus(statuses, modelcatalog.SourceKindProviderLiveID(overlay)); ok {
+			t.Errorf("disabled overlay still reports a live source: %#v", status)
+		}
+		if calls := probe.CallCount(); calls != callsBeforeDisable {
+			t.Errorf("discovery calls after disable = %d, want %d", calls, callsBeforeDisable)
+		}
+		provider.Enabled = nil
+		cfg.Providers[overlay] = provider
+		if err := runtime.ReconcileConfig(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if calls := probe.CallCount(); calls != callsBeforeDisable+1 {
+			t.Errorf("discovery calls after re-enable = %d, want %d", calls, callsBeforeDisable+1)
+		}
 		if err := runtime.ReconcileConfig(ctx, &compozyconfig.Config{}); err != nil {
 			t.Fatal(err)
 		}
@@ -2851,6 +2876,7 @@ func newBlockingModelCatalogListService() *blockingModelCatalogListService {
 }
 
 type recordingModelCatalogService struct {
+	listCalls    int
 	models       []modelcatalog.Model
 	refreshCalls int
 	lastRefresh  modelcatalog.RefreshOptions
@@ -3214,6 +3240,7 @@ func (s *recordingModelCatalogService) ListModels(
 	_ context.Context,
 	opts modelcatalog.ListOptions,
 ) ([]modelcatalog.Model, error) {
+	s.listCalls++
 	s.lastList = opts
 	return append([]modelcatalog.Model(nil), s.models...), nil
 }

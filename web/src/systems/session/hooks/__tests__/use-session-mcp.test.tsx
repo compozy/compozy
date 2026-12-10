@@ -52,6 +52,7 @@ vi.mock("@/systems/settings", () => ({
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 
 import {
+  deriveMCPAuthFilter,
   useAllowMCPServer,
   useMCPDefinitionAuthorization,
   useSettingsMCPServers,
@@ -366,6 +367,98 @@ describe("useSessionMCPActions", () => {
     act(() => result.current.allow(sessionMCPRowFixture({ name: "x", state: "waiting_approval" })));
     expect(onUnresolved).toHaveBeenCalledOnce();
     expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("Should start sign-in for an unconfigured manual OAuth server and close any open issue panel", () => {
+    const { authorize } = stubSettings();
+    const onUnresolved = vi.fn();
+    const notionEntry = {
+      name: "notion",
+      owner: "manual",
+      transport: "http",
+      url: "https://mcp.notion.com/mcp",
+      auth_status: { status: "unconfigured", token_present: false },
+    } as unknown as SettingsMCPServerEntry;
+    vi.mocked(useSettingsMCPServers).mockReturnValue({
+      isPending: false,
+      data: { mcp_servers: [notionEntry] },
+    } as unknown as ReturnType<typeof useSettingsMCPServers>);
+    vi.mocked(deriveMCPAuthFilter).mockReturnValue({ scope: "user" });
+    const failedRow = sessionMCPFailedFixture.compozy_servers[0]!;
+    const signInRow = sessionMCPRowFixture({
+      name: "notion",
+      owner: "",
+      state: "needs_sign_in",
+      transport: "http",
+    });
+    const data = sessionMCPFixture({ compozy: [signInRow, failedRow] });
+
+    const { result } = renderHook(
+      () =>
+        useSessionMCPActions({
+          workspaceId: "ws_project",
+          sessionId: "sess-project",
+          profile: undefined,
+          data,
+          enabled: true,
+          onUnresolved,
+        }),
+      { wrapper: wrapper() }
+    );
+
+    act(() => result.current.act(failedRow, "check", document.createElement("button")));
+    expect(result.current.panel?.kind).toBe("check");
+
+    const trigger = document.createElement("button");
+    act(() => result.current.act(signInRow, "sign_in", trigger));
+    expect(result.current.panel).toBeNull();
+    expect(onUnresolved).not.toHaveBeenCalled();
+    expect(authorize.requestAuthorize).toHaveBeenCalledExactlyOnceWith(
+      { scope: "user" },
+      notionEntry,
+      trigger
+    );
+  });
+
+  it("Should close the issue panel when Check again discovers the server needs sign-in", async () => {
+    stubSettings();
+    const failedRow = sessionMCPRowFixture({
+      name: "notion",
+      owner: "manual",
+      state: "failed",
+      transport: "http",
+      reason: "Waiting for tool discovery",
+    });
+    const initial = sessionMCPFixture({ compozy: [failedRow] });
+    const needsSignIn = sessionMCPFixture({
+      compozy: [
+        {
+          ...failedRow,
+          state: "needs_sign_in",
+          reason: "Sign in to notion in CompozyOS",
+        },
+      ],
+    });
+    httpServer.use(
+      http.post("*/api/workspaces/:workspace/sessions/:session/mcp/servers/:name/check", () =>
+        HttpResponse.json(needsSignIn)
+      )
+    );
+    const queryClient = cachedClient(initial);
+
+    const { result } = renderHook(() => useActionsOverCache({}), {
+      wrapper: wrapper(queryClient),
+    });
+
+    act(() => result.current.act(failedRow, "check", document.createElement("button")));
+    expect(result.current.panel?.kind).toBe("check");
+    act(() => result.current.check({ name: "notion", owner: "manual" }));
+
+    await waitFor(() => expect(result.current.panel).toBeNull());
+    expect(result.current.panelStillFailing).toBe(false);
+    expect(queryClient.getQueryData(sessionKeys.mcp("ws_project", "sess-project"))).toEqual(
+      needsSignIn
+    );
   });
 
   it("Should end a running sign-in when another row's Sign in has no definition and goes to Settings", () => {

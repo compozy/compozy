@@ -12,7 +12,7 @@ import (
 
 func (g *LoopRepo) resolveExpiredWaitRoute(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	due *dueWaitEscalation,
 	now time.Time,
 ) error {
@@ -53,7 +53,7 @@ func (g *LoopRepo) resolveExpiredWaitRoute(
 		return err
 	}
 	result, err = exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'succeeded',
-		output_ref = ?, task_run_id = NULL, next_attempt_at = NULL,
+		output_ref = ?, execution_id = NULL, next_attempt_at = NULL,
 		first_scheduled_at = ?, epoch = epoch + 1
 		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
 		AND status = 'waiting' AND epoch = ?`, looppkg.WaitExpiryRouteOutputRef(route),
@@ -72,7 +72,7 @@ func (g *LoopRepo) resolveExpiredWaitRoute(
 		loopRunEventNodeWaitResumed, expiredWaitResumeEventPayload(due, route, payload), now); err != nil {
 		return err
 	}
-	_, _, err = g.reserveLoopCoordinatorRunWithExecutor(
+	_, _, err = g.reserveLoopCoordinatorExecutionWithExecutor(
 		ctx, exec, due.run, looppkg.WaitExpiryOrigin(route), now, "",
 		fmt.Sprintf("loop.wait.expiry.%s.%d.%s.%d.%d", due.run.ID, due.wait.Generation,
 			due.wait.NodeID, due.wait.ItemIndex, due.wait.IssuedEpoch),
@@ -82,7 +82,7 @@ func (g *LoopRepo) resolveExpiredWaitRoute(
 
 func expireLoopRequestWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	due *dueWaitEscalation,
 	now time.Time,
 ) error {
@@ -107,7 +107,7 @@ func expireLoopRequestWithExecutor(
 
 func (g *LoopRepo) resolveExpiredApprovalRoute(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	due *dueWaitEscalation,
 	route string,
 	payload []byte,
@@ -138,7 +138,7 @@ func (g *LoopRepo) resolveExpiredApprovalRoute(
 		loopRunEventNodeWaitResumed, expiredWaitResumeEventPayload(due, route, payload), now); err != nil {
 		return err
 	}
-	_, _, err = g.reserveLoopCoordinatorRunWithExecutor(
+	_, _, err = g.reserveLoopCoordinatorExecutionWithExecutor(
 		ctx, exec, due.run, looppkg.WaitExpiryOrigin(route), now, "",
 		fmt.Sprintf("loop.wait.expiry.%s.%d.%s.%d.%d", due.run.ID, due.wait.Generation,
 			due.wait.NodeID, due.wait.ItemIndex, due.wait.IssuedEpoch),

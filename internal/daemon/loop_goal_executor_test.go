@@ -18,11 +18,11 @@ import (
 	eventspkg "github.com/compozy/compozy/internal/events"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
@@ -847,7 +847,7 @@ type managedLifecycleClaimStore struct {
 	entryErr       error
 	entryErrAfter  int
 	entryCalls     int
-	taskRun        taskpkg.Run
+	exec           execution.Execution
 	run            looppkg.Run
 	checkpoint     goalpkg.Checkpoint
 	claimed        goalpkg.ClaimedPrompt
@@ -877,7 +877,7 @@ func newManagedLifecycleClaimStore() (*managedLifecycleClaimStore, session.Manag
 			RunGeneration: &runGeneration, OwnerEpoch: &controlEpoch, BindingEpoch: &bindingEpoch,
 			PromptID: owner.PromptID, PromptKind: owner.PromptKind, PromptAttempt: owner.PromptAttempt,
 		},
-		taskRun: taskpkg.Run{
+		exec: execution.Execution{
 			ID: owner.TaskRunID, LoopRunID: owner.LoopRunID,
 			Metadata: json.RawMessage(
 				`{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":2}`,
@@ -886,7 +886,7 @@ func newManagedLifecycleClaimStore() (*managedLifecycleClaimStore, session.Manag
 		run: looppkg.Run{ID: key.LoopRunID, WorkspaceID: key.WorkspaceID},
 		checkpoint: goalpkg.Checkpoint{
 			Key: key, ControlEpoch: controlEpoch, BindingEpoch: bindingEpoch,
-			TaskRunID: owner.TaskRunID, QueueEntryID: owner.QueueEntryID,
+			ExecutionID: owner.TaskRunID, QueueEntryID: owner.QueueEntryID,
 			PromptID: owner.PromptID, PromptKind: owner.PromptKind, PromptAttempt: owner.PromptAttempt,
 			SessionID: owner.SessionID, BindingHandle: "goal:claim", Phase: "queued", Status: "active",
 			TurnLimit: 3, ContextState: loopManagedContextStateUnknown, ContextNudgeRatio: 0.8,
@@ -905,8 +905,8 @@ func (s *managedLifecycleClaimStore) GetSessionInputQueueEntryByID(
 	return s.entry, nil
 }
 
-func (s *managedLifecycleClaimStore) GetTaskRun(context.Context, string) (taskpkg.Run, error) {
-	return s.taskRun, nil
+func (s *managedLifecycleClaimStore) GetExecution(context.Context, string) (execution.Execution, error) {
+	return s.exec, nil
 }
 
 func (s *managedLifecycleClaimStore) GetLoopRunByID(context.Context, looppkg.RunID) (looppkg.Run, error) {
@@ -1095,4 +1095,49 @@ type daemonGoalWaitReaderFunc func(context.Context, looppkg.ActionSessionBinding
 
 func (f daemonGoalWaitReaderFunc) HasLiveWait(ctx context.Context, binding looppkg.ActionSessionBinding) (bool, error) {
 	return f(ctx, binding)
+}
+
+type liveGoalCommandReader struct {
+	staticLoopSessionEventReader
+	target *session.Session
+}
+
+func (r liveGoalCommandReader) Get(string) (*session.Session, bool) { return r.target, r.target != nil }
+
+func TestGoalStoredCompactionCommands(t *testing.T) {
+	t.Parallel()
+	reader := liveGoalCommandReader{
+		events: []store.SessionEvent{managedGoalContextEvent(t, 1,
+			acp.AgentEvent{Type: acp.EventTypeAvailableCommands, Title: acp.SystemEventTitleAvailableCommandsUpdate}.
+				WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compress"}}))},
+	}
+	reader.target = &session.Session{State: session.StateStopped}
+	runtime := loopGoalContextRuntime{sessions: reader}
+	got, ok, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || got != "compress" || !ok {
+		t.Fatalf("stopped fallback = %q/%v/%v", got, ok, err)
+	}
+	reader.target = nil
+	runtime = loopGoalContextRuntime{sessions: reader}
+	got, ok, err = runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || got != "compress" || !ok {
+		t.Fatalf("fallback = %q/%v/%v", got, ok, err)
+	}
+}
+
+func TestGoalIdleReleasedCompactionCommands(t *testing.T) {
+	t.Parallel()
+	// Idle release preserves the active session and its commands but removes the process.
+	reader := liveGoalCommandReader{
+		target: &session.Session{
+			State:              session.StateActive,
+			RuntimeStatus:      session.RuntimeStatusUnbound,
+			AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "compact"}},
+		},
+	}
+	runtime := loopGoalContextRuntime{sessions: reader}
+	command, supported, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || !supported || command != "compact" {
+		t.Fatalf("idle-released command = %q/%v/%v", command, supported, err)
+	}
 }

@@ -5,22 +5,22 @@ import (
 	"errors"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type loopParentClosePostCommit struct {
 	state *bootState
 }
 
-var _ taskpkg.CoordinatorPostCommitHandler = loopParentClosePostCommit{}
+var _ looppkg.CoordinatorPostCommitHandler = loopParentClosePostCommit{}
 
 func (h loopParentClosePostCommit) ApplyCoordinatorPostCommit(
 	ctx context.Context,
-	specs []taskpkg.CoordinatorParentCloseSpec,
-	laneCancels []taskpkg.CoordinatorLaneCancelSpec,
-	actor taskpkg.ActorContext,
+	specs []looppkg.CoordinatorParentCloseSpec,
+	laneCancels []looppkg.CoordinatorLaneCancelSpec,
+	actor actorpkg.Context,
 ) error {
 	if len(specs) == 0 && len(laneCancels) == 0 {
 		return nil
@@ -34,8 +34,8 @@ func (h loopParentClosePostCommit) ApplyCoordinatorPostCommit(
 	}
 	var errs []error
 	controller := loopCancellationSessionController{sessions: h.state.sessions}
-	for _, raw := range laneCancels {
-		spec := raw.Normalize()
+	for idx := range laneCancels {
+		spec := laneCancels[idx].Normalize()
 		reason := "fan-out strategy canceled " + spec.NodeID + "/" + fmt.Sprint(spec.ItemIndex)
 		for _, sessionID := range spec.SessionIDs {
 			if err := controller.StopLoopSession(ctx, sessionID, reason); err != nil {
@@ -43,8 +43,8 @@ func (h loopParentClosePostCommit) ApplyCoordinatorPostCommit(
 			}
 		}
 	}
-	for _, raw := range specs {
-		spec := raw.Normalize()
+	for idx := range specs {
+		spec := specs[idx].Normalize()
 		reason := "parent Loop run " + spec.ParentLoopRunID + " closed"
 		workspaceID, err := parentCloseWorkspace(ctx, api, spec)
 		if err != nil {
@@ -76,7 +76,7 @@ func (h loopParentClosePostCommit) ApplyCoordinatorPostCommit(
 func parentCloseWorkspace(
 	ctx context.Context,
 	api *daemonLoopAPIService,
-	spec taskpkg.CoordinatorParentCloseSpec,
+	spec looppkg.CoordinatorParentCloseSpec,
 ) (looppkg.WorkspaceID, error) {
 	run, err := api.persistence.GetLoopRunByID(ctx, looppkg.RunID(spec.ChildLoopRunID))
 	if err != nil {

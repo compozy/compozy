@@ -75,6 +75,14 @@ func (e *localDatabaseOpenError) errorPayload() contract.ErrorPayload {
 }
 
 func localDatabaseMigrationDiagnostic(err error) (code string, title string) {
+	if upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err); ok {
+		switch upgradeErr.Code {
+		case store.SQLiteUpgradeInProgress:
+			return store.SQLiteUpgradeInProgress, "Database upgrade in progress"
+		case store.SQLiteUpgradePending:
+			return store.SQLiteUpgradePending, "Database upgrade pending"
+		}
+	}
 	switch {
 	case errors.Is(err, store.ErrLegacyDatabase):
 		return diagnosticcontract.CodeLegacyDatabase, "Legacy database refused"

@@ -101,7 +101,7 @@ func guardSideSource(ctx context.Context, exec globalSQLExecutor, receipt store.
 			(source.Lineage.Kind == store.LineageKindSide || source.Lineage.Kind == store.LineageKindSpawn)) {
 		return fmt.Errorf("store: invalid side chat source")
 	}
-	return nil
+	return guardSessionReplacement(ctx, sqlcgen.New(exec), source.ID, false)
 }
 
 var _ store.SessionSideStore = (*SessionRepo)(nil)

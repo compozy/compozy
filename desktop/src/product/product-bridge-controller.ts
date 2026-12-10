@@ -4,12 +4,14 @@ import {
   PRODUCT_IPC_CHANNEL,
   isProductMethod,
   validProductParams,
+  type AttentionBadgeParams,
   type GlobalShortcutBinding,
   type OpenWithParams,
   type OpenInEditorParams,
   type PickDirectoryParams,
   type ThemePreference,
 } from "./product-contract";
+import type { AttentionBadge } from "./attention-badge";
 import type { DirectoryDialog } from "./directory-dialog";
 import type { FileOpener } from "./file-opener";
 import { GlobalShortcutPolicy } from "../shortcuts/global-shortcut-policy";
@@ -48,6 +50,7 @@ export class ProductBridgeController {
   readonly #theme: Pick<WindowTheme, "set">;
   readonly #directories: DirectoryDialog;
   readonly #files: FileOpener;
+  readonly #badge: Pick<AttentionBadge, "report" | "clear">;
   readonly #productTarget: () => ProductTarget | null;
 
   constructor(options: {
@@ -56,6 +59,7 @@ export class ProductBridgeController {
     theme: Pick<WindowTheme, "set">;
     directories: DirectoryDialog;
     files: FileOpener;
+    badge: Pick<AttentionBadge, "report" | "clear">;
     productTarget: () => ProductTarget | null;
   }) {
     this.#ipcMain = options.ipcMain;
@@ -63,6 +67,7 @@ export class ProductBridgeController {
     this.#theme = options.theme;
     this.#directories = options.directories;
     this.#files = options.files;
+    this.#badge = options.badge;
     this.#productTarget = options.productTarget;
   }
 
@@ -82,6 +87,14 @@ export class ProductBridgeController {
       if (method === "dialog.pick_directory") {
         const { default_path } = params as PickDirectoryParams;
         return { path: await this.#directories.pick(event.sender, default_path) };
+      }
+      if (method === "attention.set_badge") {
+        if (!isProductMainFrame(event, this.#productTarget())) {
+          throw new Error("The product action is not allowed from this frame.");
+        }
+        const { count } = params as AttentionBadgeParams;
+        this.#badge.report(count, event.sender);
+        return { count };
       }
       if (
         method === "files.open_in_editor" ||
@@ -109,5 +122,6 @@ export class ProductBridgeController {
   unregister(): void {
     this.#ipcMain.removeHandler(PRODUCT_IPC_CHANNEL);
     this.#shortcuts.unregisterAll();
+    this.#badge.clear();
   }
 }

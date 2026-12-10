@@ -1,35 +1,16 @@
 package store
 
 import (
-	"errors"
-	"fmt"
 	"strings"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
-var ErrReadScopeInvalid = errors.New("store: read scope is invalid")
+// Phase 1-2 bridge: ReadScope moved to internal/actor; keep alias for existing store callers.
+var ErrReadScopeInvalid = actorpkg.ErrReadScopeInvalid
 
 // ReadScope selects exactly one profile or the explicit labeled aggregate.
-type ReadScope struct {
-	ProfileID   string
-	AllProfiles bool
-}
-
-// Validate rejects every implicit or contradictory read boundary.
-func (s ReadScope) Validate() error {
-	profileID := strings.TrimSpace(s.ProfileID)
-	if s.AllProfiles && profileID != "" {
-		return fmt.Errorf("%w: aggregate read forbids profile id", ErrReadScopeInvalid)
-	}
-	if !s.AllProfiles && profileID == "" {
-		return fmt.Errorf("%w: scoped read requires profile id", ErrReadScopeInvalid)
-	}
-	return nil
-}
-
-// Matches reports whether an owner belongs to this validated read boundary.
-func (s ReadScope) Matches(profileID string) bool {
-	return s.AllProfiles || strings.TrimSpace(profileID) == strings.TrimSpace(s.ProfileID)
-}
+type ReadScope = actorpkg.ReadScope
 
 // ReadScopeClause builds the SQL predicate for a validated scope. Invalid
 // input produces an always-false predicate as a second fail-closed guard.

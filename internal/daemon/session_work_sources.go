@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -22,6 +23,31 @@ type sessionWorkSources struct {
 	state   *bootState
 	manager *session.Manager
 	now     func() time.Time
+}
+
+type workStatusCacheKey struct{ id string }
+type workStatusCacheValue struct {
+	info *session.Info
+	err  error
+}
+
+type workLoopCacheKey struct{ id string }
+type workLoopCacheValue struct {
+	rows []looppkg.SessionWork
+	err  error
+}
+
+func (s sessionWorkSources) cachedSessionStatus(ctx context.Context, id string) (*session.Info, error) {
+	cache := session.WorkInspectionCacheFromContext(ctx)
+	key := workStatusCacheKey{id: id}
+	if raw, ok := cache.Get(key); ok {
+		if cached, valid := raw.(workStatusCacheValue); valid {
+			return cached.info, cached.err
+		}
+	}
+	info, err := storedSessionStatus(ctx, s.manager, id)
+	cache.Set(key, workStatusCacheValue{info: info, err: err})
+	return info, err
 }
 
 func (s sessionWorkSources) tools(ctx context.Context, id string) ([]session.WorkSignal, error) {
@@ -43,7 +69,7 @@ func (s sessionWorkSources) tools(ctx context.Context, id string) ([]session.Wor
 }
 
 func (s sessionWorkSources) children(ctx context.Context, id string) ([]session.WorkSignal, error) {
-	parent, err := storedSessionStatus(ctx, s.manager, id)
+	parent, err := s.cachedSessionStatus(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -151,28 +177,31 @@ func (s sessionWorkSources) childDelegationFinished(ctx context.Context, id, rol
 }
 
 func (s sessionWorkSources) leases(ctx context.Context, id string) ([]session.WorkSignal, error) {
-	if s.state.tasks == nil {
-		return nil, errors.New("task store is unavailable")
+	if s.state.loops == nil || s.state.loops.store == nil {
+		return nil, errors.New("execution store is unavailable")
 	}
-	info, err := storedSessionStatus(ctx, s.manager, id)
+	info, err := s.cachedSessionStatus(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.state.tasks.store.ListTaskRuns(ctx, taskpkg.RunQuery{
-		ReadScope: store.ReadScope{ProfileID: info.ProfileID}, SessionID: id,
-	})
+	rows, err := s.state.loops.store.ListExecutionsBySession(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	profileID := strings.TrimSpace(info.ProfileID)
 	result := make([]session.WorkSignal, 0)
 	for i := range rows {
 		row := &rows[i]
-		switch row.Status {
-		case taskpkg.TaskRunStatusClaimed, taskpkg.TaskRunStatusStarting, taskpkg.TaskRunStatusRunning:
+		if profileID != "" && strings.TrimSpace(row.ProfileID) != profileID {
+			continue
+		}
+		switch row.Status.Normalize() {
+		case execution.StatusClaimed, execution.StatusStarting, execution.StatusRunning:
 			if row.LeaseUntil.IsZero() {
 				continue
 			}
-			result = append(result, session.WorkSignal{Kind: session.WorkSignalTaskLease,
+			result = append(result, session.WorkSignal{
+				Kind:  session.WorkSignalTaskLease,
 				Since: row.ClaimedAt, Ref: row.ID, ValidUntil: row.LeaseUntil,
 			})
 		}
@@ -181,19 +210,35 @@ func (s sessionWorkSources) leases(ctx context.Context, id string) ([]session.Wo
 }
 
 func (s sessionWorkSources) loopWork(ctx context.Context, id string) ([]looppkg.SessionWork, error) {
+	cache := session.WorkInspectionCacheFromContext(ctx)
+	key := workLoopCacheKey{id: id}
+	if raw, ok := cache.Get(key); ok {
+		if cached, valid := raw.(workLoopCacheValue); valid {
+			return cached.rows, cached.err
+		}
+	}
 	reader, ok := s.state.registry.(sessionLoopWorkReader)
 	if !ok {
 		return nil, errors.New("loop work store is unavailable")
 	}
-	info, err := storedSessionStatus(ctx, s.manager, id)
+	info, err := s.cachedSessionStatus(ctx, id)
 	if err != nil {
+		cache.Set(key, workLoopCacheValue{err: err})
 		return nil, err
 	}
 	var judgeRunID looppkg.RunID
-	if s.state.tasks != nil && s.state.tasks.loopJudges != nil {
-		judgeRunID = s.state.tasks.loopJudges.executions.loopRunForSession(id)
+	if s.state.loops != nil && s.state.loops.judges != nil {
+		judgeRunID = s.state.loops.judges.executions.loopRunForSession(id)
 	}
-	return reader.ListSessionLoopWork(ctx, store.ReadScope{ProfileID: info.ProfileID}, info.WorkspaceID, id, judgeRunID)
+	rows, err := reader.ListSessionLoopWork(
+		ctx,
+		store.ReadScope{ProfileID: info.ProfileID},
+		info.WorkspaceID,
+		id,
+		judgeRunID,
+	)
+	cache.Set(key, workLoopCacheValue{rows: rows, err: err})
+	return rows, err
 }
 
 // loops projects durable Loop work, omitting quiet paused or watching Runs that require no attention.
@@ -215,8 +260,8 @@ func (s sessionWorkSources) loops(ctx context.Context, id string) ([]session.Wor
 
 // Durable leases and admitted wait deadlines bound activity; reading a run never renews it.
 func sessionLoopWorkSignal(row looppkg.SessionWork) session.WorkSignal {
-	until := row.ReconciledAt.Add(2 * defaultMechanicalSchedulerInterval)
-	if initial := row.Since.Add(2 * defaultMechanicalSchedulerInterval); initial.After(until) {
+	until := row.ReconciledAt.Add(2 * defaultLoopMaintenanceInterval)
+	if initial := row.Since.Add(2 * defaultLoopMaintenanceInterval); initial.After(until) {
 		until = initial
 	}
 	if row.LeaseUntil.After(until) {
@@ -238,8 +283,8 @@ func sessionLoopWorkSignal(row looppkg.SessionWork) session.WorkSignal {
 		if wait.NextEscalationAt != nil && (deadline == nil || wait.NextEscalationAt.Before(*deadline)) {
 			deadline = wait.NextEscalationAt
 		}
-		if deadline != nil && deadline.Add(2*defaultMechanicalSchedulerInterval).After(until) {
-			until = deadline.Add(2 * defaultMechanicalSchedulerInterval)
+		if deadline != nil && deadline.Add(2*defaultLoopMaintenanceInterval).After(until) {
+			until = deadline.Add(2 * defaultLoopMaintenanceInterval)
 		}
 	}
 	return session.WorkSignal{

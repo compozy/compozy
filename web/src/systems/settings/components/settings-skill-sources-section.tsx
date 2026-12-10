@@ -38,9 +38,12 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
           <SettingsInlineSaveControls
             controlTestIdPrefix={TEST_ID}
             error={model.saveError}
+            isConflict={model.isConflict}
             isDirty={model.isDirty}
             isSaving={model.isSaving}
             lastAppliedLabel={model.lastLabel}
+            onReapply={model.reapply}
+            onReload={model.reloadLatest}
             onReset={model.reset}
             onSave={model.save}
             saveLabel="Apply now"

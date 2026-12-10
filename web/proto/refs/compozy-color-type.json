@@ -1,0 +1,3496 @@
+{
+    "version": 1,
+    "board": "compozy-color-type",
+    "title": "Cor e tipografia",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-34520e0e9de2",
+            "sha256": "34520e0e9de2cd84b94d86c5ab14399b4cfd5c7d92b4fdd68136581f15fe3ed0",
+            "type": "image/jpeg",
+            "width": 1131,
+            "height": 1460,
+            "bytes": 206586,
+            "origin": "found",
+            "title": "Cartaz Nike x Dropcity Air Lab: azul royal sobre cinza frio, display técnica e etiquetas brancas",
+            "credit": "Nike x Dropcity",
+            "via": "Savee",
+            "source": "https://savee.com/i/JD4bpBd/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul monocromático",
+                "azul",
+                "cinza-frio",
+                "monocromatico",
+                "display",
+                "labels",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b228cbd2bc71",
+            "sha256": "b228cbd2bc7107f100cb06d2a4ada7bcdbf0340c2c0eabbd7c331b8c6e8a194a",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 74472,
+            "origin": "found",
+            "title": "Paleta Breakthrough T1D: azul elétrico dominante, navy, cyan, opal e gradiente",
+            "credit": "Breakthrough T1D / Siegel+Gale",
+            "via": "Savee",
+            "source": "https://savee.com/i/94AY9YF/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "azul-eletrico",
+                "navy",
+                "cyan",
+                "proporcao",
+                "gradiente",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a0bdcc6374e1",
+            "sha256": "a0bdcc6374e187d60d8dc1a77d8627f66c8d370fcfd5bb96a1908e2c30a4f345",
+            "type": "image/jpeg",
+            "width": 1280,
+            "height": 720,
+            "bytes": 74041,
+            "origin": "found",
+            "title": "Site Cascade: campo azul ultramarino + glitch de dados azul/cyan, tipografia grotesca leve",
+            "credit": "Cascade",
+            "via": "Savee",
+            "source": "https://savee.com/i/3LTntb1/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "ultramarino",
+                "dados",
+                "mono",
+                "dev-tool",
+                "motion",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c3bddec8d74c",
+            "sha256": "c3bddec8d74c82439a6b05d849133a962f4f800d391ac864a658374cedce1ff9",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 115825,
+            "origin": "found",
+            "title": "Página de cores de startup: electric indigo dominante, deep teal e laranja de acento",
+            "credit": "Behance (startup)",
+            "via": "Savee",
+            "source": "https://savee.com/i/IoWscoO/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "indigo",
+                "azul-eletrico",
+                "teal",
+                "guidelines",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6518d141f507",
+            "sha256": "6518d141f507713f2803945d53fd2685fe04cdbb0f45538484e22e79c178c722",
+            "type": "image/jpeg",
+            "width": 1906,
+            "height": 1070,
+            "bytes": 137147,
+            "origin": "found",
+            "title": "Paleta navy, cobalto, tint de cobalto, powder blue e off-white com valores",
+            "credit": "Prancha de paleta (sem marca)",
+            "via": "Savee",
+            "source": "https://savee.com/i/J7B8QYu/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul monocromático",
+                "navy",
+                "cobalto",
+                "monocromatico",
+                "off-white",
+                "escala",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ad08efe4d849",
+            "sha256": "ad08efe4d849a00bc7cb4263e331bb637eeaa6d6bbdd52f8ffc487043b51aa37",
+            "type": "image/jpeg",
+            "width": 1768,
+            "height": 2048,
+            "bytes": 162329,
+            "origin": "found",
+            "title": "Swatch Pantone 2736 C Ultramarine Blue (#001AFF)",
+            "credit": "Pantone",
+            "via": "Savee",
+            "source": "https://savee.com/i/XcDTT9G/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "ultramarino",
+                "pantone",
+                "swatch",
+                "hex",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c8624dcfdd32",
+            "sha256": "c8624dcfdd329c2843624ade3a771d862ac66127d7a18dc65c0c438f3758998b",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 429858,
+            "origin": "found",
+            "title": "Livros Quantum: capa cobalto texturizada com ilustração em linha branca e lombada cinza",
+            "credit": "Quantum (Behance)",
+            "via": "Savee",
+            "source": "https://savee.com/i/qIzmN_t/",
+            "family": "Cor · Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "cobalto",
+                "print",
+                "linha-fina",
+                "textura",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-80f4224156c3",
+            "sha256": "80f4224156c35245b868da63930f9ba7184a7ead60007e4a6d6b54e46448b03a",
+            "type": "image/jpeg",
+            "width": 1024,
+            "height": 1536,
+            "bytes": 437612,
+            "origin": "found",
+            "title": "Swatch Ultramarine #4166F5 com tinta",
+            "credit": "Ultramarine moodboard (Telegram designme)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1085860160189903623/",
+            "family": "Cor · Azul elétrico",
+            "tags": ["Ultramarino", "palette", "color", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5543e236c026",
+            "sha256": "5543e236c0267607d49018062db697e9b335d32d50fb3e4713334a8cc5c012bf",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 105635,
+            "origin": "found",
+            "title": "Página de paleta Whalechip",
+            "credit": "Whalechip (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/424605071135146351/",
+            "family": "Cor · Azul elétrico",
+            "tags": ["Navy + azul elétrico", "palette", "color", "blue", "dark", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-41610f6c40e1",
+            "sha256": "41610f6c40e1a58f174b8594c3eb258930c7d60745236c51737972e4ce961bc5",
+            "type": "image/jpeg",
+            "width": 480,
+            "height": 480,
+            "bytes": 13066,
+            "origin": "found",
+            "title": "Sky (Area Technology): esfera de borrão azul-cyan sobre branco",
+            "credit": "Area Technology",
+            "via": "Savee",
+            "source": "https://savee.com/i/dREDSTQ/",
+            "family": "Cor · Navy + cyan",
+            "tags": [
+                "Navy + cyan técnico",
+                "cyan",
+                "azul-claro",
+                "blur",
+                "modo-claro",
+                "tech",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-871ff43713f4",
+            "sha256": "871ff43713f4b39dcaeaf987962f125031a800eaf4e193c28da9a029ab44719b",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 700,
+            "bytes": 72889,
+            "origin": "found",
+            "title": "Prancha de cor com degradê noturno navy→azul, azul elétrico, cyan, teal e cool gray",
+            "credit": "Behance (identidade tech)",
+            "via": "Savee",
+            "source": "https://savee.com/i/H4zKHsw/",
+            "family": "Cor · Navy + cyan",
+            "tags": [
+                "Navy + cyan técnico",
+                "navy",
+                "cyan",
+                "teal",
+                "dark",
+                "gradiente",
+                "tokens",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ddb6b8cfbd8a",
+            "sha256": "ddb6b8cfbd8a34bfaa1ef1ae4f259af68732953a8fbb90d3a9cec36c599661d4",
+            "type": "image/jpeg",
+            "width": 1024,
+            "height": 576,
+            "bytes": 21843,
+            "origin": "found",
+            "title": "IBM (Athletics): faixas de gradiente sobre preto — roxo→azul→cyan→verde, rotuladas por stop",
+            "credit": "IBM / Athletics",
+            "via": "Savee",
+            "source": "https://savee.com/i/BhgQiow/",
+            "family": "Cor · Navy + cyan",
+            "tags": [
+                "Dark mode + acento cyan",
+                "ibm",
+                "dark",
+                "gradiente",
+                "cyan",
+                "tokens",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7dd9b0ef46fb",
+            "sha256": "7dd9b0ef46fb63d970d23ad6dcf660ae5bcb0362c3e5922343508daed24f5bd8",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1500,
+            "bytes": 327511,
+            "origin": "found",
+            "title": "Sistema de gradientes Sui: faixas azul/cyan sobre preto com especificação",
+            "credit": "Sui / Holographik",
+            "via": "Savee",
+            "source": "https://savee.com/i/rkT0uZW/",
+            "family": "Cor · Navy + cyan",
+            "tags": [
+                "Dark mode + acento cyan",
+                "gradiente",
+                "azul",
+                "cyan",
+                "dark",
+                "crypto",
+                "spec",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ef52800b39d8",
+            "sha256": "ef52800b39d8568e8ad9ea7e3b011dfcb1fd4cffa4d346a877ebedca22638396",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2500,
+            "bytes": 167753,
+            "origin": "found",
+            "title": "Paleta Ocean Blue / Aqua / Charcoal",
+            "credit": "Clustr Studio",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/897483032009257366/",
+            "family": "Cor · Navy + cyan",
+            "tags": ["Navy + cyan", "palette", "color", "blue", "dark", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2c4d3fd4773b",
+            "sha256": "2c4d3fd4773bf4fe12c7c43410e269589ab80e8b73c11403bccb240fda05ae5f",
+            "type": "image/jpeg",
+            "width": 736,
+            "height": 1104,
+            "bytes": 59611,
+            "origin": "found",
+            "title": "Escala de swatches mint→cyan→ink",
+            "credit": "Pinterest (sem crédito)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1137792293388652678/",
+            "family": "Cor · Navy + cyan",
+            "tags": ["Navy + cyan", "palette", "color", "blue", "dark", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-1d813051965f",
+            "sha256": "1d813051965f7eaf3a73cb3dcdb0399346fcc2a5eccbb5b24ef0c03f8136a5d0",
+            "type": "image/jpeg",
+            "width": 910,
+            "height": 1188,
+            "bytes": 63790,
+            "origin": "found",
+            "title": "Par Void Black #080F14 + Neon Cyan",
+            "credit": "Pinterest (sem crédito)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/871587334151469848/",
+            "family": "Cor · Navy + cyan",
+            "tags": ["Navy + cyan", "palette", "color", "blue", "dark", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5c30304f8933",
+            "sha256": "5c30304f89338edec9b13b11c4b2151f076db5345fb2686d1ecd0affa191bea7",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2000,
+            "bytes": 454029,
+            "origin": "found",
+            "title": "'Rethinking work for the intelligence era': gradiente azul vivo→pêssego com marcas finas de relógio",
+            "credit": "Campanha de IA (intelligence era)",
+            "via": "Savee",
+            "source": "https://savee.com/i/EQu_F5P/",
+            "family": "Cor · Gradiente azul→cyan",
+            "tags": [
+                "Gradiente azul profundo",
+                "gradiente",
+                "azul",
+                "pessego",
+                "ai",
+                "linha-fina",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-93202c4f1978",
+            "sha256": "93202c4f19789259fdbe22bb9e21c35dc7d876bff2b7536bc9cb3dee4ceaf2b1",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 281138,
+            "origin": "found",
+            "title": "Layout com gradiente desfocado navy→azul cobalto e texto mono em caixa alta",
+            "credit": "MORI (conceito de estudante/estúdio)",
+            "via": "Savee",
+            "source": "https://savee.com/i/wF-le87/",
+            "family": "Cor · Gradiente azul→cyan",
+            "tags": [
+                "Gradiente azul profundo",
+                "gradiente",
+                "navy",
+                "cobalto",
+                "mono",
+                "dark",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3bd4f90fd566",
+            "sha256": "3bd4f90fd56632c7a334bf534ef84c7e5155e2ad2c6e69bdf33a20b56748e094",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 119357,
+            "origin": "found",
+            "title": "Paleta Radio 1: violeta-navy, off-white, azul marine e gradiente azul→lilás",
+            "credit": "Radio 1 (VRT) / Saffron + Mirror Mirror",
+            "via": "Savee",
+            "source": "https://savee.com/i/wYLhHNb/",
+            "family": "Cor · Gradiente azul→cyan",
+            "tags": [
+                "Azul + gradiente frio",
+                "navy",
+                "azul",
+                "gradiente",
+                "off-white",
+                "tokens",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e1386031fe2e",
+            "sha256": "e1386031fe2eee8911c9cedd497ac8077fe821ab333f00451b501eb81cf262a5",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 92483,
+            "origin": "found",
+            "title": "Paleta em faixas navy→azul→cyan",
+            "credit": "Total Care (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/529876712428417711/",
+            "family": "Cor · Gradiente azul→cyan",
+            "tags": ["Azul→cyan em gradiente", "palette", "color", "blue", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f6f7d2c0c80f",
+            "sha256": "f6f7d2c0c80ff108d3f39bfa3f705bf213a17b03e0d8d1ac786d61a312503175",
+            "type": "image/jpeg",
+            "width": 474,
+            "height": 712,
+            "bytes": 16503,
+            "origin": "found",
+            "title": "Trio porcelana, cinza níquel e azul cobalto #0505CD",
+            "credit": "Prancha de paleta (sem marca)",
+            "via": "Savee",
+            "source": "https://savee.com/i/y-c-KSf/",
+            "family": "Cor · Azul sobre claro",
+            "tags": [
+                "Azul sobre off-white",
+                "cobalto",
+                "off-white",
+                "neutros",
+                "trio",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bdc36c1d78a5",
+            "sha256": "bdc36c1d78a5ea32584dafeba721bb1837a937601d51acdf810bd40de2fcdd15",
+            "type": "image/jpeg",
+            "width": 1536,
+            "height": 1920,
+            "bytes": 448896,
+            "origin": "found",
+            "title": "Capa 'Surf Movie Posters': azul cobalto sobre papel off-white com sobreposição de tipos",
+            "credit": "Surf Movie Posters (B.)",
+            "via": "Savee",
+            "source": "https://savee.com/i/0I6oC60/",
+            "family": "Cor · Azul sobre claro",
+            "tags": [
+                "Azul sobre off-white",
+                "cobalto",
+                "off-white",
+                "editorial",
+                "sobreposicao",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-28cb1a9acef8",
+            "sha256": "28cb1a9acef88bc9b0d6d05888e49eeb98d54cc7f9be89e0fed2e649e7f96149",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 5090,
+            "bytes": 360899,
+            "origin": "found",
+            "title": "T1 Energy: papelaria preto/branco e paleta de cinzas + Solar Green #D5FF5A",
+            "credit": "T1 Energy / Mouthwash Studio",
+            "via": "Savee",
+            "source": "https://savee.com/i/7O7l8X8/",
+            "family": "Cor · Alternativa · Monocromático",
+            "tags": [
+                "Mono preto/branco + 1 acento",
+                "monocromatico",
+                "verde-acido",
+                "cinzas",
+                "papelaria",
+                "energia",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5e7495f5e19a",
+            "sha256": "5e7495f5e19a14f46c9e5548229ce258084bbd8398f18c7f45d242d791350f63",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 936,
+            "bytes": 166505,
+            "origin": "found",
+            "title": "Guidelines Cosmo IMD: navy profundo com acento verde-ácido e serif display",
+            "credit": "Cosmo IMD",
+            "via": "Savee",
+            "source": "https://savee.com/i/CynbfaY/",
+            "family": "Cor · Alternativa · Verde-ácido",
+            "tags": [
+                "Navy + verde-ácido",
+                "navy",
+                "verde-acido",
+                "dark",
+                "guidelines",
+                "serif",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8a1d233d6282",
+            "sha256": "8a1d233d62828d3cb49ff3bcae2f9b9124e196f2414102f72c440504134d7e79",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1084,
+            "bytes": 220652,
+            "origin": "found",
+            "title": "HiCloud: verde-escuro profundo + verde-ácido, pixel icons e UI de segurança",
+            "credit": "HiCloud (Behance)",
+            "via": "Savee",
+            "source": "https://savee.com/i/w7kMOv9/",
+            "family": "Cor · Alternativa · Verde-ácido",
+            "tags": [
+                "Navy + verde-ácido",
+                "verde-acido",
+                "dark",
+                "seguranca",
+                "ui",
+                "pixel",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-47629b6aaea5",
+            "sha256": "47629b6aaea5a8c3bdd5b27d130e134a315af984f9513137282333b821541dea",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 778,
+            "bytes": 33013,
+            "origin": "found",
+            "title": "Paleta numerada: verde-ácido, lima, navy quase preto #050b16, azul #0082ff, branco e off-white",
+            "credit": "Behance (identidade)",
+            "via": "Savee",
+            "source": "https://savee.com/i/Eo1G-mu/",
+            "family": "Cor · Alternativa · Verde-ácido",
+            "tags": [
+                "Navy + verde-ácido",
+                "navy",
+                "azul",
+                "verde-acido",
+                "off-white",
+                "hex",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ff24897b0452",
+            "sha256": "ff24897b045267ea1f19e077dd98af499eec2efbcaabca54091a9817f43f3eaf",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 684,
+            "bytes": 32401,
+            "origin": "found",
+            "title": "Paleta de marca de IA: violeta #a576ff, berinjela profunda #211742 e tints",
+            "credit": "Behance (marca de IA)",
+            "via": "Savee",
+            "source": "https://savee.com/i/HtbDHuC/",
+            "family": "Cor · Alternativa · Violeta",
+            "tags": ["Violeta-azul", "violeta", "ai", "escala", "hex", "alternativa"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2e5710a1d1f4",
+            "sha256": "2e5710a1d1f447fbac1d4f2af4bc3003a066738f6079a9a0f9b5a7f6d2d8e2bb",
+            "type": "image/jpeg",
+            "width": 1620,
+            "height": 1080,
+            "bytes": 404697,
+            "origin": "found",
+            "title": "Procurian (Vanderbrand): spread índigo-violeta com numeral em matriz de pontos e grotesca branca",
+            "credit": "Procurian / Vanderbrand",
+            "via": "Savee",
+            "source": "https://savee.com/i/gzB1PuE/",
+            "family": "Cor · Alternativa · Violeta",
+            "tags": [
+                "Violeta-azul",
+                "indigo",
+                "violeta",
+                "b2b",
+                "pontilhado",
+                "grotesca",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d86a57674965",
+            "sha256": "d86a5767496542a634d0144841e5848cc18c7a55712ef59cb22428eef0021375",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 1458,
+            "bytes": 79730,
+            "origin": "found",
+            "title": "Tipografia + gradientes teal (AURA AI)",
+            "credit": "AURA AI / Mariia Tytar (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/689191549271449617/",
+            "family": "Tipografia · Grotesca",
+            "tags": [
+                "Dark + teal/cyan",
+                "typography",
+                "type",
+                "blue",
+                "dark",
+                "cyan",
+                "ai",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d2cfcb26322f",
+            "sha256": "d2cfcb26322f09a211964d23718360b4fde56ce0ea1f2266dec1f4904490e3c2",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 77828,
+            "origin": "found",
+            "title": "LAB Grotesk (specimen)",
+            "credit": "LAB Grotesk (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/47147127343872274/",
+            "family": "Tipografia · Grotesca",
+            "tags": [
+                "Monocromático técnico",
+                "typography",
+                "type",
+                "alternative",
+                "dark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f83021fbe06e",
+            "sha256": "f83021fbe06e2c2e00f5d44216d06eb33a8d5b6dd1e3486c65332ea55707390d",
+            "type": "image/jpeg",
+            "width": 1152,
+            "height": 2048,
+            "bytes": 404218,
+            "origin": "found",
+            "title": "Pôster tipográfico azul (Open Day)",
+            "credit": "Pinterest (sem crédito, moodboard)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1034702083150196904/",
+            "family": "Tipografia · Grotesca",
+            "tags": ["Azul elétrico técnico", "typography", "type", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6c9d06bbd66d",
+            "sha256": "6c9d06bbd66dab7709262c067cfd9017085cc35d50d73b99c903c39382220738",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1406,
+            "bytes": 407197,
+            "origin": "found",
+            "title": "Magnetik: neo-grotesk 18 estilos",
+            "credit": "Magnetik Typeface (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/356136283055459418/",
+            "family": "Tipografia · Grotesca",
+            "tags": [
+                "Monocromático técnico",
+                "typography",
+                "type",
+                "alternative",
+                "dark",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e8ac972e25f4",
+            "sha256": "e8ac972e25f437061c08b959add359f9145e0e16158c4b1bcfe15599839742d2",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1350,
+            "bytes": 117471,
+            "origin": "found",
+            "title": "Página de tipo e cor Orderflow (Degular)",
+            "credit": "Orderflow / Hamza Fahim (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1116822407620760361/",
+            "family": "Tipografia · Grotesca",
+            "tags": ["Dark + teal/cyan", "typography", "type", "blue", "dark", "cyan", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-31bf56ab8bc7",
+            "sha256": "31bf56ab8bc742f4f42b50f16ddabed3989f132a8cadc58918674e62584e396f",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 1440,
+            "bytes": 242685,
+            "origin": "found",
+            "title": "Specimen Booton (Displaay): grotesca com glifos alternativos e numerais circulados",
+            "credit": "Booton / Displaay Type Foundry",
+            "via": "Savee",
+            "source": "https://savee.com/i/F4SXR5o/",
+            "family": "Tipografia · Grotesca",
+            "tags": [
+                "Grotesca técnica neutra",
+                "grotesca",
+                "specimen",
+                "glifos",
+                "displaay",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a258c9f0bd79",
+            "sha256": "a258c9f0bd7926925f0404518ea3d73d9f64e810dc92dda410d50ad98df72931",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 1690,
+            "bytes": 439173,
+            "origin": "found",
+            "title": "Specimen ES Schwarzweiss (Extraset): grotesca suíça com curva de Bézier exposta e retícula",
+            "credit": "ES Schwarzweiss / Extraset Swiss Typefoundry",
+            "via": "Savee",
+            "source": "https://savee.com/i/196dTaV/",
+            "family": "Tipografia · Grotesca",
+            "tags": [
+                "Grotesca técnica neutra",
+                "grotesca",
+                "suico",
+                "specimen",
+                "bezier",
+                "construcao",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e4aa704949b0",
+            "sha256": "e4aa704949b0e479933d2b67e3cebeecfb9603bd5bbd3c75686e66d4072e43fa",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1414,
+            "bytes": 406242,
+            "origin": "found",
+            "title": "Specimen SearchSystem: grotesca com construção da letra 'a' em grid e alternates",
+            "credit": "SearchSystem™ (foundry)",
+            "via": "Savee",
+            "source": "https://savee.com/i/9bAwBIo/",
+            "family": "Tipografia · Grotesca",
+            "tags": [
+                "Grotesca técnica neutra",
+                "grotesca",
+                "specimen",
+                "numerais",
+                "construcao",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f58426b58915",
+            "sha256": "f58426b58915be03c8c3b5c2ebafc892f800ff3425584ceeeb3150db5877e777",
+            "type": "image/jpeg",
+            "width": 1500,
+            "height": 2000,
+            "bytes": 171318,
+            "origin": "found",
+            "title": "Apresentação DM Mono em dark: specimen cinza em grid com '—@' em cyan",
+            "credit": "Raentrading (DM Mono)",
+            "via": "Savee",
+            "source": "https://savee.com/i/05zFYde/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Dark mode + acento cyan",
+                "mono",
+                "dark",
+                "cyan",
+                "terminal",
+                "specimen",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-4adb87f4aa11",
+            "sha256": "4adb87f4aa11aff0758bd5f1a8a29ad6857a15c8e9066c7dc1866326f153d73f",
+            "type": "image/jpeg",
+            "width": 752,
+            "height": 564,
+            "bytes": 74984,
+            "origin": "found",
+            "title": "Guidelines DROP: grotesca geométrica em dark mode, escala de logo, greyscale nomeado",
+            "credit": "DROP / Holographik",
+            "via": "Savee",
+            "source": "https://savee.com/i/vXqderI/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Mono preto/branco + 1 acento",
+                "dark",
+                "grotesca",
+                "greyscale",
+                "guidelines",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7edb6a487be9",
+            "sha256": "7edb6a487be9b1f826623c0b0ae0c99b388a2dad3b145617269bea726f38ea7b",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 900,
+            "bytes": 61604,
+            "origin": "found",
+            "title": "Geist Sans + Geist Mono (Vercel) sobre grid com métricas",
+            "credit": "Vercel / Basement Studio",
+            "via": "Savee",
+            "source": "https://savee.com/i/c4vn4eT/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Grotesca técnica neutra",
+                "geist",
+                "vercel",
+                "mono",
+                "grotesca",
+                "dev-tool",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2fd8687686e4",
+            "sha256": "2fd8687686e4fe2c3c0781fb0304decd9ab915e77e82b2c7850f10cb67e60bbf",
+            "type": "image/jpeg",
+            "width": 961,
+            "height": 1360,
+            "bytes": 249954,
+            "origin": "found",
+            "title": "Cartaz Holographik Space: grotesca condensada + mono, tudo em azul elétrico sobre branco",
+            "credit": "Holographik",
+            "via": "Savee",
+            "source": "https://savee.com/i/6mOXEXF/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Azul sobre off-white",
+                "azul-eletrico",
+                "condensada",
+                "mono",
+                "off-white",
+                "monocromatico",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8efd03026a15",
+            "sha256": "8efd03026a158129471cd0cdf87c610fd12cf7d2ce168f7277923a8c2321dce8",
+            "type": "image/jpeg",
+            "width": 1898,
+            "height": 1066,
+            "bytes": 240781,
+            "origin": "found",
+            "title": "Mono em rótulos de dado de produto: pesos, códigos NAT, setas e ícones sobre preto",
+            "credit": "Mono specimen / sistema de etiquetas (Savee)",
+            "via": "Savee",
+            "source": "https://savee.com/i/4EtbBrf/",
+            "family": "Tipografia · Mono",
+            "tags": ["Mono pairing técnico", "mono", "labels", "dados", "dark", "ui", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b526982559e5",
+            "sha256": "b526982559e5c54eb3c0f05458b6b6f0e60a8006d1dcf3a85928d8ded73792d5",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1440,
+            "bytes": 244600,
+            "origin": "found",
+            "title": "Specimen Neureal: Regular, Semi-Mono e Mono da mesma família, com comparativo do 'm'",
+            "credit": "Neureal / Outline Online",
+            "via": "Savee",
+            "source": "https://savee.com/i/OvyHdQm/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Mono pairing técnico",
+                "mono",
+                "semi-mono",
+                "superfamilia",
+                "specimen",
+                "dev",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bb2e4ca3a7a6",
+            "sha256": "bb2e4ca3a7a6c3dca479c82c0515b13ba339c1f4e5458323369367e70097a06b",
+            "type": "image/jpeg",
+            "width": 1440,
+            "height": 1800,
+            "bytes": 182089,
+            "origin": "found",
+            "title": "Specimen Onsite Mono & SemiMono em azul sobre branco com larguras por glifo",
+            "credit": "Onsite / Socio Type (via TYPE01)",
+            "via": "Savee",
+            "source": "https://savee.com/i/DuWygBF/",
+            "family": "Tipografia · Mono",
+            "tags": ["Mono pairing técnico", "mono", "semi-mono", "azul", "specimen", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e7c4d71df611",
+            "sha256": "e7c4d71df61156acc2a0cda6494b8fec1deb9e042fb70037eb5dafc1522709f6",
+            "type": "image/jpeg",
+            "width": 1800,
+            "height": 2340,
+            "bytes": 258215,
+            "origin": "found",
+            "title": "Specimen Phonic Mono: '1:125 / Advanced Technologies / 3T58[G]' sobre off-white",
+            "credit": "Phonic Mono",
+            "via": "Savee",
+            "source": "https://savee.com/i/nWNoSyM/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Mono pairing técnico",
+                "mono",
+                "specimen",
+                "off-white",
+                "leitura",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d94ea371df67",
+            "sha256": "d94ea371df671dde84f3e4105dd21c4a7aac19f5329832558bab3f98e67ac5d6",
+            "type": "image/jpeg",
+            "width": 1280,
+            "height": 720,
+            "bytes": 147825,
+            "origin": "found",
+            "title": "Specimen RM Neue Mono: pesos Light→Black, numerais tabulares, setas, verde-menta",
+            "credit": "RM Neue Mono / CoType Foundry",
+            "via": "Savee",
+            "source": "https://savee.com/i/gCCCFyZ/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Mono pairing técnico",
+                "mono",
+                "specimen",
+                "numerais",
+                "setas",
+                "cotype",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7045ca0c0789",
+            "sha256": "7045ca0c0789ddfc656fcb343f74bb40bd79ebef7b81d0f6dd5d3816e7d9bdbf",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1350,
+            "bytes": 47036,
+            "origin": "found",
+            "title": "Sage Geosystems (Alek Blik): sistema tipográfico com ABC Diatype Mono, spec de leading/tracking",
+            "credit": "Sage Geosystems / Alek Blik",
+            "via": "Savee",
+            "source": "https://savee.com/i/vUqjKFm/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Mono pairing técnico",
+                "diatype-mono",
+                "abc-dinamo",
+                "spec",
+                "energia",
+                "mono",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-364b365e8725",
+            "sha256": "364b365e87253a04bb9adcd6d0ab0e59ecc1c57f51c66cccc94afff9868b2ed5",
+            "type": "image/jpeg",
+            "width": 1750,
+            "height": 1030,
+            "bytes": 265724,
+            "origin": "found",
+            "title": "Guidelines StoneAI: Suisse Int'l + Suisse Mono, preto/branco com acento magenta",
+            "credit": "StoneAI / Jared Granger",
+            "via": "Savee",
+            "source": "https://savee.com/i/DjnLk0B/",
+            "family": "Tipografia · Mono",
+            "tags": [
+                "Mono preto/branco + 1 acento",
+                "suisse",
+                "mono",
+                "ai",
+                "guidelines",
+                "monocromatico",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-56d0ecebf06f",
+            "sha256": "56d0ecebf06f9a299bc71949d45b89d2026fa3c72b8d6ae03310bed49d5eb01d",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2500,
+            "bytes": 367826,
+            "origin": "found",
+            "title": "Cartaz Friend Editions: grotesca condensada heavy preta sobre azul elétrico chapado",
+            "credit": "Friend Editions",
+            "via": "Savee",
+            "source": "https://savee.com/i/uO4uDvm/",
+            "family": "Tipografia · Display",
+            "tags": [
+                "Azul elétrico técnico",
+                "azul-eletrico",
+                "preto",
+                "condensada",
+                "poster",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2603c2c98357",
+            "sha256": "2603c2c98357a7182bcf863f5f733c18ddbbf5a1029bd8bc092964a582f6ea70",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 110250,
+            "origin": "found",
+            "title": "SKF Display: display expandida industrial, bold/light/outlined",
+            "credit": "SKF / NORD ID",
+            "via": "Savee",
+            "source": "https://savee.com/i/nNaLz8G/",
+            "family": "Tipografia · Display",
+            "tags": [
+                "Display expandida técnica",
+                "display",
+                "expandida",
+                "industrial",
+                "headline",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fe0eb242232e",
+            "sha256": "fe0eb242232e4c38945f536416d792545396671257a91c253c397c8f6ab58ee6",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 265398,
+            "origin": "found",
+            "title": "Guidelines OpenCoreOS: Serif Light + Saans variable + mono light, neutros e acento laranja",
+            "credit": "OpenCoreOS / Further",
+            "via": "Savee",
+            "source": "https://savee.com/i/jT3AZCi/",
+            "family": "Tipografia · Alternativa · Outra",
+            "tags": [
+                "Serif light + grotesca (contraponto)",
+                "serif",
+                "saans",
+                "mono",
+                "os",
+                "guidelines",
+                "contraponto",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a8ef57d9baa0",
+            "sha256": "a8ef57d9baa001746f61cce0018edc64b3cb284e7b680f84b04e73696d4f3bd3",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2666,
+            "bytes": 275871,
+            "origin": "found",
+            "title": "Hierarquia tipográfica RCC: grotesca condensada heavy, serif display e mono para dados",
+            "credit": "FROST (projeto RCC)",
+            "via": "Savee",
+            "source": "https://savee.com/i/Z_ynu-R/",
+            "family": "Tipografia · Alternativa · Outra",
+            "tags": [
+                "Sans + serif + mono (contraponto)",
+                "sans",
+                "serif",
+                "mono",
+                "hierarquia",
+                "contraponto",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Esta paleta ou tipografia combina com o novo Compozy?",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-34520e0e9de2",
+                    "rationale": "Azul royal único sobre cinza frio, com etiquetas brancas de dados e display técnica no wordmark; mostra azul + cinza como alternativa ao off-white quente.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-airlab-blue-grey",
+                            "image": "/references/compozy-color-type/pl-airlab-blue-grey.jpg",
+                            "label": "Cartaz Nike x Dropcity Air Lab: azul royal sobre cinza frio, display técnica e etiquetas brancas",
+                            "app": "Nike x Dropcity",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/JD4bpBd/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul monocromático",
+                                "azul",
+                                "cinza-frio",
+                                "monocromatico",
+                                "display",
+                                "labels",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a4110c63c9caf39e6e9f31c.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-b228cbd2bc71",
+                    "rationale": "Proporção de uso explícita: um azul elétrico ocupa metade da prancha, navy e cyan de apoio e um gradiente claro. Bom modelo de hierarquia (cor-assinatura + secundárias), mesmo sendo saúde.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-breakthrough-blue",
+                            "image": "/references/compozy-color-type/pl-breakthrough-blue.jpg",
+                            "label": "Paleta Breakthrough T1D: azul elétrico dominante, navy, cyan, opal e gradiente",
+                            "app": "Breakthrough T1D / Siegel+Gale",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/94AY9YF/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "azul-eletrico",
+                                "navy",
+                                "cyan",
+                                "proporcao",
+                                "gradiente",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6664178d6834a5e348f1183c.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-a0bdcc6374e1",
+                    "rationale": "Azul ultramarino chapado como fundo de produto de dados, com textura de faixas que sugere fluxo e coordenadas mono pequenas. Mostra o azul como a própria marca, bem técnico, sem glow roxo genérico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-cascade-blue-data",
+                            "image": "/references/compozy-color-type/pl-cascade-blue-data.jpg",
+                            "label": "Site Cascade: campo azul ultramarino + glitch de dados azul/cyan, tipografia grotesca leve",
+                            "app": "Cascade",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/3LTntb1/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "ultramarino",
+                                "dados",
+                                "mono",
+                                "dev-tool",
+                                "motion",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/692620a53c9caf32af211826.mp4",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-c3bddec8d74c",
+                    "rationale": "Electric indigo como cor primária em bloco grande, com teal escuro e paleta de suporte em pílulas. Mostra a apresentação da cor de marca num deck de guidelines.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-electric-indigo",
+                            "image": "/references/compozy-color-type/pl-electric-indigo.jpg",
+                            "label": "Página de cores de startup: electric indigo dominante, deep teal e laranja de acento",
+                            "app": "Behance (startup)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/IoWscoO/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "indigo",
+                                "azul-eletrico",
+                                "teal",
+                                "guidelines",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6755f0943c9caf1682b2b736.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-6518d141f507",
+                    "rationale": "Escada monocromática azul do navy ao off-white com valores CMYK/RGB/HEX; serve como base de escala tonal pra UI clara e escura.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-navy-cobalt-tints",
+                            "image": "/references/compozy-color-type/pl-navy-cobalt-tints.jpg",
+                            "label": "Paleta navy, cobalto, tint de cobalto, powder blue e off-white com valores",
+                            "app": "Prancha de paleta (sem marca)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/J7B8QYu/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul monocromático",
+                                "navy",
+                                "cobalto",
+                                "monocromatico",
+                                "off-white",
+                                "escala",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/671687923c9caff65da104ce.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-ad08efe4d849",
+                    "rationale": "Ultramarino de referência com valores HEX/CMYK/RGB; ponto de partida concreto para a cor primária se a direção for azul elétrico puro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-pantone-ultramarine",
+                            "image": "/references/compozy-color-type/pl-pantone-ultramarine.jpg",
+                            "label": "Swatch Pantone 2736 C Ultramarine Blue (#001AFF)",
+                            "app": "Pantone",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/XcDTT9G/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "ultramarino",
+                                "pantone",
+                                "swatch",
+                                "hex",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/668134d84e8c2fe1bb301515.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-c8624dcfdd32",
+                    "rationale": "Cobalto saturado com papel texturizado e grafismo de linha fina branca; mostra que o azul elétrico funciona em impresso/merch sem ficar 'corporativo'.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-quantum-cobalt-print",
+                            "image": "/references/compozy-color-type/pl-quantum-cobalt-print.jpg",
+                            "label": "Livros Quantum: capa cobalto texturizada com ilustração em linha branca e lombada cinza",
+                            "app": "Quantum (Behance)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/qIzmN_t/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "cobalto",
+                                "print",
+                                "linha-fina",
+                                "textura",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6755f0be3c9caf1682b32b34.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-80f4224156c3",
+                    "rationale": "Swatch Pantone-like de ultramarino #4166F5 sobre tinta azul; referência pura de tom candidato para cor primária.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-ultramarine-swatch",
+                            "image": "/references/compozy-color-type/pn-ultramarine-swatch.jpg",
+                            "label": "Swatch Ultramarine #4166F5 com tinta",
+                            "app": "Ultramarine moodboard (Telegram designme)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1085860160189903623/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": ["Ultramarino", "palette", "color", "blue", "azul/cyan"],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/5c/24/33/5c243348c5116ee56270a8c0494b6d45.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-5543e236c026",
+                    "rationale": "Paleta de chip/semicondutor: azul elétrico, cinzas frios e preto azulado em blocos proporcionais; bom modelo de proporção de cor para infra.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-whalechip-palette",
+                            "image": "/references/compozy-color-type/pn-whalechip-palette.jpg",
+                            "label": "Página de paleta Whalechip",
+                            "app": "Whalechip (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/424605071135146351/",
+                            "direction": "Cor · Azul elétrico",
+                            "tags": [
+                                "Navy + azul elétrico",
+                                "palette",
+                                "color",
+                                "blue",
+                                "dark",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/52/6d/e7/526de71be3fafe6d388751c888f589cf.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-41610f6c40e1",
+                    "rationale": "Cyan/azul claro difuso sobre branco, formando objeto; referência de como o cyan pode ser luminoso e leve em modo claro, longe do neon.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-area-sky-cyan",
+                            "image": "/references/compozy-color-type/pl-area-sky-cyan.jpg",
+                            "label": "Sky (Area Technology): esfera de borrão azul-cyan sobre branco",
+                            "app": "Area Technology",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/dREDSTQ/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Navy + cyan técnico",
+                                "cyan",
+                                "azul-claro",
+                                "blur",
+                                "modo-claro",
+                                "tech",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/68b7ff523c9caf2785facd30.mp4",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-871ff43713f4",
+                    "rationale": "Escala do quase-preto ao azul com cyan e teal de apoio e um vermelho só de sinal; é praticamente a hipótese do Pedro já organizada em tokens com valores. Útil como esqueleto de paleta dark com acento cyan.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-blue-cyan-signal",
+                            "image": "/references/compozy-color-type/pl-blue-cyan-signal.jpg",
+                            "label": "Prancha de cor com degradê noturno navy→azul, azul elétrico, cyan, teal e cool gray",
+                            "app": "Behance (identidade tech)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/H4zKHsw/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Navy + cyan técnico",
+                                "navy",
+                                "cyan",
+                                "teal",
+                                "dark",
+                                "gradiente",
+                                "tokens",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/680f98083c9caf2160ef55dd.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-ddb6b8cfbd8a",
+                    "rationale": "Gradientes contidos em faixas finas sobre preto, com stops nomeados (Blue 60, Cyan 40); mostra gradiente azul→cyan como token de sistema e não como fundo inteiro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-ibm-dark-spectrum",
+                            "image": "/references/compozy-color-type/pl-ibm-dark-spectrum.jpg",
+                            "label": "IBM (Athletics): faixas de gradiente sobre preto — roxo→azul→cyan→verde, rotuladas por stop",
+                            "app": "IBM / Athletics",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/BhgQiow/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Dark mode + acento cyan",
+                                "ibm",
+                                "dark",
+                                "gradiente",
+                                "cyan",
+                                "tokens",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/698a13e33c9caf34bd8ff891.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-7dd9b0ef46fb",
+                    "rationale": "Gradientes azul→cyan documentados como componentes (stops, ângulos) sobre fundo preto; é o jeito certo de especificar gradiente num sistema tech.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-sui-gradient-dark",
+                            "image": "/references/compozy-color-type/pl-sui-gradient-dark.jpg",
+                            "label": "Sistema de gradientes Sui: faixas azul/cyan sobre preto com especificação",
+                            "app": "Sui / Holographik",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/rkT0uZW/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Dark mode + acento cyan",
+                                "gradiente",
+                                "azul",
+                                "cyan",
+                                "dark",
+                                "crypto",
+                                "spec",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a22bf143c9caf38a5b7d48a.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-ef52800b39d8",
+                    "rationale": "Paleta enxuta de 4 tons (teal escuro, aqua, branco, charcoal) com hex; formato simples para propor a nova cor primária.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-clustr-ocean-palette",
+                            "image": "/references/compozy-color-type/pn-clustr-ocean-palette.jpg",
+                            "label": "Paleta Ocean Blue / Aqua / Charcoal",
+                            "app": "Clustr Studio",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/897483032009257366/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Navy + cyan",
+                                "palette",
+                                "color",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/fa/dc/6c/fadc6cc941bdbf488db8d420f677cba1.jpg",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-2c4d3fd4773b",
+                    "rationale": "Escala de 5 tons do mint ao ink black com hex; útil como rampa de cor fria para UI escura.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-cyan-teal-swatches",
+                            "image": "/references/compozy-color-type/pn-cyan-teal-swatches.jpg",
+                            "label": "Escala de swatches mint→cyan→ink",
+                            "app": "Pinterest (sem crédito)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1137792293388652678/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Navy + cyan",
+                                "palette",
+                                "color",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/20/54/c2/2054c22f4c15871858774979f2e26cd6.jpg",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-1d813051965f",
+                    "rationale": "Par de cor mínimo: preto azulado + cyan neon; candidato direto pra fundo + acento substituindo marrom + ember.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-void-neon-cyan",
+                            "image": "/references/compozy-color-type/pn-void-neon-cyan.jpg",
+                            "label": "Par Void Black #080F14 + Neon Cyan",
+                            "app": "Pinterest (sem crédito)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/871587334151469848/",
+                            "direction": "Cor · Navy + cyan",
+                            "tags": [
+                                "Navy + cyan",
+                                "palette",
+                                "color",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/96/b1/17/96b117ab46feb5c679df1557edf492de.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-5c30304f8933",
+                    "rationale": "Gradiente azul que esquenta no canto, com grafismo de linha fina; mostra como suavizar o azul frio sem perder a cor-assinatura (uma ponte com a marca quente atual).",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-intelligence-blue-peach",
+                            "image": "/references/compozy-color-type/pl-intelligence-blue-peach.jpg",
+                            "label": "'Rethinking work for the intelligence era': gradiente azul vivo→pêssego com marcas finas de relógio",
+                            "app": "Campanha de IA (intelligence era)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/EQu_F5P/",
+                            "direction": "Cor · Gradiente azul→cyan",
+                            "tags": [
+                                "Gradiente azul profundo",
+                                "gradiente",
+                                "azul",
+                                "pessego",
+                                "ai",
+                                "linha-fina",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/69d238a03c9caf36a4795f2e.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-93202c4f1978",
+                    "rationale": "Gradiente vertical do preto ao cobalto com borrão, com tipografia mono pequena por cima; referência de atmosfera para hero dark azul sem cair em neon.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-mori-blue-blur",
+                            "image": "/references/compozy-color-type/pl-mori-blue-blur.jpg",
+                            "label": "Layout com gradiente desfocado navy→azul cobalto e texto mono em caixa alta",
+                            "app": "MORI (conceito de estudante/estúdio)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/wF-le87/",
+                            "direction": "Cor · Gradiente azul→cyan",
+                            "tags": [
+                                "Gradiente azul profundo",
+                                "gradiente",
+                                "navy",
+                                "cobalto",
+                                "mono",
+                                "dark",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6945d3bc3c9caf3342d0a29f.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-3bd4f90fd566",
+                    "rationale": "Sistema de cor com navy quase preto, off-white e um azul saturado com gradiente próprio nomeado; mostra como tratar gradiente como token, não como enfeite. Base boa pra um par navy/azul com gradiente suave no Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-radio1-violet-blue",
+                            "image": "/references/compozy-color-type/pl-radio1-violet-blue.jpg",
+                            "label": "Paleta Radio 1: violeta-navy, off-white, azul marine e gradiente azul→lilás",
+                            "app": "Radio 1 (VRT) / Saffron + Mirror Mirror",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/wYLhHNb/",
+                            "direction": "Cor · Gradiente azul→cyan",
+                            "tags": [
+                                "Azul + gradiente frio",
+                                "navy",
+                                "azul",
+                                "gradiente",
+                                "off-white",
+                                "tokens",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67d2083b3c9caf1cfa877013.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-e1386031fe2e",
+                    "rationale": "Faixas de gradiente de navy a cyan claro; serve como escala tonal para o sistema de cor azul/cyan.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-total-care-gradient",
+                            "image": "/references/compozy-color-type/pn-total-care-gradient.jpg",
+                            "label": "Paleta em faixas navy→azul→cyan",
+                            "app": "Total Care (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/529876712428417711/",
+                            "direction": "Cor · Gradiente azul→cyan",
+                            "tags": [
+                                "Azul→cyan em gradiente",
+                                "palette",
+                                "color",
+                                "blue",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/59/af/38/59af38f5f040dc180a09e6542caa718a.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-f6f7d2c0c80f",
+                    "rationale": "Cobalto quase puro sobre neutros quentes-frios; mostra que um único azul saturado + dois neutros já é uma identidade. Referência pro modo claro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-cobalt-porcelain",
+                            "image": "/references/compozy-color-type/pl-cobalt-porcelain.jpg",
+                            "label": "Trio porcelana, cinza níquel e azul cobalto #0505CD",
+                            "app": "Prancha de paleta (sem marca)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/y-c-KSf/",
+                            "direction": "Cor · Azul sobre claro",
+                            "tags": [
+                                "Azul sobre off-white",
+                                "cobalto",
+                                "off-white",
+                                "neutros",
+                                "trio",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67e426153c9caf1ea2cfb604.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-bdc36c1d78a5",
+                    "rationale": "Azul cobalto chapado sobre off-white com camadas de texto translúcidas; referência de textura e do 'azul de impressão' para material editorial/deck.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-smp-blue-riso",
+                            "image": "/references/compozy-color-type/pl-smp-blue-riso.jpg",
+                            "label": "Capa 'Surf Movie Posters': azul cobalto sobre papel off-white com sobreposição de tipos",
+                            "app": "Surf Movie Posters (B.)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/0I6oC60/",
+                            "direction": "Cor · Azul sobre claro",
+                            "tags": [
+                                "Azul sobre off-white",
+                                "cobalto",
+                                "off-white",
+                                "editorial",
+                                "sobreposicao",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6943449b3c9caf332e4e4957.avif",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-28cb1a9acef8",
+                    "rationale": "Escala de cinzas quente-fria com um único verde-ácido como sinal; é a alternativa 'monocromático + 1 acento' mais bem documentada, com valores e aplicação em papelaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-t1-mono-solar-green",
+                            "image": "/references/compozy-color-type/pl-t1-mono-solar-green.jpg",
+                            "label": "T1 Energy: papelaria preto/branco e paleta de cinzas + Solar Green #D5FF5A",
+                            "app": "T1 Energy / Mouthwash Studio",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/7O7l8X8/",
+                            "direction": "Cor · Alternativa · Monocromático",
+                            "tags": [
+                                "Mono preto/branco + 1 acento",
+                                "monocromatico",
+                                "verde-acido",
+                                "cinzas",
+                                "papelaria",
+                                "energia",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6889d1853c9caf260bbbaf0d.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-5e7495f5e19a",
+                    "rationale": "Navy quase preto com um verde-ácido como único acento: alternativa ao cyan com a mesma lógica de contraste frio. Também traz serif display como contraponto tipográfico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-cosmo-navy-green",
+                            "image": "/references/compozy-color-type/pl-cosmo-navy-green.jpg",
+                            "label": "Guidelines Cosmo IMD: navy profundo com acento verde-ácido e serif display",
+                            "app": "Cosmo IMD",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/CynbfaY/",
+                            "direction": "Cor · Alternativa · Verde-ácido",
+                            "tags": [
+                                "Navy + verde-ácido",
+                                "navy",
+                                "verde-acido",
+                                "dark",
+                                "guidelines",
+                                "serif",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/664cb8006e421bcfb60bef37.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-8a1d233d6282",
+                    "rationale": "Versão 'tudo verde' da hipótese: fundo verde muito escuro com ácido como destaque, em UI de browser e app. Útil para comparar com o navy+cyan.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-hicloud-acid-green",
+                            "image": "/references/compozy-color-type/pl-hicloud-acid-green.jpg",
+                            "label": "HiCloud: verde-escuro profundo + verde-ácido, pixel icons e UI de segurança",
+                            "app": "HiCloud (Behance)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/w7kMOv9/",
+                            "direction": "Cor · Alternativa · Verde-ácido",
+                            "tags": [
+                                "Navy + verde-ácido",
+                                "verde-acido",
+                                "dark",
+                                "seguranca",
+                                "ui",
+                                "pixel",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/662f5180bae89af8c7b73367.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-47629b6aaea5",
+                    "rationale": "Une as duas hipóteses: navy quase preto + azul vivo da direção principal com o verde-ácido da alternativa; bom para testar se o ácido entra como terceiro sinal.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-navy-blue-acid",
+                            "image": "/references/compozy-color-type/pl-navy-blue-acid.jpg",
+                            "label": "Paleta numerada: verde-ácido, lima, navy quase preto #050b16, azul #0082ff, branco e off-white",
+                            "app": "Behance (identidade)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Eo1G-mu/",
+                            "direction": "Cor · Alternativa · Verde-ácido",
+                            "tags": [
+                                "Navy + verde-ácido",
+                                "navy",
+                                "azul",
+                                "verde-acido",
+                                "off-white",
+                                "hex",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/672a8ca83c9caf2692f5f50e.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-ff24897b0452",
+                    "rationale": "Escala violeta com um escuro profundo, exemplo direto da alternativa violeta-azul; serve de contraste para medir quão 'IA genérica' fica perto do navy+cyan.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-ai-violet-scale",
+                            "image": "/references/compozy-color-type/pl-ai-violet-scale.jpg",
+                            "label": "Paleta de marca de IA: violeta #a576ff, berinjela profunda #211742 e tints",
+                            "app": "Behance (marca de IA)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/HtbDHuC/",
+                            "direction": "Cor · Alternativa · Violeta",
+                            "tags": [
+                                "Violeta-azul",
+                                "violeta",
+                                "ai",
+                                "escala",
+                                "hex",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/65fc9a78c4b6a03bae5e2dc4.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-2e5710a1d1f4",
+                    "rationale": "Índigo puxado pro violeta como campo inteiro, com tipografia branca e numeral pontilhado técnico; a alternativa violeta-azul aplicada em material corporativo B2B.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pl-procurian-indigo",
+                            "image": "/references/compozy-color-type/pl-procurian-indigo.jpg",
+                            "label": "Procurian (Vanderbrand): spread índigo-violeta com numeral em matriz de pontos e grotesca branca",
+                            "app": "Procurian / Vanderbrand",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/gzB1PuE/",
+                            "direction": "Cor · Alternativa · Violeta",
+                            "tags": [
+                                "Violeta-azul",
+                                "indigo",
+                                "violeta",
+                                "b2b",
+                                "pontilhado",
+                                "grotesca",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/672219ee3c9caf303ed62328.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-d86a57674965",
+                    "rationale": "Display grotesk fino sobre preto com escala de gradientes teal→cyan; mostra tipo leve e frio substituindo o serif editorial atual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-aura-lato-type",
+                            "image": "/references/compozy-color-type/pn-aura-lato-type.jpg",
+                            "label": "Tipografia + gradientes teal (AURA AI)",
+                            "app": "AURA AI / Mariia Tytar (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/689191549271449617/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Dark + teal/cyan",
+                                "typography",
+                                "type",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "ai",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/a4/ee/30/a4ee300aee750a7e003b3a6cb01d6868.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-d2cfcb26322f",
+                    "rationale": "Grotesk com sabor mono/técnico; útil para wordmark ou labels de UI com cara de terminal.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-lab-grotesk",
+                            "image": "/references/compozy-color-type/pn-lab-grotesk.jpg",
+                            "label": "LAB Grotesk (specimen)",
+                            "app": "LAB Grotesk (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/47147127343872274/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Monocromático técnico",
+                                "typography",
+                                "type",
+                                "alternative",
+                                "dark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/df/1d/f7/df1df70e59f6c9748d876f2bbff2e046.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-f83021fbe06e",
+                    "rationale": "Grotesk condensado repetido em azul elétrico e branco com textura; referência de tipografia expressiva para campanhas e eventos.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-lucky-type-poster",
+                            "image": "/references/compozy-color-type/pn-lucky-type-poster.jpg",
+                            "label": "Pôster tipográfico azul (Open Day)",
+                            "app": "Pinterest (sem crédito, moodboard)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1034702083150196904/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "typography",
+                                "type",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/9f/c0/70/9fc070cac966f4d86901468d96d3d5ab.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 32,
+                    "ref": "r-6c9d06bbd66d",
+                    "rationale": "Neo-grotesk com contraste mínimo e x-height alto; opção de display mais personalidade que Inter.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-magnetik-typeface",
+                            "image": "/references/compozy-color-type/pn-magnetik-typeface.jpg",
+                            "label": "Magnetik: neo-grotesk 18 estilos",
+                            "app": "Magnetik Typeface (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/356136283055459418/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Monocromático técnico",
+                                "typography",
+                                "type",
+                                "alternative",
+                                "dark",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/e7/03/3e/e7033e0dea0eb615dc763933ff10fc74.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 33,
+                    "ref": "r-e8ac972e25f4",
+                    "rationale": "Grotesk Degular + ícones + paleta preto/branco/cyan num só painel; bom exemplo de página tipo+cor para dev tool escuro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-orderflow-typeface",
+                            "image": "/references/compozy-color-type/pn-orderflow-typeface.jpg",
+                            "label": "Página de tipo e cor Orderflow (Degular)",
+                            "app": "Orderflow / Hamza Fahim (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1116822407620760361/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Dark + teal/cyan",
+                                "typography",
+                                "type",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/8d/17/81/8d1781f1427c5930ac236a8ba1557ce4.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 34,
+                    "ref": "r-31bf56ab8bc7",
+                    "rationale": "Grotesca moderna com personalidade nos detalhes (setas, numerais em caixa, frações); boa alternativa a Söhne/Diatype para display de produto.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-booton-grotesk",
+                            "image": "/references/compozy-color-type/ty-booton-grotesk.jpg",
+                            "label": "Specimen Booton (Displaay): grotesca com glifos alternativos e numerais circulados",
+                            "app": "Booton / Displaay Type Foundry",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/F4SXR5o/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Grotesca técnica neutra",
+                                "grotesca",
+                                "specimen",
+                                "glifos",
+                                "displaay",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6720b9393c9caf3bd9cfe595.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 35,
+                    "ref": "r-a258c9f0bd79",
+                    "rationale": "Grotesca suíça apresentada com o desenho técnico do 'a' (pontos de Bézier, linhas-guia) e retícula; linguagem de 'engenharia visível' que combina com um control plane.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-schwarzweiss-construction",
+                            "image": "/references/compozy-color-type/ty-schwarzweiss-construction.jpg",
+                            "label": "Specimen ES Schwarzweiss (Extraset): grotesca suíça com curva de Bézier exposta e retícula",
+                            "app": "ES Schwarzweiss / Extraset Swiss Typefoundry",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/196dTaV/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Grotesca técnica neutra",
+                                "grotesca",
+                                "suico",
+                                "specimen",
+                                "bezier",
+                                "construcao",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/699f660d3c9caf3558e447ff.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 36,
+                    "ref": "r-e4aa704949b0",
+                    "rationale": "Grotesca geométrica-neutra apresentada com pontos de construção e numerais tabulares; o tipo de letra que dá cara de engenharia sem frieza total. Candidata a texto/UI do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-searchsystem-grotesk",
+                            "image": "/references/compozy-color-type/ty-searchsystem-grotesk.jpg",
+                            "label": "Specimen SearchSystem: grotesca com construção da letra 'a' em grid e alternates",
+                            "app": "SearchSystem™ (foundry)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/9bAwBIo/",
+                            "direction": "Tipografia · Grotesca",
+                            "tags": [
+                                "Grotesca técnica neutra",
+                                "grotesca",
+                                "specimen",
+                                "numerais",
+                                "construcao",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/69de943a3c9caf36e9637f48.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 37,
+                    "ref": "r-f58426b58915",
+                    "rationale": "Mono em cinza sobre quase-preto com um único glifo em cyan; é exatamente a lógica 'dark mode + acento cyan' aplicada à tipografia e a rótulos estilo terminal.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-dm-mono-dark-cyan",
+                            "image": "/references/compozy-color-type/ty-dm-mono-dark-cyan.jpg",
+                            "label": "Apresentação DM Mono em dark: specimen cinza em grid com '—@' em cyan",
+                            "app": "Raentrading (DM Mono)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/05zFYde/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Dark mode + acento cyan",
+                                "mono",
+                                "dark",
+                                "cyan",
+                                "terminal",
+                                "specimen",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/690c6d233c9caf323dc27505.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 38,
+                    "ref": "r-4adb87f4aa11",
+                    "rationale": "Dark mode cinza-carvão com tipografia grotesca branca e escala de cinzas nomeada; mostra como apresentar tipografia e cinzas num sistema escuro que não é preto puro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-drop-dark-grotesk",
+                            "image": "/references/compozy-color-type/ty-drop-dark-grotesk.jpg",
+                            "label": "Guidelines DROP: grotesca geométrica em dark mode, escala de logo, greyscale nomeado",
+                            "app": "DROP / Holographik",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/vXqderI/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono preto/branco + 1 acento",
+                                "dark",
+                                "grotesca",
+                                "greyscale",
+                                "guidelines",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/65439ac42857be8f3b46766c.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 39,
+                    "ref": "r-7edb6a487be9",
+                    "rationale": "Referência direta do padrão dev-tool: grotesca neutra + mono irmã, apresentadas com linhas de métrica. É o 'chão' contra o qual uma escolha do Compozy vai ser comparada.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-geist-vercel",
+                            "image": "/references/compozy-color-type/ty-geist-vercel.jpg",
+                            "label": "Geist Sans + Geist Mono (Vercel) sobre grid com métricas",
+                            "app": "Vercel / Basement Studio",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/c4vn4eT/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Grotesca técnica neutra",
+                                "geist",
+                                "vercel",
+                                "mono",
+                                "grotesca",
+                                "dev-tool",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67b71b413c9caf1c0bc0b4bb.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 40,
+                    "ref": "r-2fd8687686e4",
+                    "rationale": "Uma cor só (azul elétrico) carregando condensada grande, mono pequena e numerais espaçados; prova que grotesca condensada + mono em azul sobre branco já é identidade técnica.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-holographik-condensed-mono",
+                            "image": "/references/compozy-color-type/ty-holographik-condensed-mono.jpg",
+                            "label": "Cartaz Holographik Space: grotesca condensada + mono, tudo em azul elétrico sobre branco",
+                            "app": "Holographik",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/6mOXEXF/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Azul sobre off-white",
+                                "azul-eletrico",
+                                "condensada",
+                                "mono",
+                                "off-white",
+                                "monocromatico",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a8eabfa3c9caf3eca267e87.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 41,
+                    "ref": "r-8efd03026a15",
+                    "rationale": "Mono usada em cards/etiquetas de dados (kg, códigos, setas) sobre fundo escuro; vale para UI de status, IDs de tarefa e logs no produto Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-mono-product-labels",
+                            "image": "/references/compozy-color-type/ty-mono-product-labels.jpg",
+                            "label": "Mono em rótulos de dado de produto: pesos, códigos NAT, setas e ícones sobre preto",
+                            "app": "Mono specimen / sistema de etiquetas (Savee)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/4EtbBrf/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono pairing técnico",
+                                "mono",
+                                "labels",
+                                "dados",
+                                "dark",
+                                "ui",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/680f1f8e3c9caf215ccfef7d.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 42,
+                    "ref": "r-b526982559e5",
+                    "rationale": "Superfamília que vai do proporcional ao mono passando por semi-mono; resolve o pairing grotesca + mono numa família só, ideal para um produto que mistura UI, terminal e marketing.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-neureal-semi-mono",
+                            "image": "/references/compozy-color-type/ty-neureal-semi-mono.jpg",
+                            "label": "Specimen Neureal: Regular, Semi-Mono e Mono da mesma família, com comparativo do 'm'",
+                            "app": "Neureal / Outline Online",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/OvyHdQm/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono pairing técnico",
+                                "mono",
+                                "semi-mono",
+                                "superfamilia",
+                                "specimen",
+                                "dev",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a756e923c9caf3e116d6d8a.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 43,
+                    "ref": "r-bb2e4ca3a7a6",
+                    "rationale": "Mono e semi-mono lado a lado com as larguras anotadas, em azul royal sobre branco; ajuda a decidir entre mono puro e semi-mono para headlines técnicas.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-onsite-semimono-blue",
+                            "image": "/references/compozy-color-type/ty-onsite-semimono-blue.jpg",
+                            "label": "Specimen Onsite Mono & SemiMono em azul sobre branco com larguras por glifo",
+                            "app": "Onsite / Socio Type (via TYPE01)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/DuWygBF/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono pairing técnico",
+                                "mono",
+                                "semi-mono",
+                                "azul",
+                                "specimen",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6663efb0c62fd8a7b23c795e.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 44,
+                    "ref": "r-e7c4d71df611",
+                    "rationale": "Mono com proporções compactas e boa cor de texto em parágrafo, sobre off-white; candidata a mono 'quente' de leitura longa para docs e marketing.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-phonic-mono",
+                            "image": "/references/compozy-color-type/ty-phonic-mono.jpg",
+                            "label": "Specimen Phonic Mono: '1:125 / Advanced Technologies / 3T58[G]' sobre off-white",
+                            "app": "Phonic Mono",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/nWNoSyM/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono pairing técnico",
+                                "mono",
+                                "specimen",
+                                "off-white",
+                                "leitura",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67822edf3c9caf19a1688db2.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 45,
+                    "ref": "r-d94ea371df67",
+                    "rationale": "Mono com pesos pesados e glifos de seta grandes, especificado como sistema (numerais, preço, frações); mostra mono como display e não só como código.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-rm-neue-mono",
+                            "image": "/references/compozy-color-type/ty-rm-neue-mono.jpg",
+                            "label": "Specimen RM Neue Mono: pesos Light→Black, numerais tabulares, setas, verde-menta",
+                            "app": "RM Neue Mono / CoType Foundry",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/gCCCFyZ/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono pairing técnico",
+                                "mono",
+                                "specimen",
+                                "numerais",
+                                "setas",
+                                "cotype",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/63ef2698a10fab92fd6385c2.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 46,
+                    "ref": "r-7045ca0c0789",
+                    "rationale": "ABC Diatype Mono aplicada como voz de uma startup de energia, com a spec de peso, leading 1.2x e tracking 2% escrita em rótulos mono. Tipografia técnica como marca, não só como detalhe.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-sage-diatype-mono",
+                            "image": "/references/compozy-color-type/ty-sage-diatype-mono.jpg",
+                            "label": "Sage Geosystems (Alek Blik): sistema tipográfico com ABC Diatype Mono, spec de leading/tracking",
+                            "app": "Sage Geosystems / Alek Blik",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/vUqjKFm/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono pairing técnico",
+                                "diatype-mono",
+                                "abc-dinamo",
+                                "spec",
+                                "energia",
+                                "mono",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/68a5ef4e3c9caf2701c7d07a.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 47,
+                    "ref": "r-364b365e8725",
+                    "rationale": "Par Suisse Int'l + Suisse Mono numa marca de IA, com sistema quase monocromático e um único acento. Mostra o pairing grotesca + mono aplicado em guidelines, capas e headlines.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-stoneai-suisse-mono",
+                            "image": "/references/compozy-color-type/ty-stoneai-suisse-mono.jpg",
+                            "label": "Guidelines StoneAI: Suisse Int'l + Suisse Mono, preto/branco com acento magenta",
+                            "app": "StoneAI / Jared Granger",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/DjnLk0B/",
+                            "direction": "Tipografia · Mono",
+                            "tags": [
+                                "Mono preto/branco + 1 acento",
+                                "suisse",
+                                "mono",
+                                "ai",
+                                "guidelines",
+                                "monocromatico",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/670930ff3c9caf23466daa00.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 48,
+                    "ref": "r-56d0ecebf06f",
+                    "rationale": "Azul elétrico como campo inteiro com tipo preto condensado; o contraste azul/preto é frio e agressivo, útil pra campanhas e eventos do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-friend-blue-black-condensed",
+                            "image": "/references/compozy-color-type/ty-friend-blue-black-condensed.jpg",
+                            "label": "Cartaz Friend Editions: grotesca condensada heavy preta sobre azul elétrico chapado",
+                            "app": "Friend Editions",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/uO4uDvm/",
+                            "direction": "Tipografia · Display",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "azul-eletrico",
+                                "preto",
+                                "condensada",
+                                "poster",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6ae4d6853c9caf456020d4de.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 49,
+                    "ref": "r-2603c2c98357",
+                    "rationale": "Display larga e mecânica com contadores quadrados, de marca industrial-tech; mostra como uma display expandida dá identidade sem precisar de símbolo. Útil só para headlines/números do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-skf-display-expanded",
+                            "image": "/references/compozy-color-type/ty-skf-display-expanded.jpg",
+                            "label": "SKF Display: display expandida industrial, bold/light/outlined",
+                            "app": "SKF / NORD ID",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/nNaLz8G/",
+                            "direction": "Tipografia · Display",
+                            "tags": [
+                                "Display expandida técnica",
+                                "display",
+                                "expandida",
+                                "industrial",
+                                "headline",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67ebe5113c9caf1f3503ce2b.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 50,
+                    "ref": "r-fe0eb242232e",
+                    "rationale": "Marca de 'OS' (vizinha de categoria) usando serif leve com grotesca variável e mono; é a versão fria/técnica da serif, contraponto rotulado ao Playfair atual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-opencoreos-serif-saans",
+                            "image": "/references/compozy-color-type/ty-opencoreos-serif-saans.jpg",
+                            "label": "Guidelines OpenCoreOS: Serif Light + Saans variable + mono light, neutros e acento laranja",
+                            "app": "OpenCoreOS / Further",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/jT3AZCi/",
+                            "direction": "Tipografia · Alternativa · Outra",
+                            "tags": [
+                                "Serif light + grotesca (contraponto)",
+                                "serif",
+                                "saans",
+                                "mono",
+                                "os",
+                                "guidelines",
+                                "contraponto",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a1700263c9caf3843ead25b.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 51,
+                    "ref": "r-a8ef57d9baa0",
+                    "rationale": "Sistema de três vozes com tamanhos documentados (350/180/25 px): display grotesca pra números, serif para narrativa, mono para metadados. Contraponto serif; o par grotesca + mono vale para o Compozy mesmo sem a serif.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-rcc-sans-serif-mono",
+                            "image": "/references/compozy-color-type/ty-rcc-sans-serif-mono.jpg",
+                            "label": "Hierarquia tipográfica RCC: grotesca condensada heavy, serif display e mono para dados",
+                            "app": "FROST (projeto RCC)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Z_ynu-R/",
+                            "direction": "Tipografia · Alternativa · Outra",
+                            "tags": [
+                                "Sans + serif + mono (contraponto)",
+                                "sans",
+                                "serif",
+                                "mono",
+                                "hierarquia",
+                                "contraponto",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a0488713c9caf37d67ed66a.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "2d9e17ed659a7e458676aedfb0a65071e7a7965cdf80bc83c5eb4b3394490379",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "b1f3532c-aa53-4f9b-b3d1-a019c64373f9",
+            "round": 1,
+            "ref": "r-34520e0e9de2",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:26.217Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8f3eff30-70e0-4262-a6ed-9b56b10ec496",
+            "round": 1,
+            "ref": "r-b228cbd2bc71",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:32.492Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "84a18720-f5fb-45e8-ba15-e6944457468c",
+            "round": 1,
+            "ref": "r-a0bdcc6374e1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:33.684Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "80d86c0f-a255-4d69-9292-f0fef699bd52",
+            "round": 1,
+            "ref": "r-c3bddec8d74c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:36.191Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "99ae64c6-2389-4db4-8e1c-65a5af5b2911",
+            "round": 1,
+            "ref": "r-6518d141f507",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:41.259Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7b6d6e3f-e8e2-4e97-868e-a9feef7b5622",
+            "round": 1,
+            "ref": "r-ad08efe4d849",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:42.217Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ab0cdd51-8afd-4674-a15f-0fcdcbbaa14e",
+            "round": 1,
+            "ref": "r-c8624dcfdd32",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:43.708Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6f2e483b-b935-4e56-894d-f21624bf4ebf",
+            "round": 1,
+            "ref": "r-80f4224156c3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:45.384Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a286f8e1-0080-4033-9d0b-edefed52d631",
+            "round": 1,
+            "ref": "r-5543e236c026",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:48.467Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9fb0cfbb-ce95-4e27-b692-ef88e76b6729",
+            "round": 1,
+            "ref": "r-41610f6c40e1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:49.933Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fc045857-5737-483f-aa98-7549e9408dc3",
+            "round": 1,
+            "ref": "r-871ff43713f4",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:52.634Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "15f547f6-78a2-4305-a928-d2ec1d17a855",
+            "round": 1,
+            "ref": "r-ddb6b8cfbd8a",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:55.475Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6698cd16-4761-43aa-b750-bd81f34fabce",
+            "round": 1,
+            "ref": "r-7dd9b0ef46fb",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:57.092Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b8f81c17-600c-4fe9-9c66-94d17f636e90",
+            "round": 1,
+            "ref": "r-ef52800b39d8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:24:59.608Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "09261455-e1a0-4d5d-92e4-05f4af9a3631",
+            "round": 1,
+            "ref": "r-2c4d3fd4773b",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:01.333Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e0014e8f-d30c-4d7a-81ed-d1f22b4d3202",
+            "round": 1,
+            "ref": "r-1d813051965f",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:05.618Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "91fd8eb6-cef0-4f4e-9d86-b0d3379a36cf",
+            "round": 1,
+            "ref": "r-5c30304f8933",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:06.933Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "df0d8ae5-8275-4fca-b5e3-34ecf44f7477",
+            "round": 1,
+            "ref": "r-93202c4f1978",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:08.383Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "4c917fbb-cefe-4544-8a35-3f063057c7ea",
+            "round": 1,
+            "ref": "r-3bd4f90fd566",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:09.475Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6b7ecaec-3f15-45d3-b715-aa9b5548322b",
+            "round": 1,
+            "ref": "r-e1386031fe2e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:12.067Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fb580913-ccd6-4671-98d1-da4d4e829a2d",
+            "round": 1,
+            "ref": "r-f6f7d2c0c80f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:12.958Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9848772d-0e0c-48e0-aa87-124eda5e644b",
+            "round": 1,
+            "ref": "r-bdc36c1d78a5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:13.942Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5c0dd11f-0337-403e-8e6a-1008d15f0624",
+            "round": 1,
+            "ref": "r-28cb1a9acef8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:15.083Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "406ddea7-8c68-4bc1-a204-e4e0dfa64535",
+            "round": 1,
+            "ref": "r-5e7495f5e19a",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:21.526Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "35cab4d6-197d-4562-bc79-09ae5b78e6a8",
+            "round": 1,
+            "ref": "r-8a1d233d6282",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:22.792Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8550b781-bd50-4b51-928e-a3fc6413d105",
+            "round": 1,
+            "ref": "r-47629b6aaea5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:23.709Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0de40b71-9235-499b-a5fc-8b744e99b061",
+            "round": 1,
+            "ref": "r-ff24897b0452",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:24.759Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1ffd1127-3697-4b07-8aa1-9b94f1d9b8db",
+            "round": 1,
+            "ref": "r-2e5710a1d1f4",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:25.550Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3c3c02b6-f99c-42e4-bccd-e08b82ecaa31",
+            "round": 1,
+            "ref": "r-d86a57674965",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:27.208Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9dd294d5-5db6-4f75-8374-3bd997206a17",
+            "round": 1,
+            "ref": "r-d2cfcb26322f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:28.492Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "713cc656-8a40-451c-b556-8f7c85ae8355",
+            "round": 1,
+            "ref": "r-f83021fbe06e",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:29.518Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a06ddca8-32e9-4932-b513-8b25266ac881",
+            "round": 1,
+            "ref": "r-6c9d06bbd66d",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:34.233Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2222fcdb-9311-429a-b3db-fdb0eac40816",
+            "round": 1,
+            "ref": "r-e8ac972e25f4",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:36.350Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "863d0a0d-e529-4a30-94b9-88765e178ceb",
+            "round": 1,
+            "ref": "r-31bf56ab8bc7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:37.563Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9ae34369-5b02-46b0-a773-835d3292a643",
+            "round": 1,
+            "ref": "r-a258c9f0bd79",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:39.054Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bf341a71-e67a-4230-9b31-cebecc490b1a",
+            "round": 1,
+            "ref": "r-e4aa704949b0",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:40.296Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "edf4cb3a-b003-43fe-bf2d-885756659f76",
+            "round": 1,
+            "ref": "r-f58426b58915",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:41.204Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0a04c364-c09c-4afe-bd20-798a23301eb9",
+            "round": 1,
+            "ref": "r-4adb87f4aa11",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:43.730Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bdd01ce8-4662-49fc-bbfc-dd2ddc0d97bf",
+            "round": 1,
+            "ref": "r-7edb6a487be9",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:45.201Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b81c0a2f-72ec-4752-a26d-8518225ac2b4",
+            "round": 1,
+            "ref": "r-2fd8687686e4",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:46.192Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "969ed8c2-93c9-4323-bca5-44a7f49dcd0f",
+            "round": 1,
+            "ref": "r-8efd03026a15",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:47.292Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "982d9d98-0a39-496c-8371-4c67b574ebee",
+            "round": 1,
+            "ref": "r-b526982559e5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:48.358Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "cb5e87e0-23df-43ba-8865-de8306dd1d08",
+            "round": 1,
+            "ref": "r-bb2e4ca3a7a6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:49.338Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bd26fcdb-8eee-4324-b977-6e9ac673f252",
+            "round": 1,
+            "ref": "r-e7c4d71df611",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:50.129Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8576a1f2-d11c-4ca3-b97e-e453fe1d2e18",
+            "round": 1,
+            "ref": "r-d94ea371df67",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:51.071Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "01285816-3e5a-4dac-88ef-72dd238d407a",
+            "round": 1,
+            "ref": "r-7045ca0c0789",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:51.829Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d3efe452-2552-407f-b379-d219b2e86b7d",
+            "round": 1,
+            "ref": "r-364b365e8725",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:52.654Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3289a3f9-8379-44e4-b60a-722f631ac3af",
+            "round": 1,
+            "ref": "r-56d0ecebf06f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:53.587Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6985806a-c5c1-4166-b12c-26925a42e762",
+            "round": 1,
+            "ref": "r-2603c2c98357",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:55.154Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "78b1fab2-9e70-4b46-863b-2811dd2978ef",
+            "round": 1,
+            "ref": "r-fe0eb242232e",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:56.337Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "82df21a7-0b84-43ae-abbe-cfd981b71650",
+            "round": 1,
+            "ref": "r-a8ef57d9baa0",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:25:57.663Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Referências · rodada 1",
+            "order": 102,
+            "description": "Paletas (azul e cyan em primeiro lugar, mais alternativas modernas) e sistemas tipográficos para substituir o marrom, o laranja e a Playfair.",
+            "collection": "compozy-color-type",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}

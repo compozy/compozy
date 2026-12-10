@@ -255,6 +255,44 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		}
 	})
 
+	t.Run("Should route external projection changes from stored session identity", func(t *testing.T) {
+		t.Parallel()
+		manager, err := NewManager(WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupTestManager(t, manager)
+		authority := &readModeAuthority{calls: map[string]bool{}}
+		manager.SetMCPAuthorityResolver(authority)
+		for _, sess := range []*Session{
+			{ID: "parent"},
+			{ID: "side", Lineage: &store.SessionLineage{Kind: store.LineageKindSide, ParentSessionID: "parent"}},
+			{ID: "triage", Type: SessionTypeTriage},
+		} {
+			sess.WorkspaceID, sess.ProfileID = "ws", store.DefaultProfileID
+			manager.sessions[sess.ID] = sess
+		}
+		ctx := t.Context()
+		events, cancel, err := manager.SubscribeSessionCatalogEvents(ctx, CatalogScope{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: "ws",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		manager.PublishSessionCatalogChanged(ctx, "triage")
+		manager.PublishSessionCatalogChanged(ctx, "side")
+		manager.PublishSessionCatalogChanged(ctx, "parent")
+		side := assertCatalogEventName(t, events, CatalogEventNameSide)
+		parent := assertCatalogEventName(t, events, CatalogEventNameChanged)
+		if side.SessionID != "parent" || side.SideSessionID != "side" || parent.SessionID != "parent" {
+			t.Fatalf("catalog events: side=%+v parent=%+v", side, parent)
+		}
+		if len(authority.calls) != 0 {
+			t.Fatalf("catalog wake resolved MCP authority for %v", authority.calls)
+		}
+	})
+
 	t.Run("Should publish PR cache wakes to all owning profiles without a session id", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

@@ -15,4 +15,14 @@ type SessionWorkLink struct {
 	WorktreeRemoved bool
 }
 
-type SessionWorkMember struct{ RootID, ID, WorkspaceID, ProfileID, Name, WorktreeID, WorktreeName string }
+type SessionWorkMember struct {
+	RootID       string
+	ID           string
+	WorkspaceID  string
+	ProfileID    string
+	Name         string
+	WorktreeID   string
+	WorktreeName string
+	Branch       string
+	HasBranch    bool
+}

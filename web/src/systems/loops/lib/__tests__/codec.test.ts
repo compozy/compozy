@@ -151,7 +151,7 @@ describe("loop codec", () => {
             kind: "watch-events",
             on_eval_error: "exit",
             events: [
-              { kind: "task.status_changed", filter: "event.payload.to_status == 'completed'" },
+              { kind: "loop.execution.completed", filter: "event.execution_id == 'exec_1'" },
               { kind: "loop.terminal" },
             ],
           },
@@ -169,8 +169,8 @@ describe("loop codec", () => {
     const watch = nodes.find(node => node.id === "on_events")!;
     expect(watch.data.kind).toBe("watch-events");
     expect((watch.data.raw.events as unknown[])[0]).toEqual({
-      kind: "task.status_changed",
-      filter: "event.payload.to_status == 'completed'",
+      kind: "loop.execution.completed",
+      filter: "event.execution_id == 'exec_1'",
     });
     expect(graphToDefinition(def, nodes, edges)).toEqual(def);
   });

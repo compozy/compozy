@@ -1620,3 +1620,88 @@ func (s *candidateDiscoveryStub) ForgeSearchPRs(
 	s.searches++
 	return extensioncontract.ForgePRSearchResponse{Items: s.items}, s.searchErr
 }
+
+type taskBridgeWorktreeMaterializeCall struct {
+	workspaceID string
+	request     worktree.RunWorktreeRequest
+}
+
+type taskBridgeWorktreeRollbackCall struct {
+	workspaceID string
+	worktreeID  string
+	runID       string
+}
+
+type taskBridgeWorktreeGetCall struct {
+	workspaceID string
+	ref         string
+}
+
+type taskBridgeWorktreeUsageCall struct {
+	workspaceID string
+	ref         string
+}
+
+type recordingTaskBridgeWorktrees struct {
+	getItem          *worktree.Worktree
+	getErr           error
+	getCalls         []taskBridgeWorktreeGetCall
+	usageCalls       []taskBridgeWorktreeUsageCall
+	usageReleases    int
+	materialized     *worktree.Worktree
+	materializeFn    func(string, worktree.RunWorktreeRequest) (*worktree.Worktree, error)
+	materializeErr   error
+	materializeCalls []taskBridgeWorktreeMaterializeCall
+	rollbackErr      error
+	rollbackCalls    []taskBridgeWorktreeRollbackCall
+}
+
+func (w *recordingTaskBridgeWorktrees) AcquireUsage(
+	_ context.Context,
+	workspaceID string,
+	ref string,
+) (*worktree.Worktree, func(), error) {
+	w.usageCalls = append(w.usageCalls, taskBridgeWorktreeUsageCall{workspaceID: workspaceID, ref: ref})
+	if w.getErr != nil {
+		return nil, nil, w.getErr
+	}
+	return w.getItem, sync.OnceFunc(func() { w.usageReleases++ }), nil
+}
+
+func (w *recordingTaskBridgeWorktrees) Get(
+	_ context.Context,
+	workspaceID string,
+	ref string,
+) (*worktree.Worktree, error) {
+	w.getCalls = append(w.getCalls, taskBridgeWorktreeGetCall{workspaceID: workspaceID, ref: ref})
+	return w.getItem, w.getErr
+}
+
+func (w *recordingTaskBridgeWorktrees) MaterializeForRun(
+	_ context.Context,
+	workspaceID string,
+	request worktree.RunWorktreeRequest,
+) (*worktree.Worktree, error) {
+	w.materializeCalls = append(w.materializeCalls, taskBridgeWorktreeMaterializeCall{
+		workspaceID: workspaceID,
+		request:     request,
+	})
+	if w.materializeFn != nil {
+		return w.materializeFn(workspaceID, request)
+	}
+	return w.materialized, w.materializeErr
+}
+
+func (w *recordingTaskBridgeWorktrees) RollbackRunMaterialization(
+	_ context.Context,
+	workspaceID string,
+	worktreeID string,
+	runID string,
+) error {
+	w.rollbackCalls = append(w.rollbackCalls, taskBridgeWorktreeRollbackCall{
+		workspaceID: workspaceID,
+		worktreeID:  worktreeID,
+		runID:       runID,
+	})
+	return w.rollbackErr
+}

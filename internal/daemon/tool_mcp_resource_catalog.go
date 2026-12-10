@@ -16,6 +16,7 @@ type resourceCatalog[T any] struct {
 	mu             sync.RWMutex
 	revision       int64
 	records        []resources.Record[T]
+	byID           map[string]int
 	transientSpecs map[string]T
 	cloneSpec      func(T) T
 	onChange       func()
@@ -51,6 +52,7 @@ func (c *resourceCatalog[T]) Replace(revision int64, records []resources.Record[
 		retainedTransientSpecs[c.records[index].ID] = c.cloneSpec(transientSpec)
 	}
 	c.transientSpecs = retainedTransientSpecs
+	c.rebuildIndexLocked()
 	onChange := c.onChange
 	c.mu.Unlock()
 	notifyResourceCatalogChange(onChange)
@@ -79,6 +81,7 @@ func (c *resourceCatalog[T]) Update(update func([]resources.Record[T]) []resourc
 	c.mu.Lock()
 	records := cloneResourceRecords(c.records, c.cloneSpec)
 	c.records = cloneResourceRecords(update(records), c.cloneSpec)
+	c.rebuildIndexLocked()
 	c.revision++
 	onChange := c.onChange
 	c.mu.Unlock()
@@ -98,6 +101,47 @@ func (c *resourceCatalog[T]) Snapshot() []resources.Record[T] {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return cloneResourceRecords(c.records, c.cloneSpec)
+}
+
+func (c *resourceCatalog[T]) rebuildIndexLocked() {
+	if len(c.records) == 0 {
+		c.byID = nil
+		return
+	}
+	index := make(map[string]int, len(c.records))
+	for i := range c.records {
+		index[c.records[i].ID] = i
+	}
+	c.byID = index
+}
+
+// FindByID returns a cloned copy of the single record matching id without cloning the catalog.
+func (c *resourceCatalog[T]) FindByID(id string) (resources.Record[T], bool) {
+	if c == nil || id == "" {
+		return resources.Record[T]{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	index, ok := c.byID[id]
+	if !ok || index < 0 || index >= len(c.records) {
+		return resources.Record[T]{}, false
+	}
+	return c.cloneRecord(c.records[index]), true
+}
+
+// Visit yields read-only pointers to catalog records under the read lock without cloning.
+// Callers must not retain or mutate the yielded record or its nested slices/maps.
+func (c *resourceCatalog[T]) Visit(fn func(record *resources.Record[T]) bool) {
+	if c == nil || fn == nil {
+		return
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for i := range c.records {
+		if !fn(&c.records[i]) {
+			return
+		}
+	}
 }
 
 // Contains reports whether any record's spec matches, without cloning the catalog.

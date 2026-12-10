@@ -89,7 +89,7 @@ export function AutomationRow({ view, controls }: AutomationRowProps) {
             <AutomationBadges view={view} />
           </ListingRow.Name>
           <ListingRow.Description data-testid={`automation-sentence-${view.id}`}>
-            <AutomationSentenceText sentence={view.sentence} />
+            {view.retiredNote ?? <AutomationSentenceText sentence={view.sentence} />}
           </ListingRow.Description>
           <ListingRow.Meta>
             {view.project ? (
@@ -133,15 +133,17 @@ export function AutomationRow({ view, controls }: AutomationRowProps) {
           </ListingRow.Stat.Value>
           <ListingRow.Stat.Label>{stat.label}</ListingRow.Stat.Label>
         </ListingRow.Stat>
-        <AutomationRowSwitch
-          data-testid={`automation-switch-${view.id}`}
-          disabled={controls.unavailable}
-          enabled={view.enabled}
-          name={view.name}
-          onEnabledChange={enabled => controls.onToggleEnabled(view, enabled)}
-          pending={controls.isTogglePending(view)}
-          size="sm"
-        />
+        {view.retiredNote ? null : (
+          <AutomationRowSwitch
+            data-testid={`automation-switch-${view.id}`}
+            disabled={controls.unavailable}
+            enabled={view.enabled}
+            name={view.name}
+            onEnabledChange={enabled => controls.onToggleEnabled(view, enabled)}
+            pending={controls.isTogglePending(view)}
+            size="sm"
+          />
+        )}
         <AutomationOverflowMenu
           onDelete={controls.onDelete}
           onEdit={controls.onEdit}

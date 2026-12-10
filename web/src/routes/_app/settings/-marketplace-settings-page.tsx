@@ -22,6 +22,7 @@ export function MarketplaceSettingsPage() {
     isDirty: page.isDirty,
     isInvalid: page.isInvalid,
     isSaving: page.isSaving,
+    isConflict: page.isSaveConflict,
     error: page.saveError,
     warnings: page.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -47,6 +48,8 @@ export function MarketplaceSettingsPage() {
       restart={page.restart}
       saveBar={
         <SettingsSaveBar
+          onReapply={page.handleReapply}
+          onReload={page.handleReloadLatest}
           onReset={page.handleReset}
           onSave={page.handleSave}
           slug="marketplace"

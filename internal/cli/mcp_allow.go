@@ -46,7 +46,7 @@ func newMCPAllowCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			profile := lens.Profile.Name
-			label := resolved.Detail.Workspace.Name
+			label := resolved.Name
 			if label == "" {
 				label = resolved.ID
 			}

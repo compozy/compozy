@@ -193,12 +193,12 @@ Windows and tabs:
 
 ```bash
 compozy window list --workspace <workspace-id> -o json
-compozy window open --workspace <workspace-id> --revision <revision> --app tasks \
-  --pathname /tasks --search-json '{}'
-compozy window open --workspace <workspace-id> --revision <revision> --app tasks \
-  --pathname /tasks --search-json '{}' --stack-target <window-id>
+compozy window open --workspace <workspace-id> --revision <revision> --app loops \
+  --pathname /loops --search-json '{}'
+compozy window open --workspace <workspace-id> --revision <revision> --app loops \
+  --pathname /loops --search-json '{}' --stack-target <window-id>
 compozy window navigate --workspace <workspace-id> --revision <revision> --id <window-id> \
-  --mode push --pathname /tasks/<task-id> --search-json '{"tab":"runs"}'
+  --mode push --pathname /loops/runs/<run-id> --search-json '{"tab":"executions"}'
 compozy window navigate --workspace <workspace-id> --revision <revision> --id <window-id> --mode pop
 compozy window activate <window-id> --workspace <workspace-id> --revision <revision> \
   --client <stable-client-id>
@@ -208,6 +208,9 @@ compozy window unpin <window-id> --workspace <workspace-id> --revision <revision
 compozy window close --workspace <workspace-id> --revision <revision> --id <window-id> --scope others
 compozy window reopen --workspace <workspace-id> --revision <revision>
 ```
+
+Saved pre-v0.9.0 window snapshots referencing the retired `tasks` or `scheduler` apps fall back to
+`session` at load without rewriting saved layouts; navigating to `/tasks` redirects to `/sessions`.
 
 - Where a new window lands follows `new_window_policy`: `tab` (default) adds a tab right after the
   opener's active tab and activates it for the opener; `beside_focus` splits it to the right of the

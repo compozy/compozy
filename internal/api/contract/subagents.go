@@ -32,19 +32,21 @@ type SubagentUsagePayload struct {
 }
 
 type SubagentPayload struct {
-	Isolation          string                   `json:"isolation"`
-	Worktree           *SubagentWorktreePayload `json:"worktree,omitempty"`
-	SubagentID         string                   `json:"subagent_id"`
-	WorkspaceID        string                   `json:"workspace_id"`
-	ParentSessionID    string                   `json:"parent_session_id"`
-	ParentTurnID       string                   `json:"parent_turn_id"`
-	ChildSessionID     *string                  `json:"child_session_id"`
-	Origin             string                   `json:"origin"`
-	ProviderToolCallID *string                  `json:"provider_tool_call_id"`
-	Title              string                   `json:"title"`
-	Role               string                   `json:"role"`
-	Status             string                   `json:"status"`
-	WorkState          string                   `json:"work_state"`
+	Isolation            string                   `json:"isolation"`
+	Worktree             *SubagentWorktreePayload `json:"worktree,omitempty"`
+	SubagentID           string                   `json:"subagent_id"`
+	WorkspaceID          string                   `json:"workspace_id"`
+	ParentSessionID      string                   `json:"parent_session_id"`
+	ParentTurnID         string                   `json:"parent_turn_id"`
+	ArchivedAt           *time.Time               `json:"archived_at"`
+	AttentionDismissible bool                     `json:"attention_dismissible,omitzero"`
+	ChildSessionID       *string                  `json:"child_session_id"`
+	Origin               string                   `json:"origin"`
+	ProviderToolCallID   *string                  `json:"provider_tool_call_id"`
+	Title                string                   `json:"title"`
+	Role                 string                   `json:"role"`
+	Status               string                   `json:"status"`
+	WorkState            string                   `json:"work_state"`
 	// ChildActivity is the delegated child session's liveness (working, idle,
 	// stopped), independent of the delegation's terminal status. Omitted for
 	// provider-native rows and rows recorded before the field existed.
@@ -70,6 +72,10 @@ type SubagentPayload struct {
 type SubagentListPayload struct {
 	Subagents  []SubagentPayload `json:"subagents"`
 	NextCursor *string           `json:"next_cursor"`
+}
+
+type SubagentRenameRequest struct {
+	Title string `json:"title"`
 }
 
 type SubagentCancelRequest struct {
@@ -126,6 +132,7 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 		Isolation: subagentIsolation(row.Isolation), Worktree: subagentWorktreePayload(row),
 		SubagentID: row.ID, WorkspaceID: row.WorkspaceID,
 		ParentSessionID: row.ParentSessionID, ParentTurnID: row.ParentTurnID,
+		ArchivedAt: row.ArchivedAt, AttentionDismissible: row.AttentionDismissible,
 		ChildSessionID: row.ChildSessionID, Origin: row.Origin, ProviderToolCallID: toolCallID,
 		Title: row.Title, Role: row.Role, Status: row.Status, WorkState: row.WorkState,
 		ChildActivity: subagentChildActivity(row),

@@ -74,7 +74,21 @@ func normalizeDaemonVersionForCompatibility(value string) string {
 			return trimmed
 		}
 	}
-	return version
+	return describedReleaseVersion(version, count)
+}
+
+// describedReleaseVersion maps a git-describe build to the release it leads to. A build that is
+// one or more commits past a plain release tag carries the features of the next patch release, so
+// it satisfies the floor of that release. A build past a prerelease tag keeps the tag version.
+func describedReleaseVersion(tag, count string) string {
+	if strings.Trim(count, "0") == "" {
+		return tag
+	}
+	parsed, ok := parseSemanticVersion(tag)
+	if !ok || len(parsed.prerelease) > 0 {
+		return tag
+	}
+	return fmt.Sprintf("%d.%d.%d", parsed.core[0], parsed.core[1], parsed.core[2]+1)
 }
 
 func isGitDescribeShortSHA(value string) bool {

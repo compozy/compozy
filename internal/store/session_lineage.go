@@ -24,6 +24,7 @@ const (
 	// LineageKindRecovery marks a parented session created to recover the parent.
 	LineageKindRecovery LineageKind = "recovery"
 	LineageKindSide     LineageKind = "side"
+	LineageKindMove     LineageKind = "move"
 )
 
 // LineageKindValues returns every persisted lineage kind in canonical order.
@@ -36,6 +37,7 @@ func LineageKindValues() []string {
 		string(LineageKindFork),
 		string(LineageKindRecovery),
 		string(LineageKindSide),
+		string(LineageKindMove),
 	}
 }
 
@@ -43,7 +45,7 @@ func LineageKindValues() []string {
 func (k LineageKind) Valid() bool {
 	switch k {
 	case LineageKindRoot, LineageKindProvenance, LineageKindSpawn,
-		LineageKindContinue, LineageKindFork, LineageKindRecovery, LineageKindSide:
+		LineageKindContinue, LineageKindFork, LineageKindRecovery, LineageKindSide, LineageKindMove:
 		return true
 	default:
 		return false
@@ -79,6 +81,7 @@ type SessionLineage struct {
 	Kind                LineageKind             `json:"kind,omitempty"`
 	OriginMessageID     string                  `json:"origin_message_id,omitempty"`
 	OriginAgentName     string                  `json:"origin_agent_name,omitempty"`
+	OriginInvocationID  string                  `json:"origin_invocation_id,omitempty"`
 	TTLExpiresAt        *time.Time              `json:"ttl_expires_at,omitempty"`
 	AutoStopOnParent    bool                    `json:"auto_stop_on_parent"`
 	NotifyCreator       bool                    `json:"notify_creator"`
@@ -113,10 +116,46 @@ func NormalizeSessionLineage(sessionID string, lineage *SessionLineage) *Session
 	normalized.Kind = LineageKind(strings.TrimSpace(string(normalized.Kind)))
 	normalized.OriginMessageID = strings.TrimSpace(normalized.OriginMessageID)
 	normalized.OriginAgentName = strings.TrimSpace(normalized.OriginAgentName)
+	normalized.OriginInvocationID = strings.TrimSpace(normalized.OriginInvocationID)
 	if normalized.TTLExpiresAt != nil {
 		normalized.TTLExpiresAt = new(normalized.TTLExpiresAt.UTC())
 	}
 	normalized.PermissionPolicy = NormalizeSessionPermissionPolicy(normalized.PermissionPolicy)
+
+	if normalized.ParentSessionID == "" && normalized.RootSessionID == "" {
+		normalized.RootSessionID = strings.TrimSpace(sessionID)
+	}
+	return &normalized
+}
+
+// DecodeCatalogSessionLineage validates persisted lineage and resolves permission intent for older rows.
+func DecodeCatalogSessionLineage(
+	sessionID, sessionType string, lineage SessionLineage, encodedPolicy string,
+) (*SessionLineage, error) {
+	policy, err := parseSessionPermissionPolicy(encodedPolicy)
+	if err != nil {
+		return nil, err
+	}
+	lineage.PermissionPolicy = withPermissionIntent(policy, lineage.Kind, sessionType)
+	normalized := normalizeDecodedSessionLineage(sessionID, lineage)
+	if err := validateNormalizedSessionLineage(sessionID, normalized); err != nil {
+		return nil, err
+	}
+	return normalized, nil
+}
+
+func normalizeDecodedSessionLineage(sessionID string, normalized SessionLineage) *SessionLineage {
+	normalized.ParentSessionID = strings.TrimSpace(normalized.ParentSessionID)
+	normalized.RootSessionID = strings.TrimSpace(normalized.RootSessionID)
+	normalized.SpawnRole = strings.TrimSpace(normalized.SpawnRole)
+	normalized.Kind = LineageKind(strings.TrimSpace(string(normalized.Kind)))
+	normalized.OriginMessageID = strings.TrimSpace(normalized.OriginMessageID)
+	normalized.OriginAgentName = strings.TrimSpace(normalized.OriginAgentName)
+	if normalized.TTLExpiresAt != nil {
+		utc := normalized.TTLExpiresAt.UTC()
+		normalized.TTLExpiresAt = &utc
+	}
+	normalized.PermissionPolicy = normalizeSessionPermissionPolicyInPlace(normalized.PermissionPolicy)
 
 	if normalized.ParentSessionID == "" && normalized.RootSessionID == "" {
 		normalized.RootSessionID = strings.TrimSpace(sessionID)
@@ -129,7 +168,10 @@ func ValidateSessionLineage(sessionID string, lineage *SessionLineage) error {
 	if lineage == nil {
 		return nil
 	}
-	normalized := NormalizeSessionLineage(sessionID, lineage)
+	return validateNormalizedSessionLineage(sessionID, NormalizeSessionLineage(sessionID, lineage))
+}
+
+func validateNormalizedSessionLineage(sessionID string, normalized *SessionLineage) error {
 	if normalized.SpawnDepth < 0 {
 		return fmt.Errorf("store: session lineage spawn depth cannot be negative")
 	}
@@ -185,6 +227,10 @@ func validateSessionLineageKind(lineage *SessionLineage) error {
 	}
 	hasParent := lineage.ParentSessionID != ""
 	switch lineage.Kind {
+	case LineageKindMove:
+		if hasParent {
+			return fmt.Errorf("store: moved session lineage cannot have a local parent")
+		}
 	case LineageKindRoot:
 		if hasParent {
 			return fmt.Errorf("store: parented session lineage requires a kind")

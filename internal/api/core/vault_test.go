@@ -212,6 +212,62 @@ func TestVaultHandlersListGetPutAndDeleteMetadata(t *testing.T) {
 			t.Fatalf("Redact(%q) = %q after delete, want dynamic cleanup", storedPlaintext, got)
 		}
 	})
+
+	t.Run("Should list profile secrets by namespace or profile prefix", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name       string
+			path       string
+			wantPrefix string
+		}{
+			{
+				name:       "Should accept the profiles namespace filter",
+				path:       "/api/vault/secrets?namespace=profiles",
+				wantPrefix: "vault:profiles/",
+			},
+			{
+				name:       "Should accept the profiles root prefix",
+				path:       "/api/vault/secrets?prefix=vault:profiles/",
+				wantPrefix: "vault:profiles/",
+			},
+			{
+				name:       "Should accept a single profile prefix",
+				path:       "/api/vault/secrets?prefix=vault:profiles/marketing/",
+				wantPrefix: "vault:profiles/marketing/",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				var listedPrefix string
+				fixture := newVaultHandlerFixture(t, &stubVaultService{
+					listMetadataFn: func(_ context.Context, prefix string) ([]vault.Metadata, error) {
+						listedPrefix = prefix
+						return []vault.Metadata{{
+							Ref:     "vault:profiles/marketing/providers/openai/api_key",
+							Kind:    "api_key",
+							Present: true,
+						}}, nil
+					},
+				})
+
+				resp := performRequest(t, fixture, http.MethodGet, tt.path, nil)
+				if resp.Code != http.StatusOK {
+					t.Fatalf("list status = %d body=%s", resp.Code, resp.Body.String())
+				}
+				if listedPrefix != tt.wantPrefix {
+					t.Fatalf("ListMetadata() prefix = %q, want %q", listedPrefix, tt.wantPrefix)
+				}
+				var payload contract.VaultSecretsResponse
+				testutil.DecodeJSONResponse(t, resp, &payload)
+				if len(payload.Secrets) != 1 || payload.Secrets[0].Namespace != "profiles" {
+					t.Fatalf("list secrets = %#v, want one profiles secret", payload.Secrets)
+				}
+			})
+		}
+	})
 }
 
 func TestVaultHandlersRejectInvalidRequests(t *testing.T) {

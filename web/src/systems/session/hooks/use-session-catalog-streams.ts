@@ -28,6 +28,7 @@ import {
   createSessionReadReconciler,
 } from "./session-catalog-reconciliation";
 import type {
+  MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
   SessionAttentionEventPayload,
   SessionCatalogEventPayload,
@@ -47,6 +48,8 @@ const AGENT_INSTANCE_UPDATED_EVENT = "agent_instance.updated";
 const SESSION_ATTENTION_CHANGED_EVENT = "session_attention_changed";
 /** Sanitized agent-sent notifications riding the same stream. */
 const OPERATOR_NOTIFICATION_EVENT = "operator_notification";
+/** A provider ended an MCP sign-in: no session, never replayed (the bell keeps it). */
+const MCP_AUTH_GRANT_REJECTED_EVENT = "mcp_auth_grant_rejected";
 /** A side chat of `session_id` was created, changed, closed or deleted (`_dx.md`). */
 const SESSION_SIDE_CHANGED_EVENT = "session_side_changed";
 
@@ -75,10 +78,14 @@ function defaultEventSourceFactory(url: string): SessionCatalogEventSource {
   return createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
 }
 
-function parseSessionCatalogEvent(event: Event): SessionCatalogEventPayload | undefined {
+function parseSessionCatalogEvent(
+  event: Event
+): SessionCatalogEventPayload | "workspace_layout" | "history_cleanup" | undefined {
   if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
   try {
     const payload = JSON.parse(event.data) as Partial<SessionCatalogEventPayload>;
+    if (payload.kind === "workspace_layout" || payload.kind === "history_cleanup")
+      return payload.kind;
     // A folder or manual-order change names its workspace but no session.
     if (payload.kind === "layout") {
       return typeof payload.workspace_id === "string" && payload.workspace_id.trim() !== ""
@@ -94,20 +101,6 @@ function parseSessionCatalogEvent(event: Event): SessionCatalogEventPayload | un
       return undefined;
     }
     return payload as SessionCatalogEventPayload;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Kinds that name a profile but no workspace or session: a project-folder change, and a
- * history cleanup (#1717) that progressed or ended.
- */
-function profileEventKind(event: Event): "workspace_layout" | "history_cleanup" | undefined {
-  if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
-  try {
-    const kind = (JSON.parse(event.data) as { kind?: unknown }).kind;
-    return kind === "workspace_layout" || kind === "history_cleanup" ? kind : undefined;
   } catch {
     return undefined;
   }
@@ -133,6 +126,7 @@ function parseNamedEvent<T extends object>(
 export interface SessionCatalogStreamHandlers {
   onAttentionEdge?: (edge: SessionAttentionEventPayload) => void;
   onOperatorNotification?: (notification: OperatorNotificationEventPayload) => void;
+  onMCPAuthGrantRejected?: (notice: MCPAuthGrantRejectedEventPayload) => void;
 }
 
 /** Trailing window for a parent's cold subagent list re-read. */
@@ -240,20 +234,19 @@ function openSessionCatalogStream(
     void queryClient.cancelQueries(files).then(() => queryClient.invalidateQueries(files));
   };
   const handleCatalogChange: EventListener = event => {
-    const profileKind = profileEventKind(event);
-    if (profileKind === "workspace_layout") {
+    const payload = parseSessionCatalogEvent(event);
+    if (payload === "workspace_layout") {
       // Project folders changed (issue #1044): no session moved, the layout rereads.
       markLive();
       void queryClient.invalidateQueries({ queryKey: sessionKeys.workspaceLayouts() });
       return;
     }
-    if (profileKind === "history_cleanup") {
+    if (payload === "history_cleanup") {
       // A cleanup run moved on; each session it deleted arrives as its own `deleted` event.
       markLive();
       void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
       return;
     }
-    const payload = parseSessionCatalogEvent(event);
     if (!payload) return;
     markLive();
     reconciler.wake(payload.workspace_id, payload);
@@ -289,7 +282,12 @@ function openSessionCatalogStream(
     if (payload) {
       applyAgentInstanceUpdate(queryClient, payload);
       invalidateAgentInstanceReads(queryClient, payload.id);
-    } else void invalidateAgentInstances(queryClient);
+      if (payload.workspace_id) reconciler.wake(payload.workspace_id);
+      else reconciler.wake();
+    } else {
+      void invalidateAgentInstances(queryClient);
+      reconciler.wake();
+    }
   };
   const handleAttentionEdge: EventListener = event => {
     const payload = parseNamedEvent<SessionAttentionEventPayload>(event, [
@@ -318,6 +316,16 @@ function openSessionCatalogStream(
     markLive();
     handlers.onOperatorNotification?.(payload);
   };
+  const handleMCPAuthGrantRejected: EventListener = event => {
+    const payload = parseNamedEvent<MCPAuthGrantRejectedEventPayload>(event, [
+      "occurrence_id",
+      "title",
+      "at",
+    ]);
+    if (!payload || typeof payload.mcp_auth?.target?.server_name !== "string") return;
+    markLive();
+    handlers.onMCPAuthGrantRejected?.(payload);
+  };
   const handleSideChange: EventListener = event => {
     const payload = parseNamedEvent<SessionSideChangedPayload>(event, [
       "session_id",
@@ -342,6 +350,7 @@ function openSessionCatalogStream(
     [SESSION_CATALOG_CHANGED_EVENT, handleCatalogChange],
     [SESSION_ATTENTION_CHANGED_EVENT, handleAttentionEdge],
     [OPERATOR_NOTIFICATION_EVENT, handleOperatorNotification],
+    [MCP_AUTH_GRANT_REJECTED_EVENT, handleMCPAuthGrantRejected],
     [SESSION_SIDE_CHANGED_EVENT, handleSideChange],
     [AGENT_INSTANCE_UPDATED_EVENT, handleInstanceUpdate],
   ];
@@ -373,6 +382,7 @@ export function useSessionCatalogStreams({
   eventSourceFactory,
   onAttentionEdge,
   onOperatorNotification,
+  onMCPAuthGrantRejected,
 }: UseSessionCatalogStreamsOptions = {}) {
   const queryClient = useQueryClient();
   // Handlers ride a ref so a re-rendering consumer never reopens the stream.
@@ -380,7 +390,7 @@ export function useSessionCatalogStreams({
   // point the live stream at a handler that never reached the screen.
   const handlersRef = useRef<SessionCatalogStreamHandlers>({});
   useEffect(() => {
-    handlersRef.current = { onAttentionEdge, onOperatorNotification };
+    handlersRef.current = { onAttentionEdge, onOperatorNotification, onMCPAuthGrantRejected };
   });
   const canConnect =
     enabled &&
@@ -416,6 +426,7 @@ export function useSessionCatalogStreams({
             onAttentionEdge: edge => handlersRef.current.onAttentionEdge?.(edge),
             onOperatorNotification: notification =>
               handlersRef.current.onOperatorNotification?.(notification),
+            onMCPAuthGrantRejected: notice => handlersRef.current.onMCPAuthGrantRejected?.(notice),
           },
           streamUrl
         );

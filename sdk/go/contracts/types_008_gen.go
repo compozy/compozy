@@ -2,73 +2,7 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
-
-type ExtensionToolCallRequest struct {
-	ToolID           ToolID                       `json:"tool_id"`
-	Handler          string                       `json:"handler"`
-	SessionID        string                       `json:"session_id,omitempty"`
-	InvocationID     string                       `json:"invocation_id,omitempty"`
-	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
-	Input            json.RawMessage              `json:"input"`
-}
-
-type ExtensionToolCallResponse struct {
-	Result ToolResult `json:"result"`
-}
-
-type ExtensionToolRuntimeDescriptor struct {
-	Profile             string                `json:"profile,omitempty"`
-	ID                  ToolID                `json:"id"`
-	Handler             string                `json:"handler"`
-	Description         string                `json:"description,omitempty"`
-	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
-	Preview             string                `json:"preview,omitempty"`
-	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
-	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
-	InputSchemaDigest   string                `json:"input_schema_digest"`
-	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
-	ReadOnly            bool                  `json:"read_only"`
-	Risk                RiskClass             `json:"risk"`
-	RequiresInteraction bool                  `json:"requires_interaction"`
-	Capabilities        []string              `json:"capabilities,omitempty"`
-	Command             *ExtensionCommandSpec `json:"command,omitempty"`
-}
-
-type ExtensionToolWorkspaceScope struct {
-	ID   string `json:"id"`
-	Root string `json:"root"`
-}
-
-type ExtensionValidatePayload struct {
-	Inputs       []MarketplaceInputPayload      `json:"inputs,omitempty"`
-	Status       string                         `json:"status"`
-	Format       string                         `json:"format"`
-	Name         string                         `json:"name,omitempty"`
-	Version      string                         `json:"version,omitempty"`
-	WouldIngest  []ExtensionValidationComponent `json:"would_ingest,omitempty"`
-	Manifest     *ExtensionManifestSummary      `json:"manifest,omitempty"`
-	Issues       []ValidationIssue              `json:"issues"`
-	ConsentAreas []ConsentArea                  `json:"consent_areas,omitempty"`
-}
-
-type ExtensionValidationComponent struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Transport string `json:"transport,omitempty"`
-}
-
-type FailureHealth struct {
-	Status string                 `json:"status"`
-	Total  int                    `json:"total"`
-	ByKind map[FailureKind]int    `json:"by_kind,omitempty"`
-	Recent []SessionFailureHealth `json:"recent,omitempty"`
-}
-
-type FailureKind string
+import "time"
 
 type FireLimitConfig struct {
 	Max    int    `json:"max"`
@@ -204,4 +138,61 @@ type FormBody struct {
 	Fields   []FormField `json:"fields"`
 	Submit   *RowAction  `json:"submit,omitempty"`
 	OnSubmit string      `json:"on_submit,omitempty"`
+}
+
+type FormField struct {
+	ID          string            `json:"id"`
+	Type        string            `json:"type"`
+	Label       string            `json:"label"`
+	Placeholder string            `json:"placeholder,omitempty"`
+	Required    bool              `json:"required,omitempty"`
+	Options     []string          `json:"options,omitempty"`
+	Directories bool              `json:"directories,omitempty"`
+	Default     any               `json:"default,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	EmptyHint   string            `json:"empty_hint,omitempty"`
+	OnChange    string            `json:"on_change,omitempty"`
+	OnBlur      string            `json:"on_blur,omitempty"`
+	EventCount  int64             `json:"event_count,omitempty"`
+	Requires    map[string]string `json:"requires,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+}
+
+type GridBody struct {
+	Sections []GridSection `json:"sections"`
+}
+
+type GridSection struct {
+	Title string     `json:"title,omitempty"`
+	Tiles []GridTile `json:"tiles"`
+}
+
+type GridTile struct {
+	ID       string            `json:"id"`
+	Title    string            `json:"title"`
+	Image    Image             `json:"image"`
+	Badge    *ViewBadge        `json:"badge,omitempty"`
+	Actions  []RowAction       `json:"actions,omitempty"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
+}
+
+type HeartbeatActorKind string
+
+type HeartbeatActorPayload struct {
+	Kind HeartbeatActorKind `json:"kind"`
+	Ref  string             `json:"ref,omitempty"`
+}
+
+type HeartbeatAuthorityPayload struct {
+	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
+	Actions       []ActionDecl        `json:"actions"`
+	Digest        string              `json:"digest"`
+	Status        string              `json:"status"`
+	CheckIns      CheckInsPolicy      `json:"check_ins"`
+}
+
+type HeartbeatConfigProvenancePayload struct {
+	Digest string                       `json:"digest"`
+	Subset HeartbeatConfigSubsetPayload `json:"subset"`
 }

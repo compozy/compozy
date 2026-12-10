@@ -23,7 +23,7 @@ func (d *Daemon) bootAccount(ctx context.Context, state *bootState, cleanup *boo
 	if !ok {
 		return nil
 	}
-	cloud, err := cloudclient.New(cloudclient.WithClock(d.now))
+	cloud, err := cloudclient.New(cloudclient.WithClock(d.remoteAuthTime))
 	if err != nil {
 		return fmt.Errorf("daemon: configure Compozy Cloud: %w", err)
 	}
@@ -68,7 +68,7 @@ func accountRuntimeService(state *bootState) core.AccountService {
 func (d *Daemon) signInToolAdmission(scope tools.Scope, id tools.ToolID) error {
 	if !scope.Operator && scope.SessionID != "" {
 		switch id {
-		case tools.ToolIDSessionCreate, tools.ToolIDSessionSpawn, tools.ToolIDTaskRunClaimNext:
+		case tools.ToolIDSessionCreate, tools.ToolIDSessionSpawn:
 		default:
 			return nil
 		}

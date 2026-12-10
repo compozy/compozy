@@ -222,7 +222,7 @@ func validateHookBindingSpec(
 		return hookspkg.HookDecl{}, err
 	}
 
-	normalized, err := hookspkg.CanonicalizeHookDecl(spec)
+	normalized, err := canonicalizeHookBindingDecl(spec)
 	if err != nil {
 		return hookspkg.HookDecl{}, err
 	}
@@ -242,6 +242,31 @@ func validateHookBindingSpec(
 		}
 	}
 
+	return normalized, nil
+}
+
+func canonicalizeHookBindingDecl(spec hookspkg.HookDecl) (hookspkg.HookDecl, error) {
+	if isRetired, _ := hookspkg.IsRetiredHookDecl(spec); !isRetired {
+		return hookspkg.CanonicalizeHookDecl(spec)
+	}
+	if err := hookspkg.ValidateLoadedHookDecl(spec); err != nil {
+		return hookspkg.HookDecl{}, err
+	}
+	normalized := cloneDaemonHookDecl(spec)
+	normalized.Name = strings.TrimSpace(normalized.Name)
+	normalized.Command = strings.TrimSpace(normalized.Command)
+	normalized.WorkingDir = strings.TrimSpace(normalized.WorkingDir)
+	normalized.Matcher.WorkspaceID = strings.TrimSpace(normalized.Matcher.WorkspaceID)
+	if normalized.Mode == "" {
+		normalized.Mode = hookspkg.HookModeAsync
+	}
+	if normalized.Priority == 0 && !normalized.PrioritySet {
+		priority, err := hookspkg.DefaultHookPriority(normalized.Source)
+		if err != nil {
+			return hookspkg.HookDecl{}, err
+		}
+		normalized.Priority = priority
+	}
 	return normalized, nil
 }
 

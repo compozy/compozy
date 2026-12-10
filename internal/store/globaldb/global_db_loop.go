@@ -22,7 +22,7 @@ const loopRunSelectColumnsSQL = `grant_ceiling,
 	last_progress_at, completed_at, definition_version, definition_digest, active_gate_id,
 	active_human_criteria_json, budget_approval_seq, start_metadata_json,
 	budget_tokens, budget_wall_sec,
-	budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested,
+	budget_on_exceeded, tokens_used, parent_loop_run_id, pause_requested, pause_reason,
 	control_actor_kind, control_actor_id, control_requested_at, inputs_json, iteration_cap,
 	started_by_kind, started_by_ref, started_origin_kind, started_origin_ref,
 	goal_context_nudge_ratio, origin_kind, origin_session_id,
@@ -54,7 +54,7 @@ func (g *LoopRepo) CreateLoopRunForStart(
 		policy = dsl.ConcurrencyForbid
 	}
 	created := normalized
-	err = g.withTaskImmediateTransaction(ctx, "create loop run for start", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "create loop run for start", func(exec globalSQLExecutor) error {
 		if normalized.RunStartState != nil && normalized.Admission != nil {
 			suppressed, winner, claim, claimErr := claimLoopAdmission(ctx, exec, normalized, g.now())
 			if claimErr != nil {
@@ -85,7 +85,7 @@ func (g *LoopRepo) CreateLoopRunForStart(
 
 func (g *LoopRepo) persistStartedLoopRunWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	inputsJSON []byte,
 	startMetadataJSON []byte,
@@ -109,7 +109,7 @@ func (g *LoopRepo) persistStartedLoopRunWithExecutor(
 	if run.Status != looppkg.StatusRunning {
 		return nil
 	}
-	_, _, err := g.reserveLoopCoordinatorRunWithExecutor(
+	_, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(
 		ctx,
 		exec,
 		run,
@@ -123,7 +123,7 @@ func (g *LoopRepo) persistStartedLoopRunWithExecutor(
 
 func applyLoopStartConcurrencyPolicy(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	policy dsl.ConcurrencyPolicy,
 ) (looppkg.Run, error) {
@@ -154,7 +154,7 @@ func applyLoopStartConcurrencyPolicy(
 
 func insertLoopRun(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	inputsJSON []byte,
 	startMetadataJSON []byte,
@@ -251,13 +251,13 @@ func (g *LoopRepo) FindActiveLoopRun(
 
 func findActiveLoopRunWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	ws looppkg.WorkspaceID,
 	profileID string,
 	loopName string,
 ) (*looppkg.Run, error) {
 	row, err := sqlcgen.New(exec).FindActiveLoopRun(ctx, sqlcgen.FindActiveLoopRunParams{
-		ProfileID:   profileID,
+		ProfileID:   strings.TrimSpace(profileID),
 		WorkspaceID: string(ws), LoopName: strings.TrimSpace(loopName),
 	})
 	if err != nil {
@@ -281,9 +281,9 @@ func loopConcurrencyConflict(active *looppkg.Run) error {
 		Code: looppkg.ReasonCodeActiveRunExists,
 		Err:  looppkg.ErrConcurrencyConflict,
 		Meta: map[string]string{
-			"active_run_id":            string(active.ID),
-			columnLoopName:             active.LoopName,
-			globalDBTaskClaimStatusKey: string(active.Status),
+			"active_run_id":              string(active.ID),
+			columnLoopName:               active.LoopName,
+			loopRunEventPayloadKeyStatus: string(active.Status),
 		},
 	}
 }
@@ -315,10 +315,10 @@ func (g *LoopRepo) CompareAndSwapLoopRunStatus(
 	if at.IsZero() {
 		at = g.now()
 	}
-	return g.withTaskImmediateTransaction(
+	return g.withImmediateTransaction(
 		ctx,
 		"transition loop run status",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			return compareAndSwapLoopRunStatusWithExecutor(ctx, exec, runID, from, to, cause, at)
 		},
 	)
@@ -368,7 +368,7 @@ func (g *LoopRepo) GetLoopConfig(
 		return nil, err
 	}
 	row, err := g.readQueries.GetLoopConfig(ctx, sqlcgen.GetLoopConfigParams{
-		ProfileID:   loopStateProfileID(ws, profileID),
+		ProfileID:   strings.TrimSpace(profileID),
 		WorkspaceID: string(ws), LoopName: strings.TrimSpace(loopName),
 	})
 	if err != nil {
@@ -386,7 +386,7 @@ func (g *LoopRepo) GetLoopConfig(
 
 func getLoopRunByIDWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 ) (looppkg.Run, error) {
 	row, err := sqlcgen.New(exec).GetLoopRunByID(ctx, string(runID))

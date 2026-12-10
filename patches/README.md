@@ -15,7 +15,7 @@ SSE template handles cancellation rejections itself. Keep the existing client
 abort regression and rerun `TestDaemonE2EAppSDK` with the public built package to
 verify that stopping an event reader leaves the host alive without replaying work.
 
-`@assistant-ui/core@0.3.31` starts `ToolInvocationTracker`'s stream pipeline in its
+`@assistant-ui/core@0.3.38` starts `ToolInvocationTracker`'s stream pipeline in its
 constructor and never disposes that pipeline. React can abandon the constructor's
 render before effects commit. Chromium's pending stream reader then retains the
 tracker, its adapter callbacks, and the old React tree. The same pipeline survives

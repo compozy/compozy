@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 type failingCommandRunner struct{}
@@ -161,14 +161,14 @@ func TestCoordinatorShouldSettleAuthoredBlockedTerminal(t *testing.T) {
 		ID: "looprun-authored-blocked-runner", WorkspaceID: "ws-1", LoopName: "delivery",
 		Status: StatusRunning, Generation: 1,
 	}
-	coordinatorRun := task.Run{
-		ID: "run-authored-blocked-runner", TaskID: "task-authored-blocked-runner",
-		RunKind: task.RunKindCoordinator, LoopRunID: string(loopRun.ID), Status: task.TaskRunStatusClaimed,
+	coordinatorRun := execution.Execution{
+		ID:   "run-authored-blocked-runner",
+		Kind: execution.KindCoordinator, LoopRunID: string(loopRun.ID), Status: execution.StatusClaimed,
 	}
 	runner := newCoordinatorRunnerForTestWithDefinition(
 		t,
 		loopRun,
-		coordinatorRun,
+		&coordinatorRun,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 			{Generation: 1, NodeID: "load", Status: generationOutputSucceeded, OutputRef: `{}`},
@@ -185,7 +185,7 @@ func TestCoordinatorShouldSettleAuthoredBlockedTerminal(t *testing.T) {
 		)),
 	)
 
-	plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -222,7 +222,7 @@ func TestDefinitionOfDoneGateShouldSettleAuthoredBlocked(t *testing.T) {
 		t.Fatalf("Evaluate() error = %v", err)
 	}
 	terminal, err := terminalFromDefinitionOfDoneVerdict(
-		&task.CoordinatorTerminal{Status: string(StatusDone), Cause: string(TransitionCauseContract)},
+		&CoordinatorTerminal{Status: string(StatusDone), Cause: string(TransitionCauseContract)},
 		verdict,
 	)
 	if err != nil {
@@ -255,7 +255,7 @@ func TestDefinitionOfDoneGateShouldKeepNextGenerationByDefault(t *testing.T) {
 		t.Fatalf("Evaluate() error = %v", err)
 	}
 	terminal, err := terminalFromDefinitionOfDoneVerdict(
-		&task.CoordinatorTerminal{Status: string(StatusDone), Cause: string(TransitionCauseContract)},
+		&CoordinatorTerminal{Status: string(StatusDone), Cause: string(TransitionCauseContract)},
 		verdict,
 	)
 	if err != nil {

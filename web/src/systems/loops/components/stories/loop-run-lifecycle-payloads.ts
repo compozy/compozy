@@ -100,7 +100,7 @@ export const QUARANTINE_ENTRY = {
         {
           attempt: 4,
           failure_class: "payload_declared",
-          cause: "Same rejection — set aside again",
+          cause: "Same rejection — needs a decision again",
           hint: "Rotate the github-mcp credential in Vault, then requeue this lane.",
           disposition: "quarantined",
           ended_at: minutesAgo(9),

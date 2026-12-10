@@ -33,9 +33,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Populated surface — both roles in product order. Coordinator is OFF
- * (disabled) and built in; auto_title uses the default agent ("Decided when
- * the role runs.").
+ * Populated surface — auto_title uses the default agent ("Decided when
+ * the role runs.") until an override is configured.
  */
 export const Populated: Story = {
   args: {},

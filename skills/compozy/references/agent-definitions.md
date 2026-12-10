@@ -12,6 +12,7 @@
 - Lifecycle reads and mutations
 - Setup workflow
 - Provider aliases and settings apply
+- First-run verification of an always-on agent
 
 ## Files And Precedence
 
@@ -88,15 +89,16 @@ or grant-management tool.
 - **Operator-authored only.** Set or raise it through the Web agent editor, HTTP/UDS agent routes
   without agent credentials, or a file edit (there is no CLI flag). Agent-authored writes (`compozy__agent_create`, agent update
   tools, HTTP with agent headers) that set or raise it fail with `403 workspace_access_operator_only`.
+  Omit `workspace_access` from `compozy__agent_create` to use the default workspace access.
   Marketplace and extension definitions cannot ship it: the loader drops the field with diagnostic
   `workspace_access_untrusted_source`. Never ask an agent to grant itself access.
 - **Effective per session.** The daemon resolves `effective_workspace_access` (`""` or
   `unrestricted`) once at session start and never changes it for that session; resume keeps it.
   Operator-originated sessions get the definition's value. Every agent-originated creation (spawn,
-  subagent, `compozy__session_create`, HTTP with agent credentials, tasks, automations, and loop runs
+  subagent, `compozy__session_create`, HTTP with agent credentials, automations, and loop runs
   an agent authored) gets the minimum of the authenticated creator's effective grant and the
   definition. Caller-supplied parent or provenance fields never count as the creator.
-- **Deferred execution.** Tasks, automation jobs and triggers, and Loop runs persist a
+- **Deferred execution.** Automation jobs and triggers, and Loop runs persist a
   `grant_ceiling` when authored. An agent edit of an executable field (prompt, target, agent,
   schedule, inputs) narrows it; restarts and retries keep it. Records created before this release have
   no ceiling until an operator saves them again.
@@ -160,17 +162,17 @@ It is recreated only when missing; operator edits are preserved.
 
 ## Reserved Background-Role Identities
 
-`coordinator` is a virtual CompozyOS-owned identity, not a managed or authored agent definition. It
-resolves for the coordinator role without an `AGENT.md`, uses an embedded fixed prompt, and stays
-absent from public fleet/catalog reads.
+`coordinator` remains a reserved name (retired as an active background role in CompozyOS v0.9.0)
+so legacy references never collide with user-authored agents. Do not create, update, rename,
+duplicate, or bundle-materialize that name. Every authoring surface returns `agent_name_reserved`
+and leaves the filesystem and catalog unchanged. `general` is not reserved; it remains the editable
+managed public agent described above.
 
-Do not create, update, rename, duplicate, or bundle-materialize that name. Every authoring surface
-returns `agent_name_reserved` and leaves the filesystem and catalog unchanged. `general` is not
-reserved; it remains the editable managed public agent described above.
-
-Background routing lives under `[roles.coordinator]` and `[roles.auto_title]`. A non-empty session-role `agent` selects an authored definition; it
-does not customize an embedded builtin prompt. Read the effective projection with `compozy roles list`
-or `compozy roles show <role>` before diagnosing provider or model behavior.
+Active background routing lives under `[roles.auto_title]` (saved `[roles.coordinator]` blocks in
+`config.toml` are tolerated and ignored without rewriting the file). A non-empty session-role
+`agent` selects an authored definition; it does not customize an embedded builtin prompt. Read the
+effective projection with `compozy roles list` or `compozy roles show <role>` before diagnosing
+provider or model behavior.
 
 ## Providers And MCP
 
@@ -294,10 +296,14 @@ never rendered into a session, and CompozyOS does not rewrite the file.
 ## Hidden Triage
 
 Hidden triage requires a confirmed read-only provider mode. Claude and OpenCode
-use the verified `plan` mode; Codex advertises `read-only`. Mode choices may arrive
-through ACP `configOptions` without a legacy modes list. The daemon confirms a
-config-option selection before prompting. Other providers' `plan` modes are not
-accepted by name alone; unsupported modes fail with `triage_unsupported`.
+use the verified `plan` mode; Codex advertises `read-only`. Mode choices may
+arrive through ACP `configOptions` without a legacy modes list. The daemon
+confirms a config-option selection before prompting. Other providers' modes
+(including `agy` and `muse`) are not accepted without a verified read-only
+contract and fail closed with `triage_unsupported` or native tool-policy
+rejection. Operators can set `agents.heartbeat.triage_provider` (and optional
+`agents.heartbeat.triage_models.<provider>`) to route hidden proactive checks to
+a read-only-capable provider without changing the main session provider.
 
 ## Always-On Agent Memory
 
@@ -417,16 +423,18 @@ This fallback preserves the configured `auto` intent for a later resume.
 
 At `approve-edits` and `auto`, CompozyOS-native tools are decided once, by declared risk:
 built-in coordination tools (monitors, child sessions, worktrees and bindings, session names and
-links, tasks, layouts) run without asking. A child session runs at its own agent's level, not the
+links, layouts) run without asking. A child session runs at its own agent's level, not the
 caller's. Shell commands, terminal tools, Loop tools (their command criteria run shell commands),
-Automations, task execution profiles, destructive or open-world tools, and changes to config, tool
+Automations, destructive or open-world tools, and changes to config, tool
 approvals, hooks, extensions, agent definitions or persistent agents still ask, once per call.
 Answering another session's prompts asks unless the caller is an always-on lineage answering its
 descendants. Extension and MCP tools ask unless read-only. The built-in always-on Orchestrator ships `permissions: auto`.
 
 ## Check-in sources
 
-Declare external facts under `context.sources`. Each entry has a unique local `id`, exactly one of `script` or `kind`, and optional `with` data (up to 4 KiB). Scripts live in the agent definition's `sources/` folder. Kind names use `<extension>/<kind>`; kinds unavailable in the current workspace remain visible as unavailable. The bundled `forge-github` extension provides `forge-github/issues` (New GitHub issues; optional `with` keys `repo`, `labels`, `exclude_labels`, `backfill`); its first poll baselines at the newest open issue.
+Declare external facts under `context.sources`. Each entry has a unique local `id`, exactly one of `script` or `kind`, and optional `with` data (up to 4 KiB). Scripts live in the agent definition's `sources/` folder. Kind names use `<extension>/<kind>`; kinds unavailable in the current workspace remain visible as unavailable. The bundled `forge-github` extension provides `forge-github/issues` (New GitHub issues; optional `with` keys `repo`, `labels`, `exclude_labels`, `assignee`, `exclude_assignee`, `backfill`); its first poll baselines at the newest open issue.
+
+Set `assignee` to a GitHub login or to the literal `none` for unassigned issues. Set `exclude_assignee` to skip issues with that GitHub login, even if they match `assignee` through another assignee. GitHub logins match without regard to case. These filters also apply during backfill.
 
 ```yaml
 context:
@@ -499,6 +507,122 @@ publication; reads project it as `auto_accept_status`. Picks use the main sessio
 permissions and preserve proposal text inside an untrusted fence. Auto picks are
 synthetic turns and count toward the unattended limit. Pause/archive cancels
 queued auto picks; picks never retarget a rotated main session.
+
+## First-Run Verification
+
+Use this walkthrough before the first automatic check of a source-backed always-on agent. It
+follows one item from source approval to action dispatch. Each step gives the command, what the
+result proves, and where to look when the next step does not occur. Add `-o json` for structured
+output. Replace `<agent>`, `<ref>`, and IDs with real values.
+
+Script approval, authority approval, proposal picks, and real checks are operator actions. Every
+other command in this walkthrough reads state or runs a dry run, and changes nothing.
+
+1. **Read the loaded definition.** There is no separate definition validator. The daemon rejects an
+   invalid AGENT.md when it loads the file, so read the loaded result:
+
+       compozy agent info <agent> --workspace <ref> -o json
+
+   Proof: `kind` is `always_on` and `definition_digest` is set. `effective_runtime.permissions` is
+   the starting level of a new main session. The running main can differ after a definition change
+   or a reviewer fallback. Read its `effective_permissions` with `compozy__session_status` and
+   `result_view: "full"`. Read `diagnostics` for loader warnings. If the read returns
+   not found, the daemon did not load the file. See Setup Workflow for common causes.
+
+2. **Validate HEARTBEAT.md.** Send the file body to the daemon validator:
+
+       compozy agent heartbeat validate <agent> --file <path>/HEARTBEAT.md --workspace <ref> -o json
+
+   Proof: `valid` is `true` and no entry in `diagnostics` has `severity: error`. For a valid body,
+   `authority.digest` and `authority.status` describe its check-in block. This command does not
+   save the file and does not read script approval. A body can validate while its script waits for
+   approval. Run `compozy agent heartbeat inspect <agent> --workspace <ref>` to read the saved policy.
+
+3. **Approve the scripts.** Read the source catalog:
+
+       compozy agent heartbeat sources <agent> --workspace <ref> -o json
+
+   Proof: `scripts_enabled` is `true`. Each script used by `context.sources` has `approved: true`,
+   and its `approved_sha256` equals `sha256`. A script edit changes `sha256` and requires a new
+   approval. The operator reviews the script, then approves the exact hash:
+
+       compozy agent heartbeat sources approve <agent> <script> --sha256 <sha256> --yes --workspace <ref>
+
+   Kind sources need no approval. A kind is ready when its extension is enabled in the workspace.
+
+4. **Approve the check-in authority.** Read the authority block:
+
+       compozy agent heartbeat authority show <agent> --workspace <ref>
+
+   Proof: `status` is `approved`. `none` means the file has no `check_ins` block and no actions.
+   `unapproved` means the block is new or changed. Then the daemon ignores the whole block. It
+   offers no actions and makes no automatic picks. The operator approves the exact digest:
+
+       compozy agent heartbeat authority approve <agent> --sha256 <digest> --yes --workspace <ref>
+
+5. **Read the instance.** Create the instance first if it does not exist
+   (`compozy agent instance create <agent> --workspace <ref>`). Then read it:
+
+       compozy agent instance show <agent> --workspace <ref> -o json
+
+   Proof: in the `instance` object, `state` is `active`, `checks_enabled` is `true`,
+   `main_session_id` is set, and `authority_status` is `approved`, or `none` without a check-in
+   block. Each entry in `instance.sources` names its `status`. Treat `awaiting_approval: true` as a
+   blocker, even before the first poll. `next_wake_at` shows the next timer check. A new instance
+   runs its first timer check one cadence after creation. Upgraded instances keep checks off until
+   the operator runs `compozy agent instance checks on <agent> --workspace <ref>`.
+
+6. **Read the heartbeat status.** Read the policy and the wake state of the main session:
+
+       compozy agent heartbeat status <agent> --session <main-session-id> --workspace <ref> -o json
+
+   Proof: `valid`, `enabled`, and `active` are `true`. `session_health.eligible_for_wake` is `true`.
+   Otherwise `session_health.ineligibility_reason` names the cause. Add `--include-wake-events` to
+   read recent wake decisions. To test the wake gates without a prompt, run
+   `compozy agent heartbeat wake <agent> --session <main-session-id> --workspace <ref> --dry-run`.
+   The dry run writes nothing. Its JSON output has `result` and `reason` at the top level.
+
+7. **Run a dry-run check.** Poll the sources without a model turn:
+
+       compozy agent instance check <agent> --workspace <ref> --dry-run
+
+   Proof: the first text line is `Would run: yes`, and `Digest` lists the items. In JSON, `gate` is
+   `would_run`. Each `sources` entry has `result: ok`. Other gates name the blocker, for
+   example `digest_empty`, `digest_unchanged`, `quiet_window`, `policy_disabled`,
+   `heartbeat_disabled`, `heartbeat_invalid`, or `session_prompt_active`. A source result of
+   `unapproved`, `disabled`, `unavailable`, or `failing` names a source blocker. Its `error.code`
+   gives the cause. A dry run works on a paused instance. It does not commit source state, run
+   hooks, run triage, create proposals, or dispatch actions.
+
+8. **Test dispatch with a real item.** Steps 1–7 prove only the prerequisites. Triage, proposals,
+   auto-accept, and action dispatch need a real item and a real check. When the item exists, the
+   operator runs a real check, or the timer runs it:
+
+       compozy agent instance check <agent> --workspace <ref>
+
+   Read the result in this order:
+
+   - `compozy agent instance check-ins <agent> --workspace <ref> -o json` lists `check_ins`. Each
+     entry gives `result`, `reason`, `proposals`, and `tool_calls`.
+   - `compozy agent instance reports <agent> --workspace <ref> -o json` lists `reports`. Read
+     `action`, `item_keys`, `sources`, and `auto_accept_status` for each entry in `proposals`.
+   - `auto_accept_status: picked` means the daemon sent the action to the main session. `none` means
+     no automatic pick occurred, for example with `auto_accept: false`. Pick proposal `<n>` with
+     `compozy agent instance pick <agent> <report-id> <n> --workspace <ref>`. `unapproved`,
+     `no_main`, `inactive`, `limit`, and `queue_full` name the blocker.
+   - Read the main session transcript. It shows whether the agent ran the action instructions.
+
+9. **Optional: launch a child from the instance.** Do this step only when an action delegates work.
+   A launch from an operator session does not prove the instance's ceilings. The instance ceilings
+   narrow tools, skills, MCP servers, and paths for every descendant. Send the test request to the
+   main session:
+
+       compozy session prompt <main-session-id> "<the delegation request from the action>"
+
+   Then read the child with `compozy session status <child-session-id> -o json`. Its `lineage` names
+   the main session. The child runs at the level of its own definition. A request for a higher
+   level fails with `permission_escalation_denied`. One successful launch proves only that request.
+   Test each target agent and isolation option, such as a managed worktree, that the action uses.
 
 ## Reduced Claude environment
 

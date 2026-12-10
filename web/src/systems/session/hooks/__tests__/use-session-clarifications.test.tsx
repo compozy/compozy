@@ -102,6 +102,7 @@ const PENDING: ClarificationPending = {
   agent_name: "claude",
   asked_at: "2026-11-18T22:00:00Z",
   choices: ["Ship it", "Hold"],
+  choices_only: false,
   deadline: "0001-01-01T00:00:00Z",
   question: "Ship the release?",
   request_id: "req-1",

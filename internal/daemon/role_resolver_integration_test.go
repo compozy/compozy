@@ -38,7 +38,6 @@ func TestRoleResolverIntegration(t *testing.T) {
 			inherit bool
 			model   string
 		}{
-			{role: compozyconfig.RoleCoordinator, agent: compozyconfig.BuiltinCoordinatorAgentName, builtin: true},
 			{role: compozyconfig.RoleAutoTitle, enabled: true, inherit: true},
 		} {
 			t.Run("Should resolve "+string(testCase.role), func(t *testing.T) {
@@ -74,17 +73,17 @@ func TestRoleResolverIntegration(t *testing.T) {
 				"mock": {Command: "mock-acp"},
 			},
 			Mutate: func(cfg *compozyconfig.Config) {
-				cfg.Roles.Coordinator.Enabled = true
-				cfg.Roles.Coordinator.Provider = "mock"
-				cfg.Roles.Coordinator.Model = "global-model"
+				cfg.Roles.AutoTitle.Enabled = true
+				cfg.Roles.AutoTitle.Provider = "mock"
+				cfg.Roles.AutoTitle.Model = "global-model"
 			},
 		})
 		workspaceA := e2etest.SeedWorkspace(t, e2etest.WorkspaceSeedOptions{Files: map[string]string{
-			".compozy/config.toml": "[roles.coordinator]\nmodel = \"workspace-model\"\n",
+			".compozy/config.toml": "[roles.auto_title]\nmodel = \"workspace-model\"\n",
 		}})
 		workspaceB := e2etest.SeedWorkspace(t, e2etest.WorkspaceSeedOptions{})
 		workspaceC := e2etest.SeedWorkspace(t, e2etest.WorkspaceSeedOptions{Files: map[string]string{
-			".compozy/config.toml": "[roles.coordinator]\nmodel = \"global-model\"\n",
+			".compozy/config.toml": "[roles.auto_title]\nmodel = \"global-model\"\n",
 		}})
 
 		global, err := compozyconfig.LoadForHome(homePaths)
@@ -109,11 +108,11 @@ func TestRoleResolverIntegration(t *testing.T) {
 			"workspace-c": configC,
 		}}, nil)
 
-		resolvedA, err := resolver.Resolve(t.Context(), "workspace-a", compozyconfig.RoleCoordinator)
+		resolvedA, err := resolver.Resolve(t.Context(), "workspace-a", compozyconfig.RoleAutoTitle)
 		if err != nil {
 			t.Fatalf("Resolve(workspace A) error = %v", err)
 		}
-		resolvedB, err := resolver.Resolve(t.Context(), "workspace-b", compozyconfig.RoleCoordinator)
+		resolvedB, err := resolver.Resolve(t.Context(), "workspace-b", compozyconfig.RoleAutoTitle)
 		if err != nil {
 			t.Fatalf("Resolve(workspace B) error = %v", err)
 		}
@@ -123,7 +122,7 @@ func TestRoleResolverIntegration(t *testing.T) {
 		if resolvedB.Model != "global-model" || resolvedB.Provenance["model"] != "global" {
 			t.Fatalf("Resolve(workspace B) = %#v, want global model provenance", resolvedB)
 		}
-		resolvedC, err := resolver.Resolve(t.Context(), "workspace-c", compozyconfig.RoleCoordinator)
+		resolvedC, err := resolver.Resolve(t.Context(), "workspace-c", compozyconfig.RoleAutoTitle)
 		if err != nil {
 			t.Fatalf("Resolve(workspace C) error = %v", err)
 		}
@@ -144,11 +143,11 @@ func TestRoleResolverIntegration(t *testing.T) {
 				Name:     "my-curator",
 				Provider: "mock",
 				Model:    "agent-model",
-				Prompt:   "Coordinate workspace work.",
+				Prompt:   "Title workspace work.",
 			}},
 			Mutate: func(cfg *compozyconfig.Config) {
-				cfg.Roles.Coordinator.Enabled = true
-				cfg.Roles.Coordinator.Agent = "my-curator"
+				cfg.Roles.AutoTitle.Enabled = true
+				cfg.Roles.AutoTitle.Agent = "my-curator"
 			},
 		})
 		cfg, err := compozyconfig.LoadForHome(homePaths)
@@ -167,27 +166,27 @@ func TestRoleResolverIntegration(t *testing.T) {
 		resolved, err := newRoleResolver(&cfg, nil, roleAgentResolverStub{agents: catalog}).Resolve(
 			t.Context(),
 			"",
-			compozyconfig.RoleCoordinator,
+			compozyconfig.RoleAutoTitle,
 		)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator) error = %v", err)
+			t.Fatalf("Resolve(auto_title) error = %v", err)
 		}
 		if resolved.AgentName != "my-curator" || resolved.Model != "agent-model" ||
-			resolved.AgentDef.Prompt != "Coordinate workspace work." {
-			t.Fatalf("Resolve(coordinator) = %#v, want disk-backed my-curator route", resolved)
+			resolved.AgentDef.Prompt != "Title workspace work." {
+			t.Fatalf("Resolve(auto_title) = %#v, want disk-backed my-curator route", resolved)
 		}
 
-		cfg.Roles.Coordinator.Model = "role-model"
+		cfg.Roles.AutoTitle.Model = "role-model"
 		resolved, err = newRoleResolver(&cfg, nil, roleAgentResolverStub{agents: catalog}).Resolve(
 			t.Context(),
 			"",
-			compozyconfig.RoleCoordinator,
+			compozyconfig.RoleAutoTitle,
 		)
 		if err != nil {
-			t.Fatalf("Resolve(coordinator role override) error = %v", err)
+			t.Fatalf("Resolve(auto_title role override) error = %v", err)
 		}
 		if resolved.Model != "role-model" {
-			t.Fatalf("Resolve(coordinator role override) model = %q, want role-model", resolved.Model)
+			t.Fatalf("Resolve(auto_title role override) model = %q, want role-model", resolved.Model)
 		}
 	})
 
@@ -240,16 +239,9 @@ func TestRoleResolverIntegration(t *testing.T) {
 
 		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
 			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
-				cfg.Roles.Coordinator.Enabled = true
 				cfg.Roles.AutoTitle.Enabled = true
 				cfg.Roles.AutoTitle.Provider = "claude"
 				cfg.Roles.AutoTitle.Model = "title-model"
-			}},
-			Workspace: e2etest.WorkspaceSeedOptions{Files: map[string]string{
-				".compozy/config.toml": `[roles.coordinator]
-agent = "missing-curator"
-
-`,
 			}},
 		})
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -267,47 +259,15 @@ agent = "missing-curator"
 		if !reflect.DeepEqual(httpRoles, udsRoles) {
 			t.Fatalf("HTTP roles = %#v, want UDS parity %#v", httpRoles, udsRoles)
 		}
-		if len(httpRoles.Roles) != 2 {
-			t.Fatalf("len(roles) = %d, want 2", len(httpRoles.Roles))
+		if len(httpRoles.Roles) != 1 {
+			t.Fatalf("len(roles) = %d, want 1", len(httpRoles.Roles))
 		}
-		for index := 1; index < len(httpRoles.Roles); index++ {
-			if httpRoles.Roles[index-1].Role >= httpRoles.Roles[index].Role {
-				t.Fatalf("roles are not sorted: %#v", httpRoles.Roles)
-			}
-		}
-
-		var coordinator compozycontract.RoleStatus
 		for _, role := range httpRoles.Roles {
-			if role.Role == string(compozyconfig.RoleCoordinator) {
-				coordinator = role
-			}
 			if role.ResolutionMode == compozycontract.RoleResolutionModeInherit && role.Agent != nil {
 				t.Fatalf("inherit role fabricated an agent identity: %#v", role)
 			}
 		}
-		if coordinator.Role == "" || len(coordinator.Diagnostics) != 1 ||
-			coordinator.Diagnostics[0].Code != compozycontract.CodeRoleAgentNotFound {
-			t.Fatalf("coordinator role = %#v, want role_agent_not_found diagnostic", coordinator)
-		}
 
-		var cliCoordinator compozycontract.RoleStatus
-		if err := harness.CLI.RunJSONInDir(
-			ctx,
-			harness.WorkspaceRoot,
-			&cliCoordinator,
-			"roles",
-			"show",
-			"coordinator",
-			"--workspace",
-			harness.WorkspaceRoot,
-			"-o",
-			"json",
-		); err != nil {
-			t.Fatalf("CLI roles show coordinator error = %v", err)
-		}
-		if !reflect.DeepEqual(cliCoordinator, coordinator) {
-			t.Fatalf("CLI coordinator = %#v, want HTTP/UDS parity %#v", cliCoordinator, coordinator)
-		}
 		var cliRoles []compozycontract.RoleStatus
 		if err := harness.CLI.RunJSONInDir(
 			ctx,

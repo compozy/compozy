@@ -114,11 +114,11 @@ func pulseEventSummaries(clock timeline) []eventSummaryStory {
 func pulseEventType(index int) string {
 	switch index % 3 {
 	case 0:
-		return eventspkg.TaskCreated
+		return eventspkg.ToolCallStarted
 	case 1:
-		return eventspkg.TaskRunCompleted
+		return eventspkg.ToolCallCompleted
 	default:
-		return eventspkg.TaskUpdated
+		return eventspkg.SessionStopped
 	}
 }
 
@@ -127,13 +127,13 @@ func todayEventSummaries(clock timeline) []eventSummaryStory {
 		{
 			ID: "sum_today_launch_decision", WorkspaceKey: workspaceKeyLaunch,
 			SessionID: sessionLaunchDecisionID, AgentName: agentProductLead,
-			Type: eventspkg.TaskRunCompleted, Summary: "Checkout launch recommendation completed",
+			Type: eventspkg.ACPDone, Summary: "Checkout launch recommendation completed",
 			At: clock.minutesAgo(41),
 		},
 		{
 			ID: "sum_today_settlement_failed", WorkspaceKey: workspaceKeyPlatform,
 			SessionID: sessionSettlementWorkerID, AgentName: agentCheckoutEngineer,
-			Type: eventspkg.TaskRunFailed, Summary: "Settlement rate limiter run failed on batch ordering",
+			Type: eventspkg.ToolCallFailed, Summary: "Settlement rate limiter run failed on batch ordering",
 			At: clock.hoursMinutesAgo(3, 12),
 		},
 		{
@@ -143,8 +143,8 @@ func todayEventSummaries(clock timeline) []eventSummaryStory {
 			At: clock.hoursMinutesAgo(6, 1),
 		},
 		{
-			ID: "sum_today_canary_task", SessionID: sessionLaunchDecisionID, AgentName: agentProductLead,
-			Type: eventspkg.TaskCreated, Summary: "Authorize Brazil 25% canary created",
+			ID: "sum_today_canary_check", SessionID: sessionLaunchDecisionID, AgentName: agentProductLead,
+			Type: eventspkg.ToolCallCompleted, Summary: "Authorize Brazil 25% canary evidence collected",
 			At: clock.minutesAgo(39),
 		},
 	}

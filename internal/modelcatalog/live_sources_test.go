@@ -2653,6 +2653,50 @@ func TestLiveProviderRefreshCoalescing(t *testing.T) {
 func TestLiveProviderSourceRegistration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should exclude a resolvable disabled provider from live refresh", func(t *testing.T) {
+		t.Parallel()
+
+		var requests atomic.Int64
+		server := liveJSONServer(t, func(_ *http.Request) string {
+			requests.Add(1)
+			return `{"models":[{"name":"available"}]}`
+		})
+		cfg := &compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
+			"ollama": {
+				Command:  "ollama-acp",
+				AuthMode: compozyconfig.ProviderAuthModeNone,
+				Enabled:  new(false),
+				Models: compozyconfig.ProviderModelsConfig{
+					Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Enabled: new(true), Endpoint: server.URL},
+				},
+			},
+		}}
+		if _, err := cfg.ResolveProvider("ollama"); err != nil {
+			t.Fatalf("ResolveProvider(ollama) error = %v, want resolvable disabled provider", err)
+		}
+		sources, err := NewLiveProviderSources(&LiveProviderSourcesConfig{Providers: cfg.Providers})
+		if err != nil {
+			t.Fatalf("NewLiveProviderSources() error = %v", err)
+		}
+		sourceID := SourceKindProviderLiveID("ollama")
+		ollamaSources := slices.DeleteFunc(sources, func(source Source) bool { return source.ID() != sourceID })
+		if len(ollamaSources) != 0 {
+			t.Errorf("registered %s for a disabled provider", sourceID)
+		}
+		service := newTestService(t, newMemoryStore(), ollamaSources)
+		for _, providerID := range []string{"", "ollama"} {
+			statuses, err := service.Refresh(t.Context(), RefreshOptions{
+				ProviderID: providerID, Force: true, Now: testTime(0),
+			})
+			if err != nil || len(statuses) != 0 {
+				t.Errorf("Refresh(%q) = %#v, %v, want no live statuses or error", providerID, statuses, err)
+			}
+		}
+		if got := requests.Load(); got != 0 {
+			t.Errorf("discovery requests = %d, want 0", got)
+		}
+	})
+
 	t.Run("Should discover overlay models with its own execution and transport identity", func(t *testing.T) {
 		t.Parallel()
 		const overlay = "claude-secondary"

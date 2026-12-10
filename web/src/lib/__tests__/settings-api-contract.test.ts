@@ -68,9 +68,9 @@ describe("settings openapi contract", () => {
     >();
 
     expectTypeOf<GetSettingsRolesResponse["scope"]>().toEqualTypeOf<"user" | "workspace">();
-    expectTypeOf<keyof NonNullable<UpdateSettingsRolesBody["config"]>>().toEqualTypeOf<
-      "auto_title" | "coordinator"
-    >();
+    expectTypeOf<
+      keyof NonNullable<UpdateSettingsRolesBody["config"]>
+    >().toEqualTypeOf<"auto_title">();
 
     expectTypeOf<PutSettingsMCPServerQuery["scope"]>().toEqualTypeOf<
       "user" | "profile" | "workspace" | undefined
@@ -130,6 +130,14 @@ describe("settings openapi contract", () => {
           expires_at?: string | null;
           inherited?: boolean;
           issuer?: string;
+          last_refresh_failure?: {
+            attempts: number;
+            class: string;
+            grant_rejected: boolean;
+            http_status?: number;
+            oauth_error?: string;
+            occurred_at: string;
+          } | null;
           profile?: string;
           refreshable: boolean;
           remote_url?: string;

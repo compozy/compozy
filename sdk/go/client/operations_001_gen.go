@@ -11,6 +11,22 @@ import (
 	"strings"
 )
 
+// AbortPeerComputerMoveParams carries the path, query, and header parameters.
+type AbortPeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// AbortPeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) AbortPeerComputerMove(ctx context.Context, params AbortPeerComputerMoveParams, body DecisionDelivery) (*AbortPeerComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/{move_id}/abort"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out AbortPeerComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AcceptAutomationSuggestionParams carries the path, query, and header parameters.
 type AcceptAutomationSuggestionParams struct {
 	WorkspaceID  string `url:"workspace_id"`
@@ -75,6 +91,22 @@ func (c *Client) AcknowledgeAttentionNotifications(ctx context.Context, params A
 		path += "?" + query.Encode()
 	}
 	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// ActivatePeerComputerMoveParams carries the path, query, and header parameters.
+type ActivatePeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ActivatePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) ActivatePeerComputerMove(ctx context.Context, params ActivatePeerComputerMoveParams, body DecisionDelivery) (*MoveActivationReceipt, error) {
+	path := "/api/session-moves/peer/{move_id}/activate"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out MoveActivationReceipt
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // AddAccountComputerFrame preserves each response payload; select its variant using the event name or HTTP status.
@@ -221,6 +253,16 @@ func (c *Client) AddMarketplaceSource(ctx context.Context, params AddMarketplace
 	return &out, nil
 }
 
+// AddPeerComputerMoveProject Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write Experimental: pin the exact SDK version.
+func (c *Client) AddPeerComputerMoveProject(ctx context.Context, body AddProjectRequest) (*ComputerMoveProject, error) {
+	path := "/api/session-moves/peer/add-project"
+	var out ComputerMoveProject
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AddSessionWorkLinkParams carries the path, query, and header parameters.
 type AddSessionWorkLinkParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -247,30 +289,6 @@ func (c *Client) AddSessionWorkLink(ctx context.Context, params AddSessionWorkLi
 	return &out, nil
 }
 
-// AddTaskDependencyParams carries the path, query, and header parameters.
-type AddTaskDependencyParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// AddTaskDependency Add one task dependency
-func (c *Client) AddTaskDependency(ctx context.Context, params AddTaskDependencyParams, body AddTaskDependencyRequest) (*TaskDetailResponse, error) {
-	path := "/api/tasks/{id}/dependencies"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskDetailResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // AdmitCmdPaletteViewSessionEventParams carries the path, query, and header parameters.
 type AdmitCmdPaletteViewSessionEventParams struct {
 	Session             string `url:"session"`
@@ -284,6 +302,53 @@ func (c *Client) AdmitCmdPaletteViewSessionEvent(ctx context.Context, params Adm
 	headers := http.Header{}
 	headers.Set("X-Compozy-Client-Token", params.XCompozyClientToken)
 	var out CmdPaletteViewSessionAccepted
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdmitPeerComputerMoveParams carries the path, query, and header parameters.
+type AdmitPeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// AdmitPeerComputerMove Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) AdmitPeerComputerMove(ctx context.Context, params AdmitPeerComputerMoveParams, body AdmitRequest) (*Journal, error) {
+	path := "/api/session-moves/peer/{move_id}/admit"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out Journal
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdmitSessionComponentLiveEventParams carries the path, query, and header parameters.
+type AdmitSessionComponentLiveEventParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
+// AdmitSessionComponentLiveEvent Dispatch a live component handler Experimental: pin the exact SDK version.
+func (c *Client) AdmitSessionComponentLiveEvent(ctx context.Context, params AdmitSessionComponentLiveEventParams, body SessionComponentLiveEventRequest) (*SessionComponentLiveEventResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionComponentLiveEventResponse
 	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -381,70 +446,5 @@ type AnswerSessionClarificationParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	RequestID   string  `url:"request_id"`
-	Profile     *string `url:"profile"`
-}
-
-// AnswerSessionClarification Answer a live session clarification
-func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ClarifyAnswer
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AnswerTerminalInputRequestParams carries the path, query, and header parameters.
-type AnswerTerminalInputRequestParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	RequestID   string  `url:"request_id"`
-	Profile     *string `url:"profile"`
-}
-
-// AnswerTerminalInputRequest Answer one terminal input request
-func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTerminalInputRequestParams, body TerminalAnswerInputRequest) (*TerminalInputAnswerResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalInputAnswerResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ApplySettingsUpdate Durably acquire an asynchronous software update operation
-func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApplyRequest) (*SettingsUpdateApplyResponse, error) {
-	path := "/api/settings/update/apply"
-	var out SettingsUpdateApplyResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ApproveAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
-type ApproveAgentHeartbeatAuthorityParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }

@@ -2119,3 +2119,196 @@ func TestLoopInputValidationShouldRenderReadableAPIError(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopNodeBulkQuarantineAndWatchAmendCommands(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should map bulk requeue by quarantine reason", func(t *testing.T) {
+		t.Parallel()
+		var got contract.LoopBulkNodeReasonRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			bulkRequeueLoopNodesFn: func(
+				_ context.Context,
+				workspaceID string,
+				runID string,
+				req contract.LoopBulkNodeReasonRequest,
+				_ agentidentity.Credentials,
+			) (contract.LoopBulkNodeResponse, error) {
+				if workspaceID != "ws-1" || runID != "run-1" {
+					t.Fatalf("scope = %q/%q", workspaceID, runID)
+				}
+				got = req
+				return contract.LoopBulkNodeResponse{
+					Action:    "requeue",
+					Reason:    req.Reason,
+					Succeeded: 2,
+					Results: []contract.LoopBulkNodeResultItem{
+						{NodeID: "gate-a", ItemIndex: 0, Outcome: "succeeded"},
+						{NodeID: "gate-b", ItemIndex: 0, Outcome: "succeeded"},
+					},
+				}, nil
+			},
+		})
+		stdout, _, err := executeRootCommand(
+			t, deps, "loop", "node", "requeue",
+			"--workspace", "ws-1", "--run-id", "run-1",
+			"--reason", "retired_task_gate", "--note", "recheck", "--limit", "5", "-o", "json",
+		)
+		if err != nil {
+			t.Fatalf("bulk requeue error = %v", err)
+		}
+		if got.Reason != "retired_task_gate" || got.Note != "recheck" || got.Limit != 5 {
+			t.Fatalf("bulk requeue request = %#v", got)
+		}
+		var resp contract.LoopBulkNodeResponse
+		if err := json.Unmarshal([]byte(stdout), &resp); err != nil {
+			t.Fatalf("decode bulk requeue: %v", err)
+		}
+		if resp.Succeeded != 2 || len(resp.Results) != 2 {
+			t.Fatalf("bulk requeue response = %#v", resp)
+		}
+	})
+
+	t.Run("Should map bulk cancel and render human summary", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			bulkCancelLoopNodesFn: func(
+				_ context.Context,
+				_, _ string,
+				req contract.LoopBulkNodeReasonRequest,
+				_ agentidentity.Credentials,
+			) (contract.LoopBulkNodeResponse, error) {
+				if req.Reason != "retired_task_gate" {
+					t.Fatalf("reason = %q", req.Reason)
+				}
+				return contract.LoopBulkNodeResponse{
+					Action:    "cancel",
+					Reason:    req.Reason,
+					Succeeded: 1,
+					Skipped:   1,
+					Results: []contract.LoopBulkNodeResultItem{
+						{NodeID: "gate-a", ItemIndex: 0, Outcome: "succeeded"},
+						{NodeID: "gate-b", ItemIndex: 0, Outcome: "skipped", Code: "already_terminal"},
+					},
+				}, nil
+			},
+		})
+		stdout, _, err := executeRootCommand(
+			t, deps, "loop", "node", "cancel",
+			"--workspace", "ws-1", "--run-id", "run-1", "--reason", "retired_task_gate",
+		)
+		if err != nil {
+			t.Fatalf("bulk cancel error = %v", err)
+		}
+		for _, want := range []string{"gate-a", "already_terminal", "1 succeeded, 1 skipped, 0 failed."} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("bulk cancel human output missing %q:\n%s", want, stdout)
+			}
+		}
+	})
+
+	t.Run("Should map bulk and single-node watch amendment", func(t *testing.T) {
+		t.Parallel()
+		var gotBulk contract.LoopBulkNodeAmendRequest
+		var gotSingle contract.LoopNodeAmendRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			bulkAmendLoopNodesFn: func(
+				_ context.Context,
+				_, _ string,
+				req contract.LoopBulkNodeAmendRequest,
+				_ agentidentity.Credentials,
+			) (contract.LoopBulkNodeResponse, error) {
+				gotBulk = req
+				return contract.LoopBulkNodeResponse{Action: "amend", Reason: req.Reason, Succeeded: 1}, nil
+			},
+			amendLoopNodeFn: func(
+				_ context.Context,
+				_, _, nodeID string,
+				req contract.LoopNodeAmendRequest,
+				_ agentidentity.Credentials,
+			) (contract.LoopNodeAmendResponse, error) {
+				if nodeID != "wait-1" {
+					t.Fatalf("nodeID = %q", nodeID)
+				}
+				gotSingle = req
+				return contract.LoopNodeAmendResponse{}, nil
+			},
+		})
+
+		if _, _, err := executeRootCommand(
+			t, deps, "loop", "node", "amend",
+			"--workspace", "ws-1", "--run-id", "run-1",
+			"--reason", "retired_watch_event",
+			"--event", "loop.execution.completed",
+			"--filter", `event.execution_id == "e1"`,
+			"--note", "migrate", "-o", "json",
+		); err != nil {
+			t.Fatalf("bulk amend error = %v", err)
+		}
+		if gotBulk.Reason != "retired_watch_event" || gotBulk.Note != "migrate" ||
+			len(gotBulk.Events) != 1 || gotBulk.Events[0].Kind != "loop.execution.completed" ||
+			gotBulk.Events[0].Filter != `event.execution_id == "e1"` {
+			t.Fatalf("bulk amend request = %#v", gotBulk)
+		}
+
+		if _, _, err := executeRootCommand(
+			t, deps, "loop", "node", "amend",
+			"--workspace", "ws-1", "--run-id", "run-1", "--node", "wait-1",
+			"--wait", "loop.execution.completed", "--filter", `event.kind == "worker"`, "-o", "json",
+		); err != nil {
+			t.Fatalf("single watch amend error = %v", err)
+		}
+		if len(gotSingle.Events) != 1 || gotSingle.Events[0].Kind != "loop.execution.completed" ||
+			gotSingle.Events[0].Filter != `event.kind == "worker"` {
+			t.Fatalf("single watch amend request = %#v", gotSingle)
+		}
+	})
+
+	t.Run("Should reject invalid bulk and amend flag combinations", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{
+				args: []string{"loop", "node", "requeue", "--run-id", "run-1"},
+				want: "--node or --reason is required",
+			},
+			{
+				args: []string{"loop", "node", "cancel", "--run-id", "run-1", "--reason", "r", "--item", "0"},
+				want: "--item requires --node",
+			},
+			{
+				args: []string{"loop", "node", "amend", "--run-id", "run-1", "--reason", "r"},
+				want: "requires --event or --wait",
+			},
+			{
+				args: []string{
+					"loop", "node", "amend", "--run-id", "run-1", "--node", "n1",
+					"--payload", `{}`, "--event", "loop.execution.completed",
+				},
+				want: "--payload cannot be combined",
+			},
+			{
+				args: []string{
+					"loop", "node", "amend", "--run-id", "run-1", "--node", "n1",
+					"--event", "a", "--wait", "b",
+				},
+				want: "--event and --wait cannot be combined",
+			},
+			{
+				args: []string{
+					"loop", "node", "amend", "--run-id", "run-1", "--node", "n1",
+					"--filter", "true",
+				},
+				want: "--filter requires --event or --wait",
+			},
+		} {
+			if _, _, err := executeRootCommand(t, deps, tc.args...); err == nil ||
+				!strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("args %v error = %v, want %q", tc.args, err, tc.want)
+			}
+		}
+	})
+}

@@ -169,7 +169,7 @@ func (e *Executor) awaitCompaction(
 		Key:                  segment.key,
 		ExpectedControlEpoch: checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: checkpoint.BindingEpoch,
-		TaskRunID:            segment.input.CorrelationID,
+		ExecutionID:          segment.input.CorrelationID,
 		QueueEntryID:         ticket.QueueEntryID,
 		PromptID:             ticket.PromptID,
 		Cause:                "timeout",
@@ -252,7 +252,7 @@ func (e *Executor) settleCompactionResult(ctx context.Context, segment *segmentS
 		Key:                  segment.key,
 		ExpectedControlEpoch: checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: checkpoint.BindingEpoch,
-		TaskRunID:            segment.input.CorrelationID,
+		ExecutionID:          segment.input.CorrelationID,
 		QueueEntryID:         ticket.QueueEntryID,
 		PromptID:             result.PromptID,
 		Result: CompactionResult{

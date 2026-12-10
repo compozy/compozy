@@ -3,7 +3,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +25,8 @@ type directImportBoundary struct {
 
 func directImportBoundaries() []directImportBoundary {
 	forbidden := []directImportBoundary{
+		{"internal/api/requestorigin", "internal/api/core"},
+		{"internal/api/requestorigin", "internal/api/httpapi"},
 		{"internal/config", "internal/daemon"},
 		{"internal/acp", "internal/daemon"},
 		{"internal/session", "internal/daemon"},
@@ -129,7 +130,6 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/profile", "internal/daemon"},
 		{"internal/profile", "internal/cli"},
 		{"internal/profile", "internal/session"},
-		{"internal/profile", "internal/task"},
 		{"internal/profile", "internal/workspace"},
 		{"internal/profile", "internal/extension"},
 		{"internal/extension", "internal/daemon"},
@@ -173,7 +173,6 @@ func Boundaries(ctx context.Context) error {
 		imported string
 	}{
 		{"internal/worktree", "internal/session"},
-		{"internal/worktree", "internal/task"},
 		{"internal/worktree", "internal/loop"},
 		{"internal/worktree", "internal/workspace"},
 		{"internal/worktree", "internal/daemon"},
@@ -198,6 +197,7 @@ func Boundaries(ctx context.Context) error {
 		{"internal/computers", "internal/store/globaldb"},
 		{"internal/remotehost", "internal/computers"},
 		{"internal/store/globaldb", "internal/computers"},
+		{"internal/mcp", "internal/components"},
 	}
 	for _, rule := range prefixForbidden {
 		importerDir := rule.importer
@@ -223,9 +223,30 @@ func Boundaries(ctx context.Context) error {
 	}
 
 	leafRules := []struct {
-		importer string
-		allowed  map[string]struct{}
+		importer      string
+		allowed       map[string]struct{}
+		allowedByFile map[string]string
 	}{
+		{
+			importer: "extensions/swarm",
+			allowed: map[string]struct{}{
+				compozyModulePath + "extensions/swarm":            {}, // manifest generator
+				compozyModulePath + "internal/config":             {},
+				compozyModulePath + "internal/extension/contract": {},
+				compozyModulePath + "sdk/go":                      {},
+				compozyModulePath + "sdk/go/contracts":            {},
+				compozyModulePath + "sdk/go/panel":                {},
+				"github.com/pressly/goose/v3":                     {},
+				"modernc.org/sqlite":                              {},
+				"golang.org/x/image/draw":                         {},
+				"golang.org/x/image/riff":                         {},
+				"golang.org/x/image/webp":                         {},
+			},
+			allowedByFile: map[string]string{
+				"embed.go":    compozyModulePath + "internal/extension",       // bundled enrollment only
+				"captures.go": compozyModulePath + "internal/extensionassets", // shared asset validation and storage
+			},
+		},
 		{importer: "internal/heartbeat/source", allowed: map[string]struct{}{
 			"github.com/compozy/compozy/internal/diagnostics": {},
 			"github.com/compozy/compozy/internal/fileutil":    {},
@@ -241,8 +262,18 @@ func Boundaries(ctx context.Context) error {
 			"github.com/kballard/go-shellquote":                    {},
 			"github.com/pelletier/go-toml/v2":                      {},
 		}},
-		{importer: "internal/redact", allowed: map[string]struct{}{}},
+		{importer: "internal/actor", allowed: map[string]struct{}{}},
+		{importer: "internal/loop/execution", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/actor":     {},
+			"github.com/compozy/compozy/internal/admission": {},
+			"github.com/compozy/compozy/internal/hooks":     {},
+		}},
+		{importer: "internal/retired", allowed: map[string]struct{}{}},
+		{importer: "internal/redact", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/actor": {},
+		}},
 		{importer: "internal/extensionprotocol", allowed: map[string]struct{}{}},
+		{importer: "internal/transcriptblock", allowed: map[string]struct{}{}},
 		{importer: "internal/mcppolicy", allowed: map[string]struct{}{}},
 		{
 			importer: "internal/extension/agentplugin",
@@ -289,7 +320,7 @@ func Boundaries(ctx context.Context) error {
 		},
 	}
 	for _, rule := range leafRules {
-		files, err := productionFilesImportingOutsideLeaf(rule.importer, rule.allowed)
+		files, err := productionFilesImportingOutsideLeaf(rule.importer, rule.allowed, rule.allowedByFile)
 		if err != nil {
 			return fmt.Errorf("inspect leaf boundary importer %q: %w", rule.importer, err)
 		}
@@ -341,6 +372,15 @@ func Boundaries(ctx context.Context) error {
 		violations++
 	}
 
+	retirementViolations, err := taskRetirementBoundaryViolations(".")
+	if err != nil {
+		return fmt.Errorf("inspect task retirement boundaries: %w", err)
+	}
+	for _, violation := range retirementViolations {
+		fmt.Printf("VIOLATION: %s\n", violation)
+		violations++
+	}
+
 	if violations > 0 {
 		return fmt.Errorf("found %d boundary violations", violations)
 	}
@@ -351,6 +391,7 @@ func Boundaries(ctx context.Context) error {
 func productionFilesImportingOutsideLeaf(
 	root string,
 	allowed map[string]struct{},
+	allowedByFile map[string]string,
 ) ([]string, error) {
 	if _, err := os.Stat(root); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -383,6 +424,15 @@ func productionFilesImportingOutsideLeaf(
 			if _, ok := allowed[importPath]; ok {
 				continue
 			}
+			if allowedByFile != nil {
+				relative, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				if allowedByFile[relative] == importPath {
+					continue
+				}
+			}
 			files = append(files, path)
 			break
 		}
@@ -398,53 +448,6 @@ func productionFilesImportingOutsideLeaf(
 func isStandardLibraryImport(importPath string) bool {
 	first, _, _ := strings.Cut(importPath, "/")
 	return !strings.Contains(first, ".")
-}
-
-func inspectDependencyClosures(
-	ctx context.Context,
-	rules []dependencyClosureRule,
-	listDependencies func(context.Context, string) ([]string, error),
-) ([]dependencyClosureViolation, error) {
-	violations := make([]dependencyClosureViolation, 0)
-	for _, rule := range rules {
-		dependencies, err := listDependencies(ctx, rule.root)
-		if err != nil {
-			return nil, fmt.Errorf("list dependencies for %q: %w", rule.root, err)
-		}
-		selfPath := compozyModulePath + strings.TrimPrefix(rule.root, "./")
-		for _, dependency := range dependencies {
-			if dependency == selfPath {
-				continue
-			}
-			if !dependencyForbiddenByClosureRule(dependency, rule) {
-				continue
-			}
-			violations = append(violations, dependencyClosureViolation{
-				root: rule.root, dependency: dependency,
-			})
-		}
-	}
-	slices.SortFunc(violations, func(a, b dependencyClosureViolation) int {
-		return cmp.Or(cmp.Compare(a.root, b.root), cmp.Compare(a.dependency, b.dependency))
-	})
-	return violations, nil
-}
-
-func dependencyForbiddenByClosureRule(dependency string, rule dependencyClosureRule) bool {
-	for _, prefix := range rule.allowedPrefixes {
-		if dependency == prefix || strings.HasPrefix(dependency, prefix+"/") {
-			return false
-		}
-	}
-	if slices.Contains(rule.forbiddenExact, dependency) {
-		return true
-	}
-	for _, prefix := range rule.forbiddenPrefixes {
-		if dependency == prefix || strings.HasPrefix(dependency, prefix+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 func filesImporting(root string, target string) ([]string, error) {

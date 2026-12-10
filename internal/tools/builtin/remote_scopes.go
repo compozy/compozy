@@ -26,13 +26,6 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeFilesR, true
 	case toolspkg.ToolIDWorktreeCreate, toolspkg.ToolIDWorktreeRemove:
 		return remoteproto.ScopeFilesW, true
-	case toolspkg.ToolIDTaskList, toolspkg.ToolIDTaskRead, toolspkg.ToolIDTaskCreate,
-		toolspkg.ToolIDTaskChildCreate, toolspkg.ToolIDTaskUpdate, toolspkg.ToolIDTaskCancel,
-		toolspkg.ToolIDTaskBlocks, toolspkg.ToolIDTaskUnblock, toolspkg.ToolIDTaskRecover,
-		toolspkg.ToolIDTaskExecutionProfileGet, toolspkg.ToolIDTaskExecutionProfileSet,
-		toolspkg.ToolIDTaskExecutionProfileDelete, toolspkg.ToolIDTaskWorktreePolicySet,
-		toolspkg.ToolIDTaskFanOutRuns:
-		return remoteproto.ScopeTasks, true
 	case toolspkg.ToolIDToolList, toolspkg.ToolIDToolSearch, toolspkg.ToolIDToolInfo,
 		toolspkg.ToolIDSkillList, toolspkg.ToolIDSkillSearch, toolspkg.ToolIDSkillView,
 		toolspkg.ToolIDAgentList, toolspkg.ToolIDAgentCreate, toolspkg.ToolIDAgentDraftInstructions,
@@ -71,6 +64,8 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionReorder, toolspkg.ToolIDSessionFolderList, toolspkg.ToolIDSessionFolderCreate,
 		toolspkg.ToolIDSessionFolderRename, toolspkg.ToolIDSessionFolderDelete, toolspkg.ToolIDSessionFolderReorder,
 		toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionHistory, toolspkg.ToolIDSessionEvents,
+		toolspkg.ToolIDSessionComputerMoveStatus, toolspkg.ToolIDSessionComputerMoveReleaseCheckout,
+		toolspkg.ToolIDSessionPanelList, toolspkg.ToolIDSessionPanelRead,
 		toolspkg.ToolIDSessionDescribe, toolspkg.ToolIDSessionSearch, toolspkg.ToolIDSessionOutline,
 		toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionCompact,
 		toolspkg.ToolIDSessionPromptCancel, toolspkg.ToolIDSessionPendingInteractions,
@@ -96,9 +91,12 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDAutomationSuggestionsList, toolspkg.ToolIDAutomationSuggestionsAccept,
 		toolspkg.ToolIDAutomationSuggestionsDismiss,
 		toolspkg.ToolIDLoopList, toolspkg.ToolIDLoopInspect, toolspkg.ToolIDLoopValidate, toolspkg.ToolIDLoopCreate,
-		toolspkg.ToolIDLoopRun, toolspkg.ToolIDLoopStatus, toolspkg.ToolIDLoopRuns, toolspkg.ToolIDLoopTurns,
+		toolspkg.ToolIDLoopRun, toolspkg.ToolIDLoopStatus, toolspkg.ToolIDLoopRuns,
+		toolspkg.ToolIDLoopExecutions, toolspkg.ToolIDLoopExecutionResult, toolspkg.ToolIDLoopTurns,
 		toolspkg.ToolIDLoopCancel, toolspkg.ToolIDLoopNodes, toolspkg.ToolIDLoopNodePause, toolspkg.ToolIDLoopNodeResume,
-		toolspkg.ToolIDLoopNodeCancel, toolspkg.ToolIDLoopNodeRequeue, toolspkg.ToolIDLoopPause, toolspkg.ToolIDLoopResume,
+		toolspkg.ToolIDLoopNodeCancel, toolspkg.ToolIDLoopNodeRequeue,
+		toolspkg.ToolIDLoopNodesRequeue, toolspkg.ToolIDLoopNodesCancel, toolspkg.ToolIDLoopNodesAmend,
+		toolspkg.ToolIDLoopPause, toolspkg.ToolIDLoopResume,
 		toolspkg.ToolIDLoopConfigure, toolspkg.ToolIDLoopApprove, toolspkg.ToolIDLoopRequests, toolspkg.ToolIDLoopRequest,
 		toolspkg.ToolIDLoopRespond, toolspkg.ToolIDLoopNodeAmend, toolspkg.ToolIDLoopRerun, toolspkg.ToolIDLoopFork,
 		toolspkg.ToolIDLoopDelete:

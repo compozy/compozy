@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, type ReactNode } from "react";
 
 import { useProfiles } from "@/systems/profiles";
 
+import { sessionDeriveWorkspaceId } from "../adapters/session-workspace-path";
 import { SessionDeriveContext } from "../contexts/session-derive-context-value";
 import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuSourceContext } from "../contexts/session-menu-source-context-value";
@@ -23,20 +24,27 @@ import type { SessionPayload } from "../types";
 import { SessionContinueDialog } from "./session-continue-dialog";
 import { SessionForkDialog } from "./session-fork-dialog";
 import { SessionMenuSource } from "./session-menu-source";
+import { SessionMoveToComputerHost } from "./session-move-to-computer-host";
 import { SessionProfileMoveDialog } from "./session-profile-move-dialog";
 
 export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
   host: SessionDeriveHostState;
+  openReplacement?: (child: SessionPayload, source: SessionPayload) => void;
   /**
    * The window shows this session and has focus: the palette's "New session with same setup"
    * reaches it. Absent where the host is not a focused session window.
    */
   paletteSession?: SessionPayload | null;
+  /**
+   * The focused window's session for the palette's "Continue on another computer…". Unlike same
+   * setup, a move also starts from a remote window. Defaults to `paletteSession`.
+   */
+  paletteMoveSession?: SessionPayload | null;
   children?: ReactNode;
 }
 
 /**
- * Mounts the Continue, Fork, and Move to profile dialogs once for a surface and
+ * Mounts the Continue, Fork, Move to profile and Continue on another computer dialogs once for a surface and
  * hands their entry points (row menus, the provider-error marker, "Fork from
  * here") the request functions through context. Placement stays with the host:
  * only it knows which window "this" one is. Session menus under it read their
@@ -46,14 +54,16 @@ export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
 export function SessionDeriveHost({
   host,
   openInNewWindow,
+  openReplacement,
   openInThisWindow,
   paletteSession,
+  paletteMoveSession = paletteSession,
   children,
 }: SessionDeriveHostProps) {
   const sameSetup = useSessionSameSetup();
   const { target } = host;
   const placement = { openInNewWindow, openInThisWindow };
-  const workspaceId = target?.source.workspace_id?.trim() || host.workspaceId;
+  const workspaceId = sessionDeriveWorkspaceId(target?.source, host.workspaceId);
   const profiles = useProfiles();
   const targets: SessionProfileMoveTarget[] = [];
   for (const profile of profiles.data ?? []) {
@@ -69,11 +79,17 @@ export function SessionDeriveHost({
       ) : null}
       <SessionDeriveDialogs
         host={host}
+        openReplacement={openReplacement}
         placement={placement}
         profileMove={profileMove}
         workspaceId={workspaceId}
       >
-        {children}
+        <SessionMoveToComputerHost
+          openInThisWindow={openInThisWindow}
+          paletteSession={paletteMoveSession}
+        >
+          {children}
+        </SessionMoveToComputerHost>
       </SessionDeriveDialogs>
     </SessionSameSetupContext>
   );
@@ -97,10 +113,12 @@ function SessionDeriveDialogs({
   placement,
   profileMove,
   workspaceId,
+  openReplacement,
   children,
 }: {
   host: SessionDeriveHostState;
   placement: SessionDerivePlacementHandlers;
+  openReplacement?: SessionDeriveHostProps["openReplacement"];
   profileMove: SessionProfileMoveHandle;
   workspaceId: string;
   children?: ReactNode;
@@ -116,7 +134,12 @@ function SessionDeriveDialogs({
               key={target.nonce}
               onOpenChange={host.setOpen}
               open={host.open}
-              placement={placement}
+              placement={{
+                ...placement,
+                ...(openReplacement
+                  ? { openInThisWindow: child => openReplacement(child, target.source) }
+                  : {}),
+              }}
               source={target.source}
               workspaceId={workspaceId}
             />

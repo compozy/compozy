@@ -23,6 +23,7 @@ import {
 } from "../session-list/session-list-group-header";
 import { SessionListGroupProjectMenu } from "../session-list/session-list-group-project-menu";
 import { AlwaysOnProjectRow } from "../always-on/always-on-signals";
+import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import {
   SessionsBoardColumnsRow,
   type SessionsBoardColumnsRowProps,
@@ -106,15 +107,17 @@ export function SessionsBoardSwimlane({
         ) : null}
       </div>
       {open ? (
-        <SessionsBoardColumnsRow
-          {...props}
-          // A project lane names its project once, in its header, like a List project group.
-          workspaceNameOf={lane.group.kind === "project" ? () => null : props.workspaceNameOf}
-          columns={columns}
-          layout="lane"
-          regionPrefix={name}
-          testIdPrefix={testId}
-        />
+        <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
+          <SessionsBoardColumnsRow
+            {...props}
+            // A project lane names its project once, in its header, like a List project group.
+            workspaceNameOf={lane.group.kind === "project" ? () => null : props.workspaceNameOf}
+            columns={columns}
+            layout="lane"
+            regionPrefix={name}
+            testIdPrefix={testId}
+          />
+        </SessionCatalogMetadataProvider>
       ) : null}
       {empty && !lane.collapsed ? (
         <p className="px-1 text-small-body text-muted-foreground" data-testid={`${testId}-empty`}>

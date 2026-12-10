@@ -52,6 +52,16 @@ func (c *Client) CheckAgentInstance(ctx context.Context, params CheckAgentInstan
 	return &out, nil
 }
 
+// CheckComputerMoveTarget Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) CheckComputerMoveTarget(ctx context.Context, body CheckTargetRequest) (*MoveTargetInspection, error) {
+	path := "/api/session-moves/peer/check-target"
+	var out MoveTargetInspection
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CheckSessionMCPParams carries the path, query, and header parameters.
 type CheckSessionMCPParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -133,25 +143,6 @@ func (c *Client) CheckoutAccount(ctx context.Context, body AccountCheckoutReques
 	path := "/api/account/checkout"
 	var out AccountBillingResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ClaimNextAgentTaskParams carries the path, query, and header parameters.
-type ClaimNextAgentTaskParams struct {
-	XCompozySessionID string `url:"X-Compozy-Session-ID"`
-	XCompozyAgent     string `url:"X-Compozy-Agent"`
-}
-
-// ClaimNextAgentTask Atomically claim the next matching task run for the calling agent
-func (c *Client) ClaimNextAgentTask(ctx context.Context, params ClaimNextAgentTaskParams, body AgentTaskClaimNextRequest) (*AgentTaskClaimResponse, error) {
-	path := "/api/agent/tasks/claim-next"
-	headers := http.Header{}
-	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
-	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
-	var out AgentTaskClaimResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -263,32 +254,6 @@ func (c *Client) ClearSessionRuntime(ctx context.Context, params ClearSessionRun
 	return &out, nil
 }
 
-// ClearTaskBlockParams carries the path, query, and header parameters.
-type ClearTaskBlockParams struct {
-	ID      string  `url:"id"`
-	BlockID string  `url:"block_id"`
-	Profile *string `url:"profile"`
-}
-
-// ClearTaskBlock Clear one typed task block
-func (c *Client) ClearTaskBlock(ctx context.Context, params ClearTaskBlockParams, body ClearTaskBlockRequest) (*TaskBlockResponse, error) {
-	path := "/api/tasks/{id}/blocks/{block_id}/clear"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskBlockResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // CloseCmdPaletteViewSessionParams carries the path, query, and header parameters.
 type CloseCmdPaletteViewSessionParams struct {
 	Session             string `url:"session"`
@@ -302,6 +267,37 @@ func (c *Client) CloseCmdPaletteViewSession(ctx context.Context, params CloseCmd
 	headers := http.Header{}
 	headers.Set("X-Compozy-Client-Token", params.XCompozyClientToken)
 	var out CmdPaletteViewSessionClosed
+	if err := c.doContent(ctx, "DELETE", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CloseSessionComponentLiveParams carries the path, query, and header parameters.
+type CloseSessionComponentLiveParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
+// CloseSessionComponentLive Close a live transcript component Experimental: pin the exact SDK version.
+func (c *Client) CloseSessionComponentLive(ctx context.Context, params CloseSessionComponentLiveParams) (*CloseSessionComponentLiveResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CloseSessionComponentLiveResponse
 	if err := c.doContent(ctx, "DELETE", path, headers, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -329,27 +325,6 @@ func (c *Client) CompactSession(ctx context.Context, params CompactSessionParams
 	}
 	var out SessionCompactResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompleteAgentTaskRunParams carries the path, query, and header parameters.
-type CompleteAgentTaskRunParams struct {
-	XCompozySessionID string `url:"X-Compozy-Session-ID"`
-	XCompozyAgent     string `url:"X-Compozy-Agent"`
-	RunID             string `url:"run_id"`
-}
-
-// CompleteAgentTaskRun Complete a claimed task run for the calling agent
-func (c *Client) CompleteAgentTaskRun(ctx context.Context, params CompleteAgentTaskRunParams, body AgentTaskCompleteRequest) (*AgentTaskLeaseResponse, error) {
-	path := "/api/agent/tasks/{run_id}/complete"
-	headers := http.Header{}
-	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
-	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	var out AgentTaskLeaseResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -393,24 +368,32 @@ func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusRespo
 	return &out, nil
 }
 
-// CompleteTaskRunParams carries the path, query, and header parameters.
-type CompleteTaskRunParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
+// CompletePeerComputerMoveParams carries the path, query, and header parameters.
+type CompletePeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
 }
 
-// CompleteTaskRun Complete one running task run
-func (c *Client) CompleteTaskRun(ctx context.Context, params CompleteTaskRunParams, body CompleteTaskRunRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/complete"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
+// CompletePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) CompletePeerComputerMove(ctx context.Context, params CompletePeerComputerMoveParams, body CompleteRequest) (*AbortPeerComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/{move_id}/complete"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out AbortPeerComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
+	return &out, nil
+}
+
+// ConfirmComputerMoveParams carries the path, query, and header parameters.
+type ConfirmComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ConfirmComputerMove Confirm a changed writer list
+func (c *Client) ConfirmComputerMove(ctx context.Context, params ConfirmComputerMoveParams, body ConfirmComputerMoveRequest) (*ComputerMoveStatusResponse, error) {
+	path := "/api/session-moves/{move_id}/confirm"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out ComputerMoveStatusResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -441,4 +424,11 @@ func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionPara
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ControlTerminalRecordingParams carries the path, query, and header parameters.
+type ControlTerminalRecordingParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
 }

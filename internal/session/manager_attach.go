@@ -25,6 +25,11 @@ func (m *Manager) AttachSession(
 	if err := normalized.Validate(); err != nil {
 		return store.SessionAttach{}, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, normalized.SessionID, moveWrite)
+	if err != nil {
+		return store.SessionAttach{}, err
+	}
+	defer releaseMove()
 	if m.sessionCatalog == nil {
 		return store.SessionAttach{}, errors.New("session: attach catalog is required")
 	}

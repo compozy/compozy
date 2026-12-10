@@ -100,7 +100,7 @@ func backlinkCheckout(adminPath string) string {
 		backlink = filepath.Join(adminPath, backlink)
 	}
 	backlink = filepath.Clean(backlink)
-	if filepath.Base(backlink) != ".git" {
+	if filepath.Base(backlink) != gitMetadataDir {
 		return ""
 	}
 	checkout, err := filepath.EvalSymlinks(filepath.Dir(backlink))

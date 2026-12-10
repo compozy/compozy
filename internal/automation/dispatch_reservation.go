@@ -23,6 +23,11 @@ func WithDispatcherSignInWait(wait func(context.Context) error) DispatcherOption
 	return func(d *Dispatcher) { d.waitForSignIn = wait }
 }
 
+// WithDispatcherWorkAdmission injects the daemon's drain gate.
+func WithDispatcherWorkAdmission(checker admission.Checker) DispatcherOption {
+	return func(d *Dispatcher) { d.workAdmission = checker }
+}
+
 const runAttributionRecorded = "recorded"
 
 func (d *Dispatcher) checkLocalExecution() error {
@@ -52,13 +57,28 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		)
 	}
 	defer d.release()
+	if d.workAdmission != nil {
+		if err := d.workAdmission.Check(ctx); err != nil {
+			if req.Kind == DispatchKindSchedule {
+				return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
+			}
+			return nil, fmt.Errorf("automation: admit dispatch attempt: %w", err)
+		}
+	}
 
 	scheduledRun, err := d.reserveRun(ctx, req, attempt)
 	if err != nil {
 		return scheduledRun, err
 	}
-	if req.Job != nil && req.Job.Task != nil {
-		return d.dispatchTaskBackedAttempt(ctx, req, scheduledRun, attempt)
+	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
+		retiredErr := req.Job.ValidateForWrite("dispatch.job")
+		d.logger.Warn(
+			"automation.dispatch.retired_target_skipped",
+			"job_id", strings.TrimSpace(req.Job.ID),
+			"job_name", strings.TrimSpace(req.Job.Name),
+			"target", "task",
+		)
+		return d.finishRun(ctx, scheduledRun, RunCancelled, retiredErr)
 	}
 	if req.Trigger != nil && req.Trigger.TargetKind.Normalize() == TargetKindAgentInstance {
 		return d.dispatchInstanceEvent(ctx, req, scheduledRun, attempt)
@@ -126,13 +146,6 @@ func (d *Dispatcher) dispatchAgentSession(
 	})
 	if err != nil {
 		return cloneRun(scheduledRun), err
-	}
-	if err := d.recordAutomationSessionTaskActor(
-		createdSession.ID,
-		createdSession.WorkspaceID,
-		runningRun,
-	); err != nil {
-		return d.finishRunAfterSessionStop(ctx, runningRun, createdSession.ID, RunFailed, err)
 	}
 
 	events, promptErr := d.sessions.Prompt(ctx, createdSession.ID, prompt)

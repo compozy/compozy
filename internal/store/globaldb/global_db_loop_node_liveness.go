@@ -12,7 +12,7 @@ import (
 
 var _ looppkg.NodeLivenessRecorder = (*LoopRepo)(nil)
 
-// RecordNodeLiveness updates evidence or silence attention for one still-live task-run cell.
+// RecordNodeLiveness updates evidence or silence attention for one still-live execution cell.
 func (g *LoopRepo) RecordNodeLiveness(
 	ctx context.Context,
 	observation looppkg.NodeLivenessObservation,
@@ -23,7 +23,7 @@ func (g *LoopRepo) RecordNodeLiveness(
 	if err := observation.Validate(); err != nil {
 		return err
 	}
-	return g.withTaskImmediateTransaction(ctx, "record Loop node liveness", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "record Loop node liveness", func(exec globalSQLExecutor) error {
 		return recordNodeLivenessWithExecutor(ctx, exec, observation)
 	})
 }
@@ -39,7 +39,7 @@ type nodeLivenessCell struct {
 
 func recordNodeLivenessWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	observation looppkg.NodeLivenessObservation,
 ) error {
 	cell, found, err := loadLiveLivenessCell(ctx, exec, observation)
@@ -79,20 +79,20 @@ func recordNodeLivenessWithExecutor(
 
 func loadLiveLivenessCell(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	observation looppkg.NodeLivenessObservation,
 ) (nodeLivenessCell, bool, error) {
-	run, err := (&TaskRepo{}).getTaskRunWithExecutor(ctx, exec, observation.TaskRunID)
+	run, err := getLoopExecutionByIDWithExecutor(ctx, exec, observation.ExecutionID)
 	if err != nil {
 		return nodeLivenessCell{}, false, err
 	}
 	if run.LoopRunID != string(observation.LoopRunID) {
 		return nodeLivenessCell{}, false, fmt.Errorf(
-			"%w: liveness task run belongs to another Loop run",
+			"%w: liveness execution belongs to another Loop run",
 			looppkg.ErrTransitionConflict,
 		)
 	}
-	metadata, ok, err := loopNodeMetadataFromTaskRun(run.Metadata)
+	metadata, ok, err := loopNodeMetadataFromExecution(&run)
 	if err != nil || !ok {
 		return nodeLivenessCell{}, false, err
 	}
@@ -106,9 +106,9 @@ func loadLiveLivenessCell(
 	var status string
 	err = exec.QueryRowContext(ctx, `SELECT status FROM loop_generation_outputs
 		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
-		  AND task_run_id = ? AND epoch = ?`,
+		  AND execution_id = ? AND epoch = ?`,
 		observation.LoopRunID, metadata.Generation, metadata.NodeID, metadata.ItemIndex,
-		observation.TaskRunID, metadata.Epoch,
+		observation.ExecutionID, metadata.Epoch,
 	).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nodeLivenessCell{}, false, nil
@@ -145,7 +145,7 @@ func loadLiveLivenessCell(
 
 func upsertNodeLivenessControl(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	observation looppkg.NodeLivenessObservation,
 	cell nodeLivenessCell,
 ) error {
@@ -188,7 +188,7 @@ func upsertNodeLivenessControl(
 
 func loadNodeAttention(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
 ) (string, error) {

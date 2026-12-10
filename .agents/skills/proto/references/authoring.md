@@ -105,10 +105,22 @@ proto new review-digest --draft
 
 This writes `src/drafts/review-digest/index.proto.tsx`. The `drafts` directory is configurable,
 but it must stay inside the `prototypes` glob, or the gallery never discovers the drafts.
-Drafts are for exploring before a view exists: free markup is allowed, `meta` follows the same
-rules, and `Frame` never wraps them. When the idea settles, extract the markup into a real view,
-add a component prototype for it, and delete the draft. Review history stays with the draft's
-key.
+Drafts let you explore before a view exists. They allow free markup and use the same `meta`
+rules as component prototypes. `Frame` never wraps them.
+
+To turn `src/drafts/billing/index.proto.tsx` into a screen:
+
+1. Extract the view into `billing.tsx` in the app's component tree.
+2. Add `billing.proto.tsx` beside the view. Retain the state ids that still describe the screen.
+3. Remove the draft in the same commit. If both files exist, `proto check` reports `duplicate_slug`.
+
+The matching slug keeps review key `billing` and its comments and history. If a draft becomes
+several screens, only one can keep the slug. Give the other screens new slugs.
+
+With a usable fingerprint and complete, readable source, the new prototype file makes the
+screen Changed since approval. To accept it, ask a person to reopen the review, then approve again.
+Without a usable fingerprint, an approved draft becomes an Approved screen with unknown changes.
+If the current source is complete and readable, the reason is `no_fingerprint`.
 
 ## URL state
 

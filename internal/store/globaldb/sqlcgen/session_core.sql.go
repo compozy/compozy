@@ -257,6 +257,31 @@ func (q *Queries) MarkSessionOrphaned(ctx context.Context, arg MarkSessionOrphan
 	return err
 }
 
+const setSubagentSessionName = `-- name: SetSubagentSessionName :execrows
+UPDATE sessions SET name = ?1, updated_at = MAX(updated_at, ?2)
+WHERE workspace_id = ?3 AND id = ?4 AND spawn_role = 'subagent'
+`
+
+type SetSubagentSessionNameParams struct {
+	Name        sql.NullString `json:"name"`
+	Now         any            `json:"now"`
+	WorkspaceID string         `json:"workspace_id"`
+	ID          string         `json:"id"`
+}
+
+func (q *Queries) SetSubagentSessionName(ctx context.Context, arg SetSubagentSessionNameParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSubagentSessionName,
+		arg.Name,
+		arg.Now,
+		arg.WorkspaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const sweepExpiredSessionAttachLocks = `-- name: SweepExpiredSessionAttachLocks :execrows
 UPDATE sessions
 SET attached_to = '', attach_expires_at = NULL, updated_at = ?1
@@ -368,9 +393,10 @@ INSERT INTO sessions (
   parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at,
   auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json,
   lineage_kind, origin_message_id, origin_agent_name,
-  acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
+  acp_session_id, stop_actor, stop_seq, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
   subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json,
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
+  annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
   created_at, updated_at
 ) SELECT
  ?1, ?2,
@@ -388,12 +414,14 @@ INSERT INTO sessions (
   ?30, ?31, ?32, ?33,
   ?34, ?35, ?36, ?37,
   ?38, ?39, ?40,
-  ?41, ?42, ?43, ?44, ?45, ?46,
-  ?47, ?48, ?49,
-  ?50, ?51, ?52,
-  ?53, ?54, ?55,
-  ?56, ?57, ?58,
-  ?59, ?60
+  ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48,
+  ?49, ?50, ?51,
+  ?52, ?53, ?54,
+  ?55, ?56, ?57,
+  ?58, ?59, ?60,
+  ?61, ?62, ?63,
+  ?64, ?65, ?66,
+  ?67, ?68
 WHERE ?26 IS NULL
    OR EXISTS (
       SELECT 1
@@ -446,6 +474,8 @@ ON CONFLICT(id) DO UPDATE SET
   origin_message_id = excluded.origin_message_id,
   origin_agent_name = excluded.origin_agent_name,
   acp_session_id = excluded.acp_session_id,
+  stop_actor = excluded.stop_actor,
+  stop_seq = excluded.stop_seq,
   stop_reason = excluded.stop_reason,
   stop_escalated = excluded.stop_escalated,
   stop_verification_failed = excluded.stop_verification_failed,
@@ -510,6 +540,8 @@ type UpsertSessionParams struct {
 	OriginMessageID          sql.NullString `json:"origin_message_id"`
 	OriginAgentName          string         `json:"origin_agent_name"`
 	AcpSessionID             sql.NullString `json:"acp_session_id"`
+	StopActor                sql.NullString `json:"stop_actor"`
+	StopSeq                  int64          `json:"stop_seq"`
 	StopReason               sql.NullString `json:"stop_reason"`
 	StopEscalated            bool           `json:"stop_escalated"`
 	StopVerificationFailed   bool           `json:"stop_verification_failed"`
@@ -527,6 +559,12 @@ type UpsertSessionParams struct {
 	SoulSnapshotID           sql.NullString `json:"soul_snapshot_id"`
 	SoulDigest               string         `json:"soul_digest"`
 	ParentSoulDigest         string         `json:"parent_soul_digest"`
+	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
+	AnnotationKey            sql.NullString `json:"annotation_key"`
+	AnnotationKind           sql.NullString `json:"annotation_kind"`
+	AnnotationName           sql.NullString `json:"annotation_name"`
+	AnnotationFold           bool           `json:"annotation_fold"`
+	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 	CreatedAt                string         `json:"created_at"`
 	UpdatedAt                string         `json:"updated_at"`
 }
@@ -574,6 +612,8 @@ func (q *Queries) UpsertSession(ctx context.Context, arg UpsertSessionParams) (i
 		arg.OriginMessageID,
 		arg.OriginAgentName,
 		arg.AcpSessionID,
+		arg.StopActor,
+		arg.StopSeq,
 		arg.StopReason,
 		arg.StopEscalated,
 		arg.StopVerificationFailed,
@@ -591,6 +631,12 @@ func (q *Queries) UpsertSession(ctx context.Context, arg UpsertSessionParams) (i
 		arg.SoulSnapshotID,
 		arg.SoulDigest,
 		arg.ParentSoulDigest,
+		arg.AnnotationNamespace,
+		arg.AnnotationKey,
+		arg.AnnotationKind,
+		arg.AnnotationName,
+		arg.AnnotationFold,
+		arg.AnnotationIntent,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)

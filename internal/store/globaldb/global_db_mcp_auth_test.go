@@ -460,6 +460,119 @@ func TestMCPAuthTokenStorePersistsAcrossReopenWithPrivatePermissions(t *testing.
 	})
 }
 
+// The Vault store owns exactly one durable occurrence per removed grant and its mute decision.
+func TestMCPAuthGrantRejectionPersistence(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should retain the rejection identity across reopen and omit a muted replacement grant", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		db, err := OpenGlobalDB(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if db != nil {
+				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		workspaceID := registerWorkspaceForGlobalTests(t, db, "oauth-notice", t.TempDir())
+		token := mcpAuthTokenAtomicityRecord("linear", "fixture-access", "fixture-refresh")
+		token.Target.Scope, token.Target.WorkspaceID = mcpauth.ScopeWorkspace, workspaceID
+		failure := mcpauth.RefreshFailure{Class: "invalid_grant", HTTPStatus: 400, OAuthError: "invalid_grant",
+			GrantRejected: true, Attempts: 1, OccurredAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
+		if err := db.SaveMCPAuthToken(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+		notice, err := db.RejectMCPAuthGrant(ctx, token.Target, failure)
+		if err != nil || notice == nil || !notice.Notify {
+			t.Fatalf("initial grant rejection = %+v, %v", notice, err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err = OpenGlobalDB(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if duplicate, err := db.RejectMCPAuthGrant(ctx, token.Target, failure); err != nil || duplicate != nil {
+			t.Fatalf("reopened store created a duplicate: %+v, %v", duplicate, err)
+		}
+		if notices, err := db.ListMCPAuthGrantNotices(
+			ctx,
+		); err != nil || len(notices) != 1 ||
+			notices[0].ID != notice.ID {
+			t.Fatalf("reopened store lost the occurrence: %+v, %v", notices, err)
+		}
+		if _, err := db.GetMCPAuthToken(ctx, token.Target); !errors.Is(err, mcpauth.ErrTokenNotFound) {
+			t.Fatalf("ended token read = %v, want token not found", err)
+		}
+		if err := db.SaveMCPAuthToken(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+		if notices, err := db.ListMCPAuthGrantNotices(ctx); err != nil || len(notices) != 0 {
+			t.Fatalf("replacement token left a notice: %+v, %v", notices, err)
+		}
+		if err := db.ReplaceAttentionWorkspaceMutes(ctx, store.DefaultProfileID, []string{workspaceID}); err != nil {
+			t.Fatal(err)
+		}
+		muted, err := db.RejectMCPAuthGrant(ctx, token.Target, failure)
+		if err != nil || muted == nil || muted.ID == notice.ID || muted.Notify {
+			t.Fatalf("muted grant rejection = %+v, %v", muted, err)
+		}
+		if notices, err := db.ListMCPAuthGrantNotices(ctx); err != nil || len(notices) != 0 {
+			t.Fatalf("muted grant appeared in the bell: %+v, %v", notices, err)
+		}
+		if stored, err := db.GetMCPAuthGrantFailure(ctx, token.Target.Normalize()); err != nil || stored == nil ||
+			!stored.GrantRejected || stored.OAuthError != "invalid_grant" {
+			t.Fatalf("muting the notice lost the OAuth status: %+v, %v", stored, err)
+		}
+	})
+
+	t.Run("Should keep a profile notice that ends while its profile is archived", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		profileID := "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+		now := store.FormatTimestamp(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC))
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO profiles (id, name, color, icon, state, created_at)
+			VALUES (?, 'marketing', '#8E8EB5', 'circle', 'active', ?)`, profileID, now); err != nil {
+			t.Fatal(err)
+		}
+		token := mcpAuthTokenAtomicityRecord("linear", "fixture-access", "fixture-refresh")
+		token.Target.Scope, token.Target.WorkspaceID = mcpauth.ScopeProfile, "marketing"
+		if err := db.SaveMCPAuthToken(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+		setState := func(state, archivedAt any) {
+			t.Helper()
+			if _, err := db.db.ExecContext(ctx, `UPDATE profiles SET state = ?, archived_at = ? WHERE id = ?`,
+				state, archivedAt, profileID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setState("archived", now)
+		notice, err := db.RejectMCPAuthGrant(ctx, token.Target, mcpauth.RefreshFailure{
+			Class: "invalid_grant", HTTPStatus: 400, OAuthError: "invalid_grant", GrantRejected: true,
+			Attempts: 1, OccurredAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		})
+		if err != nil || notice == nil || notice.ProfileID != profileID || !notice.Notify {
+			t.Fatalf("archived profile grant rejection = %+v, %v", notice, err)
+		}
+		if notices, err := db.ListMCPAuthGrantNotices(ctx); err != nil || len(notices) != 0 {
+			t.Fatalf("archived profile notice appeared in the bell: %+v, %v", notices, err)
+		}
+		setState("active", nil)
+		if notices, err := db.ListMCPAuthGrantNotices(ctx); err != nil || len(notices) != 1 ||
+			notices[0].ID != notice.ID {
+			t.Fatalf("unarchived profile lost its notice: %+v, %v", notices, err)
+		}
+	})
+}
+
 func TestMCPAuthTokenStoreRejectsInvalidInput(t *testing.T) {
 	t.Parallel()
 

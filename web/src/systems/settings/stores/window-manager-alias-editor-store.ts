@@ -8,6 +8,7 @@ export interface AliasConflict {
   owner: string;
   ownerTitle: string;
   desired: WindowManagerAliasMap;
+  expectedRevision?: string;
 }
 
 export interface AliasEditorContext {

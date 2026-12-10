@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -67,6 +69,32 @@ func TestClarifyBridgeLifecycle(t *testing.T) {
 			t.Fatalf("Answer(orphan) = %#v", result)
 		}
 	})
+
+	for _, choicesOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should project choices-only %t", choicesOnly), func(t *testing.T) {
+			t.Parallel()
+			publisher := newClarifyPublisherStub()
+			bridge := newTestClarifyBridge(t, time.Second, publisher)
+			scope := testClarifyScope()
+			result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{
+				Question: "Which path?", Choices: []string{"Fast", "Safe"}, ChoicesOnly: choicesOnly,
+			})
+			event := publisher.await(t)
+			encoded, err := json.Marshal(event)
+			if err != nil {
+				t.Fatalf("marshal pending event: %v", err)
+			}
+			if strings.Contains(string(encoded), "choices_only") {
+				t.Fatalf("pending event leaked choices_only: %s", encoded)
+			}
+			pending := awaitPendingClarification(t, bridge, scope)
+			if pending[0].ChoicesOnly != choicesOnly {
+				t.Fatalf("Pending().ChoicesOnly = %t, want %t", pending[0].ChoicesOnly, choicesOnly)
+			}
+			bridge.CancelSession(scope.SessionID)
+			awaitClarifyResult(t, result)
+		})
+	}
 
 	t.Run("Should resolve a bounded choice and release the blocked caller", func(t *testing.T) {
 		t.Parallel()

@@ -82,9 +82,10 @@ type UITokenUsagePayload struct {
 }
 
 type decodedStoredEvent struct {
-	stored store.SessionEvent
-	parsed event
-	agent  acp.AgentEvent
+	component *componentEvent
+	stored    store.SessionEvent
+	parsed    event
+	agent     acp.AgentEvent
 }
 
 type uiMessageBuilder struct {
@@ -242,6 +243,10 @@ func cloneUIMessageParts(parts []UIMessagePart) []UIMessagePart {
 func applyDecodedEvent(builder *uiMessageBuilder, decoded *decodedStoredEvent) {
 	if builder.turnID == "" {
 		builder.turnID = strings.TrimSpace(decoded.parsed.TurnID)
+	}
+	if decoded.stored.Type == store.ComponentBlockEvent {
+		builder.upsertComponentPart(decoded.component)
+		return
 	}
 	parentID := decoded.agent.ParentToolCallID()
 	if builder.activePartIndex >= 0 && builder.parts[builder.activePartIndex].ParentToolCallID != parentID {

@@ -122,7 +122,7 @@ export function ComputerBody({
       {computer.more ? (
         <GroupNote>
           <Button size="sm" type="button" variant="ghost">
-            Next sessions
+            Load more
           </Button>
         </GroupNote>
       ) : null}

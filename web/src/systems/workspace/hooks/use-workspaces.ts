@@ -27,6 +27,8 @@ import { reconcileWorkspaceList } from "../lib/workspace-list-reconciliation";
 interface UseWorkspaceOptions {
   enabled?: boolean;
   computerId?: ComputerId;
+  profile?: string;
+  includeProfileProviders?: boolean;
 }
 
 interface UseWorkspacesOptions extends UseWorkspaceOptions {
@@ -48,7 +50,12 @@ export function useWorkspaces(options: UseWorkspacesOptions = {}) {
 
 export function useWorkspace(workspaceID: string, options?: UseWorkspaceOptions) {
   return useQuery({
-    ...workspaceDetailOptions(workspaceID, options?.computerId),
+    ...workspaceDetailOptions(
+      workspaceID,
+      options?.computerId,
+      options?.profile,
+      options?.includeProfileProviders
+    ),
     enabled: options?.enabled ?? Boolean(workspaceID),
   });
 }

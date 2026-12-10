@@ -46,11 +46,11 @@ SET pending_compaction = 0, phase = 'idle', goal_status = 'active', control_caus
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND phase = 'compacting' AND task_run_id = sqlc.arg(task_run_id)
+  AND phase = 'compacting' AND execution_id = sqlc.arg(execution_id)
   AND queue_entry_id = sqlc.arg(queue_entry_id) AND prompt_id = sqlc.arg(prompt_id);
 
 -- name: GetGoalPromptRow :one
-SELECT id, session_id, status, text, task_run_id, run_generation,
+SELECT id, session_id, status, text, execution_id, run_generation,
        loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind,
        prompt_attempt, dispatchable, operation_usage_base_tokens, dispatch_token_hash,
        fence_kind, fence_disposition, fence_reason_code,
@@ -78,7 +78,7 @@ SET status = sqlc.arg(status), terminal_event_start_seq = sqlc.narg(terminal_eve
     failed_at = CASE WHEN sqlc.arg(status) = 'failed' THEN CAST(sqlc.arg(terminal_at) AS TEXT) ELSE failed_at END,
     updated_at = CAST(sqlc.arg(terminal_at) AS TEXT)
 WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.arg(loop_run_id)
-  AND task_run_id = sqlc.arg(task_run_id) AND prompt_id = sqlc.arg(prompt_id)
+  AND execution_id = sqlc.arg(execution_id) AND prompt_id = sqlc.arg(prompt_id)
   AND owner_kind = sqlc.arg(owner_kind) AND owner_epoch = sqlc.arg(owner_epoch)
   AND binding_epoch = sqlc.arg(binding_epoch) AND session_id = sqlc.arg(session_id)
   AND status IN ('dispatching', 'sent') AND terminal_at IS NULL

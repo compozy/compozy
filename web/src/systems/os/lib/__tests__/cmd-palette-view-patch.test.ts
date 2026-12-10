@@ -5,7 +5,9 @@
 // Canonical suite: this file.
 import { describe, expect, it } from "vitest";
 
-import { payloadFromProgramFrame, sameJSON } from "../cmd-palette-view-patch";
+import { sameJSON } from "@/lib/json-patch";
+
+import { payloadFromProgramFrame } from "../cmd-palette-view-patch";
 import type { CmdPaletteViewFrame, CmdPaletteViewPayload } from "../cmd-palette-types";
 
 function payload(title: string): CmdPaletteViewPayload {

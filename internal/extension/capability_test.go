@@ -17,13 +17,17 @@ func TestDeriveConsentAreas(t *testing.T) {
 	t.Run("Should derive unique consent areas from permissions", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := DeriveConsentAreas([]string{"logs/list", "sessions/create", "logs/list"})
+		got, err := DeriveConsentAreas([]string{
+			"logs/list", "sessions/create", "logs/list", "assets/register", "panels/badge", "view/patch",
+		})
 		if err != nil {
 			t.Fatalf("DeriveConsentAreas() error = %v", err)
 		}
 		want := []ConsentArea{
 			{Area: "logs", Access: "read"},
+			{Area: "panels", Access: "write"},
 			{Area: "sessions", Access: "write"},
+			{Area: "view", Access: "write"},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("DeriveConsentAreas() = %#v, want %#v", got, want)
@@ -51,6 +55,21 @@ func TestDeriveConsentAreas(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestVerdictConsentAndMarketplaceCeiling(t *testing.T) {
+	t.Parallel()
+	contract, ok := extensioncontract.PermissionContractForMethod("sessions/verdict")
+	if !ok || contract.Capability != "session.verdict" {
+		t.Fatalf("verdict permission = %#v, %v; want session.verdict", contract, ok)
+	}
+	areas, err := DeriveConsentAreas([]string{"sessions/verdict"})
+	if err != nil || !slices.Equal(areas, []ConsentArea{{Area: "sessions", Access: "verdict"}}) {
+		t.Fatalf("verdict consent = %#v, %v", areas, err)
+	}
+	if slices.Contains(sourcePolicy(SourceMarketplace).allowedConsent, contract.Capability) {
+		t.Fatal("marketplace ceiling includes session.verdict")
+	}
 }
 
 func TestCapabilityCheckerCheckShouldAllowGrantedCapability(t *testing.T) {

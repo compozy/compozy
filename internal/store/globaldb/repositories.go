@@ -5,14 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -29,7 +28,7 @@ type repoBase struct {
 	path           string
 	now            func() time.Time
 	closed         *atomic.Int32
-	tasks          *TaskRepo
+	executions     *LoopExecutionRepo
 	sessions       *SessionRepo
 
 	outboxSignals       *outboxSignalHub
@@ -89,29 +88,17 @@ type SessionRepo struct {
 	*repoBase
 	unattendedTurnLimit atomic.Int64
 }
-type TaskRepo struct {
+type LoopExecutionRepo struct {
 	*repoBase
-	runs                       *TaskRunRepo
-	newID                      func(prefix string) (string, error)
-	enqueueLoopCoordinatorWake func(
-		context.Context,
-		string,
-		string,
-		string,
-		taskpkg.Origin,
-		time.Time,
-	) (taskpkg.Run, bool, error)
-	taskEventObserverMu sync.RWMutex
-	taskEventObserver   taskpkg.EventObserver
+	newID              func(prefix string) (string, error)
+	settlements        execution.SettlementTracker
+	loops              *LoopRepo
+	resultCache        *executionResultCache
+	resultPrepareCount atomic.Int64
+	resultStorageReads atomic.Int64
 }
 
-type TaskRunRepo struct {
-	*repoBase
-	tasks                *TaskRepo
-	leaseSettlementsMu   sync.Mutex
-	leaseSettlements     map[string]string
-	leaseRecoveryVersion atomic.Uint64
-}
+type SchedulerRepo struct{ *repoBase }
 type AutomationRepo struct{ *repoBase }
 type AccountRepo struct{ *repoBase }
 type RemoteHostRepo struct{ *repoBase }
@@ -155,7 +142,7 @@ type ApprovalPendingRepo struct{ *repoBase }
 type CmdPaletteRepo struct{ *repoBase }
 type WorktreeRepo struct{ *repoBase }
 
-func (g *GlobalDB) initializeRepositories(config openConfig) {
+func (g *GlobalDB) initializeRepositories(config *openConfig) {
 	base := newRepoBase(g.db, g.readDB, func() time.Time { return g.now() }, &g.closed)
 	base.path = g.path
 	base.readStatements = g.readStatements
@@ -174,13 +161,14 @@ func (g *GlobalDB) initializeRepositories(config openConfig) {
 	g.SessionRepo = &SessionRepo{repoBase: base}
 	g.unattendedTurnLimit.Store(300)
 	base.sessions = g.SessionRepo
-	taskRepo := &TaskRepo{repoBase: base, newID: store.NewID}
-	taskRunRepo := &TaskRunRepo{repoBase: base}
-	g.TaskRepo = taskRepo
-	g.TaskRunRepo = taskRunRepo
-	base.tasks = taskRepo
-	taskRepo.runs = taskRunRepo
-	taskRunRepo.tasks = taskRepo
+	executionRepo := &LoopExecutionRepo{
+		repoBase:    base,
+		newID:       store.NewID,
+		resultCache: newExecutionResultCache(),
+	}
+	g.LoopExecutionRepo = executionRepo
+	g.SchedulerRepo = &SchedulerRepo{repoBase: base}
+	base.executions = executionRepo
 	g.AutomationRepo = &AutomationRepo{repoBase: base}
 	g.AccountRepo = &AccountRepo{repoBase: base}
 	g.RemoteHostRepo = &RemoteHostRepo{repoBase: base}
@@ -217,5 +205,5 @@ func (g *GlobalDB) initializeRepositories(config openConfig) {
 	g.Worktrees = &WorktreeRepo{repoBase: base}
 	loopRepo.watchEvents = g.WatchEventsRepo
 	loopRepo.observe = g.ObserveRepo
-	taskRepo.enqueueLoopCoordinatorWake = loopRepo.enqueueLoopCoordinatorWakeWithRunID
+	executionRepo.loops = loopRepo
 }

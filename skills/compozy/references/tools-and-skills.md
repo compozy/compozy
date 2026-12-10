@@ -105,8 +105,9 @@ Operator fallback is `compozy tool artifact read <artifact-uri> --workspace <wor
 and paging metadata. A `result_persistence_failed` tool error preserves a bounded partial result but
 does not promise a durable artifact; inspect the partial result and do not fabricate or retry a URI.
 
-A task-run `result_ref` is a different resource. Resolve `compozy__task_run_result` and page it by
-run ID; never pass a task-run reference to `compozy__tool_artifact_read`.
+A Loop execution `result_ref` is a different resource. Resolve `compozy__loop_execution_result` and
+page it by run ID and execution ID; never pass an execution reference to
+`compozy__tool_artifact_read`.
 
 ## Tool Presentation Metadata
 
@@ -277,11 +278,28 @@ An `expired` OAuth status with `token_present=true` and `refreshable=true` keeps
 advertised: discovery or a call renews the token. Do not request manual sign-in solely for this
 combination. Refreshes share one in-flight attempt per credential target and use jittered retry
 backoff (about 1 s, doubling to at most 60 s). Transient failures retain the credentials, listed
-tools, and the use of a still-valid access token. Definitive rejection (`invalid_grant`,
-`revoked`, `invalid_client`, or `unauthorized_client`) clears the token and reports
-`needs_login`. Expiry without a usable refresh path remains blocked. Successful sign-in or renewal
-clears that server's authentication-related dead mark without clearing health-only failures.
-`mcp.auth.refresh_failed` logs contain server, cause class, and attempt count, never credentials.
+tools, and the use of a still-valid access token. 5xx, 408, 429, `temporarily_unavailable`,
+`server_error`, network errors and timeouts always stay retryable. Definitive rejection
+(`invalid_grant`, `revoked`, `invalid_client`, or `unauthorized_client`) ends the grant at once on an HTTP 4xx answer;
+any other 4xx answer (not 408/429) that carries an OAuth `error` code, such as a provider-specific
+code, ends it after 8 consecutive such rejections (about two minutes of backoff). A 4xx without an
+OAuth code (an HTML page from a proxy or captive portal), a 2xx/3xx answer, or any transient failure
+never ends the grant and restarts that count. An ended grant clears the token and
+reports `needs_login`. Expiry without a usable refresh path remains blocked. Successful sign-in or
+renewal clears that server's authentication-related dead mark without clearing health-only failures.
+`last_refresh_failure` on auth status (`compozy mcp auth status`, `compozy__mcp_auth_status`,
+settings) records `class`, `http_status`, the sanitized provider `oauth_error`, `attempts`,
+`occurred_at`, and `grant_rejected=true` when only a new sign-in helps; a new sign-in or logout
+clears it. Definitive rejections survive daemon restarts. The daemon forgets transient failures on
+restart. Tool errors and the extension `extension_mcp_server_unhealthy` diagnostic name the same
+status and code.
+
+An ended grant produces one attention bell item and one live desktop notification when the
+operator is connected and the existing notification policy allows it. The notice has no session.
+Workspace mutes apply. The notice opens Settings → MCP servers for the affected owner and scope.
+Select **Reauthorize** to start a new sign-in. A new sign-in or logout clears the bell item.
+`mcp.auth.refresh_failed` logs contain server, cause class, `http_status`, `oauth_error`,
+`grant_rejected`, and attempt count, never credentials or the provider's `error_description`.
 
 Extension source search is separate: `compozy extension search <query> [--sources curated,github]
 [--limit N] [--cursor <opaque>]` and native `compozy__extensions_search` page
@@ -456,6 +474,8 @@ the harness and never fall back to the operator CLI or direct file reads.
 
 Repeated `<current-available-skills>` or `<compozy-situation-context>` sections may be `unchanged`.
 Reuse the latest full section for that ACP session and workspace; live surfaces remain authoritative.
+Situation timestamps are UTC; the `clock` section carries the user's `timezone`, `utc_offset`, and
+local `now` every turn. Show times to the user in that zone.
 
 `metadata.compozy.when` offers a skill only when every gate family passes. `platforms` and
 `environments` match any value; `requires_tools` and `requires_capabilities` require all values.
@@ -466,6 +486,22 @@ provides no environment context.
 Inactive skills stay manageable and readable with structured reasons but are absent from catalogs.
 Keep administrative `enabled` separate from runtime `activation.active`.
 Tool-gated skills re-evaluate on the next projection without a daemon restart.
+
+## Session tool grants
+
+An operator's admitted slash command on an extension skill can grant the receiving session access
+to tools declared in the skill's `allowed-tools`. Only tools published by the providing extension
+qualify. The grant applies at the agent allow-list. Session ceilings, deny lists, tool placement,
+source policy, and approvals apply independently. Agent skill loads leave grants unchanged.
+
+`compozy__session_describe` returns active `tool_grants`. Operators can list active and revoked
+grants with `compozy__session_tool_grant_list` or `compozy session tool-grant list <session-id>`.
+Revoke one with `compozy__session_tool_grant_revoke` using `session_id` and `grant_id`, or use
+`compozy session tool-grant revoke <session-id> <grant-id>`. The next tool resolution uses the
+updated grants. Replaying the original admission receipt preserves the revoke.
+
+Extension children receive delegated consent with `grant_own_tools: true` when the invoking session
+holds an active grant from the same extension. Each child grant is revoked independently.
 
 ## Skill Sources And Exposure
 
@@ -580,7 +616,7 @@ and local staging state before performing manual cleanup.
 Inside CompozyOS, read references/native-tools.md before choosing a tool or CLI fallback. It lists daemon-native toolsets and stable `compozy__*` IDs, but parameters and availability come from the live descriptor returned by canonical `compozy__tool_info`.
 Terminal discovery starts from its complete toolset entry there; operating rules stay in references/terminal.md.
 
-Session-scoped native tools (`compozy__monitor_create`, `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and `compozy__agent_memory_*`) resolve the caller session from dispatch scope, never from input. Without one, `tool_info`/`tool_list` report `unavailable` with reason `session_required` and `callable: false`, and invocation returns `tool_denied` / `session_required` with `operator_cause: session_id is required`. Pass `--session <id>` or call from a session; do not add a `session_id` input field.
+Session-scoped native tools (`compozy__monitor_create`, `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and `compozy__agent_memory_*`) resolve the caller session from dispatch scope, never from input. Without one, `tool_info`/`tool_list` report `unavailable` with reason `session_required` and `callable: false`, and invocation retains `tool_invalid_input` / `schema_invalid` in v0.8.6 with `operator_cause: session_id is required`; in v0.8.7 the public error changes to `tool_denied` / `session_required`. Pass `--session <id>` or call from a session; do not add a `session_id` input field.
 
 ## Management-Surface Exceptions
 

@@ -11,7 +11,7 @@ type HomeLiveRefreshEvents = {
   activityReceived: {
     at: number;
     invalidateOverview: InvalidateProjection;
-    invalidateTaskAggregates: InvalidateProjection;
+    invalidateWorkAggregates: InvalidateProjection;
     lifecycle: boolean;
     minimumIntervalMs: number;
     scope: string;
@@ -52,7 +52,7 @@ export const homeLiveRefreshLogic = createStoreLogic<HomeLiveRefreshState, HomeL
     activityReceived: (context, event, enqueue) => {
       if (event.scope !== context.scope) return;
       if (event.lifecycle) {
-        enqueue.effect(() => invoke(event.invalidateTaskAggregates));
+        enqueue.effect(() => invoke(event.invalidateWorkAggregates));
         return {
           ...context,
           lastOverviewInvalidateAt: event.at,

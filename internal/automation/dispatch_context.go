@@ -32,28 +32,6 @@ func (d *Dispatcher) createOpts(req DispatchRequest) session.CreateOpts {
 	return opts
 }
 
-func (d *Dispatcher) recordAutomationSessionTaskActor(
-	sessionID string,
-	workspaceID string,
-	run *Run,
-) error {
-	if d == nil || d.taskActors == nil {
-		return nil
-	}
-	actor, err := automationSessionTaskActorContext(sessionID, workspaceID, run)
-	if err != nil {
-		return err
-	}
-	return d.taskActors.RecordAutomationSessionTaskActor(strings.TrimSpace(sessionID), actor)
-}
-
-func (d *Dispatcher) deleteAutomationSessionTaskActor(sessionID string) {
-	if d == nil || d.taskActors == nil {
-		return
-	}
-	d.taskActors.DeleteAutomationSessionTaskActor(strings.TrimSpace(sessionID))
-}
-
 func (d *Dispatcher) tryAcquire() bool {
 	select {
 	case d.gate <- struct{}{}:

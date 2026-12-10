@@ -34,6 +34,7 @@ type sessionStartRuntime struct {
 
 type sessionStartStorage struct {
 	sessionDir string
+	createdDir string
 	metaPath   string
 	dbPath     string
 	recorder   EventRecorder
@@ -92,6 +93,7 @@ func (m *Manager) prepareResumeStart(ctx context.Context, source *store.SessionM
 	spec.worktreeRoot = worktreeRoot
 	spec.postEvent = hookspkg.HookSessionPostResume
 	spec.startAction = sessionStartActionResume
+	spec.resumeMeta = new(*source)
 	spec.includePromptUpdatedAt = true
 	spec.preserveStopReason = sessionMetaStopReason(&meta) == store.StopAgentCrashed
 	spec.acpSessionID = derefString(meta.ACPSessionID)
@@ -145,6 +147,9 @@ func (m *Manager) startAgentProcess(
 	}
 	logger.Info("session.provider_route.selected", "phase", spec.startAction, "attempt", spec.fallbackAttempt)
 	proc, err := m.driver.Start(ctx, startOpts)
+	if _, accepted := acp.AcceptedSessionID(err); err == nil || accepted {
+		m.clearAgySignInFailure(startOpts, m.now().UTC())
+	}
 	if err != nil {
 		logger.Warn("session.start.driver_start_failed", "phase", spec.startAction, "error", err)
 		return proc, startupFailure(
@@ -203,4 +208,15 @@ func (s *sessionStartSpec) startupPromptContext(updatedAt time.Time) StartupProm
 		CreatedAt:    s.createdAt,
 		UpdatedAt:    updatedAt,
 	}
+}
+
+func (m *Manager) clearAgySignInFailure(opts acp.StartOpts, observedAt time.Time) {
+	if opts.ResumeSessionID != "" || opts.ProviderConfig == nil ||
+		opts.ProviderConfig.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI ||
+		!compozyconfig.IsNativeAgyACPCommand(opts.Command) {
+		return
+	}
+	provider := *opts.ProviderConfig
+	provider.Command = opts.Command
+	m.providerAuthVerdicts.RecordSignIn(opts.ProviderName, provider, opts.Env, observedAt)
 }

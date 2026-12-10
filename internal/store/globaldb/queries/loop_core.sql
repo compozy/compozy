@@ -35,7 +35,7 @@ SELECT * FROM loop_runs WHERE id = sqlc.arg(id);
 -- name: FindActiveLoopRun :one
 SELECT * FROM loop_runs
 WHERE workspace_id = sqlc.arg(workspace_id)
-  AND (workspace_id <> '' OR profile_id = sqlc.arg(profile_id))
+  AND profile_id = sqlc.arg(profile_id)
   AND loop_name = sqlc.arg(loop_name)
   AND historical = 0
   AND status IN ('queued', 'running', 'watching', 'needs-approval', 'paused')

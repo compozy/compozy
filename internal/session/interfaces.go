@@ -157,6 +157,7 @@ type AgentProcess struct {
 	exitStatusFn        func() (subprocess.ExitStatus, bool)
 	healthStateFn       func() subprocess.HealthState
 	capsSnapshotFn      func() acp.Caps
+	commandsSnapshotFn  func() ([]store.SessionAdvertisedCommand, bool)
 	pendingPermissionFn func() bool
 	approvePermissionFn func(context.Context, acp.ApproveRequest) error
 	requestPermissionFn func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
@@ -169,25 +170,26 @@ type AgentProcess struct {
 
 // AgentProcessOptions defines the exported fields and lifecycle hooks needed to construct an AgentProcess.
 type AgentProcessOptions struct {
-	PID               int
-	AgentName         string
-	Command           string
-	Args              []string
-	Cwd               string
-	SessionID         string
-	Caps              acp.Caps
-	StartedAt         time.Time
-	KernelToken       string
-	Done              <-chan struct{}
-	Wait              func() error
-	Stderr            func() string
-	ExitStatus        func() (subprocess.ExitStatus, bool)
-	HealthState       func() subprocess.HealthState
-	PendingPermission func() bool
-	ApprovePermission func(context.Context, acp.ApproveRequest) error
-	RequestPermission func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
-	CapsSnapshot      func() acp.Caps
-	ToolHost          acp.ToolHost
+	PID                      int
+	AgentName                string
+	Command                  string
+	Args                     []string
+	Cwd                      string
+	SessionID                string
+	Caps                     acp.Caps
+	StartedAt                time.Time
+	KernelToken              string
+	Done                     <-chan struct{}
+	Wait                     func() error
+	Stderr                   func() string
+	ExitStatus               func() (subprocess.ExitStatus, bool)
+	HealthState              func() subprocess.HealthState
+	PendingPermission        func() bool
+	ApprovePermission        func(context.Context, acp.ApproveRequest) error
+	RequestPermission        func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
+	CapsSnapshot             func() acp.Caps
+	LatestAdvertisedCommands func() ([]store.SessionAdvertisedCommand, bool)
+	ToolHost                 acp.ToolHost
 }
 
 // NewAgentProcess constructs an AgentProcess for custom AgentDriver implementations.
@@ -228,6 +230,7 @@ func NewAgentProcess(opts AgentProcessOptions) *AgentProcess {
 		exitStatusFn:        opts.ExitStatus,
 		healthStateFn:       opts.HealthState,
 		capsSnapshotFn:      opts.CapsSnapshot,
+		commandsSnapshotFn:  opts.LatestAdvertisedCommands,
 		pendingPermissionFn: opts.PendingPermission,
 		approvePermissionFn: opts.ApprovePermission,
 		requestPermissionFn: opts.RequestPermission,
@@ -360,6 +363,7 @@ func wrapACPProcess(proc *acp.AgentProcess) *AgentProcess {
 		exitStatusFn:        proc.ExitStatus,
 		healthStateFn:       proc.HealthState,
 		capsSnapshotFn:      proc.CapsSnapshot,
+		commandsSnapshotFn:  proc.LatestAdvertisedCommands,
 		pendingPermissionFn: proc.HasPendingPermission,
 		approvePermissionFn: func(ctx context.Context, req acp.ApproveRequest) error {
 			if err := ctx.Err(); err != nil {

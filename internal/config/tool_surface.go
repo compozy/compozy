@@ -51,7 +51,7 @@ var mcpStdioConfigSegments = []string{"mcp", "stdio"}
 // mcpStatusProbeTimeoutSegments names the boot-scoped MCP status probe deadline.
 var mcpStatusProbeTimeoutSegments = []string{"mcp", "status_probe_timeout"}
 
-var sessionAuthRecoverySegments = []string{"session", "auth_recovery"}
+var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
@@ -67,6 +67,7 @@ var (
 		"defaults.provider":                                        ConfigValueString,
 		configDefaultsModelPath:                                    ConfigValueString,
 		configDefaultsReasoningEffortPath:                          ConfigValueString,
+		configDefaultsTimezonePath:                                 ConfigValueString,
 		"agents.always_on.rotation_threshold":                      ConfigValueFloat,
 		"agents.always_on.unattended_turn_limit":                   ConfigValueInt,
 		"agents.always_on.max_active_instances":                    ConfigValueInt,
@@ -98,6 +99,7 @@ var (
 		"agents.heartbeat.quiet_backoff_cap":                       ConfigValueDuration,
 		"agents.heartbeat.max_interval":                            ConfigValueDuration,
 		"agents.heartbeat.max_concurrent_triage":                   ConfigValueInt,
+		"agents.heartbeat.triage_provider":                         ConfigValueString,
 		"agents.heartbeat.fatigue_limit":                           ConfigValueInt,
 		toolSurfaceAgentsHeartbeatSessionHealthStaleAfterPath:      ConfigValueDuration,
 		toolSurfaceAgentsHeartbeatSessionHealthHookMinIntervalPath: ConfigValueDuration,
@@ -106,6 +108,7 @@ var (
 		"session.stop.cooperative_grace":                           ConfigValueDuration,
 		"daemon.shutdown_grace":                                    ConfigValueDuration,
 		"session.restart.auto_continue":                            ConfigValueBool,
+		"session.component_catalog":                                ConfigValueBool,
 		"session.restart.max_attempts":                             ConfigValueInt,
 		"session.restart.window":                                   ConfigValueDuration,
 		"session.auth_recovery.enabled":                            ConfigValueBool,
@@ -124,6 +127,13 @@ var (
 		"session.busy_input.default_mode":                          ConfigValueString,
 		"session.busy_input.steer_boundary_timeout":                ConfigValueDuration,
 		"session.busy_input.queue_cap":                             ConfigValueInt,
+		"session.move.max_bundle_bytes":                            ConfigValueInt64,
+		"session.move.max_transcript_bytes":                        ConfigValueInt64,
+		"session.move.retention":                                   ConfigValueDuration,
+		"session.move.phase_timeout":                               ConfigValueDuration,
+		"session.move.writer_stop_timeout":                         ConfigValueDuration,
+		"session.move.clone_root":                                  ConfigValueString,
+		"session.move.ignored_regenerable":                         ConfigValueStringSlice,
 		"session.busy_input.max_text_bytes":                        ConfigValueInt,
 		"session.messaging.rate_limit_messages":                    ConfigValueInt,
 		"session.messaging.rate_limit_window":                      ConfigValueDuration,
@@ -153,8 +163,7 @@ var (
 		toolSurfaceToolsArtifactsMaxCountPath:                      ConfigValueInt,
 		toolSurfaceToolsClarifyTimeoutPath:                         ConfigValueDuration,
 	}, roleMutableConfigKinds, automationToolPathKinds(), loopAndGoalToolPathKinds(),
-		taskToolSurfaceMutableConfigKinds(), worktreeToolSurfaceMutableConfigKinds(),
-		sessionAttachmentsToolPathKinds())
+		worktreeToolSurfaceMutableConfigKinds(), sessionAttachmentsToolPathKinds())
 )
 
 // RedactedConfigMap converts config to the same redacted map shape used by operator-facing CLI output.
@@ -169,6 +178,7 @@ func RedactedConfigMap(cfg *Config) map[string]any {
 		return map[string]any{}
 	}
 	addQuietCompatibilityView(cfg, values)
+	addAutomationTimezoneView(cfg, values)
 	return values
 }
 
@@ -243,6 +253,19 @@ func ParseDottedConfigPath(raw string) ([]string, error) {
 		return nil, err
 	}
 	return parts, nil
+}
+
+// ClassifyToolConfigUnsetPath applies the agent-facing config unset policy, allowing
+// permanent removal of retired Task, Autonomy, and Coordinator config paths.
+func ClassifyToolConfigUnsetPath(path []string) (PathPolicy, error) {
+	clean, err := normalizeMutationPath(path)
+	if err != nil {
+		return PathPolicy{}, err
+	}
+	if IsRetiredConfigPath(clean) {
+		return PathPolicy{Segments: clean, Kind: ConfigValueScalar, Denial: ConfigPathAllowed}, nil
+	}
+	return ClassifyToolConfigPath(clean)
 }
 
 // ClassifyToolConfigPath applies the agent-facing mutable config policy.

@@ -5,9 +5,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/ingress"
 	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/agentmemory"
 
@@ -35,11 +38,12 @@ type handlerConfig struct {
 	subagents             session.SubagentService
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
+	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
-	taskDesignations      core.TaskDesignationStore
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
-	tasks                 core.TaskService
+	scheduler             core.SchedulerService
+	finishedSessions      core.FinishedSessionSummarizer
 	observer              core.Observer
 	schemaStreams         core.SchemaStreamStatusReader
 	resources             core.ResourceService
@@ -59,6 +63,7 @@ type handlerConfig struct {
 	toolApprovals         core.ToolApprovalIssuer
 	approvalGrants        core.ToolApprovalGrantService
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	sessionPanels         *sessionpanel.Service
 	cmdPalette            cmdpalette.Registry
 	clarify               toolspkg.ClarifyBroker
 	settings              core.SettingsService
@@ -76,10 +81,10 @@ type handlerConfig struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	agentContext          core.AgentContextService
-	coordinatorRole       core.CoordinatorRoleResolver
 	roles                 core.RolesStatusProvider
 	soulAuthoring         core.SoulAuthoringService
 	agentMemory           *agentmemory.Store
@@ -198,9 +203,10 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Subagents:              cfg.subagents,
 		SessionMonitors:        cfg.sessionMonitors,
 		SessionProcesses:       cfg.sessionProcesses,
+		SessionComponents:      cfg.sessionComponents,
 		SessionCatalog:         cfg.sessionCatalog,
-		TaskDesignations:       cfg.taskDesignations,
-		Tasks:                  cfg.tasks,
+		Scheduler:              cfg.scheduler,
+		FinishedSessions:       cfg.finishedSessions,
 		Observer:               cfg.observer,
 		SchemaStreams:          cfg.schemaStreams,
 		Resources:              cfg.resources,
@@ -222,6 +228,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ApprovalGrants:         cfg.approvalGrants,
 		ApprovalCoordinator:    cfg.approvalCoordinator,
 		CmdPalette:             cfg.cmdPalette,
+		SessionPanels:          cfg.sessionPanels,
 		Clarify:                cfg.clarify,
 		OnProviderAuthSuccess:  cfg.onProviderAuthSuccess,
 		ProviderAuthVerdicts:   cfg.providerAuthVerdicts,
@@ -240,10 +247,10 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Account:                cfg.account,
 		Remote:                 cfg.remote,
 		Computers:              cfg.computers,
+		MoveCoordinator:        cfg.moveCoordinator,
 		ProviderUsage:          cfg.providerUsage,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,
 		AgentContextService:    cfg.agentContext,
-		CoordinatorRole:        cfg.coordinatorRole,
 		Roles:                  cfg.roles,
 		SessionHealth:          cfg.sessionHealth,
 		SkillsRegistry:         cfg.skillsRegistry,

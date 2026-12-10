@@ -7,8 +7,8 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -129,7 +129,7 @@ type JudgeEvidence struct {
 // HumanDecision captures one human gate decision made through a trusted actor context.
 type HumanDecision struct {
 	Decision HumanDecisionKind
-	Actor    task.ActorContext
+	Actor    actorpkg.Context
 	Note     string
 }
 

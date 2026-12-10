@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
 
 const globalMigrationTestTimeout = 5 * time.Minute
@@ -63,6 +66,22 @@ func applyGlobalMigrationPrefix(
 	return store.Apply(globalMigrationTestContext(t), db, stream)
 }
 
+func defaultTestDaemonUpgradeAuthority(path string) OpenOption {
+	homeDir := filepath.Dir(path)
+	paths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+	if err != nil {
+		paths = compozyconfig.HomePaths{
+			HomeDir:           homeDir,
+			DatabaseFile:      path,
+			UpgradeDir:        filepath.Join(homeDir, "upgrade"),
+			BackupsDir:        filepath.Join(homeDir, "backups"),
+			UpgradeStatusFile: filepath.Join(homeDir, "upgrade", "status.json"),
+			SessionsDir:       filepath.Join(homeDir, "sessions"),
+		}
+	}
+	return WithDaemonUpgradeAuthority(paths)
+}
+
 func openGlobalMigrationUpgrade(t *testing.T, path string) (*GlobalDB, error) {
 	return openGlobalMigrationUpgradeWithOptions(t, path)
 }
@@ -76,7 +95,10 @@ func openGlobalMigrationUpgradeWithOptions(
 	globalMigrationTestUpgradeSlots <- struct{}{}
 	defer func() { <-globalMigrationTestUpgradeSlots }()
 
-	return OpenGlobalDB(globalMigrationTestContext(t), path, options...)
+	merged := make([]OpenOption, 0, len(options)+1)
+	merged = append(merged, defaultTestDaemonUpgradeAuthority(path))
+	merged = append(merged, options...)
+	return OpenGlobalDB(globalMigrationTestContext(t), path, merged...)
 }
 
 func assertGlobalMigrationIntegrity(ctx context.Context, t *testing.T, db *sql.DB) {
@@ -89,4 +111,12 @@ func assertGlobalMigrationIntegrity(ctx context.Context, t *testing.T, db *sql.D
 		t.Fatalf("integrity_check = %q, want ok", integrity)
 	}
 	assertNoForeignKeyViolations(ctx, t, db)
+}
+
+func bindGlobalMigrationFixtureTelemetry(ctx context.Context, db *sql.DB, path string) error {
+	telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(bindTelemetryDestination(ctx, db, telemetry.DB()), telemetry.Close(ctx))
 }

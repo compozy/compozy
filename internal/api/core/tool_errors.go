@@ -23,6 +23,10 @@ func StatusForToolError(err error) int {
 		return http.StatusBadRequest
 	}
 	if toolErr, ok := errors.AsType[*toolspkg.ToolError](err); ok {
+		// Remove this boundary translation in v0.8.7, after the v0.8.6 transition release.
+		if slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSessionRequired) {
+			return http.StatusBadRequest
+		}
 		if strings.HasPrefix(string(toolErr.ToolID), "compozy__") && toolErr.PublicMessage == "" {
 			if normalized, matched := errors.AsType[*toolspkg.ToolError](
 				NativeToolError(toolErr.ToolID, err),
@@ -165,6 +169,18 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 		}
 		payload.Layer = toolErrorLayer(toolErr.ReasonCodes)
 		payload.Details = toolFailureDetails(err, toolErr)
+		if slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSessionRequired) {
+			payload.Code = toolspkg.ErrorCodeInvalidInput
+			payload.ReasonCodes = []toolspkg.ReasonCode{toolspkg.ReasonSchemaInvalid}
+			payload.Message = "invalid tool request"
+			payload.Layer = ""
+			if payload.Details == nil {
+				payload.Details = make(map[string]json.RawMessage)
+			}
+			payload.Details[contract.ToolOperatorRecoveryDetailKey] = json.RawMessage(
+				`"Pass a session with --session, or call this tool from a session. In v0.8.7 this error changes to tool_denied / session_required."`,
+			)
+		}
 		if toolErr.PartialResult != nil {
 			partial := *toolErr.PartialResult
 			payload.PartialResult = &partial

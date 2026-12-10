@@ -100,8 +100,8 @@ const ATTENTION_STORY_NOW = Date.now();
 const ATTENTION_STORY_MINUTE = 60_000;
 
 const ATTENTION: OsAttentionModel = {
-  badges: { sessions: 1, tasks: 1, loops: 2 },
-  notificationCount: 4,
+  badges: { sessions: 1, loops: 2 },
+  notificationCount: 3,
   onAcknowledge: fn(),
   notificationSnapshot: "story-snapshot",
   sections: {
@@ -121,11 +121,16 @@ const ATTENTION: OsAttentionModel = {
         stale: false,
       },
       {
-        kind: "task",
-        notificationId: "story-task-occurrence",
-        id: "task-42",
-        title: "Approve runtime contract",
-        identifier: "CompozyOS-42",
+        kind: "retired-hook",
+        notificationId: "story-retired-hook-occurrence",
+        id: "retired_task_pre_claim_hook",
+        title: "Safety hook retired: task.run.pre_claim",
+        workspaceId: "",
+        workspaceLabel: "User",
+        reason:
+          "1 retired task.run.pre_claim safety hook no longer runs. Migrate to loop.execution.pre_claim.",
+        occurredAt: new Date(ATTENTION_STORY_NOW - 9 * ATTENTION_STORY_MINUTE).toISOString(),
+        stale: false,
       },
       {
         kind: "loop-request",
@@ -188,7 +193,6 @@ const ATTENTION: OsAttentionModel = {
   sessions: CATALOG,
   attentionSessionsDisconnected: false,
   sessionsDisconnected: false,
-  tasksDisconnected: false,
   loopRequestsDisconnected: false,
   loading: false,
 };
@@ -197,7 +201,7 @@ function SessionsModalFixture() {
   const [shell] = useState(() => createStoryShell());
   const dockItems = buildDeskItems({
     open: ["sessions"],
-    badges: { sessions: 1, tasks: 1 },
+    badges: { sessions: 1, loops: 1 },
   });
   return (
     <OsShellContext.Provider value={shell}>
@@ -224,7 +228,7 @@ function BellFixture() {
         <AgentCreateHostProvider openDialog={fn()} openForDuplicate={fn()}>
           <DesktopShell
             menubar={false}
-            dockItems={buildDeskItems({ badges: { sessions: 1, tasks: 1 } })}
+            dockItems={buildDeskItems({ badges: { sessions: 1, loops: 1 } })}
           >
             <DesktopMenubar
               workspaces={[WORKSPACE]}
@@ -334,7 +338,7 @@ export const BellScriptsToApprove: Story = {
   render: () => <BellFixture />,
 };
 
-/** Projection-backed badges: sessions remains exact, while a large task count caps at 9+. */
+/** Projection-backed badges: sessions remains exact, while a large Loop count caps at 9+. */
 export const DockBadges: Story = {
   args: {
     open: true,
@@ -347,7 +351,7 @@ export const DockBadges: Story = {
   render: () => (
     <DesktopShell
       dockItems={buildDeskItems({
-        badges: { sessions: 1, tasks: 12 },
+        badges: { sessions: 1, loops: 12 },
       })}
       deskHint
     />

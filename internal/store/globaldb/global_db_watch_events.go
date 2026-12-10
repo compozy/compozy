@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	watchEventsParentTaskIDPayloadKey = "parent_task_id"
-	watchEventsAllRowsSQL             = "1 = 1"
+	watchEventsAllRowsSQL = "1 = 1"
 
 	watchEventsPayloadAgentNameKey            = "agent_name"
 	watchEventsPayloadAttemptKey              = "attempt"
@@ -116,8 +115,7 @@ func normalizeWatchEventsQuery(query looppkg.WatchEventsQuery) (normalizedWatchE
 	for stream, cursor := range query.Streams {
 		trimmed := strings.TrimSpace(stream)
 		switch trimmed {
-		case looppkg.WatchEventsTaskStream,
-			looppkg.WatchEventsLoopStream,
+		case looppkg.WatchEventsLoopStream,
 			looppkg.WatchEventsAutomationStream,
 			looppkg.WatchEventsObserveStream:
 		case "":
@@ -172,25 +170,6 @@ func (g *WatchEventsRepo) readWatchEventsCursor(
 		return 0, nil
 	}
 	switch stream {
-	case looppkg.WatchEventsTaskStream:
-		// dynamic-sql: task cursors use caller-selected kind sets with variable-width IN lists.
-		placeholders, kindArgs := sqlInPlaceholders(query.kinds)
-		scopeSQL, scopeArgs := watchEventsScopeClause("t.profile_id", query.readScope)
-		args := append([]any{query.workspaceID}, scopeArgs...)
-		args = append(args, kindArgs...)
-		return scanWatchEventCursor(
-			g.readDB.QueryRowContext(
-				ctx,
-				`SELECT COALESCE(MAX(te.event_seq), 0)
-				   FROM task_events te
-				   JOIN tasks t ON t.id = te.task_id
-				  WHERE COALESCE(t.workspace_id, '') = ?
-				    AND `+scopeSQL+`
-				    AND te.event_type IN (`+placeholders+`)`,
-				args...,
-			),
-			stream,
-		)
 	case looppkg.WatchEventsLoopStream:
 		return g.readLoopWatchEventsCursor(ctx, query)
 	case looppkg.WatchEventsAutomationStream:
@@ -222,8 +201,6 @@ func (g *WatchEventsRepo) readWatchEventsStreamMatches(
 		return nil, nil
 	}
 	switch stream {
-	case looppkg.WatchEventsTaskStream:
-		return g.readTaskWatchEvents(ctx, query)
 	case looppkg.WatchEventsLoopStream:
 		return g.readLoopWatchEvents(ctx, query)
 	case looppkg.WatchEventsAutomationStream:
@@ -238,106 +215,12 @@ func (g *WatchEventsRepo) readWatchEventsStreamMatches(
 	}
 }
 
-func (g *WatchEventsRepo) readTaskWatchEvents(
-	ctx context.Context,
-	query normalizedWatchEventsQuery,
-) ([]looppkg.WatchEvent, error) {
-	placeholders, kindArgs := sqlInPlaceholders(query.kinds)
-	scopeSQL, scopeArgs := watchEventsScopeClause("t.profile_id", query.readScope)
-	args := append([]any{query.workspaceID}, scopeArgs...)
-	args = append(args, query.streams[looppkg.WatchEventsTaskStream])
-	args = append(args, kindArgs...)
-	args = append(args, query.limit)
-	// dynamic-sql: caller-selected task event kinds require a variable-width IN list.
-	// #nosec G202 -- IN placeholders are generated from normalized kind count; values are parameterized.
-	rows, err := g.readDB.QueryContext(
-		ctx,
-		`SELECT
-			te.event_seq,
-			te.event_type,
-			te.task_id,
-			COALESCE(te.run_id, ''),
-			COALESCE(te.payload_json, '{}'),
-			te.timestamp,
-			COALESCE(t.workspace_id, ''),
-			COALESCE(t.parent_task_id, '')
-		   FROM task_events te
-		   JOIN tasks t ON t.id = te.task_id
-		  WHERE COALESCE(t.workspace_id, '') = ?
-		    AND `+scopeSQL+`
-		    AND te.event_seq > ?
-		    AND te.event_type IN (`+placeholders+`)
-		  ORDER BY te.event_seq ASC
-		  LIMIT ?`,
-		args...,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("store: read task watch-events: %w", err)
-	}
-	events := make([]looppkg.WatchEvent, 0)
-	for rows.Next() {
-		event, scanErr := scanTaskWatchEvent(rows)
-		if scanErr != nil {
-			return nil, joinRowsCloseError(rows, scanErr, "task watch-events query")
-		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, joinRowsCloseError(
-			rows,
-			fmt.Errorf("store: iterate task watch-events: %w", err),
-			"task watch-events query",
-		)
-	}
-	if err := joinRowsCloseError(rows, nil, "task watch-events query"); err != nil {
-		return nil, err
-	}
-	return events, nil
-}
-
 func watchEventsScopeClause(column string, scope store.ReadScope) (string, []any) {
 	clauses, args := store.BuildClauses(store.ReadScopeClause(column, scope))
 	if len(clauses) == 0 {
 		return watchEventsAllRowsSQL, nil
 	}
 	return clauses[0], args
-}
-
-func scanTaskWatchEvent(row rowScanner) (looppkg.WatchEvent, error) {
-	var (
-		event        looppkg.WatchEvent
-		payloadRaw   string
-		timestampRaw string
-		parentTaskID string
-	)
-	if err := row.Scan(
-		&event.Seq,
-		&event.Kind,
-		&event.TaskID,
-		&event.RunID,
-		&payloadRaw,
-		&timestampRaw,
-		&event.WorkspaceID,
-		&parentTaskID,
-	); err != nil {
-		return looppkg.WatchEvent{}, fmt.Errorf("store: scan task watch-event: %w", err)
-	}
-	payload, err := decodeWatchEventPayload(payloadRaw)
-	if err != nil {
-		return looppkg.WatchEvent{}, err
-	}
-	if _, ok := payload[watchEventsParentTaskIDPayloadKey]; !ok {
-		payload[watchEventsParentTaskIDPayloadKey] = strings.TrimSpace(parentTaskID)
-	}
-	at, err := store.ParseTimestamp(timestampRaw)
-	if err != nil {
-		return looppkg.WatchEvent{}, fmt.Errorf("store: parse task watch-event timestamp: %w", err)
-	}
-	event.Stream = looppkg.WatchEventsTaskStream
-	event.LedgerKind = event.Kind
-	event.Payload = payload
-	event.At = formatWatchEventAt(at)
-	return event, nil
 }
 
 func decodeWatchEventPayload(raw string) (map[string]any, error) {

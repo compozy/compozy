@@ -519,6 +519,63 @@ func TestManagerPublishClarifyEvent(t *testing.T) {
 }
 
 func TestManagerWorkAdmission(t *testing.T) {
+	t.Run("Should count admitted work while it waits to register prompt setup", func(t *testing.T) {
+		t.Parallel()
+
+		promptCtx, cancelPrompt := context.WithCancel(t.Context())
+		defer cancelPrompt()
+		gate := &admission.Gate{}
+		checked := make(chan struct{})
+		finish := make(chan struct{})
+		setupErr := errors.New("prompt preparation failed")
+		checker := managedInputAdmissionFunc(func(ctx context.Context) error {
+			if err := gate.Check(ctx); err != nil {
+				return err
+			}
+			if ctx != promptCtx {
+				return nil
+			}
+			close(checked)
+			select {
+			case <-finish:
+				return setupErr
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		h := newHarness(t, WithWorkAdmissionChecker(checker))
+		sess := createSession(t, h)
+		waitCtx, cancelWait := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancelWait()
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.manager.Prompt(promptCtx, sess.ID, "pending prompt")
+			done <- err
+		}()
+		select {
+		case <-checked:
+		case <-waitCtx.Done():
+			t.Fatal("prompt never reached admission")
+		}
+		gate.Drain()
+		if got, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || got != 1 ||
+			h.manager.IsPrompting(sess.ID) {
+			t.Fatalf("active executions = %d, %v, want one reservation before session setup", got, err)
+		}
+		close(finish)
+		select {
+		case err := <-done:
+			if !errors.Is(err, setupErr) {
+				t.Fatalf("Prompt() error = %v, want %v", err, setupErr)
+			}
+		case <-waitCtx.Done():
+			t.Fatal("prompt did not return")
+		}
+		if got, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || got != 0 {
+			t.Fatalf("active executions after failed prompt = %d, %v, want zero", got, err)
+		}
+	})
+
 	t.Run("Should preserve an admitted prompt while rejecting new work", func(t *testing.T) {
 		t.Parallel()
 
@@ -1855,7 +1912,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 			AgentName:            "coder",
 			Name:                 "restricted",
 			Workspace:            h.workspaceID,
-			AllowedToolsOverride: []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			AllowedToolsOverride: []string{toolspkg.ToolIDSessionList.String()},
 		}))
 		if !errors.Is(err, ErrHostedMCPUnavailable) {
 			t.Fatalf("Create() error = %v, want %v", err, ErrHostedMCPUnavailable)
@@ -1885,7 +1942,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 			AgentName:            "coder",
 			Name:                 "restricted",
 			Workspace:            h.workspaceID,
-			AllowedToolsOverride: []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			AllowedToolsOverride: []string{toolspkg.ToolIDSessionList.String()},
 		}))
 		if !errors.Is(err, ErrHostedMCPUnavailable) {
 			t.Fatalf("Create() error = %v, want %v", err, ErrHostedMCPUnavailable)
@@ -1904,7 +1961,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 			Name:                 "restricted-verdict",
 			Workspace:            h.workspaceID,
 			RuntimeMode:          RuntimeModeVerdictOnly,
-			AllowedToolsOverride: []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			AllowedToolsOverride: []string{toolspkg.ToolIDSessionList.String()},
 		}))
 		if !errors.Is(err, ErrHostedMCPUnavailable) {
 			t.Fatalf("Create() error = %v, want %v", err, ErrHostedMCPUnavailable)

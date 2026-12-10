@@ -92,7 +92,7 @@ func goalCommandBundle(prompt SessionPromptResultRecord, result contract.GoalCom
 }
 
 func goalCommandRows(prompt SessionPromptResultRecord, result contract.GoalCommandResult) []keyValue {
-	rows := []keyValue{{Label: taskOutcomeValue, Value: stringOrDash(string(result.Outcome))}}
+	rows := []keyValue{{Label: cliOutcomeValue, Value: stringOrDash(string(result.Outcome))}}
 	if result.ReasonCode != nil {
 		rows = append(rows, keyValue{Label: cliReasonValue, Value: string(*result.ReasonCode)})
 	}
@@ -101,7 +101,7 @@ func goalCommandRows(prompt SessionPromptResultRecord, result contract.GoalComma
 	}
 	if result.Snapshot != nil {
 		rows = append(rows,
-			keyValue{Label: taskRunValue, Value: result.Snapshot.RunID},
+			keyValue{Label: cliRunValue, Value: result.Snapshot.RunID},
 			keyValue{Label: sessionStatusValue, Value: string(result.Snapshot.Status)},
 			keyValue{Label: "Objective", Value: result.Snapshot.Objective},
 			keyValue{

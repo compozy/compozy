@@ -8,6 +8,11 @@ vi.mock("@tanstack/react-query", async importOriginal => {
 
 import { useQuery } from "@tanstack/react-query";
 
+vi.mock("@/systems/profiles", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+  useProfileReadScope: () => ({ params: { profile: "engineering" } }),
+}));
+
 import { useLoopNodeExists } from "../use-loop-node-exists";
 
 describe("useLoopNodeExists", () => {

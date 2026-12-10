@@ -36,37 +36,46 @@ func ApplyViewPatch(
 	if err := ValidateViewPatch(patch); err != nil {
 		return current, currentRevision, false, err
 	}
-	wire, err := json.Marshal(current)
-	if err != nil {
-		return current, currentRevision, false, fmt.Errorf("cmd palette view: encode patch base: %w", err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(wire))
-	decoder.UseNumber()
-	var document any
-	if err := decoder.Decode(&document); err != nil {
-		return current, currentRevision, false, fmt.Errorf("cmd palette view: decode patch base: %w", err)
-	}
-	for index, operation := range patch.Ops {
-		document, err = applyPatchOperation(document, operation)
-		if err != nil {
-			return current, currentRevision, false, viewValidationError(
-				fmt.Sprintf("ops[%d]", index), "%v", err,
-			)
-		}
-	}
-	patchedWire, err := json.Marshal(document)
-	if err != nil {
-		return current, currentRevision, false, fmt.Errorf("cmd palette view: encode patched payload: %w", err)
-	}
 	var patched ViewPayload
-	if err := json.Unmarshal(patchedWire, &patched); err != nil {
-		return current, currentRevision, false, fmt.Errorf("cmd palette view: decode patched payload: %w", err)
+	if err := applyViewPatchDocument(current, patch.Ops, func(wire []byte) error {
+		return json.Unmarshal(wire, &patched)
+	}); err != nil {
+		return current, currentRevision, false, err
 	}
 	validated, err := ValidateViewPayload(kind, patched, capabilities, reporter)
 	if err != nil {
 		return current, currentRevision, false, err
 	}
 	return validated, patch.To, false, nil
+}
+
+func applyViewPatchDocument(base any, operations []PatchOp, decode func([]byte) error) error {
+	wire, err := json.Marshal(base)
+	if err != nil {
+		return fmt.Errorf("cmd palette view: encode patch base: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(wire))
+	decoder.UseNumber()
+	var document any
+	if err := decoder.Decode(&document); err != nil {
+		return fmt.Errorf("cmd palette view: decode patch base: %w", err)
+	}
+	for index, operation := range operations {
+		document, err = applyPatchOperation(document, operation)
+		if err != nil {
+			return viewValidationError(
+				fmt.Sprintf("ops[%d]", index), "%v", err,
+			)
+		}
+	}
+	patchedWire, err := json.Marshal(document)
+	if err != nil {
+		return fmt.Errorf("cmd palette view: encode patched payload: %w", err)
+	}
+	if err := decode(patchedWire); err != nil {
+		return fmt.Errorf("cmd palette view: decode patched payload: %w", err)
+	}
+	return nil
 }
 
 // ValidateViewPatch checks revision identity, size, and RFC 6902 operation shape.

@@ -1,0 +1,81 @@
+/* Minimal keyframes for Swarm prototypes. Tokens only; animates opacity and transform only. */
+
+@keyframes swarm-jump-flash {
+  0% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes swarm-sheen-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(210%);
+  }
+}
+
+@keyframes swarm-digit-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-35%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.swarm-jump-ring {
+  animation: swarm-jump-flash 1400ms var(--ease-out) forwards;
+}
+
+.swarm-running-sheen {
+  animation: swarm-sheen-slide 1500ms linear infinite;
+}
+
+.swarm-digit-enter {
+  animation: swarm-digit-enter 420ms var(--ease-out) both;
+}
+
+.swarm-digit-mask {
+  mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
+}
+
+.swarm-edge-mask-x {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 20px,
+    black calc(100% - 20px),
+    transparent
+  );
+}
+
+.swarm-edge-mask-right {
+  mask-image: linear-gradient(to right, black 0, black calc(100% - 20px), transparent);
+}
+
+.swarm-edge-mask-y {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 16px,
+    black calc(100% - 16px),
+    transparent
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swarm-jump-ring,
+  .swarm-running-sheen,
+  .swarm-digit-enter {
+    animation: none;
+  }
+}

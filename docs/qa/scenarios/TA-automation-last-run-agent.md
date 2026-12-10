@@ -4,7 +4,7 @@ area: TA
 title: Agents read each automation's last run from the list calls
 persona: Ada
 journey: J-24
-expected: "Every job and trigger item from `compozy automation jobs|triggers -o json`, `GET /api/automation/{jobs,triggers}` over HTTP and UDS, `compozy__automation_{jobs,triggers}_{list,get}` and the single-item get routes carries `last_run` {id, status, started_at, ended_at when ended, skip_reason for a skipped fire stored as canceled}, equal to the first run of `…/{id}/runs?limit=1`; an automation that never ran omits the key. The CLI human table shows a Last Run column (failed 7h ago; — when it never ran; skipped for an overlap and missed for misfire_grace_exceeded, never canceled); `-o toon` adds last_run_status and last_run_started_at. `--target agent|loop|task` (and the `target` query/tool input) filters both lists server-side with honest totals; `task` matches jobs with a task target and no trigger. Every other verb, route, argument and output is unchanged, and the Web listing row shows the same truth."
+expected: "Every job and trigger item from `compozy automation jobs|triggers -o json`, `GET /api/automation/{jobs,triggers}` over HTTP and UDS, `compozy__automation_{jobs,triggers}_{list,get}` and the single-item get routes carries `last_run` {id, status, started_at, ended_at when ended, skip_reason for a skipped fire stored as canceled}, equal to the first run of `…/{id}/runs?limit=1`; an automation that never ran omits the key. The CLI human table shows a Last Run column (failed 7h ago; — when it never ran; skipped for an overlap and missed for misfire_grace_exceeded, never canceled); `-o toon` adds last_run_status and last_run_started_at. `--target agent|loop|agent_instance` (and the `target` query/tool input) filters both lists server-side with honest totals (`task` target creation returns `automation_target_retired` in v0.9.0 while pre-v0.9.0 `job.task` records load disabled). Every other verb, route, argument and output is unchanged, and the Web listing row shows the same truth."
 entry_points: `compozy automation jobs|triggers`; `GET /api/automation/jobs`; `GET /api/automation/triggers`; `compozy__automation_jobs_list`; `compozy__automation_triggers_list`
 qa_status: partial
 bug_ids: BUG-20261103-target-instance-id-accepted
@@ -52,7 +52,8 @@ With an agent job whose turn lasts longer than the trigger client's request time
    `{wait:true,timeout:"5m"}`. A finished turn returns its final outcome. An expired
    wait returns the running admission receipt and leaves execution active.
 4. Refuse invalid waits and timeouts before admission. A pre-admission prompt failure
-   returns an error. Task/Loop targets retain their delegated correlation receipt.
+   returns an error. Loop targets retain their delegated correlation receipt (retired `job.task`
+   definitions load disabled in v0.9.0 and never dispatch).
 5. Stop the isolated daemon through its supported shutdown flow. Manual dispatches
    are canceled and joined; their final run state is persisted.
 

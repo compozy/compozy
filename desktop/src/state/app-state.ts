@@ -25,6 +25,9 @@ export interface PublicShellError {
   readonly code: string;
   readonly safe_message: string;
   readonly log_path: string;
+  readonly required_bytes?: number;
+  readonly path?: string;
+  readonly step?: string;
 }
 
 /** What a boot is waiting on right now. The boot window shows it; app.json never records it. */
@@ -37,6 +40,8 @@ export interface BootProgress {
   readonly wait?: "runtime_mutation";
   /** The process holding that lock, when it recorded itself. */
   readonly owner_pid?: number;
+  /** Set when a bounded retry is waiting on another CompozyOS process holding the database. */
+  readonly retry_reason?: "database_in_use";
 }
 
 export interface ShellSnapshot {
@@ -76,7 +81,11 @@ export interface DiagnosticReport {
   readonly app_version: string;
   readonly runtime_version: string | null;
   readonly runtime_owned: boolean | null;
-  readonly current_error: { readonly code: string; readonly safe_message: string } | null;
+  readonly current_error: {
+    readonly code: string;
+    readonly safe_message: string;
+    readonly step?: string;
+  } | null;
   readonly previous_crash: StartupMarker | null;
 }
 
@@ -161,6 +170,7 @@ export class AppStatePublisher {
   readonly #startupMarker: string | null;
   readonly #previousCrash: StartupMarker | null;
   readonly #onPublished: (snapshot: ShellSnapshot) => void;
+  readonly #onApplied: (snapshot: ShellSnapshot) => void;
   #snapshot: ShellSnapshot = { state: "resolving" };
   #operation: UpdateOperation | null = null;
   #runtimeVersion: string | null = null;
@@ -179,6 +189,8 @@ export class AppStatePublisher {
     previousCrash?: StartupMarker | null;
     readProcessToken?: () => Promise<string | undefined>;
     onPublished?: (snapshot: ShellSnapshot) => void;
+    /** Receives every snapshot as it becomes current in memory, even when its write fails. */
+    onApplied?: (snapshot: ShellSnapshot) => void;
   }) {
     this.#path = options.path;
     this.#readProcessToken = options.readProcessToken ?? readProcessToken;
@@ -189,6 +201,7 @@ export class AppStatePublisher {
     this.#startupMarker = options.startupMarker ?? null;
     this.#previousCrash = options.previousCrash ?? null;
     this.#onPublished = options.onPublished ?? (() => undefined);
+    this.#onApplied = options.onApplied ?? (() => undefined);
   }
 
   static async create(options: {
@@ -199,6 +212,7 @@ export class AppStatePublisher {
     bootId?: string;
     startupMarker: string;
     onPublished?: (snapshot: ShellSnapshot) => void;
+    onApplied?: (snapshot: ShellSnapshot) => void;
   }): Promise<AppStatePublisher> {
     const previousCrash = await readStartupMarker(options.startupMarker);
     const publisher = new AppStatePublisher({ ...options, previousCrash });
@@ -219,7 +233,13 @@ export class AppStatePublisher {
       app_version: this.#appVersion,
       runtime_version: this.#runtimeVersion,
       runtime_owned: this.#runtimeOwned,
-      current_error: error ? { code: error.code, safe_message: error.safe_message } : null,
+      current_error: error
+        ? {
+            code: error.code,
+            safe_message: error.safe_message,
+            ...(error.step ? { step: error.step } : {}),
+          }
+        : null,
       previous_crash: this.#previousCrash,
     };
   }
@@ -232,6 +252,7 @@ export class AppStatePublisher {
       snapshot.state === "starting"
         ? { ...snapshot, attempt: snapshot.attempt ?? previousAttempt ?? 1 }
         : snapshot;
+    this.#onApplied(this.#snapshot);
     await this.#persist();
   }
 

@@ -61,6 +61,7 @@ func (s *service) updatePersonaSection(ctx context.Context, req SectionUpdateReq
 	}
 	changed := diffPersonaSettings(loaded.config.Defaults, desired)
 	return s.updateScopedConfigSectionForProfile(
+		ctx,
 		req.Section,
 		changed,
 		loaded.target,

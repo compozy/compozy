@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Streamdown, type Components } from "streamdown";
+import { Streamdown, type BlockProps, type Components } from "streamdown";
 
 import { cn } from "../../lib/utils";
 import { STREAMDOWN_SAFE_CONFIG } from "./markdown-config";
@@ -47,6 +47,13 @@ export interface MarkdownProps extends Omit<React.ComponentProps<"div">, "childr
   components?: Partial<Components>;
   /** Trusted parser plugins from `extendSafeMarkdownPlugins`; the safe-mode defaults still run. */
   plugins?: SafeMarkdownPlugins;
+  /**
+   * Splits the source into the blocks streamdown renders. It must call streamdown's
+   * `parseMarkdownIntoBlocks` and keep one identity across renders.
+   */
+  parseBlocks?: (markdown: string) => string[];
+  /** Renders each block. It must render streamdown's `Block` with the same props. */
+  blockComponent?: React.ComponentType<BlockProps>;
 }
 
 const PROSE_BASE = [
@@ -111,20 +118,25 @@ function proseRecipe(compact: MarkdownProps["compact"]): string {
   return compact ? PROSE_COMPACT : PROSE_NORMAL;
 }
 
+const DEFAULT_MERGED_COMPONENTS: Partial<Components> = {
+  ...(STREAMDOWN_SAFE_CONFIG.components as Partial<Components>),
+  ...MARKDOWN_PROSE_COMPONENTS,
+};
+
 function MarkdownInner({
   children,
   compact = false,
   streaming = false,
   components,
   plugins,
+  parseBlocks,
+  blockComponent,
   className,
   ...props
 }: MarkdownProps) {
-  const mergedComponents: Partial<Components> = {
-    ...(STREAMDOWN_SAFE_CONFIG.components as Partial<Components>),
-    ...MARKDOWN_PROSE_COMPONENTS,
-    ...components,
-  };
+  const mergedComponents: Partial<Components> = components
+    ? { ...DEFAULT_MERGED_COMPONENTS, ...components }
+    : DEFAULT_MERGED_COMPONENTS;
   const streamingProps = streaming
     ? ({ mode: "streaming" as const, parseIncompleteMarkdown: true } as const)
     : undefined;
@@ -142,6 +154,8 @@ function MarkdownInner({
         remarkPlugins={plugins?.remark}
         rehypePlugins={plugins?.rehype}
         components={mergedComponents}
+        parseMarkdownIntoBlocksFn={parseBlocks}
+        BlockComponent={blockComponent}
       >
         {children}
       </Streamdown>

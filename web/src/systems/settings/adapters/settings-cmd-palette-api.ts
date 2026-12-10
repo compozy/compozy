@@ -11,7 +11,7 @@ import type {
   SettingsUpdateCmdPaletteFilter,
   SettingsUpdateCmdPaletteRequest,
 } from "../types";
-import { SettingsApiError } from "./settings-api-error";
+import { SettingsApiError, settingsApiErrorFromResponse } from "./settings-api-error";
 import { normalizeSettingsLayerFilter } from "./settings-layer-filter";
 
 function normalizeSettingsCmdPaletteFilter(
@@ -48,9 +48,10 @@ export async function updateSettingsCmdPalette(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update command palette settings", response, error),
-      response.status
+    throw settingsApiErrorFromResponse(
+      "Failed to update command palette settings",
+      response,
+      error
     );
   }
   return requireResponseData(data, response, "Failed to update command palette settings");

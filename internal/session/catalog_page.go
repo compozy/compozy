@@ -54,6 +54,7 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
+	AnnotationFilter *store.SessionAnnotationFilter
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
 	InstanceMainIDs     []string
@@ -87,16 +88,21 @@ type ListQuery struct {
 	Archive              store.SessionArchiveFilter
 	Later                store.SessionLaterFilter
 	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
-	Pinned    store.SessionPinnedFilter
-	Sort      string
-	Cursor    string
-	Limit     int
-	SkipTotal bool
+	Pinned          store.SessionPinnedFilter
+	Sort            string
+	Cursor          string
+	Limit           int
+	SkipTotal       bool
+	SkipDecorations bool
+	// IncludeAncestors adds matching hierarchy context to a decorated page.
+	IncludeAncestors bool
 }
 
 // ListPage contains one bounded public session catalog result.
 type ListPage struct {
-	Sessions   []*Info
+	Sessions []*Info
+	// Ancestors provides missing parents outside the ranked page.
+	Ancestors  []*Info
 	NextCursor string
 	HasMore    bool
 	Total      int
@@ -147,6 +153,8 @@ type sessionListFingerprint struct {
 	ExcludeFinishedAutomation bool `json:"exclude_finished_automation,omitempty"`
 	// ExcludeAutomation stays empty when unset so existing cursors remain valid.
 	ExcludeAutomation bool `json:"exclude_automation,omitempty"`
+
+	AnnotationFilter *store.SessionAnnotationFilter `json:"annotation,omitempty"`
 }
 
 // cutSessionCatalogPage keeps one page of the merged candidates with its total and whether more
@@ -189,8 +197,12 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		return ListPage{}, err
 	}
 
-	repositoryKeys := m.catalogRepositoryKeys(ctx, normalized)
-	defaultBranches := m.catalogDefaultBranches(ctx, normalized)
+	var repositoryKeys map[string]string
+	var defaultBranches map[string][]string
+	if !normalized.SkipDecorations || len(normalized.Columns) > 0 {
+		repositoryKeys = m.catalogRepositoryKeys(ctx, normalized)
+		defaultBranches = m.catalogDefaultBranches(ctx, normalized)
+	}
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
 	durableQuery.DefaultBranches = defaultBranches
@@ -199,9 +211,12 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		return ListPage{}, err
 	}
 
-	placements, err := m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
-	if err != nil {
-		return ListPage{}, err
+	var placements map[string]store.SessionPlacement
+	if catalogPageNeedsPlacement(normalized) {
+		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
+		if err != nil {
+			return ListPage{}, err
+		}
 	}
 	position := func(info *store.SessionInfo) store.SessionCatalogPosition {
 		return sessionCatalogPlacedPosition(info, normalized.Sort, placements)
@@ -218,19 +233,16 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		page.Working = new(durable.Working + working)
 		page.NeedsYou = new(durable.NeedsYou + needsYou)
 	}
-	page.Sessions = projectSessionCatalogPage(candidates, activeByID)
-	m.decorateMCPAuthorities(ctx, page.Sessions, nil)
-	if err := m.populateCatalogRelations(
-		ctx,
-		normalized,
-		page.Sessions,
-		activeByID,
-		repositoryKeys,
-		defaultBranches,
-	); err != nil {
+	page.Sessions, err = m.projectSessionMoves(ctx, projectSessionCatalogPage(candidates, activeByID), false)
+	if err != nil {
 		return ListPage{}, err
 	}
-	page.Placements = pageSessionPlacements(candidates, placements)
+	if !normalized.SkipDecorations {
+		page.Placements = pageSessionPlacements(candidates, placements)
+		if err := m.decorateCatalogPage(ctx, normalized, durableQuery, activeByID, activeMatches, &page); err != nil {
+			return ListPage{}, err
+		}
+	}
 	if page.HasMore && len(candidates) > 0 {
 		page.NextCursor, err = encodeSessionListCursor(
 			fingerprint,
@@ -303,6 +315,7 @@ func sessionCatalogPageQuery(
 	excludedIDs []string,
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
+		AnnotationFilter:     normalized.AnnotationFilter,
 		Columns:              normalized.Columns,
 		HideChildren:         normalized.HideChildren,
 		Subagents:            normalized.Subagents,
@@ -318,7 +331,7 @@ func sessionCatalogPageQuery(
 		ParentSessionID:      normalized.ParentSessionID,
 		RootSessionID:        normalized.RootSessionID,
 		ExcludeRootSessionID: normalized.ExcludeRootSessionID,
-		SearchFields:         normalized.SearchFields,
+		SearchTitleAgent:     normalized.SearchFields == sessionCatalogSearchTitleAgent,
 		Search:               normalized.Search,
 		AttentionOnly:        normalized.AttentionOnly,
 		Badges:               badgeStrings(normalized.Badges),
@@ -400,6 +413,8 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 		ExcludeInstanceMain:       query.ExcludeInstanceMain,
 		ExcludeFinishedAutomation: query.ExcludeFinishedAutomation,
 		ExcludeAutomation:         query.ExcludeAutomation,
+
+		AnnotationFilter: query.AnnotationFilter,
 	})
 	if err != nil {
 		return "", fmt.Errorf("session: fingerprint list query: %w", err)
@@ -433,4 +448,8 @@ func normalizeSubagentListFilter(value string) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: unsupported subagents %q", ErrListQueryInvalid, value)
 	}
+}
+
+func catalogPageNeedsPlacement(query ListQuery) bool {
+	return !query.SkipDecorations || query.Sort == ListSortManual || query.Folder != ""
 }

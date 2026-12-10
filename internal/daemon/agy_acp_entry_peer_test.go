@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerauth"
@@ -31,12 +32,15 @@ const (
 	agyEntryStateKey   = "AGY_ENTRY_STATE"
 	agyEntryPhaseKey   = "AGY_ENTRY_PHASE"
 
-	agyEntryPhaseAuth    = "auth"
-	agyEntryPhaseSession = "session"
+	agyEntryPhaseAuth           = "auth"
+	agyEntryPhaseSession        = "session"
+	agyEntryPhaseFilePermission = "file-permission"
 
-	agyEntryPeerReply   = "agy entry peer reply"
-	agyEntryHydrogenID  = "gemini-4-hydrogen"
-	agyEntryXHighEffort = "xhigh"
+	agyEntryPeerReply      = "agy entry peer reply"
+	agyEntryHydrogenID     = "gemini-4-hydrogen"
+	agyEntryXHighEffort    = "xhigh"
+	agyEntryPermissionFile = "outside.txt"
+	agyEntryFileEdit       = "edited by agy"
 )
 
 // agyEntryModes mirrors the CLI 1.5.9 advertisement: no `yolo` exists.
@@ -265,7 +269,7 @@ func (p *agyEntryPeer) dispatch(frame agyEntryEnvelope) {
 			p.respondError(frame.ID, -32000, "authentication required")
 			return
 		}
-		if p.phase != agyEntryPhaseSession {
+		if p.phase != agyEntryPhaseSession && p.phase != agyEntryPhaseFilePermission {
 			p.logLine("prompt auth-phase-rejected")
 			p.respondError(frame.ID, -32603, "prompt is not served during the auth phase")
 			return
@@ -278,6 +282,12 @@ func (p *agyEntryPeer) dispatch(frame agyEntryEnvelope) {
 			return
 		}
 		p.logLine("prompt")
+		if p.phase == agyEntryPhaseFilePermission {
+			if err := p.editOutsideFile(params.SessionID); err != nil {
+				p.respondError(frame.ID, -32603, err.Error())
+				return
+			}
+		}
 		p.notify("session/update", map[string]any{
 			"sessionId": params.SessionID,
 			"update": map[string]any{
@@ -292,6 +302,46 @@ func (p *agyEntryPeer) dispatch(frame agyEntryEnvelope) {
 	default:
 		p.respondError(frame.ID, -32601, "method not found: "+frame.Method)
 	}
+}
+
+func (p *agyEntryPeer) editOutsideFile(sessionID string) error {
+	path := filepath.Join(p.state, agyEntryPermissionFile)
+	for _, kind := range []acpsdk.ToolKind{acpsdk.ToolKindRead, acpsdk.ToolKindEdit} {
+		id := "agy-file-" + string(kind)
+		p.encode(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+			"params": acpsdk.RequestPermissionRequest{
+				SessionId: acpsdk.SessionId(sessionID),
+				ToolCall: acpsdk.ToolCallUpdate{
+					ToolCallId: acpsdk.ToolCallId(id),
+					Kind:       new(kind),
+					Title:      new("File " + path),
+					Locations:  []acpsdk.ToolCallLocation{{Path: path}},
+					RawInput:   map[string]any{"Path": path},
+				},
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "deny", Name: "Deny", Kind: acpsdk.PermissionOptionKindRejectOnce},
+				},
+			},
+		})
+		line, err := p.reader.ReadBytes('\n')
+		if err != nil {
+			return err
+		}
+		var response struct {
+			ID     string                           `json:"id"`
+			Result acpsdk.RequestPermissionResponse `json:"result"`
+		}
+		if err := json.Unmarshal(line, &response); err != nil {
+			return err
+		}
+		if response.ID != id || response.Result.Outcome.Selected == nil ||
+			response.Result.Outcome.Selected.OptionId != "allow" {
+			return fmt.Errorf("external file %s permission denied: %s", kind, line)
+		}
+	}
+	return os.WriteFile(path, []byte(agyEntryFileEdit), 0o600)
 }
 
 func (p *agyEntryPeer) sessionNew(frame agyEntryEnvelope) {

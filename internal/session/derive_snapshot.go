@@ -26,6 +26,7 @@ type deriveSnapshot struct {
 	bodyStart   int
 	budget      replayBudget
 	imported    *store.SessionImportedContext
+	sealedMove  *store.SessionMove
 	// wholeMessageCount counts the source's own messages through its last settled turn
 	// (or the cut, when later), independent of the fork cut: the preview's total.
 	wholeMessageCount    int
@@ -146,7 +147,14 @@ func (m *Manager) prepareDeriveSnapshot(
 		return deriveSnapshot{}, ErrSessionNotFound
 	}
 	snapshot := deriveSnapshot{meta: meta, includeOpen: spec.kind == store.LineageKindSide, timing: timing}
+	snapshot.sealedMove, err = m.movedForkSource(ctx, spec, &meta)
+	if err != nil {
+		return deriveSnapshot{}, err
+	}
 	if snapshot.includeOpen {
+		if err := m.refuseReplacedSession(ctx, meta.ID, false); err != nil {
+			return deriveSnapshot{}, err
+		}
 		m.snapshotSideRuntime(&snapshot)
 	} else {
 		workspace, err := m.resolveResumeWorkspace(ctx, deriveResolutionMeta(spec, &meta))
@@ -261,6 +269,9 @@ func (m *Manager) readDeriveSnapshotEvents(
 	if err := snapshot.assembleReplay(ctx, recorder, events, baseline, coveredThrough); err != nil {
 		return fmt.Errorf("session: assemble derive source transcript of %q: %w", snapshot.meta.ID, err)
 	}
+	if err := m.countMovedDeriveMessages(snapshot); err != nil {
+		return err
+	}
 	snapshot.wholeMessageCount = len(snapshot.messages)
 	if messageID != "" {
 		_, settledThrough, _ := lastSettledTurn(events)
@@ -273,6 +284,18 @@ func (m *Manager) readDeriveSnapshotEvents(
 		}
 	}
 	return snapshot.countVisibleMessages(ctx, recorder)
+}
+
+func (m *Manager) countMovedDeriveMessages(snapshot *deriveSnapshot) error {
+	if snapshot.sealedMove != nil && snapshot.meta.Lineage != nil &&
+		snapshot.meta.Lineage.Kind == store.LineageKindMove {
+		copied, err := m.readMovedTranscript(snapshot.meta.ID)
+		if err != nil {
+			return err
+		}
+		snapshot.visibleMessageCount = len(copied.Items)
+	}
+	return nil
 }
 
 func (snapshot *deriveSnapshot) assembleReplay(
@@ -299,7 +322,7 @@ func (snapshot *deriveSnapshot) countVisibleMessages(ctx context.Context, record
 	if err != nil {
 		return fmt.Errorf("session: count visible derive source messages: %w", err)
 	}
-	snapshot.visibleMessageCount = count
+	snapshot.visibleMessageCount += count
 	return nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -13,10 +14,18 @@ import (
 )
 
 type cachedAgentConfig struct {
-	resolved    ResolvedAgentConfig
-	snapshots   map[string]filesnap.Snapshot
-	lastAccess  time.Time
-	validatedAt time.Time
+	resolved       ResolvedAgentConfig
+	snapshots      map[string]filesnap.Snapshot
+	lastAccessUnix atomic.Int64
+	validatedAt    time.Time
+}
+
+func (c *cachedAgentConfig) lastAccess() time.Time {
+	return time.Unix(0, c.lastAccessUnix.Load()).UTC()
+}
+
+func (c *cachedAgentConfig) setLastAccess(t time.Time) {
+	c.lastAccessUnix.Store(t.UnixNano())
 }
 
 type workspaceAgentState struct {
@@ -55,30 +64,33 @@ func (r *Resolver) resolveAgentConfig(
 	}
 	cacheKey := workspaceProfileCacheKey(ws.ID, profileName)
 	now := r.now()
-	r.mu.Lock()
-	r.evictExpiredLocked(now)
+	r.mu.RLock()
 	cached := r.agentConfigCache[cacheKey]
 	generation := r.agentConfigGeneration
 	if cached != nil && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
-		r.snapshotTTL > 0 && !now.Before(cached.validatedAt) && now.Sub(cached.validatedAt) < r.snapshotTTL {
-		cached.lastAccess = now
-		r.touchAgentConfigObservationLocked(cacheKey, nil, now)
+		r.snapshotTTL > 0 && !now.Before(cached.validatedAt) && now.Sub(cached.validatedAt) < r.snapshotTTL &&
+		now.Sub(cached.lastAccess()) < r.cacheTTL {
+		cached.setLastAccess(now)
+		if observed := r.agentConfigObserved[cacheKey]; observed != nil {
+			observed.setLastAccess(now)
+		}
 		resolved := cloneResolvedAgentConfig(&cached.resolved)
-		r.mu.Unlock()
+		r.mu.RUnlock()
 		resolved.Workspace = cloneWorkspace(ws)
 		resolved.WorkspaceID, resolved.ProfileID = workspaceID, profileID
 		return resolved, nil
 	}
-	r.mu.Unlock()
+	r.mu.RUnlock()
 	scan, err := r.scanAgentConfig(ctx, ws, profileName)
 	if err != nil {
 		return ResolvedAgentConfig{}, err
 	}
 	r.mu.Lock()
+	r.evictExpiredLocked(now)
 	cached = r.agentConfigCache[cacheKey]
 	if cached != nil && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
 		generation == r.agentConfigGeneration && filesnap.Equal(cached.snapshots, scan.snapshots) {
-		cached.lastAccess = now
+		cached.setLastAccess(now)
 		r.touchAgentConfigObservationLocked(cacheKey, nil, now)
 		cached.validatedAt = now
 		resolved := cloneResolvedAgentConfig(&cached.resolved)
@@ -96,10 +108,13 @@ func (r *Resolver) resolveAgentConfig(
 	r.mu.Lock()
 	r.evictExpiredLocked(now)
 	if generation == r.agentConfigGeneration {
-		r.agentConfigCache[cacheKey] = &cachedAgentConfig{
-			resolved: cloneResolvedAgentConfig(&resolved), snapshots: cloneSnapshots(scan.snapshots), lastAccess: now,
+		entry := &cachedAgentConfig{
+			resolved:    cloneResolvedAgentConfig(&resolved),
+			snapshots:   cloneSnapshots(scan.snapshots),
 			validatedAt: now,
 		}
+		entry.setLastAccess(now)
+		r.agentConfigCache[cacheKey] = entry
 		r.touchAgentConfigObservationLocked(cacheKey, scan.snapshots, now)
 	}
 	r.mu.Unlock()
@@ -211,13 +226,13 @@ func sameWorkspaceRuntimeInputs(left, right Workspace) bool {
 // evictAgentConfigCacheLocked removes inactive narrow snapshots while the resolver mutex is held.
 func (r *Resolver) evictAgentConfigCacheLocked(cutoff time.Time) {
 	for key, cached := range r.agentConfigCache {
-		if cached.lastAccess.Before(cutoff) {
+		if cached.lastAccess().Before(cutoff) {
 			delete(r.agentConfigCache, key)
 		}
 	}
 	for key, observed := range r.agentConfigObserved {
 		_, watched := r.agentConfigWatched[key]
-		if !watched && observed.lastAccess.Before(cutoff) {
+		if !watched && observed.lastAccess().Before(cutoff) {
 			delete(r.agentConfigObserved, key)
 		}
 	}

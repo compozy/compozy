@@ -38,7 +38,10 @@ func registryExtensionOperations() []OperationSpec {
 		)
 	}
 	// Built-in restore is global: its handlers read no profile selector, so none is documented.
-	return append(operations, restoreExtensionOperationSpec(), listRemovedBuiltinExtensionsOperationSpec())
+	return append(operations,
+		restoreExtensionOperationSpec(), listRemovedBuiltinExtensionsOperationSpec(),
+		listExtensionComponentsOperationSpec(), renderExtensionComponentOperationSpec(),
+	)
 }
 
 func previewExtensionEnableOperationSpec() OperationSpec {

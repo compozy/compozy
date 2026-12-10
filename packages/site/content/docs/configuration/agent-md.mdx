@@ -74,16 +74,12 @@ CompozyOS loads visible agents from the workspace snapshot attached to a session
 Discovery is first-wins. If two files define the same `name`, CompozyOS keeps the first one found and
 does not merge lower-precedence definitions.
 
-## Reserved Builtin Names
+## Builtin Agents And Roles
 
-`coordinator` is a virtual, CompozyOS-owned role identity. It has an embedded prompt, resolves
-without an authored directory, and never appears in public agent catalogs. Creating, updating,
-renaming, duplicating, or publishing that name from an extension fails with `agent_name_reserved`;
-CompozyOS does not create or modify an authored directory.
-
-`general` is different: it is the normal managed public agent created by installation and remains
-editable. Other authored agents may be selected through `[roles.<role>].agent`; doing so changes the
-route to that agent and does not modify a builtin prompt.
+`general` is the normal managed public agent created by installation and remains editable. Other
+authored agents may be selected through `[roles.<role>].agent` (such as `[roles.auto_title]`).
+The legacy `coordinator` role was retired in v0.9.0; existing `coordinator` sessions stay readable
+and are not resumable.
 
 ## Parser Rules
 
@@ -119,11 +115,11 @@ tools:
 
 # Optional. Set only when this agent should be limited to these toolsets.
 toolsets:
-  - "compozy__coordination"
+  - "compozy__sessions"
 
 # Optional. Denies always narrow the allowed set.
 deny_tools:
-  - "compozy__task_create"
+  - "compozy__session_stop"
 
 # Optional. Defaults to [permissions].mode.
 permissions: approve-reads

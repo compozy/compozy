@@ -130,7 +130,7 @@ export function automationMenuNodes(
     },
     ...copyNodes(view, testIds),
     { kind: "separator", id: "danger" },
-    ...(view.canEdit
+    ...(view.source === "dynamic"
       ? [
           {
             kind: "item",

@@ -1,5 +1,5 @@
-CREATE TABLE task_execution_profiles (
-			task_id                  TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+CREATE TABLE archived_task_execution_profiles (
+			task_id                  TEXT PRIMARY KEY REFERENCES archived_tasks(id) ON DELETE CASCADE,
 			coordinator_mode         TEXT NOT NULL DEFAULT 'inherit' CHECK (
 				coordinator_mode IN ('inherit', 'guided')
 			),
@@ -36,16 +36,16 @@ CREATE TABLE task_execution_profiles (
 			)
 		);
 
-CREATE TABLE task_profile_agents (
-			task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+CREATE TABLE archived_task_profile_agents (
+			task_id     TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 			role        TEXT NOT NULL CHECK (role IN ('worker', 'review', 'participant')),
 			preference  TEXT NOT NULL CHECK (preference IN ('required', 'allowed', 'preferred')),
 			agent_name  TEXT NOT NULL CHECK (agent_name <> ''),
 			PRIMARY KEY (task_id, role, preference, agent_name)
 		);
 
-CREATE TABLE task_profile_capabilities (
-			task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+CREATE TABLE archived_task_profile_capabilities (
+			task_id       TEXT NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
 			role          TEXT NOT NULL CHECK (role IN ('worker', 'review', 'participant')),
 			preference    TEXT NOT NULL CHECK (preference IN ('required', 'preferred')),
 			capability_id TEXT NOT NULL CHECK (capability_id <> ''),
@@ -53,10 +53,10 @@ CREATE TABLE task_profile_capabilities (
 		);
 
 CREATE INDEX task_execution_profiles_task_id_idx
-			ON task_execution_profiles(task_id);
+			ON archived_task_execution_profiles(task_id);
 
 CREATE INDEX task_profile_agents_lookup_idx
-			ON task_profile_agents(role, preference, agent_name, task_id);
+			ON archived_task_profile_agents(role, preference, agent_name, task_id);
 
 CREATE INDEX task_profile_capabilities_lookup_idx
-			ON task_profile_capabilities(role, preference, capability_id, task_id);
+			ON archived_task_profile_capabilities(role, preference, capability_id, task_id);

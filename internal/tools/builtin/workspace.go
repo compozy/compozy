@@ -170,7 +170,9 @@ var agentCreateInputSchema = `{
 		"command":{"type":"string"},
 		"session_env":` + sessionEnvInputSchema + `,
 		"prompt":{"type":"string"},
-		"workspace_access":{"type":"string","enum":["","unrestricted"]},
+		"workspace_access":{"type":"string","description":"Omit to use the default workspace access.","anyOf":[
+			{"type":"string","enum":["unrestricted"]},{"type":"string","not":{"minLength":1}}
+		]},
 		"session_approval":{"type":"string","enum":["children","workspace"]},
 		"permission_rules":{"type":"array","maxItems":64,"items":{
 			"type":"object","required":["decision"],"additionalProperties":false,

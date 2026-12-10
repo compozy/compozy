@@ -112,8 +112,10 @@ profile owns no work, and structured or non-interactive use requires `--yes`. Jo
 count as owned work even while paused, including configuration and extension definitions. Remove
 them through their owning automation surface before deleting the profile.
 Unarchived agent instances also block deletion. The delete plan inventories archived agent
-instances and profile-owned agent memory files; deletion removes those rows and files through
-the recoverable lifecycle operation, preserving every other profile's memory.
+instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.9.0
+Task archive rows); deletion removes those rows and files through the recoverable lifecycle
+operation, preserving every other profile's memory and archive rows. Export archived history with
+`compozy tasks-archive export --profile <name>` before deleting a profile if you want to keep it.
 
 ```bash
 compozy profile rename <old> <new> --repos none

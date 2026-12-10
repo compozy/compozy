@@ -1,10 +1,17 @@
-import { BrowserWindow, clipboard, dialog, Menu, screen } from "electron";
+import {
+  BrowserWindow,
+  clipboard,
+  dialog,
+  Menu,
+  screen,
+  type MessageBoxSyncOptions,
+} from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
 import { guardWindowNavigation } from "./security";
-import { productWindowChrome } from "./product-window-chrome";
+import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { MINIMUM_WINDOW_SIZE, restoreWindowBounds } from "./window-state-policy";
@@ -15,6 +22,11 @@ import { resolveBlockedUnload } from "./unload-prompt";
 
 const REVEAL_DEADLINE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 250;
+/**
+ * How long a requested close waits for the page to unload or to ask. A renderer that cannot run
+ * its `beforeunload` must not block a quit, so the close then counts as answered.
+ */
+const CLOSE_ANSWER_DEADLINE_MS = 2_000;
 // The runtime serves the shell. A cached copy from before a runtime update would boot the
 // previous release's bundle, so every shell load skips the HTTP cache (#742).
 const SHELL_LOAD_OPTIONS = { extraHeaders: "pragma: no-cache\n" };
@@ -33,10 +45,24 @@ async function showCrashLoopDialog(window: BrowserWindow): Promise<void> {
   });
 }
 
+/** Shows the native unload prompt. A desktop E2E observer answers it instead of the operator. */
+function askUnload(window: BrowserWindow, options: MessageBoxSyncOptions): number {
+  const observer = Reflect.get(globalThis, "__compozyUnloadPromptObserver");
+  if (process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function") {
+    return Number(observer(options));
+  }
+  return dialog.showMessageBoxSync(window, options);
+}
+
+function asError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
 export class ProductWindow {
   readonly #origin: string;
   readonly #windowStatePath: string;
   readonly #preloadPath: string;
+  readonly #iconPath: string | undefined;
   readonly #presentation: WindowPresentation;
   readonly #links: DeepLinkQueue;
   readonly #theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
@@ -55,11 +81,16 @@ export class ProductWindow {
   /** The operator chose Stay on the unload prompt while a shell load was in flight. */
   #unloadDeclined = false;
   #shellLoadsInFlight = 0;
+  /** Settles a pending `requestClose()`: the prompt answer, or `true` once the window closed. */
+  #closeAnswer: ((leave: boolean) => void) | null = null;
+  /** A state save that failed before a requested close. `close()` reports it. */
+  #closeFailure: unknown = undefined;
 
   constructor(options: {
     origin: string;
     windowStatePath: string;
     preloadPath: string;
+    iconPath?: string | undefined;
     presentation: WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
@@ -70,6 +101,7 @@ export class ProductWindow {
     this.#origin = options.origin;
     this.#windowStatePath = options.windowStatePath;
     this.#preloadPath = options.preloadPath;
+    this.#iconPath = options.iconPath;
     this.#presentation = options.presentation;
     this.#theme = options.theme;
     this.#links = options.links;
@@ -89,6 +121,7 @@ export class ProductWindow {
     const window = new BrowserWindow({
       ...bounds,
       ...productWindowChrome(process.platform, this.#theme.dark),
+      ...linuxWindowIcon(process.platform, this.#iconPath),
       minWidth: MINIMUM_WINDOW_SIZE.width,
       minHeight: MINIMUM_WINDOW_SIZE.height,
       show: false,
@@ -221,7 +254,8 @@ export class ProductWindow {
 
   /**
    * Destroys the window even when its state cannot be saved, so a runtime recovery never leaves
-   * a stale window beside its replacement. The save failure still rejects.
+   * a stale window beside its replacement. The save failure still rejects. It never asks about
+   * unsaved edits: the recovery reopens the same route, and the operator did not ask to leave.
    */
   async discard(): Promise<void> {
     try {
@@ -233,11 +267,49 @@ export class ProductWindow {
     }
   }
 
+  /**
+   * Closes the window as its close button does, for an operator Quit. A page that holds unsaved
+   * edits shows the unload prompt first. Resolves `false` when the operator chose Stay: the
+   * window and its edits remain. Resolves `true` when the window closed, the operator chose
+   * Leave, or the page did not answer before its deadline.
+   */
+  async requestClose(): Promise<boolean> {
+    if (!this.current()) return true;
+    let saveFailure: unknown;
+    try {
+      await this.flushState();
+    } catch (error) {
+      saveFailure = error;
+    }
+    // A runtime recovery can discard or replace the window during the save. A discarded window
+    // has nothing left to ask; a replaced one asks through its current window.
+    const current = this.current();
+    if (!current) {
+      if (saveFailure !== undefined) this.#closeFailure = saveFailure;
+      return true;
+    }
+    const leave = await this.#askToClose(current.window);
+    if (!leave) {
+      if (saveFailure !== undefined) this.#onError(asError(saveFailure));
+      return false;
+    }
+    if (saveFailure !== undefined) this.#closeFailure = saveFailure;
+    return true;
+  }
+
+  /**
+   * Destroys the window after it saves its state. It never asks about unsaved edits: a quit asks
+   * first through `requestClose()`. A save that failed during that request still rejects here,
+   * so the shutdown is not marked clean.
+   */
   async close(): Promise<void> {
+    const earlierFailure = this.#closeFailure;
+    this.#closeFailure = undefined;
     await this.flushState();
     const window = this.#window;
     if (window && !window.isDestroyed()) window.destroy();
     this.#window = null;
+    if (earlierFailure !== undefined) throw earlierFailure;
   }
 
   #wireLifecycle(window: BrowserWindow): void {
@@ -290,10 +362,9 @@ export class ProductWindow {
       // the main process until it is answered, so the operator must be able to see it.
       if (window.isMinimized()) window.restore();
       if (!window.isVisible() || !window.isFocused()) presentWindow(window, this.#presentation);
-      const leave = resolveBlockedUnload(event, options =>
-        dialog.showMessageBoxSync(window, options)
-      );
+      const leave = resolveBlockedUnload(event, options => askUnload(window, options));
       if (!leave) this.#unloadDeclined = true;
+      this.#closeAnswer?.(leave);
     });
     window.on("move", () => this.#scheduleSave());
     window.on("resize", () => this.#scheduleSave());
@@ -316,6 +387,23 @@ export class ProductWindow {
       if (this.#window !== window) return;
       this.#links.reset();
       this.#window = null;
+    });
+  }
+
+  async #askToClose(window: BrowserWindow): Promise<boolean> {
+    return await new Promise<boolean>(resolve => {
+      const settle = (leave: boolean) => {
+        clearTimeout(deadline);
+        window.off("closed", onClosed);
+        if (this.#closeAnswer === settle) this.#closeAnswer = null;
+        resolve(leave);
+      };
+      const onClosed = () => settle(true);
+      const deadline = setTimeout(() => settle(true), CLOSE_ANSWER_DEADLINE_MS);
+      deadline.unref();
+      this.#closeAnswer = settle;
+      window.once("closed", onClosed);
+      window.close();
     });
   }
 

@@ -17,7 +17,7 @@ func TestCompilerShouldBuildResolvedFormWithParsedReferencesAndSchemaDigests(t *
 		t.Parallel()
 
 		def := compilerDefinition(t)
-		toolID := tools.ToolIDTaskRead.String()
+		toolID := tools.ToolIDSessionList.String()
 		source := fakeToolSchemas{
 			toolID: {
 				ToolID:             toolID,
@@ -237,33 +237,33 @@ func TestCompilerShouldCompileWatchEventsFiltersWithEventEnv(t *testing.T) {
 			want      bool
 		}{
 			{
-				name:      "Should accept a matching terminal task status event",
+				name:      "Should accept a matching terminal execution event",
 				condition: "nodes.task_activity.events.0.filter",
 				event: map[string]any{
-					"task_id": "task-parent",
-					"payload": map[string]any{"to_status": "completed"},
+					"execution_id": "exec-parent",
+					"payload":      map[string]any{"kind": "worker"},
 				},
 				want: true,
 			},
 			{
-				name:      "Should reject a non-terminal task status event",
+				name:      "Should reject a non-matching execution event",
 				condition: "nodes.task_activity.events.0.filter",
 				event: map[string]any{
-					"task_id": "task-parent",
-					"payload": map[string]any{"to_status": "ready"},
+					"execution_id": "exec-parent",
+					"payload":      map[string]any{"kind": "coordinator"},
 				},
 				want: false,
 			},
 			{
-				name:      "Should accept a completed event for the watched task",
+				name:      "Should accept a failed event for the watched execution",
 				condition: "nodes.task_activity.events.1.filter",
-				event:     map[string]any{"task_id": "task-parent"},
+				event:     map[string]any{"execution_id": "exec-parent"},
 				want:      true,
 			},
 			{
-				name:      "Should reject a completed event for another task",
+				name:      "Should reject a failed event for another execution",
 				condition: "nodes.task_activity.events.1.filter",
-				event:     map[string]any{"task_id": "task-child"},
+				event:     map[string]any{"execution_id": "exec-child"},
 				want:      false,
 			},
 		}
@@ -273,7 +273,7 @@ func TestCompilerShouldCompileWatchEventsFiltersWithEventEnv(t *testing.T) {
 
 				condition := resolved.Conditions[tt.condition]
 				value, _, err := condition.Program.Eval(map[string]any{
-					"inputs": map[string]any{"parent_task_id": "task-parent"},
+					"inputs": map[string]any{"parent_task_id": "exec-parent"},
 					"event":  tt.event,
 				})
 				if err != nil {
@@ -302,7 +302,7 @@ func TestCompilerShouldCompileWatchEventsFiltersWithEventEnv(t *testing.T) {
 		def := singleNodeDefinition(dsl.Node{
 			ID: "wait_for_task", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
 			Params: dsl.NodeParams{"event": map[string]any{
-				"kind": "task.status_changed", "filter": `event.task_id == inputs.parent_task_id`,
+				"kind": "loop.execution.completed", "filter": `event.execution_id == inputs.parent_task_id`,
 			}},
 		})
 		def.Inputs = map[string]dsl.Input{"parent_task_id": {Type: dsl.InputTypeString}}
@@ -315,8 +315,8 @@ func TestCompilerShouldCompileWatchEventsFiltersWithEventEnv(t *testing.T) {
 			t.Fatal("resolved wait event filter condition is nil")
 		}
 		value, _, err := condition.Program.Eval(map[string]any{
-			"inputs": map[string]any{"parent_task_id": "task-parent"},
-			"event":  map[string]any{"task_id": "task-parent"},
+			"inputs": map[string]any{"parent_task_id": "exec-parent"},
+			"event":  map[string]any{"execution_id": "exec-parent"},
 		})
 		if err != nil || value.Value() != true {
 			t.Fatalf("compiled wait filter Eval() = %v, %v, want true", value.Value(), err)
@@ -458,12 +458,12 @@ func watchEventsCompilerDefinition() dsl.Definition {
 			Kind:  string(dsl.SourceWatchEvents),
 			Events: []dsl.EventSubscription{
 				{
-					Kind:   "task.status_changed",
-					Filter: `event.task_id == inputs.parent_task_id && event.payload.to_status in ["blocked", "completed", "failed"]`,
+					Kind:   "loop.execution.completed",
+					Filter: `event.execution_id == inputs.parent_task_id && event.payload.kind in ["worker", "goal_segment"]`,
 				},
 				{
-					Kind:   "task.run.completed",
-					Filter: `event.task_id == inputs.parent_task_id`,
+					Kind:   "loop.execution.failed",
+					Filter: `event.execution_id == inputs.parent_task_id`,
 				},
 			},
 		},
@@ -507,10 +507,10 @@ graph:
       class: source
       kind: watch-events
       events:
-        - kind: task.status_changed
-          filter: "event.task_id == inputs.parent_task_id && event.payload.to_status in ['blocked', 'completed', 'failed']"
-        - kind: task.run.completed
-          filter: "event.task_id == inputs.parent_task_id"
+        - kind: loop.execution.completed
+          filter: "event.execution_id == inputs.parent_task_id && event.payload.kind in ['worker', 'goal_segment']"
+        - kind: loop.execution.failed
+          filter: "event.execution_id == inputs.parent_task_id"
 
     - id: summarize
       class: action
@@ -546,7 +546,7 @@ func compilerDefinition(t *testing.T) dsl.Definition {
 		},
 	}
 
-	toolID := tools.ToolIDTaskRead.String()
+	toolID := tools.ToolIDSessionList.String()
 	def.Graph.Nodes = []dsl.Node{
 		{
 			ID:       "load",

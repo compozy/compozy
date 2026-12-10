@@ -725,3 +725,51 @@ func TestSideReplayFraming(t *testing.T) {
 		}
 	})
 }
+
+func TestAgyReplaySlashCommands(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, input, want string }{
+		{"Should quote standalone command tokens", "/goal\n  /compact now\t/plan", "/\u2060goal\n  /\u2060compact now\t/\u2060plan"},
+		{"Should preserve paths and embedded slashes", "/tmp/file https://example.test a/goal / //goal", "/tmp/file https://example.test a/goal / //goal"},
+		{"Should match ECMAScript whitespace", "a\u00a0/plan\ufeff/goal\u2028/compact\u0085/end", "a\u00a0/\u2060plan\ufeff/\u2060goal\u2028/compact\u0085/end"},
+		{"Should preserve an existing word joiner", "/\u2060goal", "/\u2060goal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := quoteReplaySlashCommands(tc.input); got != tc.want {
+				t.Fatalf("quoted text = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	t.Run("Should protect imported text and tool payloads without changing their source", func(t *testing.T) {
+		t.Parallel()
+		messages := []transcript.Message{
+			{
+				ID:        "source",
+				Role:      transcript.RoleUser,
+				Content:   "/goal\n/compact",
+				Thinking:  "Use /plan",
+				ToolInput: json.RawMessage(`{"text":"/clear","number":9007199254740993}`),
+				ToolResult: &transcript.ToolResult{
+					Content:   "/schedule",
+					RawOutput: json.RawMessage(`{"text":"/teamwork"}`),
+				},
+			},
+		}
+		quoted, err := quoteAgyReplayMessages(messages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if quoted[0].Content != "/\u2060goal\n/\u2060compact" || quoted[0].Thinking != "Use /\u2060plan" ||
+			quoted[0].ToolResult.Content != "/\u2060schedule" ||
+			!strings.Contains(string(quoted[0].ToolInput), `9007199254740993`) ||
+			!strings.Contains(string(quoted[0].ToolInput), "/\u2060clear") ||
+			!strings.Contains(string(quoted[0].ToolResult.RawOutput), "/\u2060teamwork") {
+			t.Fatalf("quoted replay = %#v", quoted)
+		}
+		if messages[0].Content != "/goal\n/compact" || messages[0].ToolResult.Content != "/schedule" ||
+			strings.Contains(string(messages[0].ToolInput), "\u2060") {
+			t.Fatalf("source history changed: %#v", messages)
+		}
+	})
+}

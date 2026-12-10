@@ -1,0 +1,1990 @@
+{
+    "version": 1,
+    "board": "compozy-type-on-graphics",
+    "title": "Tipografia sobre os gráficos",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-c6155de5496e",
+            "sha256": "c6155de5496ebad3a21be7054208f5b5c246148c20c223f31fa4bf16ad2a05fb",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 223172,
+            "origin": "found",
+            "title": "Funnel Display sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display",
+            "tags": ["Funnel Display", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-51cf138b97c5",
+            "sha256": "51cf138b97c58ec8219189ad4ebd4b97710c513e46afbedaab64844a0d052f4e",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 78173,
+            "origin": "found",
+            "title": "Funnel Display sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display",
+            "tags": ["Funnel Display", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9be10b4a3d4b",
+            "sha256": "9be10b4a3d4b1f8a495ebf43d7235753d2489b8657b30e3d41c4d57249bc6a5b",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 84101,
+            "origin": "found",
+            "title": "Funnel Display sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display",
+            "tags": ["Funnel Display", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-0f869e74ee5e",
+            "sha256": "0f869e74ee5e24c989ce42a0e71f7f4c07e955c3f5ddf0fe934bbd29d0445406",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 223046,
+            "origin": "found",
+            "title": "Geist sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist",
+            "tags": ["Geist", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-68e194b0405c",
+            "sha256": "68e194b0405c7efc3f51cce41df0d438628cdf81cf2ef78fa71c4e02cc48cd7e",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 77691,
+            "origin": "found",
+            "title": "Geist sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist",
+            "tags": ["Geist", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9656f3556e66",
+            "sha256": "9656f3556e66e89a5b5199a1cb88786014f2e7a00a0b2cc10733c283c9babcd5",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 83882,
+            "origin": "found",
+            "title": "Geist sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist",
+            "tags": ["Geist", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-92f75761ed79",
+            "sha256": "92f75761ed79da549ce7ab71249cd5bf6e0a0d754118a2f70b78f738ed678d3f",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 223345,
+            "origin": "found",
+            "title": "Inter Tight sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/inter-tight",
+            "family": "Inter Tight",
+            "tags": ["Inter Tight", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-71ea85cb5dfe",
+            "sha256": "71ea85cb5dfe2eaa3ba8a4ebda16c2440333f18ad8368b81d48b8dd2d9cbeabf",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 78178,
+            "origin": "found",
+            "title": "Inter Tight sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/inter-tight",
+            "family": "Inter Tight",
+            "tags": ["Inter Tight", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9c8f76a868c1",
+            "sha256": "9c8f76a868c12784f89b79e7334f5ad38b9f11bc303f2355a5971a31b50d443e",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 84235,
+            "origin": "found",
+            "title": "Inter Tight sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/inter-tight",
+            "family": "Inter Tight",
+            "tags": ["Inter Tight", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3b9ececa7692",
+            "sha256": "3b9ececa769264cca4c1edbdfb056ba7e53bdae4f5c0ddbeaee2d3108c66e961",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 222424,
+            "origin": "found",
+            "title": "Instrument Sans sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans",
+            "tags": ["Instrument Sans", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3f9285b5d23e",
+            "sha256": "3f9285b5d23e3cdb48ce6f12b30bc73cd6cf4b4a3102607dbbcb1a684b3ab9b6",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 77402,
+            "origin": "found",
+            "title": "Instrument Sans sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans",
+            "tags": ["Instrument Sans", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-42ee11e773e4",
+            "sha256": "42ee11e773e4786e8d5b393489c6248f0f2605631e5b342db6f6e3084a04019b",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 83304,
+            "origin": "found",
+            "title": "Instrument Sans sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans",
+            "tags": ["Instrument Sans", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d567e10e2095",
+            "sha256": "d567e10e2095f224a1ca61ed9ca5d3c5e9b2559f0b88fcb72db3b58c4c97eecd",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 221070,
+            "origin": "found",
+            "title": "Hanken Grotesk sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/hanken-grotesk",
+            "family": "Hanken Grotesk",
+            "tags": ["Hanken Grotesk", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e66521633948",
+            "sha256": "e6652163394829715bec80993225fbefefd4e5e37aad088d124339895df9d260",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 76091,
+            "origin": "found",
+            "title": "Hanken Grotesk sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/hanken-grotesk",
+            "family": "Hanken Grotesk",
+            "tags": ["Hanken Grotesk", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e0aa750c94a3",
+            "sha256": "e0aa750c94a37f4ee33a3b0da679964268fe08b8a4fac243e09073d69aaa1c14",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 81976,
+            "origin": "found",
+            "title": "Hanken Grotesk sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/hanken-grotesk",
+            "family": "Hanken Grotesk",
+            "tags": ["Hanken Grotesk", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-159e9f28bbe3",
+            "sha256": "159e9f28bbe3fd1384f6019bddabc3fdd0015d6afbf526259925eb07d24df3e4",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 222570,
+            "origin": "found",
+            "title": "Manrope sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/manrope",
+            "family": "Manrope",
+            "tags": ["Manrope", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-69ce03d31b23",
+            "sha256": "69ce03d31b23fd374e184eb0f153f0a79e7682ec8b22cbc023c9c2a982a92273",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 77334,
+            "origin": "found",
+            "title": "Manrope sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/manrope",
+            "family": "Manrope",
+            "tags": ["Manrope", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-daa14df6f6f0",
+            "sha256": "daa14df6f6f0eb16f47ddd366b8885051b59922a2399b9ff7f3edeeaeeef2dfe",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 83326,
+            "origin": "found",
+            "title": "Manrope sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/manrope",
+            "family": "Manrope",
+            "tags": ["Manrope", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-951ec95cb2ce",
+            "sha256": "951ec95cb2ce6fc12a0f5c575385aeab27cea102a90d5104ee3ecf3f79c9784d",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 224012,
+            "origin": "found",
+            "title": "Onest sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest",
+            "tags": ["Onest", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6bb2e94959c1",
+            "sha256": "6bb2e94959c1595f5da08d9353ff40418146262a570e002b34eca489824e49e0",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 78722,
+            "origin": "found",
+            "title": "Onest sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest",
+            "tags": ["Onest", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9129c7b46fe7",
+            "sha256": "9129c7b46fe758c89af9284b6f6f2e1e7ebfb6e0a7a4876a0ddb26fd8f168ecc",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 84912,
+            "origin": "found",
+            "title": "Onest sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest",
+            "tags": ["Onest", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-50a75cb9e8a3",
+            "sha256": "50a75cb9e8a3c0dd99b68beefb18b7dbfd869fd88659508165cc37a5b4b76e06",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 222080,
+            "origin": "found",
+            "title": "Host Grotesk sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/host-grotesk",
+            "family": "Host Grotesk",
+            "tags": ["Host Grotesk", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8f5c70ed66eb",
+            "sha256": "8f5c70ed66eb006df06e4879252e19a41dd53f9f18dc9cfa78fd6958bb5f0d4f",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 76990,
+            "origin": "found",
+            "title": "Host Grotesk sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/host-grotesk",
+            "family": "Host Grotesk",
+            "tags": ["Host Grotesk", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f64b0c3b4e4b",
+            "sha256": "f64b0c3b4e4b9c6caa17a6b7800fe3fc61ec7348636b8bf4247eb130f985e1bb",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 82934,
+            "origin": "found",
+            "title": "Host Grotesk sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/host-grotesk",
+            "family": "Host Grotesk",
+            "tags": ["Host Grotesk", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-48f640c65cd2",
+            "sha256": "48f640c65cd2eb74c9e686bf877a65003bd500bef00eaee6a28f0ee7c202801e",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 221956,
+            "origin": "found",
+            "title": "Space Grotesk sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/space-grotesk",
+            "family": "Space Grotesk",
+            "tags": ["Space Grotesk", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d10924476047",
+            "sha256": "d10924476047b250f09b00e3885f7772e58bf792df556bc4ba0b0d033b0754d7",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 76999,
+            "origin": "found",
+            "title": "Space Grotesk sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/space-grotesk",
+            "family": "Space Grotesk",
+            "tags": ["Space Grotesk", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b79a0f08816f",
+            "sha256": "b79a0f08816fda6cb2ad539ce0022ef8136f52720db14c67490ad4d23b93834a",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 83054,
+            "origin": "found",
+            "title": "Space Grotesk sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/space-grotesk",
+            "family": "Space Grotesk",
+            "tags": ["Space Grotesk", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-28c8056c1ab3",
+            "sha256": "28c8056c1ab311a1639b4bc60f2e22ed4cf114ad5ba291e2a14fd57a0a89500a",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 220331,
+            "origin": "found",
+            "title": "IBM Plex Sans sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/ibm-plex-sans",
+            "family": "IBM Plex Sans",
+            "tags": ["IBM Plex Sans", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8771fe70a04f",
+            "sha256": "8771fe70a04f24f9c0d81a4e5f7c557e08b96798186ae58b5ae1299dccdfd50e",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 75304,
+            "origin": "found",
+            "title": "IBM Plex Sans sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/ibm-plex-sans",
+            "family": "IBM Plex Sans",
+            "tags": ["IBM Plex Sans", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f15789bc2bd1",
+            "sha256": "f15789bc2bd1a65dedbf249641480108add8a2dd181e7846b8b7d2b92ee3747f",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 81270,
+            "origin": "found",
+            "title": "IBM Plex Sans sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/ibm-plex-sans",
+            "family": "IBM Plex Sans",
+            "tags": ["IBM Plex Sans", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9df8743d84ae",
+            "sha256": "9df8743d84aeb9023cfff1467e082e5b6997aa313ae41ca59b379c2e53e955c4",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 219568,
+            "origin": "found",
+            "title": "Geist Mono sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist-mono",
+            "family": "Geist Mono",
+            "tags": ["Geist Mono", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2c14e5749e26",
+            "sha256": "2c14e5749e26207d60910da9332333dbb72b58d14c715cf270c8a0805036bb7f",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 74835,
+            "origin": "found",
+            "title": "Geist Mono sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist-mono",
+            "family": "Geist Mono",
+            "tags": ["Geist Mono", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b50604c5b4d7",
+            "sha256": "b50604c5b4d72c6f11e801f03f8781b48e24371c5f35cfa854a1d16a5a99ec1c",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 80787,
+            "origin": "found",
+            "title": "Geist Mono sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist-mono",
+            "family": "Geist Mono",
+            "tags": ["Geist Mono", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-cbfcc9ad0c38",
+            "sha256": "cbfcc9ad0c38fe822aa232abfb5034fe5a6dbf7ec2bd1a2ea6301f6b6bde535a",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 223102,
+            "origin": "found",
+            "title": "Helvetica Neue sobre enxame",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://www.myfonts.com/collections/neue-helvetica-font-linotype",
+            "family": "Helvetica Neue",
+            "tags": ["Helvetica Neue", "enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-240e76a7d95a",
+            "sha256": "240e76a7d95a39cc3c2d31c80b25d5abb0af2a6906261dc166bcff3cc995d02d",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 78133,
+            "origin": "found",
+            "title": "Helvetica Neue sobre horizonte de luz",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://www.myfonts.com/collections/neue-helvetica-font-linotype",
+            "family": "Helvetica Neue",
+            "tags": ["Helvetica Neue", "horizonte de luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a499f7e97437",
+            "sha256": "a499f7e9743739d95d0292a1035976099513f07f468deb7f2cee8861cb772f61",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 83967,
+            "origin": "found",
+            "title": "Helvetica Neue sobre raias de execução",
+            "credit": "Teste de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://www.myfonts.com/collections/neue-helvetica-font-linotype",
+            "family": "Helvetica Neue",
+            "tags": ["Helvetica Neue", "raias de execução"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Esta fonte casa com os gráficos? O que ajustar (peso, espaçamento)?",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-c6155de5496e",
+                    "rationale": "A fonte atual, só que em 300. Mantém a família e afina o peso. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/funnel-display--a1-swarm-volume.jpg",
+                            "label": "Funnel Display sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display",
+                            "tags": ["Funnel Display", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/funnel-display--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-51cf138b97c5",
+                    "rationale": "A fonte atual, só que em 300. Mantém a família e afina o peso. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/funnel-display--b3-light-horizon.jpg",
+                            "label": "Funnel Display sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display",
+                            "tags": ["Funnel Display", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/funnel-display--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-9be10b4a3d4b",
+                    "rationale": "A fonte atual, só que em 300. Mantém a família e afina o peso. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/funnel-display--e1-run-lanes.jpg",
+                            "label": "Funnel Display sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display",
+                            "tags": ["Funnel Display", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/funnel-display--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-0f869e74ee5e",
+                    "rationale": "Grotesca da Vercel, neutra e técnica, com Geist Mono de par. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/geist--a1-swarm-volume.jpg",
+                            "label": "Geist sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist",
+                            "tags": ["Geist", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/geist--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-68e194b0405c",
+                    "rationale": "Grotesca da Vercel, neutra e técnica, com Geist Mono de par. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/geist--b3-light-horizon.jpg",
+                            "label": "Geist sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist",
+                            "tags": ["Geist", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/geist--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-9656f3556e66",
+                    "rationale": "Grotesca da Vercel, neutra e técnica, com Geist Mono de par. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/geist--e1-run-lanes.jpg",
+                            "label": "Geist sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist",
+                            "tags": ["Geist", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/geist--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-92f75761ed79",
+                    "rationale": "Inter com espaçamento apertado para títulos. Muito neutra, quase invisível. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "inter-tight--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/inter-tight--a1-swarm-volume.jpg",
+                            "label": "Inter Tight sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/inter-tight",
+                            "direction": "Inter Tight",
+                            "tags": ["Inter Tight", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/inter-tight--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-71ea85cb5dfe",
+                    "rationale": "Inter com espaçamento apertado para títulos. Muito neutra, quase invisível. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "inter-tight--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/inter-tight--b3-light-horizon.jpg",
+                            "label": "Inter Tight sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/inter-tight",
+                            "direction": "Inter Tight",
+                            "tags": ["Inter Tight", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/inter-tight--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-9c8f76a868c1",
+                    "rationale": "Inter com espaçamento apertado para títulos. Muito neutra, quase invisível. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "inter-tight--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/inter-tight--e1-run-lanes.jpg",
+                            "label": "Inter Tight sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/inter-tight",
+                            "direction": "Inter Tight",
+                            "tags": ["Inter Tight", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/inter-tight--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-3b9ececa7692",
+                    "rationale": "Grotesca com um pouco mais de personalidade e curvas abertas. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/instrument-sans--a1-swarm-volume.jpg",
+                            "label": "Instrument Sans sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans",
+                            "tags": ["Instrument Sans", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/instrument-sans--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-3f9285b5d23e",
+                    "rationale": "Grotesca com um pouco mais de personalidade e curvas abertas. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/instrument-sans--b3-light-horizon.jpg",
+                            "label": "Instrument Sans sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans",
+                            "tags": ["Instrument Sans", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/instrument-sans--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-42ee11e773e4",
+                    "rationale": "Grotesca com um pouco mais de personalidade e curvas abertas. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/instrument-sans--e1-run-lanes.jpg",
+                            "label": "Instrument Sans sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans",
+                            "tags": ["Instrument Sans", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/instrument-sans--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-d567e10e2095",
+                    "rationale": "Grotesca leve e limpa, ar suíço. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "hanken-grotesk--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/hanken-grotesk--a1-swarm-volume.jpg",
+                            "label": "Hanken Grotesk sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/hanken-grotesk",
+                            "direction": "Hanken Grotesk",
+                            "tags": ["Hanken Grotesk", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/hanken-grotesk--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-e66521633948",
+                    "rationale": "Grotesca leve e limpa, ar suíço. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "hanken-grotesk--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/hanken-grotesk--b3-light-horizon.jpg",
+                            "label": "Hanken Grotesk sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/hanken-grotesk",
+                            "direction": "Hanken Grotesk",
+                            "tags": ["Hanken Grotesk", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/hanken-grotesk--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-e0aa750c94a3",
+                    "rationale": "Grotesca leve e limpa, ar suíço. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "hanken-grotesk--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/hanken-grotesk--e1-run-lanes.jpg",
+                            "label": "Hanken Grotesk sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/hanken-grotesk",
+                            "direction": "Hanken Grotesk",
+                            "tags": ["Hanken Grotesk", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/hanken-grotesk--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-159e9f28bbe3",
+                    "rationale": "Geométrica arredondada, mais amigável. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "manrope--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/manrope--a1-swarm-volume.jpg",
+                            "label": "Manrope sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/manrope",
+                            "direction": "Manrope",
+                            "tags": ["Manrope", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/manrope--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-69ce03d31b23",
+                    "rationale": "Geométrica arredondada, mais amigável. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "manrope--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/manrope--b3-light-horizon.jpg",
+                            "label": "Manrope sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/manrope",
+                            "direction": "Manrope",
+                            "tags": ["Manrope", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/manrope--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-daa14df6f6f0",
+                    "rationale": "Geométrica arredondada, mais amigável. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "manrope--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/manrope--e1-run-lanes.jpg",
+                            "label": "Manrope sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/manrope",
+                            "direction": "Manrope",
+                            "tags": ["Manrope", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/manrope--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-951ec95cb2ce",
+                    "rationale": "Grotesca contemporânea, aberta e calma. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/onest--a1-swarm-volume.jpg",
+                            "label": "Onest sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest",
+                            "tags": ["Onest", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/onest--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-6bb2e94959c1",
+                    "rationale": "Grotesca contemporânea, aberta e calma. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/onest--b3-light-horizon.jpg",
+                            "label": "Onest sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest",
+                            "tags": ["Onest", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/onest--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-9129c7b46fe7",
+                    "rationale": "Grotesca contemporânea, aberta e calma. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/onest--e1-run-lanes.jpg",
+                            "label": "Onest sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest",
+                            "tags": ["Onest", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/onest--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-50a75cb9e8a3",
+                    "rationale": "Grotesca de títulos, um pouco mais estreita e editorial. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "host-grotesk--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/host-grotesk--a1-swarm-volume.jpg",
+                            "label": "Host Grotesk sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/host-grotesk",
+                            "direction": "Host Grotesk",
+                            "tags": ["Host Grotesk", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/host-grotesk--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-8f5c70ed66eb",
+                    "rationale": "Grotesca de títulos, um pouco mais estreita e editorial. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "host-grotesk--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/host-grotesk--b3-light-horizon.jpg",
+                            "label": "Host Grotesk sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/host-grotesk",
+                            "direction": "Host Grotesk",
+                            "tags": ["Host Grotesk", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/host-grotesk--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-f64b0c3b4e4b",
+                    "rationale": "Grotesca de títulos, um pouco mais estreita e editorial. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "host-grotesk--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/host-grotesk--e1-run-lanes.jpg",
+                            "label": "Host Grotesk sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/host-grotesk",
+                            "direction": "Host Grotesk",
+                            "tags": ["Host Grotesk", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/host-grotesk--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-48f640c65cd2",
+                    "rationale": "Grotesca com DNA de mono, mais técnica e característica. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "space-grotesk--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/space-grotesk--a1-swarm-volume.jpg",
+                            "label": "Space Grotesk sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/space-grotesk",
+                            "direction": "Space Grotesk",
+                            "tags": ["Space Grotesk", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/space-grotesk--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-d10924476047",
+                    "rationale": "Grotesca com DNA de mono, mais técnica e característica. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "space-grotesk--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/space-grotesk--b3-light-horizon.jpg",
+                            "label": "Space Grotesk sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/space-grotesk",
+                            "direction": "Space Grotesk",
+                            "tags": ["Space Grotesk", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/space-grotesk--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-b79a0f08816f",
+                    "rationale": "Grotesca com DNA de mono, mais técnica e característica. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "space-grotesk--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/space-grotesk--e1-run-lanes.jpg",
+                            "label": "Space Grotesk sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/space-grotesk",
+                            "direction": "Space Grotesk",
+                            "tags": ["Space Grotesk", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/space-grotesk--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-28c8056c1ab3",
+                    "rationale": "Grotesca de engenharia, com Plex Mono de par. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ibm-plex-sans--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/ibm-plex-sans--a1-swarm-volume.jpg",
+                            "label": "IBM Plex Sans sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/ibm-plex-sans",
+                            "direction": "IBM Plex Sans",
+                            "tags": ["IBM Plex Sans", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/ibm-plex-sans--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-8771fe70a04f",
+                    "rationale": "Grotesca de engenharia, com Plex Mono de par. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ibm-plex-sans--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/ibm-plex-sans--b3-light-horizon.jpg",
+                            "label": "IBM Plex Sans sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/ibm-plex-sans",
+                            "direction": "IBM Plex Sans",
+                            "tags": ["IBM Plex Sans", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/ibm-plex-sans--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-f15789bc2bd1",
+                    "rationale": "Grotesca de engenharia, com Plex Mono de par. OFL. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ibm-plex-sans--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/ibm-plex-sans--e1-run-lanes.jpg",
+                            "label": "IBM Plex Sans sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/ibm-plex-sans",
+                            "direction": "IBM Plex Sans",
+                            "tags": ["IBM Plex Sans", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/ibm-plex-sans--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-9df8743d84ae",
+                    "rationale": "Tudo em mono, título incluído. Puxa para terminal. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist-mono--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/geist-mono--a1-swarm-volume.jpg",
+                            "label": "Geist Mono sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist-mono",
+                            "direction": "Geist Mono",
+                            "tags": ["Geist Mono", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/geist-mono--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 32,
+                    "ref": "r-2c14e5749e26",
+                    "rationale": "Tudo em mono, título incluído. Puxa para terminal. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist-mono--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/geist-mono--b3-light-horizon.jpg",
+                            "label": "Geist Mono sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist-mono",
+                            "direction": "Geist Mono",
+                            "tags": ["Geist Mono", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/geist-mono--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 33,
+                    "ref": "r-b50604c5b4d7",
+                    "rationale": "Tudo em mono, título incluído. Puxa para terminal. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist-mono--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/geist-mono--e1-run-lanes.jpg",
+                            "label": "Geist Mono sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist-mono",
+                            "direction": "Geist Mono",
+                            "tags": ["Geist Mono", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/geist-mono--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 34,
+                    "ref": "r-cbfcc9ad0c38",
+                    "rationale": "Só como prévia de uma neo-grotesca suíça. As equivalentes pagas seriam Neue Montreal, Suisse Int'l ou Söhne, que precisam de licença. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "system-helvetica--a1-swarm-volume",
+                            "image": "/references/compozy-type-on-graphics/system-helvetica--a1-swarm-volume.jpg",
+                            "label": "Helvetica Neue sobre enxame",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://www.myfonts.com/collections/neue-helvetica-font-linotype",
+                            "direction": "Helvetica Neue",
+                            "tags": ["Helvetica Neue", "enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/system-helvetica--a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 35,
+                    "ref": "r-240e76a7d95a",
+                    "rationale": "Só como prévia de uma neo-grotesca suíça. As equivalentes pagas seriam Neue Montreal, Suisse Int'l ou Söhne, que precisam de licença. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "system-helvetica--b3-light-horizon",
+                            "image": "/references/compozy-type-on-graphics/system-helvetica--b3-light-horizon.jpg",
+                            "label": "Helvetica Neue sobre horizonte de luz",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://www.myfonts.com/collections/neue-helvetica-font-linotype",
+                            "direction": "Helvetica Neue",
+                            "tags": ["Helvetica Neue", "horizonte de luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/system-helvetica--b3-light-horizon.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 36,
+                    "ref": "r-a499f7e97437",
+                    "rationale": "Só como prévia de uma neo-grotesca suíça. As equivalentes pagas seriam Neue Montreal, Suisse Int'l ou Söhne, que precisam de licença. O wordmark ao lado do símbolo também está nesta fonte, para ver como ficaria.",
+                    "extra": {
+                        "legacy": {
+                            "id": "system-helvetica--e1-run-lanes",
+                            "image": "/references/compozy-type-on-graphics/system-helvetica--e1-run-lanes.jpg",
+                            "label": "Helvetica Neue sobre raias de execução",
+                            "app": "Teste de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://www.myfonts.com/collections/neue-helvetica-font-linotype",
+                            "direction": "Helvetica Neue",
+                            "tags": ["Helvetica Neue", "raias de execução"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/out/system-helvetica--e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "448b12ee4296e0aa6cc0271d326f89cd56d1f38f3a3a890fee101895c024b7f0",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "1e4bb52c-8376-4327-abc2-bfd8234699f3",
+            "round": 1,
+            "ref": "r-c6155de5496e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:26:27.315Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fd41e3a5-1534-4dc4-9ccf-ff30628dadc7",
+            "round": 1,
+            "ref": "r-51cf138b97c5",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:26:29.381Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ccf7bdf7-73be-459c-82cb-68d45886d6d5",
+            "round": 1,
+            "ref": "r-9be10b4a3d4b",
+            "answer": "no",
+            "note": "a barra vertical final deveria estar mais encostada no canto",
+            "implicit": false,
+            "at": "2026-11-08T02:26:53.623Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f8bd9f94-fe8c-4a06-a6e1-d1594928e848",
+            "round": 1,
+            "ref": "r-0f869e74ee5e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:00.681Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5991c1a8-3366-404d-b096-3c6009f7794c",
+            "round": 1,
+            "ref": "r-68e194b0405c",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:01.615Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a252f140-4380-4ab4-ab22-94b34ce802ba",
+            "round": 1,
+            "ref": "r-9656f3556e66",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:04.440Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "275cd7c0-cffb-4c2c-b9b9-b586f592623f",
+            "round": 1,
+            "ref": "r-92f75761ed79",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:06.607Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "14304d79-56c8-4560-a5a8-9d73ef1f2537",
+            "round": 1,
+            "ref": "r-71ea85cb5dfe",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:07.523Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "31ada16d-225b-4575-a11a-699e0182fda2",
+            "round": 1,
+            "ref": "r-9c8f76a868c1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:08.181Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "dc211083-943b-4c5e-9f4f-8ebf59eda593",
+            "round": 1,
+            "ref": "r-3b9ececa7692",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:15.448Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2422fd53-5df6-4d83-a053-a98f8a72deb8",
+            "round": 1,
+            "ref": "r-3f9285b5d23e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:16.281Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5a35854d-c2d9-4a6d-9569-3ce3d9d45241",
+            "round": 1,
+            "ref": "r-42ee11e773e4",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:16.598Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "4126c372-f650-4f1e-93b2-f0b3accdf2b4",
+            "round": 1,
+            "ref": "r-d567e10e2095",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:19.231Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "36ffebcf-6872-491b-9308-6cbadc6a1af8",
+            "round": 1,
+            "ref": "r-e66521633948",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:19.740Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "30bc9069-9961-4c65-a039-eb69dba1dac0",
+            "round": 1,
+            "ref": "r-e0aa750c94a3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:20.065Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8ecd2300-f3f3-435c-93a0-478806f3e1f1",
+            "round": 1,
+            "ref": "r-159e9f28bbe3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:29.807Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d45111c2-5183-4e81-a63a-3bbdfa621fad",
+            "round": 1,
+            "ref": "r-69ce03d31b23",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:30.231Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a80e9372-f7a2-41b8-a98d-fd04df6ba639",
+            "round": 1,
+            "ref": "r-daa14df6f6f0",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:30.457Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2914771a-d20f-40fd-94d5-01eebf60a02c",
+            "round": 1,
+            "ref": "r-951ec95cb2ce",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:38.840Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9249b2eb-8fb9-4c9e-bcbc-23bfd00e268c",
+            "round": 1,
+            "ref": "r-6bb2e94959c1",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:39.081Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ab441728-3da2-46d2-88ff-68d5b5e7d2e6",
+            "round": 1,
+            "ref": "r-9129c7b46fe7",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:39.515Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fb7de605-e218-43be-9261-5e6e746f5a72",
+            "round": 1,
+            "ref": "r-50a75cb9e8a3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:42.040Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "27771457-f16f-421a-91f2-bfa7c4ee5093",
+            "round": 1,
+            "ref": "r-8f5c70ed66eb",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:43.556Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0d21c5b1-72b8-403f-932d-02604d5f9fdf",
+            "round": 1,
+            "ref": "r-f64b0c3b4e4b",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:44.640Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2ac05665-53c7-48ea-b79d-8293c296d317",
+            "round": 1,
+            "ref": "r-48f640c65cd2",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:46.064Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "202481b8-8505-445e-a068-2845c0c20193",
+            "round": 1,
+            "ref": "r-d10924476047",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:46.506Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "09a0c227-5ab5-4a3a-8ef2-8bdb8170f8ea",
+            "round": 1,
+            "ref": "r-b79a0f08816f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:46.973Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "03c0b4e5-1eeb-4c47-922b-cf4a9443448e",
+            "round": 1,
+            "ref": "r-28c8056c1ab3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:48.240Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5816e804-216a-450d-a0b5-1ae8e213df3c",
+            "round": 1,
+            "ref": "r-8771fe70a04f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:48.623Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0c97406e-59e8-44f1-8ffb-7e7adb8a81e4",
+            "round": 1,
+            "ref": "r-f15789bc2bd1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:51.289Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d7565c7f-bcd2-4422-83cc-9243e34a79d3",
+            "round": 1,
+            "ref": "r-9df8743d84ae",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:52.773Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e6197c83-35b5-4185-a903-4c90f413f1b7",
+            "round": 1,
+            "ref": "r-2c14e5749e26",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:53.373Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9f5d37a4-297b-4937-a16f-17a626859074",
+            "round": 1,
+            "ref": "r-b50604c5b4d7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:53.714Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6c85b19d-0117-4bf2-8bc8-9b6147e6a864",
+            "round": 1,
+            "ref": "r-cbfcc9ad0c38",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:55.948Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "482acd3e-8c91-4bc3-a238-1405acc6ac28",
+            "round": 1,
+            "ref": "r-240e76a7d95a",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:56.248Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1bcace6c-b917-4a22-8f77-d69b6b632323",
+            "round": 1,
+            "ref": "r-a499f7e97437",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:27:56.615Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Tipografia",
+            "order": 302,
+            "description": "12 fontes em peso leve sobre 3 gráficos aprovados (enxame, raias, horizonte), com o mesmo layout de OG image.",
+            "collection": "compozy-type-on-graphics",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}

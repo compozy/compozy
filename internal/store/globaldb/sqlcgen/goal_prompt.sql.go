@@ -61,7 +61,7 @@ SET wait_deferrals = wait_deferrals + ?1,
 WHERE loop_run_id = ?4 AND generation = ?5
   AND node_id = ?6 AND item_index = ?7
   AND control_epoch = ?8 AND binding_epoch = ?9
-  AND phase = 'queued' AND task_run_id = ?10
+  AND phase = 'queued' AND execution_id = ?10
   AND queue_entry_id = ?11 AND prompt_id = ?12
 `
 
@@ -75,7 +75,7 @@ type AdvanceRejectedGoalCheckpointParams struct {
 	ItemIndex     int64          `json:"item_index"`
 	ControlEpoch  int64          `json:"control_epoch"`
 	BindingEpoch  sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID     sql.NullString `json:"task_run_id"`
+	ExecutionID   sql.NullString `json:"execution_id"`
 	QueueEntryID  sql.NullString `json:"queue_entry_id"`
 	PromptID      sql.NullString `json:"prompt_id"`
 }
@@ -91,7 +91,7 @@ func (q *Queries) AdvanceRejectedGoalCheckpoint(ctx context.Context, arg Advance
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -116,7 +116,7 @@ SET control_epoch = control_epoch + 1, phase = 'terminal', goal_status = ?1,
 WHERE loop_run_id = ?7 AND generation = ?8
   AND node_id = ?9 AND item_index = ?10
   AND control_epoch = ?11 AND binding_epoch = ?12
-  AND task_run_id = ?13 AND queue_entry_id = ?14
+  AND execution_id = ?13 AND queue_entry_id = ?14
   AND prompt_id = ?15 AND phase IN ('queued','prompting','compacting','judging','persisting')
 `
 
@@ -133,7 +133,7 @@ type AdvanceRevokedGoalCheckpointParams struct {
 	ItemIndex          int64          `json:"item_index"`
 	ControlEpoch       int64          `json:"control_epoch"`
 	BindingEpoch       sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID          sql.NullString `json:"task_run_id"`
+	ExecutionID        sql.NullString `json:"execution_id"`
 	QueueEntryID       sql.NullString `json:"queue_entry_id"`
 	PromptID           sql.NullString `json:"prompt_id"`
 }
@@ -152,7 +152,7 @@ func (q *Queries) AdvanceRevokedGoalCheckpoint(ctx context.Context, arg AdvanceR
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -169,7 +169,7 @@ SET phase = 'awaiting_control', goal_status = 'paused', control_cause = ?1,
 WHERE loop_run_id = ?3 AND generation = ?4
   AND node_id = ?5 AND item_index = ?6
   AND control_epoch = ?7 AND binding_epoch = ?8
-  AND task_run_id = ?9 AND queue_entry_id = ?10
+  AND execution_id = ?9 AND queue_entry_id = ?10
   AND prompt_id = ?11 AND phase IN ('prompting','compacting','persisting')
 `
 
@@ -182,7 +182,7 @@ type CheckpointAmbiguousGoalPromptParams struct {
 	ItemIndex    int64          `json:"item_index"`
 	ControlEpoch int64          `json:"control_epoch"`
 	BindingEpoch sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID    sql.NullString `json:"task_run_id"`
+	ExecutionID  sql.NullString `json:"execution_id"`
 	QueueEntryID sql.NullString `json:"queue_entry_id"`
 	PromptID     sql.NullString `json:"prompt_id"`
 }
@@ -197,7 +197,7 @@ func (q *Queries) CheckpointAmbiguousGoalPrompt(ctx context.Context, arg Checkpo
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -209,7 +209,7 @@ func (q *Queries) CheckpointAmbiguousGoalPrompt(ctx context.Context, arg Checkpo
 
 const checkpointPreparedGoalPrompt = `-- name: CheckpointPreparedGoalPrompt :execrows
 UPDATE loop_goal_checkpoints
-SET phase = 'queued', task_run_id = ?1, queue_entry_id = ?2,
+SET phase = 'queued', execution_id = ?1, queue_entry_id = ?2,
     prompt_id = ?3, prompt_kind = ?4,
     prompt_attempt = ?5, session_id = ?6,
     binding_handle = ?7, binding_epoch = ?8,
@@ -222,7 +222,7 @@ WHERE loop_run_id = ?11 AND generation = ?12
 `
 
 type CheckpointPreparedGoalPromptParams struct {
-	TaskRunID              sql.NullString `json:"task_run_id"`
+	ExecutionID            sql.NullString `json:"execution_id"`
 	QueueEntryID           sql.NullString `json:"queue_entry_id"`
 	PromptID               sql.NullString `json:"prompt_id"`
 	PromptKind             sql.NullString `json:"prompt_kind"`
@@ -241,7 +241,7 @@ type CheckpointPreparedGoalPromptParams struct {
 
 func (q *Queries) CheckpointPreparedGoalPrompt(ctx context.Context, arg CheckpointPreparedGoalPromptParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, checkpointPreparedGoalPrompt,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 		arg.PromptKind,
@@ -455,7 +455,7 @@ func (q *Queries) InsertOpenGoalTurn(ctx context.Context, arg InsertOpenGoalTurn
 const insertPreparedGoalPromptQueue = `-- name: InsertPreparedGoalPromptQueue :exec
 INSERT INTO session_input_queue (
     id, session_id, status, mode, text, session_generation,
-    task_run_id, run_generation, attempt_count, enqueued_at, updated_at,
+    execution_id, run_generation, attempt_count, enqueued_at, updated_at,
     loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id,
     prompt_kind, prompt_attempt, operation_usage_base_tokens, dispatchable,
     runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, origin_class
@@ -475,7 +475,7 @@ type InsertPreparedGoalPromptQueueParams struct {
 	SessionID                string         `json:"session_id"`
 	Mode                     string         `json:"mode"`
 	Text                     string         `json:"text"`
-	TaskRunID                string         `json:"task_run_id"`
+	ExecutionID              string         `json:"execution_id"`
 	RunGeneration            sql.NullInt64  `json:"run_generation"`
 	EnqueuedAt               string         `json:"enqueued_at"`
 	UpdatedAt                string         `json:"updated_at"`
@@ -499,7 +499,7 @@ func (q *Queries) InsertPreparedGoalPromptQueue(ctx context.Context, arg InsertP
 		arg.SessionID,
 		arg.Mode,
 		arg.Text,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.RunGeneration,
 		arg.EnqueuedAt,
 		arg.UpdatedAt,
@@ -547,7 +547,7 @@ SET status = ?1, terminal_event_start_seq = ?2,
     terminal_tokens_used = ?9, terminal_at = CAST(?10 AS TEXT),
     failed_at = CASE WHEN ?1 = 'failed' THEN CAST(?10 AS TEXT) ELSE failed_at END,
     updated_at = CAST(?10 AS TEXT)
-WHERE id = ?11 AND loop_run_id = ?12 AND task_run_id = ?13
+WHERE id = ?11 AND loop_run_id = ?12 AND execution_id = ?13
   AND prompt_id = ?14 AND owner_kind = ?15
   AND owner_epoch = ?16 AND binding_epoch = ?17
   AND session_id = ?18 AND status IN ('dispatching','sent') AND terminal_at IS NULL
@@ -567,7 +567,7 @@ type PersistGoalQueueTerminalParams struct {
 	TerminalAt             string         `json:"terminal_at"`
 	ID                     string         `json:"id"`
 	LoopRunID              sql.NullString `json:"loop_run_id"`
-	TaskRunID              string         `json:"task_run_id"`
+	ExecutionID            string         `json:"execution_id"`
 	PromptID               sql.NullString `json:"prompt_id"`
 	OwnerKind              sql.NullString `json:"owner_kind"`
 	OwnerEpoch             sql.NullInt64  `json:"owner_epoch"`
@@ -590,7 +590,7 @@ func (q *Queries) PersistGoalQueueTerminal(ctx context.Context, arg PersistGoalQ
 		arg.TerminalAt,
 		arg.ID,
 		arg.LoopRunID,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.PromptID,
 		arg.OwnerKind,
 		arg.OwnerEpoch,
@@ -607,7 +607,7 @@ func (q *Queries) PersistGoalQueueTerminal(ctx context.Context, arg PersistGoalQ
 const recordGoalDriverAttached = `-- name: RecordGoalDriverAttached :execrows
 UPDATE session_input_queue
 SET status = 'sent', sent_at = CAST(?1 AS TEXT), updated_at = CAST(?2 AS TEXT)
-WHERE id = ?3 AND loop_run_id = ?4 AND task_run_id = ?5
+WHERE id = ?3 AND loop_run_id = ?4 AND execution_id = ?5
   AND prompt_id = ?6 AND owner_kind = ?7
   AND owner_epoch = ?8 AND binding_epoch = ?9
   AND session_id = ?10 AND status = 'dispatching'
@@ -619,7 +619,7 @@ type RecordGoalDriverAttachedParams struct {
 	UpdatedAt         string         `json:"updated_at"`
 	ID                string         `json:"id"`
 	LoopRunID         sql.NullString `json:"loop_run_id"`
-	TaskRunID         string         `json:"task_run_id"`
+	ExecutionID       string         `json:"execution_id"`
 	PromptID          sql.NullString `json:"prompt_id"`
 	OwnerKind         sql.NullString `json:"owner_kind"`
 	OwnerEpoch        sql.NullInt64  `json:"owner_epoch"`
@@ -634,7 +634,7 @@ func (q *Queries) RecordGoalDriverAttached(ctx context.Context, arg RecordGoalDr
 		arg.UpdatedAt,
 		arg.ID,
 		arg.LoopRunID,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.PromptID,
 		arg.OwnerKind,
 		arg.OwnerEpoch,
@@ -656,7 +656,7 @@ SET status = 'failed', dispatchable = 0, terminal_kind = 'rejected-before-submit
     failed_at = CAST(?3 AS TEXT), failure_summary = ?4,
     updated_at = CAST(?5 AS TEXT)
 WHERE id = ?6 AND loop_run_id = ?7 AND prompt_id = ?8
-  AND task_run_id = ?9 AND owner_kind = 'goal'
+  AND execution_id = ?9 AND owner_kind = 'goal'
   AND owner_epoch = ?10 AND binding_epoch = ?11
   AND status = 'queued' AND terminal_at IS NULL AND dispatch_token_hash IS NULL
 `
@@ -670,7 +670,7 @@ type RejectPreparedGoalQueueRowParams struct {
 	ID                 string         `json:"id"`
 	LoopRunID          sql.NullString `json:"loop_run_id"`
 	PromptID           sql.NullString `json:"prompt_id"`
-	TaskRunID          string         `json:"task_run_id"`
+	ExecutionID        string         `json:"execution_id"`
 	OwnerEpoch         sql.NullInt64  `json:"owner_epoch"`
 	BindingEpoch       sql.NullInt64  `json:"binding_epoch"`
 }
@@ -685,7 +685,7 @@ func (q *Queries) RejectPreparedGoalQueueRow(ctx context.Context, arg RejectPrep
 		arg.ID,
 		arg.LoopRunID,
 		arg.PromptID,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.OwnerEpoch,
 		arg.BindingEpoch,
 	)
@@ -742,7 +742,7 @@ SET phase = 'compacting', updated_at = CAST(?1 AS TEXT)
 WHERE loop_run_id = ?2 AND generation = ?3
   AND node_id = ?4 AND item_index = ?5
   AND control_epoch = ?6 AND binding_epoch = ?7
-  AND phase = 'queued' AND task_run_id = ?8
+  AND phase = 'queued' AND execution_id = ?8
   AND queue_entry_id = ?9 AND prompt_id = ?10
 `
 
@@ -754,7 +754,7 @@ type StartGoalCompactionCheckpointParams struct {
 	ItemIndex    int64          `json:"item_index"`
 	ControlEpoch int64          `json:"control_epoch"`
 	BindingEpoch sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID    sql.NullString `json:"task_run_id"`
+	ExecutionID  sql.NullString `json:"execution_id"`
 	QueueEntryID sql.NullString `json:"queue_entry_id"`
 	PromptID     sql.NullString `json:"prompt_id"`
 }
@@ -768,7 +768,7 @@ func (q *Queries) StartGoalCompactionCheckpoint(ctx context.Context, arg StartGo
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -784,7 +784,7 @@ SET phase = 'prompting', turns_used = ?1, updated_at = CAST(?2 AS TEXT)
 WHERE loop_run_id = ?3 AND generation = ?4
   AND node_id = ?5 AND item_index = ?6
   AND control_epoch = ?7 AND binding_epoch = ?8
-  AND phase = 'queued' AND task_run_id = ?9
+  AND phase = 'queued' AND execution_id = ?9
   AND queue_entry_id = ?10 AND prompt_id = ?11
 `
 
@@ -797,7 +797,7 @@ type StartGoalWorkCheckpointParams struct {
 	ItemIndex    int64          `json:"item_index"`
 	ControlEpoch int64          `json:"control_epoch"`
 	BindingEpoch sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID    sql.NullString `json:"task_run_id"`
+	ExecutionID  sql.NullString `json:"execution_id"`
 	QueueEntryID sql.NullString `json:"queue_entry_id"`
 	PromptID     sql.NullString `json:"prompt_id"`
 }
@@ -812,7 +812,7 @@ func (q *Queries) StartGoalWorkCheckpoint(ctx context.Context, arg StartGoalWork
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -828,7 +828,7 @@ SET status = 'failed', terminal_kind = 'ambiguous', terminal_reason_code = ?1,
     terminal_tokens_reported = 0, terminal_tokens_used = NULL,
     terminal_at = CAST(?2 AS TEXT), failed_at = CAST(?3 AS TEXT),
     failure_summary = ?4, updated_at = CAST(?5 AS TEXT)
-WHERE id = ?6 AND loop_run_id = ?7 AND task_run_id = ?8
+WHERE id = ?6 AND loop_run_id = ?7 AND execution_id = ?8
   AND prompt_id = ?9 AND owner_kind = ?10
   AND owner_epoch = ?11 AND binding_epoch = ?12
   AND status IN ('dispatching','sent') AND terminal_at IS NULL
@@ -842,7 +842,7 @@ type TerminalizeClaimedGoalRevocationParams struct {
 	UpdatedAt          string         `json:"updated_at"`
 	ID                 string         `json:"id"`
 	LoopRunID          sql.NullString `json:"loop_run_id"`
-	TaskRunID          string         `json:"task_run_id"`
+	ExecutionID        string         `json:"execution_id"`
 	PromptID           sql.NullString `json:"prompt_id"`
 	OwnerKind          sql.NullString `json:"owner_kind"`
 	OwnerEpoch         sql.NullInt64  `json:"owner_epoch"`
@@ -858,7 +858,7 @@ func (q *Queries) TerminalizeClaimedGoalRevocation(ctx context.Context, arg Term
 		arg.UpdatedAt,
 		arg.ID,
 		arg.LoopRunID,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.PromptID,
 		arg.OwnerKind,
 		arg.OwnerEpoch,
@@ -877,7 +877,7 @@ SET status = 'canceled', terminal_kind = 'control-fenced',
     terminal_tokens_reported = 0, terminal_tokens_used = NULL,
     terminal_at = CAST(?3 AS TEXT), canceled_at = CAST(?4 AS TEXT),
     updated_at = CAST(?5 AS TEXT)
-WHERE id = ?6 AND loop_run_id = ?7 AND task_run_id = ?8
+WHERE id = ?6 AND loop_run_id = ?7 AND execution_id = ?8
   AND prompt_id = ?9 AND owner_kind = ?10
   AND owner_epoch = ?11 AND binding_epoch = ?12
   AND status = 'queued' AND dispatchable = 0 AND terminal_at IS NULL
@@ -891,7 +891,7 @@ type TerminalizePreparedGoalRevocationParams struct {
 	UpdatedAt           string         `json:"updated_at"`
 	ID                  string         `json:"id"`
 	LoopRunID           sql.NullString `json:"loop_run_id"`
-	TaskRunID           string         `json:"task_run_id"`
+	ExecutionID         string         `json:"execution_id"`
 	PromptID            sql.NullString `json:"prompt_id"`
 	OwnerKind           sql.NullString `json:"owner_kind"`
 	OwnerEpoch          sql.NullInt64  `json:"owner_epoch"`
@@ -907,7 +907,7 @@ func (q *Queries) TerminalizePreparedGoalRevocation(ctx context.Context, arg Ter
 		arg.UpdatedAt,
 		arg.ID,
 		arg.LoopRunID,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.PromptID,
 		arg.OwnerKind,
 		arg.OwnerEpoch,
@@ -1070,17 +1070,17 @@ func (q *Queries) UpdatePreparedGoalQueueFence(ctx context.Context, arg UpdatePr
 	return result.RowsAffected()
 }
 
-const validateGoalPromptTaskRun = `-- name: ValidateGoalPromptTaskRun :one
-SELECT 1 FROM task_runs WHERE id = ?1 AND loop_run_id = ?2
+const validateGoalPromptExecution = `-- name: ValidateGoalPromptExecution :one
+SELECT 1 FROM loop_executions WHERE id = ?1 AND loop_run_id = ?2
 `
 
-type ValidateGoalPromptTaskRunParams struct {
-	ID        string         `json:"id"`
-	LoopRunID sql.NullString `json:"loop_run_id"`
+type ValidateGoalPromptExecutionParams struct {
+	ID        string `json:"id"`
+	LoopRunID string `json:"loop_run_id"`
 }
 
-func (q *Queries) ValidateGoalPromptTaskRun(ctx context.Context, arg ValidateGoalPromptTaskRunParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, validateGoalPromptTaskRun, arg.ID, arg.LoopRunID)
+func (q *Queries) ValidateGoalPromptExecution(ctx context.Context, arg ValidateGoalPromptExecutionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, validateGoalPromptExecution, arg.ID, arg.LoopRunID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

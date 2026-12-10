@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -53,7 +54,8 @@ func settingsProviderUsageSectionResponse(envelope settingspkg.SectionEnvelope) 
 
 func parseUpdateSettingsProviderUsageRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsProviderUsagePayload `json:"config"`
+		Config           *contract.SettingsProviderUsagePayload `json:"config"`
+		ExpectedRevision string                                 `json:"expected_revision"`
 	}
 	if err := decodeStrictJSONBody(c, &body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -94,5 +96,9 @@ func parseUpdateSettingsProviderUsageRequest(c *gin.Context) (settingspkg.Sectio
 		}
 		cfg.Providers[id] = provider
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, ProviderUsage: &cfg}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		ProviderUsage:    &cfg,
+	}, nil
 }

@@ -87,6 +87,9 @@ func TestNativeSessionScopedToolsRequireCallerSession(t *testing.T) {
 			`{}`,
 		},
 		{"Should refuse notify without a caller session", toolspkg.ToolIDNotify, `{"title":"t","body":"b"}`},
+		{"Should refuse agent_memory_add without a caller session", toolspkg.ToolIDAgentMemoryAdd, `{"text":"note"}`},
+		{"Should refuse agent_memory_replace without a caller session", toolspkg.ToolIDAgentMemoryReplace, `{"match":"old","text":"new"}`},
+		{"Should refuse agent_memory_remove without a caller session", toolspkg.ToolIDAgentMemoryRemove, `{"match":"note"}`},
 		{
 			"Should refuse agent_memory_search without a caller session",
 			toolspkg.ToolIDAgentMemorySearch,

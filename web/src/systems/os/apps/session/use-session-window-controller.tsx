@@ -28,7 +28,8 @@ import {
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { findComputerById, useComputers } from "@/systems/computers";
-import { alwaysOnMainInstance, useAgentInstances } from "@/systems/agent";
+import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
+import { useSessionPanelToggleShortcut } from "@/systems/session-panels/right-region";
 import type { WorktreePayload } from "@/systems/workspace";
 
 function toInspectorUsage(
@@ -95,6 +96,27 @@ function buildWorktreeTopbarProps(
   };
 }
 
+/**
+ * Whether the instances read tells if this session is an always-on main: the read succeeded and
+ * reached the session's profile. A profile the read did not ask for (another view, or an archived
+ * profile under the aggregate) or could not reach leaves the answer unknown.
+ */
+function alwaysOnClassificationKnown(
+  read: {
+    settled: boolean;
+    failed: boolean;
+    readProfiles: readonly string[];
+    unreadProfiles: readonly string[];
+  },
+  profile: string | null | undefined
+): boolean {
+  if (!read.settled || read.failed) return false;
+  if (!profile) return read.unreadProfiles.length === 0;
+  return read.readProfiles.includes(profile) && !read.unreadProfiles.includes(profile);
+}
+
+const NO_PANELS: readonly string[] = [];
+
 /** Coordinates session window reads and projects query state into inspector view models. */
 export function useSessionWindowController(input: {
   windowId: string;
@@ -109,6 +131,10 @@ export function useSessionWindowController(input: {
   onOpenOriginSource?: (sessionId: string) => void;
   /** The side chats head toggle, owned by the window's side chat host. */
   sideChatsControl?: React.ReactNode;
+  /** The extension panel toggles, after Side chats; owned by the panel host. */
+  panelsControl?: React.ReactNode;
+  /** The extension panels active on the session, in display order (`session.panel.toggle`). */
+  activePanelIds?: readonly string[];
 }) {
   const {
     windowId,
@@ -121,6 +147,8 @@ export function useSessionWindowController(input: {
     origin,
     onOpenOriginSource,
     sideChatsControl,
+    panelsControl,
+    activePanelIds = NO_PANELS,
   } = input;
   const promptRuntime = useSessionPromptRuntimeContext();
   const promptRuntimeSnapshot = useSelector(
@@ -135,6 +163,7 @@ export function useSessionWindowController(input: {
   });
   const inspector = useSessionInspectorState(sessionId);
   const review = useSessionReviewPanelState(sessionId);
+  useSessionPanelToggleShortcut({ windowId, sessionId, activePanelIds });
   const usageEnabled = liveDataEnabled || inspector.open;
   const sessionContext = useSessionContext(sessionId, workspaceId, session.state, {
     enabled: usageEnabled,
@@ -182,7 +211,8 @@ export function useSessionWindowController(input: {
     queuePrompt: controls.handleQueuePrompt,
   });
 
-  const instances = useAgentInstances(computerId);
+  const instancesRead = useAgentInstancesState(computerId);
+  const instances = instancesRead.instances;
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -217,6 +247,7 @@ export function useSessionWindowController(input: {
     reviewOpen: review.open,
     onReviewToggle: review.toggle,
     sideChatsControl,
+    panelsControl,
     sidebarOpen: sidebar.open,
     onSidebarToggle: sidebar.toggle,
     transportChip: <SessionTransportChip windowLive={liveDataEnabled} />,
@@ -249,6 +280,10 @@ export function useSessionWindowController(input: {
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
     alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
+    /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
+    alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
+    alwaysOnMainReadFailed:
+      instancesRead.failed || instancesRead.unreadProfiles.includes(session.profile_name),
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

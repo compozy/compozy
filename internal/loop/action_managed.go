@@ -5,7 +5,7 @@ import "context"
 // ActionPromptOwner is the complete CAS identity for one managed Goal prompt.
 type ActionPromptOwner struct {
 	LoopRunID     RunID
-	TaskRunID     string
+	ExecutionID   string
 	Generation    int
 	NodeID        NodeID
 	ItemIndex     int

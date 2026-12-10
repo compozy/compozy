@@ -6,11 +6,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/tools"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
+	mcpToolsCallMethod                   = "tools/call"
 	defaultHostedDiscoveryRefreshTimeout = 250 * time.Millisecond
 	defaultHostedPendingDiscoveryTTL     = 30 * time.Second
 )
@@ -20,18 +22,20 @@ type hostedProxyCatalog struct {
 	mu     sync.Mutex
 
 	threshold               int
+	deferBuiltins           bool
 	discoveryRefreshTimeout time.Duration
 	pendingDiscoveryTTL     time.Duration
 
-	catalog   tools.AdvertisedCatalog
-	search    *tools.Descriptor
-	listed    map[string]string
-	listedAt  map[string]uint64
-	deferred  map[tools.ToolID]*tools.ToolView
-	directory map[string]int
-	pending   map[tools.ToolID]time.Time
-	changed   chan struct{}
-	delivery  hostedListDelivery
+	catalog          tools.AdvertisedCatalog
+	search           *tools.Descriptor
+	listed           map[string]string
+	listedAt         map[string]uint64
+	deferred         map[tools.ToolID]*tools.ToolView
+	deferredBuiltins int
+	directory        map[string]int
+	pending          map[tools.ToolID]time.Time
+	changed          chan struct{}
+	delivery         hostedListDelivery
 }
 
 func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
@@ -43,9 +47,14 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 	}
 	return &hostedProxyCatalog{
 		threshold:               opts.ToolListThreshold,
+		deferBuiltins:           opts.DeferBuiltins,
 		discoveryRefreshTimeout: opts.DiscoveryRefreshTimeout,
 		pendingDiscoveryTTL:     opts.PendingDiscoveryTTL,
 	}
+}
+
+func (c *hostedProxyCatalog) budgeted() bool {
+	return c.threshold > 0 || c.deferBuiltins
 }
 
 func (c *hostedProxyCatalog) apply(
@@ -54,7 +63,7 @@ func (c *hostedProxyCatalog) apply(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	full := tools.NewAdvertisedCatalog(projection.Tools)
-	if c.threshold <= 0 {
+	if !c.budgeted() {
 		applyHostedTools(server, client, bindID, projection.Tools)
 	} else {
 		c.applyBudgetedListing(server, client, bindID, projection.Tools, full.Digest)
@@ -86,13 +95,54 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 	}
 }
 
+// callMiddleware reads the current projection once when a call names a tool that this proxy does not serve.
+// A prompt can grant tools just before the agent calls them, and the projection stream applies that change later.
+// The daemon still authorizes every call, so a refresh changes only discovery.
+func (c *hostedProxyCatalog) callMiddleware(
+	server *sdkmcp.Server, client HostedProxyClient, bindID string,
+) sdkmcp.Middleware {
+	return func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+			call, ok := req.(*sdkmcp.CallToolRequest)
+			if method == mcpToolsCallMethod && ok && call.Params != nil && !c.serves(server, call.Params.Name) {
+				c.refresh(ctx, server, client, bindID)
+			}
+			return next(ctx, method, req)
+		}
+	}
+}
+
+func (c *hostedProxyCatalog) serves(server *sdkmcp.Server, name string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.budgeted() {
+		_, listed := c.listed[name]
+		_, deferred := c.deferred[tools.ToolID(name)]
+		return listed || deferred
+	}
+	_, registered := hostedToolFingerprints(server)[name]
+	return registered
+}
+
+func (c *hostedProxyCatalog) refresh(
+	ctx context.Context, server *sdkmcp.Server, client HostedProxyClient, bindID string,
+) {
+	projection, err := client.HostedMCPProjection(ctx, bindID)
+	if err != nil {
+		slog.WarnContext(ctx, "mcp.hosted.call_refresh_failed",
+			"bind_id", bindID, "error", diagnostics.RedactAndBound(err.Error(), 1024))
+		return
+	}
+	c.apply(server, client, bindID, projection)
+}
+
 func (c *hostedProxyCatalog) listSnapshot(
 	ctx context.Context, next sdkmcp.MethodHandler, method string, req sdkmcp.Request,
 ) (sdkmcp.Result, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	result, err := next(ctx, method, req)
-	if err == nil && c.threshold > 0 {
+	if err == nil && c.budgeted() {
 		c.delivery.record(req, result)
 	}
 	return result, c.catalog.Digest, err

@@ -15,16 +15,19 @@ import (
 type CreateOptions struct {
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
-	ID             string
-	ProfileID      string
-	Name           string
-	Branch         string
-	BaseRef        string
-	ExistingBranch string
-	Path           string
-	Origin         Origin
-	RunID          string
-	RunNamespace   string
+	ID                string
+	ProfileID         string
+	Name              string
+	Branch            string
+	BaseRef           string
+	ExistingBranch    string
+	Path              string
+	Origin            Origin
+	RunID             string
+	RunNamespace      string
+	ExtensionOwner    string
+	DeferSetup        bool
+	skipBootstrapCopy bool
 }
 
 type RunWorktreeRequest struct {
@@ -139,28 +142,43 @@ func (s *Service) create(ctx context.Context, workspaceID string, options Create
 	}
 	defer release()
 
+	return s.createUnderLock(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) createUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, error) {
 	if err := s.insertPendingUnderLock(ctx, workspace, commonDir, &item, options); err != nil {
 		return nil, err
 	}
 	if err := s.materializePending(ctx, workspace, &item, options); err != nil {
-		// The caller receives this error, so a complete rollback frees the name
-		// for an exact retry.
-		cleanupCtx := context.WithoutCancel(ctx)
-		rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, item)
-		if rollbackErr != nil {
-			// Boot reconciliation retries the rollback the failed row records as incomplete.
-			return nil, errors.Join(err, rollbackErr, s.recordCreateFailure(cleanupCtx, item, err, rollbackErr))
-		}
-		deleteErr := s.store.DeletePending(cleanupCtx, item.WorkspaceID, item.ID)
-		s.logCreateFailure(cleanupCtx, item, err, nil, deleteErr)
-		if deleteErr == nil {
-			s.publishCatalogEvent(CatalogEventDeleted, item)
-		}
-		return nil, errors.Join(err, deleteErr)
+		return nil, s.failPendingCreate(ctx, workspace, commonDir, item, err)
 	}
-	s.invalidateDiscovery(workspaceID)
-	s.emit(ctx, EventCreated, item)
+	s.invalidateDiscovery(workspace.ID)
+	if !options.DeferSetup {
+		s.emit(ctx, EventCreated, item)
+	}
 	return &item, nil
+}
+
+func (s *Service) failPendingCreate(
+	ctx context.Context,
+	workspace Workspace,
+	commonDir string,
+	item Worktree,
+	cause error,
+) error {
+	cleanupCtx := context.WithoutCancel(ctx)
+	rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, item)
+	if rollbackErr != nil {
+		return errors.Join(cause, rollbackErr, s.recordCreateFailure(cleanupCtx, item, cause, rollbackErr))
+	}
+	deleteErr := s.store.DeletePending(cleanupCtx, item.WorkspaceID, item.ID)
+	s.logCreateFailure(cleanupCtx, item, cause, nil, deleteErr)
+	if deleteErr == nil {
+		s.publishCatalogEvent(CatalogEventDeleted, item)
+	}
+	return errors.Join(cause, deleteErr)
 }
 
 func (s *Service) prepareCreation(
@@ -290,7 +308,8 @@ func (s *Service) prepareCreate(
 		ID:        id, WorkspaceID: workspace.ID, Name: names.Directory, Branch: branch, Path: path,
 		State: StatePending, Origin: origin, SetupState: SetupNone, BaseRef: strings.TrimSpace(options.BaseRef),
 		RunID: strings.TrimSpace(options.RunID), RunNamespace: strings.TrimSpace(options.RunNamespace),
-		CreatedAt: now, UpdatedAt: now,
+		ExtensionOwner: options.ExtensionOwner,
+		CreatedAt:      now, UpdatedAt: now,
 	}, nil
 }
 
@@ -384,11 +403,24 @@ func (s *Service) materializePending(
 	if err := s.setPending(ctx, item, PhaseCopy); err != nil {
 		return err
 	}
-	if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
-		return err
+	if options.DeferSetup {
+		return nil
 	}
-	if err := s.setPending(ctx, item, PhaseSetup); err != nil {
-		return err
+	return s.completeBootstrap(ctx, workspace, item, explicitPath, !options.skipBootstrapCopy)
+}
+
+func (s *Service) completeBootstrap(
+	ctx context.Context, workspace Workspace, item *Worktree, explicitPath, copyFiles bool,
+) error {
+	if copyFiles {
+		if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
+			return err
+		}
+	}
+	if item.PendingPhase != PhaseSetup {
+		if err := s.setPending(ctx, item, PhaseSetup); err != nil {
+			return err
+		}
 	}
 	setupState, setupError := s.runSetup(ctx, workspace, *item, explicitPath)
 	completedAt := s.now().UTC()

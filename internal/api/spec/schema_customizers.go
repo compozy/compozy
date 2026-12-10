@@ -19,6 +19,7 @@ const (
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
+	reflect.TypeFor[contract.PromptOriginMeta]():              customizePromptOriginSchema,
 	reflect.TypeFor[contract.PromptStreamChunk](): func(schema *openapi3.Schema) {
 		schema.WithAnyAdditionalProperties()
 	},
@@ -143,8 +144,6 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.CreateSessionRequest]():           customizeCreateSessionRequestSchema,
 	reflect.TypeFor[contract.CreateWorkspaceRequest]():         customizeWorkspaceAgentNameSchema,
 	reflect.TypeFor[contract.UpdateWorkspaceRequest]():         customizeWorkspaceAgentNameSchema,
-	reflect.TypeFor[contract.CreateTaskRequest]():              customizeUserScopeInputSchema,
-	reflect.TypeFor[contract.CreateTaskChildRequest]():         customizeUserScopeInputSchema,
 	reflect.TypeFor[contract.CreateJobRequest]():               customizeJobAgentNameSchema,
 	reflect.TypeFor[contract.CreateTriggerRequest]():           customizeTriggerAgentNameSchema,
 	reflect.TypeFor[contract.SettingsDefaultsPayload]():        customizeSettingsDefaultsSchema,
@@ -156,8 +155,6 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	rawMessageType: func(schema *openapi3.Schema) {
 		*schema = *openapi3.NewSchema()
 	},
-	reflect.TypeFor[contract.TaskPayload]():        describeTaskBlockedReasonsProperty,
-	reflect.TypeFor[contract.TaskSummaryPayload](): describeTaskBlockedReasonsProperty,
 }
 
 func customizeClosedObjectSchema(schema *openapi3.Schema) {
@@ -177,4 +174,17 @@ func customizeSettingsShellAppearanceSchema(schema *openapi3.Schema) {
 			ref.Value.MaxLength = &maxLength
 		}
 	}
+}
+
+func customizeSchedulerDrainRequestSchema(schema *openapi3.Schema) {
+	if schema == nil || schema.Properties == nil {
+		return
+	}
+	timeoutSeconds := schema.Properties["timeout_seconds"]
+	if timeoutSeconds == nil || timeoutSeconds.Value == nil {
+		return
+	}
+	timeoutSeconds.Value.
+		WithMin(0).
+		WithMax(float64(contract.SchedulerDrainTimeoutMaxSeconds))
 }

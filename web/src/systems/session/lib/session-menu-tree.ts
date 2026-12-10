@@ -7,6 +7,7 @@
  */
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Clipboard,
   CopyPlus,
@@ -22,7 +23,11 @@ import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import type { SessionFolderPayload, SessionPayload } from "../types";
 import type { SessionCopyKind } from "./session-copy";
 import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
-import { isSubagentSession, sessionTreeParentId } from "./session-hierarchy";
+import {
+  isSettledSubagentSession,
+  isSubagentSession,
+  sessionTreeParentId,
+} from "./session-hierarchy";
 import { sessionIsInLater } from "./session-later";
 import {
   sessionBatchAction,
@@ -34,6 +39,7 @@ import {
   sessionLinkedWorkNode,
   type SessionMenuLinkedWork,
 } from "./session-menu-linked-work";
+import { sessionCanMoveToComputer } from "./session-move-state";
 import { sessionCanTakeOver } from "./session-reparent";
 import { isUserControllableSession } from "./session-running";
 
@@ -90,6 +96,12 @@ export interface SessionMenuInput {
   /** Other active profiles; Move to profile opens its dialog. */
   profileTargets?: readonly SessionMenuProfileTarget[];
   onMoveToProfile?: (session: SessionPayload, target: SessionMenuProfileTarget) => void;
+  /**
+   * Opens Continue on another computer. The host routes it to the Pro or link prompt or to the
+   * dialog (`sessionMoveEntry`), so the item shows for every session `sessionCanMoveToComputer`
+   * accepts. A browser on a hosted route passes no handler: moves start only on the controller.
+   */
+  onMoveToComputer?: (session: SessionPayload) => void;
   /** Opens the Move under… parent picker; absent where the host cannot move lineage. */
   onMoveUnder?: (session: SessionPayload) => void;
   /** Clear conversation, offered by the window that has this session open. */
@@ -99,6 +111,16 @@ export interface SessionMenuInput {
   onCopy: (text: string, kind: SessionCopyKind) => void;
   /** The agent catalog's display labels, so Copy title matches the row's title. */
   agentLabelOf?: SessionAgentLabelOf;
+  /** The session's listed parent is archived: an archived subagent session waits for it. */
+  parentArchived?: boolean;
+  /** The session moved to another computer: this copy is read-only (US-005). */
+  moved?: SessionMenuMoved | null;
+}
+
+export interface SessionMenuMoved {
+  targetName: string;
+  /** Opens the session where it runs now; absent when that computer is not reachable. */
+  onOpen?: () => void;
 }
 
 type ItemNode = Extract<MenuTreeNode, { kind: "item" }>;
@@ -284,7 +306,7 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
   const { onMoveUnder } = input;
   const live = isUserControllableSession(session) && session.archived_at === null;
   const targets = (input.profileTargets ?? []).filter(target => target.id !== session.profile_id);
-  const { onMoveToProfile } = input;
+  const { onMoveToProfile, onMoveToComputer } = input;
   const profile = sessionRowAction("move-to-profile", session);
   return {
     kind: "sub",
@@ -328,6 +350,9 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
             } as const,
           ]
         : []),
+      ...(onMoveToComputer && sessionCanMoveToComputer(session)
+        ? [verbNode(input, "move-to-computer", () => onMoveToComputer(session))]
+        : []),
       separator("move-order"),
       ...(layout ? orderNodes(input, layout) : []),
     ],
@@ -353,14 +378,13 @@ function lifecycleNodes(input: SessionMenuInput): MenuTreeNode[] {
       nodes.push(verbNode(input, "later", () => onMoveToLater(session)));
     }
   }
-  // A subagent session archives with its parent (ADR-005): no standalone verb.
-  if (!subagent) {
-    nodes.push(
-      archived
-        ? verbNode(input, "unarchive", () => actions.onUnarchive(session))
-        : verbNode(input, "archive", () => actions.onArchive(session))
-    );
-  }
+  // A subagent session archives on its own once settled; a working one archives with its parent.
+  // Its archived parent must unarchive first, so the subagent session does not offer it.
+  if (archived) {
+    if (!subagent || !input.parentArchived)
+      nodes.push(verbNode(input, "unarchive", () => actions.onUnarchive(session)));
+  } else if (!subagent || isSettledSubagentSession(session))
+    nodes.push(verbNode(input, "archive", () => actions.onArchive(session)));
   return nodes;
 }
 
@@ -378,8 +402,46 @@ function pinNodes(input: SessionMenuInput): MenuTreeNode[] {
     : [];
 }
 
+/**
+ * A moved copy keeps its read verbs, Open on target, Fork and Delete.
+ * Verbs the moved copy cannot take (Continue, Move, Unarchive) stay absent, never disabled.
+ */
+function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTreeNode[] {
+  const { session, actions, onFork } = input;
+  const reason = `This session moved to ${moved.targetName}.`;
+  return tidyMenuTree([
+    {
+      kind: "item",
+      id: "moved-reason",
+      label: reason,
+      icon: ArrowRight,
+      disabled: true,
+      closeOnClick: false,
+      testId: testIdOf(input, "moved-reason"),
+    },
+    ...(moved.onOpen
+      ? [
+          {
+            kind: "item",
+            id: "moved-open",
+            label: `Open on ${moved.targetName}`,
+            testId: testIdOf(input, "moved-open"),
+            onSelect: moved.onOpen,
+          } as const,
+        ]
+      : []),
+    separator("moved-read"),
+    verbNode(input, "rename", () => actions.onRename(session)),
+    copyNode(input),
+    ...(onFork ? [verbNode(input, "fork", () => onFork(session))] : []),
+    separator("danger"),
+    verbNode(input, "delete", () => actions.onDelete(session), { destructive: true }),
+  ]);
+}
+
 /** One session's menu: the same tree on a list row and a board card, `…` or right-click. */
 export function sessionMenuTree(input: SessionMenuInput): MenuTreeNode[] {
+  if (input.moved) return movedMenuTree(input, input.moved);
   const { session, actions, clear, linkedWork } = input;
   const user = isUserControllableSession(session);
   const { onMarkSeen } = actions;
@@ -391,7 +453,10 @@ export function sessionMenuTree(input: SessionMenuInput): MenuTreeNode[] {
       })
     : null;
   return tidyMenuTree([
-    ...(user ? [verbNode(input, "rename", () => actions.onRename(session))] : []),
+    // A subagent renames too: its roster title follows the child session's name.
+    ...(user || isSubagentSession(session)
+      ? [verbNode(input, "rename", () => actions.onRename(session))]
+      : []),
     copyNode(input),
     deriveNode(input),
     ...(linked ? [linked] : []),

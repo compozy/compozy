@@ -1,9 +1,10 @@
+import { use } from "react";
+
 import type { ComputerId } from "@/lib/computer-scope";
-import { useQuery } from "@tanstack/react-query";
+import type { ProviderModelPayload } from "@/systems/model-catalog";
+import type { ProviderSummary } from "@/systems/providers";
 
-import { allModelsListOptions } from "@/systems/model-catalog";
-import { providerListOptions } from "@/systems/providers";
-
+import { SessionRuntimeCatalogContext } from "./use-session-catalog-metadata";
 import type { SessionRuntimeEffective } from "../types";
 
 export interface SessionRuntimeLabel {
@@ -20,48 +21,93 @@ export interface SessionRuntimeLabel {
   next?: Omit<SessionRuntimeLabel, "next">;
 }
 
-/**
- * Names a session's effective runtime the way the runtime selector does: the
- * provider and model display names from the same shared catalog reads, and the
- * wire id only where the catalog has no name. Every row shares those two cached
- * reads, so a page of rows adds no request per row. `null` before the first bind.
- */
-export function useSessionRuntimeLabel(
-  effective:
-    | Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">
-    | null
-    | undefined,
-  computerId?: ComputerId
+type Runtime = Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">;
+
+const PROVIDER_NAMES = new WeakMap<readonly ProviderSummary[], Map<string, string>>();
+const MODEL_NAMES = new WeakMap<
+  readonly ProviderModelPayload[],
+  Map<string, Map<string, string>>
+>();
+
+function providerDisplayName(
+  providers: readonly ProviderSummary[] | undefined,
+  provider: string
+): string | undefined {
+  if (!providers || !provider) return undefined;
+  let index = PROVIDER_NAMES.get(providers);
+  if (!index) {
+    index = new Map();
+    for (const entry of providers) {
+      if (!index.has(entry.name)) {
+        const displayName = entry.display_name?.trim();
+        if (displayName) index.set(entry.name, displayName);
+      }
+    }
+    PROVIDER_NAMES.set(providers, index);
+  }
+  return index.get(provider);
+}
+
+function modelDisplayName(
+  models: readonly ProviderModelPayload[] | undefined,
+  provider: string,
+  model: string
+) {
+  if (!models || !provider || !model) return "";
+  let index = MODEL_NAMES.get(models);
+  if (!index) {
+    index = new Map();
+    for (const entry of models) {
+      let names = index.get(entry.provider_id);
+      if (!names) {
+        names = new Map();
+        index.set(entry.provider_id, names);
+      }
+      // Several sources can publish the same model. The first entry owns the label.
+      if (!names.has(entry.model_id)) names.set(entry.model_id, entry.display_name?.trim() ?? "");
+    }
+    MODEL_NAMES.set(models, index);
+  }
+  return index.get(provider)?.get(model) ?? "";
+}
+
+function runtimeLabel(
+  runtime: Runtime | null | undefined,
+  providerName?: string,
+  modelName?: string
 ): Omit<SessionRuntimeLabel, "next"> | null {
-  const provider = effective?.provider.trim() ?? "";
-  const model = effective?.model?.trim() ?? "";
-  const effort = effective?.reasoning_effort?.trim() ?? "";
-  const providerName = useQuery({
-    ...providerListOptions({ computerId }),
-    enabled: provider !== "",
-    select: data =>
-      data.providers.find(entry => entry.name === provider)?.display_name?.trim() ?? "",
-  }).data;
-  const modelName = useQuery({
-    ...allModelsListOptions({
-      view: "all",
-      computerId,
-      includeStale: true,
-      enabled: provider !== "" && model !== "",
-    }),
-    select: data =>
-      data.models
-        .find(entry => entry.provider_id === provider && entry.model_id === model)
-        ?.display_name?.trim() ?? "",
-  }).data;
-  if (provider === "") return null;
-  const providerLabel = providerName || provider;
-  const modelLabel = modelName || model;
-  return {
-    provider,
-    label: modelLabel
-      ? `${providerLabel} · ${[modelLabel, effort].filter(Boolean).join(" ")}`
-      : providerLabel,
-    model: modelLabel ? [modelLabel, effort].filter(Boolean).join(" ") : "",
-  };
+  const provider = runtime?.provider.trim();
+  if (!provider) return null;
+  const model = modelName || runtime?.model?.trim();
+  const effort = runtime?.reasoning_effort?.trim();
+  const label = providerName || provider;
+  const modelLabel = model && effort ? `${model} ${effort}` : (model ?? "");
+  return { provider, label: modelLabel ? `${label} · ${modelLabel}` : label, model: modelLabel };
+}
+
+/** Read the current and pending labels from the catalogs on the session's computer. */
+export function useSessionRuntimeLabel(
+  current: Runtime | null | undefined,
+  computerId?: ComputerId,
+  next?: Runtime
+): SessionRuntimeLabel | null {
+  const provider = current?.provider.trim() ?? "";
+  const nextProvider = next?.provider.trim() ?? "";
+  const model = current?.model?.trim() ?? "";
+  const nextModel = next?.model?.trim() ?? "";
+  const hasProvider = Boolean(provider || nextProvider);
+  const hasModel = Boolean((provider && model) || (nextProvider && nextModel));
+  const useRuntimeCatalog = use(SessionRuntimeCatalogContext);
+  const { providers, models } = useRuntimeCatalog(computerId, { hasProvider, hasModel });
+  const label = runtimeLabel(
+    current,
+    providerDisplayName(providers, provider),
+    modelDisplayName(models, provider, model)
+  );
+  const pending = runtimeLabel(
+    next,
+    providerDisplayName(providers, nextProvider),
+    modelDisplayName(models, nextProvider, nextModel)
+  );
+  return label && pending ? { ...label, next: pending } : label;
 }

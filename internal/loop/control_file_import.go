@@ -78,7 +78,7 @@ func fileImportOutputRef(parse dsl.FileParseKind, path string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("loop: read file-import %q: %w", path, err)
 		}
-		payload = map[string]any{"text": string(data)}
+		payload = map[string]any{resultTextKey: string(data)}
 	default:
 		return "", fmt.Errorf("%w: %s", ErrValidation, fileImportParseRequiredMessage)
 	}

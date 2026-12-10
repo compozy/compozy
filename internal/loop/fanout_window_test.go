@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // Invariant: a fan-out window materializes the lowest pending indexes exactly once and never exceeds max_parallel.
@@ -88,7 +87,7 @@ func TestApplyStrategyLaneCancellationsShouldRecordNeverStartedLanes(t *testing.
 		Generation: 1, NodeID: "work", ItemIndex: 0, Status: generationOutputRunning,
 		SessionID: "session-0", Epoch: 3,
 	}}
-	plan := task.CoordinatorCompletionPlan{Snapshot: task.GenerationSnapshot{Payload: GenerationSnapshotPayload{}}}
+	plan := CoordinatorCompletionPlan{Snapshot: GenerationSnapshot{Payload: GenerationSnapshotPayload{}}}
 	if err := applyStrategyLaneCancellations(eval, &plan, "fan", []int{0, 1, 2}, &outputs); err != nil {
 		t.Fatalf("applyStrategyLaneCancellations() error = %v", err)
 	}
@@ -100,7 +99,7 @@ func TestApplyStrategyLaneCancellationsShouldRecordNeverStartedLanes(t *testing.
 	for _, itemIndex := range []int{1, 2} {
 		got := byItem[generationOutputKey{nodeID: "work", itemIndex: itemIndex}]
 		if got.Status != generationOutputCanceled || got.OutputRef != strategyNeverStartedReasonCode ||
-			got.TaskRunID != "" {
+			got.ExecutionID != "" {
 			t.Fatalf("never-started lane %d = %#v", itemIndex, got)
 		}
 	}

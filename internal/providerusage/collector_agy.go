@@ -5,8 +5,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
+	stdjson "encoding/json"
 	"encoding/json/v2"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"runtime"
@@ -28,6 +30,9 @@ const (
 	windowsPlatform    = "windows"
 	// The Code Assist backend serves quota only to Antigravity clients; the suffix names this reader.
 	agyUserAgent = "antigravity compozy-provider-usage"
+	// The Antigravity CLI meters its models on the daily Code Assist backend; the production
+	// host answers the same calls with a separate, untouched quota and model catalog.
+	agyBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 )
 
 type AgyOption func(*AgyCollector)
@@ -44,7 +49,7 @@ var _ Collector = (*AgyCollector)(nil)
 
 func NewAgyCollector(options []CollectorOption, agyOptions ...AgyOption) *AgyCollector {
 	c := &AgyCollector{
-		collectorHTTP: newCollectorHTTP("https://cloudcode-pa.googleapis.com", options),
+		collectorHTTP: newCollectorHTTP(agyBaseURL, options),
 		keychain:      defaultAgyKeychain(),
 		platform:      runtime.GOOS,
 	}
@@ -197,15 +202,25 @@ func (c *AgyCollector) Collect(
 		return Snapshot{}, NewUsageError(ErrorCodeAuthMissing, agyProviderID)
 	}
 	snapshot := c.snapshot(t, Source{Kind: SourceKindOAuthHTTP, Label: "Antigravity CLI OAuth"})
-	snapshot.Account = &Account{Label: value.email, Plan: c.plan(ctx, value.token)}
+	plan, project := c.assist(ctx, value.token)
+	snapshot.Account = &Account{Label: value.email, Plan: plan}
 	var summary agyQuotaSummary
-	err = c.post(ctx, "/v1internal:retrieveUserQuotaSummary", value.token, "{}", &summary)
-	var windows []Window
-	if err == nil {
-		windows, err = summary.windows()
+	summaryErr := c.post(ctx, "/v1internal:retrieveUserQuotaSummary", value.token, "{}", &summary)
+	var summaryWindows []Window
+	if summaryErr == nil {
+		summaryWindows, summaryErr = summary.windows()
+	} else if usageErr, ok := errors.AsType[*UsageError](summaryErr); ok &&
+		usageErr.Code == ErrorCodeProviderRateLimited {
+		snapshot.Status, snapshot.Error, snapshot.MeasuredAt = usageErr.Status(), usageErr, nil
+		return snapshot, usageErr
 	}
-	if err != nil {
+	geminiCtx, cancelGemini := optionalAgyLookupContext(ctx, len(summaryWindows) > 0)
+	defer cancelGemini()
+	geminiWindows, geminiErr := c.geminiWindows(geminiCtx, value.token, project)
+	windows := mergeAgyWindows(summaryWindows, geminiWindows)
+	if len(windows) == 0 {
 		// The account and plan stay as fenced partial data; no quota was measured.
+		err = cmp.Or(summaryErr, geminiErr, error(NewUsageError(ErrorCodeParseError, agyLabel)))
 		usage := AsUsageError(err, agyLabel)
 		if usage.Code == ErrorCodeAuthScope {
 			usage = NewUsageError(ErrorCodeProviderUnavailable, agyLabel)
@@ -213,14 +228,30 @@ func (c *AgyCollector) Collect(
 		snapshot.Status, snapshot.Error, snapshot.MeasuredAt = usage.Status(), usage, nil
 		return snapshot, usage
 	}
+	for index := range windows {
+		if windows[index].UsedPercent != nil && *windows[index].UsedPercent == 0 {
+			windows[index].ResetsAt = nil
+		}
+	}
 	snapshot.Windows = windows
 	snapshot.Confidence = ConfidencePercentOnly
 	return snapshot, nil
 }
 
-// plan is display-only: a failed tier lookup leaves it empty while the quota summary decides status.
-func (c *AgyCollector) plan(ctx context.Context, token string) string {
+// optionalAgyLookupContext leaves headroom on the owning collection budget when a valid
+// summary already exists, so a slow optional Gemini lookup never prevents summary publication.
+func optionalAgyLookupContext(ctx context.Context, hasSummary bool) (context.Context, context.CancelFunc) {
+	if !hasSummary {
+		return ctx, func() {}
+	}
+	return withOptionalLookupBudget(ctx)
+}
+
+// assist is display/context metadata: a failed lookup leaves plan and project empty while
+// the quota endpoints decide status.
+func (c *AgyCollector) assist(ctx context.Context, token string) (string, string) {
 	var assist struct {
+		Project stdjson.RawMessage `json:"cloudaicompanionProject"`
 		Current *struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
@@ -231,98 +262,152 @@ func (c *AgyCollector) plan(ctx context.Context, token string) string {
 	}
 	body := `{"metadata":{"ideType":"ANTIGRAVITY","pluginType":"GEMINI"}}`
 	if c.post(ctx, "/v1internal:loadCodeAssist", token, body, &assist) != nil {
-		return ""
+		return "", ""
 	}
+	plan := ""
 	if assist.Paid != nil && assist.Paid.Name != "" {
-		return assist.Paid.Name
+		plan = assist.Paid.Name
+	} else if assist.Current != nil {
+		plan = cmp.Or(assist.Current.Name, assist.Current.ID)
 	}
-	if assist.Current != nil {
-		return cmp.Or(assist.Current.Name, assist.Current.ID)
+	project, projectErr := geminiProject(assist.Project)
+	if projectErr != nil {
+		project = ""
 	}
-	return ""
+	return plan, strings.TrimSpace(project)
 }
 
-type agyQuotaBucket struct {
-	ID        string   `json:"bucketId"`
-	Name      string   `json:"displayName"`
-	Window    string   `json:"window"`
-	Remaining *float64 `json:"remainingFraction"`
-	Disabled  bool     `json:"disabled"`
-	Reset     string   `json:"resetTime"`
+type agyAvailableModel struct {
+	DisplayName   string `json:"displayName"`
+	ModelProvider string `json:"modelProvider"`
+	Disabled      bool   `json:"disabled"`
+	IsInternal    bool   `json:"isInternal"`
+	QuotaInfo     *struct {
+		Remaining *float64 `json:"remainingFraction"`
+		Reset     string   `json:"resetTime"`
+	} `json:"quotaInfo"`
 }
 
-type agyQuotaSummary struct {
-	Buckets []agyQuotaBucket `json:"buckets"`
-	Groups  []struct {
-		Name    string           `json:"displayName"`
-		Buckets []agyQuotaBucket `json:"buckets"`
-	} `json:"groups"`
+type agyAvailableModelsResponse struct {
+	Models map[string]agyAvailableModel `json:"models"`
 }
 
-// windows maps each enabled bucket to one window; grouped buckets carry their group's name.
-func (summary agyQuotaSummary) windows() ([]Window, error) {
-	var result []Window
-	seen := map[string]struct{}{}
-	add := func(group string, bucket agyQuotaBucket) error {
-		if bucket.Disabled {
-			return nil
+func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
+	windows := map[string]Window{}
+	sawMalformed := false
+	for modelID, model := range resp.Models {
+		if model.Disabled || model.IsInternal || !isAgyGeminiModel(modelID, model) {
+			continue
 		}
-		window, err := agyWindow(group, bucket)
-		if err != nil {
-			return err
+		if model.QuotaInfo == nil {
+			continue
 		}
-		if _, duplicate := seen[window.ID]; duplicate {
-			return NewUsageError(ErrorCodeParseError, agyLabel)
+		fraction, ok := agyRemainingFraction(model.QuotaInfo.Remaining, model.QuotaInfo.Reset)
+		if !ok {
+			continue
 		}
-		seen[window.ID] = struct{}{}
-		result = append(result, window)
-		return nil
-	}
-	for _, bucket := range summary.Buckets {
-		if err := add("", bucket); err != nil {
-			return nil, err
+		remaining := *fraction
+		if !validCollectorPercent(remaining) || remaining > 1 {
+			sawMalformed = true
+			continue
 		}
-	}
-	for _, group := range summary.Groups {
-		for _, bucket := range group.Buckets {
-			if err := add(group.Name, bucket); err != nil {
-				return nil, err
+		slug := strings.Trim(collectorModelSlug.ReplaceAllString(strings.ToLower(modelID), "-"), "-")
+		if slug == "" {
+			continue
+		}
+		percent := math.Round((1-remaining)*10000) / 100
+		id := "model:" + slug
+		label := cmp.Or(strings.TrimSpace(model.DisplayName), strings.TrimSpace(modelID))
+		if previous, exists := windows[id]; !exists || percent > *previous.UsedPercent {
+			windows[id] = Window{
+				ID:          id,
+				Label:       label,
+				Kind:        WindowKindModel,
+				UsedPercent: &percent,
+				ResetsAt:    collectorReset(model.QuotaInfo.Reset),
 			}
 		}
 	}
-	if len(result) == 0 {
-		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+	if len(windows) == 0 {
+		if sawMalformed {
+			return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+		}
+		return nil, nil
 	}
-	slices.SortFunc(result, func(a, b Window) int { return cmp.Compare(a.ID, b.ID) })
+	result := make([]Window, 0, len(windows))
+	for _, w := range windows {
+		result = append(result, w)
+	}
+	sortAgyWindows(result)
 	return result, nil
 }
 
-func agyWindow(group string, bucket agyQuotaBucket) (Window, error) {
-	slug := strings.Trim(collectorModelSlug.ReplaceAllString(strings.ToLower(bucket.ID), "-"), "-")
-	if slug == "" {
-		return Window{}, NewUsageError(ErrorCodeParseError, agyLabel)
+func isAgyGeminiModel(modelID string, model agyAvailableModel) bool {
+	if strings.Contains(strings.ToUpper(model.ModelProvider), "GOOGLE") {
+		return true
 	}
-	// Known durations use the shared Session/Daily/Weekly labels; others keep the provider's name.
-	window := Window{Kind: WindowKindOther, Label: cmp.Or(bucket.Name, bucket.ID)}
-	if seconds, ok := agyWindowSeconds[strings.ToLower(bucket.Window)]; ok {
-		window = collectorWindow(seconds)
+	if strings.Contains(strings.ToLower(modelID), "gemini") {
+		return true
 	}
-	window.ID = "bucket:" + slug
-	window.ResetsAt = collectorReset(bucket.Reset)
-	if group != "" {
-		window.Label = group + " · " + window.Label
-	}
-	if bucket.Remaining == nil || !validCollectorPercent(*bucket.Remaining) || *bucket.Remaining > 1 {
-		return Window{}, NewUsageError(ErrorCodeParseError, agyLabel)
-	}
-	window.UsedPercent = new((1 - *bucket.Remaining) * 100)
-	return window, nil
+	return strings.Contains(strings.ToLower(model.DisplayName), "gemini")
 }
 
-var agyWindowSeconds = map[string]int64{
-	"5h":                     18000,
-	string(WindowKindDaily):  86400,
-	"1d":                     86400,
-	string(WindowKindWeekly): 604800,
-	"7d":                     604800,
+// geminiWindows reads Gemini quota windows from Antigravity's Code Assist endpoints.
+// fetchAvailableModels supplies per-model quotaInfo (including display names); when it
+// returns no Gemini windows and loadCodeAssist provided a project, retrieveUserQuota
+// supplies the fallback per-model buckets.
+func (c *AgyCollector) geminiWindows(ctx context.Context, token, project string) ([]Window, error) {
+	body := "{}"
+	if project != "" {
+		encoded, err := json.Marshal(struct {
+			Project string `json:"project"`
+		}{Project: project})
+		if err != nil {
+			return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+		}
+		body = string(encoded)
+	}
+	var available agyAvailableModelsResponse
+	modelsErr := c.post(ctx, "/v1internal:fetchAvailableModels", token, body, &available)
+	if modelsErr == nil {
+		windows, parseErr := available.geminiWindows()
+		if len(windows) > 0 {
+			return windows, nil
+		}
+		if parseErr != nil {
+			modelsErr = parseErr
+		}
+	}
+	if project == "" {
+		return nil, modelsErr
+	}
+	var quota geminiQuota
+	quotaErr := c.post(ctx, "/v1internal:retrieveUserQuota", token, body, &quota)
+	if quotaErr != nil {
+		return nil, cmp.Or(modelsErr, quotaErr)
+	}
+	windows, err := quota.windows()
+	if err != nil {
+		return nil, err
+	}
+	return windows, nil
+}
+
+func mergeAgyWindows(summaryWindows, geminiWindows []Window) []Window {
+	if len(summaryWindows) == 0 && len(geminiWindows) == 0 {
+		return nil
+	}
+	merged := make([]Window, 0, len(summaryWindows)+len(geminiWindows))
+	seen := make(map[string]struct{}, len(summaryWindows)+len(geminiWindows))
+	for _, list := range [][]Window{summaryWindows, geminiWindows} {
+		for _, w := range list {
+			if _, exists := seen[w.ID]; exists {
+				continue
+			}
+			seen[w.ID] = struct{}{}
+			merged = append(merged, w)
+		}
+	}
+	sortAgyWindows(merged)
+	return merged
 }

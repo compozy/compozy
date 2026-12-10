@@ -1,21 +1,12 @@
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
-import type { SessionPayload, SessionsResponse } from "../types";
+import type { SessionPayload } from "../types";
+import { sessionFromCatalogPages } from "./session-catalog-options";
 import { sessionKeys } from "./query-keys";
 import { sessionOpenPullRequestNumber } from "./session-pull-request";
 
 function isSessionPayload(value: unknown, sessionId: string): value is SessionPayload {
   return typeof value === "object" && value !== null && (value as SessionPayload).id === sessionId;
-}
-
-function sessionFromListPages(value: unknown, sessionId: string): SessionPayload | undefined {
-  const pages = (value as InfiniteData<SessionsResponse> | undefined)?.pages;
-  if (!Array.isArray(pages)) return undefined;
-  for (const page of pages) {
-    const match = page?.sessions?.find(session => session.id === sessionId);
-    if (match) return match;
-  }
-  return undefined;
 }
 
 /**
@@ -33,7 +24,7 @@ export function cachedSessionOpenPullRequestNumber(
     if (isSessionPayload(data, sessionId)) return sessionOpenPullRequestNumber(data);
   }
   for (const [, data] of queryClient.getQueriesData({ queryKey: sessionKeys.lists() })) {
-    const session = sessionFromListPages(data, sessionId);
+    const session = sessionFromCatalogPages(data, sessionId);
     if (session) return sessionOpenPullRequestNumber(session);
   }
   return null;

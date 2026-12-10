@@ -52,6 +52,11 @@ func (f MigrationProgressFunc) Report(progress MigrationProgress) {
 	}
 }
 
+type telemetryRelocationOptions struct {
+	deferInit     bool
+	privateTarget bool
+}
+
 // applyTelemetryRelocation is the migration owner for the two SQLite files.
 // Source rows are removed only after a FULL-synchronous target commit and exact
 // value verification. An interruption at either commit resumes idempotently.
@@ -61,7 +66,30 @@ func applyTelemetryRelocation(
 	path string,
 	version int64,
 	progress MigrationProgressFunc,
-) (retErr error) {
+) error {
+	return applyTelemetryRelocationUpTo(
+		ctx,
+		db,
+		path,
+		telemetrydb.Path(path),
+		version,
+		0,
+		progress,
+		telemetryRelocationOptions{},
+	)
+}
+
+// applyTelemetryRelocationUpTo advances db through telemetry relocation up to targetVersion
+// (or head when targetVersion <= 0) against an explicit targetPath so copy-then-swap Step 2
+// never mutates live telemetry before Step 6's commit point and never steps past N-1.
+func applyTelemetryRelocationUpTo(
+	ctx context.Context,
+	db *sql.DB,
+	corePath, targetPath string,
+	version, targetVersion int64,
+	progress MigrationProgressFunc,
+	opts telemetryRelocationOptions,
+) error {
 	if version == 0 {
 		if _, err := bootstrapGlobalTelemetry(ctx, db); err != nil {
 			return err
@@ -73,30 +101,69 @@ func applyTelemetryRelocation(
 		version = status.Version
 	}
 	if version >= telemetryMovedVersion {
-		pending, err := pendingTelemetryInitialization(ctx, db)
-		if err != nil {
-			return err
-		}
-		if pending {
-			if err := completeTelemetryInitialization(ctx, db, path); err != nil {
+		return applyTelemetryRelocationMoved(ctx, db, corePath, targetPath, version, targetVersion, opts)
+	}
+	if targetVersion > 0 && targetVersion < telemetryExportVersion {
+		return stepGlobalMigrationsUpTo(ctx, db, targetVersion)
+	}
+	return applyTelemetryRelocationExport(ctx, db, targetPath, version, targetVersion, progress, opts)
+}
+
+func applyTelemetryRelocationMoved(
+	ctx context.Context,
+	db *sql.DB,
+	corePath, targetPath string,
+	version, targetVersion int64,
+	opts telemetryRelocationOptions,
+) error {
+	pending, err := pendingTelemetryInitialization(ctx, db)
+	if err != nil {
+		return err
+	}
+	if pending {
+		if !opts.deferInit {
+			if err := completeTelemetryInitialization(ctx, db, corePath); err != nil {
+				return err
+			}
+			if err := requireTelemetryDestination(ctx, db, targetPath); err != nil {
 				return err
 			}
 		}
+	} else if err := requireTelemetryDestination(ctx, db, targetPath); err != nil {
+		return err
 	}
-	targetPath := telemetrydb.Path(path)
+	if targetVersion > 0 {
+		if version >= targetVersion {
+			return nil
+		}
+		return stepGlobalMigrationsUpTo(ctx, db, targetVersion)
+	}
+	return store.Apply(ctx, db, MigrationStream())
+}
+
+func applyTelemetryRelocationExport(
+	ctx context.Context,
+	db *sql.DB,
+	targetPath string,
+	version, targetVersion int64,
+	progress MigrationProgressFunc,
+	opts telemetryRelocationOptions,
+) (retErr error) {
 	if version >= telemetryExportVersion {
 		if err := requireTelemetryDestination(ctx, db, targetPath); err != nil {
 			return err
 		}
-	}
-	if version >= telemetryMovedVersion {
-		return store.Apply(ctx, db, MigrationStream())
 	}
 	target, err := telemetrydb.Open(ctx, targetPath)
 	if err != nil {
 		return err
 	}
 	defer func() { retErr = errors.Join(retErr, target.Close(context.WithoutCancel(ctx))) }()
+	if opts.privateTarget {
+		if err := enforcePrivateGlobalDBFiles(targetPath); err != nil {
+			return err
+		}
+	}
 	stepper, err := store.NewMigrationStepper(ctx, db, MigrationStream())
 	if err != nil {
 		return err
@@ -124,7 +191,23 @@ func applyTelemetryRelocation(
 	if progress != nil {
 		progress(MigrationProgress{Stage: MigrationStageTelemetryRelocation, Done: true})
 	}
+	if targetVersion > 0 {
+		if targetVersion <= telemetryMovedVersion {
+			return nil
+		}
+		_, err := stepper.UpTo(ctx, targetVersion)
+		return err
+	}
 	return store.Apply(ctx, db, MigrationStream())
+}
+
+func stepGlobalMigrationsUpTo(ctx context.Context, db *sql.DB, targetVersion int64) error {
+	stepper, err := store.NewMigrationStepper(ctx, db, MigrationStream())
+	if err != nil {
+		return err
+	}
+	_, err = stepper.UpTo(ctx, targetVersion)
+	return err
 }
 
 // The destination exists before the source freeze commits. Once export can have

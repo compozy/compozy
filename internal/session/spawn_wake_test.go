@@ -1070,7 +1070,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		h, parent, notifier := newAlwaysOnWakeHarness(t)
 		child := createAlwaysOnWakeChild(t, h, parent.ID)
 		_, err := h.manager.guardedStopWithCauseReceipt(t.Context(), child.ID, CauseClearConversation, "reset",
-			func(context.Context, *Info) error { return errStopDeclined }, nil)
+			&stopGuard{check: func(context.Context, *Info) error { return errStopDeclined }}, nil)
 		if !errors.Is(err, errStopDeclined) {
 			t.Fatalf("guarded reset=%v, want declined", err)
 		}

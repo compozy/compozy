@@ -19,6 +19,22 @@
             }
         },
         {
+            "entry_id": "compozy-upgrader",
+            "name": "CompozyOS Upgrader",
+            "description": "Zero-token CompozyOS release monitor and approval-gated safe upgrade agent.",
+            "published_at": "2026-12-04T03:55:10Z",
+            "install_slug": "filipemb/compozy-upgrader",
+            "tier": "community",
+            "format": "compozy",
+            "author": "Filipe Marinho Brito",
+            "repository": "https://github.com/filipemb/compozy-upgrader",
+            "x-compozy": {
+                "category": "development",
+                "featured": false,
+                "supersedes": []
+            }
+        },
+        {
             "entry_id": "context7",
             "name": "Context7",
             "description": "Fetch current, version-specific library documentation and code examples.",

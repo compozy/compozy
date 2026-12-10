@@ -16,12 +16,14 @@ vi.mock("@/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
 }));
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { filesAppPlace, filesAppRequestTarget } from "@/systems/files";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import type { CompozyShellBridge, OpenInEditorResult } from "@/systems/os/lib/desktop-shell-bridge";
+import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
 
-import { sessionReviewPanelStore } from "../../hooks/use-session-review-panel-state";
+import { sessionRightRegion } from "@/systems/session-panels/right-region";
 import { sessionKeys } from "../../lib/query-keys";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import type { SessionPayload } from "../../types";
@@ -348,7 +350,7 @@ describe("MessageMarkdown file paths", () => {
       instanceKey: WS,
       route: { pathname: `/files/${WS}`, search: {} },
     });
-    expect(sessionReviewPanelStore.getSnapshot().context.bySession[SID]?.open).not.toBe(true);
+    expect(sessionRightRegion(SID).kind).not.toBe("review");
     expect(openInEditor).not.toHaveBeenCalled();
 
     delete window.compozyShell;
@@ -582,6 +584,164 @@ describe("MessageMarkdown file paths", () => {
     expect(
       within(win.container).getAllByRole("button", { name: "Open b.txt in Files" })
     ).toHaveLength(2);
+  });
+
+  // Issue #2154. Invariant: Web UI (no window.compozyShell) talking to a native Windows daemon
+  // linkifies Windows drive/file:// paths instead of rendering "[blocked]", while keeping
+  // unsafe URLs blocked.
+  it("Should linkify Windows file paths in Web UI when daemon OS is Windows", async () => {
+    delete window.compozyShell;
+    const client = seededClient({ working_dir: "C:\\Users\\dev\\repo" });
+    client.setQueryData(workspaceKeys.detail(WS), {
+      workspace: { id: WS, root_dir: "C:\\Users\\dev\\repo" },
+    });
+    client.setQueryData(statusKeys.identity(), {
+      schema_version: 1,
+      daemon: {
+        pid: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "C:\\Users\\dev",
+        os: "windows",
+        version: "0.9.0",
+      },
+    });
+    const content =
+      "See [a.ts](C:\\Users\\dev\\repo\\src\\a.ts:12), [b.ts](file:///C:/Users/dev/repo/src/b.ts), [c.ts](src\\c.ts), `C:\\Users\\dev\\repo\\src\\d.ts`, and [bad](file://evil.host/x).";
+    const { container } = renderTranscript(<MessageMarkdown openPaths content={content} />, client);
+
+    expect(screen.getByRole("button", { name: "Open a.ts in Files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open b.ts in Files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open c.ts in Files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open d.ts in Files" })).toBeInTheDocument();
+    expect(container).toHaveTextContent("bad [blocked]");
+    expect(blockedSpans(container)).toHaveLength(1);
+
+    const before = viewerTarget()?.nonce;
+    fireEvent.click(screen.getByRole("button", { name: "Open a.ts in Files" }));
+    await waitFor(() => expect(viewerTarget()?.nonce).not.toBe(before));
+    expect(viewerTarget()).toMatchObject({ kind: "file", path: "src/a.ts", line: 12 });
+  });
+
+  it("Should detect Windows host in Web UI from daemon user_home_dir when daemon.os is absent", () => {
+    delete window.compozyShell;
+    const client = seededClient({ working_dir: "/repo" });
+    client.setQueryData(statusKeys.identity(), {
+      schema_version: 1,
+      daemon: {
+        pid: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "C:\\Users\\dev",
+        version: "0.8.0",
+      },
+    });
+    renderTranscript(
+      <MessageMarkdown openPaths content="Open [win](file:///C:/Users/dev/notes.md)." />,
+      client
+    );
+    expect(screen.getByRole("button", { name: "Open notes.md in Files" })).toBeInTheDocument();
+  });
+
+  // Issue #2154 (remote peer). Invariant: path flavor follows the session's target computer, not
+  // the local controller's platform or local daemon identity.
+  it("Should resolve remote peer transcripts using the target computer OS and metadata", () => {
+    const winPeerId = "comp-win-peer";
+    stubShell("linux");
+    const linuxControllerClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    linuxControllerClient.setQueryData(statusKeys.identity(), {
+      schema_version: 1,
+      daemon: {
+        pid: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "/home/linux",
+        os: "linux",
+        version: "0.9.0",
+      },
+    });
+    linuxControllerClient.setQueryData(statusKeys.identity(winPeerId), {
+      schema_version: 1,
+      daemon: {
+        pid: 2,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "C:\\Users\\win",
+        os: "windows",
+        version: "0.9.0",
+      },
+    });
+    linuxControllerClient.setQueryData(workspaceKeys.forComputer(winPeerId).detail(WS), {
+      workspace: { id: WS, root_dir: "C:\\Users\\win\\repo" },
+    });
+    linuxControllerClient.setQueryData(sessionKeys.forComputer(winPeerId).detail(WS, SID), {
+      id: SID,
+      workspace_id: WS,
+      working_dir: "C:\\Users\\win\\repo",
+    });
+
+    const remoteWin = renderTranscript(
+      <ComputerScopeContext value={winPeerId}>
+        <MessageMarkdown openPaths content={"Open [a.ts](C:\\Users\\win\\repo\\src\\a.ts:9)."} />
+      </ComputerScopeContext>,
+      linuxControllerClient
+    );
+    expect(
+      within(remoteWin.container).getByRole("button", { name: "Open a.ts in Files" })
+    ).toBeInTheDocument();
+    remoteWin.unmount();
+
+    const linuxPeerId = "comp-linux-peer";
+    stubShell("win32");
+    const winControllerClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    winControllerClient.setQueryData(statusKeys.identity(), {
+      schema_version: 1,
+      daemon: {
+        pid: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "C:\\Users\\win",
+        os: "windows",
+        version: "0.9.0",
+      },
+    });
+    winControllerClient.setQueryData(statusKeys.identity(linuxPeerId), {
+      schema_version: 1,
+      daemon: {
+        pid: 3,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "/home/linux",
+        os: "linux",
+        version: "0.9.0",
+      },
+    });
+    winControllerClient.setQueryData(workspaceKeys.forComputer(linuxPeerId).detail(WS), {
+      workspace: { id: WS, root_dir: "/srv/repo" },
+    });
+    winControllerClient.setQueryData(sessionKeys.forComputer(linuxPeerId).detail(WS, SID), {
+      id: SID,
+      workspace_id: WS,
+      working_dir: "/srv/repo",
+    });
+
+    const remoteLinux = renderTranscript(
+      <ComputerScopeContext value={linuxPeerId}>
+        <MessageMarkdown openPaths content={"See `C:\\Users\\a\\b.txt` on a Linux peer."} />
+      </ComputerScopeContext>,
+      winControllerClient
+    );
+    expect(within(remoteLinux.container).queryByRole("button")).toBeNull();
   });
 
   it("Should leave non-path inline code unchanged on desktop", () => {

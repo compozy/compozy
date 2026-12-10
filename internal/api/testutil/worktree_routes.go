@@ -13,8 +13,7 @@ func WorktreeRouteKeysFromGin(routes gin.RoutesInfo) []string {
 	keys := make([]string, 0)
 	for _, route := range routes {
 		if route.Path == "/api/worktrees/catalog-stream" ||
-			strings.HasPrefix(route.Path, "/api/workspaces/:workspace_id/worktrees") ||
-			route.Path == "/api/tasks/:id/execution-profile/worktree" {
+			strings.HasPrefix(route.Path, "/api/workspaces/:workspace_id/worktrees") {
 			keys = append(keys, route.Method+" "+route.Path)
 		}
 	}
@@ -33,7 +32,6 @@ func ExpectedWorktreeRouteKeys() []string {
 		"GET /api/workspaces/:workspace_id/worktrees/:worktree_id/status",
 		"GET /api/workspaces/:workspace_id/worktrees/:worktree_id/stream",
 		"GET /api/worktrees/catalog-stream",
-		"PATCH /api/tasks/:id/execution-profile/worktree",
 		"POST /api/workspaces/:workspace_id/worktrees",
 		"POST /api/workspaces/:workspace_id/worktrees/:worktree_id/cancel",
 		"POST /api/workspaces/:workspace_id/worktrees/:worktree_id/dismiss",

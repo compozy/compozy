@@ -50,6 +50,7 @@ const QUARANTINE_AGENT = "loop-run-quarantine-agent";
 
 const NEEDS_YOU_LOOP = "run-page-needs-you-e2e";
 const FANOUT_LOOP = "run-page-fanout-e2e";
+const LIVE_FANOUT_LOOP = "run-page-live-fanout-e2e";
 const QUARANTINE_LOOP = "run-page-quarantine-e2e";
 const EXHAUSTED_LOOP = "run-page-exhausted-e2e";
 const DONE_LOOP = "run-page-done-e2e";
@@ -212,6 +213,91 @@ const fanOutDefinition = (areas: readonly string[]): LoopDefinition => ({
       { from: "areas", to: "revisores" },
       { from: "revisores", to: "revisar" },
       { from: "revisar", to: "join" },
+    ],
+  } as LoopDefinition["graph"],
+  start: [{ kind: "http" }],
+});
+
+/**
+ * Wide fan-out paired with an operator-released running step so E2E-016 can
+ * deterministically inspect a live run and pulsing edge without racing fast
+ * transform workers.
+ */
+const liveFanOutDefinition = (areas: readonly string[]): LoopDefinition => ({
+  apiVersion: "compozy.loop/v1",
+  kind: "Loop",
+  meta: {
+    name: LIVE_FANOUT_LOOP,
+    description:
+      "Spreads one review across every named area, holds for release, then finalizes live.",
+    catalog: { category: "Testing" },
+  },
+  concurrency: "allow",
+  contract: contract(
+    "Review every area, join the results, and finalize.",
+    "nodes.finalize.status == 'succeeded'"
+  ),
+  graph: {
+    nodes: [
+      {
+        id: "areas",
+        class: "action",
+        kind: "transform",
+        params: { map: { values: { value: areas } } },
+        produces: { values: "array" },
+      },
+      {
+        id: "revisores",
+        class: "control",
+        kind: "fan-out",
+        collection: "{{ .nodes.areas.output.values }}",
+        bind_as: "area",
+        index_as: "area_index",
+        max_parallel: 16,
+        max_fan_out: 512,
+      },
+      {
+        id: "revisar",
+        class: "action",
+        kind: "transform",
+        params: { map: { area: { template: "{{ .area }}" } } },
+      },
+      { id: "join", class: "control", kind: "collect" },
+      {
+        id: "release",
+        class: "control",
+        kind: "ask",
+        params: {
+          prompt: "Continue to finalize?",
+          expect: {
+            type: "object",
+            required: ["decision"],
+            properties: { decision: { enum: ["continue"] } },
+          },
+          responders: { agents: "allow" },
+        },
+      },
+      {
+        id: "finalize",
+        class: "action",
+        kind: "run-agent",
+        params: {
+          agent: RETRY_AGENT,
+          prompt: "read healthy lifecycle",
+          output_schema: {
+            type: "object",
+            required: ["summary", "value"],
+            properties: { summary: { type: "string" }, value: { type: "string" } },
+          },
+        },
+      },
+    ],
+    edges: [
+      { from: "areas", to: "revisores" },
+      { from: "revisores", to: "revisar" },
+      { from: "revisar", to: "join" },
+      { from: "join", to: "release" },
+      { from: "release", to: "finalize" },
     ],
   } as LoopDefinition["graph"],
   start: [{ kind: "http" }],
@@ -564,6 +650,7 @@ interface RosterRead {
     node_id: string;
     item_index: number;
     state: string;
+    latest_execution_id?: string | null;
     attempts?: { attempt: number; state: string }[];
     usage?: { tokens: number } | null;
     cancellation?: { disposition: string; actor_kind?: string; actor_ref?: string } | null;
@@ -1090,10 +1177,16 @@ test.describe("Loop run page — two registers", () => {
     await appPage.getByTestId("loop-dag-node-quick").click();
     const panel = appPage.getByTestId("loop-node-panel");
     await expect(panel).toBeVisible();
-    await expect(panel.getByTestId("loop-node-panel-link-record")).toHaveAttribute(
-      "href",
-      /\/tasks\//
-    );
+    const recordTrigger = panel.getByTestId("loop-node-panel-link-record");
+    await expect(recordTrigger).toBeVisible();
+    await recordTrigger.click();
+    const executionSheet = appPage.getByTestId("loop-execution-sheet");
+    await expect(executionSheet).toBeVisible();
+    await expect(executionSheet.getByTestId("loop-execution-heading")).toContainText("Attempt 1");
+    await expect(executionSheet.getByTestId("loop-execution-result-section")).toBeVisible();
+    expect(new URL(appPage.url()).pathname).not.toMatch(/^\/tasks(?:\/|$)/);
+    await appPage.keyboard.press("Escape");
+    await expect(executionSheet).toBeHidden();
     // A node the run never took offers no links at all rather than a dead one.
     await appPage.getByTestId("loop-dag-node-thorough").click();
     await expect(panel.getByTestId("loop-node-panel-never")).toBeVisible();
@@ -1109,17 +1202,27 @@ test.describe("Loop run page — two registers", () => {
     const { runId, runPath } = await seedRun(
       appPage,
       runtime,
-      fanOutDefinition(areas),
-      FANOUT_LOOP
+      liveFanOutDefinition(areas),
+      LIVE_FANOUT_LOOP
     );
-    await waitForRun(runtime, runPath, detail => (detail.generations ?? []).length > 0);
+    await waitForRun(runtime, runPath, detail =>
+      (detail.requests ?? []).some(entry => entry.node_id === "release" && !entry.answered_at)
+    );
     // A real window to split beside: a fresh desktop has no tabs (#1799).
-    await appPage.goto(runtime.url("/tasks"), { waitUntil: "domcontentloaded" });
+    await appPage.goto(runtime.url("/automations"), { waitUntil: "domcontentloaded" });
     await expect(
-      appPage.locator('[data-testid^="os-window-"][data-app="tasks"]').first()
+      appPage.locator('[data-testid^="os-window-"][data-app="automations"]').first()
     ).toBeVisible();
     await openRun(appPage, runtime, runId);
     await openInspect(appPage, "graph");
+
+    // Release the parked gate while the graph is open so `finalize` enters a deterministic
+    // live running window and its incoming edge pulses on screen.
+    await runtime.requestJSON(`${runPath}/nodes/release/respond`, {
+      method: "POST",
+      body: JSON.stringify({ generation: 1, payload: { decision: "continue" } }),
+    });
+    await waitForRosterState(runtime, runPath, "finalize", "running");
 
     // Asserted while the daemon still calls the run live, so a pulse that only
     // ever appears on a finished run cannot satisfy this.
@@ -1137,6 +1240,7 @@ test.describe("Loop run page — two registers", () => {
     // Width is locatable: the lane scrolls, and scrolling moves it. Depth is a
     // different property and has its own case below.
     const dag = appPage.getByTestId("loop-run-dag");
+    await dag.evaluate(node => node.scrollTo({ left: 0, behavior: "instant" }));
     const before = await dag.evaluate(node => node.scrollLeft);
     await dag.evaluate(node => node.scrollBy({ left: node.clientWidth }));
     await expect.poll(async () => dag.evaluate(node => node.scrollLeft)).toBeGreaterThan(before);
@@ -1148,6 +1252,10 @@ test.describe("Loop run page — two registers", () => {
     await openInspect(appPage, "graph");
     await expect(appPage.getByTestId("loop-dag-edge-pulse")).toHaveCount(0);
     await expect(appPage.getByTestId("loop-dag-node-join")).toHaveAttribute(
+      "data-state",
+      "succeeded"
+    );
+    await expect(appPage.getByTestId("loop-dag-node-finalize")).toHaveAttribute(
       "data-state",
       "succeeded"
     );
@@ -1251,7 +1359,7 @@ test.describe("Loop run page — two registers", () => {
     await requeue.click();
     const requeueDialog = appPage.getByTestId("loop-node-control-dialog");
     await expect(requeueDialog).toBeVisible();
-    await requeueDialog.getByRole("button", { name: "Requeue lane" }).click();
+    await requeueDialog.getByRole("button", { name: "Retry step" }).click();
     await expect
       .poll(
         async () => {
@@ -1502,5 +1610,310 @@ test.describe("Loop run page — two registers", () => {
     for (const loopName of [DONE_LOOP, CANCELED_LOOP, EXHAUSTED_LOOP]) {
       await expect(outcomeOf(loopName)).not.toContainText("_");
     }
+  });
+
+  test("E2E-004 / E2E-007: LoopExecutionSheet switches attempts and byte-pages UTF-8 results without /tasks navigation", async ({
+    appPage,
+    runtime,
+  }) => {
+    test.slow();
+    const { runId, runPath } = await seedRun(appPage, runtime, doneDefinition, DONE_LOOP);
+    await waitForRun(runtime, runPath, detail => detail.run.status === "done");
+
+    const roster = await readRoster(runtime, runPath);
+    const publishNode = roster.nodes.find(node => node.node_id === "publish");
+    const latestExecutionId = publishNode?.latest_execution_id?.trim();
+    if (!latestExecutionId) {
+      throw new Error(
+        `Seeded done run recorded no latest_execution_id for publish: ${JSON.stringify(roster)}`
+      );
+    }
+
+    const prefix = "page-one-prefix-";
+    const fullText = `${prefix}🚀-page-two-suffix`;
+    const fullBytes = Buffer.from(fullText, "utf8");
+    // Split right in the middle of the 4-byte UTF-8 rocket sequence so page boundary decoding is proved.
+    const splitOffset = Buffer.from(prefix, "utf8").length + 2;
+    const supersededId = "exec-superseded-attempt-1";
+
+    const workspaceId = decodeURIComponent(runPath.split("/")[3] ?? "ws-e2e");
+    const executionAttempts = [
+      {
+        id: latestExecutionId,
+        workspace_id: workspaceId,
+        profile_id: "default",
+        loop_run_id: runId,
+        kind: "worker",
+        node_id: "publish",
+        generation: publishNode?.generation ?? 1,
+        item_index: publishNode?.item_index ?? 0,
+        attempt: 2,
+        status: "completed",
+        failure_kind: "",
+        error: null,
+        session_id: null,
+        previous_execution_id: supersededId,
+        tokens_used: 4_200,
+        has_result: true,
+        queued_at: "2026-08-19T18:40:00Z",
+        started_at: "2026-08-19T18:40:02Z",
+        ended_at: "2026-08-19T18:40:10Z",
+      },
+      {
+        id: supersededId,
+        workspace_id: workspaceId,
+        profile_id: "default",
+        loop_run_id: runId,
+        kind: "worker",
+        node_id: "publish",
+        generation: publishNode?.generation ?? 1,
+        item_index: publishNode?.item_index ?? 0,
+        attempt: 1,
+        status: "failed",
+        failure_kind: "timeout",
+        error: "worker timed out after 30s",
+        session_id: null,
+        previous_execution_id: null,
+        tokens_used: 800,
+        has_result: false,
+        queued_at: "2026-08-19T18:39:00Z",
+        started_at: "2026-08-19T18:39:01Z",
+        ended_at: "2026-08-19T18:39:31Z",
+      },
+    ];
+
+    const resultOffsetsRequested: number[] = [];
+    const executionsPrefix = `${runPath}/executions`;
+    await appPage.route(
+      url => url.pathname === executionsPrefix || url.pathname.startsWith(`${executionsPrefix}/`),
+      async route => {
+        const parsed = new URL(route.request().url());
+        if (parsed.pathname === executionsPrefix) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              executions: executionAttempts,
+              page: { has_more: false, limit: 50, next_cursor: "", total: 2 },
+            }),
+          });
+          return;
+        }
+        if (
+          parsed.pathname === `${executionsPrefix}/${encodeURIComponent(latestExecutionId)}/result`
+        ) {
+          const offset = Number(parsed.searchParams.get("offset") ?? "0");
+          resultOffsetsRequested.push(offset);
+          const isFirstPage = offset < splitOffset;
+          const chunk = isFirstPage
+            ? fullBytes.subarray(0, splitOffset)
+            : fullBytes.subarray(splitOffset);
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              offset: isFirstPage ? 0 : splitOffset,
+              next_offset: isFirstPage ? splitOffset : fullBytes.length,
+              total_bytes: fullBytes.length,
+              eof: !isFirstPage,
+              data_base64: chunk.toString("base64"),
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      }
+    );
+
+    await openRun(appPage, runtime, runId);
+    await openInspect(appPage, "graph");
+    await appPage.getByTestId("loop-dag-node-publish").click();
+    const panel = appPage.getByTestId("loop-node-panel");
+    await expect(panel).toBeVisible();
+    await panel.getByTestId("loop-node-panel-link-record").click();
+
+    const sheet = appPage.getByTestId("loop-execution-sheet");
+    await expect(sheet).toBeVisible();
+    expect(new URL(appPage.url()).pathname).not.toMatch(/^\/tasks(?:\/|$)/);
+
+    // Multi-attempt rail lists newest first with finished and replaced labels.
+    const list = sheet.getByTestId("loop-execution-list");
+    await expect(list).toBeVisible();
+    const attempt2Row = list.getByTestId(`loop-execution-row-${latestExecutionId}`);
+    const attempt1Row = list.getByTestId(`loop-execution-row-${supersededId}`);
+    await expect(attempt2Row).toContainText("Attempt 2");
+    await expect(attempt2Row).toContainText(/finished/i);
+    await expect(attempt1Row).toContainText("Attempt 1");
+    await expect(attempt1Row).toContainText(/replaced/i);
+
+    // Byte-paged result initially shows page 1, Copy what's shown, next-page button, and Save to file.
+    await expect(sheet.getByTestId("loop-execution-heading")).toContainText("Attempt 2");
+    await expect(sheet.getByTestId("loop-execution-result-range")).toContainText("Showing");
+    await expect(sheet.getByRole("button", { name: "Copy what's shown" })).toBeVisible();
+    await expect(sheet.getByTestId("loop-execution-save-result")).toBeVisible();
+
+    await sheet.getByTestId("loop-execution-result-next").click();
+    await expect(sheet.getByTestId("loop-execution-result-code")).toContainText(fullText);
+    await expect(sheet.getByTestId("loop-execution-result-code")).not.toContainText("\uFFFD");
+    await expect(sheet.getByTestId("loop-execution-result-next")).toHaveCount(0);
+    expect(resultOffsetsRequested).toEqual([0, splitOffset]);
+
+    // Switching to Attempt 1 shows the superseded notice and lets the operator jump back to Attempt 2.
+    await attempt1Row.click();
+    await expect(sheet.getByTestId("loop-execution-heading")).toContainText("Attempt 1");
+    await expect(sheet.getByTestId("loop-execution-outcome")).toContainText(
+      "Replaced by a newer attempt"
+    );
+    await sheet.getByTestId("loop-execution-go-to-replacement").click();
+    await expect(sheet.getByTestId("loop-execution-heading")).toContainText("Attempt 2");
+  });
+
+  test("E2E-007: upgrade_quarantine pause banner and grouped Needs a decision recovery sheet", async ({
+    appPage,
+    runtime,
+  }) => {
+    test.slow();
+    const { runId, runPath } = await seedRun(appPage, runtime, doneDefinition, DONE_LOOP);
+    await waitForRun(runtime, runPath, detail => detail.run.status === "done");
+    const liveDetail = await runtime.requestJSON<LoopRunDetail>(runPath);
+
+    let bulkRequeuePayload: { reason?: string; note?: string } | null = null;
+    await appPage.route(
+      url =>
+        url.pathname === runPath ||
+        url.pathname === `${runPath}/events` ||
+        url.pathname === `${runPath}/nodes/requeue`,
+      async route => {
+        const parsed = new URL(route.request().url());
+        if (parsed.pathname === `${runPath}/events`) {
+          await route.fulfill({
+            status: 200,
+            contentType: "text/event-stream",
+            body: ": upgrade-paused\n\n",
+          });
+          return;
+        }
+        if (parsed.pathname === `${runPath}/nodes/requeue` && route.request().method() === "POST") {
+          bulkRequeuePayload = route.request().postDataJSON() as {
+            reason?: string;
+            note?: string;
+          };
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              action: "requeue",
+              reason: bulkRequeuePayload.reason ?? "upgrade_unclassified",
+              succeeded: 2,
+              skipped: 0,
+              failed: 0,
+              results: [
+                { node_id: "step_alpha", item_index: 0, outcome: "requeued" },
+                { node_id: "step_beta", item_index: 0, outcome: "requeued" },
+              ],
+            }),
+          });
+          return;
+        }
+        if (parsed.pathname === runPath && route.request().method() === "GET") {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              ...liveDetail,
+              run: {
+                ...liveDetail.run,
+                status: "paused",
+                pause_reason: "upgrade_quarantine",
+                pause_requested: false,
+              },
+              node_controls: [
+                {
+                  node_id: "step_alpha",
+                  paused: false,
+                  quarantined: true,
+                  quarantined_at: "2026-08-19T18:40:00Z",
+                  quarantine_entry: {
+                    node_id: "step_alpha",
+                    reason: "upgrade_unclassified",
+                    input_ref: "",
+                    target: "",
+                    episodes: [],
+                    requeues: [],
+                    truncated: false,
+                  },
+                  attention_flag: "",
+                  attention_reason: "",
+                  attention_producer_node_id: "",
+                  cancel_state: "",
+                  death_resume_streak: 0,
+                  revision: 1,
+                },
+                {
+                  node_id: "step_beta",
+                  paused: false,
+                  quarantined: true,
+                  quarantined_at: "2026-08-19T18:40:05Z",
+                  quarantine_entry: {
+                    node_id: "step_beta",
+                    reason: "upgrade_unclassified",
+                    input_ref: "",
+                    target: "",
+                    episodes: [],
+                    requeues: [],
+                    truncated: false,
+                  },
+                  attention_flag: "",
+                  attention_reason: "",
+                  attention_producer_node_id: "",
+                  cancel_state: "",
+                  death_resume_streak: 0,
+                  revision: 1,
+                },
+              ],
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      }
+    );
+
+    await openRun(appPage, runtime, runId);
+
+    // Upgrade pause banner clearly states that resuming does not rerun the unknown step.
+    const banner = appPage.getByTestId("loop-upgrade-pause-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute("data-state", "paused");
+    await expect(banner).toContainText(/Resuming does not rerun the unknown step/i);
+    await expect(banner.getByTestId("loop-upgrade-pause-resume")).toBeVisible();
+    await expect(banner.getByTestId("loop-upgrade-pause-cancel")).toBeVisible();
+    await expect(banner.getByTestId("loop-upgrade-pause-review")).toContainText(
+      "Review 2 steps needing a decision"
+    );
+
+    // Grouped quarantine row collapses the two upgrade_unclassified steps into one cause row.
+    const causeRow = appPage.getByTestId("loop-quarantine-cause-upgrade_unclassified");
+    await expect(causeRow).toBeVisible();
+    await expect(causeRow).toContainText("2 steps weren't finished during the upgrade");
+    await causeRow.getByTestId("loop-quarantine-cause-review-upgrade_unclassified").click();
+
+    const quarantineSheet = appPage.getByTestId("loop-quarantine-sheet");
+    await expect(quarantineSheet).toBeVisible();
+    await expect(quarantineSheet).toContainText("Needs a decision");
+    await expect(quarantineSheet.getByTestId("loop-quarantine-group-list")).toBeVisible();
+    await expect(
+      quarantineSheet.getByTestId("loop-quarantine-group-node-step_alpha")
+    ).toBeVisible();
+    await expect(quarantineSheet.getByTestId("loop-quarantine-group-node-step_beta")).toBeVisible();
+    await expect(quarantineSheet.getByTestId("loop-quarantine-group-cancel-all")).toBeVisible();
+
+    // Triggering Retry all opens the confirm dialog and dispatches POST .../nodes/requeue by reason.
+    await quarantineSheet.getByTestId("loop-quarantine-group-retry-all").click();
+    const confirmDialog = appPage.getByTestId("loop-quarantine-bulk-dialog");
+    await expect(confirmDialog).toBeVisible();
+    await confirmDialog.getByTestId("loop-quarantine-bulk-confirm").click();
+
+    await expect.poll(() => bulkRequeuePayload).toEqual({ reason: "upgrade_unclassified" });
   });
 });

@@ -126,7 +126,7 @@ func (r instanceMainSessions) StartOutcome(
 		state = daemonStoppedValue
 	}
 	if info.State == session.StateStarting {
-		state = "pending"
+		state = hookAgentEventsPendingKey
 	}
 	if info.Failure != nil && info.Failure.Kind == store.FailureStartup {
 		state = "failed"

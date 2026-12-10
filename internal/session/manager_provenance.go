@@ -16,9 +16,19 @@ func (m *Manager) normalizeCreateOptsLineage(
 	workspaceID string,
 	opts *CreateOpts,
 ) (*store.SessionLineage, error) {
-	return m.normalizeCreateLineage(
+	lineage, err := m.normalizeCreateLineage(
 		ctx, sessionID, sessionType, workspaceID, opts.Lineage, opts.ProvenanceParentSessionID,
 	)
+	if err != nil {
+		return nil, err
+	}
+	if invocationID := strings.TrimSpace(opts.ProvenanceInvocationID); invocationID != "" {
+		if lineage == nil {
+			lineage = &store.SessionLineage{}
+		}
+		lineage.OriginInvocationID = invocationID
+	}
+	return lineage, nil
 }
 
 func (m *Manager) prepareInternalSystemProvenance(

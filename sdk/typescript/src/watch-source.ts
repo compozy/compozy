@@ -1,7 +1,7 @@
 import { InvalidParamsError } from "./errors.js";
 import { cloneJSON } from "./json.js";
 import type { HostAPI } from "./host-api.js";
-import type { ExtensionContext, ExtensionSession } from "./extension.js";
+import type { ExtensionContext, ExtensionSession } from "./extension-contract.js";
 import type { ExtensionDefinition, JSONRPCRequestEnvelope, JSONValue } from "./types.js";
 
 export const WATCH_SOURCE_CAPABILITY = "loop.watch_source";

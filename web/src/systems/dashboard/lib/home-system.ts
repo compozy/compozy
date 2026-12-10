@@ -84,11 +84,74 @@ function automationSection(status: StatusPayload): HomeSystemSection {
   const { enabled, next_fire: nextFire } = status.automation;
   return {
     tile: {
-      key: "scheduler",
+      key: "automations",
       label: "Automations",
       value: enabled ? "On" : "Off",
       detail: nextFire ? formatNextFire(nextFire) : undefined,
       tone: enabled ? "success" : undefined,
+    },
+  };
+}
+
+function loopExecutionsSection(status: StatusPayload): HomeSystemSection | null {
+  const pause = status.scheduler_pause;
+  if (pause?.paused) {
+    const reason = pause.reason?.trim();
+    return {
+      tile: {
+        key: "loop_executions",
+        label: "Loop runner",
+        value: "Paused",
+        detail: reason || "New Loop steps stay queued until resumed",
+        tone: "warning",
+      },
+      warning: true,
+      summary: "Loop runner paused",
+    };
+  }
+
+  const execs = status.loop_executions;
+  if (!execs) return null;
+  const stuckCount = execs.stuck_executions?.length ?? 0;
+  const orphanCount = execs.active_orphan_executions ?? 0;
+  const statusDegraded = execs.status !== "" && execs.status !== "ok";
+  if (statusDegraded || stuckCount > 0 || orphanCount > 0) {
+    const detail =
+      stuckCount > 0
+        ? `${stuckCount} stuck step${stuckCount === 1 ? "" : "s"}`
+        : orphanCount > 0
+          ? `${orphanCount} orphaned step${orphanCount === 1 ? "" : "s"}`
+          : `${execs.active_executions} active · ${execs.queue_depth_total} queued`;
+    return {
+      tile: {
+        key: "loop_executions",
+        label: "Loop runner",
+        value: "Needs a look",
+        detail,
+        tone: "warning",
+      },
+      warning: true,
+      summary:
+        stuckCount > 0
+          ? `${stuckCount} stuck Loop step${stuckCount === 1 ? "" : "s"}`
+          : "Loop runner needs a look",
+    };
+  }
+
+  const parts: string[] = [];
+  if (execs.active_executions > 0) {
+    parts.push(`${execs.active_executions} active`);
+  }
+  if (execs.queue_depth_total > 0) {
+    parts.push(`${execs.queue_depth_total} queued`);
+  }
+  return {
+    tile: {
+      key: "loop_executions",
+      label: "Loop runner",
+      value: "Ready",
+      detail: parts.length > 0 ? parts.join(" · ") : "Idle",
+      tone: "success",
     },
   };
 }
@@ -120,7 +183,12 @@ function retentionSection(retentionDays: number): HomeSystemSection {
 
 function statusSections(status: StatusPayload | undefined): (HomeSystemSection | null)[] {
   if (!status) return [];
-  return [daemonSection(status), providersSection(status), automationSection(status)];
+  return [
+    daemonSection(status),
+    providersSection(status),
+    loopExecutionsSection(status),
+    automationSection(status),
+  ];
 }
 
 /** Projects daemon status and today's hook/retention facts into the Home system panel model. */

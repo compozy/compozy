@@ -75,7 +75,9 @@ subsequent busy admissions through Web, CLI, HTTP, UDS, and native tools.
 Session details expose `stop_cause` alongside `stop_reason`, `stop_detail`,
 `verified` and `escalated`. The cause distinguishes manual stop (`user_requested`),
 inactivity and other termination sources. An active session without a stop has no
-cause; a stopped session retains its classification after reload.
+cause. The last stop’s `stopped_by` and `stop_seq` survive reload and resume.
+An operator stop records `human`. Other actors include `agent_session`, `extension:<name>`,
+`automation`, and `daemon`. Each stop advances the sequence once.
 
 Turn cancellation commits `session.turn_quiesced` after verifying quiescence and
 completing any necessary provider rebind, before accepting the next turn. Its raw
@@ -89,6 +91,20 @@ The Web transcript groups completed tools and settled turns, keeps stopped turns
 open, and shows Thinking before the first content arrives. Scrolling up pauses
 following; the jump control returns to live. Smooth prose streaming can be disabled
 in Settings and respects reduced motion.
+
+## Read session annotations
+
+A session can carry one extension-owned annotation. Session details and catalog rows expose it as
+`annotation`, with `namespace`, `key`, `kind`, `name`, and `fold`. Sessions without an annotation
+omit the field.
+
+Use `annotation_namespace` and `annotation_key` on `GET /api/sessions` to filter by exact values.
+The filters combine with workspace, profile, and archive scope before the daemon counts or pages
+the results. The same filters are available on `GET /api/sessions/facets`.
+
+An annotated catalog row includes `annotated` with `total`, `working`, `waiting`, and `needs_you`
+counts for its unarchived descendants in the same namespace and group. Nested descendants count
+even when the page contains only the parent.
 
 ## Manage parked follow-ups
 

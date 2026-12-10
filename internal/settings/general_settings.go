@@ -20,6 +20,8 @@ type GeneralSettings struct {
 	Terminal         compozyconfig.TerminalConfig
 	// Desktop is nil when an update leaves the current [desktop] values unchanged.
 	Desktop *compozyconfig.DesktopConfig
+	// Timezone is defaults.timezone; nil leaves it unchanged and "" removes it.
+	Timezone *string
 }
 
 func generalSettingsFromConfig(cfg *compozyconfig.Config) GeneralSettings {
@@ -34,5 +36,6 @@ func generalSettingsFromConfig(cfg *compozyconfig.Config) GeneralSettings {
 		Redact:           cfg.Redact,
 		Terminal:         cfg.Terminal,
 		Desktop:          new(cfg.Desktop),
+		Timezone:         new(cfg.Defaults.Timezone),
 	}
 }

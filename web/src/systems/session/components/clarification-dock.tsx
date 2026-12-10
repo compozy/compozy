@@ -45,6 +45,90 @@ function questionSummary(question: string): string {
   return question.split("\n").find(line => line.trim().length > 0) ?? question;
 }
 
+type ClarificationDockState = ReturnType<typeof useClarificationDock>;
+
+/** The free-text form shared by the free-only question and the revealed choice row. */
+function ClarificationFreeText({ dock }: { dock: ClarificationDockState }) {
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    dock.submitText();
+  };
+
+  return (
+    <ChoiceFree id="clarification-dock-free" data-testid="clarification-dock-free">
+      <ChoiceFreeTextarea
+        autoFocus={dock.hasChoices}
+        aria-label="Your answer"
+        data-testid="clarification-dock-text-input"
+        disabled={dock.isSubmitting}
+        onChange={event => dock.setText(event.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder="Type your answer…"
+        rows={2}
+        value={dock.text}
+      />
+      <ChoiceFreeBar>
+        <span className="flex-1" />
+        <Button
+          variant="primary"
+          data-testid="clarification-dock-submit"
+          disabled={!dock.canSubmitText}
+          onClick={dock.submitText}
+          kbd="↵"
+        >
+          Send answer
+        </Button>
+      </ChoiceFreeBar>
+    </ChoiceFree>
+  );
+}
+
+/** Choices with the trailing "Something else…" row, or the plain free-text form. */
+function ClarificationAnswers({
+  dock,
+  freeTextOpen,
+  onToggleFreeText,
+}: {
+  dock: ClarificationDockState;
+  freeTextOpen: boolean;
+  onToggleFreeText: () => void;
+}) {
+  if (!dock.hasChoices) return <ClarificationFreeText dock={dock} />;
+
+  return (
+    <>
+      <ChoiceList aria-label="Answer choices" data-testid="clarification-dock-choices">
+        {indexedChoices(dock.choices).map(({ choice, index, key }) => (
+          <ChoiceRow
+            key={key}
+            data-testid="clarification-dock-choice"
+            data-choice-index={index}
+            aria-pressed={dock.submittedChoice === index}
+            disabled={dock.isSubmitting}
+            onClick={() => dock.submitChoice(index)}
+          >
+            {index < dock.choiceKeyLimit ? <ChoiceKey>{index + 1}</ChoiceKey> : null}
+            {choice}
+          </ChoiceRow>
+        ))}
+        {dock.freeTextAllowed ? (
+          <ChoiceRow
+            data-testid="clarification-dock-other"
+            aria-expanded={freeTextOpen}
+            aria-controls="clarification-dock-free"
+            disabled={dock.isSubmitting}
+            onClick={onToggleFreeText}
+          >
+            Something else…
+          </ChoiceRow>
+        ) : null}
+      </ChoiceList>
+      {dock.freeTextAllowed && freeTextOpen ? <ClarificationFreeText dock={dock} /> : null}
+    </>
+  );
+}
+
 /**
  * The pending clarification as a composer-docked decision card led by its
  * identity well. Bounded
@@ -78,14 +162,11 @@ export function ClarificationDock({
   });
   const deadlineHint = formatClarifyDeadline(clarification.deadline);
 
-  const handleTextareaKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    dock.submitText();
-  };
-
   const [expanded, setExpanded] = useState(true);
+  const [freeTextOpen, setFreeTextOpen] = useState(false);
   const hasMeta = Boolean(countLabel || deadlineHint);
+
+  const toggleFreeText = () => setFreeTextOpen(open => !open);
 
   return (
     <Dock
@@ -148,48 +229,11 @@ export function ClarificationDock({
           </div>
         </Dock.Head>
         <CollapsibleContent className="min-h-0 overflow-y-auto">
-          {dock.hasChoices ? (
-            <ChoiceList aria-label="Answer choices" data-testid="clarification-dock-choices">
-              {indexedChoices(dock.choices).map(({ choice, index, key }) => (
-                <ChoiceRow
-                  key={key}
-                  data-testid="clarification-dock-choice"
-                  data-choice-index={index}
-                  aria-pressed={dock.submittedChoice === index}
-                  disabled={dock.isSubmitting}
-                  onClick={() => dock.submitChoice(index)}
-                >
-                  {index < dock.choiceKeyLimit ? <ChoiceKey>{index + 1}</ChoiceKey> : null}
-                  {choice}
-                </ChoiceRow>
-              ))}
-            </ChoiceList>
-          ) : (
-            <ChoiceFree data-testid="clarification-dock-free">
-              <ChoiceFreeTextarea
-                aria-label="Your answer"
-                data-testid="clarification-dock-text-input"
-                disabled={dock.isSubmitting}
-                onChange={event => dock.setText(event.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                placeholder="Type your answer…"
-                rows={2}
-                value={dock.text}
-              />
-              <ChoiceFreeBar>
-                <span className="flex-1" />
-                <Button
-                  variant="primary"
-                  data-testid="clarification-dock-submit"
-                  disabled={!dock.canSubmitText}
-                  onClick={dock.submitText}
-                  kbd="↵"
-                >
-                  Send answer
-                </Button>
-              </ChoiceFreeBar>
-            </ChoiceFree>
-          )}
+          <ClarificationAnswers
+            dock={dock}
+            freeTextOpen={freeTextOpen}
+            onToggleFreeText={toggleFreeText}
+          />
         </CollapsibleContent>
       </Collapsible>
       {dock.isSubmitting ? (

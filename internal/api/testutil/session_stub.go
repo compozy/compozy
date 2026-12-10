@@ -26,7 +26,7 @@ type StubSessionManager struct {
 	CreateWorktreeForkAcceptedFn func(context.Context, string, *session.CreateAcceptedOpts) (*session.Info, error)
 	ListFn                       func() []*session.Info
 	ListAllFn                    func(context.Context) ([]*session.Info, error)
-	ListForWorkspaceFn           func(context.Context, string) ([]*session.Info, error)
+	ListForWorkspaceFn           func(context.Context, string, store.ReadScope) ([]*session.Info, error)
 	ListPageFn                   func(context.Context, session.ListQuery) (session.ListPage, error)
 	CatalogFacetsFn              func(context.Context, session.ListQuery) (store.SessionCatalogFacetResult, error)
 	SubscribeCatalogFn           func(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error)

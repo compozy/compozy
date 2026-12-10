@@ -4,7 +4,7 @@ area: ET
 title: Permission and clarification decisions dock on the composer
 persona: Théo
 journey: J-answer-agent-requests
-expected: A pending permission docks above the composer (fused corners) with buttons only for the decisions the runtime offers; keys 1–4 map to allow-once / allow-always / reject-once / reject-always, key 4 firing even while the reject split menu is closed; digit shortcuts ignore focused inputs; resolving leaves a one-line receipt in the transcript for BOTH outcomes (allowed and rejected). A pending clarification docks with 30px choice rows on keys 1–9, or the free-text form when no choices ship (Enter submits, Shift+Enter breaks); the deadline hint is static, sans with tabular figures, and never ticks; submitting/retryable errors render as quiet dock status lines; multiple pending decisions queue with a sans tabular "1/N" counter, permissions first. No text in the dock family renders below 11px or in mono except the choice keycaps.
+expected: A pending permission docks above the composer (fused corners) with buttons only for the decisions the runtime offers; keys 1–4 map to allow-once / allow-always / reject-once / reject-always, key 4 firing even while the reject split menu is closed; digit shortcuts ignore focused inputs; resolving leaves a one-line receipt in the transcript for BOTH outcomes (allowed and rejected). A pending clarification docks with 30px choice rows on keys 1–9, and, when free text is allowed, a “Something else…” row that opens the free-text form; questions without choices show the form directly (Enter submits, Shift+Enter breaks); the deadline hint is static, sans with tabular figures, and never ticks; submitting/retryable errors render as quiet dock status lines; multiple pending decisions queue with a sans tabular "1/N" counter, permissions first. No text in the dock family renders below 11px or in mono except the choice keycaps.
 entry_points: web session window composer zone; POST session approve; session clarifications REST
 qa_status: partial
 bug_ids:
@@ -107,3 +107,8 @@ native approval after replacing its provider process. Expect `approval_timed_out
 ask for a human prompt, with `repeat_denied` in permission events and no fresh pending dock.
 An explicit rejection retains its denial reason. Prompt the session as the operator and verify
 that a fresh approval can be requested. Approval is never inferred from elapsed time.
+
+QA impact 2026-12-01 — clarify-text: re-walk a question with choices and `choices_only: false`;
+open “Something else…”, verify focus, Enter submission and Shift+Enter, then verify choice submission.
+Repeat with `choices_only: true` and with the field absent: neither offers the free-text row.
+Confirm a question without choices still accepts text. Integration QA owns this walk.

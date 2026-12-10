@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
@@ -21,6 +22,11 @@ const (
 	sessionCatalogSortNavigator     = "navigator"
 	sessionCatalogSortAttention     = "attention"
 )
+
+const sessionCatalogVisibleMove = `NOT EXISTS (
+ SELECT 1 FROM session_moves AS hidden_move
+ WHERE hidden_move.session_id = sessions.id AND hidden_move.session_id <> ''
+   AND hidden_move.role = 'target' AND hidden_move.phase IN ('preparing','prepared'))`
 
 const sessionCatalogVerdictOnlyExpression = `(session_type = 'system' AND EXISTS (
  SELECT 1 FROM session_creation_profiles AS policy
@@ -56,7 +62,8 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at,
 	auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json,
 	lineage_kind, origin_message_id, origin_agent_name,
-	state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail,
+	state, archived_at, acp_session_id, stop_actor, stop_seq, stop_reason,
+	stop_escalated, stop_verification_failed, stop_detail,
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,
@@ -65,6 +72,7 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	soul_snapshot_id, soul_digest, parent_soul_digest,
 	parked_at, park_reason, park_until, later_returned_at, ` + sessionLaterPendingMessagesExpression + `,
 	failure_seen_at, pinned_at,
+	annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
 	created_at, updated_at, ` + sessionCatalogVerdictOnlyExpression + `
 FROM sessions`
 
@@ -85,6 +93,18 @@ func (g *SessionRepo) PageSessions(
 	if err != nil {
 		return store.SessionCatalogPage{}, err
 	}
+	singleQuery := query.SkipTotal &&
+		(query.Folder == "" || len(query.ExcludeIDs) == 0) &&
+		!sessionCatalogPinnedSort(query)
+	if singleQuery {
+		page.Sessions, err = querySessionCatalogRows(ctx, g.readDB, query, where, args)
+		if err != nil {
+			return store.SessionCatalogPage{}, err
+		}
+		clearExpiredSessionAttaches(page.Sessions, now)
+		return page, nil
+	}
+
 	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return store.SessionCatalogPage{}, fmt.Errorf("store: begin session catalog page transaction: %w", err)
@@ -100,32 +120,8 @@ func (g *SessionRepo) PageSessions(
 		}
 	}
 	if !query.SkipTotal {
-		source, sourceArgs, sourceErr := sessionCatalogPageSource(query)
-		if sourceErr != nil {
-			return store.SessionCatalogPage{}, sourceErr
-		}
-		if sessionCatalogPinnedSort(query) {
-			// A pinned page counts pins: the subtrees they carry list with them.
-			page.PinnedRootIDs, err = pageSessionCatalogPinnedRoots(ctx, tx, query, where, args)
-			if err != nil {
-				return store.SessionCatalogPage{}, err
-			}
-			page.Total = len(page.PinnedRootIDs)
-		} else {
-			// The running and needs-you counts share the total's filters, so a folder's
-			// signal rows match its total.
-			countQuery := store.AppendWhere(
-				"SELECT COUNT(1), COALESCE(SUM(CASE WHEN "+sessionCatalogBadgeExpression+" = '"+
-					runtimeStatusRunning+"' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN "+
-					sessionCatalogBadgeExpression+" IN ("+sessionCatalogNeedsYouBadges+") THEN 1 ELSE 0 END), 0) FROM "+
-					source,
-				where,
-			)
-			// dynamic-sql: page filters and exclusion slices alter the count query structure.
-			if err := tx.QueryRowContext(ctx, countQuery, append(sourceArgs, args...)...).
-				Scan(&page.Total, &page.Working, &page.NeedsYou); err != nil {
-				return store.SessionCatalogPage{}, fmt.Errorf("store: count session catalog page: %w", err)
-			}
+		if err := countSessionCatalogPage(ctx, tx, query, where, args, &page); err != nil {
+			return store.SessionCatalogPage{}, err
 		}
 	}
 	if sessionCatalogPinnedSort(query) {
@@ -139,21 +135,71 @@ func (g *SessionRepo) PageSessions(
 	// Reading a page must not acquire the writer or sweep unrelated history.
 	// Expired leases are absent in the read projection; attach mutations still
 	// own durable lease reclamation.
-	for index := range page.Sessions {
-		info := &page.Sessions[index]
-		if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
-			info.SetAttach("", nil)
-		}
-	}
+	clearExpiredSessionAttaches(page.Sessions, now)
 	if err := tx.Commit(); err != nil {
 		return store.SessionCatalogPage{}, fmt.Errorf("store: commit session catalog page transaction: %w", err)
 	}
 	return page, nil
 }
 
-func querySessionCatalogRows(
+func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
+	for index := range sessions {
+		info := &sessions[index]
+		if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
+			info.SetAttach("", nil)
+		}
+	}
+}
+
+func countSessionCatalogPage(
 	ctx context.Context,
 	tx *sql.Tx,
+	query store.SessionCatalogPageQuery,
+	where []string,
+	args []any,
+	page *store.SessionCatalogPage,
+) error {
+	source, sourceArgs, err := sessionCatalogPageSource(query)
+	if err != nil {
+		return err
+	}
+	if sessionCatalogPinnedSort(query) {
+		// A pinned page counts pins: the subtrees they carry list with them.
+		page.PinnedRootIDs, err = pageSessionCatalogPinnedRoots(ctx, tx, query, where, args)
+		if err != nil {
+			return err
+		}
+		page.Total = len(page.PinnedRootIDs)
+		return nil
+	}
+	// The running and needs-you counts share the total's filters, so a folder's
+	// signal rows match its total.
+	badgeExpr := sessionCatalogBadgeExpression
+	if len(query.Columns) > 0 {
+		badgeExpr = "board_badge"
+	}
+	countQuery := store.AppendWhere(
+		"SELECT COUNT(1), COALESCE(SUM(CASE WHEN "+badgeExpr+" = '"+
+			runtimeStatusRunning+"' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN "+
+			badgeExpr+" IN ("+sessionCatalogNeedsYouBadges+") THEN 1 ELSE 0 END), 0) FROM "+
+			source,
+		where,
+	)
+	// dynamic-sql: page filters and exclusion slices alter the count query structure.
+	if err := tx.QueryRowContext(ctx, countQuery, append(sourceArgs, args...)...).
+		Scan(&page.Total, &page.Working, &page.NeedsYou); err != nil {
+		return fmt.Errorf("store: count session catalog page: %w", err)
+	}
+	return nil
+}
+
+type sessionCatalogRowQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func querySessionCatalogRows(
+	ctx context.Context,
+	exec sessionCatalogRowQuerier,
 	query store.SessionCatalogPageQuery,
 	baseWhere []string,
 	baseArgs []any,
@@ -180,7 +226,7 @@ func querySessionCatalogRows(
 	sqlQuery, args = store.AppendLimit(sqlQuery, args, query.Limit)
 
 	// dynamic-sql: keyset direction, cursor predicates, filters, and limit alter the page query structure.
-	rows, err := tx.QueryContext(ctx, sqlQuery, args...)
+	rows, err := exec.QueryContext(ctx, sqlQuery, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query session catalog page: %w", err)
 	}
@@ -205,7 +251,7 @@ func querySessionCatalogRows(
 }
 
 func appendSessionCatalogVisibilityFilters(where []string, query store.SessionCatalogPageQuery) []string {
-	where = append(where, "session_type <> 'triage'", sessionSideVisible)
+	where = append(where, "session_type <> 'triage'", sessionNotReplaced, sessionSideVisible)
 	if query.ExcludeVerdictOnly {
 		where = append(where, "NOT "+sessionCatalogVerdictOnlyExpression)
 	}
@@ -262,6 +308,8 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	where = append(where, sessionCatalogVisibleMove)
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
 	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)
@@ -272,6 +320,41 @@ func sessionCatalogPageFilters(
 	if err != nil {
 		return nil, nil, err
 	}
+	where, args = appendSessionCatalogBadgeAndColumnFilters(where, args, query)
+	where = appendSessionCatalogVisibilityFilters(where, query)
+	if query.Resumable {
+		where = append(where, sessionListResumableWhere)
+		args = append(args, now)
+	}
+	where, args = appendSessionArchiveFilter(where, args, query.Archive)
+	where = appendSessionLaterFilter(where, query.Later)
+	where = appendSessionPinnedFilter(where, query.Pinned)
+	return appendSessionCatalogExclusions(
+		where,
+		args,
+		query.ExcludeIDs,
+		query.ExcludeSessionTypes,
+		query.ExcludeSpawnRoles,
+	)
+}
+
+func appendSessionCatalogExclusions(
+	where []string, args []any, ids, types, roles []string,
+) ([]string, []any, error) {
+	where, args, err := appendSessionCatalogExclusion(where, args, "id", ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	where, args, err = appendSessionCatalogExclusion(where, args, sessionCatalogSessionTypeColumn, types)
+	if err != nil {
+		return nil, nil, err
+	}
+	return appendSessionCatalogExclusion(where, args, sessionCatalogSpawnRoleColumn, roles)
+}
+
+func appendSessionCatalogBadgeAndColumnFilters(
+	where []string, args []any, query store.SessionCatalogPageQuery,
+) ([]string, []any) {
 	if query.AttentionOnly {
 		where = append(
 			where,
@@ -297,37 +380,7 @@ func sessionCatalogPageFilters(
 		}
 		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
 	}
-	where = appendSessionCatalogVisibilityFilters(where, query)
-	if query.Resumable {
-		where = append(where, sessionListResumableWhere)
-		args = append(args, now)
-	}
-	where, args = appendSessionArchiveFilter(where, args, query.Archive)
-	where = appendSessionLaterFilter(where, query.Later)
-	where = appendSessionPinnedFilter(where, query.Pinned)
-	where, args, err = appendSessionCatalogExclusion(where, args, "id", query.ExcludeIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
-		where,
-		args,
-		sessionCatalogSessionTypeColumn,
-		query.ExcludeSessionTypes,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
-		where,
-		args,
-		sessionCatalogSpawnRoleColumn,
-		query.ExcludeSpawnRoles,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	return where, args, nil
+	return where, args
 }
 
 func appendSessionArchiveFilter(
@@ -384,6 +437,11 @@ func appendSessionCatalogExclusion(
 	if len(normalized) == 0 {
 		return where, args, nil
 	}
+	if len(normalized) == 1 {
+		where = append(where, expression+" <> ?")
+		args = append(args, normalized[0])
+		return where, args, nil
+	}
 	encoded, err := json.Marshal(normalized)
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: encode session catalog %s exclusions: %w", column, err)
@@ -406,82 +464,4 @@ func sessionCatalogExclusionExpression(column string) (string, bool, error) {
 	}
 }
 
-func sessionCatalogOrderClause(sortKey string) (string, error) {
-	switch strings.TrimSpace(sortKey) {
-	case sessionCatalogSortNavigator:
-		return sessionCatalogNavigatorOrderClause, nil
-	case sessionCatalogSortName:
-		return " ORDER BY " + sessionCatalogNameExpression + " ASC, created_at DESC, id DESC", nil
-	case sessionCatalogSortCreated:
-		return heartbeatOrderByCreatedDesc, nil
-	case sessionCatalogSortRecent:
-		return " ORDER BY updated_at DESC, created_at DESC, id DESC", nil
-	case sessionListSortActivity:
-		return " ORDER BY COALESCE(last_update_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC", nil
-	case sessionCatalogSortAttention:
-		return sessionCatalogAttentionOrderClause, nil
-	case sessionCatalogSortManual:
-		return sessionCatalogManualOrderClause, nil
-	default:
-		return "", fmt.Errorf("store: unsupported session catalog sort %q", sortKey)
-	}
-}
-
-func sessionCatalogCursorClause(
-	sortKey string,
-	position store.SessionCatalogPosition,
-) (string, []any) {
-	primary := store.FormatTimestamp(position.PrimaryAt)
-	secondary := store.FormatTimestamp(position.SecondaryAt)
-	created := store.FormatTimestamp(position.CreatedAt)
-	if strings.TrimSpace(sortKey) == sessionCatalogSortNavigator {
-		return sessionCatalogNavigatorCursorClause(position, primary)
-	}
-	if strings.TrimSpace(sortKey) == sessionCatalogSortManual {
-		return sessionCatalogManualCursorClause(position, created)
-	}
-	if strings.TrimSpace(sortKey) == sessionCatalogSortName {
-		return `(` + sessionCatalogNameExpression + ` > ? OR (` + sessionCatalogNameExpression + ` = ? AND
-			(created_at < ? OR (created_at = ? AND id < ?))))`, []any{
-			*position.Name, *position.Name, created, created, strings.TrimSpace(position.ID),
-		}
-	}
-	if strings.TrimSpace(sortKey) == sessionCatalogSortCreated {
-		return `(created_at < ? OR (created_at = ? AND id < ?))`, []any{
-			created,
-			created,
-			strings.TrimSpace(position.ID),
-		}
-	}
-	if strings.TrimSpace(sortKey) == sessionListSortActivity {
-		clause := `(COALESCE(last_update_at, updated_at) < ? OR
-			(COALESCE(last_update_at, updated_at) = ? AND updated_at < ?) OR
-			(COALESCE(last_update_at, updated_at) = ? AND updated_at = ? AND created_at < ?) OR
-			(COALESCE(last_update_at, updated_at) = ? AND updated_at = ? AND created_at = ? AND id < ?))`
-		return clause, []any{
-			primary,
-			primary, secondary,
-			primary, secondary, created,
-			primary, secondary, created, strings.TrimSpace(position.ID),
-		}
-	}
-	if strings.TrimSpace(sortKey) == sessionCatalogSortAttention {
-		return sessionCatalogAttentionCursorClause(position, primary, secondary, created)
-	}
-	clause := `(updated_at < ? OR (updated_at = ? AND created_at < ?) OR
-		(updated_at = ? AND created_at = ? AND id < ?))`
-	return clause, []any{primary, primary, created, primary, created, strings.TrimSpace(position.ID)}
-}
-
 var _ store.SessionCatalogPager = (*SessionRepo)(nil)
-
-func appendSubagentSessionFilter(where []string, filter string) []string {
-	switch filter {
-	case "exclude":
-		return append(where, "(spawn_role IS NULL OR spawn_role <> 'subagent')")
-	case "only":
-		return append(where, "spawn_role = 'subagent'")
-	default:
-		return where
-	}
-}

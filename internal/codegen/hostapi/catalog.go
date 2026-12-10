@@ -14,7 +14,7 @@ import (
 //go:embed catalog.json
 var catalogJSON []byte
 
-var familyOrder = []string{"core", "automation", "tasks", "resources", "clarify"}
+var familyOrder = []string{"core", "automation", "loops", "resources", "clarify"}
 
 type namedType struct {
 	Name  string `json:"name"`
@@ -22,12 +22,13 @@ type namedType struct {
 }
 
 type method struct {
-	Constant       string    `json:"constant"`
-	Wire           string    `json:"wire"`
-	Family         string    `json:"family"`
-	Params         namedType `json:"params"`
-	Result         namedType `json:"result"`
-	OptionalParams bool      `json:"optional_params,omitzero"`
+	Constant        string     `json:"constant"`
+	Wire            string     `json:"wire"`
+	Family          string     `json:"family"`
+	Params          namedType  `json:"params"`
+	Result          namedType  `json:"result"`
+	AlternateResult *namedType `json:"alternate_result,omitempty"`
+	OptionalParams  bool       `json:"optional_params,omitzero"`
 }
 
 func loadCatalog() ([]method, error) {
@@ -81,6 +82,11 @@ func validateMethod(entry method) error {
 	}
 	if err := validateNamedType("params", entry.Params); err != nil {
 		return err
+	}
+	if entry.AlternateResult != nil {
+		if err := validateNamedType("alternate result", *entry.AlternateResult); err != nil {
+			return err
+		}
 	}
 	return validateNamedType("result", entry.Result)
 }

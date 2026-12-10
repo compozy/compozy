@@ -20,7 +20,14 @@ func (h *BaseHandlers) prepareProcessPolicy(c *gin.Context, policy contract.Sess
 		return false
 	}
 	if h.SessionProcesses == nil {
-		return policy != contract.SessionProcessesTerminate || h.requireSessionProcesses(c)
+		if policy != contract.SessionProcessesTerminate {
+			return true
+		}
+		c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{
+			Code:  "session_processes_unavailable",
+			Error: "Session processes are unavailable.",
+		})
+		return false
 	}
 	ctx := c.Request.Context()
 	if policy != contract.SessionProcessesTerminate {
@@ -64,7 +71,7 @@ func (h *BaseHandlers) finishTreeProcessPolicy(
 ) bool {
 	var failure *processPolicyFailure
 	for _, member := range members {
-		if current := h.settleProcessPolicy(c, member, policy); failure == nil {
+		if current := h.settleProcessPolicy(c.Request.Context(), member, policy); failure == nil {
 			failure = current
 		}
 	}
@@ -80,15 +87,17 @@ type processPolicyFailure struct {
 	err    error
 }
 
+func (f *processPolicyFailure) Error() string { return f.err.Error() }
+
 func (h *BaseHandlers) settleProcessPolicy(
-	c *gin.Context,
+	ctx context.Context,
 	info *session.Info,
 	policy contract.SessionProcessPolicy,
 ) *processPolicyFailure {
 	if policy != contract.SessionProcessesTerminate {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
 	results, err := h.SessionProcesses.Terminate(
 		ctx,

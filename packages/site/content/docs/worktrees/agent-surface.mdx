@@ -10,14 +10,13 @@ native tool when one exists, then use CLI or HTTP/UDS for lifecycle actions not 
 
 Every Worktree verb supports structured output:
 
-| Intent             | Command                                                           |
-| ------------------ | ----------------------------------------------------------------- |
-| List and inspect   | `worktree list`, `inspect`, `status`                              |
-| Create or adopt    | `worktree create`, `cancel`, `adopt`                              |
-| Plan and publish   | `worktree exit`, `commit`, `push`, `pr`, `exit-cancel`            |
-| Remove or recover  | `worktree remove`, `dismiss`                                      |
-| Bind a session     | `session new --worktree` or `--new-worktree`                      |
-| Set Task isolation | `task profile set-worktree` and `task fan-out --worktree-per-run` |
+| Intent            | Command                                                |
+| ----------------- | ------------------------------------------------------ |
+| List and inspect  | `worktree list`, `inspect`, `status`                   |
+| Create or adopt   | `worktree create`, `cancel`, `adopt`                   |
+| Plan and publish  | `worktree exit`, `commit`, `push`, `pr`, `exit-cancel` |
+| Remove or recover | `worktree remove`, `dismiss`                           |
+| Bind a session    | `session new --worktree` or `--new-worktree`           |
 
 Use `-o json` or `-o toon`; preserve `workspace_id`, `worktree_id`, `run_id`, and `op_id` exactly.
 The JSON list is an array of registered records. Discovery and repository diagnostics remain in the
@@ -48,8 +47,8 @@ HTTP and Unix-domain-socket transports use the same handlers and payloads:
 
 Status accepts `refresh` and `forge` query flags. Per-Worktree SSE resumes with `after_sequence` or
 `Last-Event-ID`; keep the same `workspace_id` and `worktree_id` across reconnects. Session creation
-accepts `worktree` or `new_worktree`, and Task policy uses
-`PATCH /api/tasks/{id}/execution-profile/worktree`.
+accepts `worktree` or `new_worktree`, and Loop runs configure worktree isolation through
+`environment`.
 
 The catalog route also accepts WebSocket upgrades, carrying one complete SSE frame per text
 message. It preserves the same workspace-attributed wake events. Refetch the worktree catalog on
@@ -83,8 +82,7 @@ See [Preview and remove a batch](/docs/worktrees/removal-and-recovery#preview-an
 
 There are no direct native tools for adopt, exit, commit, push, pull request creation, cancel, or
 dismiss. Use structured CLI or HTTP/UDS for those actions. Related tools are
-`compozy__session_create` (`worktree` or `new_worktree`), `compozy__task_worktree_policy_set`,
-`compozy__task_fanout_runs.worktree_per_run`, and Loop config tools with `environment`.
+`compozy__session_create` (`worktree` or `new_worktree`) and Loop config tools with `environment`.
 
 ## Durable events and hooks
 

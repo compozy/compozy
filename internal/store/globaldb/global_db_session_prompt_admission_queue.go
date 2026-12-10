@@ -121,6 +121,9 @@ func enqueueAdmittedSessionInputInTransaction(
 	if err := applyInstancePromptDelivery(ctx, exec, admissionReq, &receipt); err != nil {
 		return err
 	}
+	if err := applyQueuedPromptToolGrants(ctx, exec, &claimed, &admissionReq, &receipt); err != nil {
+		return err
+	}
 	completed, err := completeSessionPromptAdmission(
 		ctx,
 		exec,
@@ -204,13 +207,17 @@ func stageAdmittedSessionSteerInTransaction(
 	if err != nil {
 		return err
 	}
+	receipt := stagedPromptAdmissionResult(&inserted, len(canceledQueued))
+	if err := applyQueuedPromptToolGrants(ctx, exec, &claimed, &admissionReq, &receipt); err != nil {
+		return err
+	}
 	completed, err := completeSessionPromptAdmission(
 		ctx,
 		exec,
 		claimed.WorkspaceID,
 		claimed.SessionID,
 		claimed.IdempotencyKey,
-		stagedPromptAdmissionResult(&inserted, len(canceledQueued)),
+		receipt,
 		admissionReq.Now,
 		store.SessionPromptAdmissionReserved,
 	)

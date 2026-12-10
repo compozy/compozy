@@ -10,6 +10,8 @@ import (
 type SessionCatalogResponse struct {
 	Sessions []SessionPayload          `json:"sessions"`
 	Page     SessionCatalogPagePayload `json:"page"`
+	// Ancestors provides matching parents outside the ranked page when requested.
+	Ancestors []SessionPayload `json:"ancestors,omitempty"`
 }
 
 // SessionCatalogPagePayload preserves exact totals by default. Clients may opt
@@ -32,6 +34,7 @@ type SessionCatalogPagePayload struct {
 // reconcile the authoritative catalog snapshot instead of counting events.
 type SessionCatalogEventPayload struct {
 	Name                     string `json:"name,omitempty"`
+	NameChanged              bool   `json:"name_changed,omitzero"`
 	ExecutionLocationChanged bool   `json:"execution_location_changed,omitempty"`
 	Kind                     string `json:"kind"`
 	ProfileID                string `json:"profile_id"`

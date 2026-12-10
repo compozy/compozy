@@ -127,6 +127,10 @@ func (s *Session) reattachIdleRuntime(release *runtimeRelease) bool {
 		return false
 	}
 	s.process = release.process
+	s.attachCommandsHandlerLocked()
+	if commands, exists := release.process.LatestAdvertisedCommands(); exists {
+		s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
+	}
 	s.runtimeRelease = nil
 	s.RuntimeStatus = RuntimeStatusReady
 	return true
@@ -141,6 +145,7 @@ func (s *Session) clearReleasedRuntimeIdentity(release *runtimeRelease) bool {
 		s.Liveness.SubprocessPID != release.process.PID {
 		return false
 	}
+	s.recordStopLocked(stopActorDaemon)
 	s.Liveness.SubprocessPID = 0
 	s.Liveness.SubprocessStartedAt = nil
 	return true
@@ -168,11 +173,6 @@ func (m *Manager) releaseIdleRuntime(ctx context.Context, session *Session, prog
 	if err := m.stopReleasedRuntime(session, release); err != nil {
 		return fmt.Errorf("session: stop idle runtime for %q: %w", session.ID, err)
 	}
-	if session.clearReleasedRuntimeIdentity(release) {
-		if err := m.persistSessionLifecycleState(ctx, session, false); err != nil {
-			return fmt.Errorf("session: persist completed idle runtime release for %q: %w", session.ID, err)
-		}
-	}
 	m.sessionLogger(session).Info(
 		"session.runtime.idle_released",
 		"idle_release_after", m.supervision.IdleReleaseAfter,
@@ -198,8 +198,18 @@ func (m *Manager) runtimeStopContext() (context.Context, context.CancelFunc) {
 // failed stop stays recorded so the process is not treated as exited.
 func (m *Manager) stopReleasedRuntime(session *Session, release *runtimeRelease) error {
 	err := m.stopReplacedRuntime(session, release.process, true)
-	release.finish(err)
-	return err
+	if err != nil {
+		release.finish(err)
+		return err
+	}
+	// Record the verified release before another prompt can rebind the runtime.
+	defer release.finish(nil)
+	if !session.clearReleasedRuntimeIdentity(release) {
+		return nil
+	}
+	ctx, cancel := m.lifecycleCleanupContext()
+	defer cancel()
+	return m.persistSessionLifecycleState(ctx, session, false)
 }
 
 // waitRuntimeRelease blocks a rebind until the released process exit is verified. A

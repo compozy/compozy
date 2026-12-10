@@ -99,9 +99,9 @@ export function LoopSessionValueSelect({
                 key={session.id}
                 value={session.id}
                 data-checked={session.id === value ? "true" : "false"}
-                disabled={catalog.paging}
+                disabled={catalog.stale}
                 onSelect={() => {
-                  if (catalog.paging) return;
+                  if (catalog.stale) return;
                   onChange(session.id);
                   setOpen(false);
                 }}
@@ -125,26 +125,26 @@ export function LoopSessionValueSelect({
             </Button>
           </div>
         ) : null}
-        <div className="flex justify-between gap-2 border-t border-line p-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!catalog.previous || catalog.paging || catalog.loading}
-            onClick={catalog.previousPage}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!catalog.next || catalog.paging || catalog.loading}
-            onClick={catalog.nextPage}
-          >
-            Next
-          </Button>
-        </div>
+        {catalog.hasMore ? (
+          <div className="flex justify-end border-t border-line p-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              aria-disabled={catalog.paging || catalog.loading || undefined}
+              onClick={() => {
+                if (catalog.paging || catalog.loading) return;
+                catalog.loadMore();
+              }}
+              onKeyDown={event => {
+                if (event.key === "Enter") event.stopPropagation();
+              }}
+            >
+              {catalog.paging ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        ) : null}
       </CommandSelectShell>
     </CommandSelect>
   );

@@ -81,7 +81,7 @@ func accountDeviceTable(deps commandDeps, devices []remoteproto.AccountDevice) (
 		}
 		admin := "no"
 		if device.Admin {
-			admin = "yes"
+			admin = yesFlagName
 		}
 		seen := "never"
 		if !device.LastSeenAt.IsZero() {

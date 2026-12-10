@@ -5,10 +5,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/gin-gonic/gin"
-
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/gin-gonic/gin"
 )
 
 // extensionActionRestore names the restore action in actor-resolution errors and audit records.
@@ -25,7 +24,7 @@ type ExtensionBuiltinRestoreService interface {
 	RestoreBuiltin(
 		ctx context.Context,
 		name string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionRestorePayload, error)
 }
 

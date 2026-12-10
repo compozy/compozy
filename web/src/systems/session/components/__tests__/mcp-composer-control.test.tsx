@@ -100,6 +100,10 @@ describe("MCPComposerControl", () => {
     const rows = screen.getAllByTestId(/^composer-mcp-(notion|linear|github-local|grafana)$/);
     expect(rows[0]).toHaveAttribute("data-testid", "composer-mcp-notion");
     const notion = screen.getByTestId("composer-mcp-notion");
+    expect(notion).toHaveAttribute("data-state", "needs_sign_in");
+    expect(
+      within(notion).queryByRole("button", { name: /is not working/ })
+    ).not.toBeInTheDocument();
     const signIn = within(notion).getByRole("button", { name: "Sign in notion" });
     expect(screen.getByTestId("composer-mcp-linear")).toHaveTextContent("23 tools");
     await user.click(signIn);
@@ -351,6 +355,7 @@ describe("SessionComposerMCPPanels", () => {
 
     const panel = screen.getByRole("dialog", { name: `Sign in to ${row.name}` });
     expect(within(panel).getByTestId("mcp-sign-in-panel")).toHaveAttribute("data-phase", "waiting");
+    expect(screen.queryByTestId("mcp-issue-panel")).not.toBeInTheDocument();
   });
 
   it("Should review a waiting project server with what it runs before Allow", () => {

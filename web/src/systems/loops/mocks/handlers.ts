@@ -404,5 +404,82 @@ export const handlers: HttpHandler[] = [
   compozyApiMock.post("/api/workspaces/{workspace_id}/loop-runs/{run_id}/cancel", ({ params }) =>
     HttpResponse.json({ ok: true, run_id: String(params.run_id) })
   ),
+  compozyApiMock.get("/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions", ({ params }) =>
+    HttpResponse.json({
+      executions: [
+        {
+          id: `exec_${String(params.run_id)}_1`,
+          workspace_id: String(params.workspace_id),
+          profile_id: "prof_default",
+          loop_run_id: String(params.run_id),
+          kind: "worker" as const,
+          node_id: "review",
+          generation: 1,
+          item_index: 0,
+          attempt: 1,
+          status: "completed" as const,
+          failure_kind: "",
+          error: null,
+          session_id: "ses-77120a3f",
+          previous_execution_id: null,
+          tokens_used: 31_200,
+          has_result: true,
+          queued_at: "2026-08-19T18:40:00Z",
+          started_at: "2026-08-19T18:40:05Z",
+          ended_at: "2026-08-19T18:43:38Z",
+        },
+      ],
+      page: { has_more: false, limit: 50, next_cursor: "", total: 1 },
+    })
+  ),
+  compozyApiMock.get(
+    "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}",
+    ({ params }) =>
+      HttpResponse.json({
+        id: String(params.execution_id),
+        workspace_id: String(params.workspace_id),
+        profile_id: "prof_default",
+        loop_run_id: String(params.run_id),
+        kind: "worker" as const,
+        node_id: "review",
+        generation: 1,
+        item_index: 0,
+        attempt: 1,
+        status: "completed" as const,
+        failure_kind: "",
+        error: null,
+        session_id: "ses-77120a3f",
+        worktree_id: null,
+        previous_execution_id: null,
+        claim_token_hash: null,
+        lease_until: null,
+        recovery_count: 0,
+        tokens_used: 31_200,
+        has_result: true,
+        queued_at: "2026-08-19T18:40:00Z",
+        started_at: "2026-08-19T18:40:05Z",
+        ended_at: "2026-08-19T18:43:38Z",
+      })
+  ),
+  compozyApiMock.get(
+    "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result",
+    () =>
+      HttpResponse.json({
+        offset: 0,
+        next_offset: 15,
+        total_bytes: 15,
+        eof: true,
+        data_base64: btoa('{"ok":true}\n'),
+      })
+  ),
+  compozyApiMock.post("/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue", () =>
+    HttpResponse.json({ action: "requeue", succeeded: 0, skipped: 0, failed: 0, results: [] })
+  ),
+  compozyApiMock.post("/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel", () =>
+    HttpResponse.json({ action: "cancel", succeeded: 0, skipped: 0, failed: 0, results: [] })
+  ),
+  compozyApiMock.post("/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend", () =>
+    HttpResponse.json({ action: "amend", succeeded: 0, skipped: 0, failed: 0, results: [] })
+  ),
   ...graphEngHandlers,
 ];

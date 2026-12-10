@@ -185,30 +185,6 @@ func matchCoordinatorLifecycle(matcher HookMatcher, payload CoordinatorLifecycle
 	return matcher.MatchesCoordinator(payload.CoordinatorContext)
 }
 
-func matchTaskBlock(matcher HookMatcher, payload TaskBlockPayload) bool {
-	return matcher.MatchesTask(payload.TaskContext)
-}
-
-func matchTaskAttention(matcher HookMatcher, payload TaskAttentionPayload) bool {
-	return matcher.MatchesTask(payload.TaskContext)
-}
-
-func matchTaskRunEnqueued(matcher HookMatcher, payload TaskRunEnqueuedPayload) bool {
-	return matcher.MatchesTaskRun(payload.TaskRunContext)
-}
-
-func matchTaskRunPreClaim(matcher HookMatcher, payload TaskRunPreClaimPayload) bool {
-	return matcher.MatchesTaskRun(payload.taskRunContextSnapshot())
-}
-
-func matchTaskRunPostClaim(matcher HookMatcher, payload TaskRunPostClaimPayload) bool {
-	return matcher.MatchesTaskRun(payload.TaskRunContext)
-}
-
-func matchTaskRunLease(matcher HookMatcher, payload TaskRunLeasePayload) bool {
-	return matcher.MatchesTaskRun(payload.TaskRunContext)
-}
-
 func matchLoopLifecycle(matcher HookMatcher, payload LoopLifecyclePayload) bool {
 	return matcher.MatchesLoop(payload.LoopContext)
 }

@@ -17,7 +17,7 @@ import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
 import { buildSessionListThreads, threadVisibleOrder } from "../../lib/session-list-threads";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, WorkspaceFolderPayload } from "../../types";
 import { SessionFolderDialogs } from "./session-folder-dialogs";
@@ -33,7 +33,7 @@ export interface SessionListComputerBodyProps {
   search: string;
   /** True when the window is scoped to this single computer (no section header). */
   scoped: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;

@@ -163,6 +163,8 @@ func (g *SessionRepo) SessionWorkFamily(ctx context.Context, ids []string) ([]st
 				Name:         r.Name.String,
 				WorktreeID:   r.WorktreeID,
 				WorktreeName: r.WorktreeName,
+				Branch:       r.Branch,
+				HasBranch:    true,
 			},
 		)
 	}

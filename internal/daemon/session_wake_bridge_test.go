@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -1049,6 +1050,19 @@ func TestMonitorSessionWaker(t *testing.T) {
 		}
 	})
 
+	t.Run("Should permanently drop a moved session wake with the move id", func(t *testing.T) {
+		t.Parallel()
+		manager := &movedMonitorWakeManager{monitorWakeManagerStub: &monitorWakeManagerStub{
+			status: &session.Info{ID: "sess-1", State: session.StateStopped},
+		}}
+		waker := &monitorSessionWaker{sessions: func() monitorSessionManager { return manager }}
+		err := waker.WakeSession(t.Context(), fired)
+		if !errors.Is(err, monitorpkg.ErrSessionGone) || !strings.Contains(err.Error(), "mv_fixture") ||
+			manager.calls != 0 {
+			t.Fatalf("moved wake error = %v, calls = %d", err, manager.calls)
+		}
+	})
+
 	t.Run("Should not enqueue when the wake ledger cannot be read", func(t *testing.T) {
 		t.Parallel()
 
@@ -1172,8 +1186,164 @@ func (m *monitorStoreStub) SaveMonitor(_ context.Context, record monitorpkg.Reco
 	return nil
 }
 
+func (m *monitorStoreStub) record(id string) monitorpkg.Record {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.records[id]
+}
+
 func (m *monitorStoreStub) LoadMonitors(context.Context) ([]monitorpkg.Record, error) {
 	return nil, nil
 }
 
 func (m *monitorStoreStub) PruneFinishedMonitors(context.Context, time.Time) error { return nil }
+
+type movedMonitorWakeManager struct{ *monitorWakeManagerStub }
+
+func (*movedMonitorWakeManager) GuardMonitorMoveWake(ctx context.Context, _ string) (context.Context, func(), error) {
+	return ctx, nil, &session.ErrSessionMoved{MoveID: "mv_fixture", Computer: "devbox"}
+}
+
+type deferringMonitorWakeManager struct {
+	*monitorWakeManagerStub
+	mu       sync.Mutex
+	guardErr error
+	checks   int
+}
+
+func (m *deferringMonitorWakeManager) GuardMonitorMoveWake(
+	ctx context.Context,
+	_ string,
+) (context.Context, func(), error) {
+	m.mu.Lock()
+	m.checks++
+	if m.guardErr != nil {
+		err := m.guardErr
+		m.mu.Unlock()
+		return ctx, nil, err
+	}
+	return ctx, m.mu.Unlock, nil
+}
+
+func (m *deferringMonitorWakeManager) observations() (checks, calls int, messageID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.checks, m.calls, m.opts.MessageID
+}
+
+func TestMonitorSessionMoveWake(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		commit bool
+		failed bool
+	}{
+		{name: "Should retry the same wake after the stopped source resumes"},
+		{name: "Should permanently refuse a deferred wake after a failed resume", failed: true},
+		{name: "Should cancel a deferred wake on commit and permanently refuse a racing wake", commit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				owner := &session.Info{ID: "sess-1", State: session.StateStopped, StopReason: store.StopSessionMove}
+				manager := &deferringMonitorWakeManager{
+					monitorWakeManagerStub: &monitorWakeManagerStub{status: owner},
+					guardErr:               session.ErrSessionMoveInProgress,
+				}
+				waker := &monitorSessionWaker{sessions: func() monitorSessionManager { return manager }}
+				durable := &monitorStoreStub{records: map[string]monitorpkg.Record{}}
+				service, err := monitorpkg.NewService(ctx, nil, waker, monitorpkg.WithStore(durable))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := service.Shutdown(ctx); err != nil {
+						t.Error(err)
+					}
+				}()
+				delay := monitorpkg.MinTimerDelay
+				created, err := service.Create(ctx, monitorpkg.Spec{
+					SessionID: owner.ID, WorkspaceID: "ws-1", Kind: monitorpkg.KindTimer,
+					Description: "Check build", Delay: delay,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				time.Sleep(delay)
+				synctest.Wait()
+				checks, calls, _ := manager.observations()
+				deferred := durable.record(created.ID)
+				if checks != 1 || calls != 0 || deferred.Monitor.Status != monitorpkg.StatusDelivering {
+					t.Fatalf(
+						"deferred wake checks = %d, admission calls = %d, durable row = %+v",
+						checks,
+						calls,
+						deferred,
+					)
+				}
+
+				// The next attempt still sees a stopped owner while runtime_resume is pending.
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				retries, calls, _ := manager.observations()
+				pending := durable.record(created.ID)
+				if retries <= checks || calls != 0 || pending.Monitor.Status != monitorpkg.StatusDelivering {
+					t.Fatalf(
+						"pending wake checks = %d, admission calls = %d, durable row = %+v",
+						retries,
+						calls,
+						pending,
+					)
+				}
+
+				wantCalls, wantStatus := 1, monitorpkg.StatusFired
+				manager.mu.Lock()
+				manager.guardErr = nil
+				switch {
+				case tc.commit:
+					wantCalls, wantStatus = 0, monitorpkg.StatusCanceled
+					manager.guardErr = &session.ErrSessionMoved{MoveID: "mv_fixture", Computer: "devbox"}
+				case tc.failed:
+					wantCalls, wantStatus = 0, monitorpkg.StatusUndelivered
+				default:
+					owner.State = session.StateActive
+				}
+				manager.mu.Unlock()
+				if tc.commit {
+					if count := service.CancelSession(owner.ID); count != 1 {
+						t.Fatalf("CancelSession() = %d, want 1", count)
+					}
+				}
+				if tc.commit || tc.failed {
+					if err := waker.WakeSession(
+						ctx,
+						monitorpkg.Notification{Monitor: created},
+					); !errors.Is(
+						err,
+						monitorpkg.ErrSessionGone,
+					) {
+						t.Fatalf("terminal move wake error = %v, want ErrSessionGone", err)
+					}
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				_, calls, messageID := manager.observations()
+				resolved := durable.record(created.ID)
+				if calls != wantCalls || resolved.Monitor.Status != wantStatus {
+					t.Fatalf(
+						"wake admission calls = %d, durable row = %+v, want %d calls and %s",
+						calls,
+						resolved,
+						wantCalls,
+						wantStatus,
+					)
+				}
+				if wantCalls == 1 && messageID != "monitor:"+created.ID {
+					t.Fatalf("wake message ID = %q, want monitor:%s", messageID, created.ID)
+				}
+			})
+		})
+	}
+}

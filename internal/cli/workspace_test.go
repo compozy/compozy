@@ -483,14 +483,16 @@ func TestWorkspaceInfoResolvesReferenceSources(t *testing.T) {
 						State:         "active",
 					}, nil
 				},
-				getWorkspaceFn: func(_ context.Context, ref string) (WorkspaceDetailRecord, error) {
+				getWorkspaceRegistrationFn: func(_ context.Context, ref string) (WorkspaceRecord, error) {
 					seenRef = ref
+					return WorkspaceRecord{ID: "ws_alpha", RootDir: ref, Name: "alpha"}, nil
+				},
+				getWorkspaceFn: func(_ context.Context, id string) (WorkspaceDetailRecord, error) {
+					if id != "ws_alpha" {
+						t.Fatalf("workspace detail ID = %q, want ws_alpha", id)
+					}
 					return WorkspaceDetailRecord{
-						Workspace: WorkspaceRecord{
-							ID:      "ws_alpha",
-							RootDir: ref,
-							Name:    "alpha",
-						},
+						Workspace: WorkspaceRecord{ID: id, RootDir: seenRef, Name: "alpha"},
 					}, nil
 				},
 			})

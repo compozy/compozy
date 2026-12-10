@@ -76,6 +76,8 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			'stopped',
 			NULL,
 			'acp-123',
+			'daemon',
+			3,
 			'timeout',
 			0,
 			0,
@@ -110,6 +112,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -123,6 +126,9 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		info, err := scanSessionInfo(row)
 		if err != nil {
 			t.Fatalf("scanSessionInfo() error = %v", err)
+		}
+		if info.StopActor != "daemon" || info.StopSeq != 3 {
+			t.Fatalf("stop facts = %q, %d", info.StopActor, info.StopSeq)
 		}
 		if got, want := info.StopReason, store.StopTimeout; got != want {
 			t.Fatalf("info.StopReason = %q, want %q", got, want)
@@ -344,6 +350,8 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			NULL,
 			NULL,
 			NULL,
+			0,
+			NULL,
 			false,
 			false,
 			NULL,
@@ -377,6 +385,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -473,6 +482,8 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			NULL,
 			NULL,
 			0,
+			NULL,
+			0,
 			0,
 			NULL,
 			NULL,
@@ -505,6 +516,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -1185,6 +1197,36 @@ func TestGlobalDBListSessionHistoryCleanupRows(t *testing.T) {
 		}
 	})
 
+	// Invariant: an archived subagent still has a structural parent after a replacement.
+	// Owner: cleanup planning input. Suite: TestGlobalDBListSessionHistoryCleanupRows.
+	t.Run("Should retain the structural parent of an archived subagent after a switch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		registerSubagentSession(t, db, workspace, "archived-sub", parent, store.SubagentSpawnRole, now)
+		registerSubagentSession(t, db, workspace, "successor", "", "", now)
+		archiveSessionRowForCleanupTest(t, db, "archived-sub", now)
+		if _, err := db.DB().
+			ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'successor')`, parent); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.ListSessionHistoryCleanupRows(ctx, store.SessionHistoryCleanupQuery{
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]store.SessionHistoryCleanupRow, len(rows))
+		for _, row := range rows {
+			got[row.ID] = row
+		}
+		worker := got["archived-sub"]
+		if structural, ok := got[worker.ParentSessionID]; !ok || structural.ID != parent ||
+			structural.ArchivedAt != nil {
+			t.Fatalf("cleanup rows = %+v, want archived worker attached to its retained parent %s", rows, parent)
+		}
+	})
+
 	t.Run("Should mark an always-on agent's main session", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, now := subagentFixture(t)
@@ -1214,7 +1256,7 @@ func TestGlobalDBSessionCascadeMigration(t *testing.T) {
 				return time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 			},
 		}
-		prefixGlobalDB.initializeRepositories(openConfig{})
+		prefixGlobalDB.initializeRepositories(&openConfig{})
 		targetID := "sess-v2-upgrade-target"
 		survivorID := "sess-v2-upgrade-survivor"
 		seedSessionDeletePrefixRows(t, prefixGlobalDB, targetID)
@@ -1277,7 +1319,7 @@ func TestGlobalDBRuntimeMetadataHardCut(t *testing.T) {
 			t.Fatalf("WriteFile(pre-runtime metadata) error = %v", err)
 		}
 
-		if _, err := OpenGlobalDB(testutil.Context(t), path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
+		if _, err := openGlobalMigrationUpgrade(t, path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
 			t.Fatalf("OpenGlobalDB(pre-runtime metadata) error = %v, want ErrSessionMetadataSchemaBehind", err)
 		}
 
@@ -1846,12 +1888,6 @@ func TestGlobalDBUserFolderMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		old := &GlobalDB{
-			db: raw, readDB: raw,
-			path: path,
-			now:  func() time.Time { return time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC) },
-		}
-		old.initializeRepositories(openConfig{})
 		ctx := t.Context()
 		workspace := registerPrefixWorkspace(t, raw, "preserved", t.TempDir())
 		scope := store.SessionLayoutScope{ProfileID: store.DefaultProfileID, WorkspaceID: workspace}
@@ -1860,8 +1896,16 @@ func TestGlobalDBUserFolderMigration(t *testing.T) {
 VALUES ('sess-preserved', ?, 'Preserved', 'coder', ?, 'user', 'stopped', '2026-10-17', '2026-10-17')`, store.DefaultProfileID, workspace); err != nil {
 			t.Fatal(err)
 		}
-		folder := createLayoutFolder(ctx, t, old, scope, "folder-preserved", "Preserved")
-		if err := old.MoveSession(ctx, scope, "sess-preserved", folder.ID); err != nil {
+		const folderIDBeforeUpgrade = "folder-preserved"
+		if _, err := raw.ExecContext(ctx, `INSERT INTO session_folders
+			(id, profile_id, workspace_id, name, position, created_at, updated_at)
+			VALUES (?, ?, ?, 'Preserved', 0, '2026-10-17', '2026-10-17')`,
+			folderIDBeforeUpgrade, scope.ProfileID, scope.WorkspaceID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.ExecContext(ctx, `INSERT INTO session_placements
+			(session_id, profile_id, workspace_id, folder_id, position, updated_at)
+			VALUES ('sess-preserved', ?, ?, ?, 0, '2026-10-17')`, scope.ProfileID, workspace, folderIDBeforeUpgrade); err != nil {
 			t.Fatal(err)
 		}
 		if err := raw.Close(); err != nil {
@@ -1881,7 +1925,7 @@ VALUES ('sess-preserved', ?, 'Preserved', 'coder', ?, 'user', 'stopped', '2026-1
 			Scan(&folderID); err != nil {
 			t.Fatal(err)
 		}
-		if folderID != folder.ID {
+		if folderID != folderIDBeforeUpgrade {
 			t.Fatalf("placement=%q", folderID)
 		}
 		createLayoutFolder(

@@ -9,7 +9,7 @@ import type {
   SettingsUpdateMarketplaceRequest,
   SettingsMutationResult,
 } from "../types";
-import { SettingsApiError } from "./settings-api-error";
+import { SettingsApiError, settingsApiErrorFromResponse } from "./settings-api-error";
 
 export async function getSettingsMarketplace(
   signal?: AbortSignal
@@ -33,10 +33,7 @@ export async function updateSettingsMarketplace(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update marketplace settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update marketplace settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update marketplace settings");
 }

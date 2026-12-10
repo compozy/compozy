@@ -146,6 +146,21 @@ func (r *completionRuntime) complete(
 	}
 
 	workspaceRef := ""
+	if kind == kindExtensionComponent && cmd != nil {
+		if flag := cmd.Flag(workspaceFlagName); flag != nil && flag.Changed {
+			resolution, err := resolveWorkspaceCandidate(
+				ctx,
+				nil,
+				r.client,
+				flag.Value.String(),
+				workspaceResolutionFlag,
+			)
+			if err != nil {
+				return nil
+			}
+			workspaceRef = resolution.ID
+		}
+	}
 	if kindNeedsWorkspace(kind) {
 		workspaceRef = strings.TrimSpace(workspaceOverride)
 		if workspaceRef == "" {
@@ -174,8 +189,6 @@ func (r *completionRuntime) candidates(
 		return r.models(ctx, providerOverride)
 	case kindSession:
 		return r.sessions(ctx, workspaceRef)
-	case kindTask:
-		return r.tasks(ctx, workspaceRef)
 	case kindLoop:
 		return r.loops(ctx, workspaceRef)
 	case kindAutomation:
@@ -188,6 +201,8 @@ func (r *completionRuntime) candidates(
 		return r.workspaceFolders(ctx)
 	case kindExtension:
 		return r.extensions(ctx)
+	case kindExtensionComponent:
+		return r.extensionComponents(ctx, workspaceRef)
 	case kindComputer:
 		return r.computers(ctx)
 	case kindVault:
@@ -201,7 +216,7 @@ func (r *completionRuntime) candidates(
 
 func kindNeedsWorkspace(kind completionKind) bool {
 	switch kind {
-	case kindAgent, kindSession, kindTask, kindLoop, kindAutomation, kindWorktree, kindSessionFolder, kindToolset:
+	case kindAgent, kindSession, kindLoop, kindAutomation, kindWorktree, kindSessionFolder, kindToolset:
 		return true
 	default:
 		return false

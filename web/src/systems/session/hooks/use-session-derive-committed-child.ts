@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import type { ComputerId } from "@/lib/computer-scope";
+
 import { SessionDeriveCommittedError } from "../adapters/session-derive-api";
 import { sessionDetailOptions } from "../lib/query-options";
 import {
@@ -11,6 +13,7 @@ import {
 
 export interface UseSessionDeriveCommittedChildInput {
   workspaceId: string;
+  computerId?: ComputerId;
   placement: SessionDerivePlacement;
   handlers: SessionDerivePlacementHandlers;
   onClose: () => void;
@@ -26,6 +29,7 @@ export interface UseSessionDeriveCommittedChildInput {
  */
 export function useSessionDeriveCommittedChild({
   workspaceId,
+  computerId,
   placement,
   handlers,
   onClose,
@@ -47,10 +51,12 @@ export function useSessionDeriveCommittedChild({
     setIsOpening(true);
     setOpenError(null);
     const failure = await fetchAndOpenChild(() =>
-      queryClient.fetchQuery(sessionDetailOptions(workspaceId, childSessionId)).then(child => {
-        onClose();
-        openDerivedChild(child, placement, handlers);
-      })
+      queryClient
+        .fetchQuery(sessionDetailOptions(workspaceId, childSessionId, computerId))
+        .then(child => {
+          onClose();
+          openDerivedChild(child, placement, handlers);
+        })
     );
     setIsOpening(false);
     if (failure) setOpenError(failure);

@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type agentSessionClient interface {
-	GetSession(context.Context, string) (SessionRecord, error)
+	GetSessionForRouting(context.Context, string) (SessionRecord, error)
 }
 
 func agentCredentialsFromEnv(deps commandDeps) agentidentity.Credentials {
@@ -38,7 +38,7 @@ func resolveAgentCallerFromEnvForWorkspace(
 		Credentials:         agentCredentialsFromEnv(deps),
 		Lookup:              agentSessionLookup(client),
 		ExpectedWorkspaceID: strings.TrimSpace(workspaceID),
-		OriginKind:          taskpkg.OriginKindCLI,
+		OriginKind:          actor.OriginKindCLI,
 		OriginRef:           originRef,
 	})
 }
@@ -52,14 +52,14 @@ func resolveAgentCallerFromEnv(
 	if client == nil {
 		return agentidentity.Resolve(ctx, agentidentity.ResolveOptions{
 			Credentials: agentCredentialsFromEnv(deps),
-			OriginKind:  taskpkg.OriginKindCLI,
+			OriginKind:  actor.OriginKindCLI,
 			OriginRef:   originRef,
 		})
 	}
 	return agentidentity.Resolve(ctx, agentidentity.ResolveOptions{
 		Credentials: agentCredentialsFromEnv(deps),
 		Lookup:      agentSessionLookup(client),
-		OriginKind:  taskpkg.OriginKindCLI,
+		OriginKind:  actor.OriginKindCLI,
 		OriginRef:   originRef,
 	})
 }
@@ -71,7 +71,7 @@ func agentSessionLookup(client agentSessionClient) agentidentity.SessionLookup {
 		// the exact-ID lookup; agentidentity.Resolve still verifies the returned
 		// session ID, Agent name, active state, and workspace before use.
 		ctx = context.WithValue(ctx, profileReadSelectionContextKey{}, profileReadSelection{AllProfiles: true})
-		record, err := client.GetSession(ctx, sessionID)
+		record, err := client.GetSessionForRouting(ctx, sessionID)
 		if err != nil {
 			return agentidentity.SessionSnapshot{}, fmt.Errorf("cli: lookup agent session %q: %w", sessionID, err)
 		}

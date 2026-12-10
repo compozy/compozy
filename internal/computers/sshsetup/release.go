@@ -108,7 +108,7 @@ func (m releaseManifest) installCommand(platform string) (string, error) {
 	if raw, err := hex.DecodeString(digest); err != nil || len(raw) != sha256.Size {
 		return "", errChecksum
 	}
-	return "sh -s -- " + shellQuote(m.url+"/"+archive) + " " + shellQuote(m.version) + " " +
+	return "/bin/sh -s -- " + shellQuote(m.url+"/"+archive) + " " + shellQuote(m.version) + " " +
 		shellQuote(strings.ToLower(digest)), nil
 }
 
@@ -149,7 +149,7 @@ func installFailure(t target, result commandResult, err error) error {
 		}
 		out := failure(http.StatusBadGateway, "ssh_install_download_failed",
 			fmt.Sprintf("Couldn't download Compozy on %s: %s", t.Alias, line))
-		out.Details = map[string]string{"last_line": line}
+		out.Details = map[string]string{detailLastLine: line}
 		return out
 	default:
 		return sshFailure(t, result, err)

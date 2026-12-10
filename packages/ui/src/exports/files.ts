@@ -54,3 +54,15 @@ export {
   FileNotebookPreview,
   type FileNotebookPreviewProps,
 } from "../components/files/file-notebook-preview";
+export {
+  ImageCompare,
+  type ImageCompareProps,
+  type ImageCompareSide,
+  type ImageDimensions,
+} from "../components/custom/image-compare";
+export {
+  MediaStrip,
+  type MediaStripItem,
+  type MediaStripItemState,
+  type MediaStripProps,
+} from "../components/custom/media-strip";

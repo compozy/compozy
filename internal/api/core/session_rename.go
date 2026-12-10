@@ -9,7 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RenameSession changes one user session's durable display name.
+// RenameSession changes the durable display name of a user session or delegated subagent.
 func (h *BaseHandlers) RenameSession(c *gin.Context) {
 	manager, ok := h.Sessions.(SessionRenameManager)
 	if !ok {

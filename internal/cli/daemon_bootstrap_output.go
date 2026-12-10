@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func writeBootstrapEvent(cmd *cobra.Command, event bootstrapEvent) error {
@@ -29,6 +30,15 @@ const bootstrapStageMigrate bootstrapStage = "migrate"
 
 // writeBootstrapMigrationProgress tells the desktop the replacement is upgrading data, not failing to start.
 func writeBootstrapMigrationProgress(cmd *cobra.Command, progress contract.RestartProgress) error {
+	if progress.Stage == globaldb.MigrationStageDatabaseUpgrade {
+		return writeBootstrapEvent(cmd, bootstrapEvent{
+			Type:       bootstrapEventType,
+			Phase:      bootstrapPhaseUpgrade,
+			Status:     bootstrapStatusStarted,
+			Resolution: bootstrapResolutionProvision,
+			Message:    bootstrapUpgradeMessage,
+		})
+	}
 	percent := restartProgressPercent(progress)
 	completed, total := max(progress.Completed, 0), max(progress.Total, 0)
 	return writeBootstrapEvent(cmd, bootstrapEvent{
@@ -55,6 +65,10 @@ func writeBootstrapFailure(
 	if configFailure, ok := errors.AsType[*bootstrapConfigFailure](cause); ok {
 		event.Classification = bootstrapProbeConfigInvalid
 		event.Config = configFailure.detail()
+	}
+	if upgradeFailure, ok := errors.AsType[*bootstrapUpgradeFailure](cause); ok {
+		event.Classification = bootstrapUpgradeProbeClass(upgradeFailure.Code)
+		event.Upgrade = new(upgradeFailure.bootstrapUpgradeError)
 	}
 	if err := writeBootstrapEvent(cmd, event); err != nil {
 		return err

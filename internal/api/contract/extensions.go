@@ -232,6 +232,7 @@ type ExtensionProvenancePayload struct {
 
 // ExtensionPayload is the shared extension response payload surfaced by CLI APIs.
 type ExtensionPayload struct {
+	TranscriptComponents []ExtensionComponent `json:"transcript_components,omitempty"`
 	// InstallEnableError carries the install outcome to transport envelopes without changing inventory JSON.
 	InstallEnableError *ExtensionEnableError `json:"-"`
 	// InstallDependenciesInstalled carries the consented dependency installs to transport envelopes. Experimental.

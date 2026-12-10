@@ -3523,17 +3523,6 @@ func TestGlobalDBAutomationTargetFilter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		task := automationJobForTest(
-			automation.AutomationScopeWorkspace,
-			"task",
-			workspaceID,
-			automation.JobSourceDynamic,
-		)
-		task.Task = &automation.JobTaskConfig{Title: "Scheduled task"}
-		task, err = db.CreateJob(ctx, task)
-		if err != nil {
-			t.Fatal(err)
-		}
 
 		loopJob := automationJobForTest(
 			automation.AutomationScopeWorkspace,
@@ -3544,22 +3533,34 @@ func TestGlobalDBAutomationTargetFilter(t *testing.T) {
 		loopJob.AgentName, loopJob.Prompt = "", ""
 		loopJob.TargetKind = automation.TargetKindLoop
 		loopJob.LoopTarget = &automation.LoopTarget{WorkspaceID: workspaceID, LoopName: "triage"}
-		if _, err := db.CreateJob(ctx, loopJob); err != nil {
+		loopJob, err = db.CreateJob(ctx, loopJob)
+		if err != nil {
 			t.Fatal(err)
 		}
-		for _, target := range []string{"agent", "task", "loop"} {
+		for _, target := range []string{"agent", "loop"} {
 			page, err := db.ListJobs(ctx, JobListQuery{ReadScope: automationAllProfiles, Target: target})
 			if err != nil || len(page.Jobs) != 1 || page.Jobs[0].Name != target || page.Total != 1 {
 				t.Fatalf("target %s: %#v, %v", target, page, err)
 			}
 		}
-		task.Task = nil
-		if _, err := db.UpdateJob(ctx, task); err != nil {
-			t.Fatal(err)
-		}
 		page, err := db.ListJobs(ctx, JobListQuery{ReadScope: automationAllProfiles, Target: "task"})
 		if err != nil || page.Total != 0 {
-			t.Fatalf("changed task target: %#v, %v", page, err)
+			t.Fatalf("retired task target: %#v, %v", page, err)
+		}
+		loopJob.TargetKind = automation.TargetKindAgent
+		loopJob.LoopTarget = nil
+		loopJob.AgentName = "researcher"
+		loopJob.Prompt = "Summarize the updated automation state."
+		if _, err := db.UpdateJob(ctx, loopJob); err != nil {
+			t.Fatal(err)
+		}
+		page, err = db.ListJobs(ctx, JobListQuery{ReadScope: automationAllProfiles, Target: "loop"})
+		if err != nil || page.Total != 0 {
+			t.Fatalf("changed loop target: %#v, %v", page, err)
+		}
+		page, err = db.ListJobs(ctx, JobListQuery{ReadScope: automationAllProfiles, Target: "agent"})
+		if err != nil || page.Total != 2 {
+			t.Fatalf("updated agent targets: %#v, %v", page, err)
 		}
 		trigger := automationNonWebhookTriggerForTest(
 			automation.AutomationScopeWorkspace,

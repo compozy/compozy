@@ -59,3 +59,20 @@ func TestExtensionToolCallErrorShouldRestoreStructuredOperatorFailure(t *testing
 		}
 	})
 }
+
+func TestExtensionToolCallErrorShouldRestoreDomainFailure(t *testing.T) {
+	t.Parallel()
+	t.Run("Should expose extension code and details with the standard error status", func(t *testing.T) {
+		t.Parallel()
+		id := toolspkg.ToolID("ext__swarm__add")
+		err := subprocess.NewRPCError(-32010, "Tool failed", json.RawMessage(`{
+			"code":"tool_conflict","domain_code":"limit_live_members",
+			"message":"No free member slots.","details":{"limit":2,"live":1,"adding":1}
+		}`))
+		got, ok := errors.AsType[*toolspkg.ToolError](extensionToolCallError(id, err))
+		if !ok || got.Code != "limit_live_members" || got.PublicMessage != "No free member slots." ||
+			got.HTTPStatus != 409 || string(got.RemoteDetails["adding"]) != "1" {
+			t.Fatalf("restored failure = %#v", got)
+		}
+	})
+}

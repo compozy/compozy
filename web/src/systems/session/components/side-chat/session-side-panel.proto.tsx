@@ -5,7 +5,11 @@ import { definePrototype, type PrototypeProps } from "@protohq/cli";
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
 
 import type { SessionSideItem } from "../../adapters/session-side-api";
-import { sideMainStatus, type SideMainStatus } from "../../lib/session-side";
+import {
+  SIDE_CHAT_PANEL_TOGGLE,
+  sideMainStatus,
+  type SideMainStatus,
+} from "../../lib/session-side";
 import {
   sideChatAnsweringFixture,
   sideChatListFixture,
@@ -18,8 +22,8 @@ import {
 } from "../../mocks/side-chat-fixtures";
 import { SessionSideCloseDialog } from "./session-side-close-dialog";
 import { SessionSideHeader } from "./session-side-header";
+import { SessionPanelToggle } from "../session-panel-toggle";
 import { SessionSidePanelBody, type SessionSidePanelBodyState } from "./session-side-panel-body";
-import { SessionSideToggle } from "./session-side-toggle";
 
 export const meta = definePrototype({
   title: "Side chat panel",
@@ -189,13 +193,19 @@ export default function SessionSidePanelPrototype({ state }: PrototypeProps) {
     return (
       <PageContent className="flex max-w-sm flex-col items-start gap-3" density="compact">
         <Eyebrow>No side chats</Eyebrow>
-        <SessionSideToggle attention={false} count={0} onToggle={ignore} open={false} />
+        <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} onToggle={ignore} open={false} />
         <Eyebrow>Three side chats</Eyebrow>
-        <SessionSideToggle attention={false} count={3} onToggle={ignore} open={false} />
+        <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} count={3} onToggle={ignore} open={false} />
         <Eyebrow>A side chat needs you</Eyebrow>
-        <SessionSideToggle attention count={4} onToggle={ignore} open={false} />
+        <SessionPanelToggle
+          {...SIDE_CHAT_PANEL_TOGGLE}
+          attention
+          count={4}
+          onToggle={ignore}
+          open={false}
+        />
         <Eyebrow>Panel open</Eyebrow>
-        <SessionSideToggle attention={false} count={3} onToggle={ignore} open />
+        <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} count={3} onToggle={ignore} open />
       </PageContent>
     );
   }

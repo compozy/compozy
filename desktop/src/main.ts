@@ -38,10 +38,12 @@ import {
 } from "./deep-links/deep-link";
 import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
-import { resolveDesktopPaths, runtimeExecutableName } from "./home";
+import { resolveDesktopPaths } from "./home";
 import { DesktopLogger } from "./logging/desktop-logger";
+import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
 import { publicSafeText } from "./state/public-safe-text";
+import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
 import { ProductBridgeController } from "./product/product-bridge-controller";
@@ -54,6 +56,7 @@ import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
+import { operatorQuit } from "./window/unload-prompt";
 import { WindowTheme } from "./window/window-theme";
 import type { WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
@@ -101,26 +104,13 @@ app.on("open-url", (event, url) => {
   product?.focus();
 });
 
-function resourcePaths(): {
-  bundle: string;
-  manifest: string;
-  page: string;
-  bootPreload: string;
-  productPreload: string;
-} {
-  const packagedRoot = process.resourcesPath;
-  const bundleRoot = process.env.COMPOZY_DESKTOP_BUNDLE_ROOT?.trim()
-    ? resolve(process.env.COMPOZY_DESKTOP_BUNDLE_ROOT)
-    : join(packagedRoot, "runtime");
-  return {
-    bundle: join(bundleRoot, runtimeExecutableName()),
-    manifest: join(bundleRoot, "runtime-manifest.json"),
-    page: app.isPackaged
-      ? join(packagedRoot, "pages", "boot.html")
-      : join(__dirname, "pages", "boot.html"),
-    bootPreload: join(__dirname, "boot-preload.cjs"),
-    productPreload: join(__dirname, "product-preload.cjs"),
-  };
+function resourcePaths() {
+  return resolveDesktopResourcePaths({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    moduleDir: __dirname,
+    bundleRootEnv: process.env.COMPOZY_DESKTOP_BUNDLE_ROOT,
+  });
 }
 
 /** Cancels and drains bootstrap before releasing shell resources for quit or installer handoff. */
@@ -179,6 +169,9 @@ async function quitCleanly(): Promise<void> {
   if (!installerOwnsQuit) app.quit();
 }
 
+/** Cmd+Q, the app menu Quit, the boot window Quit and an OS quit ask the product page first. */
+const requestQuit = operatorQuit(() => (cleanupPromise ? null : product), quitCleanly, logger);
+
 /** Initializes the shell and permits verified staged updates before runtime readiness. */
 async function start(): Promise<void> {
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
@@ -205,6 +198,7 @@ async function start(): Promise<void> {
       product?.send("shell:summon", { command_id: commandID });
     },
   });
+  const attentionBadge = new AttentionBadge(app, process.platform);
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
@@ -214,6 +208,7 @@ async function start(): Promise<void> {
       origin: () => product?.current()?.origin ?? null,
       log: (message, fields) => logger.info(message, fields),
     }),
+    badge: attentionBadge,
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
@@ -230,6 +225,7 @@ async function start(): Promise<void> {
     bootId,
     startupMarker: paths.startupMarker,
     onPublished: snapshot => boot?.render(snapshot),
+    onApplied: snapshot => attentionBadge.follow(snapshot.state),
   });
   publisher = statePublisher;
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
@@ -238,6 +234,7 @@ async function start(): Promise<void> {
     boot = new BootWindow({
       pagePath: resources.page,
       preloadPath: resources.bootPreload,
+      iconPath: resources.icon,
       presentation: windowPresentation,
       theme: windowTheme,
       snapshot: statePublisher.snapshot(),
@@ -276,7 +273,7 @@ async function start(): Promise<void> {
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
     targetVersion: () => statePublisher.snapshot().to_version,
-    quit: () => void quitCleanly(),
+    quit: () => void requestQuit(),
     forward: async (method, params) => await controlHandler(method, params),
   });
   ipcMain.handle("boot:control", async (_event, method: unknown, params: unknown) =>
@@ -325,6 +322,7 @@ async function start(): Promise<void> {
         origin: runtime.origin,
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
+        iconPath: resources.icon,
         presentation: windowPresentation,
         links,
         theme: windowTheme,
@@ -479,7 +477,9 @@ if (!app.requestSingleInstanceLock()) {
           await registerLinuxDesktop(
             process.env.APPIMAGE || process.execPath,
             app.getVersion(),
-            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share")
+            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+            resourcePaths().icon,
+            error => logger.error("install Linux desktop icon", error)
           );
         } catch (error) {
           logger.error("register Linux desktop URI handler", error);
@@ -497,6 +497,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     if (cleanupComplete) return;
     event.preventDefault();
-    if (!installerOwnsQuit) void quitCleanly();
+    if (!installerOwnsQuit) void requestQuit();
   });
 }

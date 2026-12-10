@@ -2139,7 +2139,10 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		if idleReleaseAfter != nil {
 			config["idle_release_after"] = *idleReleaseAfter
 		}
-		return mustJSON(t, map[string]any{"config": config})
+		return mustJSON(t, map[string]any{
+			"expected_revision": "sha256:test",
+			"config":            config,
+		})
 	}
 
 	t.Run("Should forward idle_release_after including the disabled value", func(t *testing.T) {
@@ -2243,7 +2246,10 @@ func TestUpdateSettingsGeneralDesktopEditorCommand(t *testing.T) {
 		if desktop != nil {
 			config["desktop"] = desktop
 		}
-		return mustJSON(t, map[string]any{"config": config})
+		return mustJSON(t, map[string]any{
+			"expected_revision": "sha256:test",
+			"config":            config,
+		})
 	}
 
 	t.Run("Should forward a valid editor command [IT-001]", func(t *testing.T) {
@@ -3034,8 +3040,7 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			},
 			assert: func(t *testing.T, req settingspkg.SectionUpdateRequest) {
 				t.Helper()
-				if req.Roles == nil || req.Roles.Coordinator.Model != "claude-sonnet" ||
-					req.Roles.Coordinator.TTL != 2*time.Hour ||
+				if req.Roles == nil ||
 					len(req.Roles.AutoTitle.FallbackChain) != 1 ||
 					req.Roles.AutoTitle.FallbackChain[0].Model != "gpt-5-mini" {
 					t.Fatalf("req.Roles = %#v, want complete role settings", req.Roles)
@@ -3345,12 +3350,6 @@ func validSettingsRolesConfigPayload() contract.SettingsRolesConfigPayload {
 		}
 	}
 	return contract.SettingsRolesConfigPayload{
-		Coordinator: contract.SettingsCoordinatorRoleConfigPayload{
-			SettingsRoleConfigPayload:     role("claude-sonnet"),
-			TTL:                           "2h",
-			MaxChildren:                   5,
-			MaxActiveSessionsPerWorkspace: 3,
-		},
 		AutoTitle: role("claude-haiku"),
 	}
 }

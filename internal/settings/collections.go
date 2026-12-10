@@ -289,7 +289,12 @@ func providerAuthStatus(
 		resolver,
 	)
 	if err != nil {
-		return ProviderAuthStatus{}, err
+		classification := authproviders.ClassifyError(err)
+		status.State = string(classification.State)
+		status.Code = classification.Code
+		status.Message = classification.Message
+		status.Login = authproviders.DescribeProviderLogin(provider, nil, classification)
+		return status, nil
 	}
 	declared, err := authproviders.ClassifyDeclared(ctx, provider, probeEnv)
 	if err != nil {

@@ -7,37 +7,25 @@ import {
 } from "@/systems/profiles/mocks";
 import type { ProfilePayload } from "@/systems/profiles";
 
-import type { HomeActivityEvent, HomeOverview, HomeProfileUsage } from "../types";
+import type {
+  HomeActivityEvent,
+  HomeFinishedSessionsSummary,
+  HomeLoopAttentionNodesResponse,
+  HomeLoopExecutionsSummary,
+  HomeOverview,
+  HomeProfileUsage,
+} from "../types";
 
 export function makeHomeOverview(overrides: Partial<HomeOverview> = {}): HomeOverview {
   return {
     schema_version: "observe-overview/v1",
     generated_at: "2026-07-23T12:00:00Z",
     attention: {
-      total: 2,
-      by_kind: { approval: 1, failure: 1, needs_input: 0 },
-      items: [
-        {
-          workspace_id: "ws_compozy",
-          kind: "approval",
-          title: "Deploy docs site",
-          task_id: "task-approval",
-          occurred_at: "2026-07-23T10:00:00Z",
-          actions: ["approve", "reject", "open"],
-        },
-        {
-          workspace_id: "ws_compozy",
-          kind: "failure",
-          title: "Overnight writer session",
-          detail: "provider timed out",
-          task_id: "task-failed",
-          run_id: "run-failed",
-          occurred_at: "2026-07-23T02:12:00Z",
-          actions: ["retry", "open"],
-        },
-      ],
+      total: 0,
+      by_kind: {},
+      items: [],
     },
-    today: { runs_completed: 5, runs_failed: 1, tasks_closed: 3 },
+    today: { runs_completed: 5, runs_failed: 1, sessions_finished: 3 },
     outcomes: {
       window_days: 14,
       days: [
@@ -113,6 +101,9 @@ export function makeHomeOverview(overrides: Partial<HomeOverview> = {}): HomeOve
       status: "current",
       stale: false,
     },
+    scheduler_pause: {
+      paused: false,
+    },
     ...overrides,
   };
 }
@@ -122,8 +113,8 @@ export function makeEmptyHomeOverview(overrides: Partial<HomeOverview> = {}): Ho
   const base = makeHomeOverview();
   return {
     ...base,
-    attention: { total: 0, by_kind: { approval: 0, failure: 0, needs_input: 0 }, items: [] },
-    today: { runs_completed: 0, runs_failed: 0, tasks_closed: 0 },
+    attention: { total: 0, by_kind: {}, items: [] },
+    today: { runs_completed: 0, runs_failed: 0, sessions_finished: 0 },
     outcomes: { ...base.outcomes, days: [], completed: 0, failed: 0, canceled: 0, success_pct: 0 },
     usage: {
       ...base.usage,
@@ -137,6 +128,7 @@ export function makeEmptyHomeOverview(overrides: Partial<HomeOverview> = {}): Ho
     pulse: { window_days: base.pulse.window_days, buckets: [] },
     system: { hook_runs_today: 0, hook_failures_today: 0, retention_days: 7 },
     freshness: { ...base.freshness, has_live_work: false },
+    scheduler_pause: { paused: false },
     ...overrides,
   };
 }
@@ -144,7 +136,7 @@ export function makeEmptyHomeOverview(overrides: Partial<HomeOverview> = {}): Ho
 // ---------------------------------------------------------------------------
 // Route-story fixtures: the Northstar Pay launch-week scenario the rest of the
 // Storybook mocks share, so the home overview names the same agents, sessions,
-// tasks, and profiles the other surfaces render.
+// Loops, and profiles the other surfaces render.
 // ---------------------------------------------------------------------------
 
 const STORY_NOW = "2026-04-17T18:30:00Z";
@@ -198,45 +190,67 @@ const STORY_PULSE_BUCKETS = Array.from({ length: 7 * 24 }, (_, index) => {
   return { weekday, hour, events: weekday === 5 && hour === 17 ? 58 : events };
 });
 
+/** Daily Loop step execution summary matching the default route story. */
+export const homeLoopExecutionsSummaryFixture: HomeLoopExecutionsSummary = {
+  days: STORY_OUTCOME_DAYS.map((day, index) => ({
+    date: day.date,
+    finished: day.completed,
+    failed: day.failed,
+    canceled: day.canceled,
+    replaced: index % 5 === 2 ? 1 : 0,
+  })),
+};
+
+/** Daily finished user session summary matching the default route story. */
+export const homeFinishedSessionsSummaryFixture: HomeFinishedSessionsSummary = {
+  days: [{ date: storyDate(0), finished: 9 }],
+};
+
+/** Quarantined Loop node attention fixture for Home Needs you. */
+export const homeLoopAttentionNodesFixture: HomeLoopAttentionNodesResponse = {
+  items: [
+    {
+      workspace_id: storyWorkspaceIds.hq,
+      loop_run_id: "lr_checkout_release",
+      loop_name: "Checkout release",
+      generation: 2,
+      node_id: "verify_canary",
+      item_index: 0,
+      state: "quarantined",
+      state_at: storyTimestamp(42),
+      control: {
+        loop_run_id: "lr_checkout_release",
+        node_id: "verify_canary",
+        paused: false,
+        quarantined: true,
+        quarantined_at: storyTimestamp(42),
+        quarantine_entry: {
+          node_id: "verify_canary",
+          episodes: [
+            {
+              generation: 2,
+              quarantined_at: storyTimestamp(42),
+              attempts: [{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }],
+            },
+          ],
+        },
+        death_resume_streak: 0,
+        revision: 3,
+        updated_at: storyTimestamp(42),
+      },
+    },
+  ],
+};
+
 /** Populated home overview for the default route story (Friday of launch week). */
 export const homeOverviewFixture: HomeOverview = makeHomeOverview({
   generated_at: STORY_NOW,
   attention: {
-    total: 3,
-    by_kind: { approval: 1, failure: 1, needs_input: 1 },
-    items: [
-      {
-        workspace_id: "ws_compozy",
-        kind: "approval",
-        title: "Approve public timeout copy for BR merchants",
-        detail: `${storyAgentNames.compliance} is waiting on a manual approval`,
-        task_id: "task_006",
-        run_id: "run_006",
-        occurred_at: storyTimestamp(12),
-        actions: ["approve", "reject", "open"],
-      },
-      {
-        workspace_id: "ws_compozy",
-        kind: "needs_input",
-        title: "Confirm the MX cashback wording before the landing page ships",
-        detail: `${storyAgentNames.copywriter} asked which claim variant legal cleared`,
-        session_id: storySessionIds.copywriter,
-        occurred_at: storyTimestamp(27),
-        actions: ["open"],
-      },
-      {
-        workspace_id: "ws_compozy",
-        kind: "failure",
-        title: "Reconcile BR settlement replay ETA with the partner bank",
-        detail: "partner-bank replay detail was stale and blocked the public timeout copy",
-        task_id: "task_004",
-        run_id: "run_004",
-        occurred_at: storyTimestamp(76),
-        actions: ["retry", "open"],
-      },
-    ],
+    total: 0,
+    by_kind: {},
+    items: [],
   },
-  today: { runs_completed: 14, runs_failed: 1, tasks_closed: 9 },
+  today: { runs_completed: 14, runs_failed: 1, sessions_finished: 9 },
   outcomes: {
     window_days: 14,
     days: STORY_OUTCOME_DAYS,
@@ -314,6 +328,7 @@ export const homeOverviewFixture: HomeOverview = makeHomeOverview({
     status: "current",
     stale: false,
   },
+  scheduler_pause: { paused: false },
 });
 
 function storyActivityEvent(
@@ -338,13 +353,11 @@ function storyActivityEvent(
 export const homeActivityFixture: HomeActivityEvent[] = [
   storyActivityEvent({
     id: "evt_home_01",
-    type: "task.approval_requested",
+    type: "loop.request_opened",
     outcome: "warning",
     agent_name: storyAgentNames.compliance,
     session_id: storySessionIds.compliance,
-    task_id: "task_006",
-    run_id: "run_006",
-    summary: "Approval requested: public timeout copy for BR merchants",
+    summary: "Release checks is waiting for your review of BR merchant copy",
     minutesAgo: 12,
   }),
   storyActivityEvent({
@@ -367,11 +380,10 @@ export const homeActivityFixture: HomeActivityEvent[] = [
   }),
   storyActivityEvent({
     id: "evt_home_04",
-    type: "task.run_started",
+    type: "loop.execution.started",
     agent_name: storyAgentNames.release,
     session_id: storySessionIds.release,
-    task_id: "task_009",
-    summary: "Canary 25% rollout for checkout release started",
+    summary: "Canary 25% rollout step started in Checkout release",
     minutesAgo: 41,
   }),
   storyActivityEvent({
@@ -385,18 +397,16 @@ export const homeActivityFixture: HomeActivityEvent[] = [
   }),
   storyActivityEvent({
     id: "evt_home_06",
-    type: "task.run_failed",
+    type: "loop.execution.failed",
     outcome: "failure",
     agent_name: storyAgentNames.platform,
     session_id: storySessionIds.platform,
-    task_id: "task_004",
-    run_id: "run_004",
-    summary: "Settlement replay reconciliation failed after 3 attempts",
+    summary: "Verify canary in Checkout release needs a decision after 3 attempts",
     minutesAgo: 76,
   }),
   storyActivityEvent({
     id: "evt_home_07",
-    type: "task.closed",
+    type: "loop.execution.completed",
     outcome: "success",
     agent_name: storyAgentNames.support,
     session_id: storySessionIds.support,

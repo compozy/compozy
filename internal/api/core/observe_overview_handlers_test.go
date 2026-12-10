@@ -13,7 +13,6 @@ import (
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestObserveOverviewHandler(t *testing.T) {
@@ -32,15 +31,16 @@ func TestObserveOverviewHandler(t *testing.T) {
 						Total:  2,
 						ByKind: map[string]int{"approval": 1, "failure": 1},
 						Items: []observe.OverviewAttentionItem{{
-							Kind:        "approval",
+							Kind:        "failure",
 							Title:       "Deploy docs site",
-							TaskID:      "task-1",
+							LoopRunID:   "run-1",
+							ExecutionID: "exec-1",
 							WorkspaceID: "ws-home",
 							OccurredAt:  time.Date(2026, 7, 23, 10, 0, 0, 0, time.UTC),
-							Actions:     []string{"approve", "reject", "open"},
+							Actions:     []string{"open"},
 						}},
 					},
-					Today:  observe.OverviewToday{RunsCompleted: 5, RunsFailed: 1, TasksClosed: 3},
+					Today:  observe.OverviewToday{RunsCompleted: 5, RunsFailed: 1, SessionsFinished: 3},
 					Usage:  observe.OverviewUsage{},
 					System: observe.OverviewSystem{RetentionDays: 7},
 				}, nil
@@ -59,8 +59,8 @@ func TestObserveOverviewHandler(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body = %s", response.Code, response.Body.String())
 		}
-		if captured.UsageWindowDays != 7 || captured.TaskScope != taskpkg.CatalogScopeGlobal {
-			t.Fatalf("observer query = %+v, want window 7 with global scope", captured)
+		if captured.UsageWindowDays != 7 || captured.AllWorkspaces {
+			t.Fatalf("observer query = %+v, want window 7 with single-scope default", captured)
 		}
 
 		var decoded contract.ObserveOverviewResponse
@@ -122,15 +122,15 @@ func TestObserveOverviewAllWorkspaces(t *testing.T) {
 		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, observer, testutil.StubWorkspaceService{})
 		for _, tc := range []struct {
 			suffix string
-			want   taskpkg.CatalogScope
-		}{{"", taskpkg.CatalogScopeGlobal}, {"?all_workspaces=false", taskpkg.CatalogScopeGlobal}, {"?all_workspaces=true", taskpkg.CatalogScopeAll}} {
+			want   bool
+		}{{"", false}, {"?all_workspaces=false", false}, {"?all_workspaces=true", true}} {
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(
 				response,
 				httptest.NewRequestWithContext(t.Context(), "GET", "/observe/overview"+tc.suffix, nil),
 			)
 			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "overview") ||
-				captured.TaskScope != tc.want {
+				captured.AllWorkspaces != tc.want {
 				t.Fatalf("response=%d %s query=%+v", response.Code, response.Body.String(), captured)
 			}
 		}

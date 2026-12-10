@@ -51,6 +51,7 @@ func RespondPromptResult(c *gin.Context, result session.SendPromptResult, maskIn
 func PromptResultPayloadFromSession(result session.SendPromptResult) (contract.SendPromptResultPayload, error) {
 	outcome := result.Outcome()
 	payload := contract.SendPromptResultPayload{
+		ToolGrant:  result.ToolGrant,
 		HeldReason: result.HeldReason, HeldInstanceID: result.HeldInstanceID,
 		TargetSessionID:       result.TargetSessionID,
 		TargetWorkspaceID:     result.TargetWorkspaceID,
@@ -201,7 +202,7 @@ func (h *BaseHandlers) PromptCallerForWorkspace(
 	c *gin.Context,
 	workspaceID string,
 ) (session.PromptCaller, error) {
-	actor, err := h.taskActorContextForWorkspace(c, "session_prompt", workspaceID)
+	actor, err := h.actorContextForWorkspace(c, "session_prompt", workspaceID)
 	if err != nil {
 		return session.PromptCaller{}, err
 	}

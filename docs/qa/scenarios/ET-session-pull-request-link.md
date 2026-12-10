@@ -35,6 +35,8 @@ claim that walk passed.
 
 Review regression checks:
 
+- Display a parent and child on one page. Link a PR to the child. Both rows show the PR once.
+  The parent attributes it to the child. Queue input for the child and confirm only the child's pending state changes.
 - Run cached CLI reads on a default-branch, detached-HEAD, or never-settled session in human and
   JSON formats: exit 1 with `session_branch_unavailable`. A linked-session explicit refresh uses
   the canonical by-id route and returns the refreshed observation.

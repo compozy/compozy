@@ -4,10 +4,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/udsapi"
@@ -15,11 +18,11 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/doctor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/situation"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -31,14 +34,19 @@ type RuntimeDeps struct {
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
+	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
+	SessionComponents   core.SessionComponentService
 	Config              compozyconfig.Config
 	AgentProbeConfig    *agentProbeConfigState
 	HomePaths           compozyconfig.HomePaths
 	Logger              *slog.Logger
 	Sessions            SessionManager
 	DrainController     core.DaemonDrainController
-	Tasks               taskpkg.Manager
+	Executions          *execution.Service
+	Scheduler           core.SchedulerService
+	FinishedSessions    core.FinishedSessionSummarizer
+	TaskArchive         TaskArchiveExporter
 	ToolRegistry        toolspkg.Registry
 	Toolsets            core.ToolsetRegistry
 	ToolArtifacts       toolspkg.ToolArtifactStore
@@ -49,6 +57,7 @@ type RuntimeDeps struct {
 	ToolApprovals       toolspkg.ApprovalTokenIssuer
 	ApprovalCoordinator toolspkg.ApprovalCoordinator
 	CmdPalette          cmdpalette.Registry
+	SessionPanels       *sessionpanel.Service
 	ApprovalGrants      toolspkg.ApprovalGrantStore
 	Clarify             toolspkg.ClarifyBroker
 	HostedMCP           *mcppkg.HostedService
@@ -87,7 +96,6 @@ type RuntimeDeps struct {
 	HeartbeatWake       core.HeartbeatWakeService
 	SessionHealth       core.SessionHealthReader
 	WakeEvents          core.HeartbeatWakeEventReader
-	CoordinatorRole     CoordinatorRoleResolver
 	Roles               core.RolesStatusProvider
 	SkillsRegistry      core.SkillsRegistry
 	SkillResources      core.SkillResourceSyncer

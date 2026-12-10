@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensionmcp"
 	registrygit "github.com/compozy/compozy/internal/registry/gitsrc"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -115,7 +115,7 @@ func nativeExtensionToolError(id toolspkg.ToolID, err error) error {
 			fmt.Errorf("%w: %w", toolspkg.ErrToolConflict, err),
 			toolspkg.ReasonExtensionValidationFailed,
 		)
-	case errors.Is(err, taskpkg.ErrPermissionDenied):
+	case errors.Is(err, actorpkg.ErrPermissionDenied):
 		return toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, id,
 			"extension access requires the caller's workspace and profile; global installations and replacing "+
 				"code shared outside that scope require the operator", err)

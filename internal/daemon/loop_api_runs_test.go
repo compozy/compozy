@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -16,7 +17,6 @@ import (
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/session"
 	storepkg "github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -104,7 +104,7 @@ func TestDaemonLoopResponderPolicyShouldEvaluateDurableSpawnChains(t *testing.T)
 	policy := daemonLoopResponderPolicy{
 		runs: &responderRunReaderStub{run: looppkg.Run{
 			ID: "run-1", WorkspaceID: "ws-1",
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindAgentSession, Ref: "starter"},
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "starter"},
 		}},
 		sessions: responderSessionReaderStub{sessions: map[string]*session.Info{
 			"starter":    responderSessionInfo("starter", "ws-1", ""),
@@ -116,16 +116,16 @@ func TestDaemonLoopResponderPolicyShouldEvaluateDurableSpawnChains(t *testing.T)
 	}
 	for _, tt := range []struct {
 		name     string
-		actor    task.ActorContext
+		actor    actor.Context
 		wantDeny bool
 	}{
-		{name: "Should deny the direct starter", actor: responderActorForTest(task.ActorKindAgentSession, "starter", "ws-1"), wantDeny: true},
-		{name: "Should deny a transitively spawned child", actor: responderActorForTest(task.ActorKindAgentSession, "grandchild", "ws-1"), wantDeny: true},
-		{name: "Should allow an unrelated agent", actor: responderActorForTest(task.ActorKindAgentSession, "unrelated", "ws-1")},
-		{name: "Should allow a human operator", actor: responderActorForTest(task.ActorKindHuman, "operator:pedro", "ws-1")},
-		{name: "Should deny a cross-workspace actor", actor: responderActorForTest(task.ActorKindAgentSession, "unrelated", "ws-other"), wantDeny: true},
-		{name: "Should fail closed on missing lineage", actor: responderActorForTest(task.ActorKindAgentSession, "missing", "ws-1"), wantDeny: true},
-		{name: "Should fail closed on stale lineage", actor: responderActorForTest(task.ActorKindAgentSession, "stale", "ws-1"), wantDeny: true},
+		{name: "Should deny the direct starter", actor: responderActorForTest(actor.KindAgentSession, "starter", "ws-1"), wantDeny: true},
+		{name: "Should deny a transitively spawned child", actor: responderActorForTest(actor.KindAgentSession, "grandchild", "ws-1"), wantDeny: true},
+		{name: "Should allow an unrelated agent", actor: responderActorForTest(actor.KindAgentSession, "unrelated", "ws-1")},
+		{name: "Should allow a human operator", actor: responderActorForTest(actor.KindHuman, "operator:pedro", "ws-1")},
+		{name: "Should deny a cross-workspace actor", actor: responderActorForTest(actor.KindAgentSession, "unrelated", "ws-other"), wantDeny: true},
+		{name: "Should fail closed on missing lineage", actor: responderActorForTest(actor.KindAgentSession, "missing", "ws-1"), wantDeny: true},
+		{name: "Should fail closed on stale lineage", actor: responderActorForTest(actor.KindAgentSession, "stale", "ws-1"), wantDeny: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -172,10 +172,10 @@ func responderSessionInfo(id, workspaceID, parentID string) *session.Info {
 	}
 }
 
-func responderActorForTest(kind task.ActorKind, id, workspaceID string) task.ActorContext {
-	return task.ActorContext{
-		Actor: task.ActorIdentity{Kind: kind, Ref: id},
-		Scope: task.CallerScope{WorkspaceID: workspaceID},
+func responderActorForTest(kind actor.Kind, id, workspaceID string) actor.Context {
+	return actor.Context{
+		Actor: actor.Identity{Kind: kind, Ref: id},
+		Scope: actor.CallerScope{WorkspaceID: workspaceID},
 	}
 }
 
@@ -437,7 +437,7 @@ func TestDaemonLoopAPIServiceShouldResolveRunWebEndpointBeforeStarting(t *testin
 			looppkg.WorkspaceID,
 			string,
 			looppkg.Inputs,
-			task.ActorContext,
+			actor.Context,
 		) (*looppkg.Run, error) {
 			startCalled = true
 			return nil, errors.New("unexpected Start call")
@@ -453,7 +453,7 @@ func TestDaemonLoopAPIServiceShouldResolveRunWebEndpointBeforeStarting(t *testin
 			"delivery",
 			core.LoopRunInput{
 				Request: contract.RunLoopRequest{}, ProfileID: storepkg.DefaultProfileID,
-				StartKind: dsl.StartHTTP, Actor: task.ActorContext{},
+				StartKind: dsl.StartHTTP, Actor: actor.Context{},
 			},
 		)
 		if !errors.Is(err, errResolve) {
@@ -485,7 +485,7 @@ func TestDaemonLoopAPIServiceRunLoopForwardsProfileOwner(t *testing.T) {
 			ws looppkg.WorkspaceID,
 			name string,
 			inputs looppkg.Inputs,
-			_ task.ActorContext,
+			_ actor.Context,
 		) (*looppkg.Run, error) {
 			if ws != "ws-profile" || name != "review" {
 				t.Fatalf("Start() target = %s/%s, want ws-profile/review", ws, name)
@@ -508,7 +508,7 @@ func TestDaemonLoopAPIServiceRunLoopForwardsProfileOwner(t *testing.T) {
 			}),
 			workspaceResolver: resolver, homePaths: homePaths,
 		}
-		actor, err := task.DeriveHumanActorContext("operator", task.OriginKindHTTP, "loop.run")
+		caller, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "loop.run")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -516,7 +516,7 @@ func TestDaemonLoopAPIServiceRunLoopForwardsProfileOwner(t *testing.T) {
 			Request:   contract.RunLoopRequest{},
 			ProfileID: profileID,
 			StartKind: dsl.StartHTTP,
-			Actor:     actor,
+			Actor:     caller,
 		})
 		if err != nil {
 			t.Fatalf("RunLoop() error = %v", err)
@@ -581,7 +581,7 @@ func TestDaemonLoopAPIServiceShouldAssembleGenerationDetailFromLineage(t *testin
 	service := &daemonLoopAPIService{persistence: persistence}
 	run := looppkg.Run{ID: "run-lineage", WorkspaceID: "ws-lineage", Generation: 3}
 
-	generations, err := service.loopGenerations(t.Context(), run)
+	generations, err := service.loopGenerations(t.Context(), &run)
 	if err != nil {
 		t.Fatalf("loopGenerations() error = %v", err)
 	}
@@ -669,7 +669,7 @@ func TestDaemonLoopAPIServiceShouldWrapGenerationHistoryErrors(t *testing.T) {
 			t.Parallel()
 
 			service := &daemonLoopAPIService{persistence: tt.persistence}
-			_, err := service.loopGenerations(t.Context(), run)
+			_, err := service.loopGenerations(t.Context(), &run)
 			if !errors.Is(err, errPersistence) {
 				t.Fatalf("loopGenerations() error = %v, want wrapped persistence error", err)
 			}
@@ -713,7 +713,9 @@ func TestDaemonLoopAPIServiceAnnotationsRequireDefinition(t *testing.T) {
 		if !errors.Is(err, looppkg.ErrDefinitionNotFound) {
 			t.Fatalf("PutLoopAnnotations(missing definition) error = %v, want ErrDefinitionNotFound", err)
 		}
-		annotations, listErr := db.ListLoopUIAnnotations(t.Context(), "ws-missing", "", "missing-loop")
+		annotations, listErr := db.ListLoopUIAnnotations(
+			t.Context(), "ws-missing", storepkg.DefaultProfileID, "missing-loop",
+		)
 		if listErr != nil {
 			t.Fatalf("ListLoopUIAnnotations(after rejected write) error = %v", listErr)
 		}
@@ -888,23 +890,23 @@ func TestDaemonLoopAPIServiceApproveLoopRun(t *testing.T) {
 				looppkg.RunID,
 				looppkg.NodeID,
 				looppkg.GateDecision,
-				task.ActorContext,
+				actor.Context,
 			) error {
 				t.Fatal("Approve() should not be called for self-approval")
 				return nil
 			},
 		}
 		service := &daemonLoopAPIService{aggregate: aggregate}
-		actor := mustLoopApprovalActor(t, "sess-author")
+		caller := mustLoopApprovalActor(t, "sess-author")
 
 		err := service.ApproveLoopRun(
 			t.Context(),
 			"ws-1",
 			"run-1",
 			contract.ApproveLoopRunRequest{GateID: "human", Decision: contract.LoopGateDecisionApprove},
-			actor,
+			caller,
 		)
-		if !errors.Is(err, task.ErrPermissionDenied) {
+		if !errors.Is(err, actor.ErrPermissionDenied) {
 			t.Fatalf("ApproveLoopRun() error = %v, want ErrPermissionDenied", err)
 		}
 	})
@@ -921,7 +923,7 @@ func TestDaemonLoopAPIServiceApproveLoopRun(t *testing.T) {
 				runID looppkg.RunID,
 				gateID looppkg.NodeID,
 				decision looppkg.GateDecision,
-				approveActor task.ActorContext,
+				approveActor actor.Context,
 			) error {
 				approveCalled = true
 				if ws != looppkg.WorkspaceID("ws-1") ||
@@ -957,27 +959,29 @@ func TestDaemonLoopAPIServiceApproveLoopRun(t *testing.T) {
 func loopApprovalRun(starterSession string) *looppkg.Run {
 	return &looppkg.Run{
 		ID:          looppkg.RunID("run-1"),
+		ProfileID:   storepkg.DefaultProfileID,
 		WorkspaceID: looppkg.WorkspaceID("ws-1"),
 		Status:      looppkg.StatusNeedsApproval,
-		StartedBy: task.ActorIdentity{
-			Kind: task.ActorKindAgentSession,
+		StartedBy: actor.Identity{
+			Kind: actor.KindAgentSession,
 			Ref:  starterSession,
 		},
 	}
 }
 
-func mustLoopApprovalActor(t *testing.T, sessionID string) task.ActorContext {
+func mustLoopApprovalActor(t *testing.T, sessionID string) actor.Context {
 	t.Helper()
-	actor, err := task.DeriveAgentSessionActorContextForOrigin(
+	caller, err := actor.DeriveAgentSessionContextForOrigin(
 		sessionID,
 		"ws-1",
-		task.OriginKindUDS,
+		actor.OriginKindUDS,
 		"loop_approve",
 	)
 	if err != nil {
 		t.Fatalf("DeriveAgentSessionActorContextForOrigin() error = %v", err)
 	}
-	return actor
+	caller.ReadScope = actor.ReadScope{ProfileID: storepkg.DefaultProfileID}
+	return caller
 }
 
 type loopRunHistoryPersistenceStub struct {
@@ -1097,7 +1101,7 @@ type loopApprovalAggregateStub struct {
 		looppkg.WorkspaceID,
 		string,
 		looppkg.Inputs,
-		task.ActorContext,
+		actor.Context,
 	) (*looppkg.Run, error)
 	approveFn func(
 		context.Context,
@@ -1105,7 +1109,7 @@ type loopApprovalAggregateStub struct {
 		looppkg.RunID,
 		looppkg.NodeID,
 		looppkg.GateDecision,
-		task.ActorContext,
+		actor.Context,
 	) error
 }
 
@@ -1114,7 +1118,7 @@ func (s *loopApprovalAggregateStub) Start(
 	ws looppkg.WorkspaceID,
 	name string,
 	inputs looppkg.Inputs,
-	actor task.ActorContext,
+	actor actor.Context,
 ) (*looppkg.Run, error) {
 	if s.startFn != nil {
 		return s.startFn(ctx, ws, name, inputs, actor)
@@ -1153,7 +1157,7 @@ func (s *loopApprovalAggregateStub) StartInline(
 	dsl.Definition,
 	looppkg.Inputs,
 	looppkg.RunOrigin,
-	task.ActorContext,
+	actor.Context,
 ) (*looppkg.Run, error) {
 	return nil, errors.New("unexpected StartInline call")
 }
@@ -1165,7 +1169,7 @@ func (s *loopApprovalAggregateStub) ReplaceInline(
 	dsl.Definition,
 	looppkg.Inputs,
 	looppkg.RunOrigin,
-	task.ActorContext,
+	actor.Context,
 ) (looppkg.InlineReplaceResult, error) {
 	return looppkg.InlineReplaceResult{}, errors.New("unexpected ReplaceInline call")
 }
@@ -1174,7 +1178,7 @@ func (s *loopApprovalAggregateStub) ClearInlineGoal(
 	context.Context,
 	looppkg.WorkspaceID,
 	string,
-	task.ActorContext,
+	actor.Context,
 ) error {
 	return errors.New("unexpected ClearInlineGoal call")
 }
@@ -1193,25 +1197,25 @@ func (s *loopApprovalAggregateStub) CancelRun(
 	looppkg.WorkspaceID,
 	looppkg.RunID,
 	string,
-	task.ActorContext,
+	actor.Context,
 ) error {
 	return errors.New("unexpected CancelRun call")
 }
 
 func (s *loopApprovalAggregateStub) KillRun(
-	context.Context, looppkg.WorkspaceID, looppkg.RunID, string, task.ActorContext,
+	context.Context, looppkg.WorkspaceID, looppkg.RunID, string, actor.Context,
 ) error {
 	return errors.New("unexpected KillRun call")
 }
 
 func (s *loopApprovalAggregateStub) CancelNode(
-	context.Context, looppkg.WorkspaceID, looppkg.RunID, looppkg.NodeID, *int, string, task.ActorContext,
+	context.Context, looppkg.WorkspaceID, looppkg.RunID, looppkg.NodeID, *int, string, actor.Context,
 ) error {
 	return errors.New("unexpected CancelNode call")
 }
 
 func (s *loopApprovalAggregateStub) KillNode(
-	context.Context, looppkg.WorkspaceID, looppkg.RunID, looppkg.NodeID, *int, string, task.ActorContext,
+	context.Context, looppkg.WorkspaceID, looppkg.RunID, looppkg.NodeID, *int, string, actor.Context,
 ) error {
 	return errors.New("unexpected KillNode call")
 }
@@ -1220,7 +1224,7 @@ func (s *loopApprovalAggregateStub) Pause(
 	context.Context,
 	looppkg.WorkspaceID,
 	looppkg.RunID,
-	task.ActorContext,
+	actor.Context,
 ) error {
 	return errors.New("unexpected Pause call")
 }
@@ -1229,7 +1233,7 @@ func (s *loopApprovalAggregateStub) Resume(
 	context.Context,
 	looppkg.WorkspaceID,
 	looppkg.RunID,
-	task.ActorContext,
+	actor.Context,
 ) error {
 	return errors.New("unexpected Resume call")
 }
@@ -1240,7 +1244,7 @@ func (s *loopApprovalAggregateStub) Approve(
 	runID looppkg.RunID,
 	gateID looppkg.NodeID,
 	decision looppkg.GateDecision,
-	actor task.ActorContext,
+	actor actor.Context,
 ) error {
 	if s.approveFn == nil {
 		return errors.New("unexpected Approve call")
@@ -1291,6 +1295,7 @@ func (s *loopApprovalAggregateStub) Configure(
 func (s *loopApprovalAggregateStub) GetConfig(
 	context.Context,
 	looppkg.WorkspaceID,
+	string,
 	string,
 ) (*looppkg.LoopConfig, error) {
 	return nil, errors.New("unexpected GetConfig call")

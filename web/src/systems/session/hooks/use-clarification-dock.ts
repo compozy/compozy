@@ -103,6 +103,7 @@ export function useClarificationDock({
   return {
     choices,
     hasChoices,
+    freeTextAllowed: !hasChoices || clarification.choices_only === false,
     choiceKeyLimit: CHOICE_KEY_LIMIT,
     isSubmitting,
     errorMessage: retryableErrorMessage(answerMutation.error),

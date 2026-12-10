@@ -57,7 +57,9 @@ type nativeToolPolicyResolver struct {
 	authorityMu              sync.Mutex
 	authorityCache           map[authorityPolicyKey]authorityPolicyValue
 	projectionDefinitions    map[projectionDefinitionKey]projectionDefinition
+	observedHeartbeats       map[string]cachedObservedHeartbeat
 	heartbeatCatalogRevision func() int64
+	toolGrants               store.SessionToolGrantStore
 	approvalGrants           toolspkg.ApprovalGrantStore
 	approvalProjection       mcpProjectionGrantReader
 	instanceCallers          agentinstance.CallerReader
@@ -119,6 +121,9 @@ func newNativeToolPolicyResolverForBoot(state *bootState) (*nativeToolPolicyReso
 	if err != nil {
 		return nil, err
 	}
+	if grants, ok := state.registry.(store.SessionToolGrantStore); ok {
+		resolver.toolGrants = grants
+	}
 	resolver.readFence = state.sessionMCPReadFence
 	resolver.heartbeatCatalogRevision = state.heartbeatCatalog.Revision
 	if provider, ok := state.registry.(instanceRepositoryProvider); ok {
@@ -159,6 +164,9 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 		return toolspkg.PolicyInputs{}, err
 	}
 	if err := r.applyEffectiveSessionToolPolicy(ctx, &inputs, info); err != nil {
+		return toolspkg.PolicyInputs{}, err
+	}
+	if err := r.applySessionToolGrants(ctx, &inputs, info); err != nil {
 		return toolspkg.PolicyInputs{}, err
 	}
 	if resolvedScope.AgentName != "" &&

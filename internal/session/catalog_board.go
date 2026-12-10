@@ -37,6 +37,9 @@ func (m *Manager) projectActiveCatalogRows(
 	excludedIDs []string,
 	decorate func(*Info) bool,
 ) (map[string]*Info, []string, []store.SessionInfo, error) {
+	if err := m.overlaySessionAnnotations(ctx, infos); err != nil {
+		return nil, nil, nil, err
+	}
 	if err := m.overlayPinnedAt(ctx, infos); err != nil {
 		return nil, nil, nil, err
 	}
@@ -47,7 +50,7 @@ func (m *Manager) projectActiveCatalogRows(
 	}
 	visible := make([]*Info, 0, len(infos))
 	for _, info := range infos {
-		if catalogRelationVisible(info, query) && (decorate == nil || decorate(info)) {
+		if catalogRelationVisible(info, query) && (decorate == nil || info.Annotation != nil || decorate(info)) {
 			visible = append(visible, info)
 		}
 	}
@@ -160,7 +163,8 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 	for _, target := range sessions {
 		target.mu.RLock()
 		identity := Info{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Lineage: target.Lineage}
-		if !catalogRelationScopeMatches(&identity, query) || target.Type == SessionTypeTriage ||
+		if (!includeSides && target.replacedBySessionID != "") || !catalogRelationScopeMatches(&identity, query) ||
+			target.Type == SessionTypeTriage ||
 			(identity.Lineage != nil && IsInternalSpawnRole(identity.Lineage.SpawnRole)) ||
 			(!includeSides && isSideLineage(identity.Lineage)) {
 			excludedIDs = append(excludedIDs, target.ID)
@@ -189,7 +193,12 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 		m.projectPendingSessionStart(info)
 		infos = append(infos, info)
 	}
-	return infos, excludedIDs
+	visible, err := m.projectSessionMoves(ctx, infos, true)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: read live catalog move visibility", "error", err)
+		return nil, excludedIDs
+	}
+	return visible, excludedIDs
 }
 
 // PopulateSessionRelations enriches one already-authorized detail with scoped family metadata.
@@ -247,6 +256,7 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 		active,
 		m.catalogRepositoryKeys(ctx, query),
 		m.catalogDefaultBranches(ctx, query),
+		false,
 	)
 }
 

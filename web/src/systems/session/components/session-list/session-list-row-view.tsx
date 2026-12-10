@@ -14,21 +14,24 @@ import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label"
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
+import { useSessionRowModelView } from "../../hooks/use-session-row-model-view";
+import { useSessionRowPlace } from "../../hooks/use-session-row-place";
 import {
   lookupSessionComputer,
   SessionListComputerContext,
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
-import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
+import type { SessionDescendantsEscalation } from "../session-badge-mark";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
 import { SessionListProviderMark } from "./session-list-provider-mark";
 import { SessionRowDragFrame } from "./session-list-row-drag-frame";
+import { SessionRowLocationLine } from "./session-list-row-location";
 import {
   SESSION_ROW_FRAME,
   SESSION_ROW_LATER_FRAME,
@@ -55,6 +58,8 @@ export interface SessionListRowProps {
   owner?: ProfileOwner;
   /** A child in its root's project repeats nothing: the project badge is omitted. */
   inheritsProject?: boolean;
+  /** The row's listed parent is archived: an archived subagent session waits for it. */
+  parentArchived?: boolean;
   current?: boolean;
   onSelect: () => void;
   sessionActions: SessionLifecycleActionHandlers;
@@ -75,6 +80,8 @@ export interface SessionListRowProps {
   dragging?: boolean;
   /** A child session or subagent below runs; defaults to the row's own live subagents (#1926). */
   descendantsRunning?: boolean;
+  /** A folded annotated branch below needs you or failed: the leading mark escalates (US-018). */
+  descendantsEscalation?: SessionDescendantsEscalation | null;
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
@@ -109,12 +116,39 @@ function rowDataComputerId(
   return undefined;
 }
 
-function runtimeModelLabel(runtime: SessionRuntimeLabel): string {
-  return runtime.model || (runtime.next ? runtime.label : "");
-}
-
-function runtimeNextModelLabel(runtime: SessionRuntimeLabel): string {
-  return runtime.next ? runtime.next.model || runtime.next.label : "";
+/** The meta line's agent face and provider mark. Both navigate like the row. */
+function SessionRowMarks({
+  session,
+  agent,
+  runtime,
+  keyboardFocus,
+  onActivate,
+}: {
+  session: SessionPayload;
+  agent: ReturnType<typeof useAgentIdentityView>;
+  runtime: SessionRuntimeLabel;
+  keyboardFocus: number | null;
+  onActivate: (event: React.MouseEvent<HTMLElement>) => void;
+}) {
+  return (
+    <>
+      {session.agent_name ? (
+        <SessionListAgentMark
+          appearance={agent.appearance}
+          label={agent.label}
+          onClick={onActivate}
+          sessionId={session.id}
+        />
+      ) : null}
+      <SessionListProviderMark
+        sessionId={session.id}
+        runtime={runtime}
+        delay={SESSION_ROW_MARK_TOOLTIP_DELAY}
+        keyboardFocus={keyboardFocus}
+        onClick={onActivate}
+      />
+    </>
+  );
 }
 
 /**
@@ -195,9 +229,11 @@ function SessionListRowBody({
   preloadHandlers,
   rowActions,
   descendantsRunning,
+  descendantsEscalation,
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
+  const modelView = useSessionRowModelView(session, runtime, descendantsEscalation);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -212,8 +248,7 @@ function SessionListRowBody({
     signal,
     orphanedSubagent,
   });
-  const badgeOf = useContext(SessionListBadgeContext);
-  const badge = inheritsProject ? undefined : badgeOf?.(session);
+  const { location, badge } = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
   return (
@@ -222,6 +257,7 @@ function SessionListRowBody({
         session={session}
         title={title}
         meta={meta}
+        location={location}
         emphasized={signal.attention === "needs-you" || current}
         current={current}
         selected={selected}
@@ -231,6 +267,7 @@ function SessionListRowBody({
             session={session}
             selection={selection}
             descendantsRunning={descendantsRunning}
+            descendantsEscalation={modelView.escalation}
           />
         }
         testId={`${testIdPrefix}-session-${session.id}`}
@@ -247,36 +284,31 @@ function SessionListRowBody({
         />
       ) : null}
       <SessionRowEndSlot session={session} actions={actionsVisible ? (rowActions ?? null) : null} />
+      {location ? <SessionRowLocationLine location={location} sessionId={session.id} /> : null}
       <SessionRowMetaLine
+        className={location ? "row-start-3" : undefined}
         session={session}
-        model={runtimeModelLabel(runtime)}
-        nextModel={runtimeNextModelLabel(runtime)}
+        model={modelView.model}
+        nextModel={modelView.nextModel}
         badge={badge}
         computer={computer}
         owner={owner}
         meta={meta}
         mark={
-          <>
-            {session.agent_name ? (
-              <SessionListAgentMark
-                appearance={agent.appearance}
-                label={agent.label}
-                onClick={activate}
-                sessionId={session.id}
-              />
-            ) : null}
-            <SessionListProviderMark
-              sessionId={session.id}
-              runtime={runtime}
-              delay={SESSION_ROW_MARK_TOOLTIP_DELAY}
-              keyboardFocus={keyboardFocus}
-              onClick={activate}
-            />
-          </>
+          <SessionRowMarks
+            agent={agent}
+            keyboardFocus={keyboardFocus}
+            onActivate={activate}
+            runtime={runtime}
+            session={session}
+          />
         }
         trailing={<SessionRowTrailing>{trailing}</SessionRowTrailing>}
       />
-      <SessionLaterDetails className={SESSION_ROW_LATER_FRAME} session={session} />
+      <SessionLaterDetails
+        className={cn(SESSION_ROW_LATER_FRAME, location && "row-start-4")}
+        session={session}
+      />
     </>
   );
 }

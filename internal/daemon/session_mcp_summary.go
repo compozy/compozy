@@ -47,9 +47,9 @@ type boundMCPSummaryIdentity struct {
 }
 
 type sessionMCPSummaryBatch struct {
-	id    uint64
-	fence sessionMCPReadFence
-	views map[string]sessionMCPToolViews
+	id       uint64
+	fence    sessionMCPReadFence
+	catalogs map[string]tools.SessionMCPCatalog
 }
 
 type sessionMCPReadFence struct {

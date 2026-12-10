@@ -165,7 +165,7 @@ export const BadgeCap: Story = {
   args: {
     items: [
       { id: "sessions", name: "Sessions", icon: "sessions", running: true, badge: 12 },
-      { id: "tasks", name: "Tasks", icon: "tasks", badge: 9 },
+      { id: "loops", name: "Loops", icon: "loops", badge: 9 },
       { id: "agents", name: "Agents", icon: "agents", badge: 0 },
     ] satisfies OsDockItemData[],
     onSelect: fn(),
@@ -263,7 +263,7 @@ export const TerminalLauncher: Story = {
                 running: terminalsRunning(TERMINAL_STRIP_TERMINALS[index]),
                 badge: projectTerminalBadge(state.input).count,
               },
-              { id: "tasks", name: "Tasks", icon: "tasks" },
+              { id: "loops", name: "Loops", icon: "loops" },
             ] satisfies OsDockItemData[]
           }
         />

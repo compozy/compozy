@@ -6,19 +6,22 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // CancellationMutation is the durable first-writer command for a Run or node.
 type CancellationMutation struct {
-	WorkspaceID WorkspaceID
-	RunID       RunID
-	NodeID      NodeID
-	ItemIndex   *int
-	Reason      string
-	Actor       task.ActorContext
-	RequestedAt time.Time
-	Effects     []RenderedEffectIntent
+	WorkspaceID              WorkspaceID
+	RunID                    RunID
+	NodeID                   NodeID
+	ItemIndex                *int
+	Reason                   string
+	ExpectedRevision         *int64
+	ExpectedQuarantineReason string
+	Actor                    actorpkg.Context
+	RequestedAt              time.Time
+	Effects                  []RenderedEffectIntent
 }
 
 // Validate rejects cancellation commands that cannot preserve ownership and provenance.
@@ -26,6 +29,8 @@ func (m CancellationMutation) Validate(nodeRequired bool) error {
 	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
 		(nodeRequired && strings.TrimSpace(string(m.NodeID)) == "") ||
 		(m.ItemIndex != nil && *m.ItemIndex < 0) ||
+		(m.ExpectedRevision != nil && *m.ExpectedRevision < 0) ||
+		(!nodeRequired && (m.ExpectedRevision != nil || strings.TrimSpace(m.ExpectedQuarantineReason) != "")) ||
 		m.RequestedAt.IsZero() {
 		return fmt.Errorf("%w: cancellation mutation is incomplete", ErrValidation)
 	}
@@ -43,7 +48,7 @@ func (m CancellationMutation) Validate(nodeRequired bool) error {
 // CancellationResult returns committed truth plus exact post-commit process identities.
 type CancellationResult struct {
 	Run                 Run
-	Coordinator         *task.Run
+	Coordinator         *execution.Execution
 	SessionIDs          []string
 	RevokedPromptLeases []GoalPromptLease
 	Terminal            bool

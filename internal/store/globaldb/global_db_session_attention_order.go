@@ -46,24 +46,31 @@ const sessionCatalogNameExpression = "compozy_unicode_lower(" + sessionCatalogDi
 
 // This expression follows session.CanonicalBadge precedence for durable snapshots.
 // Health/supervision are runtime overlays and are applied by the manager before paging.
-const sessionCatalogBadgeExpression = `(CASE
- WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 'needs-attention'
- WHEN state = 'stopped' AND trim(COALESCE(failure_kind, ''))
- NOT IN ('', '` + string(store.FailureCanceled) + `') THEN (CASE WHEN failure_seen_at IS NULL THEN 'failed'
- WHEN later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
- WHEN pending_permission_count > 0
- OR trim(COALESCE(failure_kind, '')) IN ('` + string(store.FailurePermission) + `', '` +
-	string(store.FailureProviderAuth) + `') THEN 'waiting-for-auth'
- WHEN pending_clarify_count > 0 THEN 'waiting-for-input'
- WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 'needs-attention'
- WHEN state = 'stopped' THEN 'stopped'
- WHEN trim(COALESCE(stall_state, '')) = '` + store.SessionStallStateDetected + `' THEN 'hung'
- WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
- CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
- WHEN state = 'active' AND ended_early_turn_id <> '' THEN 'needs-attention'
- WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
- WHEN state = 'active' THEN 'idle'
+func sessionCatalogBadgeSQL(prefix string) string {
+	return `(CASE
+ WHEN ` + prefix + `stop_verification_failed = 1 AND ` + prefix + `state <> 'stopped' THEN 'needs-attention'
+ WHEN ` + prefix + `state = 'stopped' AND trim(COALESCE(` + prefix + `failure_kind, ''))
+ NOT IN ('', '` + string(store.FailureCanceled) + `') THEN (CASE WHEN ` + prefix + `failure_seen_at IS NULL THEN 'failed'
+ WHEN ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN ` + prefix + `pending_permission_count > 0
+ OR trim(COALESCE(` + prefix + `failure_kind, '')) IN ('` + string(store.FailurePermission) + `', '` +
+		string(store.FailureProviderAuth) + `') THEN 'waiting-for-auth'
+ WHEN ` + prefix + `pending_clarify_count > 0 THEN 'waiting-for-input'
+ WHEN ` + prefix + `state = 'stopped' AND ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN ` + prefix + `state = 'stopped' THEN 'stopped'
+ WHEN trim(COALESCE(` + prefix + `stall_state, '')) = '` + store.SessionStallStateDetected + `' THEN 'hung'
+ WHEN ` + prefix + `state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
+ CASE WHEN json_valid(` + prefix + `activity_json) THEN ` + prefix + `activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
+ WHEN ` + prefix + `state = 'active' AND ` + prefix + `ended_early_turn_id <> '' THEN 'needs-attention'
+ WHEN ` + prefix + `state = 'active' AND ` + prefix + `last_settled_revision > ` + prefix + `last_seen_revision THEN 'done'
+ WHEN ` + prefix + `state = 'active' THEN 'idle'
  ELSE 'unknown' END)`
+}
+
+var (
+	sessionCatalogBadgeExpression          = sessionCatalogBadgeSQL("")
+	sessionCatalogQualifiedBadgeExpression = sessionCatalogBadgeSQL("sessions.")
+)
 
 const sessionCatalogAttentionOrderClause = " ORDER BY " + sessionCatalogAttentionRankExpression +
 	" ASC, COALESCE(attention_changed_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC"

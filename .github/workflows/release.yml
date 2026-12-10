@@ -648,7 +648,8 @@ jobs:
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The lane runs 316 specs on one worker: about 20 minutes of setup and 75 minutes of tests.
+    timeout-minutes: 120
     # The Remote Computers specs start the in-process cloud test server, which needs Postgres.
     services:
       postgres:

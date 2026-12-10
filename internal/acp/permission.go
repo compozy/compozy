@@ -42,10 +42,11 @@ var (
 )
 
 type permissionPolicy struct {
-	rules []compozyconfig.PermissionRule
-	mode  compozyconfig.PermissionMode
-	root  string
-	roots []string
+	rules     []compozyconfig.PermissionRule
+	mode      compozyconfig.PermissionMode
+	root      string
+	roots     []string
+	nativeAgy bool
 }
 
 // ApproveRequest resolves one pending permission request.
@@ -197,19 +198,25 @@ func (p permissionPolicy) daemonPermissionDecisionSource(
 
 func (p permissionPolicy) decide(
 	request acpsdk.RequestPermissionRequest,
-	applyRules bool,
+	providerRequest bool,
 ) (permissionDecision, bool, string) {
-	paths, err := p.resolvePathList(request.ToolCall.Locations)
+	allowOutsideRoots := providerRequest && p.nativeAgyFilePermission(request.ToolCall.Kind)
+	paths, err := p.resolveRequestPathList(request.ToolCall.Locations, allowOutsideRoots)
 	if err != nil || p.mode == compozyconfig.PermissionModeDenyAll {
 		return decisionRejectOnce, false, permissionSourcePolicy
 	}
-	if applyRules {
+	if providerRequest {
 		if decision, matched := p.ruleDecision(request, paths); matched {
 			return decision, false, permissionSourceRule
 		}
 	}
 	decision, interactive := p.levelDecision(request.ToolCall.Kind, paths)
 	return decision, interactive, permissionSourcePolicy
+}
+
+func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
+	return p.nativeAgy && p.mode == compozyconfig.PermissionModeApproveAll && kind != nil &&
+		(*kind == acpsdk.ToolKindRead || *kind == acpsdk.ToolKindEdit)
 }
 
 func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (permissionDecision, bool) {
@@ -236,6 +243,10 @@ func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (
 }
 
 func (p permissionPolicy) resolvePath(requestPath string) (string, error) {
+	return p.resolveRequestPath(requestPath, false)
+}
+
+func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoots bool) (string, error) {
 	target := strings.TrimSpace(requestPath)
 	if target == "" {
 		return "", fmt.Errorf("%w: request path is required", ErrInvalidPath)
@@ -257,7 +268,7 @@ func (p permissionPolicy) resolvePath(requestPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !p.isWithinAllowedRoot(resolvedTarget) {
+	if !allowOutsideRoots && !p.isWithinAllowedRoot(resolvedTarget) {
 		return "", fmt.Errorf("%w: %s", ErrPathOutsideWorkspace, requestPath)
 	}
 
@@ -278,13 +289,20 @@ func (p permissionPolicy) isWithinAllowedRoot(target string) bool {
 }
 
 func (p permissionPolicy) resolvePathList(locations []acpsdk.ToolCallLocation) ([]string, error) {
+	return p.resolveRequestPathList(locations, false)
+}
+
+func (p permissionPolicy) resolveRequestPathList(
+	locations []acpsdk.ToolCallLocation,
+	allowOutsideRoots bool,
+) ([]string, error) {
 	if len(locations) == 0 {
 		return nil, nil
 	}
 
 	resolved := make([]string, 0, len(locations))
 	for _, location := range locations {
-		path, err := p.resolvePath(location.Path)
+		path, err := p.resolveRequestPath(location.Path, allowOutsideRoots)
 		if err != nil {
 			return nil, err
 		}

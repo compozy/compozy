@@ -18,6 +18,11 @@ func (m *Manager) CreateWorktreeForkAccepted(
 	if m == nil {
 		return nil, errors.New("session: manager is required")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, originSessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if err := m.refuseSideOperation(ctx, originSessionID, ErrSideNotDerivable); err != nil {
 		return nil, err
 	}

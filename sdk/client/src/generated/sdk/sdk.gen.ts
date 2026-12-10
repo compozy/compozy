@@ -10,6 +10,9 @@ import {
   type TDataShape,
 } from "./client/index.js";
 import type {
+  AbortPeerComputerMoveData,
+  AbortPeerComputerMoveErrors,
+  AbortPeerComputerMoveResponses,
   AcceptAutomationSuggestionData,
   AcceptAutomationSuggestionErrors,
   AcceptAutomationSuggestionResponses,
@@ -19,6 +22,9 @@ import type {
   AcknowledgeAttentionNotificationsData,
   AcknowledgeAttentionNotificationsErrors,
   AcknowledgeAttentionNotificationsResponses,
+  ActivatePeerComputerMoveData,
+  ActivatePeerComputerMoveErrors,
+  ActivatePeerComputerMoveResponses,
   AddAccountComputerData,
   AddAccountComputerErrors,
   AddAccountComputerResponses,
@@ -28,15 +34,21 @@ import type {
   AddMarketplaceSourceData,
   AddMarketplaceSourceErrors,
   AddMarketplaceSourceResponses,
+  AddPeerComputerMoveProjectData,
+  AddPeerComputerMoveProjectErrors,
+  AddPeerComputerMoveProjectResponses,
   AddSessionWorkLinkData,
   AddSessionWorkLinkErrors,
   AddSessionWorkLinkResponses,
-  AddTaskDependencyData,
-  AddTaskDependencyErrors,
-  AddTaskDependencyResponses,
   AdmitCmdPaletteViewSessionEventData,
   AdmitCmdPaletteViewSessionEventErrors,
   AdmitCmdPaletteViewSessionEventResponses,
+  AdmitPeerComputerMoveData,
+  AdmitPeerComputerMoveErrors,
+  AdmitPeerComputerMoveResponses,
+  AdmitSessionComponentLiveEventData,
+  AdmitSessionComponentLiveEventErrors,
+  AdmitSessionComponentLiveEventResponses,
   AdoptAgentInstanceData,
   AdoptAgentInstanceErrors,
   AdoptAgentInstanceResponses,
@@ -73,9 +85,6 @@ import type {
   ApproveSessionData,
   ApproveSessionErrors,
   ApproveSessionResponses,
-  ApproveTaskData,
-  ApproveTaskErrors,
-  ApproveTaskResponses,
   ArchiveAgentInstanceData,
   ArchiveAgentInstanceErrors,
   ArchiveAgentInstanceResponses,
@@ -88,18 +97,15 @@ import type {
   ArchiveStoppedSessionsData,
   ArchiveStoppedSessionsErrors,
   ArchiveStoppedSessionsResponses,
-  ArchiveTaskData,
-  ArchiveTaskErrors,
-  ArchiveTaskResponses,
+  ArchiveSubagentData,
+  ArchiveSubagentErrors,
+  ArchiveSubagentResponses,
   ArchiveWorkspaceData,
   ArchiveWorkspaceErrors,
   ArchiveWorkspaceResponses,
   AttachSessionData,
   AttachSessionErrors,
   AttachSessionResponses,
-  AttachTaskRunSessionData,
-  AttachTaskRunSessionErrors,
-  AttachTaskRunSessionResponses,
   BatchAgentActivityData,
   BatchAgentActivityErrors,
   BatchAgentActivityResponses,
@@ -112,24 +118,27 @@ import type {
   BindSessionWorktreeData,
   BindSessionWorktreeErrors,
   BindSessionWorktreeResponses,
-  BlockTaskData,
-  BlockTaskErrors,
-  BlockTaskResponses,
   BrowseDirectoryData,
   BrowseDirectoryErrors,
   BrowseDirectoryResponses,
-  BulkForceFailTaskRunsData,
-  BulkForceFailTaskRunsErrors,
-  BulkForceFailTaskRunsResponses,
-  BulkForceReleaseTaskRunsData,
-  BulkForceReleaseTaskRunsErrors,
-  BulkForceReleaseTaskRunsResponses,
+  BulkAmendLoopNodesData,
+  BulkAmendLoopNodesErrors,
+  BulkAmendLoopNodesResponses,
+  BulkCancelLoopNodesData,
+  BulkCancelLoopNodesErrors,
+  BulkCancelLoopNodesResponses,
+  BulkRequeueLoopNodesData,
+  BulkRequeueLoopNodesErrors,
+  BulkRequeueLoopNodesResponses,
   CancelAccountLoginData,
   CancelAccountLoginErrors,
   CancelAccountLoginResponses,
   CancelAutomationRunData,
   CancelAutomationRunErrors,
   CancelAutomationRunResponses,
+  CancelComputerMoveData,
+  CancelComputerMoveErrors,
+  CancelComputerMoveResponses,
   CancelComputerSetupData,
   CancelComputerSetupErrors,
   CancelComputerSetupResponses,
@@ -157,12 +166,6 @@ import type {
   CancelSubagentData,
   CancelSubagentErrors,
   CancelSubagentResponses,
-  CancelTaskData,
-  CancelTaskErrors,
-  CancelTaskResponses,
-  CancelTaskRunData,
-  CancelTaskRunErrors,
-  CancelTaskRunResponses,
   CancelWorktreeCreateData,
   CancelWorktreeCreateErrors,
   CancelWorktreeCreateResponses,
@@ -175,6 +178,9 @@ import type {
   CheckAgentInstanceData,
   CheckAgentInstanceErrors,
   CheckAgentInstanceResponses,
+  CheckComputerMoveTargetData,
+  CheckComputerMoveTargetErrors,
+  CheckComputerMoveTargetResponses,
   CheckoutAccountData,
   CheckoutAccountErrors,
   CheckoutAccountResponses,
@@ -187,9 +193,6 @@ import type {
   CheckSettingsUpdateData,
   CheckSettingsUpdateErrors,
   CheckSettingsUpdateResponses,
-  ClaimNextAgentTaskData,
-  ClaimNextAgentTaskErrors,
-  ClaimNextAgentTaskResponses,
   ClearSessionConversationData,
   ClearSessionConversationErrors,
   ClearSessionConversationResponses,
@@ -202,27 +205,27 @@ import type {
   ClearSessionRuntimeData,
   ClearSessionRuntimeErrors,
   ClearSessionRuntimeResponses,
-  ClearTaskBlockData,
-  ClearTaskBlockErrors,
-  ClearTaskBlockResponses,
   CloseCmdPaletteViewSessionData,
   CloseCmdPaletteViewSessionErrors,
   CloseCmdPaletteViewSessionResponses,
+  CloseSessionComponentLiveData,
+  CloseSessionComponentLiveErrors,
+  CloseSessionComponentLiveResponses,
   CompactSessionData,
   CompactSessionErrors,
   CompactSessionResponses,
-  CompleteAgentTaskRunData,
-  CompleteAgentTaskRunErrors,
-  CompleteAgentTaskRunResponses,
   CompleteMCPAuthCallbackData,
   CompleteMCPAuthCallbackErrors,
   CompleteMCPAuthCallbackResponses,
   CompleteOnboardingData,
   CompleteOnboardingErrors,
   CompleteOnboardingResponses,
-  CompleteTaskRunData,
-  CompleteTaskRunErrors,
-  CompleteTaskRunResponses,
+  CompletePeerComputerMoveData,
+  CompletePeerComputerMoveErrors,
+  CompletePeerComputerMoveResponses,
+  ConfirmComputerMoveData,
+  ConfirmComputerMoveErrors,
+  ConfirmComputerMoveResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -247,9 +250,6 @@ import type {
   CreateAutomationTriggerData,
   CreateAutomationTriggerErrors,
   CreateAutomationTriggerResponses,
-  CreateChildTaskData,
-  CreateChildTaskErrors,
-  CreateChildTaskResponses,
   CreateLoopData,
   CreateLoopErrors,
   CreateLoopResponses,
@@ -265,9 +265,6 @@ import type {
   CreateSupportBundleData,
   CreateSupportBundleErrors,
   CreateSupportBundleResponses,
-  CreateTaskData,
-  CreateTaskErrors,
-  CreateTaskResponses,
   CreateTerminalData,
   CreateTerminalErrors,
   CreateTerminalResponses,
@@ -289,6 +286,9 @@ import type {
   DecideAccountApprovalData,
   DecideAccountApprovalErrors,
   DecideAccountApprovalResponses,
+  DecidePeerComputerMoveData,
+  DecidePeerComputerMoveErrors,
+  DecidePeerComputerMoveResponses,
   DeleteAccountData,
   DeleteAccountErrors,
   DeleteAccountResponses,
@@ -346,12 +346,6 @@ import type {
   DeleteSubagentData,
   DeleteSubagentErrors,
   DeleteSubagentResponses,
-  DeleteTaskData,
-  DeleteTaskErrors,
-  DeleteTaskExecutionProfileData,
-  DeleteTaskExecutionProfileErrors,
-  DeleteTaskExecutionProfileResponses,
-  DeleteTaskResponses,
   DeleteTerminalData,
   DeleteTerminalErrors,
   DeleteTerminalResponses,
@@ -388,12 +382,15 @@ import type {
   DismissAutomationSuggestionData,
   DismissAutomationSuggestionErrors,
   DismissAutomationSuggestionResponses,
+  DismissComputerMoveData,
+  DismissComputerMoveErrors,
+  DismissComputerMoveResponses,
   DismissMigrationNoticeData,
   DismissMigrationNoticeErrors,
   DismissMigrationNoticeResponses,
-  DismissTaskData,
-  DismissTaskErrors,
-  DismissTaskResponses,
+  DismissPeerComputerMoveData,
+  DismissPeerComputerMoveErrors,
+  DismissPeerComputerMoveResponses,
   DismissWorktreeData,
   DismissWorktreeErrors,
   DismissWorktreeResponses,
@@ -424,9 +421,6 @@ import type {
   EndBrowserSessionData,
   EndBrowserSessionErrors,
   EndBrowserSessionResponses,
-  EnqueueTaskRunData,
-  EnqueueTaskRunErrors,
-  EnqueueTaskRunResponses,
   EnsureAgentInstanceMainData,
   EnsureAgentInstanceMainErrors,
   EnsureAgentInstanceMainResponses,
@@ -439,33 +433,21 @@ import type {
   ExecuteWindowManagerCommandData,
   ExecuteWindowManagerCommandErrors,
   ExecuteWindowManagerCommandResponses,
+  ExportPeerComputerMoveData,
+  ExportPeerComputerMoveErrors,
+  ExportPeerComputerMoveResponses,
   ExportWindowManagerLayoutData,
   ExportWindowManagerLayoutErrors,
   ExportWindowManagerLayoutResponses,
   ExposeSkillData,
   ExposeSkillErrors,
   ExposeSkillResponses,
-  FailAgentTaskRunData,
-  FailAgentTaskRunErrors,
-  FailAgentTaskRunResponses,
-  FailTaskRunData,
-  FailTaskRunErrors,
-  FailTaskRunResponses,
-  FanOutTaskRunsData,
-  FanOutTaskRunsErrors,
-  FanOutTaskRunsResponses,
   FindFilesData,
   FindFilesErrors,
   FindFilesResponses,
   FindSessionFilesData,
   FindSessionFilesErrors,
   FindSessionFilesResponses,
-  ForceFailTaskRunData,
-  ForceFailTaskRunErrors,
-  ForceFailTaskRunResponses,
-  ForceReleaseTaskRunData,
-  ForceReleaseTaskRunErrors,
-  ForceReleaseTaskRunResponses,
   ForkLoopRunData,
   ForkLoopRunErrors,
   ForkLoopRunResponses,
@@ -487,9 +469,6 @@ import type {
   GetAgentContextData,
   GetAgentContextErrors,
   GetAgentContextResponses,
-  GetAgentCoordinatorConfigData,
-  GetAgentCoordinatorConfigErrors,
-  GetAgentCoordinatorConfigResponses,
   GetAgentData,
   GetAgentDefinitionSoulData,
   GetAgentDefinitionSoulErrors,
@@ -555,6 +534,9 @@ import type {
   GetCmdPaletteViewResponses,
   GetComputerData,
   GetComputerErrors,
+  GetComputerMoveData,
+  GetComputerMoveErrors,
+  GetComputerMoveResponses,
   GetComputerResponses,
   GetComputerSetupData,
   GetComputerSetupErrors,
@@ -562,6 +544,9 @@ import type {
   GetDoctorData,
   GetDoctorErrors,
   GetDoctorResponses,
+  GetDrainStatusData,
+  GetDrainStatusErrors,
+  GetDrainStatusResponses,
   GetExtensionData,
   GetExtensionErrors,
   GetExtensionInputsData,
@@ -611,6 +596,9 @@ import type {
   GetLoopConfigResponses,
   GetLoopData,
   GetLoopErrors,
+  GetLoopExecutionData,
+  GetLoopExecutionErrors,
+  GetLoopExecutionResponses,
   GetLoopInputDefaultData,
   GetLoopInputDefaultErrors,
   GetLoopInputDefaultResponses,
@@ -648,6 +636,15 @@ import type {
   GetOpenAPIDocumentData,
   GetOpenAPIDocumentErrors,
   GetOpenAPIDocumentResponses,
+  GetPeerComputerMoveChainLocationData,
+  GetPeerComputerMoveChainLocationErrors,
+  GetPeerComputerMoveChainLocationResponses,
+  GetPeerComputerMoveData,
+  GetPeerComputerMoveErrors,
+  GetPeerComputerMovePayloadData,
+  GetPeerComputerMovePayloadErrors,
+  GetPeerComputerMovePayloadResponses,
+  GetPeerComputerMoveResponses,
   GetPendingToolApprovalData,
   GetPendingToolApprovalErrors,
   GetPendingToolApprovalResponses,
@@ -683,9 +680,6 @@ import type {
   GetRoleResponses,
   GetRuntimeIdentityData,
   GetRuntimeIdentityResponses,
-  GetSchedulerBacklogData,
-  GetSchedulerBacklogErrors,
-  GetSchedulerBacklogResponses,
   GetSchedulerData,
   GetSchedulerErrors,
   GetSchedulerResponses,
@@ -707,6 +701,12 @@ import type {
   GetSessionCommandsData,
   GetSessionCommandsErrors,
   GetSessionCommandsResponses,
+  GetSessionComponentActionsData,
+  GetSessionComponentActionsErrors,
+  GetSessionComponentActionsResponses,
+  GetSessionComponentLibraryData,
+  GetSessionComponentLibraryErrors,
+  GetSessionComponentLibraryResponses,
   GetSessionData,
   GetSessionErrors,
   GetSessionGoalData,
@@ -821,30 +821,6 @@ import type {
   GetSupportBundleData,
   GetSupportBundleErrors,
   GetSupportBundleResponses,
-  GetTaskDashboardData,
-  GetTaskDashboardErrors,
-  GetTaskDashboardResponses,
-  GetTaskData,
-  GetTaskErrors,
-  GetTaskExecutionProfileData,
-  GetTaskExecutionProfileErrors,
-  GetTaskExecutionProfileResponses,
-  GetTaskInboxData,
-  GetTaskInboxErrors,
-  GetTaskInboxResponses,
-  GetTaskResponses,
-  GetTaskRunData,
-  GetTaskRunErrors,
-  GetTaskRunResponses,
-  GetTaskRunReviewData,
-  GetTaskRunReviewErrors,
-  GetTaskRunReviewResponses,
-  GetTaskTimelineData,
-  GetTaskTimelineErrors,
-  GetTaskTimelineResponses,
-  GetTaskTreeData,
-  GetTaskTreeErrors,
-  GetTaskTreeResponses,
   GetTerminalData,
   GetTerminalErrors,
   GetTerminalResponses,
@@ -875,21 +851,15 @@ import type {
   GetWorktreeStatusData,
   GetWorktreeStatusErrors,
   GetWorktreeStatusResponses,
-  HeartbeatAgentTaskRunData,
-  HeartbeatAgentTaskRunErrors,
-  HeartbeatAgentTaskRunResponses,
   ImportRuntimeMCPServerData,
   ImportRuntimeMCPServerErrors,
   ImportRuntimeMCPServerResponses,
-  InspectRunData,
-  InspectRunErrors,
-  InspectRunResponses,
+  InspectComputerMoveSourceData,
+  InspectComputerMoveSourceErrors,
+  InspectComputerMoveSourceResponses,
   InspectSessionData,
   InspectSessionErrors,
   InspectSessionResponses,
-  InspectTaskData,
-  InspectTaskErrors,
-  InspectTaskResponses,
   InspectWorktreeData,
   InspectWorktreeErrors,
   InspectWorktreeResponses,
@@ -899,6 +869,9 @@ import type {
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandErrors,
   InvokeCmdPaletteCommandResponses,
+  InvokeSessionPanelActionData,
+  InvokeSessionPanelActionErrors,
+  InvokeSessionPanelActionResponses,
   InvokeToolData,
   InvokeToolErrors,
   InvokeToolResponses,
@@ -986,6 +959,9 @@ import type {
   ListCmdPaletteCommandsData,
   ListCmdPaletteCommandsErrors,
   ListCmdPaletteCommandsResponses,
+  ListComputerMovesData,
+  ListComputerMovesErrors,
+  ListComputerMovesResponses,
   ListComputersData,
   ListComputersErrors,
   ListComputersResponses,
@@ -995,6 +971,9 @@ import type {
   ListExtensionCommandsData,
   ListExtensionCommandsErrors,
   ListExtensionCommandsResponses,
+  ListExtensionComponentsData,
+  ListExtensionComponentsErrors,
+  ListExtensionComponentsResponses,
   ListExtensionEnablementData,
   ListExtensionEnablementErrors,
   ListExtensionEnablementResponses,
@@ -1016,6 +995,15 @@ import type {
   ListLogsData,
   ListLogsErrors,
   ListLogsResponses,
+  ListLoopExecutionsAggregateData,
+  ListLoopExecutionsAggregateErrors,
+  ListLoopExecutionsAggregateResponses,
+  ListLoopExecutionsData,
+  ListLoopExecutionsErrors,
+  ListLoopExecutionsResponses,
+  ListLoopNodesAggregateData,
+  ListLoopNodesAggregateErrors,
+  ListLoopNodesAggregateResponses,
   ListLoopNodesData,
   ListLoopNodesErrors,
   ListLoopNodesResponses,
@@ -1049,6 +1037,9 @@ import type {
   ListOpenAIModelsData,
   ListOpenAIModelsErrors,
   ListOpenAIModelsResponses,
+  ListPeerComputerMovesData,
+  ListPeerComputerMovesErrors,
+  ListPeerComputerMovesResponses,
   ListPermissionEntriesData,
   ListPermissionEntriesErrors,
   ListPermissionEntriesResponses,
@@ -1124,6 +1115,9 @@ import type {
   ListSessionMonitorsData,
   ListSessionMonitorsErrors,
   ListSessionMonitorsResponses,
+  ListSessionPanelsData,
+  ListSessionPanelsErrors,
+  ListSessionPanelsResponses,
   ListSessionPendingInteractionsData,
   ListSessionPendingInteractionsErrors,
   ListSessionPendingInteractionsResponses,
@@ -1139,6 +1133,9 @@ import type {
   ListSessionSubagentsData,
   ListSessionSubagentsErrors,
   ListSessionSubagentsResponses,
+  ListSessionToolGrantsData,
+  ListSessionToolGrantsErrors,
+  ListSessionToolGrantsResponses,
   ListSessionToolsData,
   ListSessionToolsErrors,
   ListSessionToolsResponses,
@@ -1157,21 +1154,6 @@ import type {
   ListSkillsData,
   ListSkillsErrors,
   ListSkillsResponses,
-  ListTaskBlocksData,
-  ListTaskBlocksErrors,
-  ListTaskBlocksResponses,
-  ListTaskReviewsData,
-  ListTaskReviewsErrors,
-  ListTaskReviewsResponses,
-  ListTaskRunReviewsData,
-  ListTaskRunReviewsErrors,
-  ListTaskRunReviewsResponses,
-  ListTaskRunsData,
-  ListTaskRunsErrors,
-  ListTaskRunsResponses,
-  ListTasksData,
-  ListTasksErrors,
-  ListTasksResponses,
   ListTerminalInputRequestsData,
   ListTerminalInputRequestsErrors,
   ListTerminalInputRequestsResponses,
@@ -1223,9 +1205,6 @@ import type {
   MarkSessionSeenData,
   MarkSessionSeenErrors,
   MarkSessionSeenResponses,
-  MarkTaskReadData,
-  MarkTaskReadErrors,
-  MarkTaskReadResponses,
   MintBrowserStreamTicketData,
   MintBrowserStreamTicketErrors,
   MintBrowserStreamTicketResponses,
@@ -1253,6 +1232,12 @@ import type {
   OpenCmdPaletteViewSessionData,
   OpenCmdPaletteViewSessionErrors,
   OpenCmdPaletteViewSessionResponses,
+  OpenSessionComponentLiveData,
+  OpenSessionComponentLiveErrors,
+  OpenSessionComponentLiveResponses,
+  OpenSessionPanelData,
+  OpenSessionPanelErrors,
+  OpenSessionPanelResponses,
   OpenSessionSideData,
   OpenSessionSideErrors,
   OpenSessionSideResponses,
@@ -1289,9 +1274,6 @@ import type {
   PauseSchedulerData,
   PauseSchedulerErrors,
   PauseSchedulerResponses,
-  PauseTaskData,
-  PauseTaskErrors,
-  PauseTaskResponses,
   PickAgentInstanceProposalData,
   PickAgentInstanceProposalErrors,
   PickAgentInstanceProposalResponses,
@@ -1304,6 +1286,12 @@ import type {
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
+  PreflightComputerMoveData,
+  PreflightComputerMoveErrors,
+  PreflightComputerMoveResponses,
+  PreparePeerComputerMoveData,
+  PreparePeerComputerMoveErrors,
+  PreparePeerComputerMoveResponses,
   PrepareProfileArchiveData,
   PrepareProfileArchiveErrors,
   PrepareProfileArchiveResponses,
@@ -1325,6 +1313,9 @@ import type {
   PreviewExtensionInstallData,
   PreviewExtensionInstallErrors,
   PreviewExtensionInstallResponses,
+  PreviewReleaseCheckoutData,
+  PreviewReleaseCheckoutErrors,
+  PreviewReleaseCheckoutResponses,
   PreviewSessionDeriveData,
   PreviewSessionDeriveErrors,
   PreviewSessionDeriveResponses,
@@ -1337,9 +1328,6 @@ import type {
   PromoteSessionInputData,
   PromoteSessionInputErrors,
   PromoteSessionInputResponses,
-  PublishTaskData,
-  PublishTaskErrors,
-  PublishTaskResponses,
   PutAgentHeartbeatData,
   PutAgentHeartbeatErrors,
   PutAgentHeartbeatResponses,
@@ -1388,12 +1376,18 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadExtensionAssetData,
+  ReadExtensionAssetErrors,
+  ReadExtensionAssetResponses,
   ReadFileBytesData,
   ReadFileBytesErrors,
   ReadFileBytesResponses,
   ReadFileContentData,
   ReadFileContentErrors,
   ReadFileContentResponses,
+  ReadLoopExecutionResultData,
+  ReadLoopExecutionResultErrors,
+  ReadLoopExecutionResultResponses,
   ReadSessionAttachmentBytesData,
   ReadSessionAttachmentBytesErrors,
   ReadSessionAttachmentBytesResponses,
@@ -1403,9 +1397,9 @@ import type {
   ReadSessionFileContentData,
   ReadSessionFileContentErrors,
   ReadSessionFileContentResponses,
-  ReadTaskRunResultData,
-  ReadTaskRunResultErrors,
-  ReadTaskRunResultResponses,
+  ReadSessionPanelData,
+  ReadSessionPanelErrors,
+  ReadSessionPanelResponses,
   ReadTerminalData,
   ReadTerminalErrors,
   ReadTerminalResponses,
@@ -1415,15 +1409,12 @@ import type {
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
+  ReconfirmPeerComputerMoveData,
+  ReconfirmPeerComputerMoveErrors,
+  ReconfirmPeerComputerMoveResponses,
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
-  RecoverTaskData,
-  RecoverTaskErrors,
-  RecoverTaskResponses,
-  RecoverTaskRunData,
-  RecoverTaskRunErrors,
-  RecoverTaskRunResponses,
   RefreshMarketplaceCatalogData,
   RefreshMarketplaceCatalogErrors,
   RefreshMarketplaceCatalogResponses,
@@ -1454,15 +1445,12 @@ import type {
   RejectAgentSkillReviewData,
   RejectAgentSkillReviewErrors,
   RejectAgentSkillReviewResponses,
-  RejectTaskData,
-  RejectTaskErrors,
-  RejectTaskResponses,
   RejectTerminalInputRequestData,
   RejectTerminalInputRequestErrors,
   RejectTerminalInputRequestResponses,
-  ReleaseAgentTaskRunData,
-  ReleaseAgentTaskRunErrors,
-  ReleaseAgentTaskRunResponses,
+  ReleaseCheckoutData,
+  ReleaseCheckoutErrors,
+  ReleaseCheckoutResponses,
   ReloadDevExtensionData,
   ReloadDevExtensionErrors,
   ReloadDevExtensionResponses,
@@ -1490,9 +1478,6 @@ import type {
   RemoveSessionWorkLinkData,
   RemoveSessionWorkLinkErrors,
   RemoveSessionWorkLinkResponses,
-  RemoveTaskDependencyData,
-  RemoveTaskDependencyErrors,
-  RemoveTaskDependencyResponses,
   RemoveWorktreeData,
   RemoveWorktreeErrors,
   RemoveWorktreeResponses,
@@ -1508,9 +1493,15 @@ import type {
   RenameSessionFolderErrors,
   RenameSessionFolderResponses,
   RenameSessionResponses,
+  RenameSubagentData,
+  RenameSubagentErrors,
+  RenameSubagentResponses,
   RenameWorkspaceFolderData,
   RenameWorkspaceFolderErrors,
   RenameWorkspaceFolderResponses,
+  RenderExtensionComponentData,
+  RenderExtensionComponentErrors,
+  RenderExtensionComponentResponses,
   ReorderSessionFoldersData,
   ReorderSessionFoldersErrors,
   ReorderSessionFoldersResponses,
@@ -1535,9 +1526,9 @@ import type {
   ReplaceWindowManagerLayoutData,
   ReplaceWindowManagerLayoutErrors,
   ReplaceWindowManagerLayoutResponses,
-  RequestTaskRunReviewData,
-  RequestTaskRunReviewErrors,
-  RequestTaskRunReviewResponses,
+  ReportPeerComputerMoveProgressData,
+  ReportPeerComputerMoveProgressErrors,
+  ReportPeerComputerMoveProgressResponses,
   RequeueLoopNodeData,
   RequeueLoopNodeErrors,
   RequeueLoopNodeResponses,
@@ -1553,9 +1544,15 @@ import type {
   ResolveAgentSkillInstallConflictData,
   ResolveAgentSkillInstallConflictErrors,
   ResolveAgentSkillInstallConflictResponses,
+  ResolveComputerMoveChainData,
+  ResolveComputerMoveChainErrors,
+  ResolveComputerMoveChainResponses,
   ResolvePendingToolApprovalData,
   ResolvePendingToolApprovalErrors,
   ResolvePendingToolApprovalResponses,
+  ResolveSessionComponentData,
+  ResolveSessionComponentErrors,
+  ResolveSessionComponentResponses,
   ResolveWorkspaceData,
   ResolveWorkspaceErrors,
   ResolveWorkspaceResponses,
@@ -1580,15 +1577,9 @@ import type {
   ResumeSessionFromLaterData,
   ResumeSessionFromLaterErrors,
   ResumeSessionFromLaterResponses,
-  ResumeTaskData,
-  ResumeTaskErrors,
-  ResumeTaskResponses,
   RetryProfileOperationData,
   RetryProfileOperationErrors,
   RetryProfileOperationResponses,
-  RetryTaskRunData,
-  RetryTaskRunErrors,
-  RetryTaskRunResponses,
   RevertAgentSkillReviewData,
   RevertAgentSkillReviewErrors,
   RevertAgentSkillReviewResponses,
@@ -1610,6 +1601,9 @@ import type {
   RevokeRemoteDeviceData,
   RevokeRemoteDeviceErrors,
   RevokeRemoteDeviceResponses,
+  RevokeSessionToolGrantData,
+  RevokeSessionToolGrantErrors,
+  RevokeSessionToolGrantResponses,
   RevokeToolApprovalGrantData,
   RevokeToolApprovalGrantErrors,
   RevokeToolApprovalGrantResponses,
@@ -1628,6 +1622,9 @@ import type {
   RunLoopData,
   RunLoopErrors,
   RunLoopResponses,
+  RunSessionComponentActionData,
+  RunSessionComponentActionErrors,
+  RunSessionComponentActionResponses,
   RunWorktreeExitActionData,
   RunWorktreeExitActionErrors,
   RunWorktreeExitActionResponses,
@@ -1679,12 +1676,6 @@ import type {
   SetSettingsProviderEnabledData,
   SetSettingsProviderEnabledErrors,
   SetSettingsProviderEnabledResponses,
-  SetTaskExecutionProfileData,
-  SetTaskExecutionProfileErrors,
-  SetTaskExecutionProfileResponses,
-  SetTaskWorktreePolicyData,
-  SetTaskWorktreePolicyErrors,
-  SetTaskWorktreePolicyResponses,
   SetToolApprovalGrantData,
   SetToolApprovalGrantErrors,
   SetToolApprovalGrantResponses,
@@ -1697,21 +1688,15 @@ import type {
   StartAccountLoginData,
   StartAccountLoginErrors,
   StartAccountLoginResponses,
-  StartAgentTaskRunData,
-  StartAgentTaskRunErrors,
-  StartAgentTaskRunResponses,
   StartBrowserSessionData,
   StartBrowserSessionErrors,
   StartBrowserSessionResponses,
+  StartComputerMoveData,
+  StartComputerMoveErrors,
+  StartComputerMoveResponses,
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
-  StartTaskData,
-  StartTaskErrors,
-  StartTaskResponses,
-  StartTaskRunData,
-  StartTaskRunErrors,
-  StartTaskRunResponses,
   SteerSessionPromptData,
   SteerSessionPromptErrors,
   SteerSessionPromptResponses,
@@ -1721,9 +1706,12 @@ import type {
   StopSessionHistoryCleanupErrors,
   StopSessionHistoryCleanupResponses,
   StopSessionResponses,
-  SubmitTaskRunReviewVerdictData,
-  SubmitTaskRunReviewVerdictErrors,
-  SubmitTaskRunReviewVerdictResponses,
+  SummarizeFinishedSessionsData,
+  SummarizeFinishedSessionsErrors,
+  SummarizeFinishedSessionsResponses,
+  SummarizeLoopExecutionsData,
+  SummarizeLoopExecutionsErrors,
+  SummarizeLoopExecutionsResponses,
   TerminateProcessesData,
   TerminateProcessesErrors,
   TerminateProcessesResponses,
@@ -1742,6 +1730,9 @@ import type {
   UnarchiveSessionData,
   UnarchiveSessionErrors,
   UnarchiveSessionResponses,
+  UnarchiveSubagentData,
+  UnarchiveSubagentErrors,
+  UnarchiveSubagentResponses,
   UnarchiveWorkspaceData,
   UnarchiveWorkspaceErrors,
   UnarchiveWorkspaceResponses,
@@ -1838,9 +1829,6 @@ import type {
   UpdateSettingsWindowManagerData,
   UpdateSettingsWindowManagerErrors,
   UpdateSettingsWindowManagerResponses,
-  UpdateTaskData,
-  UpdateTaskErrors,
-  UpdateTaskResponses,
   UpdateWindowManagerMigrationData,
   UpdateWindowManagerMigrationErrors,
   UpdateWindowManagerMigrationResponses,
@@ -3753,29 +3741,6 @@ export class agent extends HeyApiClient {
   }
 
   /**
-   * Read resolved coordinator config for the calling agent workspace
-   */
-  public getAgentCoordinatorConfig<ThrowOnError extends boolean = true>(
-    options: Options<GetAgentCoordinatorConfigData, ThrowOnError>
-  ): RequestResult<
-    GetAgentCoordinatorConfigResponses,
-    GetAgentCoordinatorConfigErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetAgentCoordinatorConfigResponses,
-      GetAgentCoordinatorConfigErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/coordinator/config",
-      ...options,
-    });
-  }
-
-  /**
    * Resolve the calling agent session
    */
   public getAgentMe<ThrowOnError extends boolean = true>(
@@ -3869,148 +3834,6 @@ export class agent extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent/spawn",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Atomically claim the next matching task run for the calling agent
-   */
-  public claimNextAgentTask<ThrowOnError extends boolean = true>(
-    options: Options<ClaimNextAgentTaskData, ThrowOnError>
-  ): RequestResult<ClaimNextAgentTaskResponses, ClaimNextAgentTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ClaimNextAgentTaskResponses,
-      ClaimNextAgentTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/tasks/claim-next",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Complete a claimed task run for the calling agent
-   */
-  public completeAgentTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<CompleteAgentTaskRunData, ThrowOnError>
-  ): RequestResult<
-    CompleteAgentTaskRunResponses,
-    CompleteAgentTaskRunErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      CompleteAgentTaskRunResponses,
-      CompleteAgentTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/tasks/{run_id}/complete",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Fail a claimed task run for the calling agent
-   */
-  public failAgentTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<FailAgentTaskRunData, ThrowOnError>
-  ): RequestResult<FailAgentTaskRunResponses, FailAgentTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      FailAgentTaskRunResponses,
-      FailAgentTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/tasks/{run_id}/fail",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Extend a claimed task-run lease for the calling agent
-   */
-  public heartbeatAgentTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<HeartbeatAgentTaskRunData, ThrowOnError>
-  ): RequestResult<
-    HeartbeatAgentTaskRunResponses,
-    HeartbeatAgentTaskRunErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      HeartbeatAgentTaskRunResponses,
-      HeartbeatAgentTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/tasks/{run_id}/heartbeat",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Release a claimed task run for the calling agent
-   */
-  public releaseAgentTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<ReleaseAgentTaskRunData, ThrowOnError>
-  ): RequestResult<ReleaseAgentTaskRunResponses, ReleaseAgentTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ReleaseAgentTaskRunResponses,
-      ReleaseAgentTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/tasks/{run_id}/release",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Start a claimed task run under the calling agent's lease
-   */
-  public startAgentTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<StartAgentTaskRunData, ThrowOnError>
-  ): RequestResult<StartAgentTaskRunResponses, StartAgentTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      StartAgentTaskRunResponses,
-      StartAgentTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/agent/tasks/{run_id}/start",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -5248,6 +5071,24 @@ export class diagnostics extends HeyApiClient {
   }
 
   /**
+   * Get daemon drain status without changing admission
+   */
+  public getDrainStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetDrainStatusData, ThrowOnError>
+  ): RequestResult<GetDrainStatusResponses, GetDrainStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetDrainStatusResponses,
+      GetDrainStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/drain",
+      ...options,
+    });
+  }
+
+  /**
    * Stop admitting new work
    */
   public drainDaemon<ThrowOnError extends boolean = true>(
@@ -5417,6 +5258,60 @@ export class extensions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/extensions/commands",
       ...options,
+    });
+  }
+
+  /**
+   * List transcript component declarations and their status
+   *
+   * @stability experimental
+   */
+  public listExtensionComponents<ThrowOnError extends boolean = true>(
+    options?: Options<ListExtensionComponentsData, ThrowOnError>
+  ): RequestResult<
+    ListExtensionComponentsResponses,
+    ListExtensionComponentsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListExtensionComponentsResponses,
+      ListExtensionComponentsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/extensions/components",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a transcript component without saving it
+   *
+   * @stability experimental
+   */
+  public renderExtensionComponent<ThrowOnError extends boolean = true>(
+    options: Options<RenderExtensionComponentData, ThrowOnError>
+  ): RequestResult<
+    RenderExtensionComponentResponses,
+    RenderExtensionComponentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RenderExtensionComponentResponses,
+      RenderExtensionComponentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/extensions/components/render",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -5998,6 +5893,75 @@ export class logs extends HeyApiClient {
 
 export class loops extends HeyApiClient {
   /**
+   * List Loop executions
+   */
+  public listLoopExecutionsAggregate<ThrowOnError extends boolean = true>(
+    options?: Options<ListLoopExecutionsAggregateData, ThrowOnError>
+  ): RequestResult<
+    ListLoopExecutionsAggregateResponses,
+    ListLoopExecutionsAggregateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListLoopExecutionsAggregateResponses,
+      ListLoopExecutionsAggregateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/loop-executions",
+      ...options,
+    });
+  }
+
+  /**
+   * Count finished worker and Goal executions by day
+   */
+  public summarizeLoopExecutions<ThrowOnError extends boolean = true>(
+    options?: Options<SummarizeLoopExecutionsData, ThrowOnError>
+  ): RequestResult<
+    SummarizeLoopExecutionsResponses,
+    SummarizeLoopExecutionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      SummarizeLoopExecutionsResponses,
+      SummarizeLoopExecutionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/loop-executions/summary",
+      ...options,
+    });
+  }
+
+  /**
+   * List workspace Loop node state
+   */
+  public listLoopNodesAggregate<ThrowOnError extends boolean = true>(
+    options?: Options<ListLoopNodesAggregateData, ThrowOnError>
+  ): RequestResult<
+    ListLoopNodesAggregateResponses,
+    ListLoopNodesAggregateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListLoopNodesAggregateResponses,
+      ListLoopNodesAggregateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/loop-nodes",
+      ...options,
+    });
+  }
+
+  /**
    * List Loop human requests
    */
   public listLoopRequestsAggregate<ThrowOnError extends boolean = true>(
@@ -6214,6 +6178,65 @@ export class loops extends HeyApiClient {
   }
 
   /**
+   * List Loop executions
+   */
+  public listLoopExecutions<ThrowOnError extends boolean = true>(
+    options: Options<ListLoopExecutionsData, ThrowOnError>
+  ): RequestResult<ListLoopExecutionsResponses, ListLoopExecutionsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListLoopExecutionsResponses,
+      ListLoopExecutionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions",
+      ...options,
+    });
+  }
+
+  /**
+   * Inspect one Loop execution
+   */
+  public getLoopExecution<ThrowOnError extends boolean = true>(
+    options: Options<GetLoopExecutionData, ThrowOnError>
+  ): RequestResult<GetLoopExecutionResponses, GetLoopExecutionErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetLoopExecutionResponses,
+      GetLoopExecutionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one exact byte page of a Loop execution result
+   */
+  public readLoopExecutionResult<ThrowOnError extends boolean = true>(
+    options: Options<ReadLoopExecutionResultData, ThrowOnError>
+  ): RequestResult<
+    ReadLoopExecutionResultResponses,
+    ReadLoopExecutionResultErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadLoopExecutionResultResponses,
+      ReadLoopExecutionResultErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result",
+      ...options,
+    });
+  }
+
+  /**
    * Fork a linked Loop run from history
    */
   public forkLoopRun<ThrowOnError extends boolean = true>(
@@ -6250,6 +6273,77 @@ export class loops extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes",
       ...options,
+    });
+  }
+
+  /**
+   * Bulk amend quarantined Loop watch nodes by reason
+   */
+  public bulkAmendLoopNodes<ThrowOnError extends boolean = true>(
+    options: Options<BulkAmendLoopNodesData, ThrowOnError>
+  ): RequestResult<BulkAmendLoopNodesResponses, BulkAmendLoopNodesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BulkAmendLoopNodesResponses,
+      BulkAmendLoopNodesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Bulk cancel quarantined Loop nodes by reason
+   */
+  public bulkCancelLoopNodes<ThrowOnError extends boolean = true>(
+    options: Options<BulkCancelLoopNodesData, ThrowOnError>
+  ): RequestResult<BulkCancelLoopNodesResponses, BulkCancelLoopNodesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BulkCancelLoopNodesResponses,
+      BulkCancelLoopNodesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Bulk requeue quarantined Loop nodes by reason
+   */
+  public bulkRequeueLoopNodes<ThrowOnError extends boolean = true>(
+    options: Options<BulkRequeueLoopNodesData, ThrowOnError>
+  ): RequestResult<
+    BulkRequeueLoopNodesResponses,
+    BulkRequeueLoopNodesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BulkRequeueLoopNodesResponses,
+      BulkRequeueLoopNodesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -8836,42 +8930,6 @@ export class observe extends HeyApiClient {
   }
 
   /**
-   * Get the observer-backed task dashboard
-   */
-  public getTaskDashboard<ThrowOnError extends boolean = true>(
-    options?: Options<GetTaskDashboardData, ThrowOnError>
-  ): RequestResult<GetTaskDashboardResponses, GetTaskDashboardErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetTaskDashboardResponses,
-      GetTaskDashboardErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/observe/tasks/dashboard",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the observer-backed task inbox
-   */
-  public getTaskInbox<ThrowOnError extends boolean = true>(
-    options?: Options<GetTaskInboxData, ThrowOnError>
-  ): RequestResult<GetTaskInboxResponses, GetTaskInboxErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetTaskInboxResponses,
-      GetTaskInboxErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/observe/tasks/inbox",
-      ...options,
-    });
-  }
-
-  /**
    * List the newest permission decisions with their initiators
    */
   public listPermissionEntries<ThrowOnError extends boolean = true>(
@@ -9031,6 +9089,649 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List session moves without driving them
+   */
+  public listComputerMoves<ThrowOnError extends boolean = true>(
+    options?: Options<ListComputerMovesData, ThrowOnError>
+  ): RequestResult<ListComputerMovesResponses, ListComputerMovesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListComputerMovesResponses,
+      ListComputerMovesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves",
+      ...options,
+    });
+  }
+
+  /**
+   * Start a session move to another computer
+   */
+  public startComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<StartComputerMoveData, ThrowOnError>
+  ): RequestResult<StartComputerMoveResponses, StartComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StartComputerMoveResponses,
+      StartComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write
+   *
+   * @stability experimental
+   */
+  public addPeerComputerMoveProject<ThrowOnError extends boolean = true>(
+    options: Options<AddPeerComputerMoveProjectData, ThrowOnError>
+  ): RequestResult<
+    AddPeerComputerMoveProjectResponses,
+    AddPeerComputerMoveProjectErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddPeerComputerMoveProjectResponses,
+      AddPeerComputerMoveProjectErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/add-project",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public checkComputerMoveTarget<ThrowOnError extends boolean = true>(
+    options: Options<CheckComputerMoveTargetData, ThrowOnError>
+  ): RequestResult<
+    CheckComputerMoveTargetResponses,
+    CheckComputerMoveTargetErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CheckComputerMoveTargetResponses,
+      CheckComputerMoveTargetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/check-target",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public inspectComputerMoveSource<ThrowOnError extends boolean = true>(
+    options: Options<InspectComputerMoveSourceData, ThrowOnError>
+  ): RequestResult<
+    InspectComputerMoveSourceResponses,
+    InspectComputerMoveSourceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InspectComputerMoveSourceResponses,
+      InspectComputerMoveSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/inspect",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public listPeerComputerMoves<ThrowOnError extends boolean = true>(
+    options?: Options<ListPeerComputerMovesData, ThrowOnError>
+  ): RequestResult<
+    ListPeerComputerMovesResponses,
+    ListPeerComputerMovesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListPeerComputerMovesResponses,
+      ListPeerComputerMovesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/list-open",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public dismissPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DismissPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    DismissPeerComputerMoveResponses,
+    DismissPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DismissPeerComputerMoveResponses,
+      DismissPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/requests/{request_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<GetPeerComputerMoveResponses, GetPeerComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMoveResponses,
+      GetPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public abortPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<AbortPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    AbortPeerComputerMoveResponses,
+    AbortPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AbortPeerComputerMoveResponses,
+      AbortPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/abort",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public activatePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ActivatePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ActivatePeerComputerMoveResponses,
+    ActivatePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ActivatePeerComputerMoveResponses,
+      ActivatePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/activate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public admitPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<AdmitPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    AdmitPeerComputerMoveResponses,
+    AdmitPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitPeerComputerMoveResponses,
+      AdmitPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/admit",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMoveChainLocation<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMoveChainLocationData, ThrowOnError>
+  ): RequestResult<
+    GetPeerComputerMoveChainLocationResponses,
+    GetPeerComputerMoveChainLocationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMoveChainLocationResponses,
+      GetPeerComputerMoveChainLocationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/chain-location",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public completePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<CompletePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    CompletePeerComputerMoveResponses,
+    CompletePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CompletePeerComputerMoveResponses,
+      CompletePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/complete",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public decidePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DecidePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    DecidePeerComputerMoveResponses,
+    DecidePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DecidePeerComputerMoveResponses,
+      DecidePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/decide",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public exportPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ExportPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ExportPeerComputerMoveResponses,
+    ExportPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ExportPeerComputerMoveResponses,
+      ExportPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/export",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:read
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMovePayload<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMovePayloadData, ThrowOnError>
+  ): RequestResult<
+    GetPeerComputerMovePayloadResponses,
+    GetPeerComputerMovePayloadErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMovePayloadResponses,
+      GetPeerComputerMovePayloadErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/payload",
+      ...options,
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, files:write
+   *
+   * @stability experimental
+   */
+  public preparePeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<PreparePeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    PreparePeerComputerMoveResponses,
+    PreparePeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreparePeerComputerMoveResponses,
+      PreparePeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      bodySerializer: null,
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/prepare",
+      ...options,
+      headers: {
+        "Content-Type": "multipart/mixed",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public reportPeerComputerMoveProgress<ThrowOnError extends boolean = true>(
+    options: Options<ReportPeerComputerMoveProgressData, ThrowOnError>
+  ): RequestResult<
+    ReportPeerComputerMoveProgressResponses,
+    ReportPeerComputerMoveProgressErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReportPeerComputerMoveProgressResponses,
+      ReportPeerComputerMoveProgressErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/progress",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public reconfirmPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ReconfirmPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ReconfirmPeerComputerMoveResponses,
+    ReconfirmPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReconfirmPeerComputerMoveResponses,
+      ReconfirmPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/reconfirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Inspect a session and its move targets
+   */
+  public preflightComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<PreflightComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    PreflightComputerMoveResponses,
+    PreflightComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreflightComputerMoveResponses,
+      PreflightComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/preflight",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Dismiss an agent move proposal
+   */
+  public dismissComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DismissComputerMoveData, ThrowOnError>
+  ): RequestResult<DismissComputerMoveResponses, DismissComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      DismissComputerMoveResponses,
+      DismissComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/requests/{request_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Resolve the current location of a moved session
+   */
+  public resolveComputerMoveChain<ThrowOnError extends boolean = true>(
+    options: Options<ResolveComputerMoveChainData, ThrowOnError>
+  ): RequestResult<
+    ResolveComputerMoveChainResponses,
+    ResolveComputerMoveChainErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ResolveComputerMoveChainResponses,
+      ResolveComputerMoveChainErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/resolve",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a computer move without driving it
+   */
+  public getComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<GetComputerMoveData, ThrowOnError>
+  ): RequestResult<GetComputerMoveResponses, GetComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetComputerMoveResponses,
+      GetComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel a session move before commitment
+   */
+  public cancelComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<CancelComputerMoveData, ThrowOnError>
+  ): RequestResult<CancelComputerMoveResponses, CancelComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CancelComputerMoveResponses,
+      CancelComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Confirm a changed writer list
+   */
+  public confirmComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ConfirmComputerMoveData, ThrowOnError>
+  ): RequestResult<ConfirmComputerMoveResponses, ConfirmComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ConfirmComputerMoveResponses,
+      ConfirmComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}/confirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * List sessions
    */
   public listSessions<ThrowOnError extends boolean = true>(
@@ -9139,6 +9840,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Count normally finished user sessions by day
+   */
+  public summarizeFinishedSessions<ThrowOnError extends boolean = true>(
+    options?: Options<SummarizeFinishedSessionsData, ThrowOnError>
+  ): RequestResult<
+    SummarizeFinishedSessionsResponses,
+    SummarizeFinishedSessionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      SummarizeFinishedSessionsResponses,
+      SummarizeFinishedSessionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/finished-summary",
+      ...options,
+    });
+  }
+
+  /**
    * Get the selected profile's running or most recent archived-history cleanup
    */
   public getSessionHistoryCleanup<ThrowOnError extends boolean = true>(
@@ -9230,6 +9954,193 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Get the OpenUI library for the session's workspace and profile
+   *
+   * @stability experimental
+   */
+  public getSessionComponentLibrary<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionComponentLibraryData, ThrowOnError>
+  ): RequestResult<
+    GetSessionComponentLibraryResponses,
+    GetSessionComponentLibraryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionComponentLibraryResponses,
+      GetSessionComponentLibraryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/library",
+      ...options,
+    });
+  }
+
+  /**
+   * Resolve and persist one OpenUI extension node
+   *
+   * @stability experimental
+   */
+  public resolveSessionComponent<ThrowOnError extends boolean = true>(
+    options: Options<ResolveSessionComponentData, ThrowOnError>
+  ): RequestResult<
+    ResolveSessionComponentResponses,
+    ResolveSessionComponentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ResolveSessionComponentResponses,
+      ResolveSessionComponentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List the snapshot action ids currently available to the operator
+   *
+   * @stability experimental
+   */
+  public getSessionComponentActions<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionComponentActionsData, ThrowOnError>
+  ): RequestResult<
+    GetSessionComponentActionsResponses,
+    GetSessionComponentActionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionComponentActionsResponses,
+      GetSessionComponentActionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/actions",
+      ...options,
+    });
+  }
+
+  /**
+   * Run an action by its persisted component reference
+   *
+   * @stability experimental
+   */
+  public runSessionComponentAction<ThrowOnError extends boolean = true>(
+    options: Options<RunSessionComponentActionData, ThrowOnError>
+  ): RequestResult<
+    RunSessionComponentActionResponses,
+    RunSessionComponentActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RunSessionComponentActionResponses,
+      RunSessionComponentActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a live transcript component
+   *
+   * @stability experimental
+   */
+  public openSessionComponentLive<ThrowOnError extends boolean = true>(
+    options: Options<OpenSessionComponentLiveData, ThrowOnError>
+  ): RequestResult<
+    OpenSessionComponentLiveResponses,
+    OpenSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      OpenSessionComponentLiveResponses,
+      OpenSessionComponentLiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live",
+      ...options,
+    });
+  }
+
+  /**
+   * Close a live transcript component
+   *
+   * @stability experimental
+   */
+  public closeSessionComponentLive<ThrowOnError extends boolean = true>(
+    options: Options<CloseSessionComponentLiveData, ThrowOnError>
+  ): RequestResult<
+    CloseSessionComponentLiveResponses,
+    CloseSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      CloseSessionComponentLiveResponses,
+      CloseSessionComponentLiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}",
+      ...options,
+    });
+  }
+
+  /**
+   * Dispatch a live component handler
+   *
+   * @stability experimental
+   */
+  public admitSessionComponentLiveEvent<ThrowOnError extends boolean = true>(
+    options: Options<AdmitSessionComponentLiveEventData, ThrowOnError>
+  ): RequestResult<
+    AdmitSessionComponentLiveEventResponses,
+    AdmitSessionComponentLiveEventErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitSessionComponentLiveEventResponses,
+      AdmitSessionComponentLiveEventErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * List persisted session events for a Global session
    */
   public listGlobalSessionEvents<ThrowOnError extends boolean = true>(
@@ -9312,6 +10223,51 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/pull-request/refresh",
+      ...options,
+    });
+  }
+
+  /**
+   * Release a retained worktree after review
+   */
+  public releaseCheckout<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseCheckoutData, ThrowOnError>
+  ): RequestResult<ReleaseCheckoutResponses, ReleaseCheckoutErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReleaseCheckoutResponses,
+      ReleaseCheckoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/release-checkout",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview release of a retained worktree
+   */
+  public previewReleaseCheckout<ThrowOnError extends boolean = true>(
+    options: Options<PreviewReleaseCheckoutData, ThrowOnError>
+  ): RequestResult<
+    PreviewReleaseCheckoutResponses,
+    PreviewReleaseCheckoutErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      PreviewReleaseCheckoutResponses,
+      PreviewReleaseCheckoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/release-checkout/preview",
       ...options,
     });
   }
@@ -9427,6 +10383,26 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/transcript/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a registered extension image
+   *
+   * @stability experimental
+   */
+  public readExtensionAsset<ThrowOnError extends boolean = true>(
+    options: Options<ReadExtensionAssetData, ThrowOnError>
+  ): RequestResult<ReadExtensionAssetResponses, ReadExtensionAssetErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadExtensionAssetResponses,
+      ReadExtensionAssetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}",
       ...options,
     });
   }
@@ -10384,6 +11360,99 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List session panels
+   *
+   * @stability experimental
+   */
+  public listSessionPanels<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionPanelsData, ThrowOnError>
+  ): RequestResult<ListSessionPanelsResponses, ListSessionPanelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListSessionPanelsResponses,
+      ListSessionPanelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a session panel as data
+   *
+   * @stability experimental
+   */
+  public readSessionPanel<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionPanelData, ThrowOnError>
+  ): RequestResult<ReadSessionPanelResponses, ReadSessionPanelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadSessionPanelResponses,
+      ReadSessionPanelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a session panel action
+   *
+   * @stability experimental
+   */
+  public invokeSessionPanelAction<ThrowOnError extends boolean = true>(
+    options: Options<InvokeSessionPanelActionData, ThrowOnError>
+  ): RequestResult<
+    InvokeSessionPanelActionResponses,
+    InvokeSessionPanelActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InvokeSessionPanelActionResponses,
+      InvokeSessionPanelActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a live session panel
+   *
+   * @stability experimental
+   */
+  public openSessionPanel<ThrowOnError extends boolean = true>(
+    options: Options<OpenSessionPanelData, ThrowOnError>
+  ): RequestResult<OpenSessionPanelResponses, OpenSessionPanelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      OpenSessionPanelResponses,
+      OpenSessionPanelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Make an adopted child session top-level, or take over a stopped spawned worker
    */
   public clearSessionParent<ThrowOnError extends boolean = true>(
@@ -10958,6 +12027,52 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List session tool grants
+   */
+  public listSessionToolGrants<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionToolGrantsData, ThrowOnError>
+  ): RequestResult<
+    ListSessionToolGrantsResponses,
+    ListSessionToolGrantsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionToolGrantsResponses,
+      ListSessionToolGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke a session tool grant
+   */
+  public revokeSessionToolGrant<ThrowOnError extends boolean = true>(
+    options: Options<RevokeSessionToolGrantData, ThrowOnError>
+  ): RequestResult<
+    RevokeSessionToolGrantResponses,
+    RevokeSessionToolGrantErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeSessionToolGrantResponses,
+      RevokeSessionToolGrantErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}",
+      ...options,
+    });
+  }
+
+  /**
    * List session-callable registry tools
    */
   public listSessionTools<ThrowOnError extends boolean = true>(
@@ -11279,6 +12394,46 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Rename a delegated subagent
+   */
+  public renameSubagent<ThrowOnError extends boolean = true>(
+    options: Options<RenameSubagentData, ThrowOnError>
+  ): RequestResult<RenameSubagentResponses, RenameSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      RenameSubagentResponses,
+      RenameSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Archive a settled subagent
+   */
+  public archiveSubagent<ThrowOnError extends boolean = true>(
+    options: Options<ArchiveSubagentData, ThrowOnError>
+  ): RequestResult<ArchiveSubagentResponses, ArchiveSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ArchiveSubagentResponses,
+      ArchiveSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive",
+      ...options,
+    });
+  }
+
+  /**
    * Cancel a delegated subagent
    */
   public cancelSubagent<ThrowOnError extends boolean = true>(
@@ -11297,6 +12452,24 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Restore an archived subagent
+   */
+  public unarchiveSubagent<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveSubagentData, ThrowOnError>
+  ): RequestResult<UnarchiveSubagentResponses, UnarchiveSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      UnarchiveSubagentResponses,
+      UnarchiveSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive",
+      ...options,
     });
   }
 }
@@ -12026,169 +13199,9 @@ export class roles extends HeyApiClient {
   }
 }
 
-export class tasks extends HeyApiClient {
+export class scheduler extends HeyApiClient {
   /**
-   * Force fail a bounded set of queued or claimed task runs
-   */
-  public bulkForceFailTaskRuns<ThrowOnError extends boolean = true>(
-    options: Options<BulkForceFailTaskRunsData, ThrowOnError>
-  ): RequestResult<
-    BulkForceFailTaskRunsResponses,
-    BulkForceFailTaskRunsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      BulkForceFailTaskRunsResponses,
-      BulkForceFailTaskRunsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/bulk/fail",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Force release a bounded set of claimed task runs
-   */
-  public bulkForceReleaseTaskRuns<ThrowOnError extends boolean = true>(
-    options: Options<BulkForceReleaseTaskRunsData, ThrowOnError>
-  ): RequestResult<
-    BulkForceReleaseTaskRunsResponses,
-    BulkForceReleaseTaskRunsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      BulkForceReleaseTaskRunsResponses,
-      BulkForceReleaseTaskRunsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/bulk/release",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Force fail one queued or claimed task run
-   */
-  public forceFailTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<ForceFailTaskRunData, ThrowOnError>
-  ): RequestResult<ForceFailTaskRunResponses, ForceFailTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ForceFailTaskRunResponses,
-      ForceFailTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/{id}/fail",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Inspect one task run with diagnostics
-   */
-  public inspectRun<ThrowOnError extends boolean = true>(
-    options: Options<InspectRunData, ThrowOnError>
-  ): RequestResult<InspectRunResponses, InspectRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      InspectRunResponses,
-      InspectRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/{id}/inspect",
-      ...options,
-    });
-  }
-
-  /**
-   * Recover one needs_attention task run
-   */
-  public recoverTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<RecoverTaskRunData, ThrowOnError>
-  ): RequestResult<RecoverTaskRunResponses, RecoverTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      RecoverTaskRunResponses,
-      RecoverTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/{id}/recover",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Force release one claimed task run
-   */
-  public forceReleaseTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<ForceReleaseTaskRunData, ThrowOnError>
-  ): RequestResult<ForceReleaseTaskRunResponses, ForceReleaseTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ForceReleaseTaskRunResponses,
-      ForceReleaseTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/{id}/release",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Retry one failed task run
-   */
-  public retryTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<RetryTaskRunData, ThrowOnError>
-  ): RequestResult<RetryTaskRunResponses, RetryTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      RetryTaskRunResponses,
-      RetryTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/runs/{id}/retry",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Get scheduler pause state and queue pressure
+   * Get scheduler pause state and Loop execution queue pressure
    */
   public getScheduler<ThrowOnError extends boolean = true>(
     options?: Options<GetSchedulerData, ThrowOnError>
@@ -12206,25 +13219,7 @@ export class tasks extends HeyApiClient {
   }
 
   /**
-   * List queued scheduler backlog rows
-   */
-  public getSchedulerBacklog<ThrowOnError extends boolean = true>(
-    options?: Options<GetSchedulerBacklogData, ThrowOnError>
-  ): RequestResult<GetSchedulerBacklogResponses, GetSchedulerBacklogErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetSchedulerBacklogResponses,
-      GetSchedulerBacklogErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/scheduler/backlog",
-      ...options,
-    });
-  }
-
-  /**
-   * Pause the scheduler and wait for active claims to drain
+   * Pause the scheduler and wait for active Loop execution claims to drain
    */
   public drainScheduler<ThrowOnError extends boolean = true>(
     options?: Options<DrainSchedulerData, ThrowOnError>
@@ -12246,7 +13241,7 @@ export class tasks extends HeyApiClient {
   }
 
   /**
-   * Pause scheduler dispatch and task-run claims
+   * Pause scheduler dispatch and Loop execution claims
    */
   public pauseScheduler<ThrowOnError extends boolean = true>(
     options?: Options<PauseSchedulerData, ThrowOnError>
@@ -12268,7 +13263,7 @@ export class tasks extends HeyApiClient {
   }
 
   /**
-   * Resume scheduler dispatch and task-run claims
+   * Resume scheduler dispatch and Loop execution claims
    */
   public resumeScheduler<ThrowOnError extends boolean = true>(
     options?: Options<ResumeSchedulerData, ThrowOnError>
@@ -12286,934 +13281,6 @@ export class tasks extends HeyApiClient {
         "Content-Type": "application/json",
         ...options?.headers,
       },
-    });
-  }
-
-  /**
-   * Get one task-run review
-   */
-  public getTaskRunReview<ThrowOnError extends boolean = true>(
-    options: Options<GetTaskRunReviewData, ThrowOnError>
-  ): RequestResult<GetTaskRunReviewResponses, GetTaskRunReviewErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetTaskRunReviewResponses,
-      GetTaskRunReviewErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-reviews/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Submit one task-run review verdict
-   */
-  public submitTaskRunReviewVerdict<ThrowOnError extends boolean = true>(
-    options: Options<SubmitTaskRunReviewVerdictData, ThrowOnError>
-  ): RequestResult<
-    SubmitTaskRunReviewVerdictResponses,
-    SubmitTaskRunReviewVerdictErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      SubmitTaskRunReviewVerdictResponses,
-      SubmitTaskRunReviewVerdictErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-reviews/{id}/verdict",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Get one task run detail
-   */
-  public getTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<GetTaskRunData, ThrowOnError>
-  ): RequestResult<GetTaskRunResponses, GetTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetTaskRunResponses,
-      GetTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Attach an existing session to one task run
-   */
-  public attachTaskRunSession<ThrowOnError extends boolean = true>(
-    options: Options<AttachTaskRunSessionData, ThrowOnError>
-  ): RequestResult<
-    AttachTaskRunSessionResponses,
-    AttachTaskRunSessionErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      AttachTaskRunSessionResponses,
-      AttachTaskRunSessionErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/attach-session",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Cancel one task run
-   */
-  public cancelTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<CancelTaskRunData, ThrowOnError>
-  ): RequestResult<CancelTaskRunResponses, CancelTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CancelTaskRunResponses,
-      CancelTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/cancel",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Complete one running task run
-   */
-  public completeTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<CompleteTaskRunData, ThrowOnError>
-  ): RequestResult<CompleteTaskRunResponses, CompleteTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CompleteTaskRunResponses,
-      CompleteTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/complete",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Fail one task run
-   */
-  public failTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<FailTaskRunData, ThrowOnError>
-  ): RequestResult<FailTaskRunResponses, FailTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      FailTaskRunResponses,
-      FailTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/fail",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read one exact byte page from a task-run result
-   */
-  public readTaskRunResult<ThrowOnError extends boolean = true>(
-    options: Options<ReadTaskRunResultData, ThrowOnError>
-  ): RequestResult<ReadTaskRunResultResponses, ReadTaskRunResultErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ReadTaskRunResultResponses,
-      ReadTaskRunResultErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/result",
-      ...options,
-    });
-  }
-
-  /**
-   * List reviews for one task run
-   */
-  public listTaskRunReviews<ThrowOnError extends boolean = true>(
-    options: Options<ListTaskRunReviewsData, ThrowOnError>
-  ): RequestResult<ListTaskRunReviewsResponses, ListTaskRunReviewsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ListTaskRunReviewsResponses,
-      ListTaskRunReviewsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/reviews",
-      ...options,
-    });
-  }
-
-  /**
-   * Request review for one terminal task run
-   */
-  public requestTaskRunReview<ThrowOnError extends boolean = true>(
-    options: Options<RequestTaskRunReviewData, ThrowOnError>
-  ): RequestResult<
-    RequestTaskRunReviewResponses,
-    RequestTaskRunReviewErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      RequestTaskRunReviewResponses,
-      RequestTaskRunReviewErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/reviews",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Start one claimed task run
-   */
-  public startTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<StartTaskRunData, ThrowOnError>
-  ): RequestResult<StartTaskRunResponses, StartTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      StartTaskRunResponses,
-      StartTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/task-runs/{id}/start",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List a bounded task catalog page
-   */
-  public listTasks<ThrowOnError extends boolean = true>(
-    options?: Options<ListTasksData, ThrowOnError>
-  ): RequestResult<ListTasksResponses, ListTasksErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListTasksResponses,
-      ListTasksErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks",
-      ...options,
-    });
-  }
-
-  /**
-   * Create a task
-   */
-  public createTask<ThrowOnError extends boolean = true>(
-    options: Options<CreateTaskData, ThrowOnError>
-  ): RequestResult<CreateTaskResponses, CreateTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CreateTaskResponses,
-      CreateTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Delete one task
-   */
-  public deleteTask<ThrowOnError extends boolean = true>(
-    options: Options<DeleteTaskData, ThrowOnError>
-  ): RequestResult<DeleteTaskResponses, DeleteTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).delete<
-      DeleteTaskResponses,
-      DeleteTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one task with detail
-   */
-  public getTask<ThrowOnError extends boolean = true>(
-    options: Options<GetTaskData, ThrowOnError>
-  ): RequestResult<GetTaskResponses, GetTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetTaskResponses,
-      GetTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Update one task
-   */
-  public updateTask<ThrowOnError extends boolean = true>(
-    options: Options<UpdateTaskData, ThrowOnError>
-  ): RequestResult<UpdateTaskResponses, UpdateTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).patch<
-      UpdateTaskResponses,
-      UpdateTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Approve one approval-gated task and enqueue executable work
-   */
-  public approveTask<ThrowOnError extends boolean = true>(
-    options: Options<ApproveTaskData, ThrowOnError>
-  ): RequestResult<ApproveTaskResponses, ApproveTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ApproveTaskResponses,
-      ApproveTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/approve",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List typed task blocks
-   */
-  public listTaskBlocks<ThrowOnError extends boolean = true>(
-    options: Options<ListTaskBlocksData, ThrowOnError>
-  ): RequestResult<ListTaskBlocksResponses, ListTaskBlocksErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ListTaskBlocksResponses,
-      ListTaskBlocksErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/blocks",
-      ...options,
-    });
-  }
-
-  /**
-   * Create one typed task block
-   */
-  public blockTask<ThrowOnError extends boolean = true>(
-    options: Options<BlockTaskData, ThrowOnError>
-  ): RequestResult<BlockTaskResponses, BlockTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      BlockTaskResponses,
-      BlockTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/blocks",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Clear one typed task block
-   */
-  public clearTaskBlock<ThrowOnError extends boolean = true>(
-    options: Options<ClearTaskBlockData, ThrowOnError>
-  ): RequestResult<ClearTaskBlockResponses, ClearTaskBlockErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ClearTaskBlockResponses,
-      ClearTaskBlockErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/blocks/{block_id}/clear",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Cancel one task tree
-   */
-  public cancelTask<ThrowOnError extends boolean = true>(
-    options: Options<CancelTaskData, ThrowOnError>
-  ): RequestResult<CancelTaskResponses, CancelTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CancelTaskResponses,
-      CancelTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/cancel",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Create one child task
-   */
-  public createChildTask<ThrowOnError extends boolean = true>(
-    options: Options<CreateChildTaskData, ThrowOnError>
-  ): RequestResult<CreateChildTaskResponses, CreateChildTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CreateChildTaskResponses,
-      CreateChildTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/children",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Add one task dependency
-   */
-  public addTaskDependency<ThrowOnError extends boolean = true>(
-    options: Options<AddTaskDependencyData, ThrowOnError>
-  ): RequestResult<AddTaskDependencyResponses, AddTaskDependencyErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      AddTaskDependencyResponses,
-      AddTaskDependencyErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/dependencies",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Remove one task dependency
-   */
-  public removeTaskDependency<ThrowOnError extends boolean = true>(
-    options: Options<RemoveTaskDependencyData, ThrowOnError>
-  ): RequestResult<
-    RemoveTaskDependencyResponses,
-    RemoveTaskDependencyErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      RemoveTaskDependencyResponses,
-      RemoveTaskDependencyErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/dependencies/{depends_on_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Delete one task execution profile
-   */
-  public deleteTaskExecutionProfile<ThrowOnError extends boolean = true>(
-    options: Options<DeleteTaskExecutionProfileData, ThrowOnError>
-  ): RequestResult<
-    DeleteTaskExecutionProfileResponses,
-    DeleteTaskExecutionProfileErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      DeleteTaskExecutionProfileResponses,
-      DeleteTaskExecutionProfileErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/execution-profile",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one task execution profile
-   */
-  public getTaskExecutionProfile<ThrowOnError extends boolean = true>(
-    options: Options<GetTaskExecutionProfileData, ThrowOnError>
-  ): RequestResult<
-    GetTaskExecutionProfileResponses,
-    GetTaskExecutionProfileErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetTaskExecutionProfileResponses,
-      GetTaskExecutionProfileErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/execution-profile",
-      ...options,
-    });
-  }
-
-  /**
-   * Replace one task execution profile
-   */
-  public setTaskExecutionProfile<ThrowOnError extends boolean = true>(
-    options: Options<SetTaskExecutionProfileData, ThrowOnError>
-  ): RequestResult<
-    SetTaskExecutionProfileResponses,
-    SetTaskExecutionProfileErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      SetTaskExecutionProfileResponses,
-      SetTaskExecutionProfileErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/execution-profile",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Set one task worktree policy
-   */
-  public setTaskWorktreePolicy<ThrowOnError extends boolean = true>(
-    options: Options<SetTaskWorktreePolicyData, ThrowOnError>
-  ): RequestResult<
-    SetTaskWorktreePolicyResponses,
-    SetTaskWorktreePolicyErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      SetTaskWorktreePolicyResponses,
-      SetTaskWorktreePolicyErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/execution-profile/worktree",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Inspect one task with diagnostics
-   */
-  public inspectTask<ThrowOnError extends boolean = true>(
-    options: Options<InspectTaskData, ThrowOnError>
-  ): RequestResult<InspectTaskResponses, InspectTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      InspectTaskResponses,
-      InspectTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/inspect",
-      ...options,
-    });
-  }
-
-  /**
-   * Pause one task for future scheduler claims
-   */
-  public pauseTask<ThrowOnError extends boolean = true>(
-    options: Options<PauseTaskData, ThrowOnError>
-  ): RequestResult<PauseTaskResponses, PauseTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      PauseTaskResponses,
-      PauseTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/pause",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Publish one draft task and enqueue executable work
-   */
-  public publishTask<ThrowOnError extends boolean = true>(
-    options: Options<PublishTaskData, ThrowOnError>
-  ): RequestResult<PublishTaskResponses, PublishTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      PublishTaskResponses,
-      PublishTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/publish",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Recover one task from needs_attention
-   */
-  public recoverTask<ThrowOnError extends boolean = true>(
-    options: Options<RecoverTaskData, ThrowOnError>
-  ): RequestResult<RecoverTaskResponses, RecoverTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      RecoverTaskResponses,
-      RecoverTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/recover",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Reject one approval-gated task
-   */
-  public rejectTask<ThrowOnError extends boolean = true>(
-    options: Options<RejectTaskData, ThrowOnError>
-  ): RequestResult<RejectTaskResponses, RejectTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      RejectTaskResponses,
-      RejectTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/reject",
-      ...options,
-    });
-  }
-
-  /**
-   * Resume one paused task for future scheduler claims
-   */
-  public resumeTask<ThrowOnError extends boolean = true>(
-    options: Options<ResumeTaskData, ThrowOnError>
-  ): RequestResult<ResumeTaskResponses, ResumeTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ResumeTaskResponses,
-      ResumeTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/resume",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List task-run reviews for one task
-   */
-  public listTaskReviews<ThrowOnError extends boolean = true>(
-    options: Options<ListTaskReviewsData, ThrowOnError>
-  ): RequestResult<ListTaskReviewsResponses, ListTaskReviewsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ListTaskReviewsResponses,
-      ListTaskReviewsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/reviews",
-      ...options,
-    });
-  }
-
-  /**
-   * List runs for one task
-   */
-  public listTaskRuns<ThrowOnError extends boolean = true>(
-    options: Options<ListTaskRunsData, ThrowOnError>
-  ): RequestResult<ListTaskRunsResponses, ListTaskRunsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ListTaskRunsResponses,
-      ListTaskRunsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/runs",
-      ...options,
-    });
-  }
-
-  /**
-   * Enqueue one task run
-   */
-  public enqueueTaskRun<ThrowOnError extends boolean = true>(
-    options: Options<EnqueueTaskRunData, ThrowOnError>
-  ): RequestResult<EnqueueTaskRunResponses, EnqueueTaskRunErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      EnqueueTaskRunResponses,
-      EnqueueTaskRunErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/runs",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Enqueue designated sibling runs for one task
-   */
-  public fanOutTaskRuns<ThrowOnError extends boolean = true>(
-    options: Options<FanOutTaskRunsData, ThrowOnError>
-  ): RequestResult<FanOutTaskRunsResponses, FanOutTaskRunsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      FanOutTaskRunsResponses,
-      FanOutTaskRunsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/runs/fan-out",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Start one task by enqueueing executable work
-   */
-  public startTask<ThrowOnError extends boolean = true>(
-    options: Options<StartTaskData, ThrowOnError>
-  ): RequestResult<StartTaskResponses, StartTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      StartTaskResponses,
-      StartTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/start",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Get one task timeline
-   */
-  public getTaskTimeline<ThrowOnError extends boolean = true>(
-    options: Options<GetTaskTimelineData, ThrowOnError>
-  ): RequestResult<GetTaskTimelineResponses, GetTaskTimelineErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetTaskTimelineResponses,
-      GetTaskTimelineErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/timeline",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one task tree live view
-   */
-  public getTaskTree<ThrowOnError extends boolean = true>(
-    options: Options<GetTaskTreeData, ThrowOnError>
-  ): RequestResult<GetTaskTreeResponses, GetTaskTreeErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetTaskTreeResponses,
-      GetTaskTreeErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/tree",
-      ...options,
-    });
-  }
-
-  /**
-   * Archive one task inbox item
-   */
-  public archiveTask<ThrowOnError extends boolean = true>(
-    options: Options<ArchiveTaskData, ThrowOnError>
-  ): RequestResult<ArchiveTaskResponses, ArchiveTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ArchiveTaskResponses,
-      ArchiveTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/triage/archive",
-      ...options,
-    });
-  }
-
-  /**
-   * Dismiss one task inbox item
-   */
-  public dismissTask<ThrowOnError extends boolean = true>(
-    options: Options<DismissTaskData, ThrowOnError>
-  ): RequestResult<DismissTaskResponses, DismissTaskErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      DismissTaskResponses,
-      DismissTaskErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/triage/dismiss",
-      ...options,
-    });
-  }
-
-  /**
-   * Mark one task inbox item as read
-   */
-  public markTaskRead<ThrowOnError extends boolean = true>(
-    options: Options<MarkTaskReadData, ThrowOnError>
-  ): RequestResult<MarkTaskReadResponses, MarkTaskReadErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      MarkTaskReadResponses,
-      MarkTaskReadErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/tasks/{id}/triage/read",
-      ...options,
     });
   }
 }
@@ -15670,9 +15737,9 @@ export class Compozy extends HeyApiClient {
     return (this._roles ??= new roles({ client: this.client }));
   }
 
-  private _tasks?: tasks;
-  get tasks(): tasks {
-    return (this._tasks ??= new tasks({ client: this.client }));
+  private _scheduler?: scheduler;
+  get scheduler(): scheduler {
+    return (this._scheduler ??= new scheduler({ client: this.client }));
   }
 
   private _skills?: skills;

@@ -63,6 +63,39 @@ describe("HostAPI", () => {
     ]);
   });
 
+  it("sessions.read sends the session ID without a workspace override", async () => {
+    const pair = createMockTransportPair();
+    const host = new HostAPI(pair.extension);
+    const result = {
+      session_id: "sess-1",
+      title: "Review",
+      started_at: "2026-04-10T12:00:00Z",
+      updated_at: "2026-04-10T12:01:00Z",
+      message_count: 1,
+      messages: [{ role: "user", text: "Please review this." }],
+      has_older: false,
+    };
+    pair.host.handle("sessions/read", async () => result);
+
+    await expect(host.sessions.read({ session_id: "sess-1" })).resolves.toEqual(result);
+    expect(pair.extension.requests[0]).toMatchObject({
+      method: "sessions/read",
+      params: { session_id: "sess-1" },
+    });
+    expect(pair.extension.requests[0]?.params).not.toHaveProperty("workspace_id");
+  });
+
+  it("reads prompt status by durable admission identity", async () => {
+    const pair = createMockTransportPair();
+    const host = new HostAPI(pair.extension);
+    const params = { workspace_id: "ws-1", session_id: "sess-1", idempotency_key: "wake-1" };
+    const receipt = { state: "running", queue_entry_id: "inq-1", turn_id: "turn-1" };
+    pair.host.handle("sessions/prompt/status", async () => receipt);
+
+    await expect(host.sessions.promptStatus(params)).resolves.toEqual(receipt);
+    expect(pair.extension.requests[0]).toMatchObject({ method: "sessions/prompt/status", params });
+  });
+
   it("authored context helpers route through managed Host API methods", async () => {
     const pair = createMockTransportPair();
     const host = new HostAPI(pair.extension, { isReady: () => true });

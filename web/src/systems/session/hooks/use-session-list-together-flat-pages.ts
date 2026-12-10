@@ -99,6 +99,7 @@ function togetherFlatPages(
   const buckets = querySpecs.map(spec => ({
     source: spec.source,
     sessions: [] as SessionPayload[],
+    ancestors: new Map<string, SessionPayload>(),
     seen: new Set<string>(),
     hasMore: false,
     nextCursor: null as string | null,
@@ -124,6 +125,9 @@ function togetherFlatPages(
       bucket.seen.add(session.id);
       bucket.sessions.push(session);
     }
+    for (const ancestor of page.ancestors ?? []) {
+      bucket.ancestors.set(ancestor.id, ancestor);
+    }
     bucket.hasMore = page.page.has_more;
     bucket.nextCursor = page.page.next_cursor ?? null;
   }
@@ -140,6 +144,7 @@ function togetherFlatPages(
     return {
       source: bucket.source,
       sessions: bucket.sessions,
+      ...(bucket.filters.include_ancestors && { ancestors: [...bucket.ancestors.values()] }),
       hasMore: bucket.hasMore,
       nextCursor: bucket.nextCursor,
     };
@@ -215,7 +220,12 @@ export function useSessionListTogetherFlatPages({
   const queries = useQueries({
     queries: slots.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
-      enabled: slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
+      // The Pinned shelf lists the pins alone: no computer's rows are read (#2136).
+      enabled:
+        slot.source.read === "ok" &&
+        !slot.emptyRemoteMatch &&
+        scope !== null &&
+        view.shelf !== "pinned",
     })),
   });
 

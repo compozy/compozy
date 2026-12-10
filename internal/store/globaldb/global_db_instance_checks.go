@@ -91,6 +91,18 @@ func (r *InstanceRepo) Occurrence(
 	}, nil
 }
 
+func (r *InstanceRepo) ConfigRejectedWakeIDs(ctx context.Context, after string, limit int) ([]string, error) {
+	if err := r.checkReady(ctx, "list config rejected wakes"); err != nil {
+		return nil, err
+	}
+	if limit < 1 || limit > 100 {
+		return nil, errors.New("config recovery page limit must be from 1 to 100")
+	}
+	return r.readQueries.ListConfigRejectedWakeIDs(ctx, sqlcgen.ListConfigRejectedWakeIDsParams{
+		AfterID: after, PageLimit: int64(limit),
+	})
+}
+
 func (r *InstanceRepo) RecoverConfigRejectedWake(ctx context.Context, id string, next time.Time) error {
 	_, err := executeWriteQueryResult(ctx, r.repoBase, "recover config rejected instance wake",
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {

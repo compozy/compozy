@@ -24,6 +24,7 @@ func clearSessionSQLite(ctx context.Context, db *sql.DB) error {
 			queries.ClearConversationRewindState,
 			queries.ClearHookRuns,
 			queries.ClearTokenUsage,
+			queries.ClearComponentBlocks,
 			queries.ClearTranscriptToolRoutes,
 			queries.ClearTranscriptEntries,
 			queries.ClearEvents,

@@ -10,15 +10,15 @@ import (
 )
 
 const (
-	watchEventsTestTaskStream       = "task_events"
 	watchEventsTestLoopStream       = "loop_run_events"
 	watchEventsTestAutomationStream = "automation_runs"
-	watchEventsTestObserveStream    = "event_summaries"
 	watchEventsTestSessionStream    = "session_events"
 
-	loopRunEventTestStatusChanged = "status_changed"
-	loopRunEventTestNodeSucceeded = "node_succeeded"
-	loopRunEventTestNodeFailed    = "node_failed"
+	loopRunEventTestStatusChanged      = "status_changed"
+	loopRunEventTestNodeSucceeded      = "node_succeeded"
+	loopRunEventTestNodeFailed         = "node_failed"
+	loopRunEventTestExecutionCompleted = "execution.completed"
+	loopRunEventTestExecutionFailed    = "execution.failed"
 )
 
 func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
@@ -28,41 +28,13 @@ func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
 		t.Parallel()
 
 		contracts := loop.SupportedWatchEvents()
-		if len(contracts) != 16 {
-			t.Fatalf("SupportedWatchEvents() len = %d, want 16", len(contracts))
+		if len(contracts) != 7 {
+			t.Fatalf("SupportedWatchEvents() len = %d, want 7", len(contracts))
 		}
 		expected := map[hooks.HookEvent]struct {
 			stream      string
 			ledgerTypes []string
 		}{
-			hooks.HookTaskStatusChanged: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskStatusChanged)},
-			},
-			hooks.HookTaskBlocked: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskBlocked)},
-			},
-			hooks.HookTaskUnblocked: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskUnblocked)},
-			},
-			hooks.HookTaskNeedsAttention: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskNeedsAttention)},
-			},
-			hooks.HookTaskRecovered: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskRecovered)},
-			},
-			hooks.HookTaskRunCompleted: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskRunCompleted)},
-			},
-			hooks.HookTaskRunFailed: {
-				stream:      watchEventsTestTaskStream,
-				ledgerTypes: []string{string(hooks.HookTaskRunFailed)},
-			},
 			hooks.HookLoopTerminal: {
 				stream:      watchEventsTestLoopStream,
 				ledgerTypes: []string{loopRunEventTestStatusChanged},
@@ -71,6 +43,14 @@ func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
 				stream:      watchEventsTestLoopStream,
 				ledgerTypes: []string{loopRunEventTestNodeSucceeded, loopRunEventTestNodeFailed},
 			},
+			hooks.HookLoopExecutionCompleted: {
+				stream:      watchEventsTestLoopStream,
+				ledgerTypes: []string{loopRunEventTestExecutionCompleted},
+			},
+			hooks.HookLoopExecutionFailed: {
+				stream:      watchEventsTestLoopStream,
+				ledgerTypes: []string{loopRunEventTestExecutionFailed},
+			},
 			hooks.HookAutomationRunCompleted: {
 				stream:      watchEventsTestAutomationStream,
 				ledgerTypes: []string{string(hooks.HookAutomationRunCompleted)},
@@ -78,22 +58,6 @@ func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
 			hooks.HookAutomationRunFailed: {
 				stream:      watchEventsTestAutomationStream,
 				ledgerTypes: []string{string(hooks.HookAutomationRunFailed)},
-			},
-			hooks.HookCoordinatorSpawned: {
-				stream:      watchEventsTestObserveStream,
-				ledgerTypes: []string{string(hooks.HookCoordinatorSpawned)},
-			},
-			hooks.HookCoordinatorDecision: {
-				stream:      watchEventsTestObserveStream,
-				ledgerTypes: []string{string(hooks.HookCoordinatorDecision)},
-			},
-			hooks.HookCoordinatorStopped: {
-				stream:      watchEventsTestObserveStream,
-				ledgerTypes: []string{string(hooks.HookCoordinatorStopped)},
-			},
-			hooks.HookCoordinatorFailed: {
-				stream:      watchEventsTestObserveStream,
-				ledgerTypes: []string{string(hooks.HookCoordinatorFailed)},
 			},
 			hooks.HookEventPostRecord: {
 				stream:      watchEventsTestSessionStream,
@@ -144,36 +108,21 @@ func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
 				)
 			}
 		}
-		for _, preStateKind := range []hooks.HookEvent{
+		for _, unsupportedKind := range []hooks.HookEvent{
 			hooks.HookAutomationJobPreFire,
+			hooks.HookAutomationJobPostFire,
 			hooks.HookEventPreRecord,
-			hooks.HookCoordinatorPreSpawn,
-			hooks.HookTaskRunPreClaim,
 			hooks.HookLoopGenerationPre,
 			hooks.HookLoopGatePre,
+			hooks.HookLoopExecutionPreClaim,
+			hooks.HookEvent("task.status_changed"),
+			hooks.HookEvent("task.run.completed"),
+			hooks.HookEvent("coordinator.spawned"),
+			hooks.HookEvent("coordinator.stopped"),
 		} {
-			if _, ok := contracts[preStateKind]; ok {
-				t.Fatalf("SupportedWatchEvents() contains pre-state hook %q", preStateKind)
+			if _, ok := contracts[unsupportedKind]; ok {
+				t.Fatalf("SupportedWatchEvents() contains unsupported or retired hook %q", unsupportedKind)
 			}
-		}
-		if _, ok := contracts[hooks.HookAutomationJobPreFire]; ok {
-			t.Fatal("SupportedWatchEvents() contains automation.job.pre_fire, want unsupported")
-		}
-		if _, ok := contracts[hooks.HookAutomationJobPostFire]; ok {
-			t.Fatal("SupportedWatchEvents() contains automation.job.post_fire, want unsupported")
-		}
-		if _, ok := contracts[hooks.HookCoordinatorPreSpawn]; ok {
-			t.Fatal("SupportedWatchEvents() contains coordinator.pre_spawn, want unsupported")
-		}
-		if _, ok := contracts[hooks.HookEventPreRecord]; ok {
-			t.Fatal("SupportedWatchEvents() contains event.pre_record, want unsupported")
-		}
-		statusChanged := contracts[hooks.HookTaskStatusChanged]
-		if !slices.Contains(statusChanged.PayloadFields, "to_status") {
-			t.Fatalf(
-				"task.status_changed PayloadFields = %#v, want to_status",
-				statusChanged.PayloadFields,
-			)
 		}
 		nodeTerminal := contracts[hooks.HookLoopNodeTerminal]
 		if !slices.Contains(nodeTerminal.LedgerTypes, loopRunEventTestNodeSucceeded) ||
@@ -183,12 +132,17 @@ func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
 				nodeTerminal.LedgerTypes,
 			)
 		}
-		coordinatorStopped := contracts[hooks.HookCoordinatorStopped]
-		if !slices.Contains(coordinatorStopped.PayloadFields, "stop_reason") {
+		if !slices.Contains(nodeTerminal.PayloadFields, "execution_id") ||
+			slices.Contains(nodeTerminal.PayloadFields, "task_id") ||
+			slices.Contains(nodeTerminal.PayloadFields, "task_run_id") {
 			t.Fatalf(
-				"coordinator.stopped PayloadFields = %#v, want stop_reason",
-				coordinatorStopped.PayloadFields,
+				"loop.node.terminal PayloadFields = %#v, want execution_id without task ids",
+				nodeTerminal.PayloadFields,
 			)
+		}
+		execCompleted := contracts[hooks.HookLoopExecutionCompleted]
+		if !slices.Contains(execCompleted.PayloadFields, "execution_id") {
+			t.Fatalf("loop.execution.completed PayloadFields = %#v, want execution_id", execCompleted.PayloadFields)
 		}
 		eventPostRecord := contracts[hooks.HookEventPostRecord]
 		if slices.Contains(eventPostRecord.PayloadFields, "content") {

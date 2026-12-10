@@ -58,11 +58,12 @@ func readLinuxProcesses(
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		pid, err := strconv.Atoi(entry.Name())
+		name := entry.Name()
+		pid, err := strconv.Atoi(name)
 		if err != nil {
 			continue
 		}
-		p, err := readLinuxProcess(ctx, proc, pid, clock)
+		p, err := readLinuxProcessStatByName(proc, name, pid, clock)
 		if err != nil {
 			// A PID can fork and exit before the scan reads its group membership.
 			complete = false
@@ -72,10 +73,10 @@ func readLinuxProcesses(
 			continue
 		}
 		if environment {
-			if env, e := fs.ReadFile(proc, entry.Name()+"/environ"); e == nil {
+			if env, e := fs.ReadFile(proc, name+"/environ"); e == nil {
 				processMarkers(&p, env)
 				if p.RemoteConnector {
-					executable, err := fs.ReadLink(proc, entry.Name()+"/exe")
+					executable, err := fs.ReadLink(proc, name+"/exe")
 					if err == nil {
 						p.ConnectorExecutable = executable
 					}
@@ -85,7 +86,7 @@ func readLinuxProcesses(
 			}
 		}
 		if pgid > 0 && !p.Zombie {
-			current, err := readLinuxProcess(ctx, proc, pid, clock)
+			current, err := readLinuxProcessStatByName(proc, name, pid, clock)
 			if err != nil || current.Zombie || current.PGID != p.PGID || current.KernelToken != p.KernelToken {
 				complete = false
 				continue
@@ -190,8 +191,12 @@ func readLinuxProcess(ctx context.Context, proc fs.FS, pid int, clock linuxClock
 
 // A single procfs stat read is synchronous and also serves context-free identity checks.
 func readLinuxProcessStat(proc fs.FS, pid int, clock linuxClock) (ScannedProcess, error) {
+	return readLinuxProcessStatByName(proc, strconv.Itoa(pid), pid, clock)
+}
+
+func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linuxClock) (ScannedProcess, error) {
 	boot, ticks := clock.boot, clock.ticks
-	data, err := fs.ReadFile(proc, strconv.Itoa(pid)+"/stat")
+	data, err := fs.ReadFile(proc, pidName+"/stat")
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 			err = errors.Join(ErrProcessIdentityGone, err)
@@ -202,31 +207,62 @@ func readLinuxProcessStat(proc fs.FS, pid int, clock linuxClock) (ScannedProcess
 	if !ok {
 		return ScannedProcess{}, errors.New("invalid process stat")
 	}
-	fields := strings.Fields(rest)
-	if len(fields) < 20 {
+	stateField, ppidField, pgidField, startField, ok := parseLinuxStatFields(rest)
+	if !ok {
 		return ScannedProcess{}, errors.New("incomplete process stat")
 	}
-	ppid, err := strconv.Atoi(fields[1])
+	ppid, err := strconv.Atoi(ppidField)
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse parent for PID %d: %w", pid, err)
 	}
-	pgid, err := strconv.Atoi(fields[2])
+	pgid, err := strconv.Atoi(pgidField)
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse process group for PID %d: %w", pid, err)
 	}
-	start, err := strconv.ParseInt(fields[19], 10, 64)
+	start, err := strconv.ParseInt(startField, 10, 64)
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse start ticks for PID %d: %w", pid, err)
 	}
 	return ScannedProcess{
 		PID:         pid,
-		KernelToken: clock.bootID + ":" + fields[19],
+		KernelToken: clock.bootID + ":" + startField,
 		PPID:        ppid,
 		PGID:        pgid,
 		StartedAt:   time.Unix(boot+start/ticks, (start%ticks)*int64(time.Second)/ticks).UTC(),
-		Zombie:      fields[0] == "Z",
+		Zombie:      stateField == "Z",
 		Ports:       []int{},
 	}, nil
+}
+
+// parseLinuxStatFields extracts fields 0 (state), 1 (ppid), 2 (pgid), and 19 (starttime)
+// from the substring following ')' in /proc/<pid>/stat without allocating a slice.
+func parseLinuxStatFields(rest string) (state, ppid, pgid, start string, ok bool) {
+	fieldIdx := 0
+	for i := 0; i < len(rest); {
+		for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\n' || rest[i] == '\r') {
+			i++
+		}
+		if i >= len(rest) {
+			break
+		}
+		begin := i
+		for i < len(rest) && rest[i] != ' ' && rest[i] != '\t' && rest[i] != '\n' && rest[i] != '\r' {
+			i++
+		}
+		switch fieldIdx {
+		case 0:
+			state = rest[begin:i]
+		case 1:
+			ppid = rest[begin:i]
+		case 2:
+			pgid = rest[begin:i]
+		case 19:
+			start = rest[begin:i]
+			return state, ppid, pgid, start, true
+		}
+		fieldIdx++
+	}
+	return "", "", "", "", false
 }
 
 func scanProcessIdentity(pid int) (ScannedProcess, error) {
