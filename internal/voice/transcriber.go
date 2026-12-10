@@ -21,6 +21,11 @@ const (
 	DefaultMaxResponseBytes int64 = 4 << 20
 	// DefaultTimeout bounds one request when no timeout option is given.
 	DefaultTimeout = 2 * time.Minute
+	// DefaultPrompt lists terms Whisper mishears when spoken among other languages; it guides spelling only.
+	DefaultPrompt = "Compozy, Claude, Claude Code, Anthropic, Opus, Sonnet, Haiku, OpenAI, ChatGPT, GPT, Codex, " +
+		"Gemini, Antigravity, Cursor, Copilot, GitHub, Whisper, LLM, MCP, API, prompt, harness, agent, subagent, " +
+		"skill, hook, workflow, worktree, commit, push, merge, pull request, deploy, frontend, backend, endpoint, " +
+		"token, React, TypeScript, Go, Docker."
 )
 
 var (
@@ -45,6 +50,11 @@ func WithModel(model string) Option {
 // WithLanguage sets the language hint sent to the endpoint.
 func WithLanguage(language string) Option {
 	return func(t *Transcriber) { t.language = strings.TrimSpace(language) }
+}
+
+// WithPrompt sets the vocabulary hint sent to the endpoint; empty sends none.
+func WithPrompt(prompt string) Option {
+	return func(t *Transcriber) { t.prompt = strings.TrimSpace(prompt) }
 }
 
 // WithTimeout bounds one request, body included; zero or less keeps DefaultTimeout.
@@ -86,6 +96,7 @@ type Transcriber struct {
 	endpoint string
 	model    string
 	language string
+	prompt   string
 	timeout  time.Duration
 	maxReply int64
 	client   *http.Client
@@ -158,7 +169,9 @@ func (t *Transcriber) requestBody(audio Audio) (io.Reader, string, error) {
 	if _, err := part.Write(audio.Data); err != nil {
 		return nil, "", fmt.Errorf("%w: write multipart file: %w", ErrEndpointFailed, err)
 	}
-	fields := [][2]string{{"model", t.model}, {"language", t.language}, {"response_format", "json"}}
+	fields := [][2]string{{"model", t.model}, {"language", t.language}, {"prompt", t.prompt},
+		{"response_format", "json"},
+	}
 	for _, field := range fields {
 		if field[1] == "" {
 			continue

@@ -73,6 +73,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 			server.URL+"/v1/audio/transcriptions",
 			WithModel("large-v3-turbo"),
 			WithLanguage("pt"),
+			WithPrompt(" Compozy, Claude "),
 			WithTimeout(time.Second),
 		)
 		if err != nil {
@@ -97,7 +98,9 @@ func TestTranscriberTranscribe(t *testing.T) {
 			got.fileContent != "opus-bytes" {
 			t.Fatalf("file part = %q %q %q", got.filename, got.fileType, got.fileContent)
 		}
-		want := map[string]string{"model": "large-v3-turbo", "language": "pt", "response_format": "json"}
+		want := map[string]string{"model": "large-v3-turbo", "language": "pt", "prompt": "Compozy, Claude",
+			"response_format": "json",
+		}
 		for key, value := range want {
 			if got.fields[key] != value {
 				t.Fatalf("field %s = %q, want %q (fields %v)", key, got.fields[key], value, got.fields)
@@ -105,7 +108,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}
 	})
 
-	t.Run("Should omit an empty language and name an unnamed recording after its type", func(t *testing.T) {
+	t.Run("Should omit an empty language and prompt and name an unnamed recording after its type", func(t *testing.T) {
 		t.Parallel()
 		captured := make(chan capturedRequest, 1)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,8 +128,10 @@ func TestTranscriberTranscribe(t *testing.T) {
 			t.Fatalf("Transcribe() error = %v", err)
 		}
 		got := <-captured
-		if _, ok := got.fields["language"]; ok {
-			t.Fatalf("fields = %v, want no language field", got.fields)
+		for _, key := range []string{"language", "prompt"} {
+			if _, ok := got.fields[key]; ok {
+				t.Fatalf("fields = %v, want no %s field", got.fields, key)
+			}
 		}
 		if got.filename != "recording.m4a" {
 			t.Fatalf("filename = %q, want recording.m4a", got.filename)
