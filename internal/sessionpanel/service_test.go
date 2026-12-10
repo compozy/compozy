@@ -110,7 +110,7 @@ func TestPanelTreeValidation(t *testing.T) {
 			return true
 		})
 		slices.Sort(found)
-		expected := slices.Clone(blockTypes)
+		expected := slices.Clone(legacyBlockTypes)
 		slices.Sort(expected)
 		if !slices.Equal(found, expected) {
 			t.Fatalf("builder block types = %v, want %v", found, expected)

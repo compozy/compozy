@@ -1,12 +1,7 @@
-/**
- * Odometer-style rolling number for header counts, badges, and usage totals.
- * Ported from AffectUI `affectui-motion/number-ticker.tsx` using CompozyOS tokens.
- */
-import "./swarm.css";
+"use client";
 
-import { cn } from "@compozy/ui";
-
-import { splitFormattedNumber, useNumberTicker } from "./hooks/use-number-ticker";
+import { cn } from "../../lib/utils";
+import { splitTickerText, useNumberTicker } from "./hooks/use-number-ticker";
 
 const DIGIT_SLOTS = [
   { id: "slot-0", label: 0 },
@@ -22,17 +17,27 @@ const DIGIT_SLOTS = [
   { id: "slot-wrap", label: 0 },
 ] as const;
 
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+const DEFAULT_NUMBER_FORMAT = new Intl.NumberFormat("en-US");
 
 export interface NumberTickerProps {
   value: number;
+  /** Optional custom formatter (defaults to `en-US` integer formatting). */
+  format?: (value: number) => string;
   duration?: number;
   className?: string;
 }
 
-export function NumberTicker({ value, duration = 450, className }: NumberTickerProps) {
-  const text = Number.isFinite(value) ? NUMBER_FORMAT.format(value) : "–";
-  const parts = splitFormattedNumber(text);
+/**
+ * Odometer-style rolling number ported from AffectUI `affectui-motion/number-ticker.tsx`.
+ * Uses right-aligned digit keys so separators and currency symbols remain still while digits roll.
+ */
+export function NumberTicker({ value, format, duration = 450, className }: NumberTickerProps) {
+  const text = Number.isFinite(value)
+    ? format
+      ? format(value)
+      : DEFAULT_NUMBER_FORMAT.format(value)
+    : "-";
+  const parts = splitTickerText(text);
   const { registerStack } = useNumberTicker(value, parts, duration);
 
   return (
@@ -41,13 +46,14 @@ export function NumberTicker({ value, duration = 450, className }: NumberTickerP
         "relative inline-flex leading-[1.15em] whitespace-nowrap tabular-nums",
         className
       )}
+      data-slot="number-ticker"
     >
       <span className="sr-only">{text}</span>
       <span aria-hidden="true" className="inline-flex h-[1.15em] items-start leading-[1.15em]">
         {parts.map(part =>
           part.kind === "digit" ? (
             <span
-              className="swarm-digit-mask inline-block h-[1.15em] overflow-hidden"
+              className="inline-block h-[1.15em] overflow-hidden [mask-image:linear-gradient(transparent,black_14%,black_86%,transparent)]"
               key={part.key}
             >
               <span className="flex flex-col" ref={registerStack(part.key, part.digit)}>

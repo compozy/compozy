@@ -16100,6 +16100,16 @@ export interface components {
     PanelActionResponse: {
       result: components["schemas"]["ToolResult"];
     };
+    PanelActor: {
+      done: number;
+      id: string;
+      name: string;
+      role?: string;
+      session_id?: string;
+      status: string;
+      step?: string;
+      total: number;
+    };
     PanelAttention: {
       pending?: components["schemas"]["PanelAttentionItem"][];
       unavailable_sessions?: number;
@@ -16116,20 +16126,36 @@ export interface components {
       open_once?: boolean;
       tone: string;
     };
+    /** @description Fields are selected by type. The stage_track, critical_path, budget_meter, dag, activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types require a fallback to an existing v1 block. Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero. */
     PanelBlock: {
       action?: components["schemas"]["PanelAction"] | null;
       actions?: components["schemas"]["PanelAction"][];
+      actors?: components["schemas"]["PanelActor"][];
       after?: components["schemas"]["PanelMedia"] | null;
+      arcs?: components["schemas"]["PanelLaneArc"][];
       attention?: components["schemas"]["PanelAttention"] | null;
+      badge?: string;
       before?: components["schemas"]["PanelMedia"] | null;
       blocks?: components["schemas"]["PanelBlock"][];
+      branch?: string;
       collapsed?: boolean;
+      columns?: components["schemas"]["PanelNode"][];
+      commits?: components["schemas"]["PanelCommit"][];
+      complete?: boolean | null;
       confirm?: components["schemas"]["PanelConfirmation"] | null;
+      critical_only?: boolean;
       edges?: components["schemas"]["PanelEdge"][];
+      entries?: components["schemas"]["PanelLogEntry"][];
       fallback?: components["schemas"]["PanelBlock"];
       fields?: components["schemas"]["PanelField"][];
+      files?: components["schemas"]["PanelFileEdits"][];
       filters?: components["schemas"]["PanelFilter"][];
+      findings?: components["schemas"]["PanelFinding"][];
+      formatted_limit?: string;
+      formatted_total?: string;
+      from?: components["schemas"]["PanelStop"] | null;
       groups?: components["schemas"]["PanelRowGroup"][];
+      head?: string;
       hint?: string;
       id?: string;
       input?: {
@@ -16138,15 +16164,25 @@ export interface components {
       items?: components["schemas"]["PanelItem"][];
       label?: string;
       lanes?: components["schemas"]["PanelNode"][];
+      /** Format: double */
+      limit?: number | null;
+      link?: components["schemas"]["PanelLink"] | null;
+      live?: boolean;
+      loops?: components["schemas"]["PanelLoop"][];
       marks?: components["schemas"]["PanelMark"][];
       mentions?: string[];
       menu?: components["schemas"]["PanelAction"][];
+      meta?: string;
       metrics?: components["schemas"]["PanelMetric"][];
+      milestones?: components["schemas"]["PanelMilestone"][];
+      missing_sources?: string[];
       nodes?: components["schemas"]["PanelNode"][];
       placeholder?: string;
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
+      /** Format: double */
+      progress?: number | null;
       rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
@@ -16157,21 +16193,51 @@ export interface components {
       series?: components["schemas"]["PanelMediaSeries"][];
       sessions?: string[];
       spans?: components["schemas"]["PanelSpan"][];
+      stages?: components["schemas"]["PanelStage"][];
       state?: components["schemas"]["PanelState"] | null;
+      status?: string;
       submit?: components["schemas"]["PanelSubmit"] | null;
       subtitle?: string;
+      summary?: string;
+      table_fallback?: boolean;
       table_label?: string;
       tabs?: components["schemas"]["PanelTab"][];
       text?: string;
       title?: string;
+      to?: components["schemas"]["PanelStop"] | null;
       tone?: string;
       tool?: string;
       /** Format: double */
       total?: number;
+      /** Format: int64 */
+      total_duration_ms?: number | null;
       type?: string;
+      unit?: string;
       /** Format: int64 */
       unread_from?: number | null;
       window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelCommit: {
+      added?: number | null;
+      /** Format: int64 */
+      at?: number | null;
+      author: string;
+      base_commit_id?: string;
+      body?: string;
+      conflict_count?: number | null;
+      conflict_summary?: string;
+      conflicts_with_id?: string;
+      files?: number | null;
+      id: string;
+      removed?: number | null;
+      sha?: string;
+      source_branch?: string;
+      source_sha?: string;
+      status: string;
+      tag?: string;
+      time_label?: string;
+      title: string;
+      trailer?: string;
     };
     PanelConfirmation: {
       action_label: string;
@@ -16188,6 +16254,7 @@ export interface components {
       title: string;
     };
     PanelEdge: {
+      critical?: boolean;
       from: string;
       to: string;
       /** Format: double */
@@ -16208,9 +16275,34 @@ export interface components {
       required?: boolean;
       type: string;
     };
+    PanelFileEdit: {
+      column_id: string;
+      lines: components["schemas"]["PanelRange"];
+      summary?: string;
+    };
+    PanelFileEdits: {
+      edits: components["schemas"]["PanelFileEdit"][];
+      path: string;
+      recorded?: boolean;
+      resolved_by?: string;
+    };
     PanelFilter: {
       id: string;
       label: string;
+    };
+    PanelFinding: {
+      actor_id: string;
+      disposition: string;
+      evidence?: string;
+      id: string;
+      location?: string;
+      overlap_key?: string;
+      ref?: string;
+      repair_status?: string;
+      severity: string;
+      summary?: string;
+      time_label?: string;
+      title: string;
     };
     PanelFocus: {
       /** Format: int64 */
@@ -16225,25 +16317,77 @@ export interface components {
     PanelItem: {
       actions?: components["schemas"]["PanelAction"][];
       author?: string;
+      detail?: string;
+      duration?: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
+      excerpt?: string;
       id?: string;
       key?: string;
       kind?: string;
+      label?: string;
       media?: components["schemas"]["PanelMedia"][];
       /** Format: int64 */
       number?: number | null;
+      repair_note?: string;
       since?: string;
       spans?: components["schemas"]["PanelSpan"][];
+      /** Format: int64 */
+      start_ms?: number | null;
+      status?: string;
       text?: string;
       time?: string;
+    };
+    PanelLaneArc: {
+      /** Format: int64 */
+      at: number;
+      detail?: string;
+      from_lane: string;
+      id: string;
+      kind: string;
+      label?: string;
+      to_lane: string;
+    };
+    PanelLink: {
+      label: string;
+      url: string;
     };
     PanelListResponse: {
       panels: components["schemas"]["PanelDescriptor"][];
     };
+    PanelLogEntry: {
+      action: string;
+      actor?: string;
+      after?: string;
+      /** Format: int64 */
+      at?: number | null;
+      detail?: string;
+      group?: string;
+      id: string;
+      merges?: string[];
+      quote?: string;
+      status?: string;
+      subject?: string;
+      thread?: string;
+      time_label?: string;
+    };
+    PanelLoop: {
+      count: number;
+      failed?: boolean;
+      from: string;
+      id: string;
+      label?: string;
+      reasons?: string[];
+      to: string;
+    };
     PanelMark: {
       /** Format: int64 */
       at: number;
+      id?: string;
+      label?: string;
       lane: string;
       ref: string;
+      tone?: string;
     };
     PanelMedia: {
       asset: string;
@@ -16263,9 +16407,27 @@ export interface components {
       label: string;
       value: unknown;
     };
-    PanelNode: {
+    PanelMilestone: {
+      /** Format: int64 */
+      at: number;
+      code?: string;
       id: string;
+      label: string;
+      lane: string;
+    };
+    PanelNode: {
+      badge?: number | null;
+      critical?: boolean;
+      detail?: string;
+      group?: string;
+      id: string;
+      link?: components["schemas"]["PanelLink"] | null;
+      meta?: string;
+      owner?: string;
       session_id?: string;
+      short_label?: string;
+      status?: string;
+      subtitle?: string;
       title: string;
     };
     PanelOpenRequest: {
@@ -16325,18 +16487,30 @@ export interface components {
       worktree_id?: string;
     };
     PanelSegment: {
+      formatted?: string;
+      id?: string;
       label: string;
+      secondary?: string;
       tone: string;
       /** Format: double */
       value: number;
     };
     PanelSpan: {
+      deps?: string[];
+      detail?: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
       /** Format: int64 */
       from?: number;
       id?: string;
+      label?: string;
       lane?: string;
       name?: string;
+      owner?: string;
       ref?: string;
+      rounds?: number | null;
+      short_label?: string;
+      status?: string;
       text?: string;
       /** Format: int64 */
       to?: number;
@@ -16344,9 +16518,23 @@ export interface components {
       type?: string;
       url?: string;
     };
+    PanelStage: {
+      detail?: string;
+      duration?: string;
+      id: string;
+      label: string;
+      meta?: string;
+      /** Format: double */
+      progress?: number | null;
+      status: string;
+    };
     PanelState: {
       tone: string;
       word: string;
+    };
+    PanelStop: {
+      code: string;
+      label?: string;
     };
     PanelSubmit: {
       action: components["schemas"]["PanelAction"];

@@ -130,7 +130,8 @@ describe("panel block registry [UT-044]", () => {
   });
 
   it("Should advertise only the block types it draws", () => {
-    // The whole v1 catalog (`_dx.md` "Block catalog (v1)"): nothing more, nothing less.
+    // The whole v1 catalog (`_dx.md` "Block catalog (v1)") plus the rich visualization kinds
+    // (`_uiux.md` S5): nothing more, nothing less.
     expect([...SUPPORTED_PANEL_BLOCKS].sort()).toEqual(
       [
         "header",
@@ -153,6 +154,17 @@ describe("panel block registry [UT-044]", () => {
         "composer",
         "attention",
         "empty",
+        "stage_track",
+        "critical_path",
+        "budget_meter",
+        "dag",
+        "activity_log",
+        "lanes",
+        "branch_graph",
+        "conflict_matrix",
+        "findings",
+        "checks",
+        "run_transit",
       ].sort()
     );
   });
@@ -198,6 +210,128 @@ function graphNodes(count: number) {
     title: `member-${index}`,
   }));
 }
+
+describe("panel section looks [UT-044]", () => {
+  const noticeCard: PanelBlock = {
+    type: "section",
+    title: "Handled by conductor",
+    hint: "The conductor resolves file overlaps on its own.",
+    tone: "neutral",
+    status: "running",
+    label: "File overlap",
+    subtitle: "Overlapping edits in export_routes.go",
+    blocks: [
+      { type: "text", text: "Two parts changed the same routes." },
+      { type: "banner", status: "running", text: "Conductor combining Async export queue" },
+      {
+        type: "section",
+        title: "Technical details",
+        collapsed: true,
+        blocks: [{ type: "text", text: "internal/billing/export_routes.go" }],
+      },
+      { type: "text", spans: [{ type: "tab", id: "integration", text: "View overlaps" }] },
+    ],
+  };
+
+  it("Should draw a toned section as a notice card with its kind, title, body and navigation", () => {
+    const open = vi.fn();
+    const onTabLink = vi.fn(() => open);
+    renderBlocks([noticeCard], { onTabLink });
+
+    const card = screen.getByRole("region", { name: "Handled by conductor" });
+    expect(card).toHaveAttribute("data-variant", "notice");
+    expect(within(card).getByText("File overlap")).toBeVisible();
+    expect(
+      within(card).getByRole("heading", { name: "Overlapping edits in export_routes.go" })
+    ).toBeVisible();
+    expect(within(card).getByText("Two parts changed the same routes.")).toBeVisible();
+    expect(within(card).getByText("Conductor combining Async export queue")).toBeVisible();
+    expect(within(card).getByRole("button", { name: "About handled by conductor" })).toBeVisible();
+
+    // Technical values stay folded inside the card until the reader asks for them.
+    expect(within(card).queryByText("internal/billing/export_routes.go")).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Technical details" }));
+    expect(within(card).getByText("internal/billing/export_routes.go")).toBeVisible();
+
+    fireEvent.click(within(card).getByRole("button", { name: "View overlaps" }));
+    expect(onTabLink).toHaveBeenCalledWith("integration", undefined);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should frame a collapsed root section with its hint and keep other sections flat", () => {
+    renderBlocks([
+      {
+        type: "section",
+        title: "Technical details",
+        subtitle: "Branch · commit · plan folder",
+        collapsed: true,
+        blocks: [{ type: "text", text: "feat/billing-export" }],
+      },
+      {
+        type: "section",
+        title: "Members",
+        blocks: [{ type: "text", text: "Reviewer" }],
+      },
+    ]);
+
+    const toggle = screen.getByRole("button", { name: /Technical details/ });
+    expect(toggle).toHaveTextContent("Branch · commit · plan folder");
+    expect(toggle.closest("[data-slot='panel-section-block']")).toHaveAttribute(
+      "data-variant",
+      "framed"
+    );
+    expect(screen.queryByText("feat/billing-export")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByText("feat/billing-export")).toBeVisible();
+
+    const members = screen.getByRole("button", { name: "Members" });
+    expect(members.closest("[data-slot='panel-section-block']")).not.toHaveAttribute(
+      "data-variant"
+    );
+    expect(screen.getByText("Reviewer")).toBeVisible();
+  });
+
+  it("Should put the state word and the progress fact on one meta row under the title", () => {
+    renderBlocks([
+      {
+        type: "header",
+        title: "Billing export",
+        subtitle: "4 of 9 parts done · 1 needs you",
+        state: { word: "Waiting on you", tone: "attention" },
+      },
+    ]);
+
+    const word = screen.getByText("Waiting on you", { exact: true });
+    const fact = screen.getByText("4 of 9 parts done · 1 needs you");
+    expect(screen.getByText("Billing export")).toBeVisible();
+    expect(word.parentElement).toBe(fact.parentElement);
+  });
+
+  it("Should keep a short finished fact inline and move a long summary below the meta row", () => {
+    const summary =
+      "All 4 members finished. The release notes, the migration guide and the changelog are ready.";
+    renderBlocks([
+      {
+        type: "header",
+        title: "Billing export",
+        subtitle: "All 9 parts shipped",
+        state: { word: "Shipped", tone: "success" },
+      },
+      {
+        type: "header",
+        title: "Release prep",
+        subtitle: summary,
+        state: { word: "Done", tone: "success" },
+      },
+    ]);
+
+    const shipped = screen.getByText("Shipped", { exact: true });
+    expect(shipped.parentElement).toBe(screen.getByText("All 9 parts shipped").parentElement);
+    const done = screen.getByText("Done", { exact: true });
+    expect(screen.getByText(summary).tagName).toBe("P");
+    expect(done.parentElement).not.toContainElement(screen.getByText(summary));
+  });
+});
 
 describe("graph block [UT-049]", () => {
   beforeEach(() => {

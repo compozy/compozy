@@ -1,8 +1,22 @@
 import { Button, cn, LaneTabs, type LaneTabsItem } from "@compozy/ui";
 import { X } from "@compozy/ui/icons";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
+import { usePanelTabScroll } from "../hooks/use-panel-tab-scroll";
 import { PanelIcon } from "./panel-icon";
+
+function tabEdgeFadeClass(canScrollLeft: boolean, canScrollRight: boolean): string {
+  if (canScrollLeft && canScrollRight) {
+    return "[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%_-_20px),transparent)]";
+  }
+  if (canScrollRight) {
+    return "[mask-image:linear-gradient(to_right,black_0,black_calc(100%_-_20px),transparent)]";
+  }
+  if (canScrollLeft) {
+    return "[mask-image:linear-gradient(to_right,transparent,black_20px,black_100%)]";
+  }
+  return "";
+}
 
 export interface SessionPanelFrameProps {
   title: string;
@@ -36,6 +50,12 @@ export function SessionPanelFrame({
   children,
   className,
 }: SessionPanelFrameProps) {
+  const tabRowRef = useRef<HTMLDivElement>(null);
+  const tabLayoutKey = (tabs ?? [])
+    .map(item => `${item.value}:${item.count === undefined ? "" : String(item.count)}`)
+    .join("|");
+  const { canScrollLeft, canScrollRight } = usePanelTabScroll(tabRowRef, activeTab, tabLayoutKey);
+
   return (
     <section
       aria-label={`${title} panel`}
@@ -73,15 +93,23 @@ export function SessionPanelFrame({
         <div
           className="min-w-0 shrink-0 border-b border-line px-2.5"
           data-slot="session-panel-tabs"
+          ref={tabRowRef}
         >
-          <LaneTabs
-            ariaLabel={`${title} views`}
-            className="w-full min-w-0"
-            items={tabs}
-            listClassName="flex w-full min-w-0 flex-nowrap items-center justify-start gap-0 overflow-x-auto overflow-y-hidden border-b-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            onChange={tab => onTabChange?.(tab)}
-            value={activeTab}
-          />
+          <div className={cn("min-w-0", tabEdgeFadeClass(canScrollLeft, canScrollRight))}>
+            <LaneTabs
+              ariaLabel={`${title} views`}
+              className="w-full min-w-0"
+              items={tabs}
+              listClassName={cn(
+                "flex w-full min-w-0 flex-nowrap items-center justify-start gap-0 border-b-0",
+                "overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                "[&_[data-slot=tabs-trigger]]:shrink-0 [&_[data-slot=tabs-trigger]]:gap-1 [&_[data-slot=tabs-trigger]]:px-1.5 [&_[data-slot=tabs-trigger]]:after:bottom-0",
+                "[&_[data-slot=tabs-trigger-label]]:shrink-0"
+              )}
+              onChange={tab => onTabChange?.(tab)}
+              value={activeTab}
+            />
+          </div>
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-slot="session-panel-body">
