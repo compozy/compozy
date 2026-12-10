@@ -31,6 +31,20 @@ function renderInspector(commands: SessionCommandsResponse) {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: query.includes("min-width"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: () => false,
+    }),
+  });
 });
 
 afterEach(() => {
