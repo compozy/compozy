@@ -47,6 +47,39 @@ function questionSummary(question: string): string {
 
 type ClarificationDockState = ReturnType<typeof useClarificationDock>;
 
+/** The dock's question title: the full multiline question, or its first line while collapsed. */
+function ClarificationQuestionTitle({
+  expanded,
+  question,
+  describedBy,
+}: {
+  expanded: boolean;
+  question: string;
+  describedBy: string | undefined;
+}) {
+  if (!expanded) {
+    return (
+      <Dock.Title
+        data-testid="clarification-dock-question"
+        aria-describedby={describedBy}
+        className="col-start-2 row-start-1 min-w-0 truncate py-1"
+      >
+        {questionSummary(question)}
+      </Dock.Title>
+    );
+  }
+  return (
+    <Dock.Title
+      multiline
+      data-testid="clarification-dock-question"
+      aria-describedby={describedBy}
+      className="col-start-2 row-start-1 min-h-0 self-stretch overflow-y-auto py-1"
+    >
+      {question}
+    </Dock.Title>
+  );
+}
+
 /** The free-text form shared by the free-only question and the revealed choice row. */
 function ClarificationFreeText({ dock }: { dock: ClarificationDockState }) {
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -231,6 +264,7 @@ export function ClarificationDock({
   const [expanded, setExpanded] = useState(true);
   const [freeTextOpen, setFreeTextOpen] = useState(false);
   const hasMeta = Boolean(countLabel || deadlineHint);
+  const describedBy = truncatedChoices > 0 ? "clarification-dock-truncated" : undefined;
 
   const toggleFreeText = () => setFreeTextOpen(open => !open);
 
@@ -258,24 +292,11 @@ export function ClarificationDock({
             tone="well"
             className="col-start-1 row-start-1"
           />
-          {expanded ? (
-            <Dock.Title
-              multiline
-              data-testid="clarification-dock-question"
-              aria-describedby={truncatedChoices > 0 ? "clarification-dock-truncated" : undefined}
-              className="col-start-2 row-start-1 min-h-0 self-stretch overflow-y-auto py-1"
-            >
-              {clarification.question}
-            </Dock.Title>
-          ) : (
-            <Dock.Title
-              data-testid="clarification-dock-question"
-              aria-describedby={truncatedChoices > 0 ? "clarification-dock-truncated" : undefined}
-              className="col-start-2 row-start-1 min-w-0 truncate py-1"
-            >
-              {questionSummary(clarification.question)}
-            </Dock.Title>
-          )}
+          <ClarificationQuestionTitle
+            expanded={expanded}
+            question={clarification.question}
+            describedBy={describedBy}
+          />
           {hasMeta ? (
             <div className="col-start-2 row-start-2 flex items-center gap-2.5 @md:col-start-3 @md:row-start-1 @md:h-6.5">
               {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
