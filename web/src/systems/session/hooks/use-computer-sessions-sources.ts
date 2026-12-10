@@ -40,6 +40,7 @@ import {
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { computerReadFilters } from "../lib/session-list-filter";
 import {
   buildComputerPopulationFilters,
   matchRemoteWorkspaceIds,
@@ -116,7 +117,8 @@ function buildRemoteFacetsQuerySpec(input: {
   basePopulation: SessionListFilters;
   enabled: boolean;
 }) {
-  const { computer, remoteWorkspaces, focusedRepoKey, scope, basePopulation, enabled } = input;
+  const { computer, remoteWorkspaces, focusedRepoKey, scope, enabled } = input;
+  const basePopulation = computerReadFilters(input.basePopulation, false);
   const matched =
     scope?.kind === "project" ? matchRemoteWorkspaceIds(focusedRepoKey, remoteWorkspaces) : null;
   const remoteFilters: SessionListFilters =

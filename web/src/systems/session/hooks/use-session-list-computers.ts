@@ -30,7 +30,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
     lens: profile.params,
     shelf: view.shelf,
     showAutomation: view.listFilters.automation,
-    filterParams: computerFilterParams(view),
+    // The local read keeps Project; the sources narrow each remote read (`computerReadFilters`).
+    filterParams: computerFilterParams(view, true),
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
     includeResidents:

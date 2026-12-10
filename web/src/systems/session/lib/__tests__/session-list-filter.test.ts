@@ -10,6 +10,7 @@ import { sessionKeys } from "../query-keys";
 import {
   DEFAULT_SESSION_LIST_FILTERS,
   computerFilterParams,
+  computerReadFilters,
   effectiveSessionListFilters,
   sessionListAncestorParams,
   sessionListFacetParams,
@@ -106,8 +107,14 @@ describe("session list Filter", () => {
 
     expect(effectiveSessionListFilters(stored, { allProjects: false }).project).toBeNull();
     expect(effectiveSessionListFilters(stored, { allProjects: true })).toBe(stored);
-    // Each computer names its projects with its own ids.
-    expect(computerFilterParams({ listFilters: stored })).toEqual({ agents: ["reviewer"] });
+    // Each computer names its projects with its own ids: only the local one reads Project.
+    expect(computerFilterParams({ listFilters: stored }, false)).toEqual({ agents: ["reviewer"] });
+    expect(computerFilterParams({ listFilters: stored }, true)).toEqual({
+      agents: ["reviewer"],
+      workspace_ids: ["ws-alpha"],
+    });
+    const remote = computerReadFilters({ q: "x", workspace_ids: ["ws-alpha"] }, false);
+    expect(remote).toEqual({ q: "x" });
   });
 
   const THREAD = { include_ancestors: true, ancestor_scope: "thread" };

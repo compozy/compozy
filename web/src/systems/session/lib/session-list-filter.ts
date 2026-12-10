@@ -168,13 +168,27 @@ export function sessionListAncestorParams(
 }
 
 /**
- * The facet parameters of a read that spans computers. Each computer names its projects with its
- * own workspace ids, so Project stays out of it.
+ * One computer's read of the list's filters. The Project facet names local workspace ids, so only
+ * the local computer reads it: a remote computer reads every other facet. Pages, counts and pins
+ * of every computer layout share this rule.
  */
-export function computerFilterParams(view: {
-  listFilters: SessionListFilterState;
-}): SessionListFilters {
-  return sessionListFacetParams({ ...view.listFilters, project: null });
+export function computerReadFilters(
+  filters: SessionListFilters,
+  isLocal: boolean
+): SessionListFilters {
+  if (isLocal || (filters.workspace_ids === undefined && filters.workspace_match === undefined)) {
+    return filters;
+  }
+  const { workspace_ids: _ids, workspace_match: _match, ...rest } = filters;
+  return rest;
+}
+
+/** The facet parameters of one computer's read (`computerReadFilters`). */
+export function computerFilterParams(
+  view: { listFilters: SessionListFilterState },
+  isLocal: boolean
+): SessionListFilters {
+  return computerReadFilters(sessionListFacetParams(view.listFilters), isLocal);
 }
 
 /** The Filter control's operators: `is` and `is not` over any of the chosen values. */

@@ -16,6 +16,7 @@ import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../lib/session-list-computer-filter";
 import { sessionListPair } from "../lib/session-list-groups";
+import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListPinnedFilters } from "../lib/session-list-pinned";
 import { sessionListSortParam, type SessionListSort } from "../lib/session-list-preferences";
 import { mergeTogetherFlatRows, selectNextTogetherComputer } from "../lib/session-list-together";
@@ -63,19 +64,20 @@ function buildPinnedSourceSpec(
       skip: false,
     };
   }
+  const remoteBase = computerReadFilters(pinnedBase, false);
   if (scope?.kind === "project") {
     const matched = source.matchedWorkspaceIds ?? [];
     if (matched.length === 0) {
       return {
         source,
-        filters: { ...pinnedBase, all_workspaces: true, all_profiles: true },
+        filters: { ...remoteBase, all_workspaces: true, all_profiles: true },
         skip: true,
       };
     }
     return {
       source,
       filters: {
-        ...pinnedBase,
+        ...remoteBase,
         all_workspaces: true,
         workspace_ids: [...matched],
         all_profiles: true,
@@ -87,7 +89,7 @@ function buildPinnedSourceSpec(
     source,
     filters: sessionCatalogScopedFilters(
       scope?.kind === "user" ? scope : { kind: "all" },
-      pinnedBase,
+      remoteBase,
       { all_profiles: true }
     ),
     skip: false,

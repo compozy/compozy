@@ -318,7 +318,7 @@ export function SessionListMultiComputerBody({
               sessionActions={sessionActions}
               shelf={view.shelf}
               showAutomation={view.listFilters.automation}
-              filterParams={computerFilterParams(view)}
+              filterParams={computerFilterParams(view, source.isLocal)}
               source={source}
               subagentThreads={subagentThreads}
               testIdPrefix={testIdPrefix}
