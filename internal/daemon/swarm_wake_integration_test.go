@@ -242,7 +242,7 @@ func waitSwarmIdle(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness,
 	t.Helper()
 	testutil.Eventually(t, "swarm member has no active turn", 30*time.Second, func() bool {
 		session, err := h.GetUserSession(ctx, member)
-		return err == nil && (session.Runtime.Activity == nil || session.Runtime.Activity.TurnID == "")
+		return err == nil && (session.Activity == nil || session.Activity.TurnID == "")
 	})
 }
 

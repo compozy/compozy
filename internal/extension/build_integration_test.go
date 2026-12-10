@@ -93,7 +93,7 @@ func main() {
   }
   if err := compozysdk.Tool[compozysdk.PanelReadRequest](extension, "panel_read", compozysdk.ToolOptions{
     Description: "Read the activity panel", ReadOnly: true,
-    InputSchema: json.RawMessage("{"type":"object"}"),
+    InputSchema: json.RawMessage("{\"type\":\"object\"}"),
   }, func(_ context.Context, req compozysdk.ToolRequest[compozysdk.PanelReadRequest]) (compozysdk.ToolResult, error) {
     tree := activity(req.Input.SessionID)
     return compozysdk.StructuredResult(contracts.PanelSourceResult{Tree: &tree})

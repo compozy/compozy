@@ -18,7 +18,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
-	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -134,7 +133,13 @@ func testSwarmRestartRecovery(t *testing.T) {
 }
 
 func assertSwarmRecoveryFeed(
-	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead, member string, db *sql.DB, id string, feedSize int,
+	t *testing.T,
+	ctx context.Context,
+	h *e2etest.RuntimeHarness,
+	lead, member string,
+	db *sql.DB,
+	id string,
+	feedSize int,
 ) {
 	t.Helper()
 	page, err := h.SessionTranscript(ctx, member)
@@ -186,7 +191,11 @@ func assertDisabledSwarm(t *testing.T, ctx context.Context, h *e2etest.RuntimeHa
 	}
 	db := openSwarmIntegrationDB(t, h)
 	if swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE id = ? AND state = 'open'", id) != 1 ||
-		swarmDBCount(t, db, "SELECT COUNT(*) FROM outbox WHERE idempotency_key = 'crash-pending' AND state = 'pending'") != 1 {
+		swarmDBCount(
+			t,
+			db,
+			"SELECT COUNT(*) FROM outbox WHERE idempotency_key = 'crash-pending' AND state = 'pending'",
+		) != 1 {
 		t.Fatal("disabled runtime changed the swarm or its pending wake")
 	}
 }
@@ -195,7 +204,13 @@ func awaitSwarmState(t *testing.T, h *e2etest.RuntimeHarness, lead, state string
 	t.Helper()
 	db := openSwarmIntegrationDB(t, h)
 	testutil.Eventually(t, "swarm reaches "+state, 40*time.Second, func() bool {
-		return swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE lead_session_id = ? AND state = ?", lead, state) == 1
+		return swarmDBCount(
+			t,
+			db,
+			"SELECT COUNT(*) FROM swarms WHERE lead_session_id = ? AND state = ?",
+			lead,
+			state,
+		) == 1
 	})
 }
 
@@ -259,9 +274,10 @@ func waitSwarmUserPrompt(t *testing.T, ctx context.Context, h *e2etest.RuntimeHa
 func countSwarmPrompts(page contract.SessionTranscriptResponse, text string) int {
 	count := 0
 	for _, entry := range page.Entries {
-		if entry.Message.Role == "user" && slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
-			return strings.Contains(part.Text, text)
-		}) {
+		if entry.Message.Role == "user" &&
+			slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
+				return strings.Contains(part.Text, text)
+			}) {
 			count++
 		}
 	}
