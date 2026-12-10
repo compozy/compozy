@@ -122,7 +122,7 @@ func (r *liveRun) configureMockProviders() (func() error, error) {
 	}
 	for provider, agent := range map[string]string{"claude": mockClaudeAgent, "codex": mockCodexAgent} {
 		overrides = append(overrides, liveOverride{
-			table: []string{"providers", provider}, key: "command",
+			table: []string{"providers", provider}, key: fieldCommand,
 			injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
 		})
 	}

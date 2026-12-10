@@ -22,6 +22,8 @@ const (
 	keySPEI       = "spei"
 
 	projectCheckout = "checkout-web"
+	fieldText       = "text"
+	fieldCommand    = "command"
 	fieldAgent      = "agent"
 	fieldTitle      = "title"
 	fieldSummary    = "summary"
@@ -147,7 +149,7 @@ var liveScenarios = []liveScenario{
 }
 
 func textStep(text string) map[string]any {
-	return map[string]any{fieldKind: "assistant", "text": text}
+	return map[string]any{fieldKind: "assistant", fieldText: text}
 }
 
 func holdStep() map[string]any {

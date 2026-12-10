@@ -66,12 +66,12 @@ func pixCapture(file, series, caption string, related ...pixImage) map[string]an
 		})
 	}
 	return swarmStep("post", "post-"+file, map[string]any{
-		"text": caption, swarmRequestID: "pix-" + file, "captures": captures,
+		fieldText: caption, swarmRequestID: "pix-" + file, "captures": captures,
 	})
 }
 
 func pixPost(id, kind, message string) map[string]any {
-	return swarmStep("post", id, map[string]any{fieldKind: kind, "text": message, swarmRequestID: id})
+	return swarmStep("post", id, map[string]any{fieldKind: kind, fieldText: message, swarmRequestID: id})
 }
 
 func pixRead(id string) map[string]any {
@@ -86,7 +86,7 @@ func pixEvidence(file, title, contains string) map[string]any {
 		args = append([]string{"/d", "/c", "type"}, args...)
 	}
 	return map[string]any{fieldKind: stepCommand, fieldToolCallID: "inspect-" + file, fieldTitle: title,
-		"command": command, "args": args, "expect_exit_code": 0,
+		fieldCommand: command, "args": args, "expect_exit_code": 0,
 		"expect_output_contains": contains, "emit_output": true}
 }
 
@@ -250,7 +250,7 @@ func pixRecoveryTurns() []map[string]any {
 				fieldKind:                stepCommand,
 				fieldToolCallID:          "execute-replay",
 				fieldTitle:               "Replay 8,080 Pix callbacks",
-				"command":                "bun",
+				fieldCommand:             "bun",
 				"args":                   []string{"evidence/replay-pix.mjs"},
 				"expect_exit_code":       0,
 				"expect_output_contains": "8000 intents, 8080 callbacks, 8000 journal rows",
