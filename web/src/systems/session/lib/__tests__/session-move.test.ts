@@ -308,6 +308,32 @@ describe("UT-062: move dialog view model", () => {
     });
   });
 
+  it("Should name the agent's default model when the target resolves no model", () => {
+    const response: SessionMovePreflightResponse = {
+      eligible: true,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [
+        {
+          computer_id: "cmp_devbox",
+          computer_name: "devbox",
+          status: "connected",
+          eligible: true,
+          runtime: { provider: "acpmock", model: "", fallback: true },
+        },
+      ],
+    };
+    const [row] = sessionMoveTargetRows(response, () => ({
+      platform: "linux_x86_64",
+      iconKind: "server",
+    }));
+    expect(row?.runtimeFallback).toEqual({
+      model: "This session's model",
+      fallback: "the agent's default model",
+    });
+  });
+
   it("Should add the derived branch and runtime fallback notes for the chosen computer", () => {
     const derived = sessionMoveDialogModel({
       targets: [MOVE_TARGET_DEVBOX_DERIVED],
