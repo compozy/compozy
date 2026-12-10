@@ -90,16 +90,9 @@ func parsePlan(data string) ([]partPlan, bool) {
 		}
 		seen[id] = true
 		part := partPlan{ID: id, Layer: clip(layer), Title: clip(title), Refs: clip(column("Spec refs"))}
-		for dep := range strings.FieldsFuncSeq(column("Depends on"), func(r rune) bool { return r == ',' || r == ' ' || r == '`' }) {
-			if dep == "none" || dep == "—" {
-				continue
-			}
-			if !partID.MatchString(dep) || slices.Contains(part.Dependencies, dep) {
-				complete = false
-				continue
-			}
-			part.Dependencies = append(part.Dependencies, dep)
-		}
+		dependencies, valid := parsePlanDependencies(column("Depends on"))
+		part.Dependencies = dependencies
+		complete = complete && valid
 		plan = append(plan, part)
 	}
 	waves := planWaves(plan)
@@ -112,6 +105,24 @@ func parsePlan(data string) ([]partPlan, bool) {
 		})
 	}
 	return plan, complete && len(plan) > 0
+}
+
+func parsePlanDependencies(value string) ([]string, bool) {
+	var dependencies []string
+	valid := true
+	for dep := range strings.FieldsFuncSeq(value, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '`'
+	}) {
+		if dep == "none" || dep == "—" {
+			continue
+		}
+		if !partID.MatchString(dep) || slices.Contains(dependencies, dep) {
+			valid = false
+			continue
+		}
+		dependencies = append(dependencies, dep)
+	}
+	return dependencies, valid
 }
 
 // The topological waves are also used to discard edges from malformed cyclic tables.
@@ -197,16 +208,20 @@ func (run *checkpoint) parseField(key, value string) {
 	case "Repair":
 		run.parseRepair(fields)
 	case "Journey":
-		if len(fields) == 2 && len(run.Journeys) < maxParts &&
-			slices.Contains([]string{checkPending, running, checkPassed, failed, checkSkipped}, fields[1]) {
-			run.Journeys = append(run.Journeys, milestone{Label: clip(fields[0]), State: fields[1]})
-		}
+		run.parseJourney(fields)
 	case "Overlap":
 		if len(run.Overlaps) < maxParts {
 			if item, ok := parseOverlap(fields); ok {
 				run.Overlaps = append(run.Overlaps, item)
 			}
 		}
+	}
+}
+
+func (run *checkpoint) parseJourney(fields []string) {
+	if len(fields) == 2 && len(run.Journeys) < maxParts &&
+		slices.Contains([]string{checkPending, running, checkPassed, failed, checkSkipped}, fields[1]) {
+		run.Journeys = append(run.Journeys, milestone{Label: clip(fields[0]), State: fields[1]})
 	}
 }
 
@@ -227,7 +242,7 @@ func (run *checkpoint) parseReviewer(fields []string) {
 
 func (run *checkpoint) parseRepair(fields []string) {
 	if len(fields) != 4 || len(run.Repairs) == maxParts || !partID.MatchString(fields[1]) ||
-		!slices.Contains([]string{"combine", "review", "ship"}, fields[0]) {
+		!slices.Contains([]string{"combine", reviewTab, shipStage}, fields[0]) {
 		return
 	}
 	if at, err := time.Parse(time.RFC3339, fields[2]); err == nil {
@@ -261,9 +276,11 @@ type overlap struct {
 	First, Last       int64
 }
 
+const overlapOpen = "open"
+
 func parseOverlap(values []string) (overlap, bool) {
 	if len(values) != 4 || !filepath.IsLocal(values[0]) || !partID.MatchString(values[1]) ||
-		(values[3] != "open" && values[3] != "resolved") {
+		(values[3] != overlapOpen && values[3] != "resolved") {
 		return overlap{}, false
 	}
 	first, last, _ := strings.Cut(values[2], "-")

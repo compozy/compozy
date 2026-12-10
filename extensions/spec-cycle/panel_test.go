@@ -24,7 +24,7 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			phase: "Spec", block: "stage_track", text: "writing the spec"},
 		{name: "Should show proposed plan as an operator stop", setup: func(s *snapshot) { s.Run.Plan = "proposed" },
 			phase: "Plan", block: "dag", text: "Review the build plan", badge: 1},
-		{name: "Should show build without intervention", setup: func(s *snapshot) {},
+		{name: "Should show build without intervention", setup: func(*snapshot) {},
 			phase: "Build", block: "critical_path", text: "being built"},
 		{name: "Should show a child decision as an operator stop", setup: func(s *snapshot) {
 			s.Run.Parts["S2"] = partRun{Session: "sess-part", State: "blocked", Reason: "Choose the export format."}
@@ -120,17 +120,33 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 func samplePanelSnapshot() snapshot {
 	parts, complete := parsePlan(twoPartPlan)
 	return snapshot{
-		Attached: true, Title: "Exports", Attachment: attachment{Session: "sess-owner", SpecDir: "/project/spec/export"},
-		Plan: parts, PlanComplete: complete, Sessions: make(map[string]sessionFacts),
-		Run: parseCheckpoint("- Integration: worktree spec-export, branch feat/export"),
+		Attached:     true,
+		Title:        "Exports",
+		Attachment:   attachment{Session: "sess-owner", SpecDir: "/project/spec/export"},
+		Plan:         parts,
+		PlanComplete: complete,
+		Sessions:     make(map[string]sessionFacts),
+		Run:          parseCheckpoint("- Integration: worktree spec-export, branch feat/export"),
 	}
 }
 
 func setReadyDelivery(s *snapshot) {
 	s.Run.PR, s.Run.Delivery, s.Run.DeliveryHead = 418, "ready", "head"
 	s.Git = integrationFacts{Head: "head", Available: true, Landed: []landedPart{
-		{ID: "S1", SHA: "s1", Title: "Save exports", Author: "Dev", At: time.Date(2026, time.December, 10, 18, 0, 0, 0, time.UTC)},
-		{ID: "S2", SHA: "head", Title: "Show exports", Author: "Dev", At: time.Date(2026, time.December, 10, 18, 1, 0, 0, time.UTC)},
+		{
+			ID:     "S1",
+			SHA:    "s1",
+			Title:  "Save exports",
+			Author: "Dev",
+			At:     time.Date(2026, time.December, 10, 18, 0, 0, 0, time.UTC),
+		},
+		{
+			ID:     "S2",
+			SHA:    "head",
+			Title:  "Show exports",
+			Author: "Dev",
+			At:     time.Date(2026, time.December, 10, 18, 1, 0, 0, time.UTC),
+		},
 	}}
 	s.PR = forgePR{State: "OPEN", HeadRefOid: "head", URL: "https://github.com/org/project/pull/418",
 		StatusCheckRollup: []forgeCheck{{Name: "Verify", Conclusion: "SUCCESS"}},

@@ -59,7 +59,10 @@ func (p *provider) readTool(ctx context.Context, req sdk.ToolRequest[sdk.PanelRe
 	in := req.Input
 	if req.TrustedWorkspace == nil || req.TrustedWorkspace.ID == "" || in.SessionID == "" ||
 		in.After < 0 || in.Limit < 0 || in.Limit > 200 || !validTab(in.Tab) {
-		return sdk.EmptyResult(), sdk.NewInvalidParamsError("Use a conductor session, a known tab, and a valid activity range", nil)
+		return sdk.EmptyResult(), sdk.NewInvalidParamsError(
+			"Use a conductor session, a known tab, and a valid activity range",
+			nil,
+		)
 	}
 	workspace := req.TrustedWorkspace.ID
 	annotation, err := findAnnotation(ctx, req.Host, workspace, in.SessionID)
@@ -90,7 +93,7 @@ func (v *panelView) schedule() {
 	}
 }
 
-func (p *provider) sessionChanged(_ context.Context, _ sdk.ExtensionContext, frame sdk.SessionChangedNotification) error {
+func (p *provider) sessionChanged(frame *sdk.SessionChangedNotification) {
 	p.mu.Lock()
 	views := slices.Collect(maps.Values(p.views))
 	p.mu.Unlock()
@@ -106,7 +109,6 @@ func (p *provider) sessionChanged(_ context.Context, _ sdk.ExtensionContext, fra
 		}
 		view.mu.Unlock()
 	}
-	return nil
 }
 
 func (p *provider) refreshView(ctx context.Context, view *panelView) {
@@ -166,12 +168,17 @@ func (v *panelView) publishBadge(ctx context.Context, count int) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	params := contracts.PanelsBadgeParams{
-		WorkspaceID: v.workspace, SessionID: v.session, Panel: Name, Count: count, Tone: "neutral",
+		WorkspaceID: v.workspace, SessionID: v.session, Panel: Name, Count: count, Tone: neutralTone,
 	}
 	if count > 0 {
 		params.Tone = attention
 	}
-	if err := v.host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &contracts.EmptyResult{}); err == nil {
+	if err := v.host.Request(
+		ctx,
+		sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge),
+		params,
+		&contracts.EmptyResult{},
+	); err == nil {
 		v.badge = count
 	}
 }

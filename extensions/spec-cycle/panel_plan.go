@@ -33,7 +33,7 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		stages = append(stages, stage)
 	}
 	var loops []contracts.PanelLoop
-	for _, from := range []string{"combine", "review", "ship"} {
+	for _, from := range []string{"combine", reviewTab, shipStage} {
 		var reasons []string
 		for _, item := range m.source.Run.Repairs {
 			if item.From == from {
@@ -99,6 +99,7 @@ func (part partView) elapsed() *int64 {
 }
 
 func (m *panelModel) dag() contracts.PanelBlock {
+	const partsGraphLabel = "Parts and dependencies"
 	if len(m.parts) == 0 {
 		return panel.Empty(contracts.PanelBlock{Title: "The build plan has no parts to show yet."})
 	}
@@ -118,21 +119,28 @@ func (m *panelModel) dag() contracts.PanelBlock {
 		}
 		nodes = append(nodes, node)
 		for _, dep := range part.Dependencies {
-			edges = append(edges, contracts.PanelEdge{From: dep, To: part.ID, Weight: 1, Critical: critical[dep] && critical[part.ID]})
+			edges = append(
+				edges,
+				contracts.PanelEdge{From: dep, To: part.ID, Weight: 1, Critical: critical[dep] && critical[part.ID]},
+			)
 		}
 	}
 	if len(edges) > 200 {
 		var rows []contracts.PanelRow
 		for _, part := range m.parts {
 			rows = append(rows, contracts.PanelRow{
-				ID: part.ID, Title: part.Title, Subtitle: statusLabel(part.status),
-				Detail: []contracts.PanelBlock{details(textBlock(partDetail(part)), textBlock(strings.Join(part.Dependencies, ", ")))},
+				ID:       part.ID,
+				Title:    part.Title,
+				Subtitle: statusLabel(part.status),
+				Detail: []contracts.PanelBlock{
+					details(textBlock(partDetail(part)), textBlock(strings.Join(part.Dependencies, ", "))),
+				},
 			})
 		}
-		return listBlock("Parts and dependencies", rows)
+		return listBlock(partsGraphLabel, rows)
 	}
-	return panel.DAG(contracts.PanelBlock{Title: "Parts and dependencies", Nodes: nodes, Edges: edges, TableFallback: true},
-		panel.Graph(contracts.PanelBlock{Title: "Parts and dependencies", Nodes: nodes, Edges: edges}))
+	return panel.DAG(contracts.PanelBlock{Title: partsGraphLabel, Nodes: nodes, Edges: edges, TableFallback: true},
+		panel.Graph(contracts.PanelBlock{Title: partsGraphLabel, Nodes: nodes, Edges: edges}))
 }
 
 func criticalChain(plan []partPlan) map[string]bool {
@@ -178,7 +186,7 @@ func (m *panelModel) budget() contracts.PanelBlock {
 		known             int
 	}
 	roles := []roleUsage{
-		{role: builderRole, label: "Building", tone: "neutral"},
+		{role: builderRole, label: "Building", tone: neutralTone},
 		{role: reviewerRole, label: "Reviewing", tone: "info"},
 		{role: conductorRole, label: "Coordinating", tone: "muted"},
 	}

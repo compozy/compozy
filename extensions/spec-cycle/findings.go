@@ -9,8 +9,18 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const (
+	findingBlocker  = "blocker"
+	findingOpen     = "open"
+	findingSentBack = "sent_back"
+	findingFixed    = "fixed"
+	findingVerified = "verified"
+)
+
 var (
-	findingLine     = regexp.MustCompile(`^(?:[-*] |##+ )([[:alnum:]_.-]+)(?: \[(open|sent_back|fixed|verified)\])?(?::| \|)\s*(.+)$`)
+	findingLine = regexp.MustCompile(
+		`^(?:[-*] |##+ )([[:alnum:]_.-]+)(?: \[(open|sent_back|fixed|verified)\])?(?::| \|)\s*(.+)$`,
+	)
 	findingLocation = regexp.MustCompile("([A-Za-z0-9_./-]+):([0-9]+)(?:-([0-9]+))?")
 )
 
@@ -18,6 +28,11 @@ type locatedFinding struct {
 	value       contracts.PanelFinding
 	path        string
 	first, last int64
+}
+
+func isOpenBlocker(finding contracts.PanelFinding) bool {
+	return finding.Severity == findingBlocker &&
+		(finding.Disposition == findingOpen || finding.Disposition == findingSentBack)
 }
 
 func parseFindings(data, actor string) []locatedFinding {
@@ -28,7 +43,11 @@ func parseFindings(data, actor string) []locatedFinding {
 	for line := range strings.SplitSeq(data, "\n") {
 		line = strings.TrimSpace(line)
 		if heading, ok := strings.CutPrefix(line, "# "); ok {
-			severity = map[string]string{"Blockers": "blocker", "Nits": "nit", "Deferred Or Follow-Up": "deferred"}[heading]
+			severity = map[string]string{
+				"Blockers":              findingBlocker,
+				"Nits":                  "nit",
+				"Deferred Or Follow-Up": "deferred",
+			}[heading]
 			current = nil
 			continue
 		}
@@ -41,7 +60,7 @@ func parseFindings(data, actor string) []locatedFinding {
 				seen[id] = true
 				disposition := match[2]
 				if disposition == "" {
-					disposition = "open"
+					disposition = findingOpen
 				}
 				findings = append(findings, locatedFinding{value: contracts.PanelFinding{
 					ID: id, ActorID: actor, Severity: severity, Disposition: disposition, Title: clip(match[3]),
@@ -75,7 +94,7 @@ func (f *locatedFinding) readDetail(line string) {
 	case "requirement", "ref":
 		f.value.Ref = clip(value)
 	case "disposition":
-		if slices.Contains([]string{"open", "sent_back", "fixed", "verified"}, value) {
+		if slices.Contains([]string{findingOpen, findingSentBack, findingFixed, findingVerified}, value) {
 			f.value.Disposition = value
 		}
 	case "repair":

@@ -22,7 +22,7 @@ const (
 )
 
 type panelVisualization struct {
-	validate func(*protocol.PanelBlock) error
+	validate func(*protocol.PanelBlock, string) error
 	render   func(*protocol.PanelBlock, func(string))
 }
 
@@ -48,22 +48,19 @@ func validateVisualizationBlock(block *protocol.PanelBlock, path string) error {
 	if block.Fallback == nil || !slices.Contains(legacyBlockTypes, block.Fallback.Type) {
 		return fmt.Errorf("%s.fallback: %s requires a fallback to an existing v1 block", path, block.Type)
 	}
-	if err := kind.validate(block); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
+	return kind.validate(block, path)
 }
 
 // panelIDs checks the item window and supplies the IDs used to validate cross-references.
-func panelIDs[T any](items []T, field string, idOf func(T) string) (map[string]struct{}, error) {
+func panelIDs[T any](items []T, path string, idOf func(T) string) (map[string]struct{}, error) {
 	if len(items) > panelItemLimit {
-		return nil, fmt.Errorf("%s: exceeds %d items", field, panelItemLimit)
+		return nil, fmt.Errorf("%s: exceeds %d items", path, panelItemLimit)
 	}
 	ids := make(map[string]struct{}, len(items))
 	for i, item := range items {
 		id := idOf(item)
 		if _, exists := ids[id]; id == "" || exists {
-			return nil, fmt.Errorf("%s[%d]: requires a unique id", field, i)
+			return nil, fmt.Errorf("%s[%d]: requires a unique id", path, i)
 		}
 		ids[id] = struct{}{}
 	}
@@ -79,110 +76,117 @@ func unitProgress(progress *float64) bool {
 	return progress != nil && *progress >= 0 && *progress <= 1
 }
 
-func validateStageTrack(block *protocol.PanelBlock) error {
-	stages, err := panelIDs(block.Stages, "stages", func(s protocol.PanelStage) string { return s.ID })
+func validateStageTrack(block *protocol.PanelBlock, path string) error {
+	stages, err := panelIDs(block.Stages, path+".stages", func(s protocol.PanelStage) string { return s.ID })
 	if err != nil {
 		return err
 	}
 	if len(stages) == 0 {
-		return fmt.Errorf("stages: at least one stage is required")
+		return fmt.Errorf("%s.stages: at least one stage is required", path)
 	}
 	for i, stage := range block.Stages {
-		if stage.Label == "" || !slices.Contains([]string{statusQueued, statusRunning, statusAttention, statusDone, statusFailed}, stage.Status) {
-			return fmt.Errorf("stages[%d]: requires label and valid status", i)
+		if stage.Label == "" ||
+			!slices.Contains(
+				[]string{statusQueued, statusRunning, statusAttention, statusDone, statusFailed},
+				stage.Status,
+			) {
+			return fmt.Errorf("%s.stages[%d]: requires label and valid status", path, i)
 		}
 		if stage.Progress != nil && !unitProgress(stage.Progress) {
-			return fmt.Errorf("stages[%d].progress: expected a fraction from 0 to 1", i)
+			return fmt.Errorf("%s.stages[%d].progress: expected a fraction from 0 to 1", path, i)
 		}
 	}
-	if _, err := panelIDs(block.Loops, "loops", func(l protocol.PanelLoop) string { return l.ID }); err != nil {
+	if _, err := panelIDs(block.Loops, path+".loops", func(l protocol.PanelLoop) string { return l.ID }); err != nil {
 		return err
 	}
 	for i, loop := range block.Loops {
 		if loop.Count < 1 || !hasPanelID(stages, loop.From) || !hasPanelID(stages, loop.To) {
-			return fmt.Errorf("loops[%d]: requires known stages and a positive count", i)
+			return fmt.Errorf("%s.loops[%d]: requires known stages and a positive count", path, i)
 		}
 		if len(loop.Reasons) > panelItemLimit {
-			return fmt.Errorf("loops[%d].reasons: exceeds %d items", i, panelItemLimit)
+			return fmt.Errorf("%s.loops[%d].reasons: exceeds %d items", path, i, panelItemLimit)
 		}
 	}
 	return nil
 }
 
-func panelNodeIDs(nodes []protocol.PanelNode, field string) (map[string]struct{}, error) {
-	ids, err := panelIDs(nodes, field, func(n protocol.PanelNode) string { return n.ID })
+func panelNodeIDs(nodes []protocol.PanelNode, path string) (map[string]struct{}, error) {
+	ids, err := panelIDs(nodes, path, func(n protocol.PanelNode) string { return n.ID })
 	if err != nil {
 		return nil, err
 	}
 	for i, node := range nodes {
 		if node.Title == "" {
-			return nil, fmt.Errorf("%s[%d].title: required", field, i)
+			return nil, fmt.Errorf("%s[%d].title: required", path, i)
 		}
 	}
 	return ids, nil
 }
 
 func validGraphStatus(status string) bool {
-	return slices.Contains([]string{statusQueued, statusWaiting, statusRunning, statusAttention, statusDone, statusFailed}, status)
+	return slices.Contains(
+		[]string{statusQueued, statusWaiting, statusRunning, statusAttention, statusDone, statusFailed},
+		status,
+	)
 }
 
-func validateCriticalPath(block *protocol.PanelBlock) error {
-	lanes, err := panelNodeIDs(block.Lanes, "lanes")
+func validateCriticalPath(block *protocol.PanelBlock, path string) error {
+	lanes, err := panelNodeIDs(block.Lanes, path+".lanes")
 	if err != nil {
 		return err
 	}
-	spans, err := panelIDs(block.Spans, "spans", func(s protocol.PanelSpan) string { return s.ID })
+	spans, err := panelIDs(block.Spans, path+".spans", func(s protocol.PanelSpan) string { return s.ID })
 	if err != nil {
 		return err
 	}
 	edges := make(map[string][]string, len(spans))
 	for i, span := range block.Spans {
 		if span.Label == "" || !validGraphStatus(span.Status) || !hasPanelID(lanes, span.Lane) {
-			return fmt.Errorf("spans[%d]: requires label, valid status and a known lane", i)
+			return fmt.Errorf("%s.spans[%d]: requires label, valid status and a known lane", path, i)
 		}
 		if span.DurationMS != nil && *span.DurationMS < 0 {
-			return fmt.Errorf("spans[%d].duration_ms: expected a non-negative duration", i)
+			return fmt.Errorf("%s.spans[%d].duration_ms: expected a non-negative duration", path, i)
 		}
 		if len(span.Deps) > panelItemLimit {
-			return fmt.Errorf("spans[%d].deps: exceeds %d items", i, panelItemLimit)
+			return fmt.Errorf("%s.spans[%d].deps: exceeds %d items", path, i, panelItemLimit)
 		}
 		for _, dep := range span.Deps {
 			if !hasPanelID(spans, dep) {
-				return fmt.Errorf("spans[%d].deps: unknown span %q", i, dep)
+				return fmt.Errorf("%s.spans[%d].deps: unknown span %q", path, i, dep)
 			}
 			edges[dep] = append(edges[dep], span.ID)
 		}
 	}
-	return validateAcyclicGraph(spans, edges)
+	return validateAcyclicGraph(spans, edges, path+".spans")
 }
 
-func validateDAG(block *protocol.PanelBlock) error {
-	nodes, err := panelNodeIDs(block.Nodes, "nodes")
+func validateDAG(block *protocol.PanelBlock, path string) error {
+	nodes, err := panelNodeIDs(block.Nodes, path+".nodes")
 	if err != nil {
 		return err
 	}
 	for i, node := range block.Nodes {
 		if !validGraphStatus(node.Status) {
-			return fmt.Errorf("nodes[%d].status: invalid", i)
+			return fmt.Errorf("%s.nodes[%d].status: invalid", path, i)
 		}
-		if err := validatePanelLink(node.Link); err != nil {
-			return fmt.Errorf("nodes[%d].link: %w", i, err)
+		if !validPanelLink(node.Link) {
+			return fmt.Errorf("%s.nodes[%d].link: %s", path, i, panelLinkRequirement)
 		}
 	}
 	if len(block.Edges) > panelItemLimit {
-		return fmt.Errorf("edges: exceeds %d items", panelItemLimit)
+		return fmt.Errorf("%s.edges: exceeds %d items", path, panelItemLimit)
 	}
 	edges := make(map[string][]string, len(nodes))
 	for i, edge := range block.Edges {
 		if !hasPanelID(nodes, edge.From) || !hasPanelID(nodes, edge.To) {
-			return fmt.Errorf("edges[%d]: expected known nodes", i)
+			return fmt.Errorf("%s.edges[%d]: expected known nodes", path, i)
 		}
 		edges[edge.From] = append(edges[edge.From], edge.To)
 	}
-	return validateAcyclicGraph(nodes, edges)
+	return validateAcyclicGraph(nodes, edges, path+".edges")
 }
 
-func validateAcyclicGraph(nodes map[string]struct{}, edges map[string][]string) error {
+func validateAcyclicGraph(nodes map[string]struct{}, edges map[string][]string, path string) error {
 	incoming := make(map[string]int, len(nodes))
 	for _, successors := range edges {
 		for _, to := range successors {
@@ -204,221 +208,264 @@ func validateAcyclicGraph(nodes map[string]struct{}, edges map[string][]string) 
 		}
 	}
 	if len(queue) != len(nodes) {
-		return fmt.Errorf("dependencies: cycle detected")
+		return fmt.Errorf("%s: cycle detected", path)
 	}
 	return nil
 }
 
-func validateBudgetMeter(block *protocol.PanelBlock) error {
-	if block.Unit == "" || block.Complete == nil || block.Total < 0 {
-		return fmt.Errorf("requires unit, complete and a non-negative total")
+func validateBudgetMeter(block *protocol.PanelBlock, path string) error {
+	if block.Unit == "" {
+		return fmt.Errorf("%s.unit: required", path)
+	}
+	if block.Complete == nil {
+		return fmt.Errorf("%s.complete: required", path)
+	}
+	if block.Total < 0 {
+		return fmt.Errorf("%s.total: expected a non-negative total", path)
 	}
 	if block.Limit != nil && *block.Limit <= 0 {
-		return fmt.Errorf("limit: expected a positive limit")
+		return fmt.Errorf("%s.limit: expected a positive limit", path)
 	}
 	if len(block.MissingSources) > panelItemLimit {
-		return fmt.Errorf("missing_sources: exceeds %d items", panelItemLimit)
+		return fmt.Errorf("%s.missing_sources: exceeds %d items", path, panelItemLimit)
 	}
-	if _, err := panelIDs(block.Segments, "segments", func(s protocol.PanelSegment) string { return s.ID }); err != nil {
+	if _, err := panelIDs(
+		block.Segments,
+		path+".segments",
+		func(s protocol.PanelSegment) string { return s.ID },
+	); err != nil {
 		return err
 	}
 	for i, segment := range block.Segments {
 		if segment.Label == "" || segment.Value < 0 {
-			return fmt.Errorf("segments[%d]: requires label and a non-negative value", i)
+			return fmt.Errorf("%s.segments[%d]: requires label and a non-negative value", path, i)
 		}
 	}
 	return nil
 }
 
-func validateActivityLog(block *protocol.PanelBlock) error {
-	if _, err := panelIDs(block.Entries, "entries", func(e protocol.PanelLogEntry) string { return e.ID }); err != nil {
+func validateActivityLog(block *protocol.PanelBlock, path string) error {
+	if _, err := panelIDs(
+		block.Entries,
+		path+".entries",
+		func(e protocol.PanelLogEntry) string { return e.ID },
+	); err != nil {
 		return err
 	}
 	for i, entry := range block.Entries {
 		if entry.Action == "" {
-			return fmt.Errorf("entries[%d].action: required", i)
+			return fmt.Errorf("%s.entries[%d].action: required", path, i)
 		}
 		if entry.Status != "" &&
 			!slices.Contains([]string{statusDone, statusRunning, statusAttention, statusFailed}, entry.Status) {
-			return fmt.Errorf("entries[%d].status: invalid", i)
+			return fmt.Errorf("%s.entries[%d].status: invalid", path, i)
 		}
 		if len(entry.Merges) > panelItemLimit {
-			return fmt.Errorf("entries[%d].merges: exceeds %d items", i, panelItemLimit)
+			return fmt.Errorf("%s.entries[%d].merges: exceeds %d items", path, i, panelItemLimit)
 		}
 	}
 	return nil
 }
 
-func validateLanes(block *protocol.PanelBlock) error {
-	lanes, err := panelNodeIDs(block.Lanes, "lanes")
+func validateLanes(block *protocol.PanelBlock, path string) error {
+	lanes, err := panelNodeIDs(block.Lanes, path+".lanes")
 	if err != nil {
 		return err
 	}
 	if block.Range == nil || block.Range.From >= block.Range.To {
-		return fmt.Errorf("range: requires ascending epoch millisecond bounds")
+		return fmt.Errorf("%s.range: requires ascending epoch millisecond bounds", path)
 	}
-	if len(block.Spans) > panelItemLimit || len(block.Marks) > panelItemLimit {
-		return fmt.Errorf("spans or marks: exceeds %d items", panelItemLimit)
+	if len(block.Spans) > panelItemLimit {
+		return fmt.Errorf("%s.spans: exceeds %d items", path, panelItemLimit)
+	}
+	if len(block.Marks) > panelItemLimit {
+		return fmt.Errorf("%s.marks: exceeds %d items", path, panelItemLimit)
 	}
 	for i, span := range block.Spans {
 		if !hasPanelID(lanes, span.Lane) || (span.To != 0 && span.To < span.From) {
-			return fmt.Errorf("spans[%d]: requires a known lane and ordered bounds", i)
+			return fmt.Errorf("%s.spans[%d]: requires a known lane and ordered bounds", path, i)
 		}
 	}
 	for i, mark := range block.Marks {
 		if !hasPanelID(lanes, mark.Lane) || (mark.Label == "" && mark.Ref == "") {
-			return fmt.Errorf("marks[%d]: requires a known lane and label or ref", i)
+			return fmt.Errorf("%s.marks[%d]: requires a known lane and label or ref", path, i)
 		}
 	}
-	return validateLaneConnectors(block, lanes)
+	return validateLaneConnectors(block, lanes, path)
 }
 
-func validateLaneConnectors(block *protocol.PanelBlock, lanes map[string]struct{}) error {
-	if _, err := panelIDs(block.Arcs, "arcs", func(a protocol.PanelLaneArc) string { return a.ID }); err != nil {
+func validateLaneConnectors(block *protocol.PanelBlock, lanes map[string]struct{}, path string) error {
+	if _, err := panelIDs(block.Arcs, path+".arcs", func(a protocol.PanelLaneArc) string { return a.ID }); err != nil {
 		return err
 	}
 	for i, arc := range block.Arcs {
 		if !hasPanelID(lanes, arc.FromLane) || !hasPanelID(lanes, arc.ToLane) ||
 			(arc.Kind != "handoff" && arc.Kind != "return") {
-			return fmt.Errorf("arcs[%d]: requires known lanes and a handoff or return kind", i)
+			return fmt.Errorf("%s.arcs[%d]: requires known lanes and a handoff or return kind", path, i)
 		}
 	}
-	if _, err := panelIDs(block.Milestones, "milestones", func(m protocol.PanelMilestone) string { return m.ID }); err != nil {
+	if _, err := panelIDs(
+		block.Milestones,
+		path+".milestones",
+		func(m protocol.PanelMilestone) string { return m.ID },
+	); err != nil {
 		return err
 	}
 	for i, mark := range block.Milestones {
 		if !hasPanelID(lanes, mark.Lane) || mark.Label == "" {
-			return fmt.Errorf("milestones[%d]: requires a known lane and label", i)
+			return fmt.Errorf("%s.milestones[%d]: requires a known lane and label", path, i)
 		}
 	}
 	return nil
 }
 
-func validateBranchGraph(block *protocol.PanelBlock) error {
+func validateBranchGraph(block *protocol.PanelBlock, path string) error {
 	if block.Branch == "" {
-		return fmt.Errorf("branch: required")
+		return fmt.Errorf("%s.branch: required", path)
 	}
-	if _, err := panelIDs(block.Commits, "commits", func(c protocol.PanelCommit) string { return c.ID }); err != nil {
+	if _, err := panelIDs(
+		block.Commits,
+		path+".commits",
+		func(c protocol.PanelCommit) string { return c.ID },
+	); err != nil {
 		return err
 	}
 	for i, commit := range block.Commits {
 		if commit.Title == "" || commit.Author == "" ||
 			!slices.Contains([]string{"landed", "integrating", "conflict", statusFailed}, commit.Status) {
-			return fmt.Errorf("commits[%d]: requires title, author and valid status", i)
+			return fmt.Errorf("%s.commits[%d]: requires title, author and valid status", path, i)
 		}
 	}
 	return nil
 }
 
-func validateConflictMatrix(block *protocol.PanelBlock) error {
-	columns, err := panelNodeIDs(block.Columns, "columns")
+func validateConflictMatrix(block *protocol.PanelBlock, path string) error {
+	columns, err := panelNodeIDs(block.Columns, path+".columns")
 	if err != nil {
 		return err
 	}
-	if _, err := panelIDs(block.Files, "files", func(f protocol.PanelFileEdits) string { return f.Path }); err != nil {
+	if _, err := panelIDs(
+		block.Files,
+		path+".files",
+		func(f protocol.PanelFileEdits) string { return f.Path },
+	); err != nil {
 		return err
 	}
 	for i, file := range block.Files {
-		if err := validateConflictFile(file, columns); err != nil {
-			return fmt.Errorf("files[%d]: %w", i, err)
+		if err := validateConflictFile(file, columns, fmt.Sprintf("%s.files[%d]", path, i)); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func validateConflictFile(file protocol.PanelFileEdits, columns map[string]struct{}) error {
+func validateConflictFile(file protocol.PanelFileEdits, columns map[string]struct{}, path string) error {
 	if len(file.Edits) > panelItemLimit {
-		return fmt.Errorf("edits: exceeds %d items", panelItemLimit)
+		return fmt.Errorf("%s.edits: exceeds %d items", path, panelItemLimit)
 	}
 	if len(file.Edits) == 0 {
-		return fmt.Errorf("edits: at least one edit is required")
+		return fmt.Errorf("%s.edits: at least one edit is required", path)
 	}
 	if file.ResolvedBy != "" && !slices.ContainsFunc(file.Edits, func(edit protocol.PanelFileEdit) bool {
 		return edit.ColumnID == file.ResolvedBy
 	}) {
-		return fmt.Errorf("resolved_by: expected a column that edited the file")
+		return fmt.Errorf("%s.resolved_by: expected a column that edited the file", path)
 	}
 	for i, edit := range file.Edits {
 		if !hasPanelID(columns, edit.ColumnID) || edit.Lines.From < 1 || edit.Lines.To < edit.Lines.From {
-			return fmt.Errorf("edits[%d]: requires a known column and ordered positive line numbers", i)
+			return fmt.Errorf("%s.edits[%d]: requires a known column and ordered positive line numbers", path, i)
 		}
 	}
 	return nil
 }
 
-func validateFindings(block *protocol.PanelBlock) error {
-	actors, err := panelIDs(block.Actors, "actors", func(a protocol.PanelActor) string { return a.ID })
+func validateFindings(block *protocol.PanelBlock, path string) error {
+	actors, err := panelIDs(block.Actors, path+".actors", func(a protocol.PanelActor) string { return a.ID })
 	if err != nil {
 		return err
 	}
 	for i, actor := range block.Actors {
 		if actor.Name == "" || actor.Done < 0 || actor.Total < actor.Done ||
 			!slices.Contains([]string{statusRunning, statusDone, statusFailed}, actor.Status) {
-			return fmt.Errorf("actors[%d]: requires name, valid progress and status", i)
+			return fmt.Errorf("%s.actors[%d]: requires name, valid progress and status", path, i)
 		}
 	}
-	if _, err := panelIDs(block.Findings, "findings", func(f protocol.PanelFinding) string { return f.ID }); err != nil {
+	if _, err := panelIDs(
+		block.Findings,
+		path+".findings",
+		func(f protocol.PanelFinding) string { return f.ID },
+	); err != nil {
 		return err
 	}
 	for i, finding := range block.Findings {
 		if finding.Title == "" || !hasPanelID(actors, finding.ActorID) ||
 			!slices.Contains([]string{"blocker", "nit", "deferred"}, finding.Severity) ||
 			!slices.Contains([]string{"open", "sent_back", "fixed", "verified"}, finding.Disposition) {
-			return fmt.Errorf("findings[%d]: requires title, a known actor, valid severity and disposition", i)
+			return fmt.Errorf("%s.findings[%d]: requires title, a known actor, valid severity and disposition", path, i)
 		}
 	}
 	return nil
 }
 
-func validateChecks(block *protocol.PanelBlock) error {
-	if _, err := panelIDs(block.Items, "items", func(item protocol.PanelItem) string { return item.ID }); err != nil {
+func validateChecks(block *protocol.PanelBlock, path string) error {
+	if _, err := panelIDs(
+		block.Items,
+		path+".items",
+		func(item protocol.PanelItem) string { return item.ID },
+	); err != nil {
 		return err
 	}
 	if block.TotalDurationMS != nil && *block.TotalDurationMS < 0 {
-		return fmt.Errorf("total_duration_ms: expected a non-negative duration")
+		return fmt.Errorf("%s.total_duration_ms: expected a non-negative duration", path)
 	}
 	for i, item := range block.Items {
-		if item.Label == "" || !slices.Contains([]string{"pending", statusRunning, "passed", statusFailed, "skipped"}, item.Status) {
-			return fmt.Errorf("items[%d]: requires label and valid status", i)
+		if item.Label == "" ||
+			!slices.Contains([]string{"pending", statusRunning, "passed", statusFailed, "skipped"}, item.Status) {
+			return fmt.Errorf("%s.items[%d]: requires label and valid status", path, i)
 		}
 		if (item.StartMS != nil && *item.StartMS < 0) || (item.DurationMS != nil && *item.DurationMS < 0) {
-			return fmt.Errorf("items[%d]: expected a non-negative start_ms and duration_ms", i)
+			return fmt.Errorf("%s.items[%d]: expected a non-negative start_ms and duration_ms", path, i)
 		}
 	}
 	return nil
 }
 
-func validateRunTransit(block *protocol.PanelBlock) error {
-	if block.From == nil || block.From.Code == "" || block.To == nil || block.To.Code == "" {
-		return fmt.Errorf("from and to: both endpoints require a code")
+func validateRunTransit(block *protocol.PanelBlock, path string) error {
+	if block.From == nil || block.From.Code == "" {
+		return fmt.Errorf("%s.from: requires a code", path)
+	}
+	if block.To == nil || block.To.Code == "" {
+		return fmt.Errorf("%s.to: requires a code", path)
 	}
 	if !unitProgress(block.Progress) {
-		return fmt.Errorf("progress: expected a fraction from 0 to 1")
+		return fmt.Errorf("%s.progress: expected a fraction from 0 to 1", path)
 	}
 	if !slices.Contains([]string{statusWaiting, statusRunning, statusDone, statusFailed}, block.Status) {
-		return fmt.Errorf("status: invalid")
+		return fmt.Errorf("%s.status: invalid", path)
 	}
-	if err := validatePanelLink(block.Link); err != nil {
-		return fmt.Errorf("link: %w", err)
+	if !validPanelLink(block.Link) {
+		return fmt.Errorf("%s.link: %s", path, panelLinkRequirement)
 	}
 	return nil
 }
 
-func validatePanelLink(link *protocol.PanelLink) error {
+const panelLinkRequirement = "expected a label and a same-origin path or HTTPS URL"
+
+func validPanelLink(link *protocol.PanelLink) bool {
 	if link == nil {
-		return nil
+		return true
 	}
 	// Strip neither whitespace nor control characters: browser URL parsing normalizes them.
 	if link.Label == "" || strings.ContainsAny(link.URL, "\\\t\r\n") || strings.TrimSpace(link.URL) != link.URL {
-		return fmt.Errorf("expected a label and a same-origin path or HTTPS URL")
+		return false
 	}
 	target, err := url.Parse(link.URL)
-	if err == nil && target.Scheme == "https" && target.Hostname() != "" && target.User == nil {
-		return nil
+	if err != nil {
+		return false
 	}
-	if err == nil && !target.IsAbs() && target.Host == "" &&
-		strings.HasPrefix(link.URL, "/") && !strings.HasPrefix(link.URL, "//") {
-		return nil
+	if target.Scheme == "https" && target.Hostname() != "" && target.User == nil {
+		return true
 	}
-	return fmt.Errorf("expected a label and a same-origin path or HTTPS URL")
+	return !target.IsAbs() && target.Host == "" &&
+		strings.HasPrefix(link.URL, "/") && !strings.HasPrefix(link.URL, "//")
 }

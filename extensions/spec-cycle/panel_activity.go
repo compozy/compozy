@@ -62,7 +62,12 @@ func (a *activityData) addSessions(source *snapshot) {
 			at := session.CreatedAt.UnixMilli()
 			a.observe(at)
 			a.arcs = append(a.arcs, contracts.PanelLaneArc{
-				ID: "dispatch-" + session.ID, FromLane: lead.ID, ToLane: session.ID, At: at, Kind: "handoff", Label: "Dispatched",
+				ID:       "dispatch-" + session.ID,
+				FromLane: lead.ID,
+				ToLane:   session.ID,
+				At:       at,
+				Kind:     "handoff",
+				Label:    "Dispatched",
 			})
 		}
 	}
@@ -77,7 +82,7 @@ func (a *activityData) addTransitions(m *panelModel) {
 		at := part.landed.At.UnixMilli()
 		id := "landed-" + part.ID
 		a.entries = append(a.entries, contracts.PanelLogEntry{
-			ID: id, Actor: "Conductor", Action: "combined", Subject: part.Title, At: &at, Status: done,
+			ID: id, Actor: conductorLabel, Action: "combined", Subject: part.Title, At: &at, Status: done,
 		})
 		lane := part.session
 		if !lane.Available {
@@ -95,7 +100,7 @@ func (a *activityData) addTransitions(m *panelModel) {
 		at := repair.At.UnixMilli()
 		id := fmt.Sprintf("repair-%d", i)
 		a.entries = append(a.entries, contracts.PanelLogEntry{
-			ID: id, Actor: "Conductor", Action: "sent back for a fix", Subject: builder.Label,
+			ID: id, Actor: conductorLabel, Action: "sent back for a fix", Subject: builder.Label,
 			At: &at, Detail: repair.Reason, Status: running,
 		})
 		if lead.Available && builder.Available && builder.ID != lead.ID && len(a.arcs) < 200 {
@@ -146,14 +151,22 @@ func activitySpans(session sessionFacts) []contracts.PanelSpan {
 		if start == 0 || at < start {
 			continue
 		}
-		if event.Type == eventDone || event.Type == eventError || event.Type == eventQuiesced || event.Type == eventStop {
-			spans = append(spans, contracts.PanelSpan{Lane: session.ID, From: start, To: at, Label: session.Label, Detail: session.Model})
+		if event.Type == eventDone || event.Type == eventError || event.Type == eventQuiesced ||
+			event.Type == eventStop {
+			spans = append(
+				spans,
+				contracts.PanelSpan{Lane: session.ID, From: start, To: at, Label: session.Label, Detail: session.Model},
+			)
 			start = 0
 		}
 	}
 	if start > 0 && session.Working {
 		spans = append(spans, contracts.PanelSpan{
-			Lane: session.ID, From: start, To: max(start, time.Now().UnixMilli()), Label: session.Label, Detail: session.Model,
+			Lane:   session.ID,
+			From:   start,
+			To:     max(start, time.Now().UnixMilli()),
+			Label:  session.Label,
+			Detail: session.Model,
 		})
 	}
 	return spans
@@ -186,7 +199,11 @@ func activityEntries(session sessionFacts) []contracts.PanelLogEntry {
 	return entries
 }
 
-func logWindow(entries []contracts.PanelLogEntry, limit int, after int64) ([]contracts.PanelRow, []contracts.PanelLogEntry, bool) {
+func logWindow(
+	entries []contracts.PanelLogEntry,
+	limit int,
+	after int64,
+) ([]contracts.PanelRow, []contracts.PanelLogEntry, bool) {
 	entries = slices.DeleteFunc(entries, func(entry contracts.PanelLogEntry) bool { return *entry.At <= after })
 	slices.SortFunc(entries, func(a, b contracts.PanelLogEntry) int {
 		if after > 0 {
@@ -199,7 +216,10 @@ func logWindow(entries []contracts.PanelLogEntry, limit int, after int64) ([]con
 	entries = entries[:min(len(entries), window)]
 	var rows []contracts.PanelRow
 	for _, entry := range entries {
-		rows = append(rows, contracts.PanelRow{ID: entry.ID, Title: entry.Actor + " " + entry.Action, Subtitle: entry.Subject})
+		rows = append(
+			rows,
+			contracts.PanelRow{ID: entry.ID, Title: entry.Actor + " " + entry.Action, Subtitle: entry.Subject},
+		)
 	}
 	return rows, entries, more
 }

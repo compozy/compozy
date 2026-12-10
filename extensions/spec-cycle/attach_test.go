@@ -113,13 +113,22 @@ func TestSpecCycleAttach(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "_slices.md"), []byte(twoPartPlan), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, "_run.md"), []byte("- Owner: sess-one\n- Reviewer: sess-r | findings absent.md | running"), 0o600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(root, "_run.md"),
+			[]byte("- Owner: sess-one\n- Reviewer: sess-r | findings absent.md | running"),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		p := &provider{}
-		data := p.readSnapshot(t.Context(), &testHost{}, attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root})
+		data := p.readSnapshot(
+			t.Context(),
+			&testHost{},
+			attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root},
+		)
 		tree, count := buildPanel(&data, "", 0)
-		if len(tree.Tabs) != 6 || count != 0 || len(data.Partial) != 2 || !strings.Contains(strings.Join(data.Partial, ","), "Reviewer findings") {
+		if len(tree.Tabs) != 6 || count != 0 || len(data.Partial) != 2 ||
+			!strings.Contains(strings.Join(data.Partial, ","), "Reviewer findings") {
 			t.Fatalf("partial sources = %v, tabs = %d, needs input = %d", data.Partial, len(tree.Tabs), count)
 		}
 	})

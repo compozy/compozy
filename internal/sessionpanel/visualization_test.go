@@ -39,10 +39,11 @@ func TestPanelVisualizationContract(t *testing.T) {
 		tc := &cases[i]
 		t.Run("Should round-trip, validate and render "+tc.block.Type, func(t *testing.T) {
 			t.Parallel()
-			result := readVisualization(t, tc.block)
+			result := readVisualization(t, &tc.block)
 			tree := result.Tree
 			block := &tree.Blocks[0]
-			if block.Type != tc.block.Type || block.Fallback == nil || block.Fallback.Type != wantFallbackKind(tc.block.Type) {
+			if block.Type != tc.block.Type || block.Fallback == nil ||
+				block.Fallback.Type != wantFallbackKind(tc.block.Type) {
 				t.Fatalf("round-trip type/fallback = %q/%+v", block.Type, block.Fallback)
 			}
 			rendered := result.Text
@@ -77,9 +78,9 @@ func TestPanelVisualizationContract(t *testing.T) {
 	}
 }
 
-func readVisualization(t *testing.T, block contracts.PanelBlock) PanelReadResponse {
+func readVisualization(t *testing.T, block *contracts.PanelBlock) PanelReadResponse {
 	t.Helper()
-	tree := panel.New(block)
+	tree := panel.New(*block)
 	wire, err := json.Marshal(contracts.PanelSourceResult{Tree: &tree})
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +138,9 @@ func visualizationCases() []visualizationCase {
 					{ID: "build", Label: "Build", Status: "running", Progress: new(0.0)},
 					{ID: "review", Label: "Review", Status: "done"},
 				},
-				Loops: []contracts.PanelLoop{{ID: "repair", From: "review", To: "build", Count: 2, Reasons: []string{"Fix lint"}}},
+				Loops: []contracts.PanelLoop{
+					{ID: "repair", From: "review", To: "build", Count: 2, Reasons: []string{"Fix lint"}},
+				},
 			}, panel.Progress(contracts.PanelBlock{Label: "legacy rendering"})),
 			facts:         []string{"Build · running", "Progress: 0%", "Review → Build ×2", "Fix lint"},
 			omitRequired:  func(b *protocol.PanelBlock) { b.Stages = nil },
@@ -152,7 +155,11 @@ func visualizationCases() []visualizationCase {
 					{ID: "deploy", Label: "Deploy", Lane: "one", Status: "queued", Deps: []string{"schema"}},
 				},
 			}, panel.List(contracts.PanelBlock{Title: "legacy rendering"})),
-			facts:         []string{"Schema · Layer 1 · done · 300 ms", "Deploy · Layer 1 · queued", "Depends on: schema"},
+			facts: []string{
+				"Schema · Layer 1 · done · 300 ms",
+				"Deploy · Layer 1 · queued",
+				"Depends on: schema",
+			},
 			omitRequired:  func(b *protocol.PanelBlock) { b.Lanes = nil },
 			requiredError: "known lane",
 			overCap:       func(b *protocol.PanelBlock) { b.Spans = make([]protocol.PanelSpan, 201) },
@@ -164,7 +171,13 @@ func visualizationCases() []visualizationCase {
 			}, panel.Section(contracts.PanelBlock{Title: "legacy rendering", Blocks: []contracts.PanelBlock{
 				panel.MetricGrid(contracts.PanelBlock{}), panel.Progress(contracts.PanelBlock{}),
 			}})),
-			facts:         []string{"Total: 0 tokens", "Limit: 100 tokens", "Partial usage", "Reviewer", "Building · 0"},
+			facts: []string{
+				"Total: 0 tokens",
+				"Limit: 100 tokens",
+				"Partial usage",
+				"Reviewer",
+				"Building · 0",
+			},
 			omitRequired:  func(b *protocol.PanelBlock) { b.Complete = nil },
 			requiredError: "complete",
 			overCap:       func(b *protocol.PanelBlock) { b.Segments = make([]protocol.PanelSegment, 201) },
@@ -184,19 +197,31 @@ func visualizationCases() []visualizationCase {
 		},
 		{
 			block: panel.ActivityLog(contracts.PanelBlock{Entries: []contracts.PanelLogEntry{
-				{ID: "send", Actor: "Review", Action: "requested a fix for", Subject: "Queue", Quote: "Use a durable lock"},
+				{
+					ID:      "send",
+					Actor:   "Review",
+					Action:  "requested a fix for",
+					Subject: "Queue",
+					Quote:   "Use a durable lock",
+				},
 			}}, panel.Timeline(contracts.PanelBlock{Title: "legacy rendering"})),
-			facts:         []string{"Review requested a fix for Queue", "Use a durable lock"},
-			omitRequired:  func(b *protocol.PanelBlock) { b.Entries = []protocol.PanelLogEntry{{ID: "missing-action"}} },
+			facts: []string{"Review requested a fix for Queue", "Use a durable lock"},
+			omitRequired: func(b *protocol.PanelBlock) {
+				b.Entries = []protocol.PanelLogEntry{{ID: "missing-action"}}
+			},
 			requiredError: ".action",
 			overCap:       func(b *protocol.PanelBlock) { b.Entries = make([]protocol.PanelLogEntry, 201) },
 		},
 		{
 			block: panel.Lanes(contracts.PanelBlock{
-				Lanes:      []contracts.PanelNode{{ID: "a", Title: "Writing"}, {ID: "b", Title: "Review"}},
-				Range:      &contracts.PanelRange{From: 10, To: 40},
-				Spans:      []contracts.PanelSpan{{ID: "work", Lane: "a", Text: "Write tests", From: 10, To: 20, Tone: "done"}},
-				Arcs:       []contracts.PanelLaneArc{{ID: "handoff", FromLane: "a", ToLane: "b", At: 20, Kind: "handoff"}},
+				Lanes: []contracts.PanelNode{{ID: "a", Title: "Writing"}, {ID: "b", Title: "Review"}},
+				Range: &contracts.PanelRange{From: 10, To: 40},
+				Spans: []contracts.PanelSpan{
+					{ID: "work", Lane: "a", Text: "Write tests", From: 10, To: 20, Tone: "done"},
+				},
+				Arcs: []contracts.PanelLaneArc{
+					{ID: "handoff", FromLane: "a", ToLane: "b", At: 20, Kind: "handoff"},
+				},
 				Milestones: []contracts.PanelMilestone{{ID: "landed", Lane: "b", At: 30, Label: "Merged"}},
 			}, panel.Timeline(contracts.PanelBlock{Title: "legacy rendering"})),
 			facts:         []string{"Write tests · done · 10–20 ms", "Writing → Review · handoff", "Merged · 30 ms"},
@@ -234,11 +259,22 @@ func visualizationCases() []visualizationCase {
 		{
 			block: panel.Findings(contracts.PanelBlock{
 				Actors: []contracts.PanelActor{{ID: "a", Name: "Reviewer", Done: 1, Total: 3, Status: "running"}},
-				Findings: []contracts.PanelFinding{{
-					ID: "f", ActorID: "a", Severity: "blocker", Disposition: "open", Title: "Lock absent", Location: "report.go:12",
-				}},
+				Findings: []contracts.PanelFinding{
+					{
+						ID:          "f",
+						ActorID:     "a",
+						Severity:    "blocker",
+						Disposition: "open",
+						Title:       "Lock absent",
+						Location:    "report.go:12",
+					},
+				},
 			}, panel.List(contracts.PanelBlock{Title: "legacy rendering"})),
-			facts:         []string{"Reviewer · 1/3 · running", "Lock absent · Reviewer · blocker · open", "report.go:12"},
+			facts: []string{
+				"Reviewer · 1/3 · running",
+				"Lock absent · Reviewer · blocker · open",
+				"report.go:12",
+			},
 			omitRequired:  func(b *protocol.PanelBlock) { b.Actors = nil },
 			requiredError: "known actor",
 			overCap:       func(b *protocol.PanelBlock) { b.Findings = make([]protocol.PanelFinding, 201) },
@@ -248,7 +284,12 @@ func visualizationCases() []visualizationCase {
 				ID: "unit", Label: "Unit", Status: "failed", StartMS: new(int64(0)), DurationMS: new(int64(42)),
 				RepairNote: "Retry after repair", Excerpt: "missing lock",
 			}}}, panel.List(contracts.PanelBlock{Title: "legacy rendering"})),
-			facts:         []string{"Unit · failed · 42 ms", "Start offset: 0 ms", "Retry after repair", "missing lock"},
+			facts: []string{
+				"Unit · failed · 42 ms",
+				"Start offset: 0 ms",
+				"Retry after repair",
+				"missing lock",
+			},
 			omitRequired:  func(b *protocol.PanelBlock) { b.Items = []protocol.PanelItem{{ID: "unit", Label: "Unit"}} },
 			requiredError: "valid status",
 			overCap:       func(b *protocol.PanelBlock) { b.Items = make([]protocol.PanelItem, 201) },
@@ -259,7 +300,12 @@ func visualizationCases() []visualizationCase {
 				Progress: new(0.5), Status: "waiting", Badge: "Needs review",
 				Link: &contracts.PanelLink{Label: "Open pull request", URL: "https://example.test/pull/12"},
 			}, panel.Progress(contracts.PanelBlock{Label: "legacy rendering"})),
-			facts:         []string{"Combined work → Main", "Progress: 50%", "waiting · Needs review", "https://example.test/pull/12"},
+			facts: []string{
+				"Combined work → Main",
+				"Progress: 50%",
+				"waiting · Needs review",
+				"https://example.test/pull/12",
+			},
 			omitRequired:  func(b *protocol.PanelBlock) { b.Progress = nil },
 			requiredError: "progress:",
 		},
@@ -298,7 +344,9 @@ func TestPanelVisualizationBoundaries(t *testing.T) {
 			Progress: new(0.0), Status: "waiting", Fallback: &protocol.PanelBlock{Type: "progress"},
 			Link: &protocol.PanelLink{Label: "Open"},
 		}}}
-		for _, unsafe := range []string{"javascript:alert(1)", "//example.test", "/\\example.test", "https://user@example.test"} {
+		for _, unsafe := range []string{
+			"javascript:alert(1)", "//example.test", "/\\example.test", "https://user@example.test",
+		} {
 			tree.Blocks[0].Link.URL = unsafe
 			assertPanelValidationError(t, tree, ".link")
 		}

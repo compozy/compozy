@@ -177,7 +177,12 @@ func renderConflictMatrix(block *protocol.PanelBlock, line func(string)) {
 	for _, file := range block.Files {
 		line(file.Path)
 		for _, edit := range file.Edits {
-			panelFact(line, columns[edit.ColumnID], fmt.Sprintf("lines %d–%d", edit.Lines.From, edit.Lines.To), edit.Summary)
+			panelFact(
+				line,
+				columns[edit.ColumnID],
+				fmt.Sprintf("lines %d–%d", edit.Lines.From, edit.Lines.To),
+				edit.Summary,
+			)
 		}
 		if file.ResolvedBy != "" {
 			line("Resolved by: " + columns[file.ResolvedBy])
@@ -192,7 +197,14 @@ func renderFindings(block *protocol.PanelBlock, line func(string)) {
 		panelFact(line, actor.Name, actor.Role, actor.Step, fmt.Sprintf("%d/%d", actor.Done, actor.Total), actor.Status)
 	}
 	for _, finding := range block.Findings {
-		panelFact(line, finding.Title, actors[finding.ActorID], finding.Severity, finding.Disposition, finding.TimeLabel)
+		panelFact(
+			line,
+			finding.Title,
+			actors[finding.ActorID],
+			finding.Severity,
+			finding.Disposition,
+			finding.TimeLabel,
+		)
 		line(finding.Summary)
 		line(finding.RepairStatus)
 		panelFact(line, finding.Location, finding.Ref, finding.OverlapKey)

@@ -48,7 +48,11 @@ func (p *provider) attach(
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target, &status); err != nil {
 		return attachment{}, err
 	}
-	role := map[string]string{"spec_conductor": conductorRole, "code_implementer": builderRole, "reviewer": reviewerRole}[status.Agent]
+	role := map[string]string{
+		"spec_conductor":   conductorRole,
+		"code_implementer": builderRole,
+		"reviewer":         reviewerRole,
+	}[status.Agent]
 	if role == "" {
 		return attachment{}, sdk.NewInvalidParamsError("A spec-cycle agent session is required", nil)
 	}
@@ -74,7 +78,12 @@ func (p *provider) attach(
 		InvocationID: invocation,
 		Annotation:   &contracts.SessionAnnotationPayload{Namespace: Name, Key: session, Kind: role},
 	}
-	if err := host.Request(ctx, sdk.HostAPIMethodSessionsAnnotate, params, &contracts.SessionsAnnotateResult{}); err != nil {
+	if err := host.Request(
+		ctx,
+		sdk.HostAPIMethodSessionsAnnotate,
+		params,
+		&contracts.SessionsAnnotateResult{},
+	); err != nil {
 		return attachment{}, err
 	}
 	return binding, nil
@@ -138,7 +147,11 @@ func (p *provider) saveAttachment(binding attachment) error {
 	return fileutil.AtomicWritePrivateFile(path, data)
 }
 
-func findAnnotation(ctx context.Context, host hostAPI, workspace, session string) (*contracts.SessionAnnotationPayload, error) {
+func findAnnotation(
+	ctx context.Context,
+	host hostAPI,
+	workspace, session string,
+) (*contracts.SessionAnnotationPayload, error) {
 	params := contracts.SessionsListParams{
 		Workspace: workspace, Archive: "include",
 		Annotation: &contracts.SessionAnnotationFilter{Namespace: Name, Key: session}, Limit: 1,

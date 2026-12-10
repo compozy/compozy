@@ -59,23 +59,42 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		}},
 	}, options...)
 	if err := sdk.Tool(ext, "attach", sdk.ToolOptions{
-		ID: "ext__spec_cycle__attach", Description: "Attach the calling spec-cycle session to its spec directory.",
+		ID:          "ext__spec_cycle__attach",
+		Description: "Attach the calling spec-cycle session to its spec directory.",
 		Risk:        sdk.RiskMutating,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"spec_dir":{"type":"string","minLength":1}},"required":["spec_dir"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"spec_dir":{"type":"string","minLength":1}},` +
+				`"required":["spec_dir"],"additionalProperties":false}`,
+		),
 	}, p.attachTool); err != nil {
 		return nil, err
 	}
 	if err := sdk.Tool(ext, "panel_read", sdk.ToolOptions{
-		ID: panelReadTool, Description: "Read the Spec Cycle panel for a conductor session.",
-		ReadOnly: true, Risk: sdk.RiskRead,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"session_id":{"type":"string","minLength":1},"tab":{"type":"string"},"after":{"type":"integer","minimum":0,"description":"Only include activity after this Unix timestamp in milliseconds."},"limit":{"type":"integer","minimum":0,"maximum":200}},"required":["session_id"],"additionalProperties":false}`),
+		ID:          panelReadTool,
+		Description: "Read the Spec Cycle panel for a conductor session.",
+		ReadOnly:    true,
+		Risk:        sdk.RiskRead,
+		InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"session_id":{"type":"string","minLength":1},"tab":{"type":"string"},` +
+				`"after":{"type":"integer","minimum":0,` +
+				`"description":"Only include activity after this Unix timestamp in milliseconds."},` +
+				`"limit":{"type":"integer","minimum":0,"maximum":200}},` +
+				`"required":["session_id"],"additionalProperties":false}`,
+		),
 	}, p.readTool); err != nil {
 		return nil, err
 	}
-	if err := sdk.SessionSubscriber(ext, p.sessionChanged); err != nil {
+	onSessionChanged := func(_ context.Context, _ sdk.ExtensionContext, frame sdk.SessionChangedNotification) error {
+		p.sessionChanged(&frame)
+		return nil
+	}
+	if err := sdk.SessionSubscriber(ext, onSessionChanged); err != nil {
 		return nil, err
 	}
-	if err := ext.SessionPanel(Name, sdk.PanelHandlers{Open: p.openPanel, Event: p.panelEvent, Close: p.closePanel}); err != nil {
+	if err := ext.SessionPanel(
+		Name,
+		sdk.PanelHandlers{Open: p.openPanel, Event: p.panelEvent, Close: p.closePanel},
+	); err != nil {
 		return nil, err
 	}
 	return ext, nil

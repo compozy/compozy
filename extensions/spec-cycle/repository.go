@@ -20,6 +20,8 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const specSliceTrailer = "Spec-Slice: "
+
 type landedPart struct {
 	ID, SHA, Title, Author string
 	At                     time.Time
@@ -46,16 +48,39 @@ func readIntegration(ctx context.Context, binding attachment, run checkpoint) in
 		return integrationFacts{}
 	}
 	result := integrationFacts{Path: path, Head: strings.TrimSpace(head)}
-	trailer := "Spec-Slice: " + filepath.Base(binding.SpecDir) + "/"
-	log, err := repositoryCommand(ctx, path, "git", "log", "--fixed-strings", "--grep", trailer,
-		"--no-show-signature", "--format=%H%x00%ct%x00%an%x00%s%x00%(trailers:key=Spec-Slice,valueonly,separator=%x1f)%x00",
-		"--max-count=200", ref, "--")
+	trailer := specSliceTrailer + filepath.Base(binding.SpecDir) + "/"
+	log, err := repositoryCommand(
+		ctx,
+		path,
+		"git",
+		"log",
+		"--fixed-strings",
+		"--grep",
+		trailer,
+		"--no-show-signature",
+		"--format=%H%x00%ct%x00%an%x00%s%x00%(trailers:key=Spec-Slice,valueonly,separator=%x1f)%x00",
+		"--max-count=200",
+		ref,
+		"--",
+	)
 	result.Available = err == nil
 	if result.Available {
-		result.Landed = parseIntegrationLog(log, strings.TrimPrefix(trailer, "Spec-Slice: "))
+		result.Landed = parseIntegrationLog(log, strings.TrimPrefix(trailer, specSliceTrailer))
 	}
 	if path != binding.Root || currentBranch(ctx, path) == ref {
-		if out, err := repositoryCommand(ctx, path, "git", "-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--name-only", "--diff-filter=U", "-z", "--"); err == nil {
+		if out, err := repositoryCommand(
+			ctx,
+			path,
+			"git",
+			"-c",
+			"core.fsmonitor=false",
+			"diff",
+			"--no-ext-diff",
+			"--name-only",
+			"--diff-filter=U",
+			"-z",
+			"--",
+		); err == nil {
 			for filename := range strings.SplitSeq(out, "\x00") {
 				if filename != "" && len(result.Conflicts) < maxParts {
 					result.Conflicts = append(result.Conflicts, clip(filename))

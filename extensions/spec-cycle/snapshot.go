@@ -9,10 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/compozy/compozy/internal/fileutil"
 	"time"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -27,6 +26,7 @@ const (
 )
 
 const sessionEventLimit = 24
+const conductorLabel = "Conductor"
 
 const (
 	eventStart    = "user_message"
@@ -85,7 +85,7 @@ func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attac
 	if view.Run.Worktree != "" && view.Run.Branch != "" {
 		view.Git = readIntegration(ctx, binding, view.Run)
 		if !view.Git.Available {
-			view.Partial = append(view.Partial, "Integration history")
+			view.Partial = append(view.Partial, integrationHistoryLabel)
 		}
 	}
 	if view.Run.PR > 0 {
@@ -158,7 +158,7 @@ func (s *snapshot) readFiles() {
 }
 
 func (s *snapshot) readSessions(ctx context.Context, host hostAPI) {
-	s.addSession(ctx, host, sessionFacts{ID: s.Attachment.Session, Role: conductorRole, Label: "Conductor"})
+	s.addSession(ctx, host, sessionFacts{ID: s.Attachment.Session, Role: conductorRole, Label: conductorLabel})
 	for _, part := range s.Plan {
 		if id := s.Run.Parts[part.ID].Session; id != "" {
 			s.addSession(ctx, host, sessionFacts{ID: id, Role: builderRole, Label: part.Title})
@@ -203,8 +203,12 @@ func (s *snapshot) addSession(ctx context.Context, host hostAPI, item sessionFac
 	eventParams.Limit = sessionEventLimit
 	eventParams.Forward = false
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsEvents, eventParams, &item.Events); err == nil {
-		slices.SortFunc(item.Events, func(a, b contracts.SessionEvent) int { return cmp.Compare(a.Sequence, b.Sequence) })
-		item.Working = len(item.Events) > 0 && item.Events[len(item.Events)-1].Type == eventStart && status.State == "active"
+		slices.SortFunc(
+			item.Events,
+			func(a, b contracts.SessionEvent) int { return cmp.Compare(a.Sequence, b.Sequence) },
+		)
+		item.Working = len(item.Events) > 0 && item.Events[len(item.Events)-1].Type == eventStart &&
+			status.State == "active"
 	} else {
 		item.Events = nil
 	}

@@ -19,7 +19,12 @@ func TestEmbeddedResources(t *testing.T) {
 		icons := map[string]string{
 			"spec_conductor": "list-checks", "code_implementer": "code-xml", "reviewer": "scan-eye",
 		}
-		for name, kind := range map[string]string{"orchestrator": "always_on", "spec_conductor": "on_demand", "code_implementer": "on_demand", "reviewer": "on_demand"} {
+		for name, kind := range map[string]string{
+			"orchestrator":     "always_on",
+			"spec_conductor":   "on_demand",
+			"code_implementer": "on_demand",
+			"reviewer":         "on_demand",
+		} {
 			data, err := fs.ReadFile(FS(), "agents/"+name+"/AGENT.md")
 			if err != nil {
 				t.Fatal(err)
@@ -63,10 +68,14 @@ func TestEmbeddedResources(t *testing.T) {
 			len(manifest.Resources.Loops) != 0 || !slices.Equal(manifest.Capabilities.Provides, definition.Provides) {
 			t.Fatalf("manifest does not mirror provider: %+v", manifest.Resources)
 		}
-		if len(definition.Resources.SessionPanels) != 1 || definition.Resources.SessionPanels[0].Source.Tool != panelReadTool {
+		if len(definition.Resources.SessionPanels) != 1 ||
+			definition.Resources.SessionPanels[0].Source.Tool != panelReadTool {
 			t.Fatalf("provider session panels = %+v", definition.Resources.SessionPanels)
 		}
-		for dir, want := range map[string][]string{"agents": {"code_implementer", "orchestrator", "reviewer", "spec_conductor"}, "skills": {"cy-create-spec", "git-rebase"}} {
+		for dir, want := range map[string][]string{
+			"agents": {"code_implementer", "orchestrator", "reviewer", "spec_conductor"},
+			"skills": {"cy-create-spec", "git-rebase"},
+		} {
 			entries, err := fs.ReadDir(FS(), dir)
 			if err != nil {
 				t.Fatal(err)
@@ -96,7 +105,9 @@ func TestEmbeddedResources(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			for _, forbidden := range []string{"CodeRabbit", "Greptile", "React Doctor", "make gate", "gpt-", "claude-", "gh pr"} {
+			for _, forbidden := range []string{
+				"CodeRabbit", "Greptile", "React Doctor", "make gate", "gpt-", "claude-", "gh pr",
+			} {
 				if strings.Contains(string(data), forbidden) {
 					t.Errorf("%s contains project-specific %q", path, forbidden)
 				}

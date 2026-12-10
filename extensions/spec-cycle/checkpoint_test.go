@@ -68,7 +68,8 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 - Budget tokens: 12000
 `)
 		if run.Plan != "accepted" || run.PR != 418 || run.Parts["S2"].Reason != "Missing access: export schema" ||
-			run.DeliveryHead != "sha" || run.Budget != 12000 || len(run.Reviewers) != 1 || run.Reviewers[0].State != "complete" ||
+			run.DeliveryHead != "sha" || run.Budget != 12000 ||
+			len(run.Reviewers) != 1 || run.Reviewers[0].State != "complete" ||
 			len(run.Repairs) != 1 || len(run.Journeys) != 1 || len(run.Overlaps) != 1 {
 			t.Fatalf("run = %+v", run)
 		}
@@ -79,7 +80,7 @@ func TestSpecCycleFindings(t *testing.T) {
 	t.Parallel()
 	t.Run("Should link overlapping locations across reviewers and preserve dispositions", func(t *testing.T) {
 		t.Parallel()
-		first := parseFindings(`
+		all := parseFindings(`
 # Blockers
 ## B1 [verified]: Duplicate export
 Location: internal/export.go:31-39
@@ -97,7 +98,7 @@ Requirement: US-001
 ## R1: Repeated delivery
 Location: internal/export.go:38-42
 `, "reviewer-b")
-		all := append(first, other...)
+		all = append(all, other...)
 		markAgreement(all)
 		if len(all) != 3 || all[0].value.Disposition != "verified" || all[0].value.Evidence == "" ||
 			all[0].value.OverlapKey == "" || all[0].value.OverlapKey != all[2].value.OverlapKey ||

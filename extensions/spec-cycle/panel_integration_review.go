@@ -1,7 +1,6 @@
 package speccycle
 
 import (
-	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -9,6 +8,13 @@ import (
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const integrationHistoryLabel = "Integration history"
+
+const (
+	repairStage = "repair"
+	repairLabel = "Repair"
 )
 
 func (m *panelModel) integration() (string, []contracts.PanelBlock) {
@@ -29,8 +35,14 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 			}
 		}
 		commits = append(commits, contracts.PanelCommit{
-			ID: commit.SHA, Title: title, Author: commit.Author, Status: "landed", SHA: commit.SHA, SourceSHA: run.Source,
-			At: new(commit.At.UnixMilli()), Trailer: "Spec-Slice: " + filepath.Base(source.Attachment.SpecDir) + "/" + commit.ID,
+			ID:        commit.SHA,
+			Title:     title,
+			Author:    commit.Author,
+			Status:    "landed",
+			SHA:       commit.SHA,
+			SourceSHA: run.Source,
+			At:        new(commit.At.UnixMilli()),
+			Trailer:   specSliceTrailer + filepath.Base(source.Attachment.SpecDir) + "/" + commit.ID,
 		})
 		rows = append(rows, contracts.PanelRow{ID: commit.SHA, Title: title, Subtitle: "Landed"})
 	}
@@ -43,7 +55,7 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 			status = "conflict"
 		}
 		commits = append(commits, contracts.PanelCommit{
-			ID: part.ID, Title: part.Title, Author: "Conductor", Status: status, SourceSHA: part.run.Source,
+			ID: part.ID, Title: part.Title, Author: conductorLabel, Status: status, SourceSHA: part.run.Source,
 		})
 		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: "Combining"})
 	}
@@ -53,13 +65,22 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 	story := "See which parts landed on the integration branch and in what order."
 	blocks := []contracts.PanelBlock{
 		panel.BranchGraph(contracts.PanelBlock{
-			Title: "Integration history", Branch: source.Run.Branch, Head: source.Git.Head, Commits: commits,
-		}, listBlock("Integration history", rows)),
+			Title: integrationHistoryLabel, Branch: source.Run.Branch, Head: source.Git.Head, Commits: commits,
+		}, listBlock(integrationHistoryLabel, rows)),
 	}
 	if len(source.Git.Conflicts) > 0 {
 		story = "The conductor is combining changes that touch the same files."
 		info := details(textBlock(strings.Join(source.Git.Conflicts, ", ")))
-		blocks = append(blocks, panel.Section(contracts.PanelBlock{Title: conductorNoticeTitle, Subtitle: "Resolving file overlaps", Blocks: []contracts.PanelBlock{info}}))
+		blocks = append(
+			blocks,
+			panel.Section(
+				contracts.PanelBlock{
+					Title:    conductorNoticeTitle,
+					Subtitle: "Resolving file overlaps",
+					Blocks:   []contracts.PanelBlock{info},
+				},
+			),
+		)
 	}
 	if matrix, ok := m.conflictMatrix(); ok {
 		blocks = append(blocks, matrix)
@@ -94,7 +115,14 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 	}
 	var rows []contracts.PanelRow
 	for _, file := range files {
-		rows = append(rows, contracts.PanelRow{ID: file.Path, Title: filepath.Base(file.Path), Detail: []contracts.PanelBlock{details(textBlock(file.Path))}})
+		rows = append(
+			rows,
+			contracts.PanelRow{
+				ID:     file.Path,
+				Title:  filepath.Base(file.Path),
+				Detail: []contracts.PanelBlock{details(textBlock(file.Path))},
+			},
+		)
 	}
 	return panel.ConflictMatrix(contracts.PanelBlock{Title: "Overlapping changes", Columns: columns, Files: files},
 		listBlock("Overlapping changes", rows)), true
@@ -108,12 +136,6 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 	var actors []contracts.PanelActor
 	var findings []contracts.PanelFinding
 	var rows []contracts.PanelRow
-	var reasons []string
-	for _, repair := range m.source.Run.Repairs {
-		if repair.From == "review" {
-			reasons = append(reasons, repair.Reason)
-		}
-	}
 	activeRepair := false
 	openBlockers := false
 	for i, reviewer := range m.source.Run.Reviewers {
@@ -134,18 +156,44 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 				continue
 			}
 			actor.Total++
-			if finding.Disposition == "verified" || finding.Disposition == "fixed" {
+			if finding.Disposition == findingVerified || finding.Disposition == findingFixed {
 				actor.Done++
 			}
-			activeRepair = activeRepair || finding.Disposition == "sent_back"
-			openBlockers = openBlockers || finding.Severity == "blocker" &&
-				(finding.Disposition == "open" || finding.Disposition == "sent_back")
+			activeRepair = activeRepair || finding.Disposition == findingSentBack
+			openBlockers = openBlockers || isOpenBlocker(finding)
 			findings = append(findings, finding)
 			rows = append(rows, contracts.PanelRow{
 				ID: finding.ID, Title: finding.Title, Subtitle: strings.ReplaceAll(finding.Disposition, "_", " "),
 			})
 		}
 		actors = append(actors, actor)
+	}
+	blocks := []contracts.PanelBlock{m.reviewTrack(actors, activeRepair, openBlockers)}
+	story := "See what reviewers checked and where they found the same issue."
+	if openBlockers {
+		story = "The conductor is handling the findings that need a fix."
+		blocks = append(blocks, panel.Section(contracts.PanelBlock{
+			Title: conductorNoticeTitle, Subtitle: "Review found work to fix",
+		}))
+	}
+	rich := panel.Findings(
+		contracts.PanelBlock{Title: "Findings", Actors: actors, Findings: findings},
+		listBlock("Findings", rows),
+	)
+	if len(findings) == 0 && !slices.ContainsFunc(m.source.Run.Reviewers, func(r reviewerRun) bool {
+		return m.source.ReviewerHasFile[r.Session]
+	}) {
+		rich.Summary = "Findings will appear when the reviewers record them."
+	}
+	return story, append(blocks, rich)
+}
+
+func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, openBlockers bool) contracts.PanelBlock {
+	var reasons []string
+	for _, repair := range m.source.Run.Repairs {
+		if repair.From == reviewTab {
+			reasons = append(reasons, repair.Reason)
+		}
 	}
 	reviewStatus := done
 	if slices.ContainsFunc(actors, func(a contracts.PanelActor) bool { return a.Status != done }) {
@@ -159,24 +207,23 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 	}
 	var loops []contracts.PanelLoop
 	if len(reasons) > 0 {
-		loops = []contracts.PanelLoop{{ID: "review-repair", From: "review", To: "repair", Count: len(reasons), Label: "Fixes", Reasons: reasons}}
+		loops = []contracts.PanelLoop{
+			{
+				ID:      "review-repair",
+				From:    reviewTab,
+				To:      repairStage,
+				Count:   len(reasons),
+				Label:   "Fixes",
+				Reasons: reasons,
+			},
+		}
 	}
 	progress := contracts.PanelBlock{Title: "Review and repair", Stages: []contracts.PanelStage{
-		{ID: "review", Label: "Review", Status: reviewStatus}, {ID: "repair", Label: "Repair", Status: repairStatus},
+		{ID: reviewTab, Label: reviewLabel, Status: reviewStatus},
+		{ID: repairStage, Label: repairLabel, Status: repairStatus},
 	}, Loops: loops}
-	track := panel.StageTrack(progress, listBlock("Review and repair", []contracts.PanelRow{
-		{ID: "review", Title: "Review", Subtitle: statusLabel(reviewStatus)},
-		{ID: "repair", Title: "Repair", Subtitle: statusLabel(repairStatus)},
+	return panel.StageTrack(progress, listBlock("Review and repair", []contracts.PanelRow{
+		{ID: reviewTab, Title: reviewLabel, Subtitle: statusLabel(reviewStatus)},
+		{ID: repairStage, Title: repairLabel, Subtitle: statusLabel(repairStatus)},
 	}))
-	rich := panel.Findings(contracts.PanelBlock{Title: "Findings", Actors: actors, Findings: findings}, listBlock("Findings", rows))
-	blocks := []contracts.PanelBlock{track}
-	if openBlockers {
-		blocks = append(blocks, panel.Section(contracts.PanelBlock{Title: conductorNoticeTitle, Subtitle: "Review found work to fix"}))
-	}
-	if len(findings) == 0 && !slices.ContainsFunc(m.source.Run.Reviewers, func(r reviewerRun) bool { return m.source.ReviewerHasFile[r.Session] }) {
-		rich.Summary = "Findings will appear when the reviewers record them."
-	}
-	blocks = append(blocks, rich)
-	return cmp.Or(map[bool]string{true: "The conductor is handling the findings that need a fix."}[openBlockers],
-		"See what reviewers checked and where they found the same issue."), blocks
 }
