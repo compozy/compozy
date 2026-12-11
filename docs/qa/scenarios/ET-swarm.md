@@ -54,15 +54,19 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    from 720 to 360 px. Use the keyboard to reach all five tabs, including
    **Progress**. Check that the selected tab scrolls into view, focus stays
    visible and the panel body fits without horizontal scrolling.
-9. In this fresh swarm, give the lead a long objective. Repeat the dependency
-   in step 3 and let a third member's turn fail. In **Overview**, expand the
-   objective and check that all tabs remain reachable. Distinguish the
-   waiting member from the failed turn that needs operator attention.
+9. In this fresh swarm, use an objective that fits at 720 px but wraps beyond
+   two lines at 360 px. Repeat the dependency in step 3 and let a third
+   member's turn fail. In **Overview**, check that **Show full text** appears
+   only when the objective is cut off. Expand the text and check that all
+   tabs remain reachable. Distinguish the waiting member from the failed
+   turn that needs operator attention.
    Open the affected session and check its ID. Focus **Open** in the
    assignment summary and pin it with the keyboard. Move focus away and
-   check that the share stays selected. Compare the counts with the group
-   rows as a member finishes. Use both the **Members** and **Activity**
-   shortcuts and return to **Overview** after each.
+   check that the share stays selected. Fold a contributing group. Verify
+   the breakdown still counts that group's open assignments and the counts
+   reflect new completions. Use the **Members** shortcut and confirm the
+   full roster opens. Return to **Overview**, pin **Failed**, then select it
+   again to clear the breakdown. Check the **Activity** shortcut too.
    Pause and resume from the header. Check the menu order and confirmation
    copy. Cancel **Stop swarm** and verify the running turn continues. Set and
    remove a token limit from **Limits**. Keep the swarm open through step 13.
@@ -100,9 +104,10 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     that the lead is first, both turn spans are present, and the graph and
     table count two mentions in that direction and one in reverse. Use the
     keyboard to move the replay cursor across two overlapping turns. Count
-    the spans at the cursor and compare the peak with the largest overlap
-    up to that point in the visible window. Adjacent turns that share an end
-    and start time count once. Scrub between the mentions,
+    the turns at the cursor on the lanes shown and compare the peak with
+    the largest overlap on those lanes up to that point in the visible
+    window. Adjacent turns that share an end and start time count once.
+    Scrub between the mentions,
     verify the count drops to one, and select the link to inspect the matching
     messages below the graph. Switch to **Table** and verify the same selection
     and message sheet. Close the sheet and return to **Live**.
@@ -121,7 +126,12 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     step to the earlier image, and follow its message number into **Messages**.
     With history spanning several windows, open **Overview** and switch to
     **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
-    and verify that adjacent windows remain accessible. Check that a capture
+    and verify that adjacent windows remain accessible. In an older Activity
+    window, move to **End**. Confirm that the cursor stays at the end of
+    that window and the display does not claim to be live. Pause replay
+    before the second mention and compare the graph and table with the
+    messages through that point. Return to the latest window and **Live**.
+    In **Progress**, check that a capture
     that left the window cannot silently change to another at the same index.
     Finish with a summary. Verify the feed stays readable and the composer
     disappears. Start a new swarm in the same lead session and select the
