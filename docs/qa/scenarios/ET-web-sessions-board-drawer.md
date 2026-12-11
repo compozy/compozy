@@ -31,6 +31,8 @@ parent with a running child, open a session window and switch it to Kanban (1600
 4. Drag the left edge wider, then Tab to it and press ←; reload: same width, drawer still open.
 5. Press Escape. As soon as focus returns to the card, use browser Back. The drawer must reopen
    on that session even if the close command is still in flight. Reload and verify it stays open.
+   With a previous and a next entry in browser history, have the daemon reject a drawer change.
+   The current card and URL stay put. Back and Forward must each take one step without a duplicate.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.

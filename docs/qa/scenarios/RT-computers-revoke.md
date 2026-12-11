@@ -20,6 +20,8 @@ qa_status: pending
 9. Link a fresh host over SSH without adding a sign-in session on that host. From a trusted admin device, narrow another device's scopes, revoke it, and enable device approval through the bridge. Read back the new policy locally. Confirm both link lifecycle methods return `404 route_not_remote` through the bridge.
 10. Drop a successful mint report from the control link. Restart the host and reconnect it through another Cloud replica. Confirm Cloud recovers the mint timestamp and the host waits for a lease newer than the last sequence it accepted.
 
+Before revoking access, open a signed-in desktop tab and resize it below 1024 px. Check that the phone view loads. In a fresh tab, block the phone module request and repeat the resize. The error screen must offer **Retry**. Unblock the request and select **Retry**. Verify the document reloads into the phone view and that the same account and device remain selected.
+
 E2E-006 covers revocation in both open hosted browser tabs. E2E-007 revokes the second signed-in CLI device from Settings → Account. Its `compozy computer status testhost --json` must show `device_revoked` within three seconds of the revoke response.
 
 Walk this scenario after integrating the host, controller, and hosted browser UI. `IT-072` and `IT-077` cover hosted browser authorization and stream closure in the daemon integration suite. Record timestamps and redacted event IDs in the QA report.

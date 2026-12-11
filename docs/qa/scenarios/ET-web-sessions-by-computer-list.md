@@ -28,6 +28,9 @@ Start with one empty remote computer and a new window.
 6. Confirm the empty connected computer shows "No sessions on {computer} yet." and an eligible **+**.
 7. Choose **Together**. Confirm the shared repository shows distinct project groups with computer names.
 8. Select **Group by → None**. Confirm the shared list shows a computer label on each remote row.
+   Load another page with ties in the sort field. Check that earlier rows remain visible once each,
+   including when another computer has no more pages. Under **Attention**, repeat with a page of
+   finished sessions followed by running sessions.
 9. Focus the shared repository in the topbar. Confirm the list matches the remote project by repository.
 10. Scope the window to the remote computer. Confirm the computer header and **Computers** choice disappear.
 11. Open **New session**. Confirm **Run on** uses the scoped computer.
