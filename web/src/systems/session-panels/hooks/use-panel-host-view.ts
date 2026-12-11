@@ -152,6 +152,7 @@ export function usePanelHostView({
     onTabLink,
     onOpenSession,
     sendEvent: connection.sendEvent,
+    trySendEvent: connection.trySendEvent,
     assetUrl: (asset, attempt) => extensionAssetUrl(scope, descriptor.extension, asset, attempt),
   };
 
