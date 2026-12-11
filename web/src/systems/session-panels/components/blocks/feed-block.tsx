@@ -167,7 +167,13 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
       className="relative -mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 [[data-panel-layout=feed]>&]:min-h-auto [[data-panel-layout=feed]>&_[data-slot=panel-feed-scroll]]:min-h-24 [[data-panel-layout=feed]>&_[data-slot=panel-feed-scroll]]:[contain:size]"
       data-slot="panel-feed-block"
     >
-      <div inert={trace.origin !== null} className="flex min-h-0 flex-1 flex-col">
+      <section
+        ref={trace.feedRef}
+        aria-label={trace.enabled ? "Swarm messages" : undefined}
+        className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-cyan"
+        inert={trace.origin !== null}
+        tabIndex={trace.enabled ? -1 : undefined}
+      >
         <PanelFeedToolbar feed={feed} />
         <PanelFeedFilterBar feed={feed} />
         <MarkedBand feed={feed} />
@@ -229,7 +235,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
             ) : null}
           </div>
         )}
-      </div>
+      </section>
       {trace.origin !== null ? (
         <FeedCitationTrace
           origin={trace.origin}
