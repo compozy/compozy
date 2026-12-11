@@ -52,6 +52,28 @@ function renderWindow(...initial: string[]) {
 }
 
 describe("media strip window changes", () => {
+  it("Should move the preview by keyboard and only load originals on inspection", () => {
+    renderWindow("Cart", "Order", "Receipt");
+    const region = within(screen.getByRole("region", { name: "Checkout, 3 images" }));
+    const receipt = region.getByRole("button", { name: "Receipt, 3 of 3" });
+    expect(region.getByRole("img", { name: "Receipt" })).toHaveAttribute(
+      "src",
+      "/assets/Receipt-thumb.png"
+    );
+    fireEvent.keyDown(receipt, { key: "ArrowLeft" });
+    const order = region.getByRole("button", { name: "Order, 2 of 3" });
+    expect(order).toHaveFocus();
+    expect(region.getByRole("img", { name: "Order" })).toHaveAttribute(
+      "src",
+      "/assets/Order-thumb.png"
+    );
+    expect(region.queryByRole("img", { name: "Receipt" })).toBeNull();
+    expect(document.querySelector('img[src="/assets/Order.png"]')).toBeNull();
+    fireEvent.click(region.getByRole("button", { name: "Compare" }));
+    expect(region.getByRole("img", { name: "Order" })).toHaveAttribute("src", "/assets/Order.png");
+    expect(region.getByRole("img", { name: "Cart" })).toHaveAttribute("src", "/assets/Cart.png");
+  });
+
   it("Should retain selection and swapped comparison by original and stop comparing if a side leaves", () => {
     const series = renderWindow("Cart", "Order", "Receipt");
     fireEvent.click(screen.getByRole("button", { name: "Previous capture" }));

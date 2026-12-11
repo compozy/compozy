@@ -103,8 +103,10 @@ export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts;
 export function PanelSessionRowText({
   row,
   bound,
+  compact = false,
 }: {
   row: PanelRow;
+  compact?: boolean;
   bound: Extract<PanelBoundSession, { kind: "live" | "loading" }>;
 }) {
   const facts = bound.kind === "live" ? panelSessionFacts(bound.session) : null;
@@ -122,6 +124,15 @@ export function PanelSessionRowText({
         ) : (
           <Skeleton className="h-2.5 w-14" />
         )}
+        {row.secondary_state ? (
+          <span
+            className="inline-flex min-w-0 items-center gap-2 text-meta text-muted-foreground [overflow-wrap:anywhere]"
+            data-testid={`panel-list-row-${row.id}-secondary`}
+          >
+            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-line-strong" />
+            {row.secondary_state}
+          </span>
+        ) : null}
         {facts ? (
           facts.needsYou ? (
             <Time className="ml-auto text-micro text-muted-foreground" iso={facts.lastActivity} />
@@ -130,23 +141,18 @@ export function PanelSessionRowText({
           )
         ) : null}
       </span>
-      {row.secondary_state ? (
-        <span
-          className="text-meta text-muted-foreground [overflow-wrap:anywhere]"
-          data-testid={`panel-list-row-${row.id}-secondary`}
-        >
-          {row.secondary_state}
-        </span>
-      ) : null}
       {row.subtitle ? (
         <span
-          className="line-clamp-2 text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]"
+          className={cn(
+            "text-small-body text-fg [overflow-wrap:anywhere]",
+            compact ? "truncate text-muted-foreground" : "line-clamp-2 leading-relaxed"
+          )}
           title={row.subtitle}
         >
           {row.subtitle}
         </span>
       ) : null}
-      {facts && (facts.runtime || facts.branch || row.tags?.length) ? (
+      {!compact && facts && (facts.runtime || facts.branch || row.tags?.length) ? (
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted-foreground">
           {facts.runtime ? (
             <span className="inline-flex min-w-0 items-center gap-1" title={facts.runtime}>
