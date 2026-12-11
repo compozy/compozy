@@ -15,6 +15,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/windowmanager"
 
@@ -103,18 +104,13 @@ func (d *Daemon) bootRegistryState(
 		state.profiles = profiles
 		state.deps.Profiles = profiles
 		d.providerPreStarter.SetProfileAvailabilityChecker(profiles)
-		profileName, err := profiles.ActiveProfileName(ctx)
-		if err != nil {
-			return fmt.Errorf("daemon: resolve active profile at boot: %w", err)
-		}
-		if profileName != "" {
-			if err := compozyconfig.ApplyProfileLayer(d.homePaths, profileName, &state.cfg); err != nil {
-				return fmt.Errorf("daemon: load active profile at boot: %w", err)
-			}
-			if err := state.cfg.Validate(); err != nil {
-				return fmt.Errorf("daemon: validate active profile at boot: %w", err)
-			}
-		}
+	}
+	var profileResolver activeBootProfileResolver
+	if state.profiles != nil {
+		profileResolver = state.profiles
+	}
+	if err := applyBootRuntimeProfile(ctx, d.homePaths, profileResolver, &state.cfg); err != nil {
+		return err
 	}
 	workspaceResolver, err := d.newBootWorkspaceResolver(state, registry)
 	if err != nil {
@@ -146,6 +142,40 @@ func (d *Daemon) bootRegistryState(
 		return err
 	}
 
+	return nil
+}
+
+// activeBootProfileResolver resolves the installation-wide profile whose config layer applies at
+// boot without forcing the caller to depend on the concrete profile manager.
+type activeBootProfileResolver interface {
+	ActiveProfileName(context.Context) (string, error)
+}
+
+// applyBootRuntimeProfile layers the active installation profile onto the boot config and only
+// then freezes process redaction from the effective snapshot. The order is the invariant: a
+// profile may set redact.enabled, and the process-wide snapshot must see the same value the
+// runtime reconciles, including across restarts.
+func applyBootRuntimeProfile(
+	ctx context.Context,
+	homePaths compozyconfig.HomePaths,
+	resolver activeBootProfileResolver,
+	cfg *compozyconfig.Config,
+) error {
+	if resolver != nil {
+		profileName, err := resolver.ActiveProfileName(ctx)
+		if err != nil {
+			return fmt.Errorf("daemon: resolve active profile at boot: %w", err)
+		}
+		if profileName != "" {
+			if err := compozyconfig.ApplyProfileLayer(homePaths, profileName, cfg); err != nil {
+				return fmt.Errorf("daemon: load active profile at boot: %w", err)
+			}
+			if err := cfg.Validate(); err != nil {
+				return fmt.Errorf("daemon: validate active profile at boot: %w", err)
+			}
+		}
+	}
+	redact.SnapshotEnabled(cfg.Redact.Enabled)
 	return nil
 }
 

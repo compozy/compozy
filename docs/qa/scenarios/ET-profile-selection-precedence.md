@@ -65,3 +65,10 @@ walk of this addition remains owned by the next QA cycle.
 QA continuation 2026-12-10, SHA 3760cb6748f0685d624aa16d0accabe24ebd4c8e: operator CLI observed remembered-profile runtime switching, matching config reads, default, workspace override, and distinct config hashes. Catalog isolation, workspace-profile precedence, and internal profile-lookup failure recovery remain unverified; this partial continuation does not replace the historical scenario verdict. See `docs/qa/reports/2026-12-10-profile-runtime-2231-operator-tcp.md`.
 
 QA continuation 2026-12-10, exact SHA 3760cb6748f0685d624aa16d0accabe24ebd4c8e: CLI and loopback HTTP agreed on runtime models for remembered pv1, pv2, and default; workspace override and rejection of a missing profile were observed. The CI lookup-error recovery test passed on this SHA. Distinct profile catalog, workspace-profile precedence, nonempty global runtime without a remembered selection, and live fault recovery remain unverified. The partial result does not replace the historical scenario verdict. See `docs/qa/reports/2026-12-10-profile-runtime-2231-exact.md`.
+
+QA impact 2026-12-11 (profile-runtime redaction): a remembered profile may set `[redact].enabled`.
+The daemon now freezes process redaction from the effective boot config (global base plus the
+remembered profile layer), so runtime logs and persisted event summaries follow the profile value,
+including across restarts. Automated coverage lives in
+`internal/daemon/boot_runtime_foundation_test.go` and `internal/logger/logger_test.go`; the live
+walk of this addition remains owned by the next QA cycle.
