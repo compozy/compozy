@@ -76,6 +76,9 @@ walk of this addition remains owned by the next QA cycle.
 QA impact 2026-12-11 (profile-runtime skills isolation): the remembered profile may also set
 `skills.disabled_skills`. The shared skills registry keeps the profile-free global base, and a
 profile's disabled list applies only to scopes resolved under that profile, so a workspace or
-session bound to another profile keeps its skills enabled. Automated coverage lives in
-`internal/daemon/boot_finalize_test.go`; the live walk of this addition remains owned by the next QA
-cycle.
+session bound to another profile keeps its skills enabled. Profile-only skill reads load the
+selected profile's skills settings, while live registry updates use the captured profile-free
+generation instead of rereading the global file. Automated coverage lives in
+`internal/daemon/boot_finalize_test.go`, `internal/api/core/skills_scope_test.go`, and
+`internal/daemon/settings_runtime_applier_test.go`; the live walk of this addition remains owned by
+the next QA cycle.

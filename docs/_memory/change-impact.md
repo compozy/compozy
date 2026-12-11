@@ -31,7 +31,10 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   `internal/api/core/agent_handlers_test.go` covers the global, `--profile` and workspace reads;
   `agent_conversions_test.go` pins config-get parity; `internal/cli/config_display_test.go` guards
   the CLI profile-scope read; `internal/daemon/boot_finalize_test.go` proves the registry base
-  stays profile-free and two profiles keep their skill-disabled lists isolated.
+  stays profile-free and two profiles keep their skill-disabled lists isolated;
+  `internal/api/core/skills_scope_test.go` proves a profile-only skill read applies that profile's
+  disabled list, and `internal/daemon/settings_runtime_applier_test.go` proves a live skill change
+  uses the captured profile-free generation instead of the boot loader.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -242,13 +243,29 @@ func TestResolveScopedSkillsUsesWorkspaceResolverAgentBeforeCatalog(t *testing.T
 	}
 }
 
+func newSkillScopeTestHome(t *testing.T) compozyconfig.HomePaths {
+	t.Helper()
+
+	homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+	if err != nil {
+		t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+	}
+	if err := compozyconfig.EnsureHomeLayout(homePaths); err != nil {
+		t.Fatalf("EnsureHomeLayout() error = %v", err)
+	}
+	return homePaths
+}
+
 func TestProfileOnlySkillScopePreservesProfileIdentity(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Should retain both Profile ID and name", func(t *testing.T) {
 		t.Parallel()
-		handlers := &BaseHandlers{HomePaths: compozyconfig.HomePaths{ProfilesDir: t.TempDir()}}
-		resolved := handlers.profileOnlySkillScope("profile-work", "work")
+		handlers := &BaseHandlers{HomePaths: newSkillScopeTestHome(t)}
+		resolved, err := handlers.profileOnlySkillScope("profile-work", "work")
+		if err != nil {
+			t.Fatalf("profileOnlySkillScope() error = %v", err)
+		}
 		if resolved.ProfileID != "profile-work" || resolved.ProfileName != "work" {
 			t.Fatalf(
 				"profileOnlySkillScope() identity = %q/%q, want profile-work/work",
@@ -257,6 +274,66 @@ func TestProfileOnlySkillScopePreservesProfileIdentity(t *testing.T) {
 			)
 		}
 	})
+}
+
+func TestProfileOnlySkillScopeAppliesProfileDisabledSkills(t *testing.T) {
+	t.Parallel()
+
+	homePaths := newSkillScopeTestHome(t)
+	profileName := "work"
+	profileDir := filepath.Join(homePaths.ProfilesDir, profileName)
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(profile dir) error = %v", err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(profileDir, compozyconfig.ConfigName),
+		[]byte("[skills]\ndisabled_skills = [\"review\"]\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("WriteFile(profile config) error = %v", err)
+	}
+	skillDir := filepath.Join(homePaths.SkillsDir, "review")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(skill dir) error = %v", err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(skillDir, "SKILL.md"),
+		[]byte("---\nname: review\ndescription: Review\n---\nbody\n"),
+		0o644,
+	); err != nil {
+		t.Fatalf("WriteFile(skill) error = %v", err)
+	}
+	base := compozyconfig.DefaultWithHome(homePaths)
+	registry := skills.NewRegistry(skills.RegistryConfig{
+		GlobalSkillRoots: compozyconfig.ResolveGlobalSkillRoots(&base.Skills, homePaths),
+	})
+	if err := registry.LoadAll(t.Context()); err != nil {
+		t.Fatalf("LoadAll() error = %v", err)
+	}
+	handlers := &BaseHandlers{HomePaths: homePaths, SkillsRegistry: registry}
+	resolved, err := handlers.profileOnlySkillScope("profile-work", profileName)
+	if err != nil {
+		t.Fatalf("profileOnlySkillScope() error = %v", err)
+	}
+	if got, want := resolved.Config.Skills.DisabledSkills, []string{"review"}; !slices.Equal(got, want) {
+		t.Fatalf("profileOnlySkillScope() DisabledSkills = %#v, want %#v", got, want)
+	}
+	request := httptest.NewRequestWithContext(
+		t.Context(), "GET", "/api/skills?profile="+profileName, http.NoBody,
+	)
+	got, err := handlers.resolveScopedSkills(&gin.Context{Request: request}, resolved, "")
+	if err != nil {
+		t.Fatalf("resolveScopedSkills() error = %v", err)
+	}
+	for _, skill := range got {
+		if skill != nil && skill.Meta.Name == "review" {
+			if skill.Enabled {
+				t.Fatal("review stayed enabled, want the selected profile to disable it")
+			}
+			return
+		}
+	}
+	t.Fatal("review skill not found in the profile-only projection")
 }
 
 type projectedSkillAgentFixture struct {
