@@ -6,7 +6,8 @@
 // a keyboard-reachable List view, pressed rows and an Open session action on the selected node,
 // with the producer's technical detail folded under Technical details. Nodes and lanes show their
 // `short_label` and keep the full name for the tooltip and detail; running lane work draws to the
-// live edge.
+// live edge. In a paired activity view, inspection is local. Seeking and directed link
+// selection send precise program events scoped to the owning block.
 // Boundary IN: registry, block view, renderers and adapters with the shared wire fixtures, the
 // graph canvas library mocked at its render boundary.
 // Boundary OUT: transport and frames (panel session suite), component internals (packages/ui).
@@ -68,6 +69,60 @@ function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> =
     </UIProvider>
   );
 }
+
+const ACTIVITY_NODES = [
+  { id: "api", title: "API", session_id: "session-api" },
+  { id: "web", title: "Web" },
+];
+
+const ACTIVITY_TIMELINE: PanelBlock = {
+  type: "timeline",
+  id: "turns",
+  replay: true,
+  range: { from: 1000, to: 11000 },
+  lanes: ACTIVITY_NODES,
+  spans: [
+    {
+      id: "t1",
+      lane: "api",
+      from: 2000,
+      to: 9000,
+      label: "Build",
+      tone: "failed",
+      detail: "Compiler error",
+    },
+    { id: "t2", lane: "web", from: 7000, tone: "working", label: "Review" },
+  ],
+  marks: [
+    { lane: "api", at: 3000, ref: "12" },
+    { lane: "api", at: 3000, ref: "13" },
+  ],
+};
+
+const ACTIVITY_VIEWS: PanelBlock = {
+  type: "tabs",
+  label: "Activity view",
+  tabs: [
+    { id: "lanes", title: "Lanes", blocks: [ACTIVITY_TIMELINE] },
+    {
+      id: "graph",
+      title: "Graph",
+      blocks: [
+        {
+          id: "links",
+          type: "graph",
+          table_label: "Mentions",
+          nodes: ACTIVITY_NODES,
+          edges: [
+            { from: "api", to: "web", weight: 1 },
+            { from: "web", to: "api", weight: 2 },
+            { from: "web", to: "api", weight: 3 },
+          ],
+        },
+      ],
+    },
+  ],
+};
 
 const SHORT_BUDGET_BLOCK: PanelBlock = {
   ...VISUALIZATION_FIXTURES.budget_meter,
@@ -318,6 +373,90 @@ describe("visualization block renderers", () => {
     expect(sendEvent).toHaveBeenLastCalledWith("replay", [
       { block: "trace", at: 11000, live: true },
     ]);
+  });
+
+  it("Should preview, pin and step between coincident events without moving replay", () => {
+    const sendEvent = vi.fn();
+    const onOpenSession = vi.fn();
+    renderBlocks([ACTIVITY_VIEWS], { sendEvent, onOpenSession });
+    const build = screen.getByRole("button", { name: /^API: Build, Failed/ });
+    const details = screen.getByRole("region", { name: "Event details" });
+    fireEvent.focus(build);
+    expect(details).toHaveTextContent("Compiler error");
+    expect(details).toHaveTextContent("7s");
+    fireEvent.keyDown(build, { key: "ArrowRight" });
+    const mark = screen.getByRole("button", { name: /^API: #12/ });
+    expect(mark).toHaveFocus();
+    fireEvent.keyDown(mark, { key: "Home" });
+    expect(build).toHaveFocus();
+    fireEvent.click(build);
+    fireEvent.blur(build);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /^Web: Review/ }));
+    expect(build).toHaveAttribute("aria-pressed", "true");
+    expect(details).toHaveTextContent("Build");
+    fireEvent.click(within(details).getByRole("button", { name: "Open session" }));
+    expect(onOpenSession).toHaveBeenCalledWith("session-api");
+    const next = within(details).getByRole("button", { name: "Next event" });
+    fireEvent.click(next);
+    expect(details).toHaveTextContent("#12");
+    fireEvent.click(next);
+    expect(details).toHaveTextContent("#13");
+    expect(sendEvent).not.toHaveBeenCalled();
+    fireEvent.click(within(details).getByRole("button", { name: "Jump here" }));
+    expect(sendEvent).toHaveBeenCalledWith("replay", [{ block: "turns", at: 3000, live: false }]);
+    expect(screen.queryByRole("button", { name: /^Web: Review/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^API: Build, Active/ })).toBeVisible();
+    fireEvent.keyDown(within(details).getByRole("button", { name: "Unpin event" }), {
+      key: "Escape",
+    });
+    expect(within(details).getByRole("button", { name: "Pin event" })).toBeVisible();
+  });
+
+  it("Should keep window navigation separate from replay, including at an empty playhead", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          ...ACTIVITY_TIMELINE,
+          lanes: [],
+          playhead: 1000,
+          window: { first: 41, last: 80, total: 125, has_earlier: true },
+        },
+      ],
+      { sendEvent }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("range", [{ block: "turns", first: 1, last: 40 }]);
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("range", [{ block: "turns", first: 81, last: 120 }]);
+    fireEvent.click(screen.getByRole("button", { name: "End" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("replay", [
+      { block: "turns", at: 11000, live: true },
+    ]);
+  });
+
+  it("Should keep the busiest direction distinct from its reply across graph and table", async () => {
+    const sendEvent = vi.fn();
+    renderBlocks([ACTIVITY_VIEWS], { sendEvent });
+    const views = within(screen.getByRole("group", { name: "Activity view" }));
+    fireEvent.click(views.getByRole("button", { name: "Graph" }));
+    const links = within(await screen.findByRole("region", { name: "Top links" }));
+    const busiest = links.getByRole("button", { name: "Web to API, 5 mentions" });
+    expect(links.getAllByRole("button")[0]).toBe(busiest);
+    fireEvent.click(busiest);
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "links", edge: { from: "web", to: "api" } },
+    ]);
+    fireEvent.click(views.getByRole("button", { name: "Table" }));
+    const table = within(screen.getByRole("table", { name: "Mentions" }));
+    expect(table.getByRole("button", { name: "Web" })).toHaveAttribute("aria-pressed", "true");
+    const reply = table.getByRole("button", { name: "API" });
+    fireEvent.click(reply);
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "links", edge: { from: "api", to: "web" } },
+    ]);
+    fireEvent.keyDown(reply, { key: "Escape" });
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "links" }]);
   });
 
   it("Should draw the activity log", () => {

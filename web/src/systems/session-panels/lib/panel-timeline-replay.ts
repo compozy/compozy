@@ -1,4 +1,4 @@
-import type { LaneChartSpan } from "@compozy/ui";
+import type { LaneChartMark, LaneChartSpan } from "@compozy/ui";
 
 const clock = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
@@ -31,4 +31,51 @@ export function replayConcurrency(spans: readonly LaneChartSpan[], from: number,
       return { at, active };
     });
   return { points, active, peak };
+}
+
+export interface ReplayEntry {
+  key: string;
+  lane: string;
+  at: number;
+  end?: number;
+  tone: LaneChartSpan["tone"] | "neutral";
+  label: string;
+  detail?: string;
+}
+
+/** Rebuild the inspector from this frame. A pin retains identity, never a stale duration or outcome. */
+export function replayEntries(
+  spans: readonly LaneChartSpan[],
+  marks: readonly LaneChartMark[],
+  from: number,
+  cursor: number
+) {
+  const entries: ReplayEntry[] = [];
+  for (const span of spans) {
+    const at = Date.parse(span.from);
+    const end = Date.parse(span.to);
+    const open = span.open || end > cursor;
+    if (at > cursor || (!open && end < from)) continue;
+    entries.push({
+      key: JSON.stringify([span.lane, span.id, at]),
+      lane: span.lane,
+      at,
+      end: open ? cursor : Math.max(at, end),
+      tone: open && (span.tone === "done" || span.tone === "failed") ? "running" : span.tone,
+      label: span.label || "Turn",
+      detail: !span.open && end > cursor ? undefined : span.note,
+    });
+  }
+  for (const mark of marks) {
+    const at = Date.parse(mark.at);
+    if (at < from || at > cursor) continue;
+    entries.push({
+      key: JSON.stringify([mark.lane, mark.id, at, "mark"]),
+      lane: mark.lane,
+      at,
+      label: mark.label,
+      tone: mark.tone ?? "neutral",
+    });
+  }
+  return entries.sort((a, b) => a.at - b.at);
 }
