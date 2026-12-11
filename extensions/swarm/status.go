@@ -3,11 +3,7 @@ package swarm
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"slices"
-	"time"
 
-	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -24,6 +20,8 @@ type statusInput struct {
 type listInput struct {
 	State   string `json:"state,omitempty"`
 	SwarmID string `json:"swarm_id,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+	Cursor  string `json:"cursor,omitempty"`
 }
 
 type counts struct {
@@ -40,6 +38,7 @@ type swarmSummary struct {
 	State         string `json:"state"`
 	LeadSessionID string `json:"lead_session_id"`
 	Counts        counts `json:"counts"`
+	ReadOnly      bool   `json:"read_only,omitempty"`
 }
 
 type statusResult struct {
@@ -57,13 +56,16 @@ type statusResult struct {
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
 	createdAt     string
 	finalSummary  string
+	memberUsage   map[string]contracts.SessionUsage
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string
 }
 
 type listResult struct {
-	Swarms []swarmSummary `json:"swarms"`
+	Swarms     []swarmSummary `json:"swarms"`
+	ReadOnly   bool           `json:"read_only,omitempty"`
+	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
 type assignment struct {
@@ -90,6 +92,7 @@ type usage struct {
 	MissingMembers []string `json:"missing_members,omitempty"`
 	cost           float64
 	costCurrency   string
+	costEstimate   bool
 }
 
 type keptWorktree struct {
@@ -130,41 +133,33 @@ type memberSummary struct {
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
 	a, err := c.actor(ctx)
 	if err != nil {
+		if c.db.readOnly {
+			return readOnlySwarmStatus(input.SwarmID), nil
+		}
 		return statusResult{}, err
 	}
 	id, err := resolveSwarm(a, input.SwarmID)
 	if err != nil {
-		return statusResult{}, err
-	}
-	summary, err := refreshStatus(ctx, c, id)
-	if err != nil {
-		slog.WarnContext(ctx, "Could not refresh swarm status", "swarm_id", id, "error", err)
-	}
-	r, err := readStatus(ctx, c.db, id)
-	if err != nil {
-		return statusResult{}, err
-	}
-	r.Usage = usageForStatus(summary, r.Members)
-	if r.State == stateFinished && len(r.KeptWorktrees) == 0 {
-		return r, nil
-	}
-	catalog, err := annotatedSessions(ctx, c, id)
-	if err != nil {
-		if r.State == stateFinished {
-			slog.WarnContext(ctx, "Could not refresh kept swarm worktrees", "swarm_id", id, "error", err)
-			return r, nil
+		if c.db.readOnly {
+			return readOnlySwarmStatus(input.SwarmID), nil
 		}
 		return statusResult{}, err
 	}
-	r.KeptWorktrees = slices.DeleteFunc(r.KeptWorktrees, func(wt keptWorktree) bool {
-		return removedKeptWorktree(ctx, c, wt, catalog[wt.sessionID])
-	})
-	if r.State == stateFinished {
-		return r, nil
+	r, err := readStatus(ctx, c.db, id)
+	if err != nil {
+		if c.db.readOnly {
+			return readOnlySwarmStatus(id), nil
+		}
+		return statusResult{}, err
 	}
-	r.applySessionActivity(catalog)
+	r.applySessionActivity(nil)
 	r.Counts.NeedsOperator = operatorAttention(r).count
 	return r, nil
+}
+
+func readOnlySwarmStatus(id string) statusResult {
+	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}
+	return statusResult{swarmSummary: summary}
 }
 
 func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {
@@ -204,35 +199,6 @@ func loadBlockedOn(members []memberSummary) {
 			}
 		}
 	}
-}
-
-func removedKeptWorktree(ctx context.Context, c call, wt keptWorktree, row contracts.AnnotatedSessionSummary) bool {
-	// A deleted session also loses the ownership receipt needed for this read.
-	if !row.Archived || wt.worktreeID == "" {
-		return false
-	}
-	var result contracts.WorktreesGetResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
-		WorkspaceID: c.workspace, WorktreeID: wt.worktreeID,
-	}, &result)
-	code, _ := hostError(err)
-	return code == codeWorktreeNotFound
-}
-
-func refreshStatus(ctx context.Context, c call, id string) (usageCheck, error) {
-	unlock, err := c.db.lockLifecycle(ctx, id)
-	if err != nil {
-		return usageCheck{}, err
-	}
-	defer unlock()
-	if _, err := messageSwarmState(ctx, c.db, id); err != nil {
-		return usageCheck{}, err
-	}
-	summary, err := readSwarmUsage(ctx, c, id)
-	if err == nil {
-		err = checkSpendLimit(ctx, c, id, &summary.totalTokens)
-	}
-	return summary, errors.Join(err, refreshWakeStatuses(ctx, c, id, ""), sendWakeNotice(ctx, c, id, time.Now()))
 }
 
 func (c *counts) countActivity(current string) {
@@ -284,18 +250,24 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 	if input.State != "" && input.State != stateOpen && input.State != statePaused && input.State != stateFinished {
 		return result, invalid("state", "use open, paused, or finished")
 	}
-	entries, err := listSwarms(ctx, c.db, input)
+	limit, cursor, err := decodeSwarmListQuery(input)
 	if err != nil {
 		return result, err
 	}
-	if input.SwarmID != "" && len(entries) == 0 && input.State == "" {
+	entries, next, err := listSwarms(ctx, c.db, input, limit, cursor)
+	if c.db.readOnly {
+		if entries == nil {
+			entries = []swarmSummary{}
+		}
+		return listResult{Swarms: entries, ReadOnly: true, NextCursor: next}, nil
+	}
+	if err != nil {
+		return result, err
+	}
+	if input.SwarmID != "" && len(entries) == 0 && input.State == "" && input.Cursor == "" {
 		return result, swarmNotFound()
 	}
 	if input.State != stateFinished && len(entries) > 0 {
-		catalog, err := annotatedSessions(ctx, c, input.SwarmID)
-		if err != nil {
-			return result, err
-		}
 		for i := range entries {
 			if entries[i].State == stateFinished {
 				continue
@@ -304,13 +276,14 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 			if err != nil {
 				return result, err
 			}
-			r.applySessionActivity(catalog)
+			r.applySessionActivity(nil)
 			r.Counts.NeedsOperator = operatorAttention(r).count
 			entries[i].Counts = r.Counts
 		}
 	}
 
 	result.Swarms = entries
+	result.NextCursor = next
 	return result, nil
 }
 

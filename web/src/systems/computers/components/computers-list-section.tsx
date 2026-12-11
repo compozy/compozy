@@ -1,13 +1,5 @@
 import { useState } from "react";
-import {
-  CloudOff,
-  ExternalLink,
-  Laptop,
-  Plus,
-  RefreshCw,
-  Sparkles,
-  TriangleAlert,
-} from "@compozy/ui/icons";
+import { CloudOff, Laptop, Plus, RefreshCw, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
 import {
   Alert,
@@ -24,8 +16,6 @@ import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import type { AccountStateFixture, ComputerFixture } from "../mocks/remote-computers-types";
 import { ComputerRow } from "./computer-row";
-
-const COMPOZY_STATUS_URL = "https://status.compozy.com";
 
 type ComputerFilter = "all" | "connected" | "offline" | "disabled";
 
@@ -71,21 +61,10 @@ export function ComputersBanners({
           <CloudOff aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
             <span>Can&apos;t reach Compozy Cloud.</span>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button onClick={onRetryCloud} size="xs" type="button" variant="secondary">
-                <RefreshCw aria-hidden="true" />
-                Try again
-              </Button>
-              <a
-                className="inline-flex h-6 items-center gap-1 rounded-sm px-2 text-eyebrow font-medium text-fg hover:bg-surface-2"
-                href={COMPOZY_STATUS_URL}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Status
-                <ExternalLink aria-hidden="true" className="size-3" />
-              </a>
-            </div>
+            <Button onClick={onRetryCloud} size="xs" type="button" variant="secondary">
+              <RefreshCw aria-hidden="true" />
+              Try again
+            </Button>
           </AlertTitle>
           <AlertDescription>
             Local work is unaffected. Computers reachable over LAN or SSH stay connected.

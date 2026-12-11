@@ -66,8 +66,8 @@ func (s *Service) discardOpeningLiveView(v *viewSession) {
 	s.viewSessionMu.Unlock()
 }
 
-func (s *Service) armLiveIdleLocked(v *viewSession) {
-	if v.isTranscript() && len(v.subscribers) == 0 && v.idleTimer == nil {
+func (s *Service) armViewIdleLocked(v *viewSession) {
+	if (v.isTranscript() || v.panel != nil) && len(v.subscribers) == 0 && v.idleTimer == nil {
 		v.idleTimerVersion++
 		version := v.idleTimerVersion
 		v.idleDeadline = s.now().Add(liveViewIdle)
@@ -88,10 +88,14 @@ func (s *Service) expireLiveViewTimer(id string, version uint64) {
 		s.viewSessionMu.Unlock()
 		return
 	}
-	s.detachViewSessionLocked(v, liveIdleReason)
+	reason := liveIdleReason
+	if v.panel != nil {
+		reason = "panel_idle"
+	}
+	s.detachViewSessionLocked(v, reason)
 	s.viewSessionMu.Unlock()
-	if err := s.finishViewSessionClose(v, liveIdleReason); err != nil {
-		s.logger.Warn("close idle transcript view", "view_session", v.id, "error", err)
+	if err := s.finishViewSessionClose(v, reason); err != nil {
+		s.logger.Warn("close idle view", "view_session", v.id, "error", err)
 	}
 }
 

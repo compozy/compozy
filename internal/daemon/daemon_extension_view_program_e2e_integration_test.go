@@ -66,6 +66,17 @@ func TestDaemonE2EExtensionViewProgramFixture(t *testing.T) {
 		clientB := registerViewProgramClient(t, ctx, harness, "view-client-b")
 		openedA := openViewProgram(t, ctx, harness, clientA.AttachmentToken, nil)
 		openedB := openViewProgram(t, ctx, harness, clientB.AttachmentToken, nil)
+		reserved := make([]compozycontract.CmdPaletteViewSessionOpenResponse, 0, 2)
+		for _, partition := range []windowmanager.WorkspaceID{
+			windowmanager.GlobalDesktopWorkspaceID, windowmanager.UserDesktopWorkspaceID,
+		} {
+			workspace := string(partition)
+			client := registerViewProgramClientInWorkspace(ctx, t, harness, workspace, "view-client-"+workspace)
+			reserved = append(
+				reserved,
+				openViewProgramInWorkspace(ctx, t, harness, workspace, client.AttachmentToken, nil),
+			)
+		}
 		if openedA.ViewSession == openedB.ViewSession || openedA.StreamToken == openedB.StreamToken {
 			t.Fatalf("two client sessions share identity: A=%#v B=%#v", openedA, openedB)
 		}
@@ -133,6 +144,9 @@ func TestDaemonE2EExtensionViewProgramFixture(t *testing.T) {
 			"extension", "disable", viewProgramFixtureExtensionName, "-o", "json",
 		)
 		assertViewProgramSessionGone(t, ctx, harness, openedB)
+		for _, opened := range reserved {
+			assertViewProgramSessionGone(t, ctx, harness, opened)
+		}
 		runExtensionAuthoringCLI(
 			t, ctx, harness, &enabled,
 			"extension", "enable", viewProgramFixtureExtensionName, "-o", "json",
@@ -172,9 +186,16 @@ func registerViewProgramClient(
 	clientID string,
 ) compozycontract.WindowManagerClientView {
 	t.Helper()
-	path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/window-manager/clients"
+	return registerViewProgramClientInWorkspace(ctx, t, harness, harness.WorkspaceID, clientID)
+}
+
+func registerViewProgramClientInWorkspace(
+	ctx context.Context, t *testing.T, harness *e2etest.RuntimeHarness, workspace, clientID string,
+) compozycontract.WindowManagerClientView {
+	t.Helper()
+	path := "/api/workspaces/" + url.PathEscape(workspace) + "/window-manager/clients"
 	request := compozycontract.WindowManagerClientRegistration{
-		WorkspaceID: windowmanager.WorkspaceID(harness.WorkspaceID),
+		WorkspaceID: windowmanager.WorkspaceID(workspace),
 		ClientID:    windowmanager.ClientID(clientID),
 		Kind:        windowmanager.ClientKindBrowser,
 		Context:     compozycontract.WindowManagerClientContextInput{WorkspaceTrusted: true},
@@ -195,11 +216,18 @@ func openViewProgram(
 	args map[string]any,
 ) compozycontract.CmdPaletteViewSessionOpenResponse {
 	t.Helper()
+	return openViewProgramInWorkspace(ctx, t, harness, harness.WorkspaceID, token, args)
+}
+
+func openViewProgramInWorkspace(
+	ctx context.Context, t *testing.T, harness *e2etest.RuntimeHarness, workspace, token string, args map[string]any,
+) compozycontract.CmdPaletteViewSessionOpenResponse {
+	t.Helper()
 	var opened compozycontract.CmdPaletteViewSessionOpenResponse
 	doViewProgramJSON(
 		t, ctx, harness, http.MethodPost,
 		"/api/cmd-palette/views/ext.notes-ts.browser/open",
-		compozycontract.CmdPaletteViewSessionOpenRequest{Workspace: harness.WorkspaceID, Args: args},
+		compozycontract.CmdPaletteViewSessionOpenRequest{Workspace: workspace, Args: args},
 		token, http.StatusOK, &opened,
 	)
 	if opened.ViewSession == "" || opened.StreamToken == "" || opened.FirstFrame.Revision == "" {
@@ -404,6 +432,7 @@ func doViewProgramJSON(
 	token string,
 	wantStatus int,
 	result any,
+	clientWorkspace ...string,
 ) {
 	t.Helper()
 	var body io.Reader
@@ -421,6 +450,9 @@ func doViewProgramJSON(
 	request.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		request.Header.Set("X-Compozy-Client-Token", token)
+	}
+	if len(clientWorkspace) > 0 {
+		request.Header.Set("X-Compozy-Client-Workspace", clientWorkspace[0])
 	}
 	response, err := harness.HTTPClient.Do(request)
 	if err != nil {

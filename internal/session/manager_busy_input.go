@@ -294,51 +294,6 @@ func (m *Manager) submitBusyPreparedPrompt(
 	}
 }
 
-// CancelQueuedPrompt cancels one pending busy-input queue entry.
-func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryID string) (SendPromptResult, error) {
-	if m == nil {
-		return SendPromptResult{}, errors.New("session: manager is required")
-	}
-	if ctx == nil {
-		return SendPromptResult{}, errors.New("session: cancel queued prompt context is required")
-	}
-	if m.inputQueue == nil {
-		return SendPromptResult{}, errors.New("session: input queue is not configured")
-	}
-	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	defer releaseMove()
-	session, err := m.lookupPromptSession(ctx, id)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	entry, err := m.inputQueue.Cancel(ctx, session.ID, queueEntryID)
-	if err != nil {
-		return SendPromptResult{}, err
-	}
-	m.emitTranscriptMarker(
-		ctx,
-		session,
-		session.CurrentTurnID(),
-		transcript.MarkerPromptDropped,
-		"Queued input canceled by operator.",
-		queueEntryEvidence(entry.ID, entry.SessionGeneration, entry.Status, entry.Mode, 0),
-	)
-	m.publishSubagentWakeCanceled(ctx, &entry)
-	if service := m.ReplyWatches(); service != nil {
-		service.OnQueueEntryTerminal(ctx, &entry)
-	}
-	return SendPromptResult{
-		Status:          store.SessionPromptResultStatusCanceled,
-		Mode:            BusyInputMode(entry.Mode),
-		Delivery:        store.SessionInputDeliveryNone,
-		QueueEntryID:    entry.ID,
-		QueueGeneration: entry.SessionGeneration,
-	}, nil
-}
-
 func (m *Manager) stageSteerPrompt(
 	ctx context.Context,
 	session *Session,

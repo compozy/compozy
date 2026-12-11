@@ -95,6 +95,7 @@ func (g *SessionRepo) PageSessions(
 	}
 	singleQuery := query.SkipTotal &&
 		(query.Folder == "" || len(query.ExcludeIDs) == 0) &&
+		!needsCatalogOverlayMains(&query) &&
 		!sessionCatalogPinnedSort(query)
 	if singleQuery {
 		page.Sessions, err = querySessionCatalogRows(ctx, g.readDB, query, where, args)
@@ -113,11 +114,8 @@ func (g *SessionRepo) PageSessions(
 		joinCleanupError(&err, rollbackTx(tx, "session catalog page"))
 	}()
 
-	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
-		page.FolderMemberIDs, err = readSessionCatalogFolderOverlay(ctx, tx, query)
-		if err != nil {
-			return store.SessionCatalogPage{}, err
-		}
+	if err := readSessionCatalogPageOverlay(ctx, tx, &query, &page); err != nil {
+		return store.SessionCatalogPage{}, err
 	}
 	if !query.SkipTotal {
 		if err := countSessionCatalogPage(ctx, tx, query, where, args, &page); err != nil {
@@ -140,6 +138,29 @@ func (g *SessionRepo) PageSessions(
 		return store.SessionCatalogPage{}, fmt.Errorf("store: commit session catalog page transaction: %w", err)
 	}
 	return page, nil
+}
+
+func readSessionCatalogPageOverlay(
+	ctx context.Context,
+	tx *sql.Tx,
+	query *store.SessionCatalogPageQuery,
+	page *store.SessionCatalogPage,
+) error {
+	if needsCatalogOverlayMains(query) {
+		mains, err := readCatalogOverlayMains(ctx, tx, query.ExcludeIDs)
+		if err != nil {
+			return err
+		}
+		page.OverlayMains = mains
+	}
+	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
+		members, err := readSessionCatalogFolderOverlay(ctx, tx, *query)
+		if err != nil {
+			return err
+		}
+		page.FolderMemberIDs = members
+	}
+	return nil
 }
 
 func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
@@ -312,7 +333,7 @@ func sessionCatalogPageFilters(
 	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
-	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)
+	where, args, err := appendSessionCatalogListFacets(where, args, &query)
 	if err != nil {
 		return nil, nil, err
 	}

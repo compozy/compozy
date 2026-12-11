@@ -910,7 +910,7 @@ window `stalled` (reason `watch_source_silence`). Watch sources are extension-de
 
 ## Agent-led spec delivery
 
-`spec-cycle` is resource-only and ships no Loops or tool provider. Use `spec_conductor` for spec delivery, `orchestrator` for small work, and `reviewer` followed by `code_implementer` for remediation. Removed Loop/tool references fail where invoked; existing task files and saved overrides remain intact. Agent procedures own session monitoring and recovery.
+`spec-cycle` ships no Loops. Its extension process provides only the Spec Cycle panel tools `ext__spec_cycle__attach` and `ext__spec_cycle__panel_read` (see `references/session-panels.md`). Use `spec_conductor` for spec delivery, `orchestrator` for small work, and `reviewer` followed by `code_implementer` for remediation. Removed Loop/tool references fail where invoked; existing task files and saved overrides remain intact. Agent procedures own session monitoring and recovery.
 
 Scheduled watch Loops default to `catch_up_policy: coalesce`; other scheduled Loops default to
 `skip_missed`. Explicit recurring schedule policies are `skip_missed`, `coalesce`, `replay`, and

@@ -30,12 +30,17 @@ func buildEventQuerySQL(columns string, query store.EventQuery) (string, []any, 
 	}
 
 	baseQuery := "SELECT " + projection + " FROM events"
+	if query.BeforeSequence > 0 && !query.Since.IsZero() && !query.Until.IsZero() {
+		// A bounded sequence cursor must advance without sorting the whole time window again.
+		baseQuery += " INDEXED BY idx_events_sequence"
+	}
 	where, args := store.BuildClauses(
 		store.StringClause("id", query.ID),
 		store.StringClause("type", query.Type),
 		store.StringClause("agent_name", query.AgentName),
 		store.StringClause("turn_id", query.TurnID),
 		store.TimeClause("timestamp", ">=", query.Since),
+		store.TimeClause("timestamp", "<", query.Until),
 		store.Int64Clause("sequence", ">", query.AfterSequence),
 		store.Int64Clause("sequence", "<", query.BeforeSequence),
 	)

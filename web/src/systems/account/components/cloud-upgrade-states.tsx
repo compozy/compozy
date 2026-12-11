@@ -22,7 +22,6 @@ import { ACCOUNT_PRO_PLAN_OPTIONS } from "@/systems/computers/mocks/remote-compu
 import {
   CLOUD_DOWNLOAD_URL,
   CLOUD_OPEN_APP_URL,
-  CLOUD_STATUS_URL,
   CLOUD_SUPPORT_EMAIL,
 } from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
 
@@ -376,13 +375,9 @@ export function CloudUpgradeAlreadyProView({
 
 export interface CloudUpgradeUnavailableViewProps {
   onTryAgain?: () => void;
-  onOpenStatus?: () => void;
 }
 
-export function CloudUpgradeUnavailableView({
-  onTryAgain,
-  onOpenStatus,
-}: CloudUpgradeUnavailableViewProps) {
+export function CloudUpgradeUnavailableView({ onTryAgain }: CloudUpgradeUnavailableViewProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-center gap-3 pt-1 text-center">
@@ -397,7 +392,7 @@ export function CloudUpgradeUnavailableView({
             Can&apos;t reach Compozy Cloud
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-            Local work is unaffected. Try again in a moment, or check the status page for updates.
+            Local work is unaffected. Try again in a moment.
           </p>
         </div>
       </div>
@@ -406,22 +401,6 @@ export function CloudUpgradeUnavailableView({
         <Button className="w-full" onClick={onTryAgain} size="cta-lg" type="button">
           <RefreshCw aria-hidden="true" className="size-3.5" />
           <span>Try again</span>
-        </Button>
-        <Button
-          className="w-full"
-          onClick={() => {
-            if (onOpenStatus) {
-              onOpenStatus();
-            } else if (typeof window !== "undefined") {
-              window.open(CLOUD_STATUS_URL, "_blank", "noreferrer");
-            }
-          }}
-          size="cta-lg"
-          type="button"
-          variant="secondary"
-        >
-          <span>Status</span>
-          <ExternalLink aria-hidden="true" className="size-3.5" />
         </Button>
       </div>
     </div>

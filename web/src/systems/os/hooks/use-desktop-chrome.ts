@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useAtom } from "@xstate/store-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useProfileReadScope } from "@/systems/profiles";
 import { useSession } from "@/systems/session";
@@ -108,6 +108,10 @@ export function useDesktopChrome(
   });
   const globalShortcuts = useGlobalShortcutReconciliation(configQuery.data?.globalShortcuts);
   const [manager] = useState(() => new WindowManagerRuntime(queryClient));
+  const reregisterClient = useEffectEvent(() =>
+    client.reregister(clientRestore(manager.getState().client))
+  );
+  const recoverClient = useRef<((rejectedToken: string) => void) | null>(null);
   const [terminalClose] = useState(() => new TerminalWindowClose());
   const [unsavedClose] = useState(() => new UnsavedWindowClose());
   // All projects reaches the terminal guard as itself, not as a missing project:
@@ -146,7 +150,23 @@ export function useDesktopChrome(
     projection: manager.projectionAtom,
     manager,
     coordinator: new RoutingCoordinator(manager, bridge.port, entries),
+    recoverClient: rejectedToken => recoverClient.current?.(rejectedToken),
   }));
+  useEffect(() => {
+    let lastRejected = "";
+    recoverClient.current = rejectedToken => {
+      if (
+        lastRejected !== rejectedToken &&
+        manager.getState().clientAttachmentToken === rejectedToken
+      ) {
+        lastRejected = rejectedToken;
+        reregisterClient();
+      }
+    };
+    return () => {
+      recoverClient.current = null;
+    };
+  }, [manager]);
   // Every history change reaches the ledger as it happens, before the router reports its route.
   useEffect(() => connectRouterEntries(router, bridge, entries), [router, bridge, entries]);
   const focusedSessionId = useAtom(manager.projectionAtom, selectFocusedSessionId);
@@ -178,7 +198,7 @@ export function useDesktopChrome(
   );
 
   useEffect(() => {
-    if (activeWorkspaceId === null) {
+    if (activeWorkspaceId === null || client.clientId === "") {
       manager.unbind();
       return undefined;
     }

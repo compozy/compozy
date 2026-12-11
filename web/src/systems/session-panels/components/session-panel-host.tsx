@@ -1,14 +1,16 @@
-import { ConfirmDialog } from "@compozy/ui";
+import { cn, ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import type { PanelScope } from "../adapters/session-panels-api";
+import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { panelSignalTone } from "../lib/panel-format";
 import { hasRosterList } from "../lib/panel-member-roster";
+import { hasPanelVisualizations } from "../lib/panel-tree";
 import type { PanelPhase } from "../lib/panel-session";
 import {
   PANEL_HOST_CAPABILITIES,
@@ -46,7 +48,7 @@ function blockedPhase(phase: PanelPhase): "timeout" | "mismatch" | "missing" | "
 export interface SessionPanelHostProps {
   scope: PanelScope;
   descriptor: PanelDescriptor;
-  attachmentToken: string;
+  attachment: PanelAttachmentSource;
   /** The tab stored for this panel in the session's right region. */
   activeTab?: string;
   onSelectTab: (tab: string) => void;
@@ -110,9 +112,9 @@ function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
 /**
  * The panel body: the tab on screen, then the tree's root blocks. A tab whose list sets the
  * `roster` hint draws its lists as a roster with list and grid views; the extension name never
- * selects a presentation (ADR-001 decision 5, ADR-006).
+ * selects a presentation (ADR-001 decision 5, ADR-006). Pure, so stories draw a fixture tree.
  */
-function PanelHostBody({
+export function PanelHostBody({
   tree,
   currentTab,
   citationKey,
@@ -124,8 +126,20 @@ function PanelHostBody({
   citationKey: string | number | undefined;
 }) {
   const showMembers = currentTab ? hasRosterList(currentTab.blocks) : false;
+  // A tab of rich visualizations reads as a story: a larger sentence, wider padding, 28 px
+  // sections and no dividers (`_uiux.md` density calibration). The blocks decide, never the name.
+  const story = currentTab ? hasPanelVisualizations(currentTab.blocks) : false;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 flex-col",
+        story
+          ? "@container/panel-body gap-7 px-4 py-5 @min-[26rem]/panel-body:px-6 [&>[data-slot=panel-text-block]:first-child_span]:text-body"
+          : "gap-3 px-4 py-3"
+      )}
+      data-density={story ? "story" : undefined}
+      data-revision={revision}
+    >
       {currentTab && showMembers ? (
         <PanelBlockBoundary blockType="list" key={tree.header?.id}>
           <MemberRoster blocks={currentTab.blocks} />

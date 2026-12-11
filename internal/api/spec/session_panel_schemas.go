@@ -51,6 +51,10 @@ func normalizePanelSchema(t reflect.Type, schema *openapi3.Schema) {
 		setPanelSchemaArray(schema, "blocks", "PanelBlock")
 		setPanelSchemaArray(schema, "tabs", "PanelTab")
 	case reflect.TypeFor[extensionprotocol.PanelBlock]():
+		schema.Description = "Fields are selected by type. The stage_track, critical_path, budget_meter, dag, " +
+			"activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types " +
+			"require a fallback to an existing v1 block. " +
+			"Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero."
 		schema.Properties["fallback"] = panelSchemaRef("PanelBlock")
 		for _, field := range []string{"blocks", "primary", "secondary"} {
 			setPanelSchemaArray(schema, field, "PanelBlock")

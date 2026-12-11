@@ -25,13 +25,16 @@ function searchProbeFilters(input: {
   search: string;
   shelf: SessionListShelf;
   showAutomation: boolean;
+  filterParams?: SessionListFilters;
   worktreeId?: string;
   localLens: ProfileScopeParams;
 }): { filters: SessionListFilters; skip: boolean } {
-  const { source, scope, search, shelf, showAutomation, worktreeId, localLens } = input;
+  const { source, scope, search, shelf, showAutomation, filterParams, worktreeId, localLens } =
+    input;
   const population = buildComputerPopulationFilters({
     shelf,
     showAutomation,
+    filterParams,
     search,
     worktreeId,
     excludePinned: true,
@@ -73,6 +76,8 @@ export function useComputerSectionSearch(input: {
   search: string;
   shelf: SessionListShelf;
   showAutomation: boolean;
+  /** The Filter's value facets: a section's search count covers only matches. */
+  filterParams?: SessionListFilters;
   worktreeId?: string;
 }): { hidden: boolean; headerCount: number | null } {
   const contextClient = useContext(QueryClientContext);

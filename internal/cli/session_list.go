@@ -16,6 +16,7 @@ const allWorkspacesFlagName = "all-workspaces"
 const sessionSubagentsInclude = "include"
 
 type sessionListFlags struct {
+	sessionListFacetFlags
 	columns         []string
 	hideChildren    bool
 	subagents       string
@@ -76,6 +77,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 		"Filter by session type (user|system|coordinator|spawned)",
 	)
 	cmd.Flags().StringVar(&flags.agentFilter, "agent", "", "Filter by exact agent definition name")
+	flags.registerFacets(cmd)
 	cmd.Flags().StringVar(&flags.parentFilter, "parent", "", "Filter by exact parent session id")
 	cmd.Flags().StringVar(&flags.rootFilter, "root", "", "Filter by exact root session id (includes the root itself)")
 	cmd.Flags().StringVar(&flags.search, "query", "", "Search session id, name, agent, or provider")
@@ -160,27 +162,31 @@ func runSessionListCommand(cmd *cobra.Command, deps commandDeps, flags sessionLi
 
 func buildSessionListQuery(flags sessionListFlags, badges []session.Badge, workspaceID string) SessionListQuery {
 	return SessionListQuery{
-		Columns:       flags.columns,
-		HideChildren:  flags.hideChildren,
-		Subagents:     flags.subagents,
-		Workspace:     workspaceID,
-		Worktree:      flags.worktreeFilter,
-		State:         sessionListState(flags, badges),
-		Type:          flags.typeFilter,
-		Agent:         flags.agentFilter,
-		Parent:        flags.parentFilter,
-		Root:          flags.rootFilter,
-		Query:         flags.search,
-		Resumable:     flags.resumable,
-		Attention:     flags.attention,
-		Badges:        badges,
-		Archive:       sessionListArchive(flags),
-		Later:         sessionListLater(flags),
-		Pinned:        strings.TrimSpace(flags.pinned),
-		IncludeHealth: flags.includeHealth,
-		Limit:         flags.limit,
-		Sort:          sessionListSort(flags, badges),
-		Cursor:        flags.cursor,
+		Facets:           flags.listFacets(),
+		WorkspaceIDs:     trimNonEmptyStrings(flags.workspaceIDs),
+		IncludeAncestors: flags.includeAncestors,
+		AncestorScope:    flags.ancestorScope,
+		Columns:          flags.columns,
+		HideChildren:     flags.hideChildren,
+		Subagents:        flags.subagents,
+		Workspace:        workspaceID,
+		Worktree:         flags.worktreeFilter,
+		State:            sessionListState(flags, badges),
+		Type:             flags.typeFilter,
+		Agent:            flags.agentFilter,
+		Parent:           flags.parentFilter,
+		Root:             flags.rootFilter,
+		Query:            flags.search,
+		Resumable:        flags.resumable,
+		Attention:        flags.attention,
+		Badges:           badges,
+		Archive:          sessionListArchive(flags),
+		Later:            sessionListLater(flags),
+		Pinned:           strings.TrimSpace(flags.pinned),
+		IncludeHealth:    flags.includeHealth,
+		Limit:            flags.limit,
+		Sort:             sessionListSort(flags, badges),
+		Cursor:           flags.cursor,
 	}
 }
 
@@ -230,6 +236,9 @@ func sessionListSort(flags sessionListFlags, badges []session.Badge) string {
 }
 
 func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]session.Badge, error) {
+	if err := flags.validateFacets(cmd); err != nil {
+		return nil, err
+	}
 	for _, column := range flags.columns {
 		if _, err := session.ParseBoardColumns([]string{column}); err != nil {
 			return nil, withCommandExitCode(
@@ -243,16 +252,8 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 	default:
 		return nil, errors.New("cli: --subagents must be include, exclude, or only")
 	}
-	if flags.archived && flags.includeArchived {
-		return nil, errors.New("cli: --archived and --include-archived are mutually exclusive")
-	}
-	if flags.later && flags.includeLater {
-		return nil, errors.New("cli: --later and --include-later are mutually exclusive")
-	}
-	switch strings.TrimSpace(flags.pinned) {
-	case "", string(session.PinnedOnly), string(session.PinnedExclude), string(session.PinnedInclude):
-	default:
-		return nil, errors.New("cli: --pinned must be only, exclude, or include")
+	if err := validateSessionListShelfFlags(&flags); err != nil {
+		return nil, err
 	}
 	if flags.allWorkspaces && cmd.Flags().Changed(workspaceSkillSource) {
 		return nil, errors.New("cli: --all-workspaces and --workspace are mutually exclusive")
@@ -271,6 +272,21 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 		return nil, errors.New("cli: --summary cannot be combined with session row filters")
 	}
 	return badges, nil
+}
+
+func validateSessionListShelfFlags(flags *sessionListFlags) error {
+	if flags.archived && flags.includeArchived {
+		return errors.New("cli: --archived and --include-archived are mutually exclusive")
+	}
+	if flags.later && flags.includeLater {
+		return errors.New("cli: --later and --include-later are mutually exclusive")
+	}
+	switch strings.TrimSpace(flags.pinned) {
+	case "", string(session.PinnedOnly), string(session.PinnedExclude), string(session.PinnedInclude):
+		return nil
+	default:
+		return errors.New("cli: --pinned must be only, exclude, or include")
+	}
 }
 
 func sessionListHasRowFilters(flags sessionListFlags) bool {
@@ -307,9 +323,16 @@ func sessionListBundle(page SessionListPage, now func() time.Time, projectLabels
 		row,
 		sessionListToonRow,
 	)
-	bundle = decorateSessionListBundle(bundle, page)
+	bundle = decorateSessionListBundle(bundle, page, sessionListAncestorBundle(page, headers, row))
 	if page.computerID != "" {
-		bundle.jsonValue = remoteSessionList(page)
+		if page.includeAncestors {
+			bundle.jsonValue = struct {
+				SessionListPage
+				ComputerID string `json:"computer_id"`
+			}{SessionListPage: page, ComputerID: page.computerID}
+		} else {
+			bundle.jsonValue = remoteSessionList(page)
+		}
 	}
 	return bundle
 }
@@ -380,54 +403,6 @@ func sessionListToonRow(item SessionRecord) []string {
 	}
 }
 
-func decorateSessionListBundle(bundle outputBundle, page SessionListPage) outputBundle {
-	bundle.jsonl = func(cmd *cobra.Command) error {
-		if err := writeProfileResolutionFrame(cmd); err != nil {
-			return err
-		}
-		for index := range page.Sessions {
-			if err := writeJSONLine(cmd, &page.Sessions[index]); err != nil {
-				return err
-			}
-		}
-		return writeJSONLine(cmd, struct {
-			Type string                            `json:"type"`
-			Page contract.CountedCursorPagePayload `json:"page"`
-		}{Type: listPageRecordType, Page: page.Page})
-	}
-	baseHuman := bundle.human
-	bundle.human = func() (string, error) {
-		table, err := baseHuman()
-		if err != nil {
-			return "", err
-		}
-		return renderHumanBlocks(table, sessionPageHuman(page.Page)), nil
-	}
-	baseToon := bundle.toon
-	bundle.toon = func() (string, error) {
-		itemsToon, err := baseToon()
-		if err != nil {
-			return "", err
-		}
-		pageToon := renderToonObject(
-			listPageRecordType,
-			[]string{
-				listReturnedField,
-				listTotalField,
-				listLimitField,
-				listHasMoreField,
-				listNextCursorField,
-			},
-			[]string{
-				strconv.Itoa(len(page.Sessions)), strconv.Itoa(page.Page.Total), strconv.Itoa(page.Page.Limit),
-				strconv.FormatBool(page.Page.HasMore), page.Page.NextCursor,
-			},
-		)
-		return itemsToon + "\n" + pageToon, nil
-	}
-	return bundle
-}
-
 func sessionParentID(item *SessionRecord) string {
 	if item.Lineage == nil {
 		return ""
@@ -479,6 +454,7 @@ func sessionPRReview(item *SessionRecord) string {
 
 func sessionListHasVisibilityFilters(flags sessionListFlags) bool {
 	return flags.subagents != "" && flags.subagents != sessionSubagentsInclude ||
+		flags.hasFacetFlags() ||
 		len(flags.columns) > 0 || flags.hideChildren || flags.includeAll || flags.archived || flags.includeArchived ||
 		flags.later || flags.includeLater || strings.TrimSpace(flags.pinned) != ""
 }

@@ -33,6 +33,9 @@ can use to exercise unavailable bound rows.
 4. Publish patches and collection frames. Check that an invalid update leaves
    the last valid tree available. Overflow a slow subscriber with `resync`
    enabled and recover its snapshot through the shared view protocol.
+   Publish a visualization block without a `fallback`, and one whose fallback
+   is another visualization block. Verify the daemon rejects both and the last
+   valid tree stays.
 5. Read a revision containing a destructive action and change the provider's
    latest binding. Confirm and invoke the older action. Check the original
    input, human caller and session subject in the provider. Retry with the same
@@ -121,5 +124,43 @@ form and a block type that the host does not draw.
     the arrow keys. Point one item at a remote URL and one at a missing asset.
     Verify the remote item shows a placeholder and makes no network request,
     and the missing asset shows the failure plate with Retry.
+13. Send one block of each visualization kind (`stage_track`,
+    `critical_path`, `budget_meter`, `dag`, `activity_log`, `lanes`,
+    `branch_graph`, `conflict_matrix`, `findings`, `checks` and `run_transit`),
+    each with a fallback. Verify the open request lists all eleven kinds and
+    each block draws with its own component, not the fallback. Read the same
+    tab headless and verify the text renders each visualization block once and
+    skips its fallback. Give a `dag` node and a `run_transit` block a `link`.
+    Verify the link only navigates.
+
+13. Close a project session's panel and turn on **All projects**. Open the
+    session there, then open, close and reopen the panel. Verify the content
+    and selected tab return while **All projects** stays active. Repeat after
+    opening a session from a different project. Verify the daemon still
+    rejects a panel-open request that supplies a token issued for another
+    workspace or profile, and the first open from the UI returns 201.
+    Return to the project's desktop and close the panel. Re-register the
+    desktop's current client ID through the window-manager registration API
+    in the same workspace and profile, leaving the page running. Reopen the
+    panel from the same page and verify that its first request returns 401
+    and the automatic retry returns 201 without pressing Retry.
+    Disconnect a panel stream without closing its view. Verify the daemon
+    expires the unsubscribed view after its grace period. Keep another panel
+    open with no updates for five minutes and invoke an action. Verify its
+    displayed revision still admits the action on the first request.
 
 The integrated Swarm journey runs with S26.
+
+
+On the retained view, send a control event, then reload before the disconnect
+grace expires. Verify the first new event is accepted and the saved tab asks
+for the full tab payload. Pause a view DELETE, toggle the panel back open and
+release the DELETE. Verify the new view stays open. Rotate the credential
+while the panel remains open. Trigger a visibility event and verify that the
+event route returns 403 with `error: "session_forbidden"`. Verify the panel
+reopens automatically and a fresh event returns 202. Open the same session
+in two split windows and open the panel in both. Switch tabs in both windows.
+Verify each click sends one event and closing one panel leaves the other
+window's stream and controls active. From All profiles, open the
+session of another profile and verify that the panel identifies the profile
+to switch to without sending a panel open with the active profile's token.

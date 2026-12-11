@@ -81,7 +81,7 @@ func seedDatabase(ctx context.Context, db *globaldb.GlobalDB, state *scenario) (
 	counts.EventSummaries = observability.eventSummaries
 	counts.TokenUsageDays = observability.tokenUsageDays
 	for _, story := range state.workspaces {
-		if err := writeSeedMarker(state.workspaceRoot(story), story.Key); err != nil {
+		if err := finishProjectFiles(ctx, state.workspaceRoot(story), story.Key); err != nil {
 			return Result{}, err
 		}
 	}

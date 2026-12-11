@@ -306,3 +306,14 @@ open); search the helper's title (shown under its member and lead); a member tha
 (summary "· 1 needs you", attention glyph on the lead row). Owning coverage: `session-folders.test.ts`
 (UT-042) and E2E-003 in `web/e2e/__tests__/sessions-board.spec.ts`. Walk pending in the swarm S26
 integration walk.
+
+qa-impact: 2026-12-10 (session list Filter) — the Archived shelf reads whole threads
+(`include_ancestors=true&ancestor_scope=thread`). An archived child whose parent still runs nests
+under that parent. The parent is a quieter context row with no model and a "Not archived" note, and
+the header count leaves it out. Threads, subagents included, start folded in the archive until the
+operator opens one or picks a fold depth. Only a subagent whose parent was deleted (a parent id with
+no catalog title) leads its own row as "Subagent of a deleted session". While a Filter facet applies,
+the list reads threads the same way: a parent that does not match stays as a quiet context row, and
+its thread opens on the matches unless the operator folded it. Owning suites: `session-list.test.tsx`
+("Should show a context parent in …"), `session-hierarchy.test.ts` (orphan rule) and
+`session-catalog-auto-fill.test.ts` (context rows). Not walked; verify in the next QA cycle.

@@ -50,6 +50,8 @@ function FiltersFrame<T = unknown>({
   shortcutKey = "f",
   shortcutLabel = "F",
   renderMenuSearch,
+  showMenu = true,
+  showChips = true,
 }: FiltersFrameProps<T>) {
   const state = useFilters({
     allowMultiple,
@@ -74,7 +76,7 @@ function FiltersFrame<T = unknown>({
   return (
     <FilterContext value={contextValue}>
       <div className={cn(filtersContainerVariants({ variant, size }), className)}>
-        {state.selectableFields.length > 0 ? (
+        {showMenu && state.selectableFields.length > 0 ? (
           <DropdownMenu open={state.addFilterOpen} onOpenChange={state.handleAddFilterOpenChange}>
             <DropdownMenuTrigger render={state.triggerButton} />
             <DropdownMenuContent
@@ -128,12 +130,14 @@ function FiltersFrame<T = unknown>({
           </DropdownMenu>
         ) : null}
 
-        <FiltersContent
-          filters={filters}
-          fields={fields}
-          onChange={onChange}
-          focusFilterId={state.lastAddedFilterId}
-        />
+        {showChips ? (
+          <FiltersContent
+            filters={filters}
+            fields={fields}
+            onChange={onChange}
+            focusFilterId={state.lastAddedFilterId}
+          />
+        ) : null}
       </div>
     </FilterContext>
   );

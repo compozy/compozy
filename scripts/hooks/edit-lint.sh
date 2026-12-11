@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Edit-time fmt + lint dispatcher shared by the Claude Code, Codex, and Cursor
 # hooks. Parses the host payload once, then routes the edited files by language:
-#   *.go                                -> go-edit-lint.sh (golangci-lint)
+#   *.go                                -> go-edit-lint.sh (vxfmt + vxlint)
 #   js/ts + css/html/json/jsonc/yaml/md -> ts-edit-lint.sh (oxfmt + oxlint)
 #
 # Payload shapes (stdin JSON):

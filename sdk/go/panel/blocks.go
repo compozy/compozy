@@ -148,3 +148,64 @@ func Empty(block contracts.PanelBlock) contracts.PanelBlock {
 	block.Type = "empty"
 	return block
 }
+
+// StageTrack presents ordered stages and return loops with an explicit legacy fallback.
+func StageTrack(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("stage_track", block, fallback)
+}
+
+// CriticalPath presents dependency-linked spans across lanes with an explicit legacy fallback.
+func CriticalPath(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("critical_path", block, fallback)
+}
+
+// BudgetMeter presents usage by segment against an optional limit with an explicit legacy fallback.
+func BudgetMeter(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("budget_meter", block, fallback)
+}
+
+// DAG presents a directed acyclic graph with an explicit legacy fallback.
+func DAG(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("dag", block, fallback)
+}
+
+// ActivityLog presents chronological activity and parallel threads with an explicit legacy fallback.
+func ActivityLog(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("activity_log", block, fallback)
+}
+
+// Lanes presents timed spans, cross-lane arcs and milestones with an explicit legacy fallback.
+func Lanes(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("lanes", block, fallback)
+}
+
+// BranchGraph presents branch and commit history with an explicit legacy fallback.
+func BranchGraph(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("branch_graph", block, fallback)
+}
+
+// ConflictMatrix presents file edit ranges by column with an explicit legacy fallback.
+func ConflictMatrix(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("conflict_matrix", block, fallback)
+}
+
+// Findings presents review findings and actor progress with an explicit legacy fallback.
+func Findings(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("findings", block, fallback)
+}
+
+// Checks presents check results and their timings with an explicit legacy fallback.
+func Checks(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("checks", block, fallback)
+}
+
+// RunTransit presents progress between two stops with an explicit legacy fallback.
+func RunTransit(block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	return withFallback("run_transit", block, fallback)
+}
+
+func withFallback(kind string, block, fallback contracts.PanelBlock) contracts.PanelBlock {
+	block.Type = kind
+	block.Fallback = &fallback
+	return block
+}

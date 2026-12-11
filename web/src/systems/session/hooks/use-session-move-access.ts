@@ -3,9 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useOptionalUpgradeSheetActions } from "@/systems/account";
 
 /**
- * The Pro and link actions of the move prompts (`_uiux.md` S11): the shell's Upgrade sheet, else
- * the account settings; "Link this computer" and "Open Computers" open Settings › Computers, where
- * the existing link flow lives.
+ * The upgrade and settings destinations of the move prompts (`_uiux.md` S11).
  */
 export function useSessionMoveAccess() {
   const navigate = useNavigate();

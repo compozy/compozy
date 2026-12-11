@@ -17,11 +17,11 @@ import {
   fetchAccountStatus,
   openAccountSignInStream,
   startAccountLogin,
-  type AccountStatusPayload,
 } from "../adapters/account-api";
 import { openBillingBrowserWindow, reopenBillingUrl } from "../lib/billing-window";
 import { accountKeys } from "../lib/query-keys";
 import { accountStatusOptions } from "../lib/query-options";
+import { hasSignInContinuation, resumeAfterSignIn } from "../lib/sign-in-continuation";
 import {
   isAccountGraceActive,
   noticeFromSignInError,
@@ -29,6 +29,10 @@ import {
   sanitizeSignInRedirect,
   type ResolvedSignInNotice,
 } from "../lib/sign-in-gate";
+
+function readConfirmedAccount() {
+  return fetchAccountStatus(AbortSignal.timeout(5_000)).catch(() => undefined);
+}
 
 export interface UseSignInPageOptions {
   redirectTo?: string;
@@ -73,15 +77,27 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     activeAttemptIdRef.current = null;
     setWaiting(null);
     setNotice(null);
-    let latest: AccountStatusPayload | undefined;
-    try {
-      latest = await fetchAccountStatus();
-    } catch {
-      latest = undefined;
-    }
+    const hasContinuation = hasSignInContinuation(queryClient, redirectTarget);
+    let latest = await readConfirmedAccount();
+    if (!latest && hasContinuation) latest = await readConfirmedAccount();
     // Cancel and remove all prior account- and computer-scoped caches and stores before
     // seeding only the newly confirmed status (Rule 23, AST-010).
     evictAccountScopedState(queryClient, latest ? { seedStatus: latest } : {});
+    if (latest) {
+      const email = latest.signed_in && latest.source === "session" ? latest.email : undefined;
+      try {
+        await resumeAfterSignIn(queryClient, redirectTarget, email);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not resume the action.");
+      }
+    } else if (hasContinuation) {
+      toast.error("Could not confirm your account to link this computer.", {
+        action: {
+          label: "Open Computers",
+          onClick: () => void router.navigate({ to: "/settings/computers" }),
+        },
+      });
+    }
     void router.navigate({ href: redirectTarget, replace: true });
   }, [queryClient, redirectTarget, router]);
 

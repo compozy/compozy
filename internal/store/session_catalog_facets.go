@@ -31,6 +31,8 @@ type SessionCatalogFacetResult struct {
 	Facets            SessionCatalogFacets
 	ByWorkspace       []WorkspaceSessionCatalogFacets
 	ByProfile         []ProfileSessionCatalogFacets
+	// OverlayMains supplies current main ownership when a kind filter applies to live rows.
+	OverlayMains map[string]SessionCatalogMainOwner
 	// Later counts the scope's sessions parked in Later, whatever the read's
 	// Later filter, so one facets read serves both the list and its Later toggle.
 	Later int

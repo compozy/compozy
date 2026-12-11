@@ -24,8 +24,8 @@ Preconditions:
   report before you start. Until it ships, this scenario stays `untested`; the multi-daemon
   integration suite (IT-001–IT-016) and the web E2E (E2E-001–E2E-006) cover the logic with a Cloud
   stub, and their results do not claim this walk.
-- Two real computers on one Compozy Pro account: a laptop (the controller, with the app) and a
-  Linux devbox added over SSH and linked. Both run the release under test and report
+- Two real computers on one Compozy Pro account. Use a signed-in laptop as the controller.
+  Start with the laptop unlinked and add a linked Linux devbox over SSH. Both run the release under test and report
   `session_move/1` in `GET /api/status/identity` `capabilities`. The devbox has **Run agents here**
   on and the provider signed in.
 - A git project with an `https` or `ssh` `origin` registered on both computers, and a second
@@ -37,7 +37,16 @@ Walk:
 1. On the laptop, start a session in a managed worktree on a new branch. Make two commits that are
    not pushed, stage one file, change three files without staging, add one new file, add a `.env`
    and a `node_modules/` folder (both ignored), and start a dev server through the agent.
-2. Session menu → Move ▸ **Continue on another computer…**. The dialog lists devbox with its status
+2. Select **Move ▸ Continue on another computer…** from the session menu.
+   In a fixture, make the link request fail. Select **Link this computer**.
+   Verify that the dialog displays the error and offers **Open Computers**.
+   Check that **Open Computers** opens Settings → Computers.
+   Restore Cloud access. Reopen the move and select **Link this computer**.
+   Confirm the dialog states that linking turns on remote access before you select **Link this computer**.
+   Return one 503 for the preflight after the link completes.
+   Confirm the dialog shows the preflight error. Select **Try again**.
+   Confirm the app repeats preflight for the same session and shows the destination picker.
+   The dialog lists devbox with its status
    and project path, **Profile on devbox**, **What moves**, **Stops before copy** with the dev
    server, and the ignored-files warning that counts `.env` but not `node_modules`. An offline
    computer in the list cannot be selected. Open the command palette on the focused session: the
@@ -88,6 +97,9 @@ Walk:
     the turn ends. **Move to devbox** runs the move with the agent's continuation prompt as the first
     prompt. A second card dismissed with **Dismiss** leaves a `Dismissed` receipt. The agent's own
     attempts at `_start`, `_confirm`, `_cancel`, and `_release_checkout` return `move_operator_only`.
+    Repeat with a cached link refusal. Return a 503 during a background preflight.
+    Confirm the proposal shows the error and **Try again**.
+    Select **Try again**. Confirm the proposal becomes actionable after preflight succeeds.
 13. Hosted route: open the laptop's session list from a phone browser on the hosted route. The move
     status line and moved banner show, and no start, confirm, cancel, or release action is offered.
 14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
@@ -99,3 +111,5 @@ Walk:
     parent after the fork or continue stay on the laptop.
 16. Replace the agent on devbox and move the replacement to another computer. The original
     attachment still opens from **Earlier conversation** on the new computer while devbox is offline.
+17. On a signed-out fixture, delay the initial link response and select **Not now**.
+    Release the response. Confirm the move dialog stays closed and Cloud rejects the returned code.

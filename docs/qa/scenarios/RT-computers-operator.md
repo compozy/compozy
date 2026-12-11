@@ -24,6 +24,34 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 11. Open Sessions in the controller and select **All computers**. Confirm that List and Kanban show the target under **Separate**. Compare counts with the target's catalog and facets using the same scope and population filters.
 12. On a linked Pro host, enable the hosted route. With valid edge TLS, verify `compozy remote status --json` reports `ready`, the assigned HTTPS URL serves the app, and the controller can connect over Cloud. In a fixture where the public edge refuses TLS while the connector is connected, expect `retrying` with a TLS diagnosis on the host and `hosted_route_tls_failed` on the controller when Cloud is the only route. Restore TLS and confirm the same hostname becomes ready.
 
+13. Open **Settings → Computers** on a signed-in, unlinked computer. Turn on **Remote access**.
+    Verify the switch turns on and `compozy remote status --json` reports a computer ID.
+    Turn remote access off and on. Verify the ID stays the same.
+14. In a signed-out fixture with the sign-in gate off, turn on **Remote access**.
+    Verify that Settings displays a code and a verification link.
+    Complete verification in the browser. Confirm **Remote access** turns on in Settings.
+    Repeat with a new unlinked fixture and select **Cancel**.
+    Before you request another code, confirm that Cloud rejects the cancelled code.
+    Repeat by closing Settings. Confirm that Cloud rejects that code, too.
+    Drop the sign-in event stream during browser verification. Delay the daemon's link completion.
+    Restore the stream. Confirm the app resumes the matching link and **Remote access** turns on.
+    Repeat with an expired code and stalled status reads. Confirm the timeout appears and permits a new attempt.
+15. Return one 503 for the Cloud computer list. Verify the next read succeeds and the banner stays hidden.
+    Return 503 for both the read and retry. Verify the banner appears.
+    Restore Cloud access and select **Try again**. Verify the banner clears and offers no **Status** link.
+
+16. In a release-gated fixture, expire the account session before the remote link request reaches the daemon.
+    Confirm that the app opens sign-in. Sign in to the same account.
+    Fail the first account status read after sign-in. Let the retry succeed.
+    Confirm that the app returns to Settings → Computers with **Remote access** on.
+17. With remote access off, unlink this computer from another device.
+    Before scheduled revalidation, turn on **Remote access**.
+    Confirm the daemon clears the old link and Settings links the computer again.
+
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
+
+For a reproducible laptop and VM walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
+Start the indexer on Cloud VM. Publish a guide while viewing Laptop, then inspect the updated report on the VM.
+Move the Sidecar session with its uncommitted prefix-search change. Confirm the command returns the same guide on the destination.

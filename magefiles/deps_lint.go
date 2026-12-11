@@ -5,14 +5,12 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -20,9 +18,23 @@ import (
 )
 
 const (
-	goLintScopesEnvVar         = "COMPOZY_GO_LINT_SCOPES"
-	goLintConcurrencyEnvVar    = "COMPOZY_GO_LINT_CONCURRENCY"
-	golangciLintMaxConcurrency = 8
+	goLintScopesEnvVar      = "COMPOZY_GO_LINT_SCOPES"
+	goLintConcurrencyEnvVar = "COMPOZY_GO_LINT_CONCURRENCY"
+	goLintCacheEnvVar       = "COMPOZY_GO_LINT_CACHE"
+	goLintMaxConcurrency    = 8
+	vxcConfigPath           = "vxc.yml"
+)
+
+// vxcTool is one binary of the pinned vxc release: the PATH binary when it
+// reports vxcVersion, else `go run <pkg>@vxcVersion`.
+type vxcTool struct {
+	name string
+	pkg  string
+}
+
+var (
+	vxlintTool = vxcTool{name: "vxlint", pkg: "github.com/versatile-sh/vxc/lint/cmd/vxlint"}
+	vxfmtTool  = vxcTool{name: "vxfmt", pkg: "github.com/versatile-sh/vxc/fmt/cmd/vxfmt"}
 )
 
 func Deps() error {
@@ -40,36 +52,65 @@ func DepsCheck() error {
 	return nil
 }
 
+// Fmt applies the vxc.yml formatters (gofmt, goimports, golines) to every Go file.
 func Fmt() error {
-	files, err := goFiles(".")
+	roots, err := goFmtRoots(".")
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		return nil
-	}
-	args := append([]string{"-w"}, files...)
-	return sh.RunV("gofmt", args...)
+	return runVXC(".", nil, vxfmtTool, vxfmtArgs("-w", roots)...)
 }
 
-// FmtCheck verifies that every Go source file is gofmt-clean without mutating the worktree.
+// FmtCheck verifies that every Go source file is formatted without mutating the worktree.
 func FmtCheck() error {
-	files, err := goFiles(".")
+	roots, err := goFmtRoots(".")
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		return nil
-	}
-	args := append([]string{"-l"}, files...)
-	output, err := sh.Output("gofmt", args...)
-	if err != nil {
-		return fmt.Errorf("check gofmt: %w", err)
-	}
-	if unformatted := strings.TrimSpace(output); unformatted != "" {
-		return fmt.Errorf("gofmt required for:\n%s", unformatted)
+	return goFmtCheck(".", roots)
+}
+
+func goFmtCheck(dir string, roots []string) error {
+	if err := runVXC(dir, nil, vxfmtTool, vxfmtArgs("-check", roots)...); err != nil {
+		return fmt.Errorf("vxfmt check failed; if it listed files, apply with `make fmt`: %w", err)
 	}
 	return nil
+}
+
+func vxfmtArgs(mode string, roots []string) []string {
+	return append([]string{"-config", vxcConfigPath, mode}, roots...)
+}
+
+// vxfmtSkipsDir reports whether the vxfmt walker skips a directory below a root.
+func vxfmtSkipsDir(name string) bool {
+	return strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" || name == "testdata"
+}
+
+// goFmtRoots returns dir and every testdata directory below it. vxfmt skips
+// testdata, vendor, node_modules and dot directories under a root, so each
+// testdata tree must be a root of its own to keep its fixtures formatted.
+func goFmtRoots(dir string) ([]string, error) {
+	roots := []string{dir}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() || path == dir {
+			return nil
+		}
+		if d.Name() == "testdata" {
+			roots = append(roots, path)
+			return nil
+		}
+		if vxfmtSkipsDir(d.Name()) {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list go formatter roots under %s: %w", dir, err)
+	}
+	return roots, nil
 }
 
 func Lint() error {
@@ -87,59 +128,45 @@ func GoLint() error {
 	if err := SourcePolicy(); err != nil {
 		return err
 	}
-	return goLint()
+	return runGoLint()
 }
 
-func goLint() error {
-	return runGolangCILint()
-}
-
-func runGolangCILint() error {
+func runGoLint() error {
 	projectRoot, err := os.Getwd()
 	if err != nil {
-		return fmt.Errorf("resolve golangci-lint project root: %w", err)
+		return fmt.Errorf("resolve go-lint project root: %w", err)
 	}
-	cacheDir, err := golangCILintCacheDir(os.Getenv("GOLANGCI_LINT_CACHE"), projectRoot)
+	cacheDir, err := goLintCacheDir(os.Getenv(goLintCacheEnvVar))
 	if err != nil {
 		return err
 	}
-	cacheDir, err = filepath.Abs(cacheDir)
+	targets := goLintTargets(os.Getenv(goLintScopesEnvVar))
+	roots, err := goLintFmtRoots(targets)
 	if err != nil {
-		return fmt.Errorf("resolve lint cache directory: %w", err)
+		return err
 	}
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return fmt.Errorf("create golangci-lint cache directory: %w", err)
+	if err := goFmtCheck(projectRoot, roots); err != nil {
+		return err
 	}
-	env := map[string]string{"GOLANGCI_LINT_CACHE": cacheDir}
-
-	formattersInRun := golangciFormattersInRun()
-	if !formattersInRun {
-		if err := goFmtLane(cacheDir); err != nil {
-			return err
-		}
-	}
-	for _, target := range golangciLintTargets(os.Getenv(goLintScopesEnvVar)) {
-		if err := runGolangciTarget(projectRoot, env, target, formattersInRun); err != nil {
+	for _, target := range targets {
+		if err := runGoLintTarget(projectRoot, cacheDir, target); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func runGolangciCommand(env map[string]string, args ...string) error {
-	if hasPinnedTool("golangci-lint", golangciLintVersion, "version") {
-		return sh.RunWithV(env, "golangci-lint", args...)
+func runVXC(dir string, env map[string]string, tool vxcTool, args ...string) error {
+	if hasPinnedTool(tool.name, vxcVersion, "-version") {
+		return runCommandInDirWithEnv(context.Background(), dir, env, tool.name, args...)
 	}
-	goRunArgs := append(
-		[]string{"run", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@" + golangciLintVersion},
-		args...,
-	)
-	return sh.RunWithV(env, "go", goRunArgs...)
+	goArgs := append([]string{"run", tool.pkg + "@" + vxcVersion}, args...)
+	return runCommandInDirWithEnv(context.Background(), dir, env, "go", goArgs...)
 }
 
-// golangciLintScopes returns the package patterns to lint: explicit
+// goLintScopes returns the package patterns to lint: explicit
 // space-separated scopes, or the whole module when unset.
-func golangciLintScopes(raw string) []string {
+func goLintScopes(raw string) []string {
 	scopes := strings.Fields(raw)
 	if len(scopes) == 0 {
 		return []string{"./..."}
@@ -147,45 +174,46 @@ func golangciLintScopes(raw string) []string {
 	return scopes
 }
 
-func golangciLintConcurrency() string {
+func goLintConcurrency() string {
 	if raw := strings.TrimSpace(os.Getenv(goLintConcurrencyEnvVar)); raw != "" {
 		if value, err := strconv.Atoi(raw); err == nil && value > 0 {
 			return strconv.Itoa(value)
 		}
 		fmt.Printf("Warning: ignoring invalid %s=%q; using derived cap\n", goLintConcurrencyEnvVar, raw)
 	}
-	return strconv.Itoa(golangciLintConcurrencyFor(runtime.GOMAXPROCS(0)))
+	return strconv.Itoa(goLintConcurrencyFor(runtime.GOMAXPROCS(0)))
 }
 
-// golangciLintConcurrencyFor keeps small machines at full width and caps larger
+// goLintConcurrencyFor keeps small machines at full width and caps larger
 // hosts: a full-width run pins every core, and past the performance cores Apple
 // Silicon runs slower, not faster.
-func golangciLintConcurrencyFor(effectiveCPU int) int {
+func goLintConcurrencyFor(effectiveCPU int) int {
 	if effectiveCPU < 1 {
 		return 1
 	}
-	if effectiveCPU <= golangciLintMaxConcurrency {
+	if effectiveCPU <= goLintMaxConcurrency {
 		return effectiveCPU
 	}
-	return golangciLintMaxConcurrency
+	return goLintMaxConcurrency
 }
 
-func golangCILintCacheDir(explicit, projectRoot string) (string, error) {
-	if cacheDir := strings.TrimSpace(explicit); cacheDir != "" {
-		return cacheDir, nil
+// goLintCacheDir returns the explicit cache override as an absolute path, or
+// "" for vxlint's default user cache directory. Every checkout shares that
+// default: typed entries are keyed by file content and build context, and
+// writes are atomic renames, so concurrent runs and worktrees cannot collide.
+func goLintCacheDir(explicit string) (string, error) {
+	cacheDir := strings.TrimSpace(explicit)
+	if cacheDir == "" {
+		return "", nil
 	}
-	userCacheDir, err := os.UserCacheDir()
+	cacheDir, err := filepath.Abs(cacheDir)
 	if err != nil {
-		return "", fmt.Errorf("resolve user cache directory: %w", err)
+		return "", fmt.Errorf("resolve %s: %w", goLintCacheEnvVar, err)
 	}
-	rootDigest := sha256.Sum256([]byte(filepath.Clean(projectRoot)))
-	return filepath.Join(
-		userCacheDir,
-		"compozy-dev",
-		"golangci-lint",
-		strings.TrimPrefix(golangciLintVersion, "v"),
-		fmt.Sprintf("%x", rootDigest[:8]),
-	), nil
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return "", fmt.Errorf("create vxlint cache directory: %w", err)
+	}
+	return cacheDir, nil
 }
 
 func hasPinnedTool(name string, wantVersion string, versionArgs ...string) bool {
@@ -197,34 +225,23 @@ func hasPinnedTool(name string, wantVersion string, versionArgs ...string) bool 
 	if err != nil {
 		return false
 	}
-	version := strings.TrimPrefix(wantVersion, "v")
-	return bytes.Contains(output, []byte("version "+version)) ||
-		bytes.Contains(output, []byte("version v"+version))
+	return reportsVersion(output, name, wantVersion)
 }
 
-func goFiles(root string) ([]string, error) {
-	var files []string
-
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+// reportsVersion accepts `<name> vX`, `version X` and `version vX`, the
+// forms the vxc tools and gotestsum print.
+func reportsVersion(output []byte, name string, wantVersion string) bool {
+	version := strings.TrimPrefix(wantVersion, "v")
+	fields := bytes.Fields(output)
+	for i := 1; i < len(fields); i++ {
+		// Build metadata (`+dirty` on a goreleaser build) does not change the release.
+		token, _, _ := strings.Cut(strings.TrimPrefix(string(fields[i]), "v"), "+")
+		if token != version {
+			continue
 		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != root && (name == "vendor" || strings.HasPrefix(name, ".")) {
-				return filepath.SkipDir
-			}
-			return nil
+		if previous := string(fields[i-1]); previous == "version" || previous == name {
+			return true
 		}
-		if strings.HasSuffix(path, ".go") {
-			files = append(files, path)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-
-	slices.Sort(files)
-	return files, nil
+	return false
 }

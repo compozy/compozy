@@ -353,6 +353,124 @@ func (r *failFirstCanonicalReceiptRegistry) RecordTokenUsageOnce(
 }
 
 func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
+	// An observer window cannot finalize until the session ledger's completed
+	// turns are all represented in the global receipt projection.
+	t.Run("Should report incomplete coverage until the missing completed turn is replayed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newHarness(t)
+		sess := newSession("usage-window-ledger", session.StateActive, h.workspace, h.now)
+		WithUsageWindowPageSize(1)(h.observer)
+		h.observeSessionCreated(t, sess)
+		owner := store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: h.workspaceID}
+		ledger, err := sessiondb.OpenSessionDB(
+			ctx,
+			owner,
+			store.SessionDBFile(filepath.Join(h.home.SessionsDir, sess.ID)),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := ledger.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		recordDone := func(id string, event acp.AgentEvent) {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
+				ID: id, SessionID: sess.ID, TurnID: event.TurnID, Type: event.Type,
+				AgentName: sess.AgentName, Content: content, Timestamp: event.Timestamp,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		from, to := h.now.Add(time.Minute), h.now.Add(5*time.Minute)
+		const waitingTurn = "waiting-turn"
+		const legacyZero = "legacy-zero-turn"
+		var waiting acp.AgentEvent
+		for _, row := range []struct {
+			turn   string
+			done   time.Time
+			sample time.Time
+			tokens int64
+		}{
+			{"receipted-turn", from, h.now, 5},
+			{waitingTurn, from.Add(time.Minute), from.Add(time.Minute), 5},
+			{legacyZero, from.Add(2 * time.Minute), from.Add(time.Minute), 0},
+			{"after-finish", to, to.Add(-time.Minute), 25},
+		} {
+			event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: row.turn, Timestamp: row.done,
+				Usage: &acp.TokenUsage{TurnID: row.turn, TotalTokens: new(row.tokens), Timestamp: row.sample}}
+			recordDone(row.turn+"-event", event)
+			if row.turn == waitingTurn {
+				waiting = event
+			} else {
+				h.observer.OnAgentEvent(ctx, sess.ID, event)
+			}
+		}
+		recordDone("goal-command-completed:goal-command", acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "goal-command", Timestamp: from,
+			PromptStopReason: acp.PromptStopReasonEndTurn,
+		})
+		// Simulate the old ambiguous receipt produced before the presence column.
+		if _, err := h.registry.DB().ExecContext(ctx, `UPDATE token_usage_receipts SET has_token_telemetry = FALSE
+			WHERE session_id = ? AND turn_id = ?`, sess.ID, legacyZero); err != nil {
+			t.Fatal(err)
+		}
+		q := store.TokenStatsQuery{SessionID: sess.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			From: from, To: to}
+		empty := q
+		empty.From, empty.To = to.Add(time.Minute), to.Add(2*time.Minute)
+		noUsage, err := h.observer.QueryTokenStats(ctx, empty)
+		if err != nil || len(noUsage) != 1 || !noUsage[0].ReceiptCoverageComplete ||
+			noUsage[0].TurnCount != 0 || noUsage[0].TotalTokens == nil || *noUsage[0].TotalTokens != 0 {
+			t.Fatalf("empty retained window = %+v, %v", noUsage, err)
+		}
+		got, err := h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 3 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 5 {
+			t.Fatalf("usage window before receipt replay = %+v, %v", got, err)
+		}
+		h.observer.OnAgentEvent(ctx, sess.ID, waiting)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete ||
+			got[0].TurnCount != 3 || got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			t.Fatalf("usage window after receipt replay = %+v, %v", got, err)
+		}
+		var confirmed bool
+		err = h.registry.DB().QueryRowContext(ctx, `SELECT has_token_telemetry FROM token_usage_receipts
+			WHERE session_id = ? AND turn_id = ?`, sess.ID, legacyZero).Scan(&confirmed)
+		if err != nil || !confirmed {
+			t.Fatalf("explicit zero was not recovered from its Done event: %t, %v", confirmed, err)
+		}
+		canceled := acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "synthetic-cancel", Timestamp: from,
+			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
+		}
+		recordDone("synthetic-cancel-event", canceled)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete || got[0].TurnCount != 3 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			t.Fatalf("usage window with an evidence-free local cancellation = %+v, %v", got, err)
+		}
+		missing := acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "provider-cancel", Timestamp: from,
+			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
+		}.WithDailyBudgetUsageEvidence(false, true)
+		recordDone("provider-cancel-event", missing)
+		h.observer.OnAgentEvent(ctx, sess.ID, missing)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			t.Fatalf("unknown provider usage was misclassified: %+v, %v", got, err)
+		}
+	})
+
 	t.Run("Should count a replayed Done only once", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
