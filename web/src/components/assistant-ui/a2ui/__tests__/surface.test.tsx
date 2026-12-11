@@ -467,4 +467,45 @@ describe("SessionSurfacePart", () => {
     expect(await screen.findByText("First")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
   });
+
+  it("Should not restore a key the server removed when it replaces an ancestor", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["name", "extra", "text"] },
+      { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "extra", component: "TextField", label: "Extra", value: { "@path": "/extra" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({ components, data_model: { name: "Ana", extra: "kept" } })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(input, { target: { value: "Bia" } });
+    // The server drops "extra" and sets an explicit null on "name", which the
+    // official core reads as a deletion, so the whole model is replaced.
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: null },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    // The server owns "name" now, so the operator's edit of it is gone.
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
+    // The key the server removed stays removed: the replacement of the model
+    // must not carry it back.
+    expect(screen.getByRole("textbox", { name: "Extra" })).toHaveValue("");
+  });
 });

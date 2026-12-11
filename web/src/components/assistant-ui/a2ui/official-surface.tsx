@@ -150,9 +150,10 @@ function localValue(local: unknown, key: string): unknown {
  * Rebuild the object at one path for a replacement the official core cannot
  * address incrementally.
  *
- * The server owns the key it changed, so that key takes the server's value.
- * Every other key keeps the live value, which is where the operator's own
- * edit lives: the server did not change it, so it must not overwrite it.
+ * The server owns the keys it changed: the changed key takes the server's
+ * value, and a key the server removed stays removed. Every other key keeps the
+ * live value, which is where the operator's own edit lives: the server did not
+ * change it, so it must not overwrite it.
  */
 function rebuildWithServerValue(
   local: unknown,
@@ -161,9 +162,27 @@ function rebuildWithServerValue(
   changedValue: unknown
 ): unknown {
   if (!isPlainObject(local) || !isPlainObject(server)) return cloneJSON(server);
-  const rebuilt: Record<string, unknown> = { ...local };
-  rebuilt[changedKey] = cloneJSON(changedValue);
-  return rebuilt;
+  // The live model can still hold a key the server removed, so the rebuilt
+  // object starts from the server's key set. A removed key never returns.
+  const entries: [string, unknown][] = [];
+  for (const key of Object.keys(server)) {
+    if (key === changedKey) {
+      entries.push([key, cloneJSON(changedValue)]);
+      continue;
+    }
+    // The server did not change this key, so the live value wins: it carries
+    // the operator's own edit. An own property only: an inherited member is
+    // not part of the model.
+    entries.push([
+      key,
+      Object.prototype.hasOwnProperty.call(local, key)
+        ? cloneJSON(local[key])
+        : cloneJSON(server[key]),
+    ]);
+  }
+  // `fromEntries` defines the keys instead of assigning them, so a forbidden
+  // key stays an inert own property rather than changing the prototype.
+  return Object.fromEntries(entries);
 }
 
 export function OfficialSurface({
