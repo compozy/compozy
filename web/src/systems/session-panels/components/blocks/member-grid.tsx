@@ -91,6 +91,7 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
     onMouseEnter: () => setHoveredId(row.id),
     onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
       if (event.key === "Escape") {
+        if (!pinned && (!hovered || hovered === focused)) return;
         event.stopPropagation();
         setPinnedId(null);
         setHoveredId(null);

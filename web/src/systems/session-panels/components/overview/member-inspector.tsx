@@ -135,7 +135,7 @@ export function MemberInspector({ cell, swarmId, scope, onBack, onOpenFull }: In
       aria-label="Member inspector"
       className="absolute inset-0 z-10 rounded-none border-0 bg-canvas shadow-none"
       bodyClassName="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-4"
-      title={
+      meta={
         <Button ref={back} type="button" size="xs" variant="quiet" onClick={onBack}>
           <ArrowLeft aria-hidden="true" /> Back
         </Button>
