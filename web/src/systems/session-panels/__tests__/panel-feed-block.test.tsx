@@ -121,6 +121,16 @@ describe("feed block [UT-046]", () => {
     vi.useRealTimers();
   });
 
+  it("Should open a long read feed at the newest entry and keep earlier rows windowed", () => {
+    const { viewport } = renderFeed(messagesFeed(feedItems(1, 81)));
+    const list = viewport();
+    // Report the opening scroll to the virtualizer, as a browser would.
+    fireEvent.scroll(list);
+    expect(list.querySelector('[data-feed-number="80"]')).toBeInTheDocument();
+    expect(list.querySelector('[data-feed-number="1"]')).toBeNull();
+    expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
+  });
+
   it("Should place the unread divider before the first item at or after unread_from", () => {
     renderFeed(messagesFeed(feedItems(1, 9), { unread_from: 6 }));
 
