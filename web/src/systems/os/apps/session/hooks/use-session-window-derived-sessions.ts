@@ -24,6 +24,7 @@ export function useSessionWindowDerivedSessions({
     workspaceId,
     sessionId: session.id,
     agentName,
+    computerId: session.computerId,
   });
   const submitInterceptor = {
     claims: (text: string) => agentCommand.claims(text) || sideChat.submitInterceptor.claims(text),
