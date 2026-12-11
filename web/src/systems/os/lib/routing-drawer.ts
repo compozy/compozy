@@ -4,39 +4,77 @@ import type { OsWindow, OsWindowRoute } from "./os-types";
 import type { RoutingManager } from "./routing-coordinator-contract";
 import { sameOsWindowRoute } from "./window-manager-route";
 
-export function changesDrawer(win: OsWindow, route: OsWindowRoute): boolean {
-  const key = SESSION_BOARD_DRAWER_SEARCH_KEY;
-  return win.app === "session" && win.route.search[key] !== route.search[key];
+interface DrawerRequest {
+  instanceKey: OsWindow["instanceKey"];
+  route: OsWindowRoute;
+  completion: Promise<boolean>;
 }
 
-/**
- * A push discards Forward permanently. Keep the current drawer visible until the
- * manager publishes the new route, then push in that same turn, before Back can
- * run. A streamed snapshot can show it well before the command response.
- */
-export async function navigateDrawer(
-  manager: RoutingManager,
-  windowId: string,
-  route: OsWindowRoute,
-  commit: () => void
-): Promise<boolean> {
-  const outcome = manager.navigateWindow(windowId, route, "replace", "confirmed");
-  if (!outcome.accepted) return false;
-  let committed = false;
-  const observe = () => {
-    const state = manager.getState();
-    if (committed || state.focusedId !== windowId) return;
-    if (!sameOsWindowRoute(state.windows[windowId]?.route ?? null, route)) return;
-    committed = true;
-    commit();
-  };
-  const unsubscribe = manager.subscribe(observe);
-  try {
-    observe();
-    const applied = await outcome.completion;
-    if (applied) observe();
-    return applied;
-  } finally {
-    unsubscribe();
+/** Keep the latest requested drawer separate from the daemon's visible projection. */
+export class DrawerNavigation {
+  private readonly pending = new Map<string, DrawerRequest>();
+
+  requestFor(win: OsWindow): DrawerRequest | undefined {
+    const request = this.pending.get(win.id);
+    return request?.instanceKey === win.instanceKey &&
+      request?.route.pathname === win.route.pathname
+      ? request
+      : undefined;
+  }
+
+  // Do not replace the entry a queued reopen already wants to keep with the
+  // intermediate close. On refusal the coordinator reconciles the real route.
+  holdsEntry(win: OsWindow, route: OsWindowRoute | null): boolean {
+    const pending = this.requestFor(win);
+    return pending !== undefined && sameOsWindowRoute(pending.route, route);
+  }
+
+  changes(win: OsWindow, route: OsWindowRoute): boolean {
+    const key = SESSION_BOARD_DRAWER_SEARCH_KEY;
+    const current = this.requestFor(win)?.route ?? win.route;
+    return win.app === "session" && current.search[key] !== route.search[key];
+  }
+
+  /**
+   * Pushing discards Forward permanently. Commit only when the requested drawer
+   * becomes visible, even if the snapshot arrives before the acknowledgement.
+   */
+  async navigate(
+    manager: RoutingManager,
+    win: OsWindow,
+    route: OsWindowRoute,
+    commit: () => void
+  ): Promise<boolean> {
+    const outcome = manager.navigateWindow(win.id, route, "replace", "confirmed");
+    if (!outcome.accepted) return false;
+    const request = { instanceKey: win.instanceKey, route, completion: outcome.completion };
+    this.pending.set(win.id, request);
+
+    // A reopen queued behind a close initially sees the old open drawer.
+    // It cannot confirm the new intent until the projection has moved away.
+    let changed = !sameOsWindowRoute(win.route, route);
+    const observe = () => {
+      if (this.pending.get(win.id) !== request) return;
+      const state = manager.getState();
+      const current = state.windows[win.id];
+      if (!current || state.focusedId !== win.id || current.instanceKey !== win.instanceKey) return;
+      if (!sameOsWindowRoute(current.route, route)) {
+        changed = true;
+        return;
+      }
+      if (!changed) return;
+      this.pending.delete(win.id);
+      commit();
+    };
+    const unsubscribe = manager.subscribe(observe);
+    try {
+      observe();
+      const applied = await outcome.completion;
+      if (applied) observe();
+      return applied;
+    } finally {
+      unsubscribe();
+      if (this.pending.get(win.id) === request) this.pending.delete(win.id);
+    }
   }
 }

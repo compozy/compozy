@@ -15,7 +15,7 @@ import {
 } from "./routing-default-view-intent";
 import { KeyboardFocusHandoff } from "./keyboard-focus-handoff";
 import { CanonicalCandidate, focusedRouteOrDesktop } from "./routing-route-decision";
-import { changesDrawer, navigateDrawer } from "./routing-drawer";
+import { DrawerNavigation } from "./routing-drawer";
 import { RoutingEntryLedger } from "./routing-entry-ledger";
 import { RouteReconciler } from "./routing-route-reconciler";
 import { WindowActivations } from "./routing-window-activation";
@@ -24,10 +24,7 @@ import { defaultOsWindowRoute } from "./window-manager-view";
 
 export type { OsRouterPort } from "./routing-coordinator-contract";
 
-/**
- * Opening, retargeting to, or navigating to a session is an explicit activation: the caret
- * follows it into that session's composer (#1868), which claims the request when it can.
- */
+/** Explicit session activation hands the caret to its composer (#1868). */
 function requestActivatedComposer(app: string, instanceKey: string | null | undefined): void {
   if (app === "session" && instanceKey) requestSessionComposerFocus(instanceKey);
 }
@@ -55,6 +52,7 @@ export class RoutingCoordinator {
    */
   private nextUserIntentToken = 0;
   private readonly activations = new WindowActivations();
+  private readonly drawers = new DrawerNavigation();
   /**
    * Keyboard handoffs for the focus changes this client asks for itself (#1655); the pane hosts
    * take them. Foreign focus (client views, snapshots) never requests one.
@@ -194,6 +192,7 @@ export class RoutingCoordinator {
     if (state.client === null) return;
     const focused = state.focusedId !== null ? state.windows[state.focusedId] : null;
     if (state.focusedId !== null && !focused) return;
+    if (focused && this.drawers.holdsEntry(focused, this.currentRoute)) return;
     const route = focused?.route ?? { pathname: "/", search: {} };
     if (sameOsWindowRoute(this.currentRoute, route)) return;
     this.replaceRoute(route);
@@ -391,22 +390,26 @@ export class RoutingCoordinator {
     const searchOnly =
       win.instanceKey === target.instanceKey && win.route.pathname === target.route.pathname;
     if (!searchOnly) requestActivatedComposer(target.app, target.instanceKey);
-    const retargetToken = ++this.nextUserRetargetToken;
     const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], target);
-    if (existing && sameOsWindowRoute(existing.route, target.route)) {
-      return existing.id === windowId || this.userActivateWindow(existing.id);
-    }
     const sameWindow = existing?.id === windowId;
     const localSearch = sameWindow && searchOnly;
-    if (localSearch && state.focusedId === windowId && changesDrawer(win, target.route)) {
+    const pending = localSearch ? this.drawers.requestFor(win) : undefined;
+    if (pending && sameOsWindowRoute(pending.route, target.route)) return pending.completion;
+    const retargetToken = ++this.nextUserRetargetToken;
+    if (!pending && existing && sameOsWindowRoute(existing.route, target.route)) {
+      return sameWindow || this.userActivateWindow(existing.id);
+    }
+    if (localSearch && state.focusedId === windowId && this.drawers.changes(win, target.route)) {
       const intent = this.nextUserIntentToken;
       const entry = this.entries.currentKey;
-      return navigateDrawer(this.manager, windowId, target.route, () => {
+      const applied = await this.drawers.navigate(this.manager, win, target.route, () => {
         if (retargetToken !== this.nextUserRetargetToken || intent !== this.nextUserIntentToken)
           return;
         if (this.entries.currentKey !== entry || this.heldRoute || this.phase !== "ready") return;
-        this.pushRoute(target.route);
+        if (!sameOsWindowRoute(this.currentRoute, target.route)) this.pushRoute(target.route);
       });
+      if (!applied && retargetToken === this.nextUserRetargetToken) this.reportAuthoritativeState();
+      return applied;
     }
     const outcome = !existing
       ? this.manager.retargetWindow(windowId, target.instanceKey, target.route)
@@ -478,10 +481,7 @@ export class RoutingCoordinator {
     this.handOffKeyboard(focus.windowId, keyboardSince);
   }
 
-  /**
-   * The keyboard follows a focus change this client asked for, once it is still the focus and no
-   * pointer press placed focus since the change began (`since`).
-   */
+  /** Only hand off focus if no pointer press has placed it since the request. */
   private handOffKeyboard(windowId: string, since: number): void {
     if (this.manager.getState().focusedId === windowId) this.keyboardFocus.request(windowId, since);
   }

@@ -1338,6 +1338,48 @@ describe("RoutingCoordinator", () => {
     expect(store.getState().windows[current.id]?.instanceKey).toBe("sess-b");
   });
 
+  it("Should reopen the same drawer behind its pending close without confirming the old projection", async () => {
+    const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
+    const open = route(current.route.pathname, { drawer: "open" });
+    const { coordinator, store, router, history } = createCoordinator([
+      { ...current, route: open },
+    ]);
+    coordinator.completeHydration();
+    const entry = history.current();
+    vi.mocked(router.replace).mockClear();
+    const closing = createDeferred<boolean>();
+    const reopening = createDeferred<boolean>();
+    store.navigateWindow
+      .mockReturnValueOnce({ accepted: true, completion: closing.promise })
+      .mockReturnValueOnce({ accepted: true, completion: reopening.promise });
+    const retarget = (route: OsWindowRoute) =>
+      coordinator.userRetarget(current.id, { app: "session", instanceKey: "sess-a", route });
+
+    const close = retarget(current.route);
+    const reopen = retarget(open);
+    const repeated = retarget(open);
+    expect(store.navigateWindow).toHaveBeenCalledTimes(2);
+    expect(store.navigateWindow).toHaveBeenLastCalledWith(current.id, open, "replace", "confirmed");
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    store.setAuthoritativeFocus(current.id, current.route);
+    coordinator.reportAuthoritativeState();
+    closing.resolve(true);
+    await expect(close).resolves.toBe(true);
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    store.setAuthoritativeFocus(current.id, open);
+    coordinator.reportAuthoritativeState();
+    expect(history.current()).toBe(entry);
+    reopening.resolve(true);
+    await expect(Promise.all([reopen, repeated])).resolves.toEqual([true, true]);
+    await retarget(open);
+    expect(store.navigateWindow).toHaveBeenCalledTimes(2);
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(history.current()).toBe(entry);
+  });
+
   it("Should record a visible drawer close before Back can race its acknowledgement", async () => {
     const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
     const open = route(current.route.pathname, { drawer: "open" });

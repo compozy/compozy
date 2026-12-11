@@ -33,6 +33,8 @@ parent with a running child, open a session window and switch it to Kanban (1600
    on that session even if the close command is still in flight. Reload and verify it stays open.
    With a previous and a next entry in browser history, have the daemon reject a drawer change.
    The current card and URL stay put. Back and Forward must each take one step without a duplicate.
+   Then delay a successful close on a wide board and select the same card before confirmation.
+   The drawer ends up open on that session. A repeated press adds no duplicate history entry.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.
