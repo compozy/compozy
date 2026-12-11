@@ -294,10 +294,21 @@ func (m *Manager) bindAndPublishAsyncResume(
 	boundRun := false
 	if m.hostedMCP != nil {
 		if err := m.hostedMCP.BindRun(ctx, sess.ID, turnState.runID, turnState.generation); err != nil {
-			rollback(false)
-			return false, err
+			// A missing launch means hosted MCP is inactive for this session
+			// (e.g. a Codex provider with session_mcp=false never launches one),
+			// not a lost required bind. The async clarification hook is attached
+			// to every Codex session, so the resumed turn must still open its
+			// external sink; rolling back here would leave the accepted answer
+			// with no producer and drop the output. Mirror the ordinary prompt
+			// path and continue without a hosted identity. Any other bind failure
+			// is a real fault and still rolls back (#2220 P1).
+			if !errors.Is(err, ErrHostedRunLaunchMissing) {
+				rollback(false)
+				return false, err
+			}
+		} else {
+			boundRun = true
 		}
-		boundRun = true
 	}
 	// Atomic generation fence + publication: a runtime transition cannot land
 	// between the recheck and the map insert (#2220).

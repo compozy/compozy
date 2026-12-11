@@ -620,6 +620,43 @@ func TestHandleAsyncClarifyResumeBindFailureRollsBack(t *testing.T) {
 	})
 }
 
+func TestHandleAsyncClarifyResumeToleratesMissingHostedLaunch(t *testing.T) {
+	t.Parallel()
+	t.Run("Should attach the resume sink when hosted MCP is disabled", func(t *testing.T) {
+		t.Parallel()
+
+		// A Codex provider with session_mcp=false never mints a hosted launch, yet
+		// the async clarification callback is still registered for every Codex
+		// session. The missing-launch sentinel means hosted MCP is inactive by
+		// configuration, not a lost required bind: the resumed turn must keep its
+		// external sink so the accepted answer's output reaches the transcript
+		// (greptile P1 on #2220). Non-sentinel bind failures still roll back.
+		hosted := &resumeFakeHostedMCP{bindErr: ErrHostedRunLaunchMissing}
+		starter := &resumeFakeStarter{}
+		h := newHarness(t, WithHostedMCPLauncher(hosted))
+		sess := resumeTestSession(t, h)
+
+		if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
+			t.Fatalf("handleAsyncClarifyResume() error = %v, want nil for a session without hosted MCP", err)
+		}
+		t.Cleanup(func() {
+			starter.closeEvents()
+			drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := h.manager.WaitForPromptDrains(drainCtx); err != nil {
+				t.Errorf("async resume pump did not drain after source close: %v", err)
+			}
+		})
+
+		if starter.beginCount() != 1 {
+			t.Fatalf("BeginExternalTurn calls = %d, want 1 so the resumed output is attached", starter.beginCount())
+		}
+		if got := sess.CurrentTurnID(); got == "" {
+			t.Fatal("currentTurnID empty after tolerated missing launch; resume turn was rolled back")
+		}
+	})
+}
+
 func TestHandleAsyncClarifyResumeSinkFailureReleasesRun(t *testing.T) {
 	t.Parallel()
 	t.Run("Should release the acquired run and clear the turn when the sink fails", func(t *testing.T) {
