@@ -93,10 +93,7 @@ export type SurfaceActionStore = ReturnType<typeof surfaceActionLogic.createStor
  * The signature that tells one action from another. A retry of the same
  * action keeps the signature, so it replays the retained submission.
  */
-export function surfaceActionSignature(
-  event: SurfaceActionEvent,
-  revision: number
-): string {
+export function surfaceActionSignature(event: SurfaceActionEvent, revision: number): string {
   return JSON.stringify([
     event.name,
     event.componentId,

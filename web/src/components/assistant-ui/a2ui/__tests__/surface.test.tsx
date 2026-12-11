@@ -394,7 +394,9 @@ describe("SessionSurfacePart", () => {
         </SessionSurfaceScopeProvider>
       </UIProvider>
     );
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument()
+    );
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(submitSurfaceAction).toHaveBeenCalled());
     const submission = vi.mocked(submitSurfaceAction).mock.calls[0][3];

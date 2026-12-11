@@ -186,7 +186,13 @@ export function OfficialSurface({
     if (!instance || !isSupported(data)) return;
     const nextModel = data.data_model ?? {};
     const updates: DataModelUpdate[] = [];
-    diffDataModel(serverModel.current, nextModel, instance.surface.dataModel.get("/"), "/", updates);
+    diffDataModel(
+      serverModel.current,
+      nextModel,
+      instance.surface.dataModel.get("/"),
+      "/",
+      updates
+    );
     instance.processor.processMessages([
       ...updates.map(update => ({
         version: "1.0",
