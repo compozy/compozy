@@ -63,6 +63,11 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    Select the failed member and check that the inspector opens over the
    panel. Verify that the current session and tab count stay unchanged.
    Close the inspector and check focus returns to the original control.
+   Have a member ask a question. Select its name above the question and
+   confirm the inspector shows that member. Return to the question. Use a
+   reduced frame that keeps the question but omits the member's roster row.
+   Check that the question remains answerable and its author no longer
+   offers **Inspect**. Repeat with a different session under the same name.
    Have a third member also report waiting on `invoices`. Have `invoices`
    report waiting on `receipts`. In **Reported waits**, follow the path
    from the third member to `invoices`. Verify both incoming reports,
@@ -127,8 +132,15 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     the inspector, press Escape and verify the original grid filter survives.
     With two panels open, inspect different members and switch one panel
     to an earlier swarm. Check that neither panel shows the other member's
-    activity. Verify a deleted or inaccessible session exposes no transcript,
-    including after a profile switch or a late response.
+    activity. Delete a test member's session while the inspector is open
+    and the roster still contains its report. Verify the deletion notice,
+    saved report and links to the original Swarm posts remain. Check that
+    the session state, runtime, actions, composer, **Recent activity** and
+    **Open full session** disappear, even after a late response. Repeat
+    with a refused read or a response for another workspace, profile or
+    session. Expect **Member details unavailable.** with no report or
+    session details. Switch profiles during the read and verify the old
+    transcript stays hidden when the response arrives.
     For a live member, open the brief, check the worktree
     and usage details, and send a message to the member.
     Cancel **Stop turn** first and verify the same turn keeps running.
@@ -207,7 +219,15 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     exceed the panel budget, verify the panel and CLI read return a smaller
     tree with a size notice. Open a reduced tab and verify it receives
     priority for the available space. Drop a patch response and verify the
-    next successful update sends a full tree.
+    next successful update sends a full tree. Disconnect one panel with
+    a member inspector open. Reconnect and check that the new view sends
+    one `focus` event for the same member and session. Verify the member's
+    recent posts return without reopening the inspector. Ordinary updates
+    must not resend the event. Repeat with a missing or replaced member and
+    check that no focus event or cached details appear for that selection.
+    In a panel without an open inspector, activate a session link during
+    reconnection. Verify navigation stays in the panel and the member can
+    be inspected once the roster returns.
 16. Move a lead out of the original workspace or profile and verify the
     swarm pauses with its roster intact. Verify the message explains the
     absent lead. Archive a lead and verify `lead_archived`, with no member

@@ -1,17 +1,17 @@
 import { Button, Eyebrow, Panel, Skeleton } from "@compozy/ui";
-import { ArrowLeft, ArrowUpRight } from "@compozy/ui/icons";
+import { ArrowLeft } from "@compozy/ui/icons";
 import { useLayoutEffect, useRef } from "react";
 
-import type { PanelScope } from "../../adapters/session-panels-api";
-import { useInspectedMember } from "../../hooks/use-inspected-member";
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
-import { panelSessionFacts, type PanelSessionFacts } from "../../lib/panel-bound-session";
-import { panelRowDetail } from "../../lib/panel-list-row";
-import type { PanelMemberCell } from "../../lib/panel-member-roster";
-import { MemberActivity } from "./member-activity";
-import { RowActions } from "../blocks/list-row";
-import { PanelMemberAvatar } from "../blocks/panel-member-avatar";
-import { MemberSessionState } from "../blocks/panel-session-row";
+import type { PanelScope } from "@/systems/session-panels/adapters/session-panels-api";
+import { RowActions } from "@/systems/session-panels/components/blocks/list-row";
+import { MemberActivity } from "@/systems/session-panels/components/overview/member-activity";
+import { MemberDetail } from "@/systems/session-panels/components/overview/member-detail";
+import { useInspectedMember } from "@/systems/session-panels/hooks/use-inspected-member";
+import { usePanelBlockHost } from "@/systems/session-panels/hooks/use-panel-block-host";
+import { panelSessionFacts } from "@/systems/session-panels/lib/panel-bound-session";
+import { panelRowDetail } from "@/systems/session-panels/lib/panel-list-row";
+import type { PanelMemberCell } from "@/systems/session-panels/lib/panel-member-roster";
+import type { PanelBlock } from "@/systems/session-panels/types";
 
 interface InspectorProps {
   cell?: PanelMemberCell;
@@ -42,39 +42,27 @@ function hasCurrentComposer(row: PanelMemberCell["row"], swarmId: string | undef
   );
 }
 
-function MemberRuntime({
-  facts,
-  sessionId,
-  onOpenFull,
-}: {
-  facts: PanelSessionFacts;
-  sessionId: string;
-  onOpenFull: InspectorProps["onOpenFull"];
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
-      {facts.runtime ? <span className="min-w-0 truncate">{facts.runtime}</span> : null}
-      {facts.branch ? (
-        <span className="min-w-0 truncate font-mono text-mono-id" title={facts.branch}>
-          {facts.branch}
-        </span>
-      ) : null}
-      {onOpenFull ? (
-        <Button
-          variant="quiet"
-          size="xs"
-          type="button"
-          className="ms-auto"
-          onClick={() => onOpenFull(sessionId)}
-        >
-          Open full session <ArrowUpRight aria-hidden="true" />
-        </Button>
-      ) : null}
-    </div>
-  );
+// Rebuild only the evidence emitted by panelRoster.detail. A missing dialog title
+// makes a form inline, and a section can contain controls of its own.
+function retainedEvidence(blocks: readonly PanelBlock[] = []): PanelBlock[] {
+  return blocks.flatMap<PanelBlock>(block => {
+    if (block.type === "section") {
+      const children = retainedEvidence(block.blocks);
+      return children.length ? [{ type: "section", title: block.title, blocks: children }] : [];
+    }
+    if (block.type !== "text") return [];
+    if (!block.spans?.length) return block.text ? [{ type: "text", text: block.text }] : [];
+    const spans = block.spans.filter(
+      span =>
+        span.type === "text" ||
+        span.type === "code" ||
+        (span.type === "tab" && span.id === "messages" && /^[1-9]\d*$/.test(span.ref ?? ""))
+    );
+    return spans.length ? [{ type: "text", spans }] : [];
+  });
 }
 
-function MemberDetail({
+function InspectedMember({
   cell,
   swarmId,
   scope,
@@ -84,44 +72,35 @@ function MemberDetail({
   const { row } = cell;
   const bound = useInspectedMember(row.session_id ?? "", scope);
   if (bound.kind === "loading") return <Skeleton className="h-16 w-full rounded-lg" />;
-  if (bound.kind !== "live") return <UnavailableMember deleted={bound.kind === "deleted"} />;
-  const session = hasCurrentComposer(row, swarmId) ? bound.session : undefined;
-  const facts = session && panelSessionFacts(session);
-  const { details, dialogs } = panelRowDetail(row.detail, !session);
+  if (bound.kind === "unavailable") return <UnavailableMember />;
+  if (bound.kind === "deleted" || !hasCurrentComposer(row, swarmId)) {
+    const evidence = retainedEvidence(row.detail);
+    return (
+      <>
+        {bound.kind === "deleted" ? <UnavailableMember deleted /> : null}
+        <MemberDetail
+          title={row.title}
+          subtitle={row.subtitle}
+          updates={evidence.length ? renderBlocks(evidence) : null}
+        />
+      </>
+    );
+  }
+
+  const { session } = bound;
+  const { details, dialogs } = panelRowDetail(row.detail, false);
   return (
-    <>
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <PanelMemberAvatar name={row.title} size={36} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h2 className="m-0 truncate text-body font-semibold text-fg-strong" title={row.title}>
-              {row.title}
-            </h2>
-            {facts ? (
-              <MemberSessionState facts={facts} />
-            ) : (
-              <span className="text-meta text-muted-foreground">Swarm history</span>
-            )}
-          </div>
-          {session ? (
-            <RowActions actions={row.actions ?? []} dialogs={dialogs} title={row.title} />
-          ) : null}
-        </div>
-        {row.subtitle ? (
-          <p className="m-0 text-small-body text-fg [overflow-wrap:anywhere]">{row.subtitle}</p>
-        ) : null}
-        {session && facts ? (
-          <MemberRuntime facts={facts} sessionId={session.id} onOpenFull={onOpenFull} />
-        ) : null}
-      </div>
-      {session ? <MemberActivity session={session} /> : null}
-      {details.length ? (
-        <div className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-4">
-          <Eyebrow>Swarm updates</Eyebrow>
-          {renderBlocks(details)}
-        </div>
-      ) : null}
-    </>
+    <MemberDetail
+      title={row.title}
+      subtitle={row.subtitle}
+      updates={details.length ? renderBlocks(details) : null}
+      current={{
+        facts: panelSessionFacts(session),
+        onOpenFull: onOpenFull ? () => onOpenFull(session.id) : undefined,
+        actions: <RowActions actions={row.actions ?? []} dialogs={dialogs} title={row.title} />,
+        activity: <MemberActivity session={session} />,
+      }}
+    />
   );
 }
 
@@ -154,7 +133,7 @@ export function MemberInspector({ cell, swarmId, scope, onBack, onOpenFull }: In
       }}
     >
       {cell ? (
-        <MemberDetail cell={cell} swarmId={swarmId} scope={scope} onOpenFull={onOpenFull} />
+        <InspectedMember cell={cell} swarmId={swarmId} scope={scope} onOpenFull={onOpenFull} />
       ) : (
         <UnavailableMember />
       )}
