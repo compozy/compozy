@@ -258,6 +258,40 @@ func TestServiceStatus(t *testing.T) {
 		}
 	})
 
+	t.Run("Should share confirmed root misses only within a display read and retry transient failures", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{run: func(gitInvocation) gitResponse {
+			return gitResponse{stdout: []byte("https://github.com/acme/repo.git\n")}
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		item := statusTestWorktree()
+		item.State, item.Branch = StateRemoved, "topic"
+		cache := attachTestPullRequests(t, service, item, nil)
+		resolver := &displayRootResolver{
+			WorkspaceResolver: service.resolver,
+			missing:           errors.New("missing workspace root"),
+		}
+		resolver.failures = []error{fmt.Errorf("resolve: %w", resolver.missing)}
+		service.resolver = resolver
+		if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
+			Key:         PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch},
+			LookupState: "ok", Facts: &ForgeStatus{PRNumber: new(17)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rows := []Inspection{{Worktree: item}, {Worktree: item}}
+		rows[1].Worktree.ID = "other"
+		service.hydrateDisplayPullRequests(t.Context(), rows)
+		if resolver.calls != 1 || rows[0].ForgeStatus != nil || rows[1].ForgeStatus != nil {
+			t.Fatalf("missing root: %d calls, rows %#v", resolver.calls, rows)
+		}
+		resolver.failures = []error{errors.New("transient store failure")}
+		service.hydrateDisplayPullRequests(t.Context(), rows)
+		if resolver.calls != 3 || rows[0].ForgeStatus == nil || rows[1].ForgeStatus == nil {
+			t.Fatalf("recovery: %d calls, rows %#v", resolver.calls, rows)
+		}
+	})
+
 	// Invariant: a list read refreshes display PRs only for pending and ready worktrees; removed,
 	// dismissed, missing, and failed rows show cached facts without contacting the forge.
 	// Owner: worktree display hydration; canonical status suite.
@@ -454,6 +488,27 @@ func TestServiceStatus(t *testing.T) {
 			t.Fatalf("StatusDetails(name) = %#v, %v, want canonical id %q", details, err, item.ID)
 		}
 	})
+}
+
+type displayRootResolver struct {
+	WorkspaceResolver
+	missing  error
+	failures []error
+	calls    int
+}
+
+func (r *displayRootResolver) IsWorkspaceRootMissing(err error) bool {
+	return errors.Is(err, r.missing)
+}
+
+func (r *displayRootResolver) ResolveWorktreeWorkspace(ctx context.Context, id, profile string) (Workspace, error) {
+	r.calls++
+	if len(r.failures) > 0 {
+		err := r.failures[0]
+		r.failures = r.failures[1:]
+		return Workspace{}, err
+	}
+	return r.WorkspaceResolver.ResolveWorktreeWorkspace(ctx, id, profile)
 }
 
 func statusTestWorktree() Worktree {
