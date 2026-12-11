@@ -181,6 +181,9 @@ test("E2E-VOICE-003: pause holds the recording without requests, and Enter finis
   await resume.click();
   await expect(win.getByTestId("composer-voice-pause")).toBeVisible();
   await appPage.waitForTimeout(1_500);
+  // The clicked resume button keeps focus, and a focused control keeps Enter for itself.
+  // The composer is inert while dictating, so drop focus to the page, where Enter finishes.
+  await appPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await appPage.keyboard.press("Enter");
 
   await expect(mic).toBeVisible();

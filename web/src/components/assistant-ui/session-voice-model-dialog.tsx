@@ -17,6 +17,24 @@ function megabytes(bytes: number): string {
   return `${Math.round(bytes / 1_000_000).toLocaleString()} MB`;
 }
 
+/** The size is unknown until the daemon answers; zero would read as an empty download. */
+function sizeNote(total: number | undefined): string {
+  return total === undefined ? "" : ` (${megabytes(total)})`;
+}
+
+function progressText(done: number, total: number | undefined): string {
+  return total === undefined ? megabytes(done) : `${megabytes(done)} of ${megabytes(total)}`;
+}
+
+function acceptLabel(step: VoiceEngine["step"], total: number | undefined): string {
+  if (step === "failed") return "Try again";
+  return total === undefined ? "Download" : `Download ${megabytes(total)}`;
+}
+
+function failureText(error: string): string {
+  return `The speech model could not be set up${error !== "" ? `: ${error}` : "."}`;
+}
+
 export type VoiceModelDialogProps = Pick<
   VoiceEngine,
   "step" | "model" | "error" | "accept" | "close"
@@ -27,7 +45,6 @@ export type VoiceModelDialogProps = Pick<
  * into the browser. Closing it never stops a download: the daemon keeps going in the background.
  */
 export function VoiceModelDialog({ step, model, error, accept, close }: VoiceModelDialogProps) {
-  // Unknown until the daemon answers; zero would read as an empty download.
   const total = model?.totalBytes;
   const done = model?.downloadedBytes ?? 0;
   return (
@@ -37,8 +54,8 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
           <DialogTitle>Set up dictation on this device</DialogTitle>
           <DialogDescription>
             Dictation runs Whisper on this computer&apos;s graphics card. CompozyOS downloads the
-            speech model once{total === undefined ? "" : ` (${megabytes(total)})`} and checks every
-            file before keeping it. Your voice never leaves this device.
+            speech model once{sizeNote(total)} and checks every file before keeping it. Your voice
+            never leaves this device.
           </DialogDescription>
         </DialogHeader>
         {step === "downloading" ? (
@@ -49,11 +66,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
             value={done}
           >
             <ProgressLabel>Downloading the speech model…</ProgressLabel>
-            <ProgressValue>
-              {() =>
-                total === undefined ? megabytes(done) : `${megabytes(done)} of ${megabytes(total)}`
-              }
-            </ProgressValue>
+            <ProgressValue>{() => progressText(done, total)}</ProgressValue>
           </Progress>
         ) : null}
         {step === "loading" ? (
@@ -63,7 +76,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
         ) : null}
         {step === "failed" ? (
           <p className="text-sm text-destructive" role="alert">
-            The speech model could not be set up{error !== "" ? `: ${error}` : "."}
+            {failureText(error)}
           </p>
         ) : null}
         <DialogFooter>
@@ -72,11 +85,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
           </Button>
           {step === "offer" || step === "failed" ? (
             <Button data-testid="composer-voice-model-accept" onClick={accept}>
-              {step === "failed"
-                ? "Try again"
-                : total === undefined
-                  ? "Download"
-                  : `Download ${megabytes(total)}`}
+              {acceptLabel(step, total)}
             </Button>
           ) : null}
         </DialogFooter>
