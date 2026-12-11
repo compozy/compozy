@@ -787,6 +787,31 @@ func TestMonitorSessionTargets(t *testing.T) {
 		}
 	})
 
+	t.Run("Should never observe a target outside the run scope", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &monitorTargetManagerStub{
+			reads: map[string]int{},
+			infos: map[string]*session.Info{
+				"sess-mine": {ID: "sess-mine", Name: "Mine", WorkspaceID: "ws-1", ProfileID: "p",
+					State: session.StateActive},
+				"sess-foreign": {ID: "sess-foreign", Name: "Secret", WorkspaceID: "ws-2", ProfileID: "p",
+					State: session.StateActive},
+			},
+		}
+		targets := monitorSessionTargets{sessions: func() any { return stub }}
+		got := targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-mine", "sess-foreign"},
+		})
+		want := []monitorpkg.TargetStatus{
+			{SessionID: "sess-mine", Name: "Mine", State: monitorpkg.TargetStateIdle},
+			{SessionID: "sess-foreign", State: monitorpkg.TargetStateUnknown},
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
+		}
+	})
+
 	t.Run("Should read again when a queued turn starts between the first read and the queue read", func(t *testing.T) {
 		t.Parallel()
 

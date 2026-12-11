@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -74,10 +73,14 @@ func readMonitorTarget(
 			status.State = monitorpkg.TargetStateUnknown
 			return status
 		}
-		status.Name = info.Name
 		if info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID {
-			status.Name = redact.CrossScopeString(status.Name)
+			// A target outside the run's workspace and profile is never observed: its state could
+			// settle the wait and reveal work this scope cannot read. Report it unknown so it never
+			// satisfies a condition and expires through the authored route instead.
+			status.State = monitorpkg.TargetStateUnknown
+			return status
 		}
+		status.Name = info.Name
 		status.State = monitorTargetState(info)
 		status.OccurrenceID = monitorAttentionOccurrence(info, session.Badge(status.State))
 		if !settledBadgeState(status.State) {
