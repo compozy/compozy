@@ -256,6 +256,27 @@ describe("feed block [UT-046]", () => {
     expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#8");
   });
 
+  it("Should focus the feed without scrolling when the mounted trace button becomes disabled", () => {
+    const feed = renderFeed(messagesFeed(feedItems(1, 41), { id: "swarm-messages", rail: true }));
+    const viewport = feed.viewport();
+    fireEvent.scroll(viewport);
+    const offset = viewport.scrollTop;
+    expect(offset).toBeGreaterThan(0);
+    const trigger = within(viewport).getByRole("button", { name: "Trace citations for #30" });
+    fireEvent.click(trigger);
+    // Use native disabled-button focus behavior even if the primitive set a tab index.
+    trigger.removeAttribute("tabindex");
+    trigger.setAttribute("disabled", "");
+
+    fireEvent.keyDown(screen.getByRole("region", { name: "Citation trace" }), { key: "Escape" });
+
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Swarm messages" })).toHaveFocus();
+    expect(feed.viewport().scrollTop).toBe(offset);
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+  });
+
   it("Should drop stale trace content and return focus to the feed when the page changes", () => {
     const block = messagesFeed(feedItems(10, 13), { id: "swarm-messages", rail: true });
     const feed = renderFeed(block);
