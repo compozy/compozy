@@ -29,6 +29,51 @@ const (
 func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should return independent session snapshots across nullable catalog fields", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "snapshots", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for i, id := range []string{"first", "middle", "last"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			info.UpdatedAt = at.Add(time.Duration(i) * time.Minute)
+			if id != "middle" {
+				acpID := "acp-" + id
+				info.ACPSessionID = &acpID
+				info.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "failure-" + id}
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := store.SessionListQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace,
+		}
+		for range 2 {
+			rows, err := db.ListSessions(ctx, query)
+			if err != nil || len(rows) != 3 {
+				t.Fatalf("ListSessions returned %d rows, %v", len(rows), err)
+			}
+			for i := range rows {
+				row := &rows[i]
+				if row.ID == "middle" {
+					if row.ACPSessionID != nil || row.Failure != nil {
+						t.Fatalf("unexpected values on middle row: %v, %+v", row.ACPSessionID, row.Failure)
+					}
+					continue
+				}
+				if row.ACPSessionID == nil || *row.ACPSessionID != "acp-"+row.ID ||
+					row.Failure == nil || row.Failure.Summary != "failure-"+row.ID {
+					t.Fatalf("wrong values on %s: %v, %+v", row.ID, row.ACPSessionID, row.Failure)
+				}
+				*row.ACPSessionID = "changed"
+				row.Failure.Summary = "changed"
+			}
+		}
+	})
+
 	t.Run("Should use the covering recent catalog index for workspace and state filters", func(t *testing.T) {
 		t.Parallel()
 
@@ -4594,6 +4639,36 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			got.Children[root] != (store.SessionBoardCounts{Done: 1, Working: 1}) {
 			t.Fatalf("relations = %+v, error = %v", got, err)
 		}
+		// A parked member is excluded from both the direct and annotated counts.
+		if _, err := db.db.ExecContext(
+			ctx,
+			"UPDATE sessions SET state='stopped', root_session_id='family-0000', spawn_depth=1, lineage_kind='provenance' WHERE id='family-0002'",
+		); err != nil {
+			t.Fatal(err)
+		}
+		stopped, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || stopped.Annotated[root] != (store.SessionBoardCounts{InReview: 2, NeedsYou: 1}) {
+			t.Fatalf("stopped relations = %+v, error = %v", stopped, err)
+		}
+		if _, err := db.ParkSession(
+			ctx,
+			store.SessionLaterPark{WorkspaceID: "ws-family", SessionID: "family-0002"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		parked, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || parked.Annotated[root] != (store.SessionBoardCounts{InReview: 1, NeedsYou: 1}) ||
+			parked.Children[root] != (store.SessionBoardCounts{Done: 1}) {
+			t.Fatalf("parked relations = %+v, error = %v", parked, err)
+		}
+		if ok, err := db.UnparkSession(ctx, "ws-family", "family-0002"); err != nil || !ok {
+			t.Fatalf("unpark = %v, %v", ok, err)
+		}
+		restored, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || !maps.Equal(restored.Annotated, stopped.Annotated) ||
+			!maps.Equal(restored.Children, stopped.Children) {
+			t.Fatalf("restored relations = %+v, error = %v", restored, err)
+		}
 		children, args, err := sessionCatalogRelationsSQL(q, store.FormatTimestamp(time.Now()))
 		if err != nil {
 			t.Fatal(err)
@@ -5567,19 +5642,24 @@ func TestSessionCatalogSummaries(t *testing.T) {
 		if err != nil || len(rows) != 21 {
 			t.Fatalf("status rows=%d, %v", len(rows), err)
 		}
-		byID := make(map[string]*store.SessionInfo, len(rows))
-		for i := range rows {
-			byID[rows[i].ID] = &rows[i]
+		if rows[foreign.ID] == nil || rows[foreign.ID].ProfileID != foreignProfile ||
+			rows[foreign.ID].WorkspaceID != workspace {
+			t.Fatalf("foreign owner = %+v", rows[foreign.ID])
 		}
-		if byID["summary-14"].Attention.PendingPermissionCount != 1 ||
-			byID["summary-15"].Attention.PendingClarifyCount != 1 ||
-			byID["summary-17"].Attention.EndedEarlyTurnID != "early" ||
-			byID["summary-19"].Attention.LastSettledRevision != 1 {
+		if rows["summary-14"].Attention.PendingPermissionCount != 1 ||
+			rows["summary-15"].Attention.PendingClarifyCount != 1 ||
+			rows["summary-17"].Attention.EndedEarlyTurnID != "early" ||
+			rows["summary-19"].Attention.LastSettledRevision != 1 {
 			t.Fatalf("narrow attention rows=%+v", rows)
 		}
 		scoped, err := db.SessionStatusRows(ctx, store.ReadScope{ProfileID: store.DefaultProfileID})
-		if err != nil || len(scoped) != 20 {
-			t.Fatalf("scoped rows=%d, %v", len(scoped), err)
+		if err != nil || len(scoped) != 20 || scoped[foreign.ID] != nil {
+			t.Fatalf("scoped rows=%d, foreign owner=%+v, %v", len(scoped), scoped[foreign.ID], err)
+		}
+		rows["summary-14"].Attention.PendingPermissionCount = 0
+		if row := scoped["summary-14"]; row == nil || row.Attention.PendingPermissionCount != 1 ||
+			row.WorkspaceID != workspace || row.ProfileID != store.DefaultProfileID {
+			t.Fatalf("scoped status changed across reads: %+v", row)
 		}
 		failures, err := db.SessionFailureSummary(ctx, store.ReadScope{ProfileID: store.DefaultProfileID})
 		if err != nil {

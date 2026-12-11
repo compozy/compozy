@@ -9,6 +9,46 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// Exercise warm, file-backed status and full inventory reads on the same durable population.
+func BenchmarkRuntimeInventory(b *testing.B) {
+	const (
+		total      = 640
+		active     = 32
+		workspaces = 8
+	)
+	manager := newWorkspaceSessionReadFixture(b, total, workspaces)
+	for i := range active {
+		id := fmt.Sprintf("sess-read-%03d", i)
+		manager.sessions[id] = &Session{
+			ID: id, State: StateActive, ProfileID: store.DefaultProfileID,
+			WorkspaceID: fmt.Sprintf("ws-read-%02d", i%workspaces),
+		}
+	}
+	ctx := b.Context()
+	if infos, err := manager.ListAll(ctx); err != nil || len(infos) != total {
+		b.Fatalf("warm inventory = %d, %v", len(infos), err)
+	}
+	b.Run("Status", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			got, err := manager.StatusSummary(ctx)
+			if err != nil || got.Total != total || got.Active != active ||
+				got.ByStatus[string(StateStopped)] != total-active {
+				b.Fatalf("status = %+v, %v", got, err)
+			}
+		}
+	})
+	b.Run("ListAll", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			infos, err := manager.ListAll(ctx)
+			if err != nil || len(infos) != total {
+				b.Fatalf("inventory = %d, %v", len(infos), err)
+			}
+		}
+	})
+}
+
 // Copy unchanged to the baseline to compare identical canceled-request workloads.
 func BenchmarkRuntimeCanceledSessionReads(b *testing.B) {
 	manager := newWorkspaceSessionReadFixture(b, 1024, 16)

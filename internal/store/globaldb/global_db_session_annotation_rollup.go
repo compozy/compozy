@@ -90,7 +90,7 @@ walk(root_id, member_id, profile_id, workspace_id, owner, group_key) AS (
  SELECT walk.root_id, COALESCE(json_extract(?, '$.' || json_quote(sessions.id)), %s) AS bucket
  FROM walk CROSS JOIN %s ON sessions.id = walk.member_id
  WHERE walk.member_id <> walk.root_id AND annotation_namespace = walk.owner AND annotation_key = walk.group_key
- AND archived_at IS NULL AND session_type <> 'triage' AND COALESCE(spawn_role, '') <> 'auto-title'
+ AND archived_at IS NULL AND parked_at IS NULL AND session_type <> 'triage' AND COALESCE(spawn_role, '') <> 'auto-title'
  AND %s
 )
 SELECT root_id, '', 0 FROM targets

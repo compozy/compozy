@@ -266,8 +266,9 @@ func querySessionCatalogRows(
 	}()
 
 	sessions = make([]store.SessionInfo, 0, query.Limit)
+	var reader sessionInfoScanner
 	for rows.Next() {
-		sessionInfo, scanErr := scanSessionInfo(rows)
+		sessionInfo, scanErr := reader.scan(rows)
 		if scanErr != nil {
 			return nil, scanErr
 		}
