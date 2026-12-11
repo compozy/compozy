@@ -27,7 +27,7 @@ function CitationAuthor({ entry }: { entry: CitationEntry }) {
           {label}
         </Pill>
       ) : null}
-      {time ? <PanelClockTime iso={time} className="ml-auto text-micro text-subtle" /> : null}
+      {time ? <PanelClockTime iso={time} className="ms-auto text-micro text-subtle" /> : null}
     </span>
   );
 }
@@ -37,7 +37,7 @@ function TraceMessage({ entry, jump }: { entry: CitationEntry; jump: (number: nu
   const author = entry.item.author;
   const session = author && memberSessionId?.(author);
   return (
-    <article className="border-l-2 border-brand-cyan bg-brand-cyan/5 px-3 py-2.5">
+    <article className="border-s-2 border-brand-cyan bg-brand-cyan/5 px-3 py-2.5">
       <CitationAuthor entry={entry} />
       <p className="my-2 max-h-40 overflow-y-auto overscroll-contain text-small-body leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg">
         {citationText(entry.item)}
@@ -85,31 +85,31 @@ function TraceBranch({
         <span className="text-micro text-subtle tabular-nums">{refs.length}</span>
       </div>
       {refs.length === 0 ? (
-        <p className="m-0 pl-5 text-meta text-muted-foreground">
+        <p className="m-0 ps-5 text-meta text-muted-foreground">
           {incoming ? "No loaded messages cite this one." : "No recorded citations."}
         </p>
       ) : null}
-      <div className="ml-1.5 flex flex-col">
+      <div className="ms-1.5 flex flex-col">
         {refs.map((number, index) => {
           const entry = entries.get(number);
           return (
             <div
               key={number}
               className={cn(
-                "relative min-w-0 border-l pl-3",
+                "relative min-w-0 border-s ps-3",
                 index === refs.length - 1 ? "border-transparent" : "border-line-strong"
               )}
             >
               <span
                 aria-hidden="true"
-                className="absolute top-0 -left-px h-5 w-3 rounded-bl-md border-b border-l border-line-strong"
+                className="absolute top-0 -start-px h-5 w-3 rounded-es-md border-b border-s border-line-strong"
               />
               {entry ? (
                 <button
                   type="button"
                   aria-label={`Trace #${number} from ${entry.item.author ?? "unknown"}`}
                   onClick={() => follow(number)}
-                  className="group flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-selected focus-visible:shadow-focus-inset"
+                  className="group flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-2 text-start outline-none hover:bg-selected focus-visible:shadow-focus-inset"
                 >
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <CitationAuthor entry={entry} />
@@ -123,7 +123,7 @@ function TraceBranch({
                   />
                 </button>
               ) : (
-                <div className="flex flex-wrap items-center gap-2 py-1.5 pl-2 text-meta text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2 py-1.5 ps-2 text-meta text-muted-foreground">
                   <span>#{number} outside loaded messages</span>
                   <Button size="xs" variant="secondary" type="button" onClick={() => jump(number)}>
                     Jump to #{number}
@@ -198,7 +198,7 @@ export function FeedCitationTrace({
         <Button
           type="button"
           aria-label="Close citation trace"
-          className="ml-auto"
+          className="ms-auto"
           size="icon-xs"
           variant="quiet"
           onClick={onClose}
