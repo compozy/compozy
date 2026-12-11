@@ -142,6 +142,60 @@ describe("member activity", () => {
     expect(screen.getByText("Failed")).toBeVisible();
   });
 
+  it("Should separate a stopped turn from a tool failure reported inside a successful response", async () => {
+    const user = userEvent.setup();
+    read.mockResolvedValue(
+      transcript(
+        {
+          id: "turn-a",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-Read",
+              toolCallId: "read",
+              state: "input-available",
+              input: { path: "private path" },
+            },
+            {
+              type: "tool-Bash",
+              toolCallId: "run",
+              state: "output-available",
+              input: {},
+              output: { error: "private provider detail" },
+            },
+          ],
+        },
+        {
+          id: "receipt",
+          role: "assistant",
+          parts: [
+            { type: "data-compozy-event", data: { type: "session_stopped", turn_id: "turn-a" } },
+          ],
+        },
+        {
+          id: "turn-b",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-Grep",
+              toolCallId: "search",
+              state: "input-available",
+              input: { pattern: "private input" },
+            },
+          ],
+        }
+      )
+    );
+    renderActivity();
+    await user.click(await screen.findByRole("button", { name: "Tools" }));
+    expect(screen.getByText("Interrupted")).toBeVisible();
+    expect(screen.getByText("Running")).toBeVisible();
+    expect(screen.getByText("Failed")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Errors" }));
+    expect(screen.getByText("Bash")).toBeVisible();
+    expect(screen.queryByText(/Interrupted|Running|private/)).not.toBeInTheDocument();
+  });
+
   it("Should exclude entries older than the bounded tail and clear the preview when profile access changes", async () => {
     read.mockResolvedValue(
       transcript(...Array.from({ length: 25 }, (_, i) => reply(`Message ${i}`)))

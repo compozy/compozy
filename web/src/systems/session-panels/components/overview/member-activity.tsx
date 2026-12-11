@@ -33,7 +33,7 @@ const tones = {
 function ActivityTime({ timestamp }: { timestamp?: string }) {
   return timestamp ? (
     <PanelClockTime
-      className="ml-auto shrink-0 text-micro font-normal text-muted-foreground"
+      className="ms-auto shrink-0 text-micro font-normal text-muted-foreground"
       iso={timestamp}
     />
   ) : null;
@@ -64,7 +64,7 @@ function ToolGroup({ calls, onContext }: { calls: MemberCall[]; onContext?: () =
     <>
       <button
         type="button"
-        className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded-sm text-left text-meta text-fg-strong outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring"
+        className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded-sm text-start text-meta text-fg-strong outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring"
         aria-expanded={expanded}
         aria-controls={listId}
         onClick={() => setChoice(!expanded)}
@@ -219,7 +219,7 @@ function ActivityList({ rows, partial }: { rows: MemberActivityRow[]; partial: b
                 node.focus({ preventScroll: true });
                 node.scrollIntoView?.({ block: "center" });
               }}
-              className="relative grid min-w-0 scroll-my-6 grid-cols-[1rem_minmax(0,1fr)] gap-2.5 rounded-sm pb-3 outline-none before:absolute before:bottom-0 before:top-6 before:left-2 before:w-px before:bg-line-soft last:before:hidden focus-visible:shadow-focus-ring"
+              className="relative grid min-w-0 scroll-my-6 grid-cols-[1rem_minmax(0,1fr)] gap-2.5 rounded-sm pb-3 outline-none before:absolute before:bottom-0 before:top-6 before:start-2 before:w-px before:bg-line-soft last:before:hidden focus-visible:shadow-focus-ring"
             >
               <Glyph
                 aria-hidden="true"

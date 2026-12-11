@@ -1,5 +1,10 @@
 // Share the transcript's projection without importing the session window and panel host.
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
+import {
+  deriveToolRowStatus,
+  hasToolInput,
+  isAgentEventPayload,
+  resolveToolResult,
+} from "@/systems/session/lib/message-parts";
 import { isProviderFailureMarker } from "@/systems/session/lib/provider-error";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
 import type {
@@ -51,10 +56,18 @@ function callState(
   live: boolean
 ): MemberCall["state"] {
   if (part.state === "output-denied") return "Denied";
-  if (part.isError) return "Failed";
+  const ended = !live || outcomes.has(part.turnId ?? "");
+  if (part.status === "interrupted" || (ended && part.status === "running")) return "Interrupted";
+  // A provider can report a result successfully while the tool itself failed.
+  const { status } = deriveToolRowStatus({
+    toolError: part.isError,
+    toolResult: resolveToolResult(part.result),
+    resultReceived: part.status === "settled",
+    hasInput: hasToolInput(part.args),
+    turnSettled: ended,
+  });
+  if (status === "failed") return "Failed";
   if (part.status === "settled") return "Completed";
-  if (!live || part.status === "interrupted" || outcomes.has(part.turnId ?? ""))
-    return "Interrupted";
   return part.state === "approval-requested" ? "Waiting" : "Running";
 }
 
