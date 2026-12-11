@@ -32,6 +32,18 @@ type panelReadInput struct {
 	historyOffset int
 }
 
+// The empty SwarmID follows the latest Swarm, but a view's filters always belong to the displayed one.
+func (in panelReadInput) forSwarm(id string) panelReadInput {
+	if in.selection.swarmID == id {
+		return in
+	}
+	if in.selection.swarmID != "" {
+		in.messages = panelMessageQuery{}
+	}
+	in.selection = swarmPanelSelection{swarmID: id}
+	return in
+}
+
 func swarmPanelManifest() contracts.SessionPanelManifest {
 	return contracts.SessionPanelManifest{
 		ID: Name, Kind: "blocks", Title: swarmTitle, Icon: "network", DefaultSize: "45%", Program: true,
@@ -113,13 +125,8 @@ func (refresh *panelRefresh) render(
 	r := source.status
 	id := r.SwarmID
 	attention := operatorAttention(r)
+	in = in.forSwarm(id)
 	selection := in.selection
-	if selection.swarmID != id {
-		if selection.swarmID != "" {
-			in.messages = panelMessageQuery{}
-		}
-		selection = swarmPanelSelection{}
-	}
 	page, err := readPanelMessages(ctx, c.db, id, selection.messageQuery(in.messages))
 	if err != nil {
 		return contracts.Panel{}, page, err
