@@ -281,12 +281,15 @@ func (m *Manager) deleteSessionCatalogRow(
 // cascade, so a result cannot be committed between them and then erased by the
 // session_subagents cascade. Acquire it before lifecycleMu: finalization takes
 // this lock and then reads runtime state, which locks lifecycleMu.
-func (m *Manager) lockSubagentFinalization(parent string) func() {
+//
+// The acquisition honors the caller's cancellation: a delete that gives up
+// waits never exports and never deletes.
+func (m *Manager) lockSubagentFinalization(ctx context.Context, parent string) (func(), error) {
 	service, ok := m.subagentService().(*subagentService)
 	if !ok || service == nil {
-		return func() {}
+		return func() {}, nil
 	}
-	return service.lock(parent)
+	return service.lockContext(ctx, parent)
 }
 
 // Deletion takes profile-move locks before conversation locks, as profile moves do.

@@ -73,11 +73,11 @@ func (m *Manager) GetSessionHealth(ctx context.Context, id string) (heartbeat.Se
 		// The session directory is gone. A residual catalog row is still
 		// readable, so its health comes from the catalog row instead of the
 		// missing metadata file.
-		orphan, orphanErr := m.orphanedSessionHealth(ctx, target, existing)
+		orphan, profileID, orphanErr := m.orphanedSessionHealth(ctx, target, existing)
 		if orphanErr != nil {
 			return heartbeat.SessionHealth{}, orphanErr
 		}
-		return m.storeSessionHealth(ctx, existing, orphan)
+		return m.storeSessionHealth(ctx, existing, orphan, profileID)
 	}
 	health := m.sessionHealthFromInfo(sessionInfoFromMeta(&meta), existing, m.now(), sessionHealthInput{})
 	return m.storeSessionHealth(ctx, existing, health, meta.ProfileID)
@@ -90,21 +90,21 @@ func (m *Manager) orphanedSessionHealth(
 	ctx context.Context,
 	target string,
 	existing heartbeat.SessionHealth,
-) (heartbeat.SessionHealth, error) {
+) (heartbeat.SessionHealth, string, error) {
 	if m.sessionCatalog == nil {
-		return heartbeat.SessionHealth{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
+		return heartbeat.SessionHealth{}, "", fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 	}
 	durable, err := m.durableSessionInfoForLifecycleTransition(ctx, target)
 	if err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
-			return heartbeat.SessionHealth{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
+			return heartbeat.SessionHealth{}, "", fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 		}
-		return heartbeat.SessionHealth{}, fmt.Errorf("session: read orphaned catalog row %q: %w", target, err)
+		return heartbeat.SessionHealth{}, "", fmt.Errorf("session: read orphaned catalog row %q: %w", target, err)
 	}
 	if durable == nil || durable.State != StateOrphaned {
-		return heartbeat.SessionHealth{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
+		return heartbeat.SessionHealth{}, "", fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 	}
-	return m.sessionHealthFromInfo(durable, existing, m.now(), sessionHealthInput{}), nil
+	return m.sessionHealthFromInfo(durable, existing, m.now(), sessionHealthInput{}), durable.ProfileID, nil
 }
 
 // ListSessionHealth refreshes active rows, marks stale rows, and returns persisted health.
