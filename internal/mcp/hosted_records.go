@@ -5,7 +5,6 @@ import (
 
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 
 	"fmt"
 
@@ -306,7 +305,7 @@ func (r *hostedBindRecord) validatePeerExecutable(peer PeerInfo) error {
 }
 
 func hostedProjectionDigest(views []tools.ToolView) string {
-	payload, err := json.Marshal(views)
+	payload, err := tools.MarshalToolViews(views)
 	if err != nil {
 		return ""
 	}

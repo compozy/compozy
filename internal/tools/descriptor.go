@@ -282,11 +282,44 @@ func (t Tool) Validate() error {
 	return t.Descriptor().Validate()
 }
 
+type descriptorFields Descriptor
+
+type descriptorJSON struct {
+	descriptorFields
+	Access          Access `json:"access"`
+	CheckInWritable bool   `json:"check_in_writable"`
+}
+
+func (d Descriptor) jsonValue() descriptorJSON {
+	return descriptorJSON{
+		descriptorFields: descriptorFields(d),
+		Access:           AccessOf(d),
+		CheckInWritable:  d.CheckInWritable(),
+	}
+}
+
 func (d Descriptor) MarshalJSON() ([]byte, error) {
-	type descriptorJSON Descriptor
-	return json.Marshal(struct {
-		descriptorJSON
-		Access          Access `json:"access"`
-		CheckInWritable bool   `json:"check_in_writable"`
-	}{descriptorJSON(d), AccessOf(d), d.CheckInWritable()})
+	return json.Marshal(d.jsonValue())
+}
+
+// MarshalToolViews produces the same bytes as json.Marshal(views) without
+// encoding each descriptor to a separate buffer and scanning it again.
+// The outer descriptor field shadows the embedded one at the same position.
+func MarshalToolViews(views []ToolView) ([]byte, error) {
+	type viewJSON struct {
+		Descriptor descriptorJSON `json:"descriptor"`
+		*ToolView
+	}
+	var rows []viewJSON
+	if views != nil {
+		rows = make([]viewJSON, len(views))
+	}
+	for i := range views {
+		rows[i] = viewJSON{Descriptor: views[i].Descriptor.jsonValue(), ToolView: &views[i]}
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return nil, fmt.Errorf("tools: encode tool views: %w", err)
+	}
+	return data, nil
 }
