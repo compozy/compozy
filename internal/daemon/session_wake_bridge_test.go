@@ -790,13 +790,14 @@ func TestMonitorSessionTargets(t *testing.T) {
 	t.Run("Should never observe a target outside the run scope", func(t *testing.T) {
 		t.Parallel()
 
+		const secret = "sk-proj-AbCdEf0123456789xyzQRS"
 		stub := &monitorTargetManagerStub{
 			reads: map[string]int{},
 			infos: map[string]*session.Info{
 				"sess-mine": {ID: "sess-mine", Name: "Mine", WorkspaceID: "ws-1", ProfileID: "p",
 					State: session.StateActive},
-				"sess-foreign": {ID: "sess-foreign", Name: "Secret", WorkspaceID: "ws-2", ProfileID: "p",
-					State: session.StateActive},
+				"sess-foreign": {ID: "sess-foreign", Name: "Deploy " + secret, WorkspaceID: "ws-2",
+					ProfileID: "p", State: session.StateActive},
 			},
 		}
 		targets := monitorSessionTargets{sessions: func() any { return stub }}
@@ -818,7 +819,7 @@ func TestMonitorSessionTargets(t *testing.T) {
 			},
 		})
 		if len(got) != 1 || got[0].State != monitorpkg.TargetStateIdle ||
-			got[0].Name == "Secret" || got[0].Name == "" {
+			got[0].Name == "" || strings.Contains(got[0].Name, secret) {
 			t.Fatalf("authorized cross-scope target = %+v, want idle with a redacted name", got)
 		}
 	})
