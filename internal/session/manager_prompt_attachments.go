@@ -76,7 +76,21 @@ func (m *Manager) preparePromptRequestAttachments(
 	if err != nil {
 		return nil, err
 	}
+	if !defersPromptDispatchCommit(req.delivery) {
+		if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
+			return nil, err
+		}
+	}
 	return attachments, nil
+}
+
+// defersPromptDispatchCommit reports that the pre-submit hook must accept the
+// message before the durable dispatch commit. Ordinary prompts keep their
+// last-before-driver commit so the reply watch survives a hook fault; command
+// and maintenance deliveries own exact command text, so a hook refusal must
+// surface before the at-most-once boundary.
+func defersPromptDispatchCommit(delivery PromptDelivery) bool {
+	return delivery == PromptDeliveryAgentCommand || delivery == PromptDeliveryMaintenance
 }
 
 func (m *Manager) canonicalizePromptRequestAttachments(

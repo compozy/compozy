@@ -132,10 +132,13 @@ func (m *Manager) submitProfiledPromptRequest(
 	} else {
 		session.setCurrentSkillInvocations(req.skillInvocations)
 	}
-	// Commit the durable dispatch only after the pre-submit hook accepted the
-	// message: a denial or rewrite must not turn into an indeterminate dispatch.
-	if err := commitPromptDispatch(promptExecutionCtx, req.commitDispatch); err != nil {
-		return nil, err
+	// Commands commit their durable dispatch only after the pre-submit hook
+	// accepted the message: a denial or rewrite must not turn into an
+	// indeterminate dispatch.
+	if defersPromptDispatchCommit(req.delivery) {
+		if err := commitPromptDispatch(promptExecutionCtx, req.commitDispatch); err != nil {
+			return nil, err
+		}
 	}
 	events, err := m.dispatchReservedPromptRequest(
 		promptExecutionCtx, session, proc, req, message, resolvedAttachments, turnTrace, cancelPromptExecution,
