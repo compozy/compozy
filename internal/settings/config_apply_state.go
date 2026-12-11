@@ -113,8 +113,8 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.initialized = true
 	s.activeConfig.global = cloneActiveConfig(&desired.global)
 	s.activeConfig.globalHash = desired.globalHash
-	s.activeConfig.reconciled = cloneActiveConfig(&desired.global)
-	s.activeConfig.reconciledHash = desired.globalHash
+	s.activeConfig.reconciled = cloneActiveConfig(&desired.view)
+	s.activeConfig.reconciledHash = desired.viewHash
 	s.activeConfig.config = cloneActiveConfig(&desired.view)
 	s.activeConfig.hash = desired.viewHash
 	s.activeConfig.generation = generation

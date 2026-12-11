@@ -317,7 +317,16 @@ func (d *Daemon) bootPromptProviders(ctx context.Context, state *bootState) erro
 		}
 		appendProviders = append(appendProviders, provider)
 	}
-	return d.bootHarnessPromptRuntime(state, appendProviders)
+	if err := d.bootHarnessPromptRuntime(state, appendProviders); err != nil {
+		return err
+	}
+	if state.skillsRegistry != nil {
+		state.skillsRegistry.SetEventSummaryStore(state.registry)
+	}
+	if state.harnessRecorder != nil {
+		state.harnessRecorder.SetStore(state.registry)
+	}
+	return nil
 }
 
 func (d *Daemon) bootSkillsPromptProvider(

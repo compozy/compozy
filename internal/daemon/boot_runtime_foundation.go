@@ -103,6 +103,18 @@ func (d *Daemon) bootRegistryState(
 		state.profiles = profiles
 		state.deps.Profiles = profiles
 		d.providerPreStarter.SetProfileAvailabilityChecker(profiles)
+		profileName, err := profiles.ActiveProfileName(ctx)
+		if err != nil {
+			return fmt.Errorf("daemon: resolve active profile at boot: %w", err)
+		}
+		if profileName != "" {
+			if err := compozyconfig.ApplyProfileLayer(d.homePaths, profileName, &state.cfg); err != nil {
+				return fmt.Errorf("daemon: load active profile at boot: %w", err)
+			}
+			if err := state.cfg.Validate(); err != nil {
+				return fmt.Errorf("daemon: validate active profile at boot: %w", err)
+			}
+		}
 	}
 	workspaceResolver, err := d.newBootWorkspaceResolver(state, registry)
 	if err != nil {

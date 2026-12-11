@@ -50,6 +50,10 @@ func (s *service) SetProviderEnabled(
 	if err := validateEnabledProjection(&projected); err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
+	reconciled := projectProvidersEnabled(&state.reconciled, &nextConfig, []string{providerID})
+	if err := validateEnabledProjection(&reconciled); err != nil {
+		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
+	}
 	profileProjected, err := s.profileView(&projected, state.profileName)
 	if err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
