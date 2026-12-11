@@ -15,7 +15,6 @@ import {
 
 import { HostedBrowserAccessBoundary } from "../hosted-browser-access-boundary";
 import { HostedComputerMenu } from "../hosted-computer-menu";
-import { HostedPhoneApp } from "../hosted-phone-app";
 import { useHostedBrowserContext } from "../../hooks/use-hosted-browser-context";
 
 function createMemoryKeyStore(): BrowserKeyStore {
@@ -510,12 +509,14 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
 
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HostedBrowserAccessBoundary phoneApp={<HostedPhoneApp />}>
+        <HostedBrowserAccessBoundary>
           <DesktopHostedProbe />
         </HostedBrowserAccessBoundary>
       </QueryClientProvider>
     );
 
+    expect(screen.getByTestId("hosted-browser-checking")).toBeVisible();
+    await act(() => vi.dynamicImportSettled());
     await expect(screen.findByTestId("hosted-phone-app")).resolves.toBeVisible();
     expect(screen.getByTestId("phone-tab-sessions")).toBeInTheDocument();
     expect(screen.getByTestId("phone-tab-approvals")).toBeInTheDocument();

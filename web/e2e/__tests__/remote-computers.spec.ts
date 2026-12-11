@@ -546,6 +546,20 @@ test.describe("Hosted browser", () => {
       });
       expect(manifest).toEqual({ status: 200, display: "standalone" });
 
+      // The same authorized browser can resize into the phone UI or boot there directly.
+      const phone = hostedPage.getByTestId("hosted-phone-app");
+      const phoneRow = phone.getByTestId("phone-sessions-list").getByText(title, { exact: true });
+      await hostedPage.setViewportSize({ width: 390, height: 844 });
+      await expect(phoneRow).toBeVisible();
+      await expect(hostedPage.getByTestId("root-shell")).toHaveCount(0);
+      await hostedPage.reload({ waitUntil: "domcontentloaded" });
+      await phoneRow.click();
+      await expect(phone.getByTestId("phone-session-view")).toBeVisible();
+      await expect(phone.getByText("echo from testhost", { exact: true })).toBeVisible();
+      await hostedPage.setViewportSize({ width: 1280, height: 800 });
+      await expect(hostedPage.getByTestId("root-shell")).toBeVisible();
+      await expect(phone).toHaveCount(0);
+
       // Context 1: revoke the browser device in Settings -> Account -> Devices.
       const accountSettings = await openSettings(page, "account");
       const browserRow = accountSettings
