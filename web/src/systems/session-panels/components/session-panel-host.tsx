@@ -273,7 +273,6 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
     <PanelBlockHostContext value={view.host}>
       {descriptor.id === "ext.swarm.swarm" ? (
         <MemberInspectorHost
-          key={JSON.stringify([scope.workspaceId, scope.profile, scope.sessionId, tree.header?.id])}
           scope={scope}
           swarmId={tree.header?.id}
           viewSession={

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
+import { panelMemberFocusArgs } from "../lib/panel-events";
 import type { PanelMemberCell } from "../lib/panel-member-roster";
 import { panelReconnectDelay } from "../lib/panel-session";
 import { usePanelBlockHost } from "./use-panel-block-host";
@@ -31,7 +32,7 @@ function useClearMemberFocus(
   cells: readonly PanelMemberCell[],
   inspecting: boolean
 ) {
-  const { trySendEvent } = usePanelBlockHost();
+  const { trySendEvent, swarmId } = usePanelBlockHost();
   const pending = useRef<PendingClear | null>(null);
 
   useLayoutEffect(() => {
@@ -47,8 +48,8 @@ function useClearMemberFocus(
       return;
     }
     // The transport reads the latest revision. A new frame can also move the roster row.
-    clear.retry = () => void trySendEvent("focus", [{ block: cell.blockId, member: "" }]);
-  }, [cells, inspecting, trySendEvent, viewSession]);
+    clear.retry = () => void trySendEvent("focus", panelMemberFocusArgs(cell.blockId, "", swarmId));
+  }, [cells, inspecting, swarmId, trySendEvent, viewSession]);
 
   useLayoutEffect(
     () => () => {
@@ -62,7 +63,7 @@ function useClearMemberFocus(
     if (!trySendEvent || target.viewSession !== viewSession) return;
     const clear: PendingClear = { target };
     pending.current = clear;
-    void trySendEvent("focus", [{ block: target.block, member: "" }]).then(admitted => {
+    void trySendEvent("focus", panelMemberFocusArgs(target.block, "", swarmId)).then(admitted => {
       if (pending.current !== clear) return;
       if (admitted) {
         pending.current = null;
@@ -84,7 +85,7 @@ export function usePanelMemberFocus(
   cells: readonly PanelMemberCell[],
   inspecting: boolean
 ) {
-  const { trySendEvent } = usePanelBlockHost();
+  const { trySendEvent, swarmId } = usePanelBlockHost();
   const clear = useClearMemberFocus(viewSession, cells, inspecting);
   const latest = useRef<FocusRequest | null>(null);
   const member = selected?.row.id;
@@ -104,7 +105,7 @@ export function usePanelMemberFocus(
       ...target,
       block,
       status: "pending",
-      response: trySendEvent("focus", [{ block, member }]),
+      response: trySendEvent("focus", panelMemberFocusArgs(block, member, swarmId)),
     } satisfies FocusRequest;
     latest.current = request;
     return request;

@@ -701,7 +701,7 @@ describe("Swarm member inspection", () => {
       trySendEvent,
       onTabLink: (id: string) => (id === "messages" ? jump : undefined),
     };
-    const view = (tabs: PanelTab[], viewSession: string | undefined) => (
+    const view = (tabs: PanelTab[], viewSession: string | undefined, currentSwarm = swarmId) => (
       <QueryClientProvider client={client}>
         <UIProvider reducedMotion="never" skipAnimations>
           <PanelBlockHostContext value={blockHost}>
@@ -712,7 +712,7 @@ describe("Swarm member inspection", () => {
             >
               <MemberInspectorHost
                 scope={scope}
-                swarmId={swarmId}
+                swarmId={currentSwarm}
                 viewSession={viewSession}
                 tabs={tabs}
               >
@@ -731,6 +731,7 @@ describe("Swarm member inspection", () => {
       unmount: result.unmount,
       escape,
       client,
+      switchSwarm: (id: string) => result.rerender(view([initial], "view-1", id)),
       trim: () => result.rerender(view([], "view-1")),
       reconnecting: () => result.rerender(view([initial], undefined)),
       update: (next: PanelTab, viewSession = "view-1") =>
@@ -747,6 +748,48 @@ describe("Swarm member inspection", () => {
       />
     );
   }
+
+  it("Should scope fallback roster selection and inline disclosure to the originating Swarm", async () => {
+    const user = userEvent.setup();
+    const fallback = roster({
+      id: "api",
+      title: "api",
+      detail: [{ type: "text", text: "Report" }],
+    });
+    const { sendEvent } = mountInspector(<MemberRoster blocks={fallback.blocks} />, fallback);
+    await user.click(screen.getByText("api"));
+    await user.click(screen.getByRole("button", { name: "api", expanded: true }));
+    await user.click(screen.getByRole("button", { name: "api", expanded: false }));
+    await user.click(screen.getByRole("button", { name: "Members" }));
+    expect(sendEvent.mock.calls).toEqual([
+      ["focus", [{ block: "swarm-members-2", member: "api", swarm_id: "run-1" }]],
+      ["focus", [{ block: "swarm-members-2", member: "", swarm_id: "run-1" }]],
+      ["focus", [{ block: "swarm-members-2", member: "api", swarm_id: "run-1" }]],
+      ["focus", [{ block: "swarm-members-2", member: "", swarm_id: "run-1" }]],
+    ]);
+  });
+
+  it("Should preserve generic roster events even when its block ID looks like Swarm", async () => {
+    const user = userEvent.setup();
+    const sendEvent = vi.fn();
+    const fallback = roster({
+      id: "api",
+      title: "api",
+      detail: [{ type: "text", text: "Report" }],
+    });
+    render(
+      <PanelBlockHostContext value={{ ...host(), extensionName: "other", sendEvent }}>
+        <MemberRoster blocks={fallback.blocks} />
+      </PanelBlockHostContext>,
+      { wrapper: Providers }
+    );
+    await user.click(screen.getByText("api"));
+    await user.click(screen.getByRole("button", { name: "Members" }));
+    expect(sendEvent.mock.calls).toEqual([
+      ["focus", [{ block: "swarm-members-2", member: "api" }]],
+      ["focus", [{ block: "swarm-members-2", member: "" }]],
+    ]);
+  });
 
   it("Should keep the ask answerable but only offer inspection for its active roster session", async () => {
     const user = userEvent.setup();
@@ -804,14 +847,14 @@ describe("Swarm member inspection", () => {
     update(roster(row, "Waiting", "swarm-members-3"), "view-2");
     expect(await screen.findByText("Review the trace")).toBeVisible();
     expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
-      { block: "swarm-members-3", member: "api" },
+      { block: "swarm-members-3", member: "api", swarm_id: "run-1" },
     ]);
     update(roster(row), "view-2");
     expect(trySendEvent).toHaveBeenCalledTimes(2);
     await user.keyboard("{Escape}");
     expect(sendEvent).not.toHaveBeenCalled();
     expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
-      { block: "swarm-members-3", member: "" },
+      { block: "swarm-members-3", member: "", swarm_id: "run-1" },
     ]);
   });
 
@@ -856,10 +899,51 @@ describe("Swarm member inspection", () => {
       inspector.trySendEvent.mockReturnValueOnce(response);
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
       expect(inspector.trySendEvent).toHaveBeenNthCalledWith(2, "focus", [
-        { block: "swarm-members-2", member: "" },
+        { block: "swarm-members-2", member: "", swarm_id: "run-1" },
       ]);
       return inspector;
     }
+
+    it.each([
+      { event: "focus", stage: "pending" },
+      { event: "focus", stage: "scheduled" },
+      { event: "clear", stage: "pending" },
+      { event: "clear", stage: "scheduled" },
+    ])(
+      "Should retire a $stage $event when the same lead follows a new Swarm",
+      async ({ event, stage }) => {
+        const pending = createDeferred<boolean>();
+        const { trySendEvent, switchSwarm } = mountInspector(
+          sessionLink("lead"),
+          historicalRoster("lead", "Lead")
+        );
+        const open = () => fireEvent.click(screen.getByRole("button", { name: "Open lead" }));
+        if (event === "clear") trySendEvent.mockResolvedValueOnce(true);
+        trySendEvent.mockReturnValueOnce(pending.promise);
+        open();
+        if (event === "clear") fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+          { block: "swarm-members-2", member: event === "focus" ? "lead" : "", swarm_id: "run-1" },
+        ]);
+        if (stage === "scheduled") {
+          pending.resolve(false);
+          await advance(0);
+        }
+        switchSwarm("run-2");
+        expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+        open();
+        if (stage === "pending") pending.resolve(false);
+        await advance(delay * 2);
+        expect(trySendEvent).toHaveBeenCalledTimes(event === "focus" ? 2 : 3);
+        expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+          { block: "swarm-members-2", member: "lead", swarm_id: "run-2" },
+        ]);
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+          { block: "swarm-members-2", member: "", swarm_id: "run-2" },
+        ]);
+      }
+    );
 
     it("Should retry a refused clear once against the latest frame after Back", async () => {
       const { trySendEvent, update } = closeWithResponse(Promise.resolve(false));
@@ -869,7 +953,7 @@ describe("Swarm member inspection", () => {
       expect(trySendEvent).toHaveBeenCalledTimes(2);
       await advance(1);
       expect(trySendEvent).toHaveBeenNthCalledWith(3, "focus", [
-        { block: "swarm-members-3", member: "" },
+        { block: "swarm-members-3", member: "", swarm_id: "run-1" },
       ]);
       update(members);
       await advance(delay * 3);
@@ -888,7 +972,7 @@ describe("Swarm member inspection", () => {
       await advance(delay * 5);
       expect(trySendEvent).toHaveBeenCalledTimes(5);
       expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
-        { block: "swarm-members-2", member: "" },
+        { block: "swarm-members-2", member: "", swarm_id: "run-1" },
       ]);
     });
 
@@ -908,7 +992,7 @@ describe("Swarm member inspection", () => {
       expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
       await advance(delay * 2);
       expect(trySendEvent).toHaveBeenNthCalledWith(3, "focus", [
-        { block: "swarm-members-2", member: "" },
+        { block: "swarm-members-2", member: "", swarm_id: "run-1" },
       ]);
       expect(jump).toHaveBeenCalledTimes(1);
     });
@@ -942,7 +1026,7 @@ describe("Swarm member inspection", () => {
       await advance(delay * 2);
       expect(trySendEvent).toHaveBeenCalledTimes(3);
       expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
-        { block: "swarm-members-2", member: "api" },
+        { block: "swarm-members-2", member: "api", swarm_id: "run-1" },
       ]);
     });
 
@@ -956,7 +1040,7 @@ describe("Swarm member inspection", () => {
       expect(trySendEvent).toHaveBeenCalledTimes(1);
       await advance(1);
       expect(trySendEvent).toHaveBeenNthCalledWith(2, "focus", [
-        { block: "swarm-members-3", member: "api" },
+        { block: "swarm-members-3", member: "api", swarm_id: "run-1" },
       ]);
       update(members);
       await advance(delay * 3);
@@ -982,7 +1066,7 @@ describe("Swarm member inspection", () => {
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
       expect(sendEvent).not.toHaveBeenCalled();
       expect(trySendEvent).toHaveBeenNthCalledWith(2, "focus", [
-        { block: "swarm-members-2", member: "" },
+        { block: "swarm-members-2", member: "", swarm_id: "run-1" },
       ]);
       pending.resolve(false);
       await advance(delay * 2);
@@ -1023,12 +1107,12 @@ describe("Swarm member inspection", () => {
       pending.resolve(true);
       await advance(delay);
       expect(trySendEvent).toHaveBeenNthCalledWith(3, "focus", [
-        { block: "swarm-members-3", member: "api" },
+        { block: "swarm-members-3", member: "api", swarm_id: "run-1" },
       ]);
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
       expect(sendEvent).not.toHaveBeenCalled();
       expect(trySendEvent).toHaveBeenNthCalledWith(4, "focus", [
-        { block: "swarm-members-3", member: "" },
+        { block: "swarm-members-3", member: "", swarm_id: "run-1" },
       ]);
     });
   });
@@ -1064,7 +1148,7 @@ describe("Swarm member inspection", () => {
     expect(await within(panel).findByText("Review the trace")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Back" })).toHaveFocus();
     expect(trySendEvent).toHaveBeenCalledWith("focus", [
-      { block: "swarm-members-2", member: "api" },
+      { block: "swarm-members-2", member: "api", swarm_id: "run-1" },
     ]);
     expect(openSession).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
@@ -1074,7 +1158,7 @@ describe("Swarm member inspection", () => {
     expect(draft).toHaveValue("Still here");
     expect(sendEvent).not.toHaveBeenCalled();
     expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
-      { block: "swarm-members-2", member: "" },
+      { block: "swarm-members-2", member: "", swarm_id: "run-1" },
     ]);
   });
 
