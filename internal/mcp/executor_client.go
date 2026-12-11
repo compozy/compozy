@@ -340,7 +340,10 @@ func (e *CallExecutor) resolveMCPRequestHeaders(
 
 func (e *CallExecutor) httpClientForServer(resolved *ResolvedServer) *http.Client {
 	if strings.TrimSpace(resolved.Server.CatalogEntry) != "" {
-		return securehttp.NewClient(securehttp.WithTimeout(e.timeout)).HTTPClient()
+		return securehttp.NewClient(
+			securehttp.WithTimeout(e.timeout),
+			securehttp.WithMaxResponseBodyBytes(mcpTransportResponseBodySize),
+		).HTTPClient()
 	}
 	return e.httpClientForCall()
 }

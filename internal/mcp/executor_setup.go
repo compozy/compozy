@@ -15,6 +15,10 @@ import (
 
 const defaultCallTimeout = 30 * time.Second
 
+// mcpTransportResponseBodySize caps one remote MCP transport response. Large
+// catalogs exceed the 1 MiB OAuth default in a single tools/list page.
+const mcpTransportResponseBodySize = int64(16 << 20)
+
 type authService interface {
 	Status(ctx context.Context, cfg mcpauth.ServerConfig) (mcpauth.Status, error)
 	Refresh(ctx context.Context, cfg mcpauth.ServerConfig) (mcpauth.Status, error)
@@ -40,6 +44,7 @@ type CallExecutor struct {
 	dataDirCreator func(string) error
 	runtimeHealth  *RuntimeHealthRegistry
 	httpClient     *http.Client
+	// secureClient serves OAuth requests with the default response cap.
 	secureClient   *securehttp.Client
 	authGeneration *mcpauth.MutationGeneration
 	redirectURI    string
@@ -215,7 +220,11 @@ func NewMCPCallExecutor(
 			securehttp.WithAllowLoopback(true),
 			securehttp.WithTimeout(executor.timeout),
 		)
-		executor.httpClient = executor.secureClient.HTTPClient()
+		executor.httpClient = securehttp.NewClient(
+			securehttp.WithAllowLoopback(true),
+			securehttp.WithTimeout(executor.timeout),
+			securehttp.WithMaxResponseBodyBytes(mcpTransportResponseBodySize),
+		).HTTPClient()
 	}
 	if executor.httpClient.Timeout <= 0 {
 		cloned := *executor.httpClient
