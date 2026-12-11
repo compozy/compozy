@@ -180,28 +180,6 @@ func (m *Manager) dispatchReservedPromptRequest(
 	)
 }
 
-func (m *Manager) preparePromptRequestAttachments(
-	ctx context.Context,
-	session *Session,
-	proc *AgentProcess,
-	req promptRequest,
-) ([]acp.PromptAttachment, error) {
-	if err := validatePromptAttachmentCaps(req.attachments, proc.CapsSnapshot()); err != nil {
-		return nil, err
-	}
-	attachments, err := m.resolvePromptAttachments(
-		ctx,
-		session.WorkspaceID,
-		session.ID,
-		req.attachments,
-		proc.CapsSnapshot(),
-	)
-	if err != nil {
-		return nil, err
-	}
-	return attachments, nil
-}
-
 func (m *Manager) preparePromptRequestMessage(
 	ctx context.Context,
 	session *Session,

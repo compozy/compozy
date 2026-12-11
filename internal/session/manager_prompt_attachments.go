@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/acp"
 )
 
 func (m *Manager) parseSendPromptRequest(
@@ -53,6 +55,28 @@ func (m *Manager) parseAttachmentOnlyPromptRequest(
 	}
 	req.attachments = attachments
 	return req, nil
+}
+
+func (m *Manager) preparePromptRequestAttachments(
+	ctx context.Context,
+	session *Session,
+	proc *AgentProcess,
+	req promptRequest,
+) ([]acp.PromptAttachment, error) {
+	if err := validatePromptAttachmentCaps(req.attachments, proc.CapsSnapshot()); err != nil {
+		return nil, err
+	}
+	attachments, err := m.resolvePromptAttachments(
+		ctx,
+		session.WorkspaceID,
+		session.ID,
+		req.attachments,
+		proc.CapsSnapshot(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return attachments, nil
 }
 
 func (m *Manager) canonicalizePromptRequestAttachments(
