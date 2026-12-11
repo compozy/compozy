@@ -132,14 +132,7 @@ export function SessionPanelFrame({
           </div>
         ) : null}
         <div
-          className={cn(
-            "flex min-h-0 flex-1 flex-col overflow-y-auto",
-            views &&
-              "[&>div[data-revision]]:gap-5 [&>div[data-revision]]:py-4 @min-[30rem]/work-panel:[&>div[data-revision]]:px-6",
-            views &&
-              activeTab === "overview" &&
-              "[&>div>[data-slot=panel-text-block]>span]:text-meta [&>div>[data-slot=panel-text-block]>span]:text-muted-foreground"
-          )}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
           data-slot="session-panel-body"
         >
           {children}

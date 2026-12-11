@@ -853,6 +853,9 @@ describe("panel assignment overview", () => {
     const open = legend.getByRole("button", { name: /Open/ });
     fireEvent.click(failures);
     expect(failures).toHaveAttribute("aria-pressed", "true");
+    const groups = screen.getByRole("list", { name: "Failed by group" });
+    expect(within(groups).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(groups).getByText("CLI")).toBeVisible();
     fireEvent.focus(open);
     expect(screen.getByRole("img", { name: "Open 2 of 5" })).toBeVisible();
     fireEvent.blur(open);
@@ -861,6 +864,7 @@ describe("panel assignment overview", () => {
     expect(screen.getByText("CLI details")).toBeVisible();
     expect(screen.getByText("1 failed")).toBeVisible();
     fireEvent.click(failures);
+    expect(screen.queryByRole("list", { name: "Failed by group" })).toBeNull();
     expect(screen.getByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
   });
 
