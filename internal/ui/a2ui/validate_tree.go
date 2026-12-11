@@ -155,7 +155,12 @@ func (v *Validator) childIDs(component Component, surface *Surface, scope any) (
 		)
 	}
 	if template.ComponentID == "" {
-		return nil, nil, Errorf(ReasonInvalidValue, "/components", "component %q template has no componentId", component.ID)
+		return nil, nil, Errorf(
+			ReasonInvalidValue,
+			"/components",
+			"component %q template has no componentId",
+			component.ID,
+		)
 	}
 	items := templateItems(surface.DataModel, scope, template.Path)
 	if len(items) > MaxExpandedNodes {

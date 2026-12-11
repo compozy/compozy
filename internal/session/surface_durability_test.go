@@ -160,6 +160,14 @@ func TestSurfaceIDIsReusableAfterConversationRewind(t *testing.T) {
 	sess := createSession(t, h)
 	t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
+	// The user message is the rewind anchor; the surface is published after it,
+	// so the rewind archives the surface event with the rest of the suffix.
+	promptEvents, err := h.manager.Prompt(testutil.Context(t), sess.ID, "take the wrong path")
+	if err != nil {
+		t.Fatalf("Prompt() error = %v", err)
+	}
+	collectEvents(t, promptEvents)
+
 	create := json.RawMessage(
 		`{"version":"1.0","createSurface":{"surfaceId":"booking","catalogId":"compozy/ui/v1","components":[{"id":"root","component":"Text","text":"first"}]}}`,
 	)
@@ -178,14 +186,24 @@ func TestSurfaceIDIsReusableAfterConversationRewind(t *testing.T) {
 	}
 	originalID := events[0].ID
 
-	// Rewind past the surface: the surface suffix is archived and the epoch
-	// advances, so the agent gets a fresh transcript generation.
+	// Rewind before the user message: the surface suffix is archived and the
+	// epoch advances, so the agent gets a fresh transcript generation.
 	page, err := h.manager.TranscriptPage(testutil.Context(t), sess.ID, transcript.PageQuery{Limit: 20})
 	if err != nil {
 		t.Fatalf("TranscriptPage() error = %v", err)
 	}
+	var targetID string
+	for _, entry := range page.Entries {
+		if transcript.UIMessageText(entry.Message) == "take the wrong path" {
+			targetID = entry.Message.ID
+			break
+		}
+	}
+	if targetID == "" {
+		t.Fatal("selected durable user message was not materialized")
+	}
 	result, err := h.manager.RewindConversation(testutil.Context(t), sess.ID, ConversationRewindOptions{
-		MessageID:           page.Entries[0].Message.ID,
+		MessageID:           targetID,
 		IdempotencyKey:      "idem-surface-rewind",
 		ExpectedEpoch:       sess.Info().TranscriptEpoch,
 		ExpectedGeneration:  page.Generation,

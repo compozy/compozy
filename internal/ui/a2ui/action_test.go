@@ -248,10 +248,11 @@ func TestRedactSurfacePayloadCoversObjectKeys(t *testing.T) {
 func TestRedactSurfacePayloadKeepsCollidingKeysStable(t *testing.T) {
 	t.Parallel()
 	secret := func(value string) string {
-		if index := strings.Index(value, "="); index >= 0 {
-			return value[:index] + "=[redacted]"
+		name, _, found := strings.Cut(value, "=")
+		if !found {
+			return value
 		}
-		return value
+		return name + "=[redacted]"
 	}
 	build := func() map[string]any {
 		payload := Payload{

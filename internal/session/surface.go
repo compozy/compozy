@@ -101,7 +101,15 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if agentName == "" {
 		agentName = info.AgentName
 	}
-	through, err := m.appendAppliedSurfaceEvents(ctx, sessionID, batch.TurnID, applied, timestamp, agentName, info.TranscriptEpoch)
+	through, err := m.appendAppliedSurfaceEvents(
+		ctx,
+		sessionID,
+		batch.TurnID,
+		applied,
+		timestamp,
+		agentName,
+		info.TranscriptEpoch,
+	)
 	if err != nil {
 		return SurfacePublishResult{}, err
 	}

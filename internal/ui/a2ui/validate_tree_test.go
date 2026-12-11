@@ -15,9 +15,9 @@ func TestCheckTreeCountsNestedTemplateFanOut(t *testing.T) {
 	t.Parallel()
 	validator := mustValidator(t)
 	groups := make([]string, 0, 100)
-	for index := 0; index < 100; index++ {
+	for range 100 {
 		items := make([]string, 0, 11)
-		for item := 0; item < 11; item++ {
+		for range 11 {
 			items = append(items, `{"name":"x"}`)
 		}
 		groups = append(groups, fmt.Sprintf(`{"items":[%s]}`, strings.Join(items, ",")))
@@ -43,7 +43,7 @@ func TestCheckTreeAcceptsNestedTemplateWithinBudget(t *testing.T) {
 	t.Parallel()
 	validator := mustValidator(t)
 	groups := make([]string, 0, 3)
-	for index := 0; index < 3; index++ {
+	for range 3 {
 		groups = append(groups, `{"items":[{"name":"a"},{"name":"b"}]}`)
 	}
 	nested := fmt.Sprintf(
