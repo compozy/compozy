@@ -152,9 +152,11 @@ function createStore(initialWindows: readonly OsWindow[] = []) {
     focusedId = null;
     focusOrder = [];
   };
+  const listeners = new Set<() => void>();
   const setAuthoritativeFocus = (id: string, nextRoute?: OsWindowRoute) => {
     if (nextRoute && windows[id]) windows[id] = { ...windows[id], route: nextRoute };
     focus(id);
+    for (const listener of listeners) listener();
   };
   const setClientConnected = (connected: boolean) => {
     client = connected
@@ -192,6 +194,10 @@ function createStore(initialWindows: readonly OsWindow[] = []) {
   };
 
   return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     getState: () => state,
     openOrFocus,
     focusWindow,
@@ -1341,17 +1347,17 @@ describe("RoutingCoordinator", () => {
     coordinator.completeHydration();
     const drawerEntry = history.current();
     const pending = createDeferred<boolean>();
-    store.navigateWindow.mockImplementationOnce((id, next) => {
-      // The real manager publishes accepted route intents before the daemon replies.
-      store.setAuthoritativeFocus(id, next);
-      return { accepted: true, completion: pending.promise };
-    });
+    store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: pending.promise });
 
     const closing = coordinator.userRetarget(current.id, {
       app: "session",
       instanceKey: "sess-a",
       route: current.route,
     });
+    expect(router.navigate).not.toHaveBeenCalled();
+    // The snapshot reaches the live board while the HTTP response is still pending.
+    store.setAuthoritativeFocus(current.id, current.route);
+    coordinator.reportAuthoritativeState();
     expect(router.navigate).toHaveBeenCalledWith(current.route);
     coordinator.reportRouteMatch(open, history.back());
     pending.resolve(true);
@@ -1362,30 +1368,94 @@ describe("RoutingCoordinator", () => {
     expect(store.getState().windows[current.id]?.route).toEqual(open);
   });
 
-  it("Should correct a rejected drawer change without pushing a second entry", async () => {
-    const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
-    const { coordinator, router, store } = createCoordinator([current]);
+  it("Should leave a traversal intact when a drawer snapshot beats the route match", async () => {
+    const vault = windowFixture("vault", "/vault");
+    const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+    const { coordinator, store, history } = createCoordinator([session, vault]);
     coordinator.completeHydration();
-    vi.mocked(router.replace).mockClear();
+    await coordinator.userActivateWindow(session.id);
     const pending = createDeferred<boolean>();
-    store.navigateWindow.mockImplementationOnce((id, next) => {
-      store.setAuthoritativeFocus(id, next);
-      return { accepted: true, completion: pending.promise };
-    });
-    const open = route(current.route.pathname, { drawer: "open" });
-    const opening = coordinator.userRetarget(current.id, {
+    store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: pending.promise });
+    const open = route(session.route.pathname, { drawer: "open" });
+    const opening = coordinator.userRetarget(session.id, {
       app: "session",
       instanceKey: "sess-a",
       route: open,
     });
-    expect(router.navigate).toHaveBeenCalledWith(open);
-    store.setAuthoritativeFocus(current.id, current.route);
-    pending.resolve(false);
-    await expect(opening).resolves.toBe(false);
 
-    expect(router.navigate).toHaveBeenCalledOnce();
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith(current.route);
+    const previous = history.back();
+    store.setAuthoritativeFocus(session.id, open);
+    coordinator.reportAuthoritativeState();
+    expect(history.current()).toBe(previous);
+    coordinator.reportRouteMatch(vault.route, previous);
+    pending.resolve(true);
+    await expect(opening).resolves.toBe(true);
+    expect(history.current()).toBe(previous);
+    expect(store.getState().focusedId).toBe(vault.id);
   });
+
+  it.each(["before", "after"] as const)(
+    "Should preserve both neighbors when Back occurs %s drawer rejection",
+    async when => {
+      const vault = windowFixture("vault", "/vault");
+      const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+      session.route = route(session.route.pathname, { workspace: "w" });
+      const settings = windowFixture("settings", "/settings");
+      const { coordinator, router, store, currentKey, disconnect } = createBridgedCoordinator(
+        [settings, session, vault],
+        () => false
+      );
+      try {
+        await router.load();
+        coordinator.completeHydration();
+        const history = router.history;
+        const vaultKey = currentKey();
+        await coordinator.userActivateWindow(session.id);
+        const sessionKey = currentKey();
+        await coordinator.userActivateWindow(settings.id);
+        const settingsKey = currentKey();
+        const traverse = async (
+          direction: "back" | "forward",
+          key: string | null,
+          win: OsWindow
+        ) => {
+          history[direction]({ ignoreBlocker: true });
+          await router.load();
+          expect(currentKey()).toBe(key);
+          expect(history.location.pathname).toBe(win.route.pathname);
+          coordinator.reportRouteMatch(win.route, currentKey());
+          await Promise.resolve();
+          expect(store.getState().focusedId).toBe(win.id);
+        };
+        await traverse("back", sessionKey, session);
+        const pending = createDeferred<boolean>();
+        store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: pending.promise });
+        const opening = coordinator.userRetarget(session.id, {
+          app: "session",
+          instanceKey: "sess-a",
+          route: route(session.route.pathname, { workspace: "w", drawer: "open" }),
+        });
+        expect(store.navigateWindow).toHaveBeenCalledWith(
+          session.id,
+          expect.objectContaining({ search: { workspace: "w", drawer: "open" } }),
+          "replace",
+          "confirmed"
+        );
+        if (when === "before") await traverse("back", vaultKey, vault);
+        pending.resolve(false);
+        await expect(opening).resolves.toBe(false);
+        coordinator.reportAuthoritativeState();
+        expect(currentKey()).toBe(when === "before" ? vaultKey : sessionKey);
+        expect(store.getState().windows[session.id]?.route).toEqual(session.route);
+        if (when === "after") await traverse("back", vaultKey, vault);
+        await traverse("forward", sessionKey, session);
+        expect(history.location.search).not.toContain("drawer");
+        await traverse("forward", settingsKey, settings);
+      } finally {
+        disconnect();
+      }
+    }
+  );
 
   it("Should let the latest overlapping retarget own browser history", async () => {
     const current = windowFixture("terminal", "/terminals/term-a", "term-a");

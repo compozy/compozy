@@ -1532,37 +1532,46 @@ describe("WindowManagerRuntime", () => {
     }
   );
 
-  it("Should restore the authoritative route when navigation is rejected", async () => {
-    const initialRoute = { pathname: "/agents", search: { q: "release" } };
-    const rejectedRoute = { pathname: "/agents", search: { q: "ops" } };
-    const queryClient = new QueryClient();
-    queryClient.setQueryData(
-      windowManagerKeys.snapshot("workspace:test", "marketing"),
-      snapshotWithAgentsRoute(initialRoute)
-    );
-    queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
-    vi.mocked(executeWindowManagerCommand).mockRejectedValueOnce(new Error("navigation rejected"));
-    const runtime = new WindowManagerRuntime(queryClient);
-    runtime.bind({ workspaceId: "workspace:test", profileId: "marketing", clientId: "client:web" });
-    runtime.setClient({
-      ...CLIENT_VIEW_DEFAULTS,
-      workspaceId: "workspace:test",
-      clientId: "client:web",
-      presentationRevision: 1,
-      activeDesktopId: "desktop:one",
-      focusedWindowId: "app:agents",
-      focusOrder: ["app:agents"],
-      connectedAt: "2026-07-22T00:00:00Z",
-    });
+  it.each(["optimistic", "confirmed"] as const)(
+    "Should preserve the authoritative route after rejected %s navigation",
+    async projection => {
+      const initialRoute = { pathname: "/agents", search: { q: "release" } };
+      const rejectedRoute = { pathname: "/agents", search: { q: "ops" } };
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(
+        windowManagerKeys.snapshot("workspace:test", "marketing"),
+        snapshotWithAgentsRoute(initialRoute)
+      );
+      queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
+      vi.mocked(executeWindowManagerCommand).mockRejectedValueOnce(
+        new Error("navigation rejected")
+      );
+      const runtime = new WindowManagerRuntime(queryClient);
+      runtime.bind({
+        workspaceId: "workspace:test",
+        profileId: "marketing",
+        clientId: "client:web",
+      });
+      runtime.setClient({
+        ...CLIENT_VIEW_DEFAULTS,
+        workspaceId: "workspace:test",
+        clientId: "client:web",
+        presentationRevision: 1,
+        activeDesktopId: "desktop:one",
+        focusedWindowId: "app:agents",
+        focusOrder: ["app:agents"],
+        connectedAt: "2026-07-22T00:00:00Z",
+      });
 
-    const outcome = runtime.navigateWindow("app:agents", rejectedRoute);
+      const outcome = runtime.navigateWindow("app:agents", rejectedRoute, "replace", projection);
 
-    const optimisticRoute = runtime.getState().windows["app:agents"]?.route;
-    await expect(outcome.completion).resolves.toBe(false);
-    expect(optimisticRoute).toEqual(rejectedRoute);
-    expect(runtime.getState().windows["app:agents"]?.route).toEqual(initialRoute);
-    runtime.stop();
-  });
+      const pendingRoute = runtime.getState().windows["app:agents"]?.route;
+      await expect(outcome.completion).resolves.toBe(false);
+      expect(pendingRoute).toEqual(projection === "optimistic" ? rejectedRoute : initialRoute);
+      expect(runtime.getState().windows["app:agents"]?.route).toEqual(initialRoute);
+      runtime.stop();
+    }
+  );
 
   it("Should reject a queued command after the runtime binding changes", async () => {
     const queryClient = new QueryClient();

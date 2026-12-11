@@ -51,6 +51,7 @@ export type RouterEntryEvent =
  */
 export class RoutingEntryLedger {
   private current: string | null = null;
+  private traversal: string | null = null;
   private readonly written = new Set<string>();
   /** Owned entries the router has not finished loading, by path: a replace keeping it continues them. */
   private readonly loading = new Map<string, string>();
@@ -76,6 +77,20 @@ export class RoutingEntryLedger {
         return;
     }
     this.current = event.key;
+    this.traversal = event.kind === "traverse" ? event.key : null;
+  }
+
+  /** A snapshot must not replace the entry Back just reached while its route is loading. */
+  get awaitingTraversalMatch(): boolean {
+    return this.traversal !== null;
+  }
+
+  matched(key: string | null): void {
+    if (this.traversal === key) this.traversal = null;
+  }
+
+  get currentKey(): string | null {
+    return this.current;
   }
 
   /** True when the reported entry was created by the coordinator's own navigation. */

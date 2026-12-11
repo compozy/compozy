@@ -48,10 +48,11 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
   navigateWindow = (
     id: string,
     route: OsWindowRoute,
-    mode: OsNavigateMode = "replace"
+    mode: OsNavigateMode = "replace",
+    projection: "optimistic" | "confirmed" = "optimistic"
   ): WindowManagerCommandOutcome => {
     const outcome = this.dispatch(navigateWindowCommand(id, route, mode));
-    if (!outcome.accepted) return outcome;
+    if (!outcome.accepted || projection === "confirmed") return outcome;
     return this.withRouteIntent(id, route, outcome, mode === "push" ? "drill-in" : null);
   };
 

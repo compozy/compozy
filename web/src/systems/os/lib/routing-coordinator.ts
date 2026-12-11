@@ -15,6 +15,7 @@ import {
 } from "./routing-default-view-intent";
 import { KeyboardFocusHandoff } from "./keyboard-focus-handoff";
 import { CanonicalCandidate, focusedRouteOrDesktop } from "./routing-route-decision";
+import { changesDrawer, navigateDrawer } from "./routing-drawer";
 import { RoutingEntryLedger } from "./routing-entry-ledger";
 import { RouteReconciler } from "./routing-route-reconciler";
 import { WindowActivations } from "./routing-window-activation";
@@ -33,19 +34,9 @@ function requestActivatedComposer(app: string, instanceKey: string | null | unde
 
 /**
  * The routing coordinator is the ONLY URL↔WM bridge (Safety Invariant 13).
- * Every transition carries an explicit cause:
- *
- * - `route-pop` (browser back/forward, deep link, in-window `<Link>` match):
- *   reconciles URL → store and never writes history.
- * - `user-open` / `user-focus` (dock, palette, rail, window activation): the
- *   store updates first, then exactly one `navigate` (push) reflects the
- *   focused window in the URL.
- * - `hydrate`: the daemon snapshot applies before the initial URL intent; a
- *   cold deep link wins focus without losing the restored desktop.
- * - `workspace-switch`: swap + rehydrate, then one navigate to the target
- *   workspace's focused window route (or `/`).
+ * Route matches reconcile without writing history. User actions push, hydration replaces,
+ * and workspace switches push unless a deep link already owns the destination.
  */
-
 export class RoutingCoordinator {
   private readonly manager: RoutingManager;
   private readonly router: OsRouterPort;
@@ -100,6 +91,7 @@ export class RoutingCoordinator {
    * history entry's own key (`__TSR_key`).
    */
   reportRouteMatch(route: OsWindowRoute, entryKey: string | null = null): void {
+    this.entries.matched(entryKey);
     // The router echoing the coordinator's own navigation is never intent: authoritative focus
     // may have moved on since, and the URL follows it instead; its canonical form waits for
     // settled focus (`CanonicalCandidate`). During hydration every location stays the held intent.
@@ -180,7 +172,7 @@ export class RoutingCoordinator {
    * not manufacture browser history.
    */
   reportAuthoritativeState(): void {
-    if (this.phase !== "ready" || this.heldRoute) return;
+    if (this.phase !== "ready" || this.heldRoute || this.entries.awaitingTraversalMatch) return;
     if (this.desktopDefaultViewIntentPending) {
       const pending = this.reconciler.pending;
       if (pending === null) {
@@ -405,18 +397,26 @@ export class RoutingCoordinator {
       return existing.id === windowId || this.userActivateWindow(existing.id);
     }
     const sameWindow = existing?.id === windowId;
+    const localSearch = sameWindow && searchOnly;
+    if (localSearch && state.focusedId === windowId && changesDrawer(win, target.route)) {
+      const intent = this.nextUserIntentToken;
+      const entry = this.entries.currentKey;
+      return navigateDrawer(this.manager, windowId, target.route, () => {
+        if (retargetToken !== this.nextUserRetargetToken || intent !== this.nextUserIntentToken)
+          return;
+        if (this.entries.currentKey !== entry || this.heldRoute || this.phase !== "ready") return;
+        this.pushRoute(target.route);
+      });
+    }
     const outcome = !existing
       ? this.manager.retargetWindow(windowId, target.instanceKey, target.route)
       : sameWindow
         ? this.manager.navigateWindow(windowId, target.route)
         : this.manager.openOrFocus(target);
 
-    // An accepted search change can already be on screen. Back must see the
-    // entry for that change even if the daemon has yet to acknowledge it.
     const view = this.manager.getState();
     const projected =
-      sameWindow &&
-      searchOnly &&
+      localSearch &&
       outcome.accepted &&
       view.focusedId === windowId &&
       sameOsWindowRoute(focusedRouteOrDesktop(view), target.route);
