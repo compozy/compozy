@@ -11,7 +11,7 @@
 
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,11 +25,12 @@ import type {
 } from "@/systems/session/types";
 
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { MemberInspectorHost } from "../components/overview/member-inspector-host";
 import { WorkProgressContext } from "../components/overview/work-views";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { createPanelActionStore } from "../stores/panel-action-store";
-import type { PanelBlock, PanelRow } from "../types";
+import type { PanelBlock, PanelRow, PanelTab } from "../types";
 
 interface SessionRead {
   data?: SessionPayload;
@@ -39,6 +40,8 @@ interface SessionRead {
 
 const io = vi.hoisted(() => ({
   sessions: new Map<string, SessionRead>(),
+  verify: vi.fn<(id: string) => Promise<SessionPayload>>(),
+  transcript: vi.fn(async () => ({ entries: [], has_more: false })),
   clarifications: vi.fn(async (): Promise<ClarificationPending[]> => []),
   answer: vi.fn(async () => ({}) as never),
 }));
@@ -51,6 +54,16 @@ vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
   useSession: (id: string) => readOf(id),
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
+}));
+
+vi.mock("@/systems/session/adapters/session-owner-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-owner-api")>()),
+  fetchSessionById: io.verify,
+}));
+
+vi.mock("@/systems/session/adapters/session-transcript-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-transcript-api")>()),
+  fetchSessionTranscript: io.transcript,
 }));
 
 vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => ({
@@ -129,6 +142,8 @@ function renderBlocks(blocks: PanelBlock[]) {
 
 beforeEach(() => {
   io.sessions.clear();
+  io.verify.mockReset().mockImplementation(async id => session(id));
+  io.transcript.mockClear();
   io.clarifications.mockReset();
   io.clarifications.mockResolvedValue([]);
   io.answer.mockReset();
@@ -555,5 +570,163 @@ describe("attention block [UT-051]", () => {
     renderBlocks([{ type: "attention", sessions: ["sess-api", "sess-web"], items: [] }]);
 
     expect(screen.getByText("Nothing needs your input right now.")).toBeInTheDocument();
+  });
+});
+
+// The member inspector owns panel-local navigation. Only the two session adapters cross
+// the I/O boundary. The mounted frame and the live roster are independent of each other.
+describe("Swarm member inspection", () => {
+  const row: PanelRow = {
+    id: "api",
+    title: "api",
+    session_id: "sess-api",
+    detail: [{ type: "text", text: "Review the trace" }],
+  };
+  const members: PanelTab = {
+    id: "members",
+    title: "Members",
+    blocks: [
+      {
+        type: "list",
+        id: "swarm-members-2",
+        roster: true,
+        groups: [{ title: "Working", count: 1, rows: [row] }],
+      },
+    ],
+  };
+  const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
+
+  function mountInspector(children: ReactNode) {
+    const sendEvent = vi.fn();
+    const escape = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const blockHost = { ...host(), sendEvent };
+    const view = (tabs: PanelTab[]) => (
+      <QueryClientProvider client={client}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <PanelBlockHostContext value={blockHost}>
+            <div
+              onKeyDown={event => {
+                if (event.key === "Escape") escape();
+              }}
+            >
+              <MemberInspectorHost scope={scope} available tabs={tabs}>
+                {children}
+              </MemberInspectorHost>
+            </div>
+          </PanelBlockHostContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const result = render(view([members]));
+    return { sendEvent, escape, client, trim: () => result.rerender(view([])) };
+  }
+
+  function sessionLink() {
+    return (
+      <PanelBlockList
+        blocks={[{ type: "text", spans: [{ type: "session", id: "sess-api", text: "Open api" }] }]}
+      />
+    );
+  }
+
+  it("Should inspect a waiting row by session, keep the original draft and consume Escape locally", async () => {
+    const user = userEvent.setup();
+    io.sessions.set("sess-api", live(session("sess-api")));
+    const { sendEvent, escape } = mountInspector(
+      <>
+        <input aria-label="Draft" />
+        <PanelBlockList
+          blocks={[
+            {
+              type: "list",
+              id: "waiting-chain",
+              groups: [
+                {
+                  title: "Waiting",
+                  count: 1,
+                  rows: [{ ...row, id: "waiting-api", detail: undefined }],
+                },
+              ],
+            },
+          ]}
+        />
+      </>
+    );
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    await user.type(draft, "Still here");
+    const origin = screen.getByRole("button", { name: "Inspect api" });
+    await user.click(origin);
+    const panel = screen.getByRole("region", { name: "Member inspector" });
+    expect(await within(panel).findByText("Review the trace")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Back" })).toHaveFocus();
+    expect(sendEvent).toHaveBeenCalledWith("focus", [{ block: "swarm-members-2", member: "api" }]);
+    expect(openSession).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(escape).not.toHaveBeenCalled();
+    expect(panel).not.toBeInTheDocument();
+    expect(origin).toHaveFocus();
+    expect(draft).toHaveValue("Still here");
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "swarm-members-2", member: "" }]);
+  });
+
+  it("Should open the same inspector from roster and grid and only navigate on explicit request", async () => {
+    const user = userEvent.setup();
+    io.sessions.set("sess-api", live(session("sess-api")));
+    mountInspector(<MemberRoster blocks={members.blocks} />);
+    await user.click(screen.getByRole("button", { name: "Inspect api" }));
+    await user.click(await screen.findByRole("button", { name: "Back" }));
+    await user.click(screen.getByLabelText("Grid view"));
+    const grid = screen.getByRole("region", { name: "Live members" });
+    await user.click(within(grid).getByRole("button", { name: /api/ }));
+    const open = await screen.findByRole("button", { name: "Open full session" });
+    expect(openSession).not.toHaveBeenCalled();
+    await user.click(open);
+    expect(openSession).toHaveBeenCalledExactlyOnceWith("sess-api");
+  });
+
+  it("Should drop member content immediately when a live frame removes that binding", async () => {
+    const user = userEvent.setup();
+    const { trim } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeInTheDocument();
+    trim();
+    expect(screen.queryByText("Review the trace")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+    expect(screen.getByText("Member details unavailable.")).toBeInTheDocument();
+  });
+
+  it.each([{ workspace_id: "ws-beta" }, { profile_name: "marketing" }, { id: "sess-elsewhere" }])(
+    "Should reject a mismatched session response before loading activity: %o",
+    async mismatch => {
+      io.verify.mockResolvedValue(session("sess-api", mismatch));
+      const user = userEvent.setup();
+      mountInspector(sessionLink());
+      await user.click(screen.getByRole("button", { name: "Open api" }));
+      expect(await screen.findByText("Member details unavailable.")).toBeInTheDocument();
+      expect(io.transcript).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+      expect(openSession).not.toHaveBeenCalled();
+    }
+  );
+
+  it("Should discard stale access on a refused refresh and never refetch a trimmed member", async () => {
+    const user = userEvent.setup();
+    const { client, trim } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeInTheDocument();
+    io.verify.mockRejectedValue(new SessionNotFoundError("sess-api"));
+    await act(async () => {
+      await client.refetchQueries({ type: "active" });
+    });
+    expect(await screen.findByText("This session no longer exists.")).toBeInTheDocument();
+    expect(screen.queryByText("Review the trace")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    trim();
+    io.verify.mockClear();
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(screen.getByText("Member details unavailable.")).toBeInTheDocument();
+    expect(io.verify).not.toHaveBeenCalled();
+    expect(openSession).not.toHaveBeenCalled();
   });
 });

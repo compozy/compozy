@@ -43,7 +43,7 @@ export function MemberInspectorHost({
     const target = opener.current;
     opener.current = null;
     if (frame.current?.contains(target)) target.focus({ preventScroll: true });
-    if (document.activeElement !== target) {
+    if (document.activeElement !== target || !frame.current?.contains(target)) {
       frame.current
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?.focus({ preventScroll: true });
@@ -59,8 +59,9 @@ export function MemberInspectorHost({
     if (cell) host.sendEvent?.("focus", [{ block: cell.blockId, member: cell.row.id }]);
   };
   const close = () => {
-    if (selection?.block && available)
+    if (selection?.block && available) {
       host.sendEvent?.("focus", [{ block: selection.block, member: "" }]);
+    }
     setSelection(null);
   };
   const local: PanelBlockHost = {
@@ -84,7 +85,7 @@ export function MemberInspectorHost({
   return (
     <div className="relative isolate h-full min-h-0 min-w-0 overflow-hidden">
       <PanelBlockHostContext value={local}>
-        <div className="h-full min-h-0 min-w-0" inert={Boolean(selection)} ref={frame}>
+        <div className="relative z-0 h-full min-h-0 min-w-0" inert={Boolean(selection)} ref={frame}>
           {children}
         </div>
       </PanelBlockHostContext>

@@ -55,7 +55,7 @@ export function PanelSpanRun({
   onMention,
   highlight,
 }: PanelSpanRunProps) {
-  const { onOpenSession } = usePanelBlockHost();
+  const { onOpenSession, inspectMember, memberSessionId } = usePanelBlockHost();
   return (
     <span
       className={cn("text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]", className)}
@@ -66,11 +66,15 @@ export function PanelSpanRun({
         switch (span.type) {
           case "mention": {
             const name = (span.name ?? text).replace(/^@/, "");
-            return onMention ? (
+            const member = span.name && memberSessionId?.(name);
+            return onMention || (member && inspectMember) ? (
               <button
                 className="rounded-xxs font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
                 key={key}
-                onClick={() => onMention(name)}
+                onClick={event => {
+                  if (onMention) onMention(name);
+                  else if (member) inspectMember?.(member, event.currentTarget);
+                }}
                 type="button"
               >
                 @{name}
@@ -111,7 +115,10 @@ export function PanelSpanRun({
                 className="mx-0.5 inline-flex items-center gap-1 rounded-xs border border-line px-1.5 py-0.5 text-meta text-fg outline-none transition-colors duration-fast ease-out hover:bg-surface-2 focus-visible:shadow-focus-ring disabled:cursor-default"
                 disabled={!onOpenSession || sessionId === ""}
                 key={key}
-                onClick={() => onOpenSession?.(sessionId)}
+                onClick={event => {
+                  if (inspectMember) inspectMember(sessionId, event.currentTarget);
+                  else onOpenSession?.(sessionId);
+                }}
                 type="button"
               >
                 <MessagesSquare aria-hidden="true" className="size-3 shrink-0 text-subtle" />
@@ -173,7 +180,7 @@ function isNavigationSpan(span: PanelSpan): boolean {
 
 /** One navigation button of a card: open a tab of this panel or a session. */
 function PanelNavButton({ span }: { span: PanelSpan }) {
-  const { onTabLink, onOpenSession } = usePanelBlockHost();
+  const { onTabLink, onOpenSession, inspectMember } = usePanelBlockHost();
   const label = span.text ?? span.name ?? span.id ?? "";
   const id = span.id ?? span.ref ?? "";
   const open =
@@ -185,7 +192,16 @@ function PanelNavButton({ span }: { span: PanelSpan }) {
         ? () => onOpenSession(id)
         : undefined;
   return (
-    <Button disabled={!open} onClick={open} size="xs" type="button" variant="secondary">
+    <Button
+      disabled={!open}
+      onClick={event => {
+        if (span.type === "session" && inspectMember) inspectMember(id, event.currentTarget);
+        else open?.();
+      }}
+      size="xs"
+      type="button"
+      variant="secondary"
+    >
       <span>{label}</span>
       <ArrowRight aria-hidden="true" className="size-3" />
     </Button>

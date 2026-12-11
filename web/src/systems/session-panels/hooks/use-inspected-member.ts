@@ -34,14 +34,11 @@ export function useInspectedMember(sessionId: string, scope: PanelScope): PanelB
   });
   if (deleted) return { kind: "deleted" };
   if (!enabled || read.fetchStatus === "paused") return { kind: "unavailable" };
-  if (read.error) return panelBoundSession({ ...read, data: undefined }, scope.workspaceId);
   if (!read.isFetchedAfterMount) return { kind: "loading" };
-  const bound = panelBoundSession(read, scope.workspaceId);
+  const bound = panelBoundSession(read, scope.workspaceId, sessionId);
   if (bound.kind !== "live") return bound;
   const session = bound.session;
-  return session.id === sessionId &&
-    session.profile_name === profile &&
-    normalizeComputerId(session.computerId) === computerId
+  return session.profile_name === profile && normalizeComputerId(session.computerId) === computerId
     ? bound
     : { kind: "unavailable" };
 }

@@ -17,7 +17,8 @@ import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelSpanRun } from "./text-block";
 
 function ProgramItemOrigin({ item }: { item: PanelItem }) {
-  const { extensionName } = usePanelBlockHost();
+  const { extensionName, inspectMember, memberSessionId } = usePanelBlockHost();
+  const target = item.author && memberSessionId?.(item.author);
   return (
     <span className="inline-flex items-center gap-1.5 text-micro text-subtle">
       {item.author ? (
@@ -29,7 +30,17 @@ function ProgramItemOrigin({ item }: { item: PanelItem }) {
           state="idle"
         />
       ) : null}
-      <span className="truncate">{item.author || extensionName}</span>
+      {target && inspectMember ? (
+        <button
+          type="button"
+          className="truncate rounded-sm outline-none hover:underline focus-visible:shadow-focus-ring"
+          onClick={event => inspectMember(target, event.currentTarget)}
+        >
+          {item.author}
+        </button>
+      ) : (
+        <span className="truncate">{item.author || extensionName}</span>
+      )}
       {item.since ? (
         <>
           <span aria-hidden="true">·</span>
@@ -116,8 +127,9 @@ function UnavailableSessions({ count }: { count: number }) {
 export function AttentionBlock({ block }: { block: PanelBlock }) {
   const { workspaceId } = usePanelBlockHost();
   const workViews = use(WorkViewsContext);
-  const reads = useSessionDetails(uniqueSessionIds(block.sessions));
-  const sessions = reads.map(read => panelBoundSession(read, workspaceId));
+  const ids = uniqueSessionIds(block.sessions);
+  const reads = useSessionDetails(ids);
+  const sessions = reads.map((read, index) => panelBoundSession(read, workspaceId, ids[index]));
   // Asks answered here leave at once, before the session read model catches up.
   const [resolved, setResolved] = useState<ReadonlySet<string>>(() => new Set());
   const markResolved = (id: string) => setResolved(previous => new Set(previous).add(id));

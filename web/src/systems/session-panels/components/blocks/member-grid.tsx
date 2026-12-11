@@ -1,6 +1,6 @@
 import { Button, cn, Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { ArrowUpRight, Lock, Pin } from "@compozy/ui/icons";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEventHandler } from "react";
 
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import { panelSessionFacts, type PanelBoundSession } from "../../lib/panel-bound-session";
@@ -54,6 +54,7 @@ function focusMemberCell(event: KeyboardEvent<HTMLButtonElement>) {
 }
 
 export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
+  const { inspectMember } = usePanelBlockHost();
   const visible = cells.filter(cell => !filter || memberGroupKey(cell.group) === filter);
   const live = visible.filter(cell => cell.group !== "Lead" && cell.group !== PREVIOUS_MEMBERS);
   const previous = visible.filter(cell => cell.group === PREVIOUS_MEMBERS);
@@ -68,15 +69,21 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
   const preview = pinned ?? hovered ?? focused ?? candidates[0];
   const tabStop = (focused ?? pinned ?? candidates[0])?.row.id;
 
-  const cellProps = ({ row }: PanelMemberCell) => ({
-    "aria-pressed": row.id === pinnedId,
+  const cellProps = ({ row }: PanelMemberCell): MemberCellControls => ({
+    "aria-pressed": inspectMember && row.session_id ? undefined : row.id === pinnedId,
     tabIndex: row.id === tabStop ? 0 : -1,
     className: cn(
       "outline-none transition-colors duration-fast focus-visible:shadow-focus-ring motion-reduce:transition-none",
       preview?.row.id === row.id && "bg-selected",
       row.id === pinnedId && "border-line-strong"
     ),
-    onClick: () => setPinnedId(id => (id === row.id ? null : row.id)),
+    onClick: event => {
+      if (inspectMember && row.session_id) {
+        inspectMember(row.session_id, event.currentTarget);
+        return;
+      }
+      setPinnedId(id => (id === row.id ? null : row.id));
+    },
     onFocus: () => {
       setFocusedId(row.id);
       setHoveredId(null);
@@ -148,10 +155,10 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
 }
 
 interface MemberCellControls {
-  "aria-pressed": boolean;
+  "aria-pressed": boolean | undefined;
   tabIndex: number;
   className: string;
-  onClick: () => void;
+  onClick: MouseEventHandler<HTMLButtonElement>;
   onFocus: () => void;
   onMouseEnter: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
@@ -176,6 +183,8 @@ function LiveMemberCell({
         render={
           <button
             {...controls}
+            aria-disabled={unavailable || loading || undefined}
+            onClick={unavailable || loading ? undefined : controls.onClick}
             aria-label={facts ? `${name}: ${facts.word}` : name}
             className={cn(
               "relative flex min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-3 text-left hover:bg-surface-2",
