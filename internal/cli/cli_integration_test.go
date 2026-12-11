@@ -1179,6 +1179,21 @@ func TestCLISessionRemoveAndWorkspaceRemoveIntegration(t *testing.T) {
 			t.Fatalf("removed orphan = %+v, error = %v", removedOrphan, err)
 		}
 		assertPathMissing(t, orphanDir)
+		registry, err = globaldb.OpenGlobalDB(t.Context(), h.homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions, listErr := registry.ListSessions(t.Context(), store.SessionListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: registered.ID,
+		})
+		if err := errors.Join(listErr, registry.Close(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		for _, candidate := range sessions {
+			if candidate.ID == orphan.ID {
+				t.Fatalf("orphan catalog row %q survived session remove", orphan.ID)
+			}
+		}
 
 		cascade := createIntegrationSession(t, h, "workspace-cascade", "alpha")
 		cascadeStopOut := stopIntegrationSessionAndRead(t, h.deps, cascade.ID)

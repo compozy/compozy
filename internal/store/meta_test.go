@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -456,8 +457,8 @@ func TestSessionMetaRejectsCatalogOnlyOrphanedState(t *testing.T) {
 		ID: "sess-orphan", AgentName: "coder", WorkspaceID: "ws-meta",
 		SessionType: "system", State: SessionStateOrphaned, RuntimeStatus: SessionRuntimeReady,
 	}
-	if err := WriteSessionMeta(path, &meta); err == nil {
-		t.Fatal("WriteSessionMeta(orphaned) error = nil, want catalog-only rejection")
+	if err := WriteSessionMeta(path, &meta); err == nil || !strings.Contains(err.Error(), "catalog-only") {
+		t.Fatalf("WriteSessionMeta(orphaned) error = %v, want catalog-only rejection", err)
 	}
 
 	payload, err := json.Marshal(meta)
@@ -470,7 +471,7 @@ func TestSessionMetaRejectsCatalogOnlyOrphanedState(t *testing.T) {
 	if err := os.WriteFile(path, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadSessionMeta(path); err == nil {
-		t.Fatal("ReadSessionMeta(orphaned) error = nil, want catalog-only rejection")
+	if _, err := ReadSessionMeta(path); err == nil || !strings.Contains(err.Error(), "catalog-only") {
+		t.Fatalf("ReadSessionMeta(orphaned) error = %v, want catalog-only rejection", err)
 	}
 }

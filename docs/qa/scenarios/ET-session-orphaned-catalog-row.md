@@ -16,6 +16,17 @@ last_report:
 overlaps: RT-session-clarification-roundtrip; ET-session-move-to-profile
 ---
 
+## Evidence status
+
+No lab walk has been captured for this scenario yet (`qa_status: pending`). This PR does
+not add evidence: the operator-facing walk requires an isolated lab with a real daemon,
+web session detail, `compozy doctor`, and `compozy session remove`, which was not run
+here. Unit and integration coverage for the daemon sweep, boot tolerance, subagent
+export, and API detail lives in `internal/session/orphaned_sweep_test.go`,
+`internal/daemon/boot_orphan_sessions_test.go`, `internal/daemon/daemon_integration_test.go`,
+and `internal/api/core/session_detail_orphaned_test.go`; that coverage does not replace
+the end-to-end walk.
+
 Walk (isolated lab, one workspace):
 
 1. Create and stop a session with a completed subagent delegation. Stop the daemon, remove its
