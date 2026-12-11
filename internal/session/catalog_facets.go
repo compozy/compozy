@@ -70,11 +70,7 @@ func mergeActiveCatalogFacets(
 		if query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, activeMatches[index].ID) {
 			continue
 		}
-		info := sessionInfoFromCatalog(&activeMatches[index])
-		// Use the live Info, including supervision, rather than the durable projection.
-		if active := activeByID[info.ID]; active != nil {
-			info = active
-		}
+		info := activeCatalogMatch(&activeMatches[index], activeByID)
 		if !query.matchesSessionKindFacet(info) {
 			continue
 		}
