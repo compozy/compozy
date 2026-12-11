@@ -1,10 +1,11 @@
+import { storyWorkspaceIds, storyWorkspacePaths } from "@/storybook/fintech-scenario";
 import { primarySessionFixture, sessionRuntimeWithModel } from "@/systems/session/mocks/fixtures";
 import type { SessionPayload } from "@/systems/session/types";
 
 import type { PanelAction, PanelBlock, PanelTab } from "../types";
 
 export const swarmId = "sw_pix05";
-export const workspaceId = primarySessionFixture.workspace_id;
+export const workspaceId = storyWorkspaceIds.product;
 export const start = Date.parse("2026-12-11T13:00:00Z");
 export const at = (minute: number) => start + minute * 60_000;
 export const timestamp = (minute: number) => new Date(at(minute)).toISOString();
@@ -55,6 +56,8 @@ export function releaseSession(id: string): SessionPayload | undefined {
   return {
     ...primarySessionFixture,
     id,
+    workspace_id: workspaceId,
+    workspace_path: storyWorkspacePaths.product,
     name: member.name,
     agent_name: member.name === "lead" ? "general" : "swarm-member",
     runtime: sessionRuntimeWithModel("codex"),
