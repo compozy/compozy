@@ -114,14 +114,26 @@ export const messages: Message[] = [
   {
     author: "deploy",
     minute: 27,
-    kind: "error",
-    spans: [text("Staging stopped before the route change. The deployment lock is still held.")],
+    kind: "blocked",
+    spans: [
+      mention("qa"),
+      text(" Hold the rollout in "),
+      cite(15),
+      text(" until sign-off. Staging also hit a deployment lock."),
+    ],
   },
   {
     author: "docs",
     minute: 29,
-    kind: "note",
-    spans: [text("Added the stop threshold from "), cite(14), text(" to the rollback guide.")],
+    kind: "blocked",
+    spans: [
+      mention("ledger"),
+      text(" I need the recovery steps for "),
+      cite(10),
+      text(" before I can publish the rollback guide from "),
+      cite(14),
+      text("."),
+    ],
   },
   {
     author: "qa",
@@ -131,14 +143,21 @@ export const messages: Message[] = [
       mention("ledger"),
       text(" I need the corrected journal for the three retries in "),
       cite(10),
-      text(" to sign off."),
+      text(". Please include the callback ID from "),
+      cite(11),
+      text("."),
     ],
   },
   {
     author: "ledger",
     minute: 31,
-    kind: "note",
-    spans: [text("Two orders reconcile. Checking the last callback against its receipt.")],
+    kind: "blocked",
+    spans: [
+      mention("qa"),
+      text(" Two orders reconcile. I need the last receipt to finish the journal for "),
+      cite(18),
+      text("."),
+    ],
   },
   {
     author: "lead",
@@ -148,10 +167,28 @@ export const messages: Message[] = [
       mention("docs"),
       text(" Include the lock recovery steps from "),
       cite(16),
-      text(". Keep traffic closed."),
+      text(". Keep traffic closed until we resolve "),
+      cite(19),
+      text("."),
     ],
   },
 ];
+
+export function messageText(message: Message) {
+  return message.spans
+    .map(span => (span.type === "mention" ? "@" + span.name : span.text))
+    .join("");
+}
+
+export const reports = new Map<
+  MemberName,
+  { message: Message; number: number; targets: string[] }
+>();
+messages.forEach((message, index) => {
+  if (message.kind !== "blocked") return;
+  const targets = explicitMentions(message);
+  reports.set(message.author, { message, number: index + 1, targets });
+});
 
 const items: PanelItem[] = messages.map(({ author, kind, minute, spans }, index) => ({
   number: index + 1,
@@ -252,16 +289,26 @@ const nodes = participants.map(({ name }) => ({
   session_id: sessionId(name),
 }));
 
-// As in activityGraphEdges, count mentions per ordered pair. Two QA handoffs go to
-// ledger, one in the other direction. Only explicit mentions count.
+// The activity graph counts stored recipients, including the implicit lead on reports.
+// The wait map above uses only the explicit mentions in the blocked message.
+function explicitMentions(message: Message) {
+  return message.spans.flatMap(span => (span.type === "mention" && span.name ? [span.name] : []));
+}
+
+function recipients(message: Message) {
+  const names = new Set(explicitMentions(message));
+  if (message.author !== "lead" && ["done", "blocked", "error"].includes(message.kind))
+    names.add("lead");
+  return names;
+}
+
 function mentionEdges(): PanelEdge[] {
   const byPair = new Map<string, PanelEdge>();
-  for (const { author, spans } of messages) {
-    for (const span of spans) {
-      if (span.type !== "mention" || !span.name) continue;
-      const key = author + ":" + span.name;
+  for (const message of messages) {
+    for (const name of recipients(message)) {
+      const key = message.author + ":" + name;
       const weight = (byPair.get(key)?.weight ?? 0) + 1;
-      byPair.set(key, { from: author, to: span.name, weight });
+      byPair.set(key, { from: message.author, to: name, weight });
     }
   }
   return [...byPair.values()].sort(
@@ -282,10 +329,9 @@ function graphMessages(focus?: GraphFocus): PanelBlock[] {
   const from = focus?.node ?? focus?.edge?.from;
   const to = focus?.edge?.to;
   if (!from) return [];
-  const matches = items.filter(item => {
-    const mentioned = item.spans?.some(
-      span => span.type === "mention" && span.name === (to ?? from)
-    );
+  const matches = items.filter((item, index) => {
+    const source = messages[index];
+    const mentioned = source && recipients(source).has(to ?? from);
     return to ? item.author === from && mentioned : item.author === from || mentioned;
   });
   return [
