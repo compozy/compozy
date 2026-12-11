@@ -4253,10 +4253,16 @@ describe("SessionList folders and manual order", () => {
     act(() => alpha.focus());
     expect(alpha).toHaveFocus();
     expect(alpha).toHaveAccessibleName(/1 session working/);
-    await user.click(screen.getByTestId("session-sidebar-folder-fb-toggle"));
-    expect(
-      within(screen.getByTestId("session-sidebar-folder-fb-toggle")).queryByRole("img")
-    ).not.toBeInTheDocument();
+    const beta = screen.getByTestId("session-sidebar-folder-fb-toggle");
+    await user.click(beta);
+    expect(within(beta).queryByRole("img")).not.toBeInTheDocument();
+
+    // Folds persist across mounts. Expanding the folder returns the signal to its row.
+    await user.click(beta);
+    await user.click(alpha);
+    expect(alpha).toHaveAttribute("aria-expanded", "true");
+    expect(within(alpha).queryByRole("img", working)).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-f1")).toBeInTheDocument();
   });
 
   // Invariant (#1926): a collapsed paged folder loads its count only, so its leading
@@ -4350,11 +4356,17 @@ describe("SessionList folders and manual order", () => {
     renderList({ sessions: rows, view: { ...view, sort: "manual", layout: fakeLayout() } });
     const alpha = screen.getByTestId("session-sidebar-folder-fa-toggle");
 
+    expect(alpha).toHaveAttribute("aria-expanded", "true");
     await user.click(alpha);
     expect(alpha).toHaveAttribute("aria-expanded", "false");
     const leading = alpha.firstElementChild as HTMLElement;
     const both = within(leading).getByRole("img", { name: "1 needs you, 1 session working" });
     expect(leading.querySelector("[data-slot='session-folder-needs-you']")).toContainElement(both);
+
+    await user.click(alpha);
+    expect(alpha).toHaveAttribute("aria-expanded", "true");
+    expect(both).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-f2")).toBeInTheDocument();
   });
 
   // Invariant (#1926): a collapsed paged folder takes its needs-you glyph from the daemon's
