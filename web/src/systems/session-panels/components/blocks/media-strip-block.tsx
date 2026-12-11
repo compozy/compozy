@@ -9,7 +9,15 @@ import {
   MediaStrip,
   type MediaStripItem,
 } from "@compozy/ui";
-import { ArrowRightLeft, ChevronDown, Columns2, ImageIcon } from "@compozy/ui/icons";
+import {
+  ArrowRightLeft,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  ImageIcon,
+  Maximize2,
+} from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
@@ -120,20 +128,27 @@ function SeriesRail({
   onOpen: (index: number) => void;
   onRetry: (image: StripImage) => void;
 }) {
-  const [selected, setSelected] = useState(images.length - 1);
+  const [selected, setSelected] = useState<number | null>(null);
   const [pair, setPair] = useState<[number, number] | null>(null);
-  const safeSelected = Math.max(0, Math.min(selected, images.length - 1));
+  const safeSelected = Math.min(selected ?? images.length - 1, images.length - 1);
   const canCompare = images.length >= 2;
   const isComparing = pair !== null && canCompare;
   const [beforeIndex, afterIndex] =
     pair && pair.every(index => index < images.length)
       ? pair
       : comparePair(safeSelected, images.length);
+  const selectCapture = (index: number) => {
+    setSelected(index);
+    if (isComparing && index !== beforeIndex && index !== afterIndex) {
+      setPair([beforeIndex, index]);
+    }
+  };
   const current = images[safeSelected];
   const stripItems: MediaStripItem[] = images.map((image, index) => ({
     id: image.id,
     src: image.src ?? undefined,
     alt: image.caption,
+    timestamp: image.media.time,
     caption: image.caption,
     state: image.src === null ? "unavailable" : "ready",
     tag: isComparing
@@ -149,33 +164,57 @@ function SeriesRail({
   return (
     <section
       aria-label={`${series.title}, ${images.length} ${countWord}`}
-      className="flex min-w-0 flex-col gap-1.5 border-t border-line-soft pt-3 first:border-t-0 first:pt-0"
+      className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-5 first:border-t-0 first:pt-0"
       data-comparing={isComparing ? "true" : undefined}
       data-series-id={series.id}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <h3
             className="m-0 min-w-0 truncate text-item-title font-medium text-fg-strong"
             title={series.title}
           >
             {series.title}
           </h3>
-          <span className="shrink-0 text-micro text-subtle tabular-nums">
-            {images.length} {countWord}
-          </span>
         </div>
         {canCompare ? (
-          <Button
-            aria-pressed={isComparing}
-            onClick={() => setPair(isComparing ? null : comparePair(safeSelected, images.length))}
-            size="xs"
-            type="button"
-            variant={isComparing ? "secondary" : "quiet"}
-          >
-            <Columns2 aria-hidden="true" className="size-3" />
-            {isComparing ? "Comparing" : "Compare"}
-          </Button>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="quiet"
+              size="icon-xs"
+              aria-label="Previous capture"
+              disabled={safeSelected === 0}
+              onClick={() => selectCapture(safeSelected - 1)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            <span className="text-micro text-muted-foreground tabular-nums">
+              {safeSelected + 1} / {images.length}
+            </span>
+            <Button
+              variant="quiet"
+              size="icon-xs"
+              aria-label="Next capture"
+              disabled={safeSelected === images.length - 1}
+              onClick={() => selectCapture(safeSelected + 1)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+            <Button
+              aria-pressed={isComparing}
+              onClick={() => {
+                setSelected(safeSelected);
+                setPair(isComparing ? null : comparePair(safeSelected, images.length));
+              }}
+              size="xs"
+              type="button"
+              variant={isComparing ? "secondary" : "quiet"}
+            >
+              <Columns2 aria-hidden="true" className="size-3" />
+              {isComparing ? "Comparing" : "Compare"}
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -187,35 +226,44 @@ function SeriesRail({
           const image = images.find(entry => entry.id === item.id);
           if (image) onRetry(image);
         }}
-        onSelectIndex={setSelected}
-        pairedIndex={isComparing ? beforeIndex : null}
+        featureLast={!isComparing}
+        onSelectIndex={selectCapture}
+        pairedIndex={isComparing ? (safeSelected === beforeIndex ? afterIndex : beforeIndex) : null}
         selectedIndex={safeSelected}
       />
 
       {current ? (
         <div className="flex min-w-0 items-center gap-2 text-micro text-muted-foreground">
-          <span className="min-w-0 truncate font-medium text-fg" title={current.caption}>
-            {current.caption}
-          </span>
-          <CaptureMeta media={current.media} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span
+              className="line-clamp-2 text-body text-fg [overflow-wrap:anywhere]"
+              title={current.caption}
+            >
+              {current.caption}
+            </span>
+            <CaptureMeta media={current.media} />
+          </div>
           <span className="ml-auto flex shrink-0 items-center gap-2">
             {current.media.ref ? (
               <RefButton blockId={blockId} refValue={current.media.ref} />
             ) : null}
             <Button onClick={() => onOpen(safeSelected)} size="xs" type="button" variant="quiet">
-              Full size
+              <Maximize2 aria-hidden="true" className="size-3" /> Full size
             </Button>
           </span>
         </div>
       ) : null}
 
       {isComparing ? (
-        <div className="flex flex-col gap-1.5 rounded-md bg-canvas-soft p-2 shadow-card">
+        <div className="flex min-w-0 flex-col gap-2 border-t border-line-soft pt-3">
           <div className="flex items-center gap-1.5">
             <CapturePicker
               images={images}
               label="Before"
-              onSelect={index => setPair([index, afterIndex])}
+              onSelect={index => {
+                setSelected(index);
+                setPair([index, afterIndex]);
+              }}
               other={afterIndex}
               selected={beforeIndex}
             />
@@ -231,7 +279,10 @@ function SeriesRail({
             <CapturePicker
               images={images}
               label="After"
-              onSelect={index => setPair([beforeIndex, index])}
+              onSelect={index => {
+                setSelected(index);
+                setPair([beforeIndex, index]);
+              }}
               other={beforeIndex}
               selected={afterIndex}
             />
@@ -291,7 +342,7 @@ export function MediaStripBlock({ block }: { block: PanelBlock }) {
     ? imagesOf(viewerSeries).map(image => ({ ...image, src: image.originalSrc }))
     : [];
   return (
-    <div className="flex min-w-0 flex-col gap-3.5" data-slot="panel-media-strip-block">
+    <div className="flex min-w-0 flex-col gap-5" data-slot="panel-media-strip-block">
       {series.map(entry => (
         <SeriesRail
           blockId={block.id}
