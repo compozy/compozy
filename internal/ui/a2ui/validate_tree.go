@@ -70,8 +70,8 @@ func (v *Validator) ValidateSurfaceState(surface *Surface) error {
 func (v *Validator) checkTree(surface *Surface) error {
 	visiting := make(map[string]struct{}, len(surface.Components))
 	expanded := 0
-	var walk func(id string, depth int, path string) error
-	walk = func(id string, depth int, path string) error {
+	var walk func(id string, depth int, path string, scope any) error
+	walk = func(id string, depth int, path string, scope any) error {
 		expanded++
 		if expanded > MaxExpandedNodes {
 			return Errorf(
@@ -94,45 +94,60 @@ func (v *Validator) checkTree(surface *Surface) error {
 		// Every occurrence counts, including a repeated child id and every item a
 		// list template expands to, because the renderer instantiates each one.
 		visiting[id] = struct{}{}
-		children, err := v.childIDs(component, surface)
+		children, scopes, err := v.childIDs(component, surface, scope)
 		if err != nil {
 			return err
 		}
 		for i, child := range children {
-			if err := walk(child, depth+1, fmt.Sprintf("%s/children/%d", path, i)); err != nil {
+			childScope := scope
+			if i < len(scopes) {
+				childScope = scopes[i]
+			}
+			if err := walk(child, depth+1, fmt.Sprintf("%s/children/%d", path, i), childScope); err != nil {
 				return err
 			}
 		}
 		delete(visiting, id)
 		return nil
 	}
-	return walk("root", 1, "/components")
+	return walk("root", 1, "/components", nil)
 }
 
-func (v *Validator) childIDs(component Component, surface *Surface) ([]string, error) {
+// childIDs returns the child component ids of one occurrence and the data-model
+// scope each child is rendered in.
+//
+// A list template expands once per item, and the renderer resolves a relative
+// template path inside the item it is rendering, not against the root data
+// model. The scope travels with the child so a nested template counts every
+// occurrence it actually renders against the same budget.
+func (v *Validator) childIDs(component Component, surface *Surface, scope any) ([]string, []any, error) {
 	var object struct {
 		Child    string          `json:"child"`
 		Children json.RawMessage `json:"children"`
 	}
 	if err := json.Unmarshal(component.Raw, &object); err != nil {
-		return nil, Errorf(ReasonInvalidMessage, "", "component %q is not an object", component.ID)
+		return nil, nil, Errorf(ReasonInvalidMessage, "", "component %q is not an object", component.ID)
 	}
 	if child := strings.TrimSpace(object.Child); child != "" {
-		return []string{child}, nil
+		return []string{child}, []any{scope}, nil
 	}
 	if len(object.Children) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var ids []string
 	if err := json.Unmarshal(object.Children, &ids); err == nil {
-		return ids, nil
+		scopes := make([]any, len(ids))
+		for index := range scopes {
+			scopes[index] = scope
+		}
+		return ids, scopes, nil
 	}
 	var template struct {
 		ComponentID string `json:"componentId"`
 		Path        string `json:"path"`
 	}
 	if err := json.Unmarshal(object.Children, &template); err != nil {
-		return nil, Errorf(
+		return nil, nil, Errorf(
 			ReasonInvalidValue,
 			"/components",
 			"component %q children must be an array of ids or a template",
@@ -140,30 +155,81 @@ func (v *Validator) childIDs(component Component, surface *Surface) ([]string, e
 		)
 	}
 	if template.ComponentID == "" {
-		return nil, Errorf(ReasonInvalidValue, "/components", "component %q template has no componentId", component.ID)
+		return nil, nil, Errorf(ReasonInvalidValue, "/components", "component %q template has no componentId", component.ID)
 	}
-	items := templateItems(surface.DataModel, template.Path)
+	items := templateItems(surface.DataModel, scope, template.Path)
 	if len(items) > MaxExpandedNodes {
 		// The renderer would instantiate every item; stop at the admission budget
 		// so a large data model cannot force an unbounded expansion.
 		items = items[:MaxExpandedNodes+1]
 	}
 	ids = make([]string, 0, len(items))
-	for range items {
+	scopes := make([]any, 0, len(items))
+	for _, item := range items {
 		ids = append(ids, template.ComponentID)
+		scopes = append(scopes, item)
 	}
 	if len(ids) == 0 {
 		ids = append(ids, template.ComponentID)
+		scopes = append(scopes, scope)
 	}
-	return ids, nil
+	return ids, scopes, nil
 }
 
-func templateItems(dataModel any, pointer string) []any {
-	parts, ok := jsonPointerParts(pointer)
-	if !ok || len(parts) == 0 {
+// templateItems resolves the list a template expands to.
+//
+// An absolute pointer addresses the root data model. A relative pointer
+// addresses the current item scope, matching the official core, which resolves
+// a template path inside the item it renders. The scope is the value the
+// renderer binds the repeated child in, so the traversal must follow it.
+func templateItems(root any, scope any, pointer string) []any {
+	trimmed := strings.TrimSpace(pointer)
+	switch {
+	case trimmed == "" || trimmed == ".":
+		// The core resolves an empty path to the current scope, or to the root.
+		if scope != nil {
+			return listAt(scope)
+		}
+		return listAt(root)
+	case strings.HasPrefix(trimmed, "/"):
+		parts, ok := jsonPointerParts(trimmed)
+		if !ok || len(parts) == 0 {
+			return listAt(root)
+		}
+		return listAt(resolvePointer(root, parts))
+	default:
+		parts := relativePointerParts(trimmed)
+		if len(parts) == 0 {
+			return nil
+		}
+		return listAt(resolvePointer(scope, parts))
+	}
+}
+
+// relativePointerParts splits a relative pointer into its unescaped tokens.
+// A relative pointer addresses the current item scope, so it carries no
+// leading separator; the root alias and the absolute form stay with
+// jsonPointerParts.
+func relativePointerParts(pointer string) []string {
+	trimmed := strings.TrimSpace(pointer)
+	if trimmed == "" || trimmed == "." || strings.HasPrefix(trimmed, "/") {
 		return nil
 	}
-	current := dataModel
+	raw := strings.Split(trimmed, "/")
+	parts := make([]string, 0, len(raw))
+	for _, token := range raw {
+		if token == "" {
+			continue
+		}
+		unescaped := strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
+		parts = append(parts, unescaped)
+	}
+	return parts
+}
+
+// resolvePointer walks the unescaped pointer tokens from a scope value.
+func resolvePointer(scope any, parts []string) any {
+	current := scope
 	for _, part := range parts {
 		switch typed := current.(type) {
 		case map[string]any:
@@ -178,7 +244,12 @@ func templateItems(dataModel any, pointer string) []any {
 			return nil
 		}
 	}
-	items, ok := current.([]any)
+	return current
+}
+
+// listAt returns the list value at a resolved scope, if it is one.
+func listAt(value any) []any {
+	items, ok := value.([]any)
 	if !ok {
 		return nil
 	}
