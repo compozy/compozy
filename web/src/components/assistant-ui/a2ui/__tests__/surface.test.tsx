@@ -551,8 +551,16 @@ describe("SessionSurfacePart", () => {
     let releaseCancel: (() => void) | undefined;
     vi.mocked(cancelQueuedSessionPrompt).mockImplementationOnce(
       () =>
-        new Promise<void>(resolve => {
-          releaseCancel = resolve;
+        new Promise(resolve => {
+          releaseCancel = () =>
+            resolve({
+              delivery: "none",
+              idempotency_key: "key-a",
+              message_id: "message-a",
+              queue_position: 0,
+              replayed: false,
+              status: "canceled",
+            });
         })
     );
     vi.mocked(submitSurfaceAction)
