@@ -41,6 +41,19 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not report success when the context is canceled during the load", func(t *testing.T) {
+		t.Parallel()
+
+		// The final checkpoint guards the success path: a load canceled while it ran must fail
+		// instead of handing the caller a snapshot it never asked for. The limit is the number of
+		// checks a successful load performs, so only the final one can observe the cancellation.
+		homePaths := configLoadTestHome(t)
+		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 6}
+		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
+			t.Fatalf("LoadForHomeContext(canceled before completion) error = %v, want context.Canceled", err)
+		}
+	})
+
 	t.Run("Should still load when the context is live", func(t *testing.T) {
 		t.Parallel()
 

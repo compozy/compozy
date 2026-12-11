@@ -214,6 +214,11 @@ func loadWithHome(
 		}
 	}
 
+	// The last checkpoint: a load that was canceled while it ran must not report success.
+	if err := ctx.Err(); err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
 }
 
