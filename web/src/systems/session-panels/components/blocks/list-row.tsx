@@ -1,6 +1,6 @@
 import { Button, cn, DropdownMenuItem, TreeBranch, TreeBranchNode } from "@compozy/ui";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "@compozy/ui/icons";
-import { useState } from "react";
+import { use, useState } from "react";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
@@ -13,6 +13,7 @@ import type { PanelAction, PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { usePanelListRow } from "../../hooks/use-panel-list-row";
+import { WorkProgressContext } from "../overview/work-views";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelBlockDialog } from "./panel-block-dialog";
 import {
@@ -94,9 +95,19 @@ function PlainRowText({ row }: { row: PanelRow }) {
   );
 }
 
-function RowText({ row, bound, deleted }: { row: PanelRow; bound?: RowSession; deleted: boolean }) {
+function RowText({
+  row,
+  bound,
+  deleted,
+  compact,
+}: {
+  row: PanelRow;
+  bound?: RowSession;
+  deleted: boolean;
+  compact: boolean;
+}) {
   if (deleted) return <DeletedSessionRow row={row} />;
-  if (bound) return <PanelSessionRowText bound={bound} row={row} />;
+  if (bound) return <PanelSessionRowText bound={bound} row={row} compact={compact} />;
   return <PlainRowText row={row} />;
 }
 
@@ -273,6 +284,14 @@ function ListRowFrame({
     liveSessionId: bound?.kind === "live" ? sessionId : undefined,
   });
   const { details, dialogs } = panelRowDetail(row.detail, deleted);
+  const placement = use(WorkProgressContext);
+  const assignment =
+    placement === "assignment" &&
+    !blockId &&
+    !onInspect &&
+    !row.detail?.length &&
+    !row.actions?.length &&
+    bound?.kind === "live";
   const hasDetail = details.length > 0;
   const showDetail = hasDetail && state.detailOpen;
   const children = row.children ?? [];
@@ -288,16 +307,18 @@ function ListRowFrame({
           SUBAGENT_ROSTER_ROW_FRAME,
           "min-h-10 items-center pl-2",
           bound && "gap-x-1 py-1.5 pr-1",
+          assignment && "py-0",
           onInspect && children.length > 0 && "grid-cols-[minmax(0,1fr)_auto_auto]"
         )}
       >
         <button
-          aria-expanded={hasDetail && !onInspect ? state.detailOpen : undefined}
+          aria-expanded={assignment || (hasDetail && !onInspect) ? state.detailOpen : undefined}
           className={cn(
             "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
-            bound && "items-start py-2"
+            bound && "items-start py-2",
+            assignment && "items-center py-1.5"
           )}
-          disabled={!hasDetail}
+          disabled={!hasDetail && !assignment}
           onClick={state.toggleDetail}
           type="button"
         >
@@ -308,7 +329,18 @@ function ListRowFrame({
             hasDetail={hasDetail}
             row={row}
           />
-          <RowText bound={bound} deleted={deleted} row={row} />
+          <RowText
+            bound={bound}
+            compact={assignment && !state.detailOpen}
+            deleted={deleted}
+            row={row}
+          />
+          {assignment ? (
+            <ChevronRight
+              aria-hidden="true"
+              className={cn("size-3.5 shrink-0 text-subtle", state.detailOpen && "rotate-90")}
+            />
+          ) : null}
         </button>
         {onInspect ? (
           <HelpersToggle

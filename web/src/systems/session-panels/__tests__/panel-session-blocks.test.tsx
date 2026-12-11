@@ -25,6 +25,7 @@ import type {
 } from "@/systems/session/types";
 
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { WorkProgressContext } from "../components/overview/work-views";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { createPanelActionStore } from "../stores/panel-action-store";
@@ -181,6 +182,49 @@ describe("list block session-bound rows [UT-045]", () => {
     expect(row).toHaveTextContent("swarm/api");
 
     await userEvent.click(within(row).getByTestId("panel-list-row-api-open"));
+    expect(openSession).toHaveBeenCalledWith("sess-api");
+  });
+
+  it("Should keep assignment completion distinct from a running session while revealing diagnostics", async () => {
+    const user = userEvent.setup();
+    io.sessions.set("sess-api", live(session("sess-api", { branch: "swarm/review" })));
+    const blocks: PanelBlock[] = [
+      {
+        type: "list",
+        groups: [
+          {
+            title: "",
+            count: 1,
+            rows: [
+              {
+                id: "api",
+                title: "api",
+                session_id: "sess-api",
+                subtitle: "Check the payment route",
+                secondary_state: "Finished",
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    render(
+      <WorkProgressContext value="assignment">
+        <PanelBlockList blocks={blocks} />
+      </WorkProgressContext>,
+      { wrapper: Providers }
+    );
+    const row = screen.getByTestId("panel-list-row-api");
+    expect(within(row).getByText("Finished")).toBeVisible();
+    expect(within(row).getByText("Working")).toBeVisible();
+    expect(within(row).queryByText("swarm/review")).toBeNull();
+    const toggle = within(row).getByRole("button", { name: /Check the payment route/ });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(row).getByText("swarm/review")).toBeVisible();
+    await user.click(toggle);
+    expect(within(row).queryByText("swarm/review")).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Open api" }));
     expect(openSession).toHaveBeenCalledWith("sess-api");
   });
 
