@@ -37,7 +37,11 @@ func (p *OrphanedSessionsProbe) Run(
 	}
 	rows, err := p.Source.RetainedOrphanedSessions(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("doctor: probe %q: %w", OrphanedSessionsProbeID, err)
+		return nil, fmt.Errorf(
+			"doctor: orphaned sessions probe %q: %w",
+			OrphanedSessionsProbeID,
+			err,
+		)
 	}
 	if len(rows) == 0 {
 		return []contract.DiagnosticItem{diagnostics.NewItem(diagnostics.ItemSpec{

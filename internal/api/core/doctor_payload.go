@@ -57,10 +57,8 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 	if err := h.registerSessionRecordDoctorProbes(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
-	if source, ok := h.Sessions.(doctor.OrphanedSessionSource); ok {
-		if err := registry.Register(&doctor.OrphanedSessionsProbe{Source: source}); err != nil {
-			return contract.DoctorPayload{}, err
-		}
+	if err := h.registerOrphanedSessionsProbe(registry); err != nil {
+		return contract.DoctorPayload{}, err
 	}
 	if h.DeadEntities != nil && h.Workspaces != nil {
 		for _, kind := range []store.DeadEntityKind{
@@ -221,6 +219,28 @@ func (h *BaseHandlers) registerSessionRecordDoctorProbes(registry *doctor.Regist
 	}
 	if source, ok := h.Sessions.(doctor.SessionRecoveryFailureSource); ok {
 		return registry.Register(&doctor.SessionRecoveryProbe{Source: source})
+	}
+	return nil
+}
+
+// registerOrphanedSessionsProbe registers the retained-orphaned-rows probe. A
+// registration failure names the probe, so a doctor failure says which probe
+// could not be registered.
+func (h *BaseHandlers) registerOrphanedSessionsProbe(registry *doctor.Registry) error {
+	source, ok := h.Sessions.(doctor.OrphanedSessionSource)
+	if !ok {
+		return nil
+	}
+	return registerOrphanedSessionsProbe(registry, source)
+}
+
+func registerOrphanedSessionsProbe(registry *doctor.Registry, source doctor.OrphanedSessionSource) error {
+	if err := registry.Register(&doctor.OrphanedSessionsProbe{Source: source}); err != nil {
+		return fmt.Errorf(
+			"api: register %s doctor probe: %w",
+			doctor.OrphanedSessionsProbeID,
+			err,
+		)
 	}
 	return nil
 }
