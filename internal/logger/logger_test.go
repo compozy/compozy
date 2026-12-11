@@ -1,11 +1,17 @@
 package logger
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 func TestNewWritesStructuredLogsToFile(t *testing.T) {
@@ -224,6 +230,64 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 		joined := strings.Join(sandbox, "\n")
 		if !strings.Contains(joined, "COMPOZY_INTERNAL_LOG_MIRROR_STDERR=0") {
 			t.Fatalf("WithMirrorToStderrEnv(false) = %q, want COMPOZY_INTERNAL_LOG_MIRROR_STDERR=0", joined)
+		}
+	})
+}
+
+func TestRedactingHandler(t *testing.T) {
+	t.Run("Should preserve repeated scoped warnings across secret registration changes", func(t *testing.T) {
+		t.Parallel()
+
+		var output bytes.Buffer
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
+			With("component", "session").WithGroup("scope")
+		const value = "runtime-log-test-material"
+		warn := func() {
+			log.Warn("missing root", "session_id", value, "path", value,
+				slog.Group("details", "api_key", "hidden", "reason", value))
+		}
+		warn()
+		unregister := redact.RegisterDynamicSecret(value)
+		t.Cleanup(unregister)
+		warn()
+		warn()
+		unregister()
+		warn()
+
+		decoder := json.NewDecoder(&output)
+		for i, want := range []string{value, redact.Marker, redact.Marker, value} {
+			var got map[string]any
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatalf("decode warning %d: %v", i, err)
+			}
+			delete(got, "time")
+			expected := map[string]any{
+				"level": "WARN", "msg": "missing root", "component": "session",
+				"scope": map[string]any{
+					"session_id": value, "path": want,
+					"details": map[string]any{"api_key": redact.Marker, "reason": want},
+				},
+			}
+			if !reflect.DeepEqual(got, expected) {
+				t.Fatalf("warning %d = %#v, want %#v", i, got, expected)
+			}
+		}
+		if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+			t.Fatalf("expected end of warning stream, got %v", err)
+		}
+	})
+
+	t.Run("Should preserve order and redact attributes beyond the inline buffer", func(t *testing.T) {
+		t.Parallel()
+
+		var output bytes.Buffer
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil)))
+		log.Info("wide", "a", 1, "b", true, "c", 3, "d", 4, "e", 5, "f", 6, "g", 7, "h", 8,
+			"API-Key", "hidden", "detail", "password=hidden", "a", 2)
+		const want = `"a":1,"b":true,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,` +
+			`"API-Key":"[REDACTED]","detail":"password=[REDACTED]","a":2`
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("wide record = %s, want ordered attributes %s", output.String(), want)
 		}
 	})
 }

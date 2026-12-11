@@ -31,12 +31,13 @@ var logContentFields = map[string]struct{}{
 func (e *Engine) RedactLogAttrs(attrs []slog.Attr) []slog.Attr {
 	redacted := make([]slog.Attr, len(attrs))
 	for i, attr := range attrs {
-		redacted[i] = e.redactLogAttr(attr)
+		redacted[i] = e.RedactLogAttr(attr)
 	}
 	return redacted
 }
 
-func (e *Engine) redactLogAttr(attr slog.Attr) slog.Attr {
+// RedactLogAttr resolves and redacts one attribute, including nested groups.
+func (e *Engine) RedactLogAttr(attr slog.Attr) slog.Attr {
 	attr.Value = attr.Value.Resolve()
 	key := normalizeFieldName(attr.Key)
 	if attr.Value.Kind() == slog.KindGroup {
