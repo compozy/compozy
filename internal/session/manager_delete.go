@@ -127,6 +127,8 @@ func (m *Manager) cleanSessionBeforeDelete(
 func (m *Manager) deletePreparedSession(
 	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
 ) error {
+	unlockSubagents := m.lockSubagentFinalization(target)
+	defer unlockSubagents()
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
 		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
@@ -140,8 +142,9 @@ func (m *Manager) deletePreparedSession(
 	if err != nil {
 		return err
 	}
-	// Subagent results live only in the parent's cascade-owned rows. Export them to
-	// the audit ledger before the catalog transaction can erase them.
+	// Subagent results live only in the parent's cascade-owned rows. The delete
+	// holds the parent finalization lock from before this snapshot through the
+	// catalog transaction, so no result can land in between and be erased.
 	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
 		rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{staged})
 		return errors.Join(err, rollbackErr)
@@ -253,6 +256,8 @@ func (m *Manager) deleteMissingSession(
 func (m *Manager) deleteCatalogOnlySession(
 	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
 ) error {
+	unlockSubagents := m.lockSubagentFinalization(target)
+	defer unlockSubagents()
 	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
 		return err
 	}
@@ -333,6 +338,19 @@ func (m *Manager) deleteSessionCatalogRow(
 	guarded := *opts.archived
 	guarded.SessionID = target
 	return cleanupStore.DeleteArchivedSession(ctx, guarded)
+}
+
+// lockSubagentFinalization takes the per-parent lock that commits a child's
+// settled result. A delete holds it across the export snapshot and the catalog
+// cascade, so a result cannot be committed between them and then erased by the
+// session_subagents cascade. Acquire it before lifecycleMu: finalization takes
+// this lock and then reads runtime state, which locks lifecycleMu.
+func (m *Manager) lockSubagentFinalization(parent string) func() {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok || service == nil {
+		return func() {}
+	}
+	return service.lock(parent)
 }
 
 // Deletion takes profile-move locks before conversation locks, as profile moves do.

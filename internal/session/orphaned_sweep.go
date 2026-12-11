@@ -217,7 +217,9 @@ type subagentResultReader interface {
 
 // exportSubagentResultsBeforeDelete writes a deleted parent's subagent results to the
 // audit ledger before the catalog cascade erases the owning rows. A failed write stops
-// the deletion so a result is never lost silently.
+// the deletion so a result is never lost silently. Callers must hold the parent's
+// subagent finalization lock so a concurrent finalizer cannot commit between the
+// snapshot and the cascade.
 func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *Info) error {
 	if m == nil || info == nil || strings.TrimSpace(info.ID) == "" {
 		return nil

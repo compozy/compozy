@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -261,6 +262,261 @@ func TestExportSubagentResultsBeforeDelete(t *testing.T) {
 	if !strings.Contains(string(exported[0].Content), result) {
 		t.Fatalf("exported content lost the subagent result: %s", exported[0].Content)
 	}
+}
+
+// subagentParentLockRefs reports how many finalizers hold or await the parent's
+// subagent lock, so a test can wait for a delete's lock holder deterministically.
+func subagentParentLockRefs(service *subagentService, parent string) int {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if lock := service.parents[parent]; lock != nil {
+		return lock.refs
+	}
+	return 0
+}
+
+// subagentParentLockHeld reports whether the parent's subagent lock is held.
+func subagentParentLockHeld(service *subagentService, parent string) bool {
+	service.mu.Lock()
+	lock := service.parents[parent]
+	service.mu.Unlock()
+	if lock == nil {
+		return false
+	}
+	if lock.mu.TryLock() {
+		lock.mu.Unlock()
+		return false
+	}
+	return true
+}
+
+// gatedSubagentStore snapshots the parent's rows and then pauses before the
+// catalog cascade, so a child finalizer can be driven into the window between
+// the export snapshot and the delete.
+type gatedSubagentStore struct {
+	*memorySubagents
+	entered   chan struct{}
+	release   chan struct{}
+	childSeen chan struct{}
+	childID   string
+	childOnce sync.Once
+	mu        sync.Mutex
+	// snapshot and cascade delimit the window a committed result must never
+	// enter: exporting before the delete, cascading with it.
+	snapshot bool
+	cascade  bool
+	violated bool
+	exported int
+}
+
+func newGatedSubagentStore(db *memorySubagents) *gatedSubagentStore {
+	return &gatedSubagentStore{
+		memorySubagents: db,
+		entered:         make(chan struct{}),
+		release:         make(chan struct{}),
+		childSeen:       make(chan struct{}),
+	}
+}
+
+func (g *gatedSubagentStore) GetSubagentByChild(
+	ctx context.Context, child string,
+) (store.SessionSubagent, error) {
+	if child == g.childID {
+		g.childOnce.Do(func() { close(g.childSeen) })
+	}
+	return g.memorySubagents.GetSubagentByChild(ctx, child)
+}
+
+func (g *gatedSubagentStore) ListSubagents(
+	ctx context.Context, q store.SubagentListQuery,
+) (store.SubagentPage, error) {
+	page, err := g.memorySubagents.ListSubagents(ctx, q)
+	if err != nil || q.ParentSessionID == "" {
+		return page, err
+	}
+	g.mu.Lock()
+	first := !g.snapshot
+	g.snapshot = true
+	g.exported = len(subagentResultExports(page.Items))
+	g.mu.Unlock()
+	if !first {
+		return page, nil
+	}
+	close(g.entered)
+	select {
+	case <-g.release:
+		return page, nil
+	case <-ctx.Done():
+		return store.SubagentPage{}, ctx.Err()
+	}
+}
+
+func (g *gatedSubagentStore) FinalizeSubagent(
+	ctx context.Context, in store.SubagentFinalize,
+) (store.SessionSubagent, bool, error) {
+	g.mu.Lock()
+	if g.snapshot && !g.cascade {
+		g.violated = true
+	}
+	g.mu.Unlock()
+	return g.memorySubagents.FinalizeSubagent(ctx, in)
+}
+
+func (g *gatedSubagentStore) markCascade() {
+	g.mu.Lock()
+	g.cascade = true
+	g.mu.Unlock()
+}
+
+func (g *gatedSubagentStore) snapshotViolated() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.violated
+}
+
+func (g *gatedSubagentStore) snapshotExported() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.exported
+}
+
+// lockAssertingSubagentStore records whether the delete held the parent
+// finalization lock while it snapshotted subagent results.
+type lockAssertingSubagentStore struct {
+	*memorySubagents
+	service  *subagentService
+	parent   string
+	observed bool
+	held     bool
+}
+
+func (s *lockAssertingSubagentStore) ListSubagents(
+	ctx context.Context, q store.SubagentListQuery,
+) (store.SubagentPage, error) {
+	if q.ParentSessionID == s.parent && !s.observed {
+		s.observed = true
+		s.held = subagentParentLockHeld(s.service, s.parent)
+	}
+	return s.memorySubagents.ListSubagents(ctx, q)
+}
+
+func TestOrphanedDeleteSerializesConcurrentSubagentFinalization(t *testing.T) {
+	// Invariant: a child result committed while its orphaned parent is deleted is
+	// either exported or refused, never erased silently by the catalog cascade.
+	// Owner: AC-8 and SPEC section 5; canonical suite: orphaned session sweep.
+	t.Run("Should block a child finalizer until the parent cascade commits", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newOrphanSweepCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		service, db, runtime := newSubagentTestService(t)
+		h.manager.SetSubagentService(service)
+		catalog.putOrphan(orphanSessionID)
+
+		gate := newGatedSubagentStore(db)
+		service.store = gate
+		childID := "sess-child-race"
+		gate.childID = childID
+		db.mu.Lock()
+		db.rows["sub-race"] = store.SessionSubagent{
+			ID: "sub-race", WorkspaceID: h.workspaceID, ParentSessionID: orphanSessionID,
+			ChildSessionID: &childID, Status: store.SubagentStatusRunning,
+			Origin: store.SubagentOriginDelegated,
+		}
+		db.mu.Unlock()
+		runtime.mu.Lock()
+		runtime.snapshots[childID] = subagentSnapshot{
+			Info: &Info{
+				ID: childID, WorkspaceID: h.workspaceID, State: StateStopped,
+				StopReason: store.StopCompleted,
+			},
+		}
+		runtime.results[childID] = "late review verdict"
+		runtime.mu.Unlock()
+
+		catalog.deleteHook = func(context.Context, string) error {
+			gate.markCascade()
+			// ON DELETE CASCADE removes the parent's subagent rows in the real store.
+			db.mu.Lock()
+			for subID, row := range db.rows {
+				if row.ParentSessionID == orphanSessionID {
+					delete(db.rows, subID)
+				}
+			}
+			db.mu.Unlock()
+			return nil
+		}
+
+		deleted := make(chan error, 1)
+		go func() { deleted <- h.manager.Delete(t.Context(), orphanSessionID) }()
+		select {
+		case <-gate.entered:
+		case <-testutil.Context(t).Done():
+			t.Fatal("delete never reached the subagent export snapshot")
+		}
+		if gate.snapshotExported() != 0 {
+			t.Fatalf("export snapshot rows = %d, want none before the child settles", gate.snapshotExported())
+		}
+
+		finalized := make(chan error, 1)
+		go func() { finalized <- service.OnChildSettled(t.Context(), childID) }()
+		select {
+		case <-gate.childSeen:
+		case <-testutil.Context(t).Done():
+			t.Fatal("child finalizer never read its roster row")
+		}
+		waitForCondition(t, "child finalizer waiting on the parent finalization lock", func() bool {
+			return subagentParentLockRefs(service, orphanSessionID) > 1
+		})
+		if gate.snapshotViolated() {
+			t.Fatal("child result committed between the export snapshot and the catalog cascade")
+		}
+
+		close(gate.release)
+		if err := <-deleted; err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		if err := <-finalized; !errors.Is(err, store.ErrSubagentNotFound) {
+			t.Fatalf("OnChildSettled() error = %v, want the cascaded row to be gone", err)
+		}
+		if gate.snapshotViolated() {
+			t.Fatal("child result committed between the export snapshot and the catalog cascade")
+		}
+	})
+}
+
+func TestDeletePreparedSessionHoldsSubagentLockAcrossExport(t *testing.T) {
+	// Invariant: the live-history delete path also keeps the parent finalization
+	// lock across its subagent export. Owner: AC-8; canonical suite: deletion.
+	t.Run("Should export subagent results while holding the parent finalization lock", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		created := createSession(t, h)
+		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		info, err := h.manager.prepareSessionDelete(t.Context(), created.ID)
+		if err != nil {
+			t.Fatalf("prepareSessionDelete() error = %v", err)
+		}
+		service, db, _ := newSubagentTestService(t)
+		h.manager.SetSubagentService(service)
+		observer := &lockAssertingSubagentStore{memorySubagents: db, service: service, parent: created.ID}
+		service.store = observer
+
+		if err := h.manager.deletePreparedSession(
+			t.Context(), created.ID, info, sessionDeleteOptions{},
+		); err != nil {
+			t.Fatalf("deletePreparedSession() error = %v", err)
+		}
+		if !observer.observed {
+			t.Fatal("live-history delete never exported subagent results")
+		}
+		if !observer.held {
+			t.Fatal("live-history delete exported subagent results without the parent finalization lock")
+		}
+	})
 }
 
 func TestRecoverPendingStopsSkipsMissingSessionDirectory(t *testing.T) {
