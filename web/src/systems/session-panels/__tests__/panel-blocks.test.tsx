@@ -868,6 +868,31 @@ describe("panel assignment overview", () => {
     expect(screen.getByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
   });
 
+  it("Should offer expansion only when the objective exceeds its measured space", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    const content = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(40);
+    try {
+      const host = renderHost(assignmentTree(), "overview");
+      await screen.findByText(/Publish the command line tool/);
+      expect(screen.queryByRole("button", { name: "Show full text" })).toBeNull();
+      host.unmount();
+
+      content.mockReturnValue(80);
+      renderHost(assignmentTree(), "overview");
+      const reveal = await screen.findByRole("button", { name: "Show full text" });
+      fireEvent.click(reveal);
+      expect(reveal).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+      expect(screen.getByRole("button", { name: "Show full text" })).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      );
+    } finally {
+      height.mockRestore();
+      content.mockRestore();
+    }
+  });
+
   it.each([
     ["Crew", "members"],
     ["History", "activity"],
@@ -875,10 +900,7 @@ describe("panel assignment overview", () => {
     const send = vi.mocked(sendPanelViewEvent);
     send.mockClear();
     const host = renderHost(assignmentTree(), "overview");
-    const reveal = await screen.findByRole("button", { name: "Show full text" });
-    fireEvent.click(reveal);
-    expect(reveal).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(await screen.findByRole("button", { name: label }));
     host.showTab(id);
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(

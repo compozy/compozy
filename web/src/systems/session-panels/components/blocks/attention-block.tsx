@@ -20,11 +20,29 @@ import { PanelSpanRun } from "./text-block";
 function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean }) {
   const { extensionName } = usePanelBlockHost();
   const actions = item.actions ?? [];
+  const workViews = use(WorkViewsContext);
+  const inline =
+    workViews &&
+    actions.length === 0 &&
+    item.spans?.length === 1 &&
+    item.spans[0]?.type === "session";
+  const failed = workViews && (item.kind === "failed" || item.kind === "failed_add");
   return (
-    <Dock className="gap-2.5 p-3" data-testid={`panel-attention-item-${item.id ?? ""}`}>
-      <Dock.Head className="flex-nowrap items-start gap-2">
+    <Dock
+      className={cn(
+        "gap-2.5 p-3",
+        inline && "@min-[32rem]/work-panel:flex-row @min-[32rem]/work-panel:items-center"
+      )}
+      data-testid={`panel-attention-item-${item.id ?? ""}`}
+    >
+      <Dock.Head
+        className={cn(
+          "flex-nowrap items-start gap-2",
+          inline && "min-w-0 @min-[32rem]/work-panel:flex-1"
+        )}
+      >
         <span className="mt-0.5 shrink-0">
-          <StateGlyph size="md" state={first ? "attention" : "queued"} still />
+          <StateGlyph size="md" state={failed ? "failed" : first ? "attention" : "queued"} still />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Dock.Title className="text-small-body leading-snug" multiline>
@@ -51,7 +69,12 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
         </span>
       </Dock.Head>
       {actions.length > 0 || item.spans?.length ? (
-        <Dock.Actions className="flex-wrap justify-end border-t border-line pt-2.5">
+        <Dock.Actions
+          className={cn(
+            "flex-wrap justify-end border-t border-line pt-2.5",
+            inline && "@min-[32rem]/work-panel:border-t-0 @min-[32rem]/work-panel:pt-0"
+          )}
+        >
           {item.spans?.length ? <PanelSpanRun spans={item.spans} /> : null}
           {actions.map(action => (
             <PanelActionButton action={action} key={action.id} size="sm" />
@@ -111,7 +134,7 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
   const countLabel = (index: number) => (total > 1 ? `${index + 1} of ${total}` : null);
   return (
     <div
-      className={cn("flex min-w-0 flex-col gap-2.5", workViews && "gap-3")}
+      className={cn("flex min-w-0 flex-col gap-2.5", workViews && "gap-2")}
       data-slot="panel-attention-block"
     >
       {workViews && block.title && total > 0 ? (

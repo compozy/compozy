@@ -65,13 +65,18 @@ export function ProgressBlock({ block }: { block: PanelBlock }) {
     (placement === "usage" && segments.length === 1 && segments[0]?.tone === "neutral")
   ) {
     return (
-      <div className="flex w-full min-w-0 flex-col gap-1.5" data-slot="panel-progress-block">
+      <div
+        className={cn("flex min-w-0 items-center gap-3", counts ? "w-full" : "grow basis-56")}
+        data-slot="panel-progress-block"
+      >
         {!counts ? (
           <span className="text-meta text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
             {label}
           </span>
         ) : null}
-        <div className="flex items-center gap-3">
+        <div
+          className={cn("flex flex-1 items-center gap-3", counts ? "min-w-0" : "min-w-14 max-w-40")}
+        >
           <StackedProgress
             ariaLabel={[
               label,
