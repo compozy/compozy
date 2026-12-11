@@ -53,7 +53,10 @@ func startLoopMonitorWaits(
 			},
 		},
 	}
-	runner, err := newMonitorWaitRunner(store, waiters, defaultMonitorWaitCaps(), nil, state.logger)
+	runner, err := newMonitorWaitRunner(
+		store, waiters, loopCoordinatorRunActivator{state: state}, defaultMonitorWaitCaps(), nil,
+		state.logger,
+	)
 	if err != nil {
 		return fmt.Errorf("daemon: create monitor wait runner: %w", err)
 	}

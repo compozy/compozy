@@ -62,7 +62,9 @@ func TestMonitorWaitRunnerShouldResumeWithEnvelope(t *testing.T) {
 		t.Fatalf("resume envelope = %#v, want settled timer envelope", outcome)
 	}
 	store.setParked()
-	_ = runner.Reconcile(t.Context())
+	if err := runner.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
 }
 
 func TestMonitorWaitRunnerShouldReconcileCapsCancelAndBoot(t *testing.T) {
@@ -117,7 +119,9 @@ func TestMonitorWaitRunnerShouldReconcileCapsCancelAndBoot(t *testing.T) {
 		}
 		close(release)
 		store.setParked()
-		_ = runner.Reconcile(t.Context())
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile() error = %v", err)
+		}
 	})
 
 	t.Run("Should cancel a watcher whose wait is no longer parked", func(t *testing.T) {
@@ -256,7 +260,9 @@ func TestMonitorWaitRunnerShouldReconcileCapsCancelAndBoot(t *testing.T) {
 		}
 		store.awaitResume(t)
 		store.setParked()
-		_ = runner.Reconcile(t.Context())
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile() error = %v", err)
+		}
 	})
 }
 
@@ -593,7 +599,7 @@ func newFakeMonitorWaitRunner(
 	if len(caps) > 0 {
 		selected = caps[0]
 	}
-	runner, err := newMonitorWaitRunner(store, waiters, selected, time.Now, nil)
+	runner, err := newMonitorWaitRunner(store, waiters, nil, selected, time.Now, nil)
 	if err != nil {
 		t.Fatalf("newMonitorWaitRunner() error = %v", err)
 	}

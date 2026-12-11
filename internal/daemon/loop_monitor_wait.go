@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const (
@@ -124,11 +125,12 @@ type activeMonitorWait struct {
 // monitorWaitRunner owns daemon-native wait watchers. It starts one watcher per
 // parked wait and resumes the cell once with the observation envelope.
 type monitorWaitRunner struct {
-	store   monitorWaitStore
-	waiters map[string]MonitorWaiter
-	caps    MonitorWaitCaps
-	now     func() time.Time
-	logger  *slog.Logger
+	store     monitorWaitStore
+	waiters   map[string]MonitorWaiter
+	activator looppkg.CoordinatorRunActivator
+	caps      MonitorWaitCaps
+	now       func() time.Time
+	logger    *slog.Logger
 
 	mu     sync.Mutex
 	active map[string]activeMonitorWait
@@ -141,6 +143,7 @@ type monitorWaitRunner struct {
 func newMonitorWaitRunner(
 	store monitorWaitStore,
 	waiters map[string]MonitorWaiter,
+	activator looppkg.CoordinatorRunActivator,
 	caps MonitorWaitCaps,
 	now func() time.Time,
 	logger *slog.Logger,
@@ -158,8 +161,8 @@ func newMonitorWaitRunner(
 		logger = slog.Default()
 	}
 	return &monitorWaitRunner{
-		store: store, waiters: waiters, caps: caps.normalized(), now: now, logger: logger,
-		active: map[string]activeMonitorWait{},
+		store: store, waiters: waiters, activator: activator, caps: caps.normalized(),
+		now: now, logger: logger, active: map[string]activeMonitorWait{},
 	}, nil
 }
 
@@ -271,7 +274,7 @@ func (r *monitorWaitRunner) Reconcile(ctx context.Context) error {
 		}
 		watchCtx, cancel := context.WithCancel(ctx)
 		r.token++
-		start := monitorWaitStart{ctx: watchCtx, wait: wait, token: r.token}
+		start := monitorWaitStart{ctx: watchCtx, wait: wait, token: r.token, cancel: cancel}
 		r.active[key] = activeMonitorWait{
 			cancel: cancel, workspaceID: wait.WorkspaceID, runID: wait.LoopRunID, token: r.token,
 		}
@@ -283,6 +286,9 @@ func (r *monitorWaitRunner) Reconcile(ctx context.Context) error {
 	}
 	for _, start := range toStart {
 		r.wg.Go(func() {
+			// Release the child context once the observation and its admission finish, so completed
+			// watchers do not accumulate under the daemon context.
+			defer start.cancel()
 			r.watch(start.ctx, start.wait, start.token)
 		})
 	}
@@ -290,9 +296,10 @@ func (r *monitorWaitRunner) Reconcile(ctx context.Context) error {
 }
 
 type monitorWaitStart struct {
-	ctx   context.Context
-	wait  looppkg.ParkedMonitorWait
-	token uint64
+	ctx    context.Context
+	wait   looppkg.ParkedMonitorWait
+	token  uint64
+	cancel context.CancelFunc
 }
 
 func (r *monitorWaitRunner) overCapLocked(wait looppkg.ParkedMonitorWait) bool {
@@ -345,7 +352,6 @@ func (r *monitorWaitRunner) watch(
 	if outcome.ObservedAt.IsZero() {
 		outcome.ObservedAt = r.now()
 	}
-	outcome.ElapsedMS = max(r.now().Sub(parked.CreatedAt).Milliseconds(), 0)
 	r.finish(ctx, parked, token, outcome)
 }
 
@@ -376,6 +382,8 @@ func (r *monitorWaitRunner) resume(ctx context.Context, parked looppkg.ParkedMon
 	if outcome.ObservedAt.IsZero() {
 		outcome.ObservedAt = r.now()
 	}
+	// Measure from the persisted creation time so a re-armed wait reports the same elapsed origin.
+	outcome.ElapsedMS = max(r.now().Sub(parked.CreatedAt).Milliseconds(), 0)
 	payload, err := json.Marshal(outcome)
 	if err != nil {
 		r.logger.Error("daemon: marshal monitor wait outcome",
@@ -405,6 +413,17 @@ func (r *monitorWaitRunner) resume(ctx context.Context, parked looppkg.ParkedMon
 	r.logger.Info("daemon: monitor wait resumed",
 		"run_id", parked.LoopRunID, "node_id", parked.NodeID, "kind", outcome.Kind,
 		"status", outcome.Status, "reason", outcome.Reason)
+	r.activate(ctx, result.Coordinator)
+}
+
+// activate starts the reserved coordinator now instead of waiting for the maintenance backstop.
+func (r *monitorWaitRunner) activate(ctx context.Context, coordinator *execution.Execution) {
+	if coordinator == nil || r.activator == nil {
+		return
+	}
+	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
+	defer cancel()
+	r.activator.ActivateCoordinatorRun(activationCtx, coordinator)
 }
 
 func monitorWaitParkedKey(wait looppkg.ParkedMonitorWait) string {
