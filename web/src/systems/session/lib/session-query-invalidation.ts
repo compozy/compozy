@@ -1,4 +1,4 @@
-import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import type { InvalidateOptions, Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { queryKeyComputerId, type ComputerId } from "@/lib/computer-scope";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
@@ -203,19 +203,23 @@ function isSessionDetailKey(key: QueryKey): boolean {
   );
 }
 
-function invalidateSessionReads(
+export function invalidateSessionReads(
   queryClient: QueryClient,
   prefixes: readonly QueryKey[],
-  exact: readonly QueryKey[] = []
+  exact: readonly QueryKey[] = [],
+  options?: InvalidateOptions
 ): Promise<void> {
   // Resource/session identities differ near the tail; avoid traversing the
   // shared workspace prefix for each unrelated retained read.
-  return queryClient.invalidateQueries({
-    predicate: query =>
-      (exact.some(key => sameSessionReadKey(query.queryKey, key)) ||
-        prefixes.some(key => queryKeyHasScope(query.queryKey, key))) &&
-      !isSettledForeignByIdRead(queryClient, query),
-  });
+  return queryClient.invalidateQueries(
+    {
+      predicate: query =>
+        (exact.some(key => sameSessionReadKey(query.queryKey, key)) ||
+          prefixes.some(key => queryKeyHasScope(query.queryKey, key))) &&
+        !isSettledForeignByIdRead(queryClient, query),
+    },
+    options
+  );
 }
 
 function sameSessionReadKey(left: QueryKey, right: QueryKey): boolean {

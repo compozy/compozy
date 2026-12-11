@@ -1174,6 +1174,67 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  it("Should refresh a stopped transcript while its process list is still fetching", async () => {
+    const client = createQueryClient();
+    const processRead = createDeferred<string[]>();
+    const read = vi.fn(() => processRead.promise);
+    const source = new FakeCatalogEventSource("/events");
+    const factory = () => source;
+    const remote = sessionKeys.forComputer("other");
+    const transcript = sessionKeys.transcript(WORKSPACE_ID, SESSION_ID);
+    client.setQueryData(sessionKeys.detail(WORKSPACE_ID, SESSION_ID), sessionWithState("stopped"));
+    client.setQueryData(transcript, seededTranscript([]));
+    const related = [
+      sessionKeys.byId(SESSION_ID, "default"),
+      sessionKeys.byId(SESSION_ID, "other-profile"),
+      sessionKeys.linkedWork(WORKSPACE_ID, SESSION_ID),
+    ];
+    const unrelated = [
+      remote.byId(SESSION_ID, "default"),
+      remote.linkedWork(WORKSPACE_ID, SESSION_ID),
+      remote.processesForProfile(WORKSPACE_ID, SESSION_ID, "default"),
+      sessionKeys.linkedWork("another-project", SESSION_ID),
+      sessionKeys.processesForProfile(WORKSPACE_ID, "another-session", "default"),
+      sessionKeys.history(WORKSPACE_ID, SESSION_ID),
+    ];
+    for (const key of [...related, ...unrelated]) client.setQueryData(key, "retained");
+
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({
+          queryKey: sessionKeys.processesForProfile(WORKSPACE_ID, SESSION_ID, "default"),
+          queryHash: "custom-process-hash",
+          queryFn: read,
+          initialData: ["previous"],
+          staleTime: Infinity,
+        });
+      },
+      { wrapper: wrapper(client) }
+    );
+    try {
+      act(() =>
+        source.emit("session_catalog_changed", {
+          kind: "upserted",
+          workspace_id: WORKSPACE_ID,
+          session_id: SESSION_ID,
+        })
+      );
+      await waitFor(() => expect(client.getQueryState(transcript)?.isInvalidated).toBe(true));
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(client.isFetching()).toBe(1);
+      for (const key of related) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      for (const key of unrelated) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    } finally {
+      await act(async () => {
+        processRead.resolve(["updated"]);
+        await processRead.promise;
+      });
+      unmount();
+      client.clear();
+    }
+  });
+
   // Invariant: a link added or removed anywhere refreshes an open list with no new turn.
   // Owner: catalog stream reconciliation; canonical suite: use-session-catalog-streams.
   it("Should reread an open linked work list on a catalog upsert", async () => {

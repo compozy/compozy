@@ -4,7 +4,7 @@ import { notificationKeys } from "@/systems/notifications";
 
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
-import { invalidateSessionByIdReads } from "../lib/session-query-invalidation";
+import { invalidateSessionReads } from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
 import type { SessionCatalogEventPayload, SessionPayload } from "../types";
@@ -55,44 +55,37 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       while (!closed && pending.has(sessionId)) {
         const payload = pending.get(sessionId);
         pending.delete(sessionId);
-        const byIdKey = sessionKeys.byIdRoot(sessionId);
         const detailKey = payload ? sessionKeys.detail(payload.workspace_id, sessionId) : undefined;
-        const processKey = payload
-          ? sessionKeys.processes(payload.workspace_id, sessionId)
-          : undefined;
-        const linkedWorkKey = payload
-          ? sessionKeys.linkedWork(payload.workspace_id, sessionId)
-          : undefined;
+        const families: QueryKey[] = [sessionKeys.byIdRoot(sessionId)];
+        if (payload) {
+          families.push(
+            sessionKeys.processes(payload.workspace_id, sessionId),
+            sessionKeys.linkedWork(payload.workspace_id, sessionId)
+          );
+        }
         // A read already in progress can predate this wake. Joining it is safe
         // only if one trailing read observes the change after that read settles.
-        const cache = queryClient.getQueryCache();
-        const reads = cache
+        const reads = queryClient
+          .getQueryCache()
           .findAll({
+            fetchStatus: "fetching",
             predicate: ({ queryKey }) =>
-              queryKeyHasScope(queryKey, byIdKey) ||
-              (processKey !== undefined && queryKeyHasScope(queryKey, processKey)) ||
-              (linkedWorkKey !== undefined && queryKeyHasScope(queryKey, linkedWorkKey)) ||
+              families.some(key => queryKeyHasScope(queryKey, key)) ||
               (detailKey !== undefined &&
                 queryKey.length === detailKey.length &&
                 queryKeyHasScope(queryKey, detailKey)),
           })
-          .flatMap(query =>
-            query.state.fetchStatus === "fetching" && query.promise ? [query.promise] : []
-          );
+          .flatMap(query => (query.promise ? [query.promise] : []));
         if (reads.length > 0) {
           pending.set(sessionId, payload);
           await Promise.allSettled(reads);
           continue;
         }
+        // Let a stopped session refresh its transcript as soon as its detail
+        // settles. The other families can share one cache scan independently.
         await Promise.all([
           ...(payload ? [refreshSessionDetail(queryClient, payload, () => !closed)] : []),
-          ...(processKey
-            ? [queryClient.invalidateQueries({ queryKey: processKey }, { cancelRefetch: false })]
-            : []),
-          ...(linkedWorkKey
-            ? [queryClient.invalidateQueries({ queryKey: linkedWorkKey }, { cancelRefetch: false })]
-            : []),
-          invalidateSessionByIdReads(queryClient, sessionId, { cancelRefetch: false }),
+          invalidateSessionReads(queryClient, families, [], { cancelRefetch: false }),
         ]);
       }
     } finally {
