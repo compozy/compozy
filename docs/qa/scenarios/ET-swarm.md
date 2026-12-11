@@ -1,11 +1,11 @@
 ---
 id: ET-swarm
 area: ET
-title: Run and recover a swarm from the transcript and CLI
+title: Run and recover a swarm from the session panel, transcript and CLI
 persona: Ada
 journey: J-extension-kit-lifecycle
 expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state.
-entry_points: /swarm in a session transcript, compozy tool invoke ext__swarm__status -o json, compozy extension disable and enable
+entry_points: /swarm in a session transcript; Swarm in a session header; compozy tool invoke ext__swarm__status -o json; compozy extension disable and enable
 qa_status: untested
 bug_ids:
 fix_status:
@@ -22,10 +22,10 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 2. Add `invoices` and `receipts` with separate working copies. Record the
    session IDs, branch names and brief numbers. Verify that each member's
    first prompt contains its assignment brief. Have `invoices` commit one
-   file. Have both members post progress and call done.
+   file. Have both members post progress.
 3. Have `receipts` post a `blocked` message with `@invoices` before it reports
    done. Inspect `blocked_on` with the status tool and check that there is no
-   new operator question.
+   new operator question. Resolve the dependency and have both members call done.
 4. Verify the lead wakes to read the feed. Land the invoices branch in the
    lead's checkout. Retire both members and finish via the lead, then inspect
    status with the CLI. Expect `finished`, two finished assignments, zero
@@ -50,15 +50,27 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    that Swarm opens automatically once. Close it, trigger a member question,
    and verify the count appears without reopening the panel. Open Swarm, compare
    the header and Overview counts with `status.counts.needs_operator`, and
-   answer the member in Overview. Verify the count clears.
-9. Inspect assignment groups and the receipts blocker from step 3 in Overview.
-   Pause and resume from the header. Verify the menu order and confirmation
-   copy. Set and remove a token limit from Limits. Finish with a summary, then
-   start another swarm in that lead session and select the finished swarm by
-   its title. Verify that the summary and assignments remain readable and that
-   live controls are absent.
+   answer the member in Overview. Verify the count clears. Resize the panel
+   from 720 to 360 px. Use the keyboard to reach all five tabs, including
+   **Progress**. Check that the selected tab scrolls into view, focus stays
+   visible and the panel body fits without horizontal scrolling.
+9. In this fresh swarm, give the lead a long objective. Repeat the dependency
+   in step 3 and let a third member's turn fail. In **Overview**, expand the
+   objective and check that all tabs remain reachable. Distinguish the
+   waiting member from the failed turn that needs operator attention.
+   Open the affected session and check its ID. Focus **Open** in the
+   assignment summary and pin it with the keyboard. Move focus away and
+   check that the share stays selected. Compare the counts with the group
+   rows as a member finishes. Use both the **Members** and **Activity**
+   shortcuts and return to **Overview** after each.
+   Pause and resume from the header. Check the menu order and confirmation
+   copy. Cancel **Stop swarm** and verify the running turn continues. Set and
+   remove a token limit from **Limits**. Keep the swarm open through step 13.
 10. Open Messages while members post. Verify the day divider and message
-    numbers, then combine a member filter, a kind filter, and a search.
+    numbers. Select `receipts`, choose **Blocked** and search for a phrase
+    in that message. Check the count and matches against the numbered feed.
+    Press Escape in search and verify that both filters remain selected and
+    focus returns to Search. Switch to **Done**, then clear the filters.
     Inspect a citation outside the loaded window, load earlier messages to
     the start, and return to the newest. At the start, verify that **Load earlier**
     disappears when the earliest message arrives. Change filters and select a
@@ -67,21 +79,30 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     and keyboard, including the unread tick and a preview tooltip. Mark the
     feed read, reopen it, and verify the unread count only includes later
     messages. Pause, send a message to a group, and verify the composer explains that
-    wakes are held. Resume and check delivery. Finish and check that the
-    composer disappears while the feed stays readable.
-11. In Members, verify the urgency sections and their shared filter legend.
-    Expand a member's helpers, then switch to Grid. Pin and inspect a live
-    avatar and a cell in Previous members with the keyboard. Open the brief,
-    check the worktree and usage details, and send a message to the member.
-    Confirm Stop turn and verify the member stands by and remains in the
+    wakes are held. Resume and check delivery.
+11. Add a member with a helper and retire a different member. In **Members**,
+    verify the urgency sections and their shared filter legend.
+    Expand a member's helpers. Select **Waiting**, switch to **Grid view**
+    and check the same group is selected. Choose **All**. Use the arrow keys
+    to preview members, pin a live member and choose **Inspect**. Return to
+    the grid and check that focus returns to **Inspect**. Repeat with a
+    retired member. For a live member, open the brief, check the worktree
+    and usage details, and send a message to the member.
+    Cancel **Stop turn** first and verify the same turn keeps running.
+    Confirm **Stop turn** and verify the member stands by and remains in the
     roster. Change its runtime and verify the next turn uses the selection
     and that Messages records the change. Retire the member, then verify
     it appears under the folded Previous members group.
 
 12. In an open swarm, have one member complete two turns between reconciliation
-    checks and mention another member in each turn. In **Activity**, verify
+    checks and mention another member in each turn. Have the recipient reply
+    with a mention in the opposite direction. In **Activity**, verify
     that the lead is first, both turn spans are present, and the graph and
-    table count two mentions in that direction. Scrub between the mentions,
+    table count two mentions in that direction and one in reverse. Use the
+    keyboard to move the replay cursor across two overlapping turns. Count
+    the spans at the cursor and compare the peak with the largest overlap
+    up to that point in the visible window. Adjacent turns that share an end
+    and start time count once. Scrub between the mentions,
     verify the count drops to one, and select the link to inspect the matching
     messages below the graph. Switch to **Table** and verify the same selection
     and message sheet. Close the sheet and return to **Live**.
@@ -89,13 +110,23 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     verify its lane and edges return. Scrub past retirement and check that it
     leaves the active lanes and graph.
 13. Post two different-sized captures in one series and a single capture in a
-    second series. In **Progress**, verify oldest-to-newest order, compare the
-    two images with the pointer and arrow keys, and check the size notice.
+    second series. In **Progress**, verify oldest-to-newest order and the
+    newest preview. Use **Previous capture** and **Next capture** to check
+    the caption, author and message number against the selected image.
+    Compare the two images with the pointer and arrow keys, check the size
+    notice, then swap **Before** and **After**. Add another capture during
+    comparison and verify the pair stays on the same images while both
+    remain in the window.
     Verify the single capture has no Compare control. Open **Full size**,
     step to the earlier image, and follow its message number into **Messages**.
     With history spanning several windows, open **Overview** and switch to
     **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
-    and verify that adjacent windows remain accessible.
+    and verify that adjacent windows remain accessible. Check that a capture
+    that left the window cannot silently change to another at the same index.
+    Finish with a summary. Verify the feed stays readable and the composer
+    disappears. Start a new swarm in the same lead session and select the
+    finished swarm by title. Confirm its summary, assignments and captures
+    remain readable and its live controls are absent.
 14. With a child-create fixture, write a staged change in a new checkout and
     fail session acceptance. Verify the checkout and change remain and the
     host reports the path. After clearing the change, verify that the owner
