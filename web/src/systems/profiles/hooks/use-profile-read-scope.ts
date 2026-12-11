@@ -47,7 +47,7 @@ export interface ProfileReadScope extends ProfileListingScope {
  */
 export function useProfileReadScope(): ProfileReadScope {
   const view = usePinnedProfileView(useActiveProfileView());
-  const remembered = useRememberedProfileName();
+  const remembered = useRememberedProfileName(view.kind === "aggregate");
   const profiles = useProfiles();
   const rows = profiles.data ?? [];
   const archivedById = archivedLookup(rows);
