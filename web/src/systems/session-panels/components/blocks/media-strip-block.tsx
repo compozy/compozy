@@ -1,5 +1,6 @@
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -119,28 +120,40 @@ function SeriesRail({
   blockId,
   series,
   images,
-  onOpen,
   onRetry,
 }: {
   blockId?: string;
   series: PanelMediaSeries;
   images: readonly StripImage[];
-  onOpen: (index: number) => void;
   onRetry: (image: StripImage) => void;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
-  const [pair, setPair] = useState<[number, number] | null>(null);
-  const safeSelected = Math.min(selected ?? images.length - 1, images.length - 1);
+  // Only the UI primitives use offsets. A frame can move a capture without changing its ID.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pair, setPair] = useState<[string, string] | null>(null);
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const selectedIndex = images.findIndex(image => image.id === selectedId);
+  const viewerIndex = images.findIndex(image => image.id === viewerId);
+  const beforeIndex = images.findIndex(image => image.id === pair?.[0]);
+  const afterIndex = images.findIndex(image => image.id === pair?.[1]);
+  const safeSelected = selectedIndex < 0 ? images.length - 1 : selectedIndex;
   const canCompare = images.length >= 2;
-  const isComparing = pair !== null && canCompare;
-  const [beforeIndex, afterIndex] =
-    pair && pair.every(index => index < images.length)
-      ? pair
-      : comparePair(safeSelected, images.length);
+  const isComparing = beforeIndex >= 0 && afterIndex >= 0;
+
+  // Discard departed IDs so returning to an earlier page never revives a dialog or a pair.
+  if (selectedId !== null && selectedIndex < 0) setSelectedId(null);
+  if (viewerId !== null && viewerIndex < 0) setViewerId(null);
+  if (pair && !isComparing) setPair(null);
+
+  const onOpen = (index: number) => setViewerId(images[index]?.id ?? null);
+  const choosePair = (before: number, after: number) => {
+    const left = images[before];
+    const right = images[after];
+    if (left && right && left.id !== right.id) setPair([left.id, right.id]);
+  };
   const selectCapture = (index: number) => {
-    setSelected(index);
+    setSelectedId(images[index]?.id ?? null);
     if (isComparing && index !== beforeIndex && index !== afterIndex) {
-      setPair([beforeIndex, index]);
+      choosePair(beforeIndex, index);
     }
   };
   const current = images[safeSelected];
@@ -204,8 +217,9 @@ function SeriesRail({
             <Button
               aria-pressed={isComparing}
               onClick={() => {
-                setSelected(safeSelected);
-                setPair(isComparing ? null : comparePair(safeSelected, images.length));
+                setSelectedId(current?.id ?? null);
+                if (isComparing) setPair(null);
+                else choosePair(...comparePair(safeSelected, images.length));
               }}
               size="xs"
               type="button"
@@ -221,12 +235,19 @@ function SeriesRail({
       <MediaStrip
         ariaLabel={`${series.title} images`}
         items={stripItems}
-        onActivateItem={index => onOpen(index)}
+        onActivateItem={onOpen}
         onRetryItem={item => {
           const image = images.find(entry => entry.id === item.id);
           if (image) onRetry(image);
         }}
-        featureLast={!isComparing}
+        featureLast={!isComparing && safeSelected === images.length - 1}
+        className={cn(
+          "[&_[data-slot=media-strip-item]]:w-[clamp(4.25rem,22%,8rem)]",
+          images.length === 1
+            ? "[&_[data-slot=media-strip-item]:only-child]:w-[min(100%,24rem)]"
+            : !isComparing &&
+                "[&_[data-slot=media-strip-item][data-selected=true]]:w-[clamp(9rem,48%,20rem)]"
+        )}
         onSelectIndex={selectCapture}
         pairedIndex={isComparing ? (safeSelected === beforeIndex ? afterIndex : beforeIndex) : null}
         selectedIndex={safeSelected}
@@ -261,15 +282,15 @@ function SeriesRail({
               images={images}
               label="Before"
               onSelect={index => {
-                setSelected(index);
-                setPair([index, afterIndex]);
+                setSelectedId(images[index]?.id ?? null);
+                choosePair(index, afterIndex);
               }}
               other={afterIndex}
               selected={beforeIndex}
             />
             <Button
               aria-label="Swap before and after captures"
-              onClick={() => setPair([afterIndex, beforeIndex])}
+              onClick={() => choosePair(afterIndex, beforeIndex)}
               size="icon-xs"
               type="button"
               variant="quiet"
@@ -280,8 +301,8 @@ function SeriesRail({
               images={images}
               label="After"
               onSelect={index => {
-                setSelected(index);
-                setPair([beforeIndex, index]);
+                setSelectedId(images[index]?.id ?? null);
+                choosePair(beforeIndex, index);
               }}
               other={beforeIndex}
               selected={afterIndex}
@@ -291,9 +312,26 @@ function SeriesRail({
             after={compareSide(images[afterIndex], "After")}
             ariaLabel={`Compare ${series.title}`}
             before={compareSide(images[beforeIndex], "Before")}
-            key={`${beforeIndex}-${afterIndex}`}
+            key={JSON.stringify(pair)}
           />
         </div>
+      ) : null}
+      {viewerIndex >= 0 ? (
+        <PanelMediaViewer
+          index={viewerIndex}
+          items={images.map(image => ({ ...image, src: image.originalSrc }))}
+          onIndexChange={onOpen}
+          onOpenChange={open => {
+            if (!open) setViewerId(null);
+          }}
+          onRetry={onRetry}
+          open
+          renderActions={image =>
+            image.media.ref ? <RefButton blockId={blockId} refValue={image.media.ref} /> : null
+          }
+          renderDescription={image => <CaptureMeta media={image.media} />}
+          title={series.title}
+        />
       ) : null}
     </section>
   );
@@ -307,20 +345,26 @@ function SeriesRail({
 export function MediaStripBlock({ block }: { block: PanelBlock }) {
   const { assetUrl } = usePanelBlockHost();
   const [attempts, setAttempts] = useState<Readonly<Record<string, number>>>({});
-  const [viewer, setViewer] = useState<{ seriesId: string; index: number } | null>(null);
   const series = (block.series ?? []).filter(entry => entry.items.length > 0);
 
-  const imagesOf = (entry: PanelMediaSeries): StripImage[] =>
-    entry.items.map((media, index) => {
-      const id = `${entry.id}:${index}`;
+  const imagesOf = (entry: PanelMediaSeries): StripImage[] => {
+    const occurrences = new Map<string, number>();
+    return entry.items.map((media, index) => {
+      const original = entry.originals?.[index] ?? media.asset;
+      // A message can attach several originals and a program can reuse an asset.
+      const identity = JSON.stringify([entry.id, original, media.ref, media.time]);
+      const ordinal = occurrences.get(identity) ?? 0;
+      occurrences.set(identity, ordinal + 1);
+      const id = `${identity}:${ordinal}`;
       return {
         id,
         media,
         caption: media.caption || media.meta || `Image ${index + 1}`,
         src: assetUrl?.(media.asset, attempts[id] ?? 0) ?? null,
-        originalSrc: assetUrl?.(entry.originals?.[index] ?? media.asset, attempts[id] ?? 0) ?? null,
+        originalSrc: assetUrl?.(original, attempts[id] ?? 0) ?? null,
       };
     });
+  };
   const retry = (image: PanelMediaViewerItem) =>
     setAttempts(prev => ({ ...prev, [image.id]: (prev[image.id] ?? 0) + 1 }));
 
@@ -337,10 +381,6 @@ export function MediaStripBlock({ block }: { block: PanelBlock }) {
     );
   }
 
-  const viewerSeries = viewer ? series.find(entry => entry.id === viewer.seriesId) : undefined;
-  const viewerImages = viewerSeries
-    ? imagesOf(viewerSeries).map(image => ({ ...image, src: image.originalSrc }))
-    : [];
   return (
     <div className="flex min-w-0 flex-col gap-5" data-slot="panel-media-strip-block">
       {series.map(entry => (
@@ -348,28 +388,10 @@ export function MediaStripBlock({ block }: { block: PanelBlock }) {
           blockId={block.id}
           images={imagesOf(entry)}
           key={entry.id}
-          onOpen={index => setViewer({ seriesId: entry.id, index })}
           onRetry={retry}
           series={entry}
         />
       ))}
-      {viewerSeries && viewer ? (
-        <PanelMediaViewer
-          index={viewer.index}
-          items={viewerImages}
-          onIndexChange={index => setViewer({ seriesId: viewerSeries.id, index })}
-          onOpenChange={open => {
-            if (!open) setViewer(null);
-          }}
-          onRetry={retry}
-          open
-          renderActions={image =>
-            image.media.ref ? <RefButton blockId={block.id} refValue={image.media.ref} /> : null
-          }
-          renderDescription={image => <CaptureMeta media={image.media} />}
-          title={viewerSeries.title}
-        />
-      ) : null}
     </div>
   );
 }
