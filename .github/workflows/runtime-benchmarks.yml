@@ -6,6 +6,11 @@ on:
       - ".github/workflows/runtime-benchmarks.yml"
       - "internal/**/runtime_perf_bench_test.go"
       - "internal/daemon/provider_usage_perf_bench_test.go"
+      - "internal/logger/runtime_log_perf_bench_test.go"
+      - "internal/projectfiles/filequery_perf_bench_test.go"
+      - "internal/store/globaldb/relations_perf_bench_test.go"
+      - "internal/store/sessiondb/stream_perf_bench_test.go"
+      - "internal/transcript/events_perf_bench_test.go"
       - "web/scripts/runtime-measure.ts"
       - "web/scripts/session-*.perf.ts"
 
@@ -49,8 +54,9 @@ jobs:
           echo "REPORT=$REPORT" >> "$GITHUB_ENV"
           mkdir -p "$REPORT" .benchmark-base/web/scripts
           printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
-          cp --parents internal/{daemon,mcp,session,skills,store/globaldb}/runtime_perf_bench_test.go .benchmark-base/
-          cp --parents internal/daemon/provider_usage_perf_bench_test.go .benchmark-base/
+          cp --parents internal/{daemon,mcp,session,skills,sse,store/globaldb}/runtime_perf_bench_test.go .benchmark-base/
+          cp --parents internal/{daemon/provider_usage,logger/runtime_log,projectfiles/filequery}_perf_bench_test.go .benchmark-base/
+          cp --parents internal/{store/globaldb/relations,store/sessiondb/stream,transcript/events}_perf_bench_test.go .benchmark-base/
           cp web/scripts/{runtime-measure,session-*.perf}.ts .benchmark-base/web/scripts/
           (cd .benchmark-base && bun install --frozen-lockfile)
 
@@ -90,8 +96,8 @@ jobs:
           measure_go() {
             local revision=$1
             local directory=$2
-            (cd "$directory" && go test -p 1 ./internal/{daemon,mcp,session,skills,store/globaldb} -run '^$' \
-              -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog|BenchmarkProviderUsageTargets)$' \
+            (cd "$directory" && go test -p 1 ./internal/{daemon,logger,mcp,projectfiles,session,skills,sse,store/globaldb,store/sessiondb,terminal,transcript,workspacefiles} -run '^$' \
+              -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog|BenchmarkProviderUsageTargets|BenchmarkRing(Append|Read)Retention|BenchmarkFileFinder100k|BenchmarkSnapshotRankBroadQuery|BenchmarkDecode(SingleLine|MultiLineData)Events)$' \
               -benchmem -benchtime=300ms -count=3 -timeout=15m) |
               tee -a "$REPORT/$revision.txt"
           }

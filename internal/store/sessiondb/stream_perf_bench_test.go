@@ -117,3 +117,32 @@ func benchmarkRuntimeStream(ctx context.Context, db *SessionDB, events []store.S
 	}
 	return nil
 }
+
+// Read a single turn that spans eight complete chunks. The short control
+// exercises the same query when it fits in one chunk.
+func BenchmarkRuntimeLastTurn(b *testing.B) {
+	for _, size := range []int{64, 2048} {
+		b.Run(fmt.Sprintf("Events%d", size), func(b *testing.B) {
+			db := openBenchmarkSessionDB(b, "sess-last-turn")
+			seedBenchmarkSessionEvents(b, db, size, 1)
+			ctx := b.Context()
+			b.ReportAllocs()
+			for b.Loop() {
+				history, err := db.History(ctx, store.EventQuery{Limit: 1})
+				if err != nil || len(history) != 1 || len(history[0].Events) != size {
+					b.Fatalf(
+						"History() returned %d turns and %v, want one turn with %d events",
+						len(history),
+						err,
+						size,
+					)
+				}
+				for i := range history[0].Events {
+					if history[0].Events[i].Sequence != int64(i+1) {
+						b.Fatalf("unexpected sequence at index %d", i)
+					}
+				}
+			}
+		})
+	}
+}
