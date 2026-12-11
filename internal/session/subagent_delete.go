@@ -302,10 +302,13 @@ func (s *subagentService) prepareDeletingDelivery(ctx context.Context, row *stor
 				current.WorktreeState().ID == row.WorktreeState().ID {
 				// Keep delivery suppressed while observing the retained checkout. Preserve
 				// the captured row's identity and live status for deletion reconciliation.
+				// The observed checkout replaces the captured row's worktree, so the
+				// stored row keeps its own pre-observation facts for the write guard.
+				stored := current
 				observed := s.observeSettledWorktree(factsCtx, &current)
 				row.Worktree = observed.Worktree
 				unlockFacts := s.lock(row.ParentSessionID)
-				_, err = s.persistTerminalWorktreeFacts(factsCtx, row, &current)
+				_, err = s.persistTerminalWorktreeFacts(factsCtx, row, &stored)
 				unlockFacts()
 			}
 			if !errors.Is(err, store.ErrSubagentNotFound) {

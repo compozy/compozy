@@ -336,10 +336,14 @@ func (s *subagentService) recoverDeletedChildFacts(ctx context.Context, row *sto
 		row.WorktreeState().ID == "" || row.WorktreeState().Facts.PRStatus != "" {
 		return nil
 	}
+	// Observation fills the checkout facts in place, so the persisted row keeps
+	// its own pre-observation copy: persistTerminalWorktreeFacts only writes
+	// when the observed facts are newer than the stored ones.
+	current := *row
 	observed := s.observeSettledWorktree(ctx, row)
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
-	_, err := s.persistTerminalWorktreeFacts(ctx, observed, row)
+	_, err := s.persistTerminalWorktreeFacts(ctx, observed, &current)
 	return err
 }
 
