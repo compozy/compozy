@@ -1,7 +1,7 @@
 // Suite: Provider usage data hooks
 // Invariant: One profile-scoped envelope read feeds the view model; popover open sends only a
 // background refresh for rows older than 60 s; operator actions are the only explicit
-// refreshes; an unreachable daemon keeps the cached view model; every stream frame re-reads.
+// refreshes; an unreachable daemon keeps the cached view model; reads cover every stream frame.
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
 // Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source.
 // Boundary OUT: rendering (components suite), daemon refresh semantics (Go service suite).
@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@compozy/ui";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
+import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
 
 import {
@@ -605,7 +606,39 @@ describe("provider usage hooks", () => {
       return source;
     }
 
-    it("Should re-read the envelope on ready and on every change frame", async () => {
+    it("Should cover a burst of changes with one immediate and one trailing read", async () => {
+      const { wrapper } = setup();
+      const source = fakeSource();
+      const eventSourceFactory = () => source;
+      const stale = createDeferred<Response>();
+      const fetch = vi.mocked(globalThis.fetch);
+      fetch.mockResolvedValueOnce(jsonResponse(defaultUsageEnvelope()));
+      const { result } = renderHook(
+        () => {
+          useProviderUsageStream("default", { eventSourceFactory });
+          return useProviderUsage("default");
+        },
+        { wrapper }
+      );
+      await waitFor(() => expect(result.current.viewModel?.revision).toBe(14));
+      fetch.mockClear();
+      fetch
+        .mockReturnValueOnce(stale.promise)
+        .mockImplementation(async () => jsonResponse(usageEnvelope([], { revision: 34 })));
+
+      source.emit("provider_usage_changed");
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      for (let i = 0; i < 19; i++) source.emit("provider_usage_changed");
+      stale.resolve(jsonResponse(usageEnvelope([], { revision: 15 })));
+      await waitFor(() => expect(result.current.viewModel?.revision).toBe(34));
+      const requests = fetch.mock.calls.map((_, index) => fetchRequest(index));
+      expect({
+        attempts: requests.length,
+        aborts: requests.filter(request => request.signal.aborted).length,
+      }).toEqual({ attempts: 2, aborts: 0 });
+    });
+
+    it("Should invalidate the idle envelope on ready and on every change frame", async () => {
       const { queryClient, wrapper } = setup();
       const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue(undefined);
       const source = fakeSource();

@@ -59,21 +59,30 @@ function acquireStreamLease(
 
 /**
  * Frames carry only `{revision, boot_id}`; the envelope is always re-read.
- * `ready` (every connect, reconnects included) and every change frame
- * invalidate, so a daemon restart (new `boot_id`, revisions starting over)
- * needs no revision bookkeeping here. A frame from a closed source is dropped
- * so a late event cannot write into the profile that replaced it.
+ * A reconnect is authoritative even if revisions restarted with the daemon.
+ * A read already in flight may predate the frame, so follow it with one read
+ * covering all frames received before it settles, including on failure.
  */
 function openProviderUsageStream(
   queryClient: QueryClient,
   profile: string,
   factory: ProviderUsageEventSourceFactory
 ): () => void {
-  const queryKey = providerUsageKeys.envelope(profile);
+  const filter = { queryKey: providerUsageKeys.envelope(profile), exact: true };
   let closed = false;
+  let trailing = false;
   const reread: EventListener = () => {
-    if (closed) return;
-    void queryClient.invalidateQueries({ queryKey, exact: true });
+    if (closed || trailing) return;
+    if (!queryClient.isFetching(filter)) {
+      void queryClient.invalidateQueries(filter);
+      return;
+    }
+
+    trailing = true;
+    void queryClient.invalidateQueries(filter, { cancelRefetch: false }).then(() => {
+      trailing = false;
+      if (!closed) void queryClient.invalidateQueries(filter, { cancelRefetch: false });
+    });
   };
   const source = factory(providerUsageStreamPath(profile));
   for (const name of PROVIDER_USAGE_STREAM_EVENTS) source.addEventListener(name, reread);
