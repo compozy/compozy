@@ -34,6 +34,8 @@ export interface PanelBlockHost {
    * revision. A handler the latest frame did not declare is dropped. Absent outside a live view.
    */
   sendEvent?: (handler: string, args?: readonly unknown[]) => void;
+  /** Resolves to true only when the current view accepted the event. */
+  trySendEvent?: (handler: string, args?: readonly unknown[]) => Promise<boolean>;
   /**
    * The same-origin URL of an asset of this panel's extension, or null for a reference the host
    * refuses (a remote URL, another path). `attempt` makes a retry a new request.

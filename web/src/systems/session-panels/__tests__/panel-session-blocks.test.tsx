@@ -11,10 +11,10 @@
 
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   SessionApiError,
@@ -26,12 +26,14 @@ import type {
   SessionPayload,
   SessionPendingInteraction,
 } from "@/systems/session/types";
+import { createDeferred } from "@/test/event-recorder";
 
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { MemberInspectorHost } from "../components/overview/member-inspector-host";
 import { WorkProgressContext } from "../components/overview/work-views";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { panelReconnectDelay } from "../lib/panel-session";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock, PanelRow, PanelTab } from "../types";
 
@@ -687,9 +689,12 @@ describe("Swarm member inspection", () => {
 
   function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
     const sendEvent = vi.fn();
+    const trySendEvent = vi
+      .fn<NonNullable<PanelBlockHost["trySendEvent"]>>()
+      .mockResolvedValue(true);
     const escape = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const blockHost = { ...host(), sendEvent };
+    const blockHost = { ...host(), sendEvent, trySendEvent };
     const view = (tabs: PanelTab[], viewSession: string | undefined) => (
       <QueryClientProvider client={client}>
         <UIProvider reducedMotion="never" skipAnimations>
@@ -715,6 +720,7 @@ describe("Swarm member inspection", () => {
     const result = render(view([initial], "view-1"));
     return {
       sendEvent,
+      trySendEvent,
       escape,
       client,
       trim: () => result.rerender(view([], "view-1")),
@@ -764,13 +770,14 @@ describe("Swarm member inspection", () => {
 
   it("Should reject session clicks while disconnected and allow local inspection after recovery", async () => {
     const user = userEvent.setup();
-    const { reconnecting, update, sendEvent } = mountInspector(sessionLink());
+    const { reconnecting, update, sendEvent, trySendEvent } = mountInspector(sessionLink());
     reconnecting();
     const link = screen.getByRole("button", { name: "Open api" });
     expect(link).toBeDisabled();
     await user.click(link);
     expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
     expect(sendEvent).not.toHaveBeenCalled();
+    expect(trySendEvent).not.toHaveBeenCalled();
     update(members, "view-2");
     await user.click(screen.getByRole("button", { name: "Open api" }));
     expect(await screen.findByText("Review the trace")).toBeVisible();
@@ -779,20 +786,20 @@ describe("Swarm member inspection", () => {
 
   it("Should focus the same binding once per backend view using its current roster block", async () => {
     const user = userEvent.setup();
-    const { reconnecting, update, sendEvent } = mountInspector(sessionLink());
+    const { reconnecting, update, sendEvent, trySendEvent } = mountInspector(sessionLink());
     await user.click(screen.getByRole("button", { name: "Open api" }));
     expect(await screen.findByText("Review the trace")).toBeVisible();
     update(roster({ ...row, subtitle: "Working" }));
     reconnecting();
     expect(screen.queryByText("Review the trace")).toBeNull();
-    expect(sendEvent).toHaveBeenCalledTimes(1);
+    expect(trySendEvent).toHaveBeenCalledTimes(1);
     update(roster(row, "Waiting", "swarm-members-3"), "view-2");
     expect(await screen.findByText("Review the trace")).toBeVisible();
-    expect(sendEvent).toHaveBeenLastCalledWith("focus", [
+    expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
       { block: "swarm-members-3", member: "api" },
     ]);
     update(roster(row), "view-2");
-    expect(sendEvent).toHaveBeenCalledTimes(2);
+    expect(trySendEvent).toHaveBeenCalledTimes(2);
     await user.keyboard("{Escape}");
     expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "swarm-members-3", member: "" }]);
   });
@@ -801,7 +808,7 @@ describe("Swarm member inspection", () => {
     "Should withhold focus and details when a reopened view changes the binding: %o",
     async change => {
       const user = userEvent.setup();
-      const { reconnecting, update, sendEvent } = mountInspector(sessionLink());
+      const { reconnecting, update, sendEvent, trySendEvent } = mountInspector(sessionLink());
       await user.click(screen.getByRole("button", { name: "Open api" }));
       expect(await screen.findByText("Review the trace")).toBeVisible();
       reconnecting();
@@ -810,15 +817,117 @@ describe("Swarm member inspection", () => {
       expect(screen.getByText("Member details unavailable.")).toBeVisible();
       expect(io.verify).not.toHaveBeenCalled();
       await user.keyboard("{Escape}");
-      expect(sendEvent).toHaveBeenCalledTimes(1);
+      expect(trySendEvent).toHaveBeenCalledTimes(1);
+      expect(sendEvent).not.toHaveBeenCalled();
       expect(openSession).not.toHaveBeenCalled();
     }
   );
 
+  describe("member focus delivery", () => {
+    const delay = panelReconnectDelay(0);
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function advance(ms: number) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    }
+
+    it("Should retry a refused focus on the live view once and retain the acknowledgement", async () => {
+      const { trySendEvent, update } = mountInspector(sessionLink());
+      trySendEvent.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      await advance(0);
+      update(roster(row, "Waiting", "swarm-members-3"));
+      await advance(delay - 1);
+      expect(trySendEvent).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(trySendEvent).toHaveBeenNthCalledWith(2, "focus", [
+        { block: "swarm-members-3", member: "api" },
+      ]);
+      update(members);
+      await advance(delay * 3);
+      expect(trySendEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it("Should stop retrying after a second refusal", async () => {
+      const { trySendEvent } = mountInspector(sessionLink());
+      trySendEvent.mockResolvedValue(false);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      await advance(delay * 5);
+      expect(trySendEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it("Should clear pending focus on Back and ignore its late refusal", async () => {
+      const pending = createDeferred<boolean>();
+      const { trySendEvent, sendEvent, update } = mountInspector(sessionLink());
+      trySendEvent.mockReturnValueOnce(pending.promise);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      update(roster(row, "Waiting", "swarm-members-3"));
+      await advance(delay * 2);
+      expect(trySendEvent).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(sendEvent).toHaveBeenCalledExactlyOnceWith("focus", [
+        { block: "swarm-members-2", member: "" },
+      ]);
+      pending.resolve(false);
+      await advance(delay * 2);
+      expect(trySendEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it("Should cancel a scheduled retry when the roster binding is replaced", async () => {
+      const { trySendEvent, update } = mountInspector(sessionLink());
+      trySendEvent.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      await advance(0);
+      update(roster({ ...row, session_id: "sess-other" }));
+      await advance(delay * 2);
+      expect(trySendEvent).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Member details unavailable.")).toBeVisible();
+    });
+
+    it("Should not retry a late refusal for a different session under the same name", async () => {
+      const pending = createDeferred<boolean>();
+      const { trySendEvent, update } = mountInspector(sessionLink());
+      trySendEvent.mockReturnValueOnce(pending.promise);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      update(roster({ ...row, session_id: "sess-other" }));
+      pending.resolve(false);
+      await advance(delay * 2);
+      expect(trySendEvent).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Member details unavailable.")).toBeVisible();
+    });
+
+    it("Should ignore a pending view's late success after revalidation on another view", async () => {
+      const pending = createDeferred<boolean>();
+      const { trySendEvent, sendEvent, update, reconnecting } = mountInspector(sessionLink());
+      trySendEvent.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      reconnecting();
+      update(roster(row, "Waiting", "swarm-members-3"), "view-2");
+      await advance(0);
+      pending.resolve(true);
+      await advance(delay);
+      expect(trySendEvent).toHaveBeenNthCalledWith(3, "focus", [
+        { block: "swarm-members-3", member: "api" },
+      ]);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(sendEvent).toHaveBeenCalledExactlyOnceWith("focus", [
+        { block: "swarm-members-3", member: "" },
+      ]);
+    });
+  });
+
   it("Should inspect a waiting row by session, keep the original draft and consume Escape locally", async () => {
     const user = userEvent.setup();
     io.sessions.set("sess-api", live(session("sess-api")));
-    const { sendEvent, escape } = mountInspector(
+    const { sendEvent, trySendEvent, escape } = mountInspector(
       <>
         <input aria-label="Draft" />
         <PanelBlockList
@@ -845,7 +954,9 @@ describe("Swarm member inspection", () => {
     const panel = screen.getByRole("region", { name: "Member inspector" });
     expect(await within(panel).findByText("Review the trace")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Back" })).toHaveFocus();
-    expect(sendEvent).toHaveBeenCalledWith("focus", [{ block: "swarm-members-2", member: "api" }]);
+    expect(trySendEvent).toHaveBeenCalledWith("focus", [
+      { block: "swarm-members-2", member: "api" },
+    ]);
     expect(openSession).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     expect(escape).not.toHaveBeenCalled();
