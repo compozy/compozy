@@ -837,6 +837,36 @@ describe("SessionDecisionDock", () => {
     );
   });
 
+  it("Should send a custom-only answer without marking a choice when free text is allowed", async () => {
+    const user = userEvent.setup();
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices_only: false,
+          choices: ["Lint", "Unit", "E2E"],
+        }),
+      ],
+    });
+
+    const submit = await screen.findByTestId("clarification-dock-submit");
+    expect(submit).toBeDisabled();
+    await user.type(await screen.findByTestId("clarification-dock-text-input"), "none of them");
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        SESSION_ID,
+        "clarify-1",
+        { text: "none of them" },
+        undefined,
+        "local"
+      )
+    );
+  });
+
   it("Should not offer free text on a choices-only multi-select question", async () => {
     renderDock({
       clarifications: [

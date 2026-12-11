@@ -442,6 +442,36 @@ describe("useClarificationDock", () => {
     await waitFor(() => expect(onResolved).toHaveBeenCalled());
   });
 
+  it("Should enable sending a custom-only answer when the multiple question allows text", async () => {
+    const { result } = await renderDock({ ...multiplePending, choices_only: false });
+
+    expect(result.current.canSubmitChoices).toBe(false);
+    act(() => result.current.setText("none of them"));
+
+    expect(result.current.canSubmitChoices).toBe(true);
+    act(() => result.current.submitChoices());
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WS,
+        ID,
+        "req-1",
+        { text: "none of them" },
+        undefined,
+        "local"
+      )
+    );
+  });
+
+  it("Should keep the custom-only answer disabled when the multiple question is choices only", async () => {
+    const { result } = await renderDock(multiplePending);
+
+    act(() => result.current.setText("none of them"));
+
+    expect(result.current.canSubmitChoices).toBe(false);
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
   it("Should treat an absent multiple flag as a single-select question", async () => {
     const { multiple: _multiple, ...legacyPending } = PENDING;
     const { result } = await renderDock(legacyPending as ClarificationPending);

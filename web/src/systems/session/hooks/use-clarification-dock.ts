@@ -58,6 +58,7 @@ export function useClarificationDock({
   const multiple = clarification.multiple === true;
   const freeTextAllowed = !hasChoices || clarification.choices_only === false;
   const isSubmitting = answerMutation.isPending;
+  const trimmed = text.trim();
 
   const submit = (body: AnswerClarificationBody) => {
     if (isSubmitting) {
@@ -88,16 +89,18 @@ export function useClarificationDock({
     selectionStore.trigger.choiceToggled({ index });
   };
 
-  const canSubmitChoices = !isSubmitting && selectedIndices.length > 0;
+  // A multiple question also accepts custom text alone ("none of the options"),
+  // so a non-blank allowed draft is enough to submit without marking a choice.
+  const canSubmitChoices =
+    !isSubmitting && (selectedIndices.length > 0 || (freeTextAllowed && trimmed.length > 0));
   const submitChoices = () => {
     if (!canSubmitChoices) return;
     submit({
-      choice_indices: [...selectedIndices],
+      ...(selectedIndices.length > 0 ? { choice_indices: [...selectedIndices] } : {}),
       ...(freeTextAllowed && trimmed.length > 0 ? { text: trimmed } : {}),
     });
   };
 
-  const trimmed = text.trim();
   const submitText = () => {
     if (trimmed.length === 0) return;
     submit({ text: trimmed });
