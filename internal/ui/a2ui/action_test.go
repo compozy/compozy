@@ -242,3 +242,54 @@ func TestRedactSurfacePayloadCoversObjectKeys(t *testing.T) {
 		t.Fatalf("data model keys after redaction = %#v, want both entries", dataModel)
 	}
 }
+
+// Two keys that redact to the same token must keep the same value across
+// rebuilds, so the transcript does not reshuffle a surface's data model.
+func TestRedactSurfacePayloadKeepsCollidingKeysStable(t *testing.T) {
+	t.Parallel()
+	secret := func(value string) string {
+		if index := strings.Index(value, "="); index >= 0 {
+			return value[:index] + "=[redacted]"
+		}
+		return value
+	}
+	build := func() map[string]any {
+		payload := Payload{
+			SurfaceID: "booking",
+			Revision:  1,
+			DataModel: map[string]any{
+				"api_key=aaa": "first",
+				"api_key=bbb": "second",
+			},
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("Marshal(payload) error = %v", err)
+		}
+		redacted, err := RedactSurfacePayload(raw, secret)
+		if err != nil {
+			t.Fatalf("RedactSurfacePayload() error = %v", err)
+		}
+		var decoded Payload
+		if err := json.Unmarshal(redacted, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		dataModel, ok := decoded.DataModel.(map[string]any)
+		if !ok {
+			t.Fatalf("data model = %#v", decoded.DataModel)
+		}
+		return dataModel
+	}
+	first := build()
+	for range 5 {
+		next := build()
+		if len(next) != len(first) {
+			t.Fatalf("data model keys = %#v, want %d entries", next, len(first))
+		}
+		for key, value := range first {
+			if next[key] != value {
+				t.Fatalf("key %q = %v, want %v; redaction is not stable", key, next[key], value)
+			}
+		}
+	}
+}

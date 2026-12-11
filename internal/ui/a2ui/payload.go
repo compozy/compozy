@@ -3,6 +3,7 @@ package a2ui
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // RedactSurfacePayload applies redact to every string in a marshaled surface
@@ -32,8 +33,16 @@ func redactValue(value any, redact func(string) string) any {
 	case map[string]any:
 		// Keys are model-authored too: a secret can hide in a data-model key.
 		// Build a new object and disambiguate collisions so no value is lost.
+		// The keys are sorted first, so two keys that redact to the same text
+		// always keep the same value across rebuilds of the same surface.
 		redacted := make(map[string]any, len(typed))
-		for key, item := range typed {
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
+			item := typed[key]
 			redactedKey := redact(key)
 			if _, exists := redacted[redactedKey]; exists {
 				for suffix := 2; ; suffix++ {
