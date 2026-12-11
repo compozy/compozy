@@ -17,18 +17,24 @@ import (
 )
 
 const (
-	signInFirstRun   = "sign-in-first-run"
-	signInSignOut    = "sign-in-sign-out"
-	accountDeletePro = "account-delete-pro"
+	signInFirstRun      = "sign-in-first-run"
+	signInSignOut       = "sign-in-sign-out"
+	remoteLinkSignedOut = "remote-link-signed-out"
+	accountDeletePro    = "account-delete-pro"
 )
 
-func prepareSignInFirstRun(f *fixture, db *remotetest.Database) scenarioManifest {
+func prepareSignInFirstRun(f *fixture, db *remotetest.Database, scenario string) scenarioManifest {
 	f.Helper()
 	cloudURL := startCloud(f, db, "", nil).Server.URL
 	controller := prepareDaemon(f, false)
-	startDaemon(f, controller, cloudURL, signInRequiredEnv+"=1")
+	if scenario == signInFirstRun {
+		startDaemon(f, controller, cloudURL, signInRequiredEnv+"=1")
+	} else {
+		startDaemon(f, controller, cloudURL)
+		cliJSON[contract.OnboardingStatusResponse](f, controller, cloudURL, "onboarding", "complete")
+	}
 	return scenarioManifest{
-		Scenario:   signInFirstRun,
+		Scenario:   scenario,
 		CloudURL:   cloudURL,
 		Controller: controller,
 		Email:      fixtureEmail,

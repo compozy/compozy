@@ -1767,7 +1767,13 @@ func TestManagerIntegrationCursorDefaultReasoning(t *testing.T) {
 		}
 		dir := t.TempDir()
 		fixture := filepath.Join(dir, "cursor.json")
-		if err := os.WriteFile(fixture, []byte(`{"version":2,"agents":[{"name":"cursor-default","provider":"cursor","turns":[{"name":"reply","match":{"user_text":"cursor default prompt"},"steps":[{"kind":"assistant","text":"cursor default response"}]}]}]}`), 0o600); err != nil {
+		if err := os.WriteFile(
+			fixture,
+			[]byte(
+				`{"version":2,"agents":[{"name":"cursor-default","provider":"cursor","turns":[{"name":"reply","match":{"user_text":"cursor default prompt"},"steps":[{"kind":"assistant","text":"cursor default response"}]}]}]}`,
+			),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		command := acpmock.BuildCommand(acpmock.RequireDriver(t), fixture, "cursor-default", "", "cursor")
@@ -1779,12 +1785,38 @@ func TestManagerIntegrationCursorDefaultReasoning(t *testing.T) {
 		}
 		h := newHarness(t)
 		h.cfg.Providers["cursor"] = compozyconfig.BuiltinProviders()["cursor"]
-		h.resolver.upsert(&workspacepkg.ResolvedWorkspace{ID: h.workspaceID, RootDir: h.workspace, Name: h.workspaceName, Config: h.cfg,
-			Agents: []compozyconfig.AgentDef{{Name: "coder", Provider: "cursor", Command: shellquote.Join(wrapper, "acp"), Prompt: "Exercise the Cursor default transport."}},
-		})
-		driver := newIntegrationACPDriver(acp.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), acp.WithStopTimeout(100*time.Millisecond))
-		h.manager = newManagerWithHarness(t, h, WithDriver(NewACPDriverAdapter(driver)), WithModelCatalog(modelCatalogStub{models: cursorCatalogModels(t, cursorDefaultCatalogOutput)}))
-		sess, err := h.manager.Create(t.Context(), new(CreateOpts{AgentName: "coder", Provider: "cursor", Model: "gemini-3.8-flash", Workspace: h.workspaceID}))
+		h.resolver.upsert(
+			&workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Name:    h.workspaceName,
+				Config:  h.cfg,
+				Agents: []compozyconfig.AgentDef{
+					{
+						Name:     "coder",
+						Provider: "cursor",
+						Command:  shellquote.Join(wrapper, "acp"),
+						Prompt:   "Exercise the Cursor default transport.",
+					},
+				},
+			},
+		)
+		driver := newIntegrationACPDriver(
+			acp.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+			acp.WithStopTimeout(100*time.Millisecond),
+		)
+		h.manager = newManagerWithHarness(
+			t,
+			h,
+			WithDriver(NewACPDriverAdapter(driver)),
+			WithModelCatalog(modelCatalogStub{models: cursorCatalogModels(t, cursorDefaultCatalogOutput)}),
+		)
+		sess, err := h.manager.Create(
+			t.Context(),
+			new(
+				CreateOpts{AgentName: "coder", Provider: "cursor", Model: "gemini-3.8-flash", Workspace: h.workspaceID},
+			),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

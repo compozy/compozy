@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -16,6 +17,7 @@ import (
 
 type PanelOpenRequest struct {
 	AttachmentToken string   `json:"attachment_token"`
+	HostID          string   `json:"host_id,omitempty"`
 	ProtocolVersion int      `json:"protocol_version,omitzero"`
 	Capabilities    []string `json:"capabilities,omitempty"`
 	Blocks          []string `json:"blocks,omitempty"`
@@ -24,6 +26,7 @@ type PanelOpenRequest struct {
 type PanelOpenResponse struct {
 	ViewSession  string                                  `json:"view_session"`
 	StreamToken  string                                  `json:"stream_token"`
+	LastEventSeq int64                                   `json:"last_event_seq,omitempty"`
 	Revision     string                                  `json:"revision"`
 	FirstFrame   cmdpalette.ViewFrame                    `json:"first_frame"`
 	Capabilities extensionprotocol.PanelHostCapabilities `json:"capabilities"`
@@ -31,7 +34,11 @@ type PanelOpenResponse struct {
 }
 
 func (s *Service) Open(
-	ctx context.Context, scope Scope, panel string, request PanelOpenRequest,
+	ctx context.Context,
+	scope Scope,
+	panel string,
+	request PanelOpenRequest,
+	attachmentWorkspace windowmanager.WorkspaceID,
 ) (PanelOpenResponse, error) {
 	key := panelKey{scope, panel}
 	info, item, err := s.resolve(ctx, key)
@@ -44,10 +51,14 @@ func (s *Service) Open(
 	if request.ProtocolVersion != 0 && request.ProtocolVersion != ProtocolVersion {
 		return PanelOpenResponse{}, protocolMismatch(request.ProtocolVersion)
 	}
+	hostID := strings.TrimSpace(request.HostID)
+	if len(hostID) > 128 {
+		return PanelOpenResponse{}, invalidInput("host_id exceeds 128 bytes")
+	}
 	host := HostCapabilities(request.Blocks, request.Capabilities)
 	annotation := info.Annotation
 	bound := &cmdpalette.BoundPanelView{
-		Extension: item.Extension, Host: host,
+		Extension: item.Extension, Host: host, HostID: hostID,
 		Session: extensionprotocol.PanelSessionContext{
 			ID: info.ID, Workspace: scope.Workspace, ProfileID: string(scope.Profile.ID),
 			Annotation: extensionprotocol.PanelAnnotation{
@@ -58,6 +69,7 @@ func (s *Service) Open(
 		Accept: func(previous *extensionprotocol.Panel, frame cmdpalette.ViewFrame) (*extensionprotocol.Panel, error) {
 			return s.accept(key, item, previous, frame)
 		},
+		Retain: func(revision string) func() { return s.retainRevision(key, revision) },
 	}
 	if !item.Manifest.Program {
 		bound.Initial = func(ctx context.Context) (*extensionprotocol.Panel, error) {
@@ -65,14 +77,20 @@ func (s *Service) Open(
 			return result.Tree, err
 		}
 	}
-	attachmentWorkspace := cmdpalette.WorkspaceID(scope.Workspace)
+	dataPartition := windowmanager.WorkspaceID(scope.Workspace)
+	if dataPartition == "" {
+		dataPartition = windowmanager.UserDesktopWorkspaceID
+	}
 	if attachmentWorkspace == "" {
-		attachmentWorkspace = cmdpalette.WorkspaceID(windowmanager.UserDesktopWorkspaceID)
+		attachmentWorkspace = dataPartition
+	}
+	if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
+		return PanelOpenResponse{}, openError(item.Extension, cmdpalette.ErrClientUnauthorized)
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result, err := s.openView(openCtx, cmdpalette.ViewSessionOpenRequest{
-		ProfileLens: scope.Profile, Workspace: attachmentWorkspace,
+		ProfileLens: scope.Profile, Workspace: cmdpalette.WorkspaceID(attachmentWorkspace),
 		View: panel, AttachmentToken: request.AttachmentToken, Panel: bound,
 		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
 	})
@@ -83,8 +101,12 @@ func (s *Service) Open(
 		host = *result.PanelHost
 	}
 	response := PanelOpenResponse{
-		ViewSession: result.Token.ViewSession, StreamToken: result.Token.StreamToken,
-		Revision: result.FirstFrame.Revision, FirstFrame: result.FirstFrame, Capabilities: host,
+		ViewSession:  result.Token.ViewSession,
+		StreamToken:  result.Token.StreamToken,
+		LastEventSeq: result.LastEventSeq,
+		Revision:     result.FirstFrame.Revision,
+		FirstFrame:   result.FirstFrame,
+		Capabilities: host,
 	}
 	for _, required := range result.FirstFrame.Payload.Panel.Requires {
 		if !slices.Contains(host.Blocks, required) && !slices.Contains(host.Capabilities, required) {

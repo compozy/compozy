@@ -1,6 +1,9 @@
-import { cn } from "@compozy/ui";
-import { Link2, MessagesSquare } from "@compozy/ui/icons";
+import { Button, cn } from "@compozy/ui";
+import { ArrowRight, Link2, MessagesSquare } from "@compozy/ui/icons";
 import { useRouter } from "@tanstack/react-router";
+import { use } from "react";
+
+import { PanelSectionContext } from "../../contexts/panel-block-context";
 
 import { panelCiteNumber } from "../../lib/panel-feed";
 import { isSameOriginPath } from "../../lib/panel-format";
@@ -163,14 +166,61 @@ function PanelTabLink({
   );
 }
 
-/** `text`: plain `text` or a run of spans. */
+/** Spans that only navigate: a tab of this panel or a session. */
+function isNavigationSpan(span: PanelSpan): boolean {
+  return span.type === "tab" || span.type === "session";
+}
+
+/** One navigation button of a card: open a tab of this panel or a session. */
+function PanelNavButton({ span }: { span: PanelSpan }) {
+  const { onTabLink, onOpenSession } = usePanelBlockHost();
+  const label = span.text ?? span.name ?? span.id ?? "";
+  const id = span.id ?? span.ref ?? "";
+  const open =
+    span.type === "tab"
+      ? span.id
+        ? onTabLink?.(span.id, span.ref)
+        : undefined
+      : onOpenSession && id
+        ? () => onOpenSession(id)
+        : undefined;
+  return (
+    <Button disabled={!open} onClick={open} size="xs" type="button" variant="secondary">
+      <span>{label}</span>
+      <ArrowRight aria-hidden="true" className="size-3" />
+    </Button>
+  );
+}
+
+/**
+ * `text`: plain `text` or a run of spans. Inside a notice card the text is quiet body copy, and
+ * a text of navigation spans only is a row of navigation buttons.
+ */
 export function TextBlock({ block }: { block: PanelBlock }) {
+  const { card } = use(PanelSectionContext);
+  const spans = block.spans ?? [];
+  if (card && spans.length > 0 && spans.every(isNavigationSpan)) {
+    return (
+      <div className="flex flex-wrap items-center gap-2" data-slot="panel-text-block">
+        {spans.map((span, index) => (
+          <PanelNavButton key={spanKey(span, index)} span={span} />
+        ))}
+      </div>
+    );
+  }
   return (
     <p className="m-0" data-slot="panel-text-block" title={block.hint}>
-      {block.spans && block.spans.length > 0 ? (
-        <PanelSpanRun spans={block.spans} />
+      {spans.length > 0 ? (
+        <PanelSpanRun className={card ? "text-muted-foreground" : undefined} spans={spans} />
       ) : (
-        <span className="text-small-body leading-relaxed text-fg">{block.text}</span>
+        <span
+          className={cn(
+            "text-small-body leading-relaxed",
+            card ? "text-muted-foreground" : "text-fg"
+          )}
+        >
+          {block.text}
+        </span>
       )}
     </p>
   );

@@ -7,9 +7,8 @@
 import { AlertCircle, RotateCcw } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Skeleton, StackedProgress, cn } from "@compozy/ui";
+import { Button, NumberTicker, Skeleton, StackedProgress, cn } from "@compozy/ui";
 
-import { NumberTicker } from "../number-ticker";
 import type { CatalogProgressSegment, CatalogTone } from "./catalog-types";
 
 export interface ProgressBlockProps {

@@ -10,8 +10,8 @@ inputs:
     description: "Install the pinned gotestsum test runner"
     required: false
     default: "false"
-  install-golangci-lint:
-    description: "Install the pinned golangci-lint binary"
+  install-vxc:
+    description: "Install the pinned vxc Go lint and format binaries (vxlint, vxfmt)"
     required: false
     default: "false"
   cache:
@@ -144,8 +144,28 @@ runs:
         fi
         gotestsum --version
 
-    - name: Install golangci-lint
-      if: inputs.install-golangci-lint == 'true'
+    # Keep VXC_VERSION equal to magefiles/defaults.go vxcVersion and mise.toml.
+    - name: Install vxc (vxlint, vxfmt)
+      if: inputs.install-vxc == 'true'
       shell: bash
+      env:
+        VXC_VERSION: "0.4.0"
+        VXC_SHA256_LINUX_AMD64: "8ba9653b2a909a2757f10ac3faad8ab480844d80990e8bae720c42db15379cdd"
       run: |
-        go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+        set -euo pipefail
+        install_dir="$(go env GOPATH)/bin"
+        mkdir -p "$install_dir"
+        if [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]]; then
+          archive="$(mktemp -t vxc.XXXXXX.tar.gz)"
+          curl -sSfL --retry 3 -o "$archive" \
+            "https://github.com/versatile-sh/vxc/releases/download/v${VXC_VERSION}/vxc_${VXC_VERSION}_linux_amd64.tar.gz"
+          echo "${VXC_SHA256_LINUX_AMD64}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$install_dir" --strip-components=1 \
+            "vxc_${VXC_VERSION}_linux_amd64/vxlint" "vxc_${VXC_VERSION}_linux_amd64/vxfmt"
+          rm -f "$archive"
+        else
+          go install "github.com/versatile-sh/vxc/lint/cmd/vxlint@v${VXC_VERSION}"
+          go install "github.com/versatile-sh/vxc/fmt/cmd/vxfmt@v${VXC_VERSION}"
+        fi
+        vxlint -version
+        vxfmt -version

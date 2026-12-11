@@ -16100,6 +16100,16 @@ export interface components {
     PanelActionResponse: {
       result: components["schemas"]["ToolResult"];
     };
+    PanelActor: {
+      done: number;
+      id: string;
+      name: string;
+      role?: string;
+      session_id?: string;
+      status: string;
+      step?: string;
+      total: number;
+    };
     PanelAttention: {
       pending?: components["schemas"]["PanelAttentionItem"][];
       unavailable_sessions?: number;
@@ -16116,20 +16126,36 @@ export interface components {
       open_once?: boolean;
       tone: string;
     };
+    /** @description Fields are selected by type. The stage_track, critical_path, budget_meter, dag, activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types require a fallback to an existing v1 block. Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero. */
     PanelBlock: {
       action?: components["schemas"]["PanelAction"] | null;
       actions?: components["schemas"]["PanelAction"][];
+      actors?: components["schemas"]["PanelActor"][];
       after?: components["schemas"]["PanelMedia"] | null;
+      arcs?: components["schemas"]["PanelLaneArc"][];
       attention?: components["schemas"]["PanelAttention"] | null;
+      badge?: string;
       before?: components["schemas"]["PanelMedia"] | null;
       blocks?: components["schemas"]["PanelBlock"][];
+      branch?: string;
       collapsed?: boolean;
+      columns?: components["schemas"]["PanelNode"][];
+      commits?: components["schemas"]["PanelCommit"][];
+      complete?: boolean | null;
       confirm?: components["schemas"]["PanelConfirmation"] | null;
+      critical_only?: boolean;
       edges?: components["schemas"]["PanelEdge"][];
+      entries?: components["schemas"]["PanelLogEntry"][];
       fallback?: components["schemas"]["PanelBlock"];
       fields?: components["schemas"]["PanelField"][];
+      files?: components["schemas"]["PanelFileEdits"][];
       filters?: components["schemas"]["PanelFilter"][];
+      findings?: components["schemas"]["PanelFinding"][];
+      formatted_limit?: string;
+      formatted_total?: string;
+      from?: components["schemas"]["PanelStop"] | null;
       groups?: components["schemas"]["PanelRowGroup"][];
+      head?: string;
       hint?: string;
       id?: string;
       input?: {
@@ -16138,15 +16164,25 @@ export interface components {
       items?: components["schemas"]["PanelItem"][];
       label?: string;
       lanes?: components["schemas"]["PanelNode"][];
+      /** Format: double */
+      limit?: number | null;
+      link?: components["schemas"]["PanelLink"] | null;
+      live?: boolean;
+      loops?: components["schemas"]["PanelLoop"][];
       marks?: components["schemas"]["PanelMark"][];
       mentions?: string[];
       menu?: components["schemas"]["PanelAction"][];
+      meta?: string;
       metrics?: components["schemas"]["PanelMetric"][];
+      milestones?: components["schemas"]["PanelMilestone"][];
+      missing_sources?: string[];
       nodes?: components["schemas"]["PanelNode"][];
       placeholder?: string;
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
+      /** Format: double */
+      progress?: number | null;
       rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
@@ -16157,21 +16193,51 @@ export interface components {
       series?: components["schemas"]["PanelMediaSeries"][];
       sessions?: string[];
       spans?: components["schemas"]["PanelSpan"][];
+      stages?: components["schemas"]["PanelStage"][];
       state?: components["schemas"]["PanelState"] | null;
+      status?: string;
       submit?: components["schemas"]["PanelSubmit"] | null;
       subtitle?: string;
+      summary?: string;
+      table_fallback?: boolean;
       table_label?: string;
       tabs?: components["schemas"]["PanelTab"][];
       text?: string;
       title?: string;
+      to?: components["schemas"]["PanelStop"] | null;
       tone?: string;
       tool?: string;
       /** Format: double */
       total?: number;
+      /** Format: int64 */
+      total_duration_ms?: number | null;
       type?: string;
+      unit?: string;
       /** Format: int64 */
       unread_from?: number | null;
       window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelCommit: {
+      added?: number | null;
+      /** Format: int64 */
+      at?: number | null;
+      author: string;
+      base_commit_id?: string;
+      body?: string;
+      conflict_count?: number | null;
+      conflict_summary?: string;
+      conflicts_with_id?: string;
+      files?: number | null;
+      id: string;
+      removed?: number | null;
+      sha?: string;
+      source_branch?: string;
+      source_sha?: string;
+      status: string;
+      tag?: string;
+      time_label?: string;
+      title: string;
+      trailer?: string;
     };
     PanelConfirmation: {
       action_label: string;
@@ -16188,6 +16254,7 @@ export interface components {
       title: string;
     };
     PanelEdge: {
+      critical?: boolean;
       from: string;
       to: string;
       /** Format: double */
@@ -16208,9 +16275,34 @@ export interface components {
       required?: boolean;
       type: string;
     };
+    PanelFileEdit: {
+      column_id: string;
+      lines: components["schemas"]["PanelRange"];
+      summary?: string;
+    };
+    PanelFileEdits: {
+      edits: components["schemas"]["PanelFileEdit"][];
+      path: string;
+      recorded?: boolean;
+      resolved_by?: string;
+    };
     PanelFilter: {
       id: string;
       label: string;
+    };
+    PanelFinding: {
+      actor_id: string;
+      disposition: string;
+      evidence?: string;
+      id: string;
+      location?: string;
+      overlap_key?: string;
+      ref?: string;
+      repair_status?: string;
+      severity: string;
+      summary?: string;
+      time_label?: string;
+      title: string;
     };
     PanelFocus: {
       /** Format: int64 */
@@ -16225,25 +16317,77 @@ export interface components {
     PanelItem: {
       actions?: components["schemas"]["PanelAction"][];
       author?: string;
+      detail?: string;
+      duration?: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
+      excerpt?: string;
       id?: string;
       key?: string;
       kind?: string;
+      label?: string;
       media?: components["schemas"]["PanelMedia"][];
       /** Format: int64 */
       number?: number | null;
+      repair_note?: string;
       since?: string;
       spans?: components["schemas"]["PanelSpan"][];
+      /** Format: int64 */
+      start_ms?: number | null;
+      status?: string;
       text?: string;
       time?: string;
+    };
+    PanelLaneArc: {
+      /** Format: int64 */
+      at: number;
+      detail?: string;
+      from_lane: string;
+      id: string;
+      kind: string;
+      label?: string;
+      to_lane: string;
+    };
+    PanelLink: {
+      label: string;
+      url: string;
     };
     PanelListResponse: {
       panels: components["schemas"]["PanelDescriptor"][];
     };
+    PanelLogEntry: {
+      action: string;
+      actor?: string;
+      after?: string;
+      /** Format: int64 */
+      at?: number | null;
+      detail?: string;
+      group?: string;
+      id: string;
+      merges?: string[];
+      quote?: string;
+      status?: string;
+      subject?: string;
+      thread?: string;
+      time_label?: string;
+    };
+    PanelLoop: {
+      count: number;
+      failed?: boolean;
+      from: string;
+      id: string;
+      label?: string;
+      reasons?: string[];
+      to: string;
+    };
     PanelMark: {
       /** Format: int64 */
       at: number;
+      id?: string;
+      label?: string;
       lane: string;
       ref: string;
+      tone?: string;
     };
     PanelMedia: {
       asset: string;
@@ -16263,20 +16407,41 @@ export interface components {
       label: string;
       value: unknown;
     };
-    PanelNode: {
+    PanelMilestone: {
+      /** Format: int64 */
+      at: number;
+      code?: string;
       id: string;
+      label: string;
+      lane: string;
+    };
+    PanelNode: {
+      badge?: number | null;
+      critical?: boolean;
+      detail?: string;
+      group?: string;
+      id: string;
+      link?: components["schemas"]["PanelLink"] | null;
+      meta?: string;
+      owner?: string;
       session_id?: string;
+      short_label?: string;
+      status?: string;
+      subtitle?: string;
       title: string;
     };
     PanelOpenRequest: {
       attachment_token: string;
       blocks?: string[];
       capabilities?: string[];
+      host_id?: string;
       protocol_version?: number;
     };
     PanelOpenResponse: {
       capabilities: components["schemas"]["PanelHostCapabilities"];
       first_frame: components["schemas"]["ViewFrame"];
+      /** Format: int64 */
+      last_event_seq?: number;
       missing?: string[];
       revision: string;
       stream_token: string;
@@ -16322,18 +16487,30 @@ export interface components {
       worktree_id?: string;
     };
     PanelSegment: {
+      formatted?: string;
+      id?: string;
       label: string;
+      secondary?: string;
       tone: string;
       /** Format: double */
       value: number;
     };
     PanelSpan: {
+      deps?: string[];
+      detail?: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
       /** Format: int64 */
       from?: number;
       id?: string;
+      label?: string;
       lane?: string;
       name?: string;
+      owner?: string;
       ref?: string;
+      rounds?: number | null;
+      short_label?: string;
+      status?: string;
       text?: string;
       /** Format: int64 */
       to?: number;
@@ -16341,9 +16518,23 @@ export interface components {
       type?: string;
       url?: string;
     };
+    PanelStage: {
+      detail?: string;
+      duration?: string;
+      id: string;
+      label: string;
+      meta?: string;
+      /** Format: double */
+      progress?: number | null;
+      status: string;
+    };
     PanelState: {
       tone: string;
       word: string;
+    };
+    PanelStop: {
+      code: string;
+      label?: string;
     };
     PanelSubmit: {
       action: components["schemas"]["PanelAction"];
@@ -22190,6 +22381,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -22413,6 +22605,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -46711,10 +46904,14 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
-        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
+        /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
+        ancestor_scope?: "matching" | "thread";
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -46727,12 +46924,24 @@ export interface operations {
         state?: "starting" | "active" | "stopping" | "stopped";
         /** @description Filter by exact session type */
         type?: "user" | "system" | "coordinator" | "spawned";
-        /** @description Filter by exact agent definition name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -47118,9 +47327,11 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Filter by bound worktree id */
         worktree?: string;
-        /** @description Filter by exact agent name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
@@ -47148,6 +47359,18 @@ export interface operations {
         later?: "exclude" | "only" | "include";
         /** @description Visibility of pinned sessions and the subtrees their pins carry; included by default */
         pinned?: "exclude" | "only" | "include";
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -60657,8 +60880,10 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
-        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
+        /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
+        ancestor_scope?: "matching" | "thread";
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -60671,12 +60896,24 @@ export interface operations {
         state?: "starting" | "active" | "stopping" | "stopped";
         /** @description Filter by exact session type */
         type?: "user" | "system" | "coordinator" | "spawned";
-        /** @description Filter by exact agent definition name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -64645,7 +64882,10 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
       };
-      header?: never;
+      header?: {
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
+        "X-Compozy-Client-Workspace"?: string;
+      };
       path: {
         /** @description Workspace ID */
         workspace_id: string;
@@ -68454,7 +68694,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {
@@ -69357,7 +69597,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {

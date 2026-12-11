@@ -28,7 +28,11 @@ func (h *BaseHandlers) stopSessionWithResult(
 	if len(policies) > 0 {
 		policy = policies[0]
 	}
-	if session.IsTerminalState(info.State) {
+	pending := false
+	if settlements, ok := h.Sessions.(interface{ HasPendingStopSettlement(string) bool }); ok {
+		pending = settlements.HasPendingStopSettlement(info.ID)
+	}
+	if session.IsTerminalState(info.State) && !pending {
 		if !h.finishProcessPolicy(c, info, policy) {
 			return
 		}

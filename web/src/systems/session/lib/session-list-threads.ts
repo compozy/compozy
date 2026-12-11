@@ -145,7 +145,24 @@ export function threadCollapsed(
   return sessionBranchFolded(collapsedThreads, sessionRowKeyFor(thread.session), {
     foldsByDefault: thread.foldsByDefault === true,
     revealed: threadRevealed(thread, collapsedThreads),
+    context: thread.session.listContext === true,
   });
+}
+
+/**
+ * A subagent row that stays out of its thread's fold. A revealed subagent never folds away (nav
+ * VC-02). In a filtered list, subagent rows are the list's matches: they fold with the thread, except
+ * the one on screen. Rows, visible order and keyboard share this.
+ */
+export function subagentStaysOpen(
+  session: SessionPayload,
+  collapsedThreads: SessionThreadFoldSet
+): boolean {
+  if (!isSubagentSession(session)) return false;
+  return (
+    collapsedThreads.foldsSubagents !== true ||
+    sessionRowKeyFor(session) === collapsedThreads.current
+  );
 }
 
 /**
@@ -164,9 +181,10 @@ export function threadVisibleOrder(
     }
     return [
       rootKey,
-      // A revealed subagent session never folds away (see SessionListThread).
       ...thread.childSessions.flatMap(session =>
-        !collapsed || isSubagentSession(session) ? [sessionRowKeyFor(session)] : []
+        !collapsed || subagentStaysOpen(session, collapsedThreads)
+          ? [sessionRowKeyFor(session)]
+          : []
       ),
     ];
   });
@@ -177,10 +195,11 @@ function annotatedVisibleOrder(
   collapsedThreads: SessionThreadFoldSet,
   collapsed: boolean
 ): string[] {
+  // The order SessionListThread renders: the fold's rows, then the subagents outside it.
   const foldable: SessionPayload[] = [];
   const subagents: string[] = [];
   for (const child of thread.childSessions) {
-    if (isSubagentSession(child)) subagents.push(sessionRowKeyFor(child));
+    if (subagentStaysOpen(child, collapsedThreads)) subagents.push(sessionRowKeyFor(child));
     else foldable.push(child);
   }
   if (collapsed) return subagents;
@@ -191,6 +210,7 @@ function annotatedVisibleOrder(
     const folded = sessionBranchFolded(collapsedThreads, childKey, {
       foldsByDefault: foldsByDefault(below),
       revealed: threadRevealed(thread, collapsedThreads),
+      context: child.listContext === true,
     });
     return [childKey, ...(folded ? [] : below.map(row => sessionRowKeyFor(row)))];
   });

@@ -9,10 +9,9 @@ import "../swarm-shared/swarm.css";
 
 import { LayoutGrid, LayoutList } from "@compozy/ui/icons";
 
-import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
+import { NumberTicker, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
 import type { SwarmMember } from "../swarm-shared/model";
-import { NumberTicker } from "../swarm-shared/number-ticker";
 import type { MembersViewMode } from "../swarm-shared/members/hooks/use-members-state";
 import { useOverflowFade } from "../swarm-shared/members/hooks/use-overflow-fade";
 import {

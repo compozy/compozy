@@ -317,6 +317,7 @@ export function openAccountStream(
 }
 
 export interface AccountSignInStreamHandlers {
+  onOpen?: () => void;
   onProgress?: (data: AccountSignInProgressPayload) => void;
   onState?: (data: AccountStateEventPayload) => void;
   onError?: () => void;
@@ -352,10 +353,13 @@ export function openAccountSignInStream(
   const onError = () => {
     handlers.onError?.();
   };
+  const onOpen = () => handlers.onOpen?.();
+  source.addEventListener("open", onOpen);
   source.addEventListener("sign_in.progress", onProgress);
   source.addEventListener("account.state", onState);
   source.addEventListener("error", onError);
   return () => {
+    source.removeEventListener("open", onOpen);
     source.removeEventListener("sign_in.progress", onProgress);
     source.removeEventListener("account.state", onState);
     source.removeEventListener("error", onError);

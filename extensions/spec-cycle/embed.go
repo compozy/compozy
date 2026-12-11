@@ -5,6 +5,8 @@ import (
 	"io/fs"
 )
 
+//go:generate go run ./scripts/generate-manifest.go
+//go:generate bunx oxfmt extension.json
 //go:embed extension.json agents skills
 var bundledFS embed.FS
 

@@ -133,6 +133,20 @@ func TestValidationHelpersAndPathUtilities(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name: "event query bounded forward window",
+			validate: func() error {
+				return (EventQuery{Limit: 1, Forward: true, AfterSequence: 1, BeforeSequence: 9}).Validate()
+			},
+		},
+		{
+			name: "event query backward page with both cursors",
+			validate: func() error {
+				return (EventQuery{Limit: 1, AfterSequence: 1, BeforeSequence: 9}).Validate()
+			},
+			wantError:         true,
+			wantErrorContains: "cannot be combined with before sequence",
+		},
+		{
 			name: "token usage valid",
 			validate: func() error {
 				return (TokenUsage{TurnID: "turn-1"}).Validate()

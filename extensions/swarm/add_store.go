@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -89,7 +90,6 @@ func validateAdd(in addInput) error {
 	if strings.TrimSpace(in.Brief) == "" {
 		return invalid("brief", "provide an assignment brief")
 	}
-	const maxBrief = 128 * 1024
 	if len(in.Brief) > maxBrief {
 		return tooLarge("brief", "bytes", maxBrief, len(in.Brief))
 	}
@@ -102,15 +102,18 @@ func validateAdd(in addInput) error {
 	return nil
 }
 
+const maxBrief = 128 * 1024
+
 func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 	var state string
-	var epoch, limit, live, adding int
+	var epoch, limit, live, adding, lifetime int
 	var helpers bool
 	err := tx.QueryRowContext(ctx, `SELECT s.state, s.epoch, s.limit_live_members, s.helpers_enabled,
 		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'live'),
-		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'adding')
+		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'adding'),
+		COUNT(*) FILTER (WHERE m.kind <> 'lead')
 		FROM swarms s JOIN members m ON m.swarm_id = s.id WHERE s.id = ? GROUP BY s.id`, a.swarmID).
-		Scan(&state, &epoch, &limit, &helpers, &live, &adding)
+		Scan(&state, &epoch, &limit, &helpers, &live, &adding, &lifetime)
 	if err != nil {
 		return 0, err
 	}
@@ -123,6 +126,13 @@ func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 	if live+adding >= limit {
 		return 0, failure("limit_live_members", "The swarm has no free member slots.",
 			details{fieldLimit: limit, "live": live, "adding": adding})
+	}
+	if lifetime >= maxLifetimeMembers {
+		return 0, failure(
+			"limit_lifetime_members",
+			"The swarm reached its lifetime member limit.",
+			details{fieldLimit: maxLifetimeMembers},
+		)
 	}
 	return epoch, nil
 }
@@ -208,16 +218,22 @@ func journalChildAttempt(ctx context.Context, db *swarmStore, m *addIntent) erro
 	})
 }
 
-func recordChild(ctx context.Context, db *swarmStore, m *addIntent) error {
+func recordChild(ctx context.Context, c call, m *addIntent) error {
+	baseline, err := readUsageBaseline(ctx, c, m.SessionID)
+	if err != nil {
+		return fmt.Errorf("record usage baseline for Swarm child %s: %w", m.SessionID, err)
+	}
 	var path, base string
 	id, branch := m.worktreeID, m.branch
 	if m.Worktree != nil {
 		id, path, branch, base = m.Worktree.ID, m.Worktree.Path, m.Worktree.Branch, m.Worktree.BaseCommit
 	}
-	_, err := db.ExecContext(ctx, `UPDATE members SET session_id = ?, worktree_id = ?, worktree_path = ?,
-		branch = ?, base_commit = ?, uncommitted_in_caller = ?, grant_result = ?, add_step = ?
+	_, err = c.db.ExecContext(ctx, `UPDATE members SET session_id = ?, worktree_id = ?, worktree_path = ?,
+		branch = ?, base_commit = ?, uncommitted_in_caller = ?, grant_result = ?, add_step = ?,
+		usage_baseline_tokens = ?, usage_baseline_cost = ?, usage_baseline_currency = ?
 		WHERE swarm_id = ? AND name = ?`,
-		m.SessionID, id, path, branch, base, m.Uncommitted, m.Grant, addStepRecorded, m.actor.swarmID, m.Name)
+		m.SessionID, id, path, branch, base, m.Uncommitted, m.Grant, addStepRecorded,
+		baseline.tokens, baseline.cost, baseline.currency, m.actor.swarmID, m.Name)
 	return err
 }
 

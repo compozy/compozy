@@ -388,7 +388,9 @@ func (s *Service) finishRemoval(
 	item Worktree,
 	mode removalMode,
 ) error {
-	if !mode.keepBranch {
+	if mode.guarded && item.CreatedBranch && item.ExtensionOwner != "" && mode.landedIn != "" {
+		s.reclaimLandedExtensionBranch(ctx, workspace, item, mode.landedIn)
+	} else if !mode.keepBranch {
 		s.reclaimRemovedBranch(ctx, workspace, item)
 	}
 	if err := s.store.SetState(ctx, item.WorkspaceID, item.ID, StateRemoved, s.now().UTC()); err != nil {

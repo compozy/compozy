@@ -1,9 +1,6 @@
 package demoseed
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -142,53 +139,4 @@ func riskMonitorInstance(clock timeline) instanceStory {
 			},
 		},
 	}
-}
-
-// writeSourceFeeds writes the exports the check-in source scripts read, so a live check works.
-// sourceFeed is one export a check-in source script reads from its project.
-type sourceFeed struct{ workspaceKey, path, content string }
-
-func sourceFeeds() []sourceFeed {
-	return []sourceFeed{
-		{
-			workspaceKeyLaunch,
-			riskAlertsFeed,
-			`{"items":[{"key":"mx-disputes-1800","title":"Mexico dispute rate 0.21%",` +
-				`"summary":"18:00-22:00 window, below the 0.40% launch threshold"}]}` + "\n",
-		},
-		{workspaceKeyPlatform, settlementLogFeed, `{"items":[{"key":"sig:queue-handoff-timeout",` +
-			`"title":"settlement queue handoff timeout","summary":"7 since the cutover started"}]}` + "\n"},
-		{workspaceKeyRisk, riskAlertsFeed, `{"items":[{"key":"br-disputes-0800","title":"Brazil dispute rate 0.33%",` +
-			`"summary":"08:00-12:00 window, below the 0.40% launch threshold"}]}` + "\n"},
-		{workspaceKeyRisk, settlementLogFeed, `{"items":[{"key":"sig:model-store-timeout",` +
-			`"title":"dispute model store timeout","summary":"2 since the last export"}]}` + "\n"},
-	}
-}
-
-// sourceFeedPaths lists the feed files the seed writes in one project.
-func sourceFeedPaths(workspaceKey string) []string {
-	paths := []string{}
-	for _, feed := range sourceFeeds() {
-		if feed.workspaceKey == workspaceKey {
-			paths = append(paths, feed.path)
-		}
-	}
-	return paths
-}
-
-func writeSourceFeeds(state *scenario) error {
-	for _, feed := range sourceFeeds() {
-		record, err := state.recordFor(feed.workspaceKey)
-		if err != nil {
-			return err
-		}
-		path := filepath.Join(record.RootDir, filepath.FromSlash(feed.path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return fmt.Errorf("demo seed: create source feed folder: %w", err)
-		}
-		if err := os.WriteFile(path, []byte(feed.content), 0o600); err != nil {
-			return fmt.Errorf("demo seed: write source feed %q: %w", feed.path, err)
-		}
-	}
-	return nil
 }

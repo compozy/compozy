@@ -222,7 +222,11 @@ func assertSessionFolders(t *testing.T, ctx context.Context, db *globaldb.Global
 		}
 	}
 	if len(layout.Folders) != 1 || filed != 3 {
-		t.Fatalf("project layout folders=%d filed=%d, want one folder holding two seeded projects and the operator one", len(layout.Folders), filed)
+		t.Fatalf(
+			"project layout folders=%d filed=%d, want one folder holding two seeded projects and the operator one",
+			len(layout.Folders),
+			filed,
+		)
 	}
 }
 
@@ -250,7 +254,11 @@ func assertLedgerTree(t *testing.T, ctx context.Context, db *globaldb.GlobalDB, 
 		}
 	}
 	if workers != 10 || nested < 20 {
-		t.Fatalf("ledger tree workers=%d nested=%d, want 10 workers and at least 20 nested subagent sessions", workers, nested)
+		t.Fatalf(
+			"ledger tree workers=%d nested=%d, want 10 workers and at least 20 nested subagent sessions",
+			workers,
+			nested,
+		)
 	}
 	summaries, err := db.Summaries(ctx, []string{treeWorkerID(treeLedger, 1)})
 	if err != nil {

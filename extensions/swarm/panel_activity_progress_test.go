@@ -176,8 +176,8 @@ func testPanelHistoryWindows(t *testing.T) {
 	const historyCount = 2500
 	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
 		INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
-		SELECT ?, 'lead', printf('turn-%d', i), strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||i||' seconds'),
-			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||(i+1)||' seconds') FROM n`, historyCount, id)
+		SELECT ?, 'lead', printf('turn-%d', i), strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||i||' hours'),
+			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||(i+1)||' hours') FROM n`, historyCount, id)
 	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
 		INSERT INTO captures (id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
 			asset_id, thumb_asset_id, created_at)
@@ -215,6 +215,12 @@ func testPanelHistoryWindows(t *testing.T) {
 		if window := requirePanelWindow(t, view.tree, blockID); window.First != 16 || window.Last != 30 {
 			t.Fatalf("%s next window = %+v", blockID, window)
 		}
+	}
+	sendPanelFixtureEvent(t, p, "range", map[string]any{"block": activityLanes, "first": 625, "last": 640})
+	window := requirePanelWindow(t, view.tree, activityLanes)
+	middle := findSwarmPanelBlock(view.tree.Tabs, activityLanes)
+	if window.First != 625 || window.Last != 640 || len(middle.Spans) != 16 || middle.Spans[0].ID != "turn-625" {
+		t.Fatalf("middle timeline window = %+v, spans=%+v", window, middle.Spans)
 	}
 }
 

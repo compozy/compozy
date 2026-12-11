@@ -60,6 +60,14 @@ type SessionUsage struct {
 type SessionsUsageSummaryParams struct {
 	WorkspaceID string                  `json:"workspace_id"`
 	Annotation  SessionAnnotationFilter `json:"annotation"`
+	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
+}
+
+// SessionUsageWindow selects completed usage receipts in [from, to).
+type SessionUsageWindow struct {
+	SessionID string `json:"session_id"`
+	From      string `json:"from"`
+	To        string `json:"to"`
 }
 
 type SessionUsageRow struct {

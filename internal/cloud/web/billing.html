@@ -217,9 +217,7 @@
             <a href="{{ .Target.URL }}">Back to plans</a>
             {{ end }} {{ if .RetryURL }}<a href="{{ .RetryURL }}">Try again</a>{{ end }} {{ if eq
             .Code "account_suspended" }}<a href="mailto:support@compozy.com">Contact support</a>{{
-            end }} {{ if or (eq .Code "cloud_unavailable") (eq .Code "rate_limited") }}
-            <a href="https://status.compozy.com">Status</a>
-            {{ end }}
+            end }}
           </section>
           <footer>
             <a href="https://compozy.com/legal/terms">Terms</a>

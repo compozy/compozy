@@ -1,5 +1,5 @@
 import { useSelector } from "@xstate/store-react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
 
 import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
 
@@ -9,6 +9,7 @@ import {
   PANEL_FRAME_EVENT,
   panelViewStreamURL,
   sendPanelViewEvent,
+  SessionPanelApiError,
   type PanelScope,
 } from "../adapters/session-panels-api";
 import {
@@ -21,6 +22,8 @@ import { createPanelSessionStore, type PanelSessionStore } from "../stores/panel
 import { PANEL_HOST_CAPABILITIES, PANEL_PROTOCOL_VERSION, type PanelViewFrame } from "../types";
 
 /** Control events that the daemon accepts whatever the program declares (`_dx.md` "Transport"). */
+const pendingCloses = new Map<string, Promise<void>>();
+
 const CONTROL_HANDLERS = new Set(["resync", "visibility"]);
 
 interface ViewSessionIdentity {
@@ -29,10 +32,22 @@ interface ViewSessionIdentity {
   streamToken: string;
 }
 
+interface PanelAttachment {
+  workspace: string;
+  token: string;
+}
+
+export interface PanelAttachmentSource {
+  current: PanelAttachment | null;
+  unavailableMessage?: string;
+  readCurrent?: () => PanelAttachment | null;
+  recover?: (rejectedToken: string) => void;
+}
+
 export interface UsePanelConnectionInput {
   scope: PanelScope;
   panelId: string;
-  attachmentToken: string;
+  attachment: PanelAttachmentSource;
   /** The block types this host draws; the program may fall back for the others. */
   blocks: readonly string[];
   eventSourceFactory?: (url: string) => StreamEventSource;
@@ -41,8 +56,10 @@ export interface UsePanelConnectionInput {
 export interface UsePanelConnectionResult {
   store: PanelSessionStore;
   state: PanelSessionContext;
+  viewSession?: string;
   /** Sends a program event; a handler the latest frame did not declare is dropped. */
   sendEvent: (handler: string, args?: readonly unknown[]) => void;
+  trySendEvent: (handler: string, args?: readonly unknown[]) => Promise<boolean>;
   retry: () => void;
   /** `action_stale`: ask for a full tree under a new revision. */
   reload: () => void;
@@ -52,6 +69,7 @@ interface PanelEventTarget {
   store: PanelSessionStore;
   sessionRef: RefObject<ViewSessionIdentity | null>;
   seqRef: RefObject<number>;
+  recoverEvent: (error: unknown, identity: ViewSessionIdentity, proof: string) => void;
   attachmentToken: string;
 }
 
@@ -60,14 +78,15 @@ interface PanelEventTarget {
  * frame did not declare is dropped. A failed `resync` moves the store to its backoff wait.
  */
 function postPanelEvent(
-  { store, sessionRef, seqRef, attachmentToken }: PanelEventTarget,
+  { store, sessionRef, seqRef, attachmentToken, recoverEvent }: PanelEventTarget,
   handler: string,
   args: readonly unknown[]
-): void {
+): Promise<boolean> {
   const identity = sessionRef.current;
   const current = store.getSnapshot().context;
-  if (!identity || !current.snapshot) return;
-  if (!CONTROL_HANDLERS.has(handler) && !current.handlers.includes(handler)) return;
+  if (!identity || !current.snapshot) return Promise.resolve(false);
+  if (!CONTROL_HANDLERS.has(handler) && !current.handlers.includes(handler))
+    return Promise.resolve(false);
   seqRef.current += 1;
   const event = {
     handler,
@@ -75,9 +94,14 @@ function postPanelEvent(
     revision: current.snapshot.revision,
     seq: seqRef.current,
   };
-  void sendPanelViewEvent(identity.viewSession, attachmentToken, event).catch(() => {
-    if (handler === "resync") store.trigger.resyncFailed();
-  });
+  return sendPanelViewEvent(identity.viewSession, attachmentToken, event).then(
+    () => true,
+    error => {
+      recoverEvent(error, identity, attachmentToken);
+      if (handler === "resync") store.trigger.resyncFailed();
+      return false;
+    }
+  );
 }
 
 /**
@@ -85,13 +109,33 @@ function postPanelEvent(
  * stream, ask for a full tree on a gap, and reopen after a dropped stream with a quiet cue.
  */
 export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConnectionResult {
-  const { scope, panelId, attachmentToken, blocks, eventSourceFactory } = input;
+  const { scope, panelId, attachment, blocks, eventSourceFactory } = input;
+  const { readCurrent, recover, unavailableMessage } = attachment;
+  const attachmentWorkspace = attachment.current?.workspace ?? "";
+  const attachmentToken = attachment.current?.token ?? "";
   const { workspaceId, sessionId, profile } = scope;
+  const hostId = useId();
   const [store] = useState(createPanelSessionStore);
   const state = useSelector(store, snapshot => snapshot.context);
   const [session, setSession] = useState<ViewSessionIdentity | null>(null);
   const sessionRef = useRef<ViewSessionIdentity | null>(null);
   const seqRef = useRef(0);
+  const sequencedView = useRef<string | null>(null);
+  const recoveryRequested = useRef(false);
+  const eventRecoveryToken = useRef("");
+  const recoverEvent = (error: unknown, identity: ViewSessionIdentity, proof: string) => {
+    if (
+      sessionRef.current !== identity ||
+      !(error instanceof SessionPanelApiError) ||
+      error.status !== 403 ||
+      error.code !== "session_forbidden" ||
+      eventRecoveryToken.current === proof
+    )
+      return;
+    eventRecoveryToken.current = proof;
+    recover?.(proof);
+    store.trigger.streamLost();
+  };
   const blockList = blocks.join(",");
 
   useEffect(() => {
@@ -99,8 +143,8 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     if (attachmentToken === "") {
       store.trigger.openFailed({
         failure: {
-          code: "not_connected",
-          message: "This window isn't connected to the project yet.",
+          code: unavailableMessage ? "profile_switch_required" : "not_connected",
+          message: unavailableMessage ?? "This window isn't connected to the project yet.",
           details: {},
         },
       });
@@ -108,49 +152,88 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     }
     const controller = new AbortController();
     let opened: ViewSessionIdentity | null = null;
-    void openSessionPanel(
-      { workspaceId, sessionId, profile },
-      panelId,
-      {
-        attachment_token: attachmentToken,
-        protocol_version: PANEL_PROTOCOL_VERSION,
-        capabilities: [...PANEL_HOST_CAPABILITIES],
-        blocks: blockList === "" ? [] : blockList.split(","),
-      },
-      controller.signal
-    )
+    const close = (viewSession: string) => {
+      const latest = readCurrent?.();
+      const proof = latest?.workspace === attachmentWorkspace ? latest.token : attachmentToken;
+      return closePanelViewSession(viewSession, proof, AbortSignal.timeout(5000)).catch(
+        () => undefined
+      );
+    };
+    const key = JSON.stringify([attachmentWorkspace, workspaceId, sessionId, panelId]);
+    const previousClose = pendingCloses.get(key);
+    const open = async () => {
+      await previousClose;
+      controller.signal.throwIfAborted();
+      return openSessionPanel(
+        { workspaceId, sessionId, profile },
+        panelId,
+        {
+          attachment_token: attachmentToken,
+          host_id: hostId,
+          protocol_version: PANEL_PROTOCOL_VERSION,
+          capabilities: [...PANEL_HOST_CAPABILITIES],
+          blocks: blockList === "" ? [] : blockList.split(","),
+        },
+        attachmentWorkspace,
+        controller.signal
+      );
+    };
+    const connection = open()
       .then(response => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return close(response.view_session);
+        }
         opened = {
           epoch,
           viewSession: response.view_session,
           streamToken: response.stream_token,
         };
         sessionRef.current = opened;
-        seqRef.current = 0;
+        if (sequencedView.current !== opened.viewSession) {
+          sequencedView.current = opened.viewSession;
+          seqRef.current = 0;
+        }
+        seqRef.current = Math.max(seqRef.current, response.last_event_seq ?? 0);
+        recoveryRequested.current = false;
         setSession(opened);
         store.trigger.opened({ frame: response.first_frame, missing: response.missing });
       })
       .catch(error => {
         if (controller.signal.aborted) return;
+        if (
+          !recoveryRequested.current &&
+          error instanceof SessionPanelApiError &&
+          error.status === 401 &&
+          error.code === "attachment_token_invalid" &&
+          recover
+        ) {
+          recoveryRequested.current = true;
+          recover(attachmentToken);
+        }
         store.trigger.openFailed({ failure: panelFailure(error) });
       });
     return () => {
       controller.abort();
       setSession(null);
       if (sessionRef.current === opened) sessionRef.current = null;
-      const current = opened;
-      if (current) {
-        void closePanelViewSession(current.viewSession, attachmentToken).catch(() => undefined);
-      }
+      const cleanup = opened ? close(opened.viewSession) : connection;
+      pendingCloses.set(key, cleanup);
+      void cleanup.finally(() => {
+        if (pendingCloses.get(key) === cleanup) pendingCloses.delete(key);
+      });
     };
   }, [
     attachmentToken,
+    attachmentWorkspace,
     blockList,
+    hostId,
     panelId,
     profile,
+    readCurrent,
+    recover,
     sessionId,
     workspaceId,
+    unavailableMessage,
     state.openEpoch,
     store,
   ]);
@@ -199,14 +282,28 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     return () => window.clearTimeout(timer);
   }, [state.phase, state.reconnectAttempts]);
 
-  const sendEvent = (handler: string, args: readonly unknown[] = []): void =>
-    postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, handler, args);
+  const onEventRefusal = useEffectEvent(recoverEvent);
+  const trySendEvent = (handler: string, args: readonly unknown[] = []) =>
+    postPanelEvent({ store, sessionRef, seqRef, attachmentToken, recoverEvent }, handler, args);
+  const sendEvent = (handler: string, args: readonly unknown[] = []): void => {
+    void trySendEvent(handler, args);
+  };
 
   // A gap asks the daemon for a full tree once per gap.
   useEffect(() => {
     if (state.resync !== "needed" || !session) return;
     store.trigger.resyncSent();
-    postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, "resync", []);
+    void postPanelEvent(
+      {
+        store,
+        sessionRef,
+        seqRef,
+        attachmentToken,
+        recoverEvent: (error, identity, proof) => onEventRefusal(error, identity, proof),
+      },
+      "resync",
+      []
+    );
   }, [attachmentToken, session, state.resync, store]);
 
   // A failed ask waits on a short backoff before the next one; after the last attempt the panel
@@ -226,9 +323,17 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   useEffect(() => {
     if (!session || typeof document === "undefined") return undefined;
     const onVisibility = () =>
-      postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, "visibility", [
-        !document.hidden,
-      ]);
+      void postPanelEvent(
+        {
+          store,
+          sessionRef,
+          seqRef,
+          attachmentToken,
+          recoverEvent: (error, identity, proof) => onEventRefusal(error, identity, proof),
+        },
+        "visibility",
+        [!document.hidden]
+      );
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [attachmentToken, session, store]);
@@ -236,8 +341,13 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   return {
     store,
     state,
+    viewSession: session?.viewSession,
     sendEvent,
-    retry: () => store.trigger.retryRequested(),
+    trySendEvent,
+    retry: () => {
+      recoveryRequested.current = false;
+      store.trigger.retryRequested();
+    },
     reload: () => store.trigger.reloadRequested(),
   };
 }

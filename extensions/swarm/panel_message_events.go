@@ -127,6 +127,11 @@ func (v *swarmPanelView) messageRange(
 		// A filtered window can span sparse message numbers. Query backward from its edge.
 		query.first = 0
 	}
+	if v.needsReset {
+		input := v.input
+		input.messages = query
+		return v.updateInput(ctx, input, updates)
+	}
 	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query))
 	if err != nil {
 		return err
@@ -135,9 +140,7 @@ func (v *swarmPanelView) messageRange(
 	if block == nil || len(page.items) == 0 {
 		return nil
 	}
-	prepend := !event.Citation && event.Last == block.Window.First-1 &&
-		(query.first == 0 || page.window.Last == event.Last || len(query.filters) > 0 || query.search != "")
-	collection, err := messageCollection(block, page, prepend)
+	collection, err := messageCollection(block, page, panelRangePrepends(event, query, block.Window, page.window))
 	if err != nil {
 		return err
 	}
@@ -147,6 +150,13 @@ func (v *swarmPanelView) messageRange(
 	query.first, query.last = block.Window.First, block.Window.Last
 	v.input.messages = query
 	return nil
+}
+
+func panelRangePrepends(
+	event panelFeedEvent, query panelMessageQuery, current *contracts.PanelWindow, page contracts.PanelWindow,
+) bool {
+	return !event.Citation && event.Last == current.First-1 &&
+		(query.first == 0 || page.Last == event.Last || len(query.filters) > 0 || query.search != "")
 }
 
 func (v *swarmPanelView) publishMessageRange(
@@ -165,9 +175,11 @@ func (v *swarmPanelView) publishMessageRange(
 	}
 	if window.HasEarlier != block.Window.HasEarlier || window.Total != block.Window.Total || label != block.Label {
 		if err := v.patchMessageRange(updates, collection, window, label); err != nil {
+			v.needsReset = true
 			return err
 		}
 	} else if err := updates.Collection(collection); err != nil {
+		v.needsReset = true
 		return err
 	}
 	block.Items, block.Window, block.Label = items, &window, label
@@ -243,7 +255,7 @@ func canPrependMessages(block *contracts.PanelBlock, p panelMessagePage) (bool, 
 
 func messagesBlock(tree contracts.Panel) *contracts.PanelBlock {
 	for _, tab := range tree.Tabs {
-		if tab.ID == messagesTab && len(tab.Blocks) > 0 {
+		if tab.ID == messagesTab && len(tab.Blocks) > 0 && tab.Blocks[0].ID == messagesFeed {
 			return &tab.Blocks[0]
 		}
 	}

@@ -1,0 +1,139 @@
+/**
+ * The session list's main area and footer: the Filter's empty state, the Pinned shelf, the
+ * multi-computer body or the one-computer body, then the totals and the selection's folders.
+ */
+import type { SessionListGroupSelection } from "../../contexts/session-list-group-selection-context-value";
+import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
+import type { useSessionListBulkSelection } from "../../hooks/use-session-list-bulk-selection";
+import type { useSessionListComputers } from "../../hooks/use-session-list-computers";
+import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
+import type { SessionListViewModel } from "../../hooks/use-session-list-view";
+import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
+import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
+import type { WorkspaceFolderPayload } from "../../types";
+import { ArchivedCleanup } from "./archived-cleanup";
+import {
+  SessionListMultiComputerBody,
+  SessionListSingleBody,
+  type SessionListSingleBodyProps,
+} from "./session-list-body";
+import { listComputerCounts } from "./session-list-computer-counts";
+import { SessionListFilterEmpty } from "./session-list-filter";
+import { SessionListSelectionFolders } from "./session-list-selection-folders";
+import { SessionListTotals } from "./session-list-totals";
+
+type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
+type BulkSelection = ReturnType<typeof useSessionListBulkSelection>;
+
+/** Which computers the list shows, as the toolbar resolved them. */
+export interface SessionListComputerView {
+  isRemoteOrMulti: boolean;
+  scopedRemoteSource: ComputerSessionsSource | null;
+  computersLayout: SessionListComputerLayout;
+}
+
+export interface SessionListMainProps {
+  /** Server totals say nothing matches the Filter on any computer in view. */
+  filterMatchesNothing: boolean;
+  multi: MultiComputerListState | null;
+  computers: SessionListComputerView;
+  /** The one-computer body's props, which the multi-computer body shares. */
+  body: SessionListSingleBodyProps & {
+    bulk: BulkSelection;
+    groupSelection: SessionListGroupSelection;
+  };
+  search: string;
+  projectFolderDialog: SessionFolderDialogState<WorkspaceFolderPayload>;
+  onOpenComputerDetails?: (computerId: string) => void;
+}
+
+export function SessionListMain({
+  filterMatchesNothing,
+  multi,
+  computers,
+  body,
+  search,
+  projectFolderDialog,
+  onOpenComputerDetails,
+}: SessionListMainProps) {
+  const { view, testIdPrefix, pinnedSection } = body;
+  if (filterMatchesNothing) {
+    return (
+      <SessionListFilterEmpty
+        onClear={() => view.setListFilters(DEFAULT_SESSION_LIST_FILTERS)}
+        testIdPrefix={testIdPrefix}
+      />
+    );
+  }
+  if (view.shelf === "pinned") {
+    // The Pinned shelf lists the pins alone, on every computer in scope (#2136).
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-0.5"
+        data-session-list-scroll
+      >
+        {pinnedSection}
+      </div>
+    );
+  }
+  if (!computers.isRemoteOrMulti || !multi) return <SessionListSingleBody {...body} />;
+  const { scopedRemoteSource } = computers;
+  return (
+    <SessionListMultiComputerBody
+      bulk={body.bulk}
+      collapsedThreads={body.collapsedThreads}
+      computersLayout={computers.computersLayout}
+      currentSessionId={body.currentSessionId}
+      filtering={body.filtering}
+      groupSelection={body.groupSelection}
+      localLens={multi.localLens}
+      onNewSession={body.onNewSession}
+      onOpenComputerDetails={onOpenComputerDetails}
+      onProjectFolderDialog={body.onProjectFolderDialog}
+      onSelectSession={body.onSelectSession}
+      onThreadBranchChange={body.onThreadBranchChange}
+      pinnedSection={pinnedSection}
+      projectFolderDialog={scopedRemoteSource ? projectFolderDialog : undefined}
+      scope={multi.dataScope}
+      scopedSource={scopedRemoteSource}
+      search={search}
+      sessionActions={body.sessionActions}
+      sources={multi.computerSources.sources}
+      subagentThreads={body.subagentThreads}
+      testIdPrefix={testIdPrefix}
+      view={view}
+    />
+  );
+}
+
+/** The totals, the archive's cleanup and the selection's folders under the list. */
+export function SessionListFooter({
+  view,
+  multi,
+  scopedRemoteSource,
+  bulk,
+  testIdPrefix,
+}: {
+  view: SessionListViewModel;
+  multi: MultiComputerListState | null;
+  scopedRemoteSource: ComputerSessionsSource | null;
+  bulk: BulkSelection;
+  testIdPrefix: string;
+}) {
+  const { effectiveTotals } = listComputerCounts(view, multi, scopedRemoteSource);
+  const multiVisible = multi?.multiComputerVisible === true;
+  const oneLocalComputer = !multiVisible && scopedRemoteSource === null;
+  return (
+    <>
+      <SessionListTotals
+        totals={effectiveTotals}
+        uncountedNames={multiVisible ? multi?.computerSources.uncountedNames : undefined}
+        testIdPrefix={testIdPrefix}
+      />
+      {oneLocalComputer ? <ArchivedCleanup view={view} testIdPrefix={testIdPrefix} /> : null}
+      {bulk.folderMove ? (
+        <SessionListSelectionFolders folders={bulk.folderMove} active={bulk.active} />
+      ) : null}
+    </>
+  );
+}

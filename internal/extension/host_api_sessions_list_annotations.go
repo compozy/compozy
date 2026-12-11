@@ -62,6 +62,10 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 	if err != nil {
 		return result, err
 	}
+	receipts, err := h.annotatedChildReceipts(ctx, page.Sessions, workspaceID)
+	if err != nil {
+		return result, err
+	}
 	result.Complete, result.NextCursor = !page.HasMore, page.NextCursor
 	result.Sessions = make([]extensioncontract.AnnotatedSessionSummary, 0, len(page.Sessions))
 	for _, info := range page.Sessions {
@@ -70,6 +74,8 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 				errors.New("annotated catalog row is missing its annotation")
 		}
 		summary := annotatedSessionSummary(info)
+		summary.CreatedByExtension = summary.CreatedByExtension ||
+			extensionChildReceiptMatches(receipts[info.ID], info.Lineage, info.Annotation.Namespace)
 		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
 			return extensioncontract.SessionsAnnotatedListResult{}, err
 		}
@@ -79,6 +85,35 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		result.Sessions = append(result.Sessions, summary)
 	}
 	return result, nil
+}
+
+func (h *HostAPIHandler) annotatedChildReceipts(
+	ctx context.Context, infos []*session.Info, workspaceID string,
+) (map[string]string, error) {
+	if h.children.store == nil {
+		return nil, nil
+	}
+	var ids []string
+	for _, info := range infos {
+		if info.Lineage != nil && info.Lineage.Kind == store.LineageKindProvenance {
+			ids = append(ids, info.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := h.children.store.ListSessions(ctx, store.SessionListQuery{
+		IDs: ids, WorkspaceID: workspaceID, ReadScope: store.ReadScope{ProfileID: hostAPIProfileID(ctx)},
+		Archive: store.SessionArchiveInclude, Limit: len(ids),
+	})
+	if err != nil {
+		return nil, err
+	}
+	receipts := make(map[string]string, len(rows))
+	for i := range rows {
+		receipts[rows[i].ID] = rows[i].AnnotationIntent
+	}
+	return receipts, nil
 }
 
 func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSessionSummary {
@@ -97,6 +132,7 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		SessionSummary: hostAPISummary(info),
 		Annotation:     *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Archived:       info.ArchivedAt != nil, Released: isReleasedSession(info),
+		Later:    info.Later != nil,
 		Activity: activity,
 		CreatedByExtension: info.InitiatorKind == string(workspaceaccess.ActorExtension) &&
 			info.InitiatorID == info.Annotation.Namespace,

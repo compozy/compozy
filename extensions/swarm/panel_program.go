@@ -3,7 +3,9 @@ package swarm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -15,17 +17,21 @@ const (
 	panelEventRange  = "range"
 	panelEventFocus  = "focus"
 	panelEventFilter = "filter"
+	// panelEventTabSelect selects the visible Swarm panel tab.
+	panelEventTabSelect = "tab.select"
 )
 
 const panelHistoryFilter = "history"
 
 type swarmPanelView struct {
-	mu      sync.Mutex
-	scope   call
-	input   panelReadInput
-	tree    contracts.Panel
-	updates sdk.PanelSession
-	hidden  bool
+	mu         sync.Mutex
+	scope      call
+	input      panelReadInput
+	tree       contracts.Panel
+	updates    sdk.PanelSession
+	hidden     bool
+	needsReset bool
+	tabSeq     int64
 }
 
 func (p *provider) panelHandlers() sdk.PanelHandlers {
@@ -42,11 +48,14 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 	if err != nil {
 		return contracts.Panel{}, err
 	}
-	c := call{db: db, host: req.HostAPI, workspace: session.Workspace}
+	c := call{db: db, host: pacedHost{sessionHost: req.HostAPI, budget: &db.hostBudget}, workspace: session.Workspace}
 	return p.openScopedPanel(ctx, c, req)
 }
 
 func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpenRequest) (contracts.Panel, error) {
+	if c.db.readOnly {
+		return readOnlyPanel(req.Session.Annotation.Key), nil
+	}
 	view := &swarmPanelView{
 		scope:   c,
 		input:   panelReadInput{SessionID: req.Session.ID, Tab: overviewTab},
@@ -71,6 +80,9 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
+	if event.Name == panelEventTabSelect && !view.acceptTabEvent(event) {
+		return nil
+	}
 	if handled, err := view.activityProgressEvent(ctx, event); handled {
 		return err
 	}
@@ -83,25 +95,50 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	case panelEventRange, "search", panelEventFocus:
 		return view.feedEvent(ctx, event)
 	case "resync":
-		return event.Updates.Reset(view.tree)
+		view.needsReset = true
+		return view.update(ctx, view.input, event.Updates)
 	case "visibility":
 		if len(event.Args) == 1 {
 			visible, ok := event.Args[0].(bool)
 			view.hidden = ok && !visible
 		}
-	case "tab.select":
-		if len(event.Args) == 1 {
-			if tab, ok := event.Args[0].(string); ok {
-				input := view.input
-				input.Tab = tab
-				if tab == messagesTab && tab != view.input.Tab {
-					input.messages = panelMessageQuery{}
-					return view.updateInput(ctx, input, event.Updates)
-				}
-				view.input = input
-			}
+	case panelEventTabSelect:
+		return view.selectTab(ctx, event)
+	}
+	return nil
+}
+
+// acceptTabEvent reports whether a tab selection is the newest valid intent.
+// Requests can execute out of admission order. The latest tab intent wins even
+// when the current selection already matches it.
+func (v *swarmPanelView) acceptTabEvent(event sdk.PanelEvent) bool {
+	if len(event.Args) != 1 || event.Seq <= v.tabSeq {
+		return false
+	}
+	if _, ok := event.Args[0].(string); !ok {
+		return false
+	}
+	v.tabSeq = event.Seq
+	return true
+}
+
+// selectTab applies a tab selection after acceptTabEvent admits it.
+func (v *swarmPanelView) selectTab(ctx context.Context, event sdk.PanelEvent) error {
+	tab, ok := event.Args[0].(string)
+	if !ok {
+		return nil
+	}
+	input := v.input
+	input.Tab = tab
+	if tab != v.input.Tab {
+		if tab == messagesTab {
+			input.messages = panelMessageQuery{}
+		}
+		if tab == messagesTab || panelTabWasReduced(v.tree, tab) {
+			return v.updateInput(ctx, input, event.Updates)
 		}
 	}
+	v.input = input
 	return nil
 }
 
@@ -114,11 +151,25 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 		return invalid("swarm_id", "select a swarm from the history menu")
 	}
 	input := v.input
+	if id == panelHistoryOlder || id == panelHistoryNewer {
+		header := v.tree.Header
+		if header == nil ||
+			!slices.ContainsFunc(header.Filters, func(filter contracts.PanelFilter) bool { return filter.ID == id }) {
+			return nil
+		}
+		if id == panelHistoryOlder {
+			input.historyOffset += v.scope.db.limits().panelHistoryPage
+		} else {
+			input.historyOffset = max(0, input.historyOffset-v.scope.db.limits().panelHistoryPage)
+		}
+		return v.updateInput(ctx, input, event.Updates)
+	}
 	input.SwarmID = id
 	input.selection = swarmPanelSelection{}
 	input.messages, input.member = panelMessageQuery{}, ""
 	// The first option follows the session's latest swarm as new swarms start.
-	if header := v.tree.Header; header != nil && len(header.Filters) > 0 && header.Filters[0].ID == id {
+	if header := v.tree.Header; input.historyOffset == 0 && header != nil && len(header.Filters) > 0 &&
+		header.Filters[0].ID == id {
 		input.SwarmID = ""
 	}
 	if err := v.update(ctx, input, event.Updates); err != nil {
@@ -138,22 +189,58 @@ func (v *swarmPanelView) update(ctx context.Context, input panelReadInput, updat
 	if err != nil {
 		return err
 	}
-	return v.patchTree(next, updates)
+	return v.patchTree(ctx, next, updates)
 }
 
-func (v *swarmPanelView) patchTree(next contracts.Panel, updates sdk.PanelSession) error {
+func (v *swarmPanelView) patchTree(ctx context.Context, next contracts.Panel, updates sdk.PanelSession) error {
+	if v.needsReset {
+		return v.resetTree(ctx, next, updates)
+	}
 	ops, err := panel.Diff(v.tree, next)
 	if err != nil || len(ops) == 0 {
 		return err
 	}
-	if err := updates.Patch(ops...); err != nil {
+	fits, err := panelFitsBudget(ops, v.scope.db.limits().panelFrameBytes)
+	if err != nil {
+		return err
+	}
+	if !fits {
+		return v.resetTree(ctx, next, updates)
+	}
+	if err := retryPanelUpdate(
+		ctx,
+		v.scope.db.limits(),
+		func(ctx context.Context) error { return sdk.WithPanelUpdateContext(ctx, updates).Patch(ops...) },
+	); err != nil {
+		v.needsReset = true
 		return err
 	}
 	v.tree = next
 	return nil
 }
 
-func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
+func (v *swarmPanelView) resetTree(ctx context.Context, next contracts.Panel, updates sdk.PanelSession) error {
+	if err := retryPanelUpdate(
+		ctx,
+		v.scope.db.limits(),
+		func(ctx context.Context) error { return sdk.WithPanelUpdateContext(ctx, updates).Reset(next) },
+	); err != nil {
+		v.needsReset = true
+		return fmt.Errorf("reset Swarm panel tree: %w", err)
+	}
+	v.tree = next
+	v.needsReset = false
+	return nil
+}
+
+func (p *provider) refreshPanelViews(
+	ctx context.Context,
+	workspace string,
+	catalog map[string]contracts.AnnotatedSessionSummary,
+) {
+	refresh := newPanelRefresh()
+	refresh.catalog = catalog
+	refresh.background = true
 	p.panelViews.Range(func(_, value any) bool {
 		view, ok := value.(*swarmPanelView)
 		if !ok {
@@ -166,8 +253,17 @@ func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
 		view.mu.Lock()
 		defer view.mu.Unlock()
 		if !view.hidden && ctx.Err() == nil {
-			if err := view.update(ctx, view.input, view.updates); err != nil {
-				slog.DebugContext(ctx, "Could not update Swarm panel", "session_id", view.input.SessionID, "error", err)
+			scope := view.scope
+			if host, ok := scope.host.(pacedHost); ok {
+				host.background = true
+				scope.host = host
+			}
+			next, _, err := refresh.render(ctx, scope, view.input, scope.db.limits().panelLiveBytes)
+			if err == nil {
+				err = view.patchTree(ctx, next, view.updates)
+			}
+			if err != nil {
+				slog.WarnContext(ctx, "Could not update Swarm panel", "session_id", view.input.SessionID, "error", err)
 			}
 		}
 		return ctx.Err() == nil
@@ -175,9 +271,20 @@ func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
 }
 
 func (p *provider) queuePanelRefresh(workspace string) {
-	select {
-	case p.panelChanges <- workspace:
-	default:
-		// Reconciliation also refreshes stored workspaces.
+	p.background.refresh(workspace)
+}
+
+func retryPanelUpdate(ctx context.Context, limits runtimeOptions, publish func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, limits.panelUpdateTimeout)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		err := publish(ctx)
+		delay, refused := hostBackpressure(err)
+		if !refused || attempt == limits.host.attempts {
+			return err
+		}
+		if waitErr := waitForHostBudget(ctx, delay); waitErr != nil {
+			return errors.Join(err, waitErr)
+		}
 	}
 }

@@ -41,6 +41,11 @@ export interface FilterFieldConfig<T = unknown> {
   operators?: FilterOperator[];
   customRenderer?: (props: CustomRendererProps<T>) => ReactNode;
   customValueRenderer?: (values: T[], options: FilterOption<T>[]) => ReactNode;
+  /**
+   * Render the value picker in place of the default option list. It shows in the add-filter
+   * submenu and in the chip popover. `options` still labels the chip.
+   */
+  optionsRenderer?: (props: CustomRendererProps<T>) => ReactNode;
   placeholder?: string;
   searchable?: boolean;
   maxSelections?: number;
@@ -83,7 +88,7 @@ export interface FiltersProps<T = unknown> {
   onChange: (filters: Filter<T>[]) => void;
   className?: string;
   variant?: "solid" | "default";
-  size?: "sm" | "default" | "lg";
+  size?: "xs" | "sm" | "default" | "lg";
   radius?: "default" | "full";
   i18n?: Partial<FilterI18nConfig>;
   trigger?: ReactNode;
@@ -92,4 +97,8 @@ export interface FiltersProps<T = unknown> {
   enableShortcut?: boolean;
   shortcutKey?: string;
   shortcutLabel?: string;
+  /** Render the add-filter menu trigger. Off when another instance owns the trigger. */
+  showMenu?: boolean;
+  /** Render the active filter chips. Off when the chips render elsewhere, such as under a search field. */
+  showChips?: boolean;
 }

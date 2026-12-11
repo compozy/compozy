@@ -30,6 +30,7 @@ import type {
   ResourceRecord,
   ResourcesListParams,
   ResourcesSnapshotParams,
+  SessionArchiveParams,
   SessionCreateResult,
   SessionEvent,
   SessionHealthGetParams,
@@ -109,7 +110,7 @@ export class HostAPI {
     promptStatus: (params: SessionPromptStatusParams) => Promise<SessionPromptStatusResult>;
     usageSummary: (params: SessionsUsageSummaryParams) => Promise<SessionsUsageSummaryResult>;
     stop: (params: SessionTargetParams) => Promise<Record<string, never>>;
-    archive: (params: SessionTargetParams) => Promise<SessionStatus>;
+    archive: (params: SessionArchiveParams) => Promise<SessionStatus>;
     unarchive: (params: SessionTargetParams) => Promise<SessionStatus>;
     status: (params: SessionTargetParams) => Promise<SessionStatus>;
     events: (params: SessionEventsParams) => Promise<SessionEvent[]>;
