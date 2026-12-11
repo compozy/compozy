@@ -3,11 +3,17 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/ui/a2ui"
 )
+
+// surfaceReplayPageSize bounds one durable surface event page read. The
+// replay loop stops on a short page, so the limit and the termination check
+// read the same value.
+const surfaceReplayPageSize = 500
 
 func (m *Manager) surfaceCache(sessionID string) *surfaceSessionState {
 	m.surfacesMu.Lock()
@@ -41,7 +47,7 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 	cached := m.surfaceCache(sessionID)
 	validator, err := a2ui.NewValidator()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("session: prepare surface validator for %q: %w", sessionID, err)
 	}
 	state := &surfaceSessionState{
 		surfaces: make(map[string]*a2ui.Surface, len(cached.surfaces)),
@@ -56,11 +62,11 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 			Type:          a2ui.SurfaceEventType,
 			AfterSequence: after,
 			Forward:       true,
-			Limit:         500,
+			Limit:         surfaceReplayPageSize,
 			Archive:       store.EventArchiveUnarchived,
 		})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("session: replay surface events for %q: %w", sessionID, err)
 		}
 		if len(events) == 0 {
 			break
@@ -88,7 +94,7 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 			state.surfaces = next
 			touched[envelope.SurfaceID] = struct{}{}
 		}
-		if len(events) < 500 {
+		if len(events) < surfaceReplayPageSize {
 			break
 		}
 	}
@@ -107,6 +113,10 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 		}
 	}
 	state.through = highWater
+	// The replayed snapshot is the authoritative folded state, so it seeds the
+	// next read instead of folding the same history again. A clear or a rewind
+	// drops the cache entry, and the archived suffix never replays.
+	m.storeSurfaceState(sessionID, state.surfaces, state.through)
 	m.surfacesMu.Lock()
 	m.surfacesHighWater = highWater
 	m.surfacesMu.Unlock()
