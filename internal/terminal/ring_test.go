@@ -28,6 +28,15 @@ func TestRingReplayContract(t *testing.T) {
 			t.Fatalf("ring head = %q, want ESC or text after a complete escape", got)
 		}
 
+		for _, payload := range []string{"\x1b]9;foo\nbar\x07ok", "\x1bPfoo\nbar\x1b\\ok"} {
+			ring := NewRing(len(payload))
+			ring.Append([]byte("x" + payload))
+			got, _ := ring.Snapshot()
+			if string(got) != payload {
+				t.Fatalf("trim split a control sequence: got %q, want %q", got, payload)
+			}
+		}
+
 		incomplete := NewRing(4)
 		incomplete.Append([]byte("\x1b]unterminated"))
 		got, _ = incomplete.Snapshot()

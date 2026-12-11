@@ -1434,6 +1434,43 @@ func TestManagerCwdAndShell(t *testing.T) {
 func TestSessionTailReadContract(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should filter retained text before grep and byte limits on snapshots and cursor reads", func(t *testing.T) {
+		t.Parallel()
+		const secret = "terminal-tail-fixture-credential"
+		const start = "\x1b[32mready\x1b[0m"
+		s := &session{ring: NewRing(8192)}
+		_, cursor := s.ring.Append([]byte("skip\n"))
+		s.ring.Append([]byte(start + "\n" + secret + "€\n"))
+		_, seq := s.ring.Append([]byte("end"))
+		t.Cleanup(redact.RegisterDynamicSecret(secret))
+		check := func(options ReadOptions, want string, truncated bool) {
+			t.Helper()
+			result, err := s.readTail(options)
+			if err != nil || result.Content != want || result.Seq != seq || result.Truncated != truncated ||
+				!result.Untrusted {
+				t.Fatalf("readTail(%+v) content differs from %q, error = %v", options, want, err)
+			}
+		}
+		check(ReadOptions{}, "skip\n"+start+"\n"+redact.Marker+"€\nend", false)
+		check(ReadOptions{SinceSeq: cursor}, start+"\n"+redact.Marker+"€\nend", false)
+		check(ReadOptions{Grep: "REDACTED", MaxBytes: 2}, "", true)
+		check(ReadOptions{Grep: "REDACTED"}, redact.Marker+"€", false)
+		check(ReadOptions{SinceSeq: cursor, Grep: "absent"}, "0 matches of 3 lines", false)
+	})
+
+	t.Run("Should recognize both C1 encodings and preserve a redacted input segment", func(t *testing.T) {
+		t.Parallel()
+		s := &session{ring: NewRing(8192)}
+		s.ring.Append([]byte("a\x9d7;hidden\x9cb\u0090hidden\u009cc\x1b]8;;url\aok\x1b]8;;\a"))
+		s.ring.AppendRedactedInput(5)
+		_, seq := s.ring.Append([]byte("\x1bPdrop\x1b\\after"))
+		got, err := s.readTail(ReadOptions{})
+		if err != nil || got.Seq != seq || got.Content != "abcokhidden input · 5 charactersafter" ||
+			len(got.Segments) != 3 || got.Segments[1] != RedactedInputMarker(5) {
+			t.Fatalf("filtered tail = %+v, error = %v", got, err)
+		}
+	})
+
 	t.Run("Should select rendered PTY lines while preserving raw tail bytes", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())

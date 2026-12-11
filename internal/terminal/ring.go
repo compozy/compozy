@@ -244,8 +244,20 @@ func safeTrimIndex(data []byte, minimum int) int {
 			}
 		}
 	}
-	if newline := bytes.IndexByte(data[cut:min(cut+256, len(data))], '\n'); newline >= 0 {
-		return cut + newline + 1
+	window := data[cut:min(cut+256, len(data))]
+	if newline := bytes.IndexByte(window, '\n'); newline >= 0 {
+		escape := bytes.IndexByte(window[:newline], 0x1b)
+		if escape < 0 {
+			return cut + newline + 1
+		}
+		// OSC and DCS payloads can contain line breaks. Only split ordinary text.
+		var state byte
+		for i := escape; i < len(window); i++ {
+			state = nextEscapeState(state, window[i])
+			if state == 0 && window[i] == '\n' {
+				return cut + i + 1
+			}
+		}
 	}
 	return cut
 }

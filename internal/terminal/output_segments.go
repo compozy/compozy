@@ -26,6 +26,9 @@ func RenderOutputSegment(segment OutputSegment) string {
 }
 
 func RenderOutputSegments(segments []OutputSegment) string {
+	if len(segments) == 1 {
+		return RenderOutputSegment(segments[0])
+	}
 	var rendered strings.Builder
 	for _, segment := range segments {
 		rendered.WriteString(RenderOutputSegment(segment))

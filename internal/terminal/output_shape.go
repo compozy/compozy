@@ -12,11 +12,11 @@ const defaultExecOutputBytes = 16 * 1024
 
 func shapeOutput(content []byte, shape OutputShape) (string, bool, error) {
 	if shape.Grep != "" {
-		var err error
-		content, err = grepOutput(content, shape.Grep)
+		matched, err := grepOutput(string(content), shape.Grep)
 		if err != nil {
 			return "", false, err
 		}
+		content = []byte(matched)
 	}
 	maximum := shape.MaxBytes
 	if maximum <= 0 {
@@ -39,22 +39,27 @@ func shapeOutput(content []byte, shape OutputShape) (string, bool, error) {
 	}
 }
 
-func grepOutput(content []byte, pattern string) ([]byte, error) {
+func grepOutput(content string, pattern string) (string, error) {
 	expression, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("terminal grep pattern is invalid: %w", errors.Join(ErrUnsupported, err))
+		return "", fmt.Errorf("terminal grep pattern is invalid: %w", errors.Join(ErrUnsupported, err))
 	}
-	lines := strings.Split(string(content), "\n")
-	matches := make([]string, 0)
-	for _, line := range lines {
+	var matches []string
+	var lines int
+	for line := range strings.SplitSeq(content, "\n") {
+		lines++
 		if expression.MatchString(line) {
 			matches = append(matches, line)
 		}
 	}
-	if len(matches) == 0 {
-		return []byte(fmt.Sprintf("0 matches of %d lines", len(lines))), nil
+	switch len(matches) {
+	case 0:
+		return fmt.Sprintf("0 matches of %d lines", lines), nil
+	case 1:
+		// The result may outlive the entire retained terminal buffer.
+		return strings.Clone(matches[0]), nil
 	}
-	return []byte(strings.Join(matches, "\n")), nil
+	return strings.Join(matches, "\n"), nil
 }
 
 func elidedTail(content []byte, maximum int) string {
