@@ -71,7 +71,7 @@ func (g *LoopRepo) ResumeWait(
 		if err := claimAndResolveWait(ctx, exec, mutation, wait, outputRef); err != nil {
 			return err
 		}
-		resumed, err := g.completeWaitResume(ctx, exec, mutation, run, wait, outputRef)
+		resumed, err := g.completeWaitResume(ctx, exec, mutation, run, wait)
 		if err != nil {
 			return err
 		}
@@ -92,7 +92,6 @@ func (g *LoopRepo) completeWaitResume(
 	mutation looppkg.WaitResumeMutation,
 	run looppkg.Run,
 	wait looppkg.NodeWait,
-	outputRef string,
 ) (looppkg.WaitResumeResult, error) {
 	parkedFor := max(mutation.RequestedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
 	if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
