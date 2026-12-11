@@ -23,8 +23,8 @@ function UnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () =>
       <Separator
         className="min-w-0 flex-1 gap-2"
         label={`New entries · ${count} unread`}
-        labelClassName="text-fg tabular-nums"
-        lineClassName="bg-line-strong"
+        labelClassName="text-brand-cyan tabular-nums"
+        lineClassName="bg-brand-cyan/35"
       />
       <button
         className="shrink-0 rounded-xs px-1 text-micro text-subtle outline-none hover:text-fg focus-visible:shadow-focus-ring"

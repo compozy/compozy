@@ -209,6 +209,56 @@ describe("feed block [UT-046]", () => {
     expect(feed.sendEvent).toHaveBeenCalledWith("focus", [{ block: "messages", read_through: 23 }]);
   });
 
+  it("Should combine a member and a matching kind independently, even during search", () => {
+    const feed = renderFeed(
+      messagesFeed([{ number: 1, author: "done", kind: "done", text: "Ready to review" }], {
+        filters: [
+          { id: "kind:done", label: "Done" },
+          { id: "member:done", label: "done" },
+        ],
+      })
+    );
+
+    fireEvent.click(within(feed.viewport()).getByRole("button", { name: "done" }));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [
+      { block: "messages", filters: ["member:done"] },
+    ]);
+    fireEvent.click(screen.getByTestId("panel-feed-search-open"));
+    const kind = screen.getByRole("button", { name: "Done" });
+    fireEvent.click(kind);
+    expect(kind).toHaveAttribute("aria-pressed", "true");
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [
+      { block: "messages", filters: ["member:done", "kind:done"] },
+    ]);
+    expect(screen.getByTestId("panel-feed-filter-bar")).toHaveTextContent("@done · Done");
+    fireEvent.click(kind);
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [
+      { block: "messages", filters: ["member:done"] },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [{ block: "messages", filters: [] }]);
+  });
+
+  it("Should clear a previous search even when Escape follows the clear button immediately", () => {
+    vi.useFakeTimers();
+    const feed = renderFeed(messagesFeed(feedItems(1, 4)));
+    const trigger = screen.getByTestId("panel-feed-search-open");
+    fireEvent.click(trigger);
+    const box = screen.getByRole("searchbox", { name: "Search" });
+    fireEvent.change(box, { target: { value: "Entry" } });
+    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [
+      { block: "messages", query: "Entry" },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search field" }));
+    fireEvent.keyDown(box, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [{ block: "messages", query: "" }]);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
   it("Should send filter and search as program events, mark matches and show the program's count", () => {
     vi.useFakeTimers();
     const feed = renderFeed(messagesFeed(feedItems(1, 6)));
