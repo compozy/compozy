@@ -140,6 +140,48 @@ func TestBuildCatalogWithinBudgetPreservesEverySkillIdentityAndStructure(t *test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
+			// Compare every boundary against actual rendered text. Short
+			// descriptions expose their last escaped runes all at once.
+			descriptions := []string{
+				"",
+				"<",
+				">&",
+				"🚀\n&",
+				"文<>&",
+				"a界b<c&d>",
+				strings.Repeat("é", 196) + "<&>x",
+				strings.Repeat("y", 204),
+			}
+			mixed := make([]*Skill, len(descriptions))
+			for i, description := range descriptions {
+				mixed[i] = &Skill{
+					Enabled: true,
+					Meta:    SkillMeta{Name: fmt.Sprintf(` z&"名<%d> `, len(descriptions)-i), Description: description},
+				}
+			}
+			var candidates []string
+			for limit := 0; limit <= catalogDescriptionLimit; limit++ {
+				short := make([]*Skill, len(mixed))
+				for i, skill := range mixed {
+					adjusted := *skill
+					adjusted.Meta.Description = truncateCatalogDescriptionToLimit(descriptions[i], limit)
+					short[i] = &adjusted
+				}
+				candidates = append(candidates, test.unbounded(short))
+			}
+			maxRunes := utf8.RuneCountInString(candidates[catalogDescriptionLimit])
+			index := -1
+			want := ""
+			for budget := utf8.RuneCountInString(candidates[0]) - 1; budget <= maxRunes+1; budget++ {
+				for index+1 < len(candidates) && utf8.RuneCountInString(candidates[index+1]) <= budget {
+					index++
+					want = candidates[index]
+				}
+				if got := test.bounded(mixed, budget); got != want {
+					t.Fatalf("budget %d, expected limit %d: got %q, want %q", budget, index, got, want)
+				}
+			}
+
 			const budget = 16_000
 			unbounded := test.unbounded(skills)
 			if got := utf8.RuneCountInString(unbounded); got <= budget {
