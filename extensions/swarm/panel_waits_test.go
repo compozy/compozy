@@ -37,7 +37,7 @@ func testPanelWaits(t *testing.T) {
 	}
 	evidence := rows[0].Detail
 	if len(evidence) != 4 || evidence[0].ID != "wait-targets-api" ||
-		!slices.Equal(waitNames(evidence[0]), []string{"qa"}) ||
+		!slices.Equal(waitNames(&evidence[0]), []string{"qa"}) ||
 		evidence[1].ID != "wait-report-api" || len(evidence[1].Spans) != 2 ||
 		evidence[1].Spans[0].Type != panelSpanTab || evidence[1].Spans[0].ID != messagesTab ||
 		evidence[1].Spans[0].Ref != "12" || strings.TrimSpace(evidence[1].Spans[1].Text) != "@checks verify @qa" ||
@@ -46,17 +46,17 @@ func testPanelWaits(t *testing.T) {
 	}
 	for _, row := range rows[:2] {
 		if len(row.Detail) != 4 || row.Detail[3].ID != "wait-cycle-"+row.Title ||
-			!slices.Equal(waitNames(row.Detail[3]), []string{"api", "qa"}) {
+			!slices.Equal(waitNames(&row.Detail[3]), []string{"api", "qa"}) {
 			t.Fatalf("missing mutual reports for %s: %+v", row.Title, row.Detail)
 		}
 	}
-	if len(rows[2].Detail) != 3 || !slices.Equal(waitNames(rows[2].Detail[0]), []string{"api"}) {
+	if len(rows[2].Detail) != 3 || !slices.Equal(waitNames(&rows[2].Detail[0]), []string{"api"}) {
 		t.Fatalf("outside reporter joined the cycle: %+v", rows[2])
 	}
 	assertWaitLifecycle(t, c, id)
 }
 
-func waitNames(block contracts.PanelBlock) []string {
+func waitNames(block *contracts.PanelBlock) []string {
 	var names []string
 	for _, span := range block.Spans {
 		if span.Type == panelSpanMention {
@@ -72,7 +72,9 @@ func panelWaitRows(t *testing.T, c call, id string) []contracts.PanelRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, block := range panelOverview(status, operatorAttention(status)) {
+	blocks := panelOverview(status, operatorAttention(status))
+	for i := range blocks {
+		block := &blocks[i]
 		if block.ID == waitingChainID && len(block.Groups) == 1 {
 			return block.Groups[0].Rows
 		}
