@@ -41,6 +41,7 @@ export function usePanelGraphBlock(block: PanelBlock) {
     layout: layoutPanelGraph(nodes, placement, selection.selection),
     label: block.table_label?.trim() || "Links between nodes",
     measureRef,
+    canvasWidth: bounds.width,
     onOpenSession,
   };
 }
