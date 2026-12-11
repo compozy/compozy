@@ -1,0 +1,89 @@
+package config
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: a context-aware load stops at the next layer boundary once the caller's context
+	// is canceled, and never returns a successful snapshot for a canceled request.
+	// Owner: config loading; canonical suite: config_load_test.go.
+	t.Run("Should refuse a canceled context before reading any layer", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := configLoadTestHome(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
+			t.Fatalf("LoadForHomeContext(canceled) error = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("Should stop between layers when the context is canceled mid-load", func(t *testing.T) {
+		t.Parallel()
+
+		// The loader checks the context before every layer, so a context that reports cancellation
+		// at a later check proves the load stops between layers instead of running to completion.
+		homePaths := configLoadTestHome(t)
+		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 4}
+		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
+			t.Fatalf("LoadForHomeContext(canceled mid-load) error = %v, want context.Canceled", err)
+		}
+		if ctx.checks < 4 {
+			t.Fatalf("LoadForHomeContext() context checks = %d, want the load to reach the later layer", ctx.checks)
+		}
+	})
+
+	t.Run("Should still load when the context is live", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := configLoadTestHome(t)
+		cfg, err := LoadForHomeContext(t.Context(), homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHomeContext() error = %v", err)
+		}
+		if cfg.Defaults.Agent != DefaultAgentName {
+			t.Fatalf("LoadForHomeContext().Defaults.Agent = %q, want %q", cfg.Defaults.Agent, DefaultAgentName)
+		}
+	})
+}
+
+// cancelAfterChecksContext reports cancellation once the loader has observed the context at least
+// limit times, so a test can pin which layer boundary observes the cancellation.
+type cancelAfterChecksContext struct {
+	context.Context
+	mu     sync.Mutex
+	checks int
+	limit  int
+}
+
+func (c *cancelAfterChecksContext) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.checks++
+	if c.checks >= c.limit {
+		return context.Canceled
+	}
+	return nil
+}
+
+func configLoadTestHome(t *testing.T) HomePaths {
+	t.Helper()
+
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) error = %v", home, err)
+	}
+	homePaths, err := ResolveHomePathsFrom(home)
+	if err != nil {
+		t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+	}
+	return homePaths
+}

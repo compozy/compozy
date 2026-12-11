@@ -104,6 +104,7 @@ func Load(opts ...LoadOption) (Config, error) {
 	}
 
 	return loadWithHome(
+		context.Background(),
 		homePaths,
 		workspaceRoot,
 		options.profileName,
@@ -131,6 +132,13 @@ func LoadForHomeContext(ctx context.Context, homePaths HomePaths, opts ...LoadOp
 		}
 	}
 
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return Config{}, err
+	}
+
 	workspaceRoot, err := resolveWorkspaceRoot(options.workspaceRoot)
 	if err != nil {
 		return Config{}, err
@@ -145,14 +153,12 @@ func LoadForHomeContext(ctx context.Context, homePaths HomePaths, opts ...LoadOp
 		lookup = layeredEnvLookup(processEnvLookup, dotenvLookup)
 	}
 
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if err := ctx.Err(); err != nil {
 		return Config{}, err
 	}
 
 	return loadWithHome(
+		ctx,
 		homePaths,
 		workspaceRoot,
 		options.profileName,
@@ -164,6 +170,7 @@ func LoadForHomeContext(ctx context.Context, homePaths HomePaths, opts ...LoadOp
 }
 
 func loadWithHome(
+	ctx context.Context,
 	homePaths HomePaths,
 	workspaceRoot string,
 	profileName string,
@@ -172,6 +179,9 @@ func loadWithHome(
 	lookup envLookup,
 	warning func(string, bool),
 ) (Config, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	cfg := DefaultWithHome(homePaths)
 	cfg.WindowManager.retiredKeyWarning = windowManagerWarningOnce(warning)
 	// The daemon applies the same layer at boot, so config inspection reports what it exports with. Process
@@ -180,50 +190,15 @@ func loadWithHome(
 		value, _ := processEnvLookup(key)
 		return value
 	})
-	if err := ApplyConfigOverlayFile(homePaths.ConfigFile, &cfg); err != nil {
-		return Config{}, fmt.Errorf("load global config: %w", err)
-	}
-	if err := ApplyConfigMCPSidecarFile(globalMCPJSONFile(homePaths), &cfg); err != nil {
-		return Config{}, fmt.Errorf("load global MCP JSON: %w", err)
-	}
-	profileName = strings.TrimSpace(profileName)
-	if profileName != "" {
-		if err := ValidateResourceProfileName(profileName); err != nil {
-			return Config{}, fmt.Errorf("load profile config: %w", err)
-		}
-		if err := applyProfileConfigOverlayFile(
-			profileConfigFile(homePaths, profileName),
-			&cfg,
-			RoleFieldSourceProfile,
-		); err != nil {
-			return Config{}, fmt.Errorf("load profile config: %w", err)
-		}
-		if err := ApplyConfigMCPSidecarFile(profileMCPJSONFile(homePaths, profileName), &cfg); err != nil {
-			return Config{}, fmt.Errorf("load profile MCP JSON: %w", err)
-		}
-	}
-	if !skipWorkspaceOverlayFiles && hasDistinctWorkspaceOverlay(homePaths, workspaceRoot) {
-		if err := applyWorkspaceConfigOverlayFile(workspaceConfigFile(workspaceRoot), &cfg); err != nil {
-			return Config{}, fmt.Errorf("load workspace config: %w", err)
-		}
-		if err := ApplyConfigMCPSidecarFile(workspaceMCPJSONFile(workspaceRoot), &cfg); err != nil {
-			return Config{}, fmt.Errorf("load workspace MCP JSON: %w", err)
-		}
-		if profileName != "" {
-			if err := applyProfileConfigOverlayFile(
-				workspaceProfileConfigFile(workspaceRoot, profileName),
-				&cfg,
-				RoleFieldSourceWorkspaceProfile,
-			); err != nil {
-				return Config{}, fmt.Errorf("load workspace profile config: %w", err)
-			}
-			if err := ApplyConfigMCPSidecarFile(
-				workspaceProfileMCPJSONFile(workspaceRoot, profileName),
-				&cfg,
-			); err != nil {
-				return Config{}, fmt.Errorf("load workspace profile MCP JSON: %w", err)
-			}
-		}
+	if err := applyConfigLayers(
+		ctx,
+		&cfg,
+		homePaths,
+		workspaceRoot,
+		profileName,
+		skipWorkspaceOverlayFiles,
+	); err != nil {
+		return Config{}, err
 	}
 	if err := normalizeConfigPaths(&cfg); err != nil {
 		return Config{}, err
@@ -254,4 +229,97 @@ func windowManagerWarningOnce(warning func(string, bool)) func(string, bool) {
 		seen[key] = true
 		warning(key, translated)
 	}
+}
+
+// applyConfigLayers overlays the global, profile, workspace and workspace-profile layers onto cfg.
+// It checks the caller's context before every layer, so a canceled request stops at the next
+// boundary instead of running the remaining reads to completion.
+func applyConfigLayers(
+	ctx context.Context,
+	cfg *Config,
+	homePaths HomePaths,
+	workspaceRoot string,
+	profileName string,
+	skipWorkspaceOverlayFiles bool,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := ApplyConfigOverlayFile(homePaths.ConfigFile, cfg); err != nil {
+		return fmt.Errorf("load global config: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := ApplyConfigMCPSidecarFile(globalMCPJSONFile(homePaths), cfg); err != nil {
+		return fmt.Errorf("load global MCP JSON: %w", err)
+	}
+	profileName = strings.TrimSpace(profileName)
+	if profileName != "" {
+		if err := ValidateResourceProfileName(profileName); err != nil {
+			return fmt.Errorf("load profile config: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := applyProfileConfigOverlayFile(
+			profileConfigFile(homePaths, profileName),
+			cfg,
+			RoleFieldSourceProfile,
+		); err != nil {
+			return fmt.Errorf("load profile config: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := ApplyConfigMCPSidecarFile(profileMCPJSONFile(homePaths, profileName), cfg); err != nil {
+			return fmt.Errorf("load profile MCP JSON: %w", err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if skipWorkspaceOverlayFiles || !hasDistinctWorkspaceOverlay(homePaths, workspaceRoot) {
+		return nil
+	}
+	return applyWorkspaceConfigLayers(ctx, cfg, workspaceRoot, profileName)
+}
+
+// applyWorkspaceConfigLayers overlays the workspace and workspace-profile layers onto cfg, checking
+// the caller's context before every layer.
+func applyWorkspaceConfigLayers(
+	ctx context.Context,
+	cfg *Config,
+	workspaceRoot string,
+	profileName string,
+) error {
+	if err := applyWorkspaceConfigOverlayFile(workspaceConfigFile(workspaceRoot), cfg); err != nil {
+		return fmt.Errorf("load workspace config: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := ApplyConfigMCPSidecarFile(workspaceMCPJSONFile(workspaceRoot), cfg); err != nil {
+		return fmt.Errorf("load workspace MCP JSON: %w", err)
+	}
+	if strings.TrimSpace(profileName) == "" {
+		return nil
+	}
+	if err := applyProfileConfigOverlayFile(
+		workspaceProfileConfigFile(workspaceRoot, profileName),
+		cfg,
+		RoleFieldSourceWorkspaceProfile,
+	); err != nil {
+		return fmt.Errorf("load workspace profile config: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := ApplyConfigMCPSidecarFile(
+		workspaceProfileMCPJSONFile(workspaceRoot, profileName),
+		cfg,
+	); err != nil {
+		return fmt.Errorf("load workspace profile MCP JSON: %w", err)
+	}
+	return nil
 }
