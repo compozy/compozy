@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
+import { cancelQueuedSessionPrompt } from "@/systems/session/adapters/session-input-api";
 import { submitSurfaceAction } from "@/systems/session/adapters/surface-action-api";
 import { SessionSurfaceScopeProvider } from "../surface-scope";
 import { SessionThreadReadOnlyProvider } from "../../session-thread-read-only-provider";
@@ -11,6 +12,10 @@ import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
 
 vi.mock("@/systems/session/adapters/surface-action-api", () => ({
   submitSurfaceAction: vi.fn(),
+}));
+
+vi.mock("@/systems/session/adapters/session-input-api", () => ({
+  cancelQueuedSessionPrompt: vi.fn(),
 }));
 
 // Suite: the A2UI surface renderer over the closed compozy/ui/v1 catalog.
@@ -436,6 +441,39 @@ describe("SessionSurfacePart", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
   });
 
+  it("Should keep a field the server never carried when it replaces an ancestor", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["input", "text"] },
+      { id: "input", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={payload({ components, data_model: { note: "a" } })} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    // The operator fills a field the server model never carried.
+    const input = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(input, { target: { value: "Bia" } });
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { note: "a", constructor: "changed" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
+  });
+
   it("Should keep an unrelated edit when the server changes an empty key", async () => {
     const components: SurfacePayload["components"] = [
       { id: "root", component: "Column", children: ["input", "text"] },
@@ -507,5 +545,68 @@ describe("SessionSurfacePart", () => {
     // The key the server removed stays removed: the replacement of the model
     // must not carry it back.
     expect(screen.getByRole("textbox", { name: "Extra" })).toHaveValue("");
+  });
+
+  it("Should keep a newer submission identity when an earlier cancellation settles", async () => {
+    let releaseCancel: (() => void) | undefined;
+    vi.mocked(cancelQueuedSessionPrompt).mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          releaseCancel = resolve;
+        })
+    );
+    vi.mocked(submitSurfaceAction)
+      .mockResolvedValueOnce({
+        status: "queued",
+        delivery: "queued",
+        idempotency_key: "key-a",
+        message_id: "message-a",
+        queue_entry_id: "entry-a",
+        queue_position: 1,
+        replayed: false,
+      })
+      .mockRejectedValueOnce(new Error("network lost"));
+
+    const data = payload({
+      components: [
+        { id: "root", component: "Column", children: ["button"] },
+        {
+          id: "button",
+          component: "Button",
+          child: "label",
+          action: { event: { name: "confirm", context: {} } },
+        },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    // Action A queues and can be cancelled.
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getByText(/queued/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(cancelQueuedSessionPrompt).toHaveBeenCalled());
+
+    // Action B is dispatched while A's cancellation is still in flight, and
+    // fails with an unknown outcome, so it keeps its identity for a retry.
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getByText("Action not queued")).toBeInTheDocument());
+    const second = vi.mocked(submitSurfaceAction).mock.calls[1][3];
+
+    // A's cancellation settles after B is already the owner of the store.
+    await act(async () => releaseCancel?.());
+    await waitFor(() => expect(screen.getByText("Action not queued")).toBeInTheDocument());
+
+    // The retry of B replays B's own identity, never a new key.
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(submitSurfaceAction).toHaveBeenCalledTimes(3));
+    const third = vi.mocked(submitSurfaceAction).mock.calls[2][3];
+    expect(third.idempotency_key).toBe(second.idempotency_key);
+    expect(third.action.action.timestamp).toBe(second.action.action.timestamp);
   });
 });

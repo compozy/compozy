@@ -129,14 +129,15 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
 
   const cancelQueued = () => {
     if (!scope || !canDispatch || action.kind !== "queued" || !action.queueEntryId) return;
+    const queueEntryId = action.queueEntryId;
     void cancelQueuedSessionPrompt(
       scope.workspaceId,
       scope.sessionId,
-      action.queueEntryId,
+      queueEntryId,
       undefined,
       scope.computerId
     )
-      .then(() => store.trigger.actionReset())
+      .then(() => store.trigger.actionReset({ queueEntryId }))
       .catch((error: unknown) => {
         store.trigger.actionFailed({
           name: action.name,

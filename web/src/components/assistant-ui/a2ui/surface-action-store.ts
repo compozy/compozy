@@ -34,8 +34,8 @@ type SurfaceActionEvents = {
   actionExpired: { name: string };
   /** The submission failed and its outcome is unknown. */
   actionFailed: { name: string; message: string };
-  /** The card returns to its resting state. */
-  actionReset: Record<never, never>;
+  /** The card returns to its resting state, for the cancelled queue entry. */
+  actionReset: { queueEntryId: string };
 };
 
 /**
@@ -79,11 +79,19 @@ export const surfaceActionLogic = createStoreLogic<SurfaceActionContext, Surface
       signature: context.signature,
       submission: context.submission,
     }),
-    actionReset: _context => ({
-      action: { kind: "idle" },
-      signature: null,
-      submission: null,
-    }),
+    actionReset: (context, event) => {
+      // The reset belongs to the cancelled queue entry. A newer action owns
+      // the store now, so its retained identity must survive: a later retry of
+      // that action replays its own key instead of a new one.
+      if (context.action.kind !== "queued" || context.action.queueEntryId !== event.queueEntryId) {
+        return undefined;
+      }
+      return {
+        action: { kind: "idle" },
+        signature: null,
+        submission: null,
+      };
+    },
   },
 });
 

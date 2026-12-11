@@ -116,7 +116,7 @@ function diffDataModel(
         // the server's new value for this key and the local value elsewhere.
         updates.push({
           path,
-          value: rebuildWithServerValue(local, next, key, childNext),
+          value: rebuildWithServerValue(local, next, previous, key, childNext),
         });
         return;
       }
@@ -125,7 +125,7 @@ function diffDataModel(
         // a null leaf as a deletion, so the parent object is replaced instead.
         updates.push({
           path,
-          value: rebuildWithServerValue(local, next, key, childNext),
+          value: rebuildWithServerValue(local, next, previous, key, childNext),
         });
         return;
       }
@@ -158,10 +158,12 @@ function localValue(local: unknown, key: string): unknown {
 function rebuildWithServerValue(
   local: unknown,
   server: unknown,
+  previousServer: unknown,
   changedKey: string,
   changedValue: unknown
 ): unknown {
   if (!isPlainObject(local) || !isPlainObject(server)) return cloneJSON(server);
+  const previousKeys = isPlainObject(previousServer) ? previousServer : {};
   // The live model can still hold a key the server removed, so the rebuilt
   // object starts from the server's key set. A removed key never returns.
   const entries: [string, unknown][] = [];
@@ -179,6 +181,13 @@ function rebuildWithServerValue(
         ? cloneJSON(local[key])
         : cloneJSON(server[key]),
     ]);
+  }
+  // A key the server never carried is the operator's own: it stays, so a form
+  // field the operator filled in is not lost by an unrelated server change.
+  for (const key of Object.keys(local)) {
+    if (key in server) continue;
+    if (Object.prototype.hasOwnProperty.call(previousKeys, key)) continue;
+    entries.push([key, cloneJSON(local[key])]);
   }
   // `fromEntries` defines the keys instead of assigning them, so a forbidden
   // key stays an inert own property rather than changing the prototype.
