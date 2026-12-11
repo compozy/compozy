@@ -412,6 +412,26 @@ describe("visualization block renderers", () => {
     expect(within(details).getByRole("button", { name: "Pin event" })).toBeVisible();
   });
 
+  it("Should inspect roster members from lanes and a selected link without opening a session", async () => {
+    const inspectMember = vi.fn();
+    const onOpenSession = vi.fn();
+    renderBlocks([ACTIVITY_VIEWS], {
+      inspectMember,
+      memberSessionId: name => (name === "api" ? "session-api" : undefined),
+      onOpenSession,
+    });
+    const lane = screen.getByRole("button", { name: "Inspect API" });
+    fireEvent.click(lane);
+    expect(inspectMember).toHaveBeenCalledWith("session-api", lane);
+    fireEvent.click(screen.getByRole("button", { name: "Graph" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Web to API, 5 mentions" }));
+    const member = screen.getByRole("button", { name: "Inspect API" });
+    fireEvent.click(member);
+    expect(inspectMember).toHaveBeenLastCalledWith("session-api", member);
+    expect(screen.queryByRole("button", { name: "Inspect Web" })).not.toBeInTheDocument();
+    expect(onOpenSession).not.toHaveBeenCalled();
+  });
+
   it("Should open only the pinned turn's own marks and move focus without a replay request", () => {
     const sendEvent = vi.fn();
     renderBlocks([ACTIVITY_VIEWS], { sendEvent });
