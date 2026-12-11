@@ -24,6 +24,7 @@ import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
 import { PanelBlockBoundary } from "./blocks/panel-block-states";
+import { WorkViewsContext } from "./overview/work-views";
 import { SessionPanelFrame } from "./session-panel-frame";
 import { SessionPanelLinksContext } from "./session-panel-links";
 import {
@@ -125,6 +126,13 @@ export function PanelHostBody({
   currentTab: PanelTab | undefined;
   citationKey: string | number | undefined;
 }) {
+  const views = use(WorkViewsContext);
+  // The feed cancels the standard body gutters. Only assignment overviews need extra room.
+  const workOverview =
+    views &&
+    currentTab?.id === "overview" &&
+    currentTab.blocks.some(block => block.type === "section" && block.id === "assignments") &&
+    !currentTab.blocks.some(block => block.type === "feed");
   const showMembers = currentTab ? hasRosterList(currentTab.blocks) : false;
   // A tab of rich visualizations reads as a story: a larger sentence, wider padding, 28 px
   // sections and no dividers (`_uiux.md` density calibration). The blocks decide, never the name.
@@ -135,7 +143,10 @@ export function PanelHostBody({
         "flex min-w-0 flex-1 flex-col",
         story
           ? "@container/panel-body gap-7 px-4 py-5 @min-[26rem]/panel-body:px-6 [&>[data-slot=panel-text-block]:first-child_span]:text-body"
-          : "gap-3 px-4 py-3"
+          : "gap-3 px-4 py-3",
+        workOverview &&
+          !story &&
+          "gap-5 py-4 @min-[30rem]/work-panel:px-6 [&>[data-slot=panel-text-block]>span]:text-meta [&>[data-slot=panel-text-block]>span]:text-muted-foreground"
       )}
       data-density={story ? "story" : undefined}
       data-revision={revision}
