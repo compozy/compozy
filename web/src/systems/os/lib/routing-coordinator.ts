@@ -388,11 +388,7 @@ export class RoutingCoordinator {
     return landed;
   }
 
-  /**
-   * In-place session/instance switch from inside a window (sidebar rows). The ≤1-window-per-
-   * instance invariant wins: a target instance with a live window is activated and reconciled
-   * to the target route; otherwise this window is re-keyed. One history entry follows.
-   */
+  /** Activate the target's existing window or re-key this one. Each switch owns one entry. */
   async userRetarget(
     windowId: string,
     target: { app: OsOpenTarget["app"]; instanceKey: string; route: OsWindowRoute }
@@ -400,35 +396,38 @@ export class RoutingCoordinator {
     const state = this.manager.getState();
     const win = state.windows[windowId];
     if (!win) return false;
-    // Another session, or another page of it; a search-only change (the board drawer) is not.
-    if (win.instanceKey !== target.instanceKey || win.route.pathname !== target.route.pathname) {
-      requestActivatedComposer(target.app, target.instanceKey);
-    }
+    const searchOnly =
+      win.instanceKey === target.instanceKey && win.route.pathname === target.route.pathname;
+    if (!searchOnly) requestActivatedComposer(target.app, target.instanceKey);
     const retargetToken = ++this.nextUserRetargetToken;
-    const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], {
-      app: target.app,
-      instanceKey: target.instanceKey,
-    });
-    if (existing && existing.id !== windowId) {
-      if (sameOsWindowRoute(existing.route, target.route)) {
-        return this.userActivateWindow(existing.id);
-      }
-      const outcome = this.manager.openOrFocus(target);
-      if (!(await outcome.completion)) return false;
-      if (retargetToken === this.nextUserRetargetToken) this.pushRoute(target.route);
-      return true;
+    const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], target);
+    if (existing && sameOsWindowRoute(existing.route, target.route)) {
+      return existing.id === windowId || this.userActivateWindow(existing.id);
     }
-    if (existing && existing.id === windowId) {
-      if (sameOsWindowRoute(win.route, target.route)) return true;
-      const navigated = this.manager.navigateWindow(windowId, target.route);
-      if (!(await navigated.completion)) return false;
-      if (retargetToken === this.nextUserRetargetToken) this.pushRoute(target.route);
-      return true;
+    const sameWindow = existing?.id === windowId;
+    const outcome = !existing
+      ? this.manager.retargetWindow(windowId, target.instanceKey, target.route)
+      : sameWindow
+        ? this.manager.navigateWindow(windowId, target.route)
+        : this.manager.openOrFocus(target);
+
+    // An accepted search change can already be on screen. Back must see the
+    // entry for that change even if the daemon has yet to acknowledge it.
+    const view = this.manager.getState();
+    const projected =
+      sameWindow &&
+      searchOnly &&
+      outcome.accepted &&
+      view.focusedId === windowId &&
+      sameOsWindowRoute(focusedRouteOrDesktop(view), target.route);
+    if (projected) this.pushRoute(target.route);
+    const applied = await outcome.completion;
+    if (retargetToken !== this.nextUserRetargetToken) return applied;
+    if (applied && !projected) this.pushRoute(target.route);
+    if (!applied && projected && sameOsWindowRoute(this.currentRoute, target.route)) {
+      this.reportAuthoritativeState();
     }
-    const outcome = this.manager.retargetWindow(windowId, target.instanceKey, target.route);
-    if (!(await outcome.completion)) return false;
-    if (retargetToken === this.nextUserRetargetToken) this.pushRoute(target.route);
-    return true;
+    return applied;
   }
 
   /** Drop `sessionId`'s instance, unless the window moved on; the frame stays on the empty route. */

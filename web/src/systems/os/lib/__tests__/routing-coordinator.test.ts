@@ -1332,6 +1332,61 @@ describe("RoutingCoordinator", () => {
     expect(store.getState().windows[current.id]?.instanceKey).toBe("sess-b");
   });
 
+  it("Should record a visible drawer close before Back can race its acknowledgement", async () => {
+    const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
+    const open = route(current.route.pathname, { drawer: "open" });
+    const { coordinator, router, store, history } = createCoordinator([
+      { ...current, route: open },
+    ]);
+    coordinator.completeHydration();
+    const drawerEntry = history.current();
+    const pending = createDeferred<boolean>();
+    store.navigateWindow.mockImplementationOnce((id, next) => {
+      // The real manager publishes accepted route intents before the daemon replies.
+      store.setAuthoritativeFocus(id, next);
+      return { accepted: true, completion: pending.promise };
+    });
+
+    const closing = coordinator.userRetarget(current.id, {
+      app: "session",
+      instanceKey: "sess-a",
+      route: current.route,
+    });
+    expect(router.navigate).toHaveBeenCalledWith(current.route);
+    coordinator.reportRouteMatch(open, history.back());
+    pending.resolve(true);
+    await expect(closing).resolves.toBe(true);
+
+    expect(history.current()).toBe(drawerEntry);
+    expect(router.navigate).toHaveBeenCalledOnce();
+    expect(store.getState().windows[current.id]?.route).toEqual(open);
+  });
+
+  it("Should correct a rejected drawer change without pushing a second entry", async () => {
+    const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
+    const { coordinator, router, store } = createCoordinator([current]);
+    coordinator.completeHydration();
+    vi.mocked(router.replace).mockClear();
+    const pending = createDeferred<boolean>();
+    store.navigateWindow.mockImplementationOnce((id, next) => {
+      store.setAuthoritativeFocus(id, next);
+      return { accepted: true, completion: pending.promise };
+    });
+    const open = route(current.route.pathname, { drawer: "open" });
+    const opening = coordinator.userRetarget(current.id, {
+      app: "session",
+      instanceKey: "sess-a",
+      route: open,
+    });
+    expect(router.navigate).toHaveBeenCalledWith(open);
+    store.setAuthoritativeFocus(current.id, current.route);
+    pending.resolve(false);
+    await expect(opening).resolves.toBe(false);
+
+    expect(router.navigate).toHaveBeenCalledOnce();
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(current.route);
+  });
+
   it("Should let the latest overlapping retarget own browser history", async () => {
     const current = windowFixture("terminal", "/terminals/term-a", "term-a");
     const { coordinator, router, store } = createCoordinator([current]);

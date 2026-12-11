@@ -29,7 +29,8 @@ parent with a running child, open a session window and switch it to Kanban (1600
 3. Reopen, press Ctrl+Shift+↓ with focus on the drawer head: the next card opens; Ctrl+Shift+↑ goes
    back. In the composer the chord does nothing.
 4. Drag the left edge wider, then Tab to it and press ←; reload: same width, drawer still open.
-5. Escape: drawer closes, focus on the card. Browser Back: it reopens on that session.
+5. Press Escape. As soon as focus returns to the card, use browser Back. The drawer must reopen
+   on that session even if the close command is still in flight. Reload and verify it stays open.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.
