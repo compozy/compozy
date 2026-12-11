@@ -11,6 +11,28 @@ export function replayClock(at: number): string {
   return clock.format(at);
 }
 
+/** Preserve the first wire ID. Generated IDs cannot shadow any wire ID, even one later in the frame. */
+export function timelineEntriesWithIds<T extends { id?: string }>(
+  entries: readonly T[],
+  legacyIdentity: (entry: T) => readonly unknown[]
+) {
+  const reserved = new Set(entries.map(entry => entry.id));
+  const counts = new Map<string, number>();
+  return entries.map(entry => {
+    const base = entry.id == null ? legacyIdentity(entry) : ["id", entry.id];
+    const key = JSON.stringify(base);
+    let occurrence = counts.get(key) ?? 0;
+    let id = entry.id;
+    if (id == null || occurrence > 0) {
+      do {
+        id = JSON.stringify([base, occurrence++]);
+      } while (reserved.has(id));
+    }
+    counts.set(key, Math.max(1, occurrence));
+    return { entry, id };
+  });
+}
+
 /** Count concurrent spans, treating adjacent intervals as a handoff, never an overlap. */
 export function replayConcurrency(spans: readonly LaneChartSpan[], from: number, cursor: number) {
   const changes = new Map<number, number>();

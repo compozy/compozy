@@ -22,19 +22,22 @@ function clampRatio(value: number): number {
  * motion it moves in larger steps, without animation (EC-3). `onChange` hears every new position
  * after the first, from the event or the playback step that moved the cursor.
  */
-export function usePanelReplay(onChange?: (ratio: number) => void, initialRatio = 1) {
+export function usePanelReplay(
+  onChange?: (ratio: number, historicalJump: boolean) => void,
+  initialRatio = 1
+) {
   const reducedMotion = useReducedMotionConfig();
   const [ratio, setRatio] = useState(() => clampRatio(initialRatio));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
 
-  // Every move goes through here: the program renders the state at the cursor, so it hears
-  // each new position once.
-  const moveTo = (next: number) => {
+  // A historical window can open at its end before the program has a replay cutoff.
+  // An explicit jump establishes the cutoff even when the cursor is already there.
+  const moveTo = (next: number, historicalJump = false) => {
     const clamped = clampRatio(next);
-    if (clamped === ratio) return;
+    if (clamped === ratio && !historicalJump) return;
     setRatio(clamped);
-    onChange?.(clamped);
+    onChange?.(clamped, historicalJump);
   };
 
   const step = useEffectEvent((delta: number) => {
@@ -65,6 +68,11 @@ export function usePanelReplay(onChange?: (ratio: number) => void, initialRatio 
     moveTo(next);
   };
 
+  const jumpToHistory = (next: number) => {
+    setPlaying(false);
+    moveTo(next, true);
+  };
+
   const toggleSpeed = () => setSpeed(prev => (prev === 1 ? 2 : 1));
 
   return {
@@ -75,6 +83,7 @@ export function usePanelReplay(onChange?: (ratio: number) => void, initialRatio 
     selectPreset,
     togglePlay,
     scrubTo,
+    jumpToHistory,
     toggleSpeed,
   };
 }
