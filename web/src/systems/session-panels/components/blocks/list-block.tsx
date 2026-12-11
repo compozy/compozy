@@ -4,6 +4,8 @@ import { useState } from "react";
 
 import type { PanelBlock, PanelRow } from "../../types";
 import { PanelListRow } from "./list-row";
+import { waitReports } from "../../lib/panel-wait-chain";
+import { WaitChain } from "./wait-chain";
 
 type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
 
@@ -125,7 +127,8 @@ export function ListBlock({
       </div>
     );
   }
-  return (
+  const reports = onInspect ? null : waitReports(block);
+  const list = (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-list-block">
       {groups.map(group => (
         <PanelListGroup
@@ -137,4 +140,5 @@ export function ListBlock({
       ))}
     </div>
   );
+  return reports ? <WaitChain reports={reports}>{list}</WaitChain> : list;
 }
