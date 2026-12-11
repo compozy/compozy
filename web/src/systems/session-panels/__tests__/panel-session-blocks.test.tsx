@@ -803,6 +803,21 @@ describe("Swarm member inspection", () => {
     };
   }
 
+  it("Should let Escape reach the panel after returning to an unpinned grid cell", async () => {
+    const user = userEvent.setup();
+    const history = historicalRoster("api", "Previous members");
+    const { escape } = mountInspector(<MemberRoster blocks={history.blocks} />, history);
+    await user.click(screen.getByLabelText("Grid view"));
+    const cell = screen.getByRole("button", { name: "Previous member 1" });
+    await user.click(cell);
+    expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(cell).toHaveFocus();
+    expect(escape).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(escape).toHaveBeenCalledTimes(1);
+  });
+
   it("Should remove live activity on retirement while keeping the original report", async () => {
     const user = userEvent.setup();
     const { update } = mountInspector(sessionLink());
