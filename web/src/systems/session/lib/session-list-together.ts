@@ -137,29 +137,42 @@ function parseIso(value: string | null | undefined): number {
 /**
  * Merges flat rows across computers using the window's active sort (`O1`, `O2`).
  * - `attention`: badge rank (needs-you → failed → working → idle), then `updated_at` desc.
- * - `created`: `created_at` desc.
+ * - `created`: `created_at` desc, then `updated_at` desc.
+ * - `name`: display title with base sensitivity, then `updated_at` desc.
  * - otherwise (`last_activity` / fallback): `updated_at` desc.
  */
 export function mergeTogetherFlatRows(
   entries: readonly TogetherFlatPageEntry[],
   sort: SessionListSort
 ): TogetherMergedRow[] {
-  const rows: TogetherMergedRow[] = [];
+  // Keep timestamp parsing, badge lookup and title normalization out of the comparator.
+  const keyed: Array<{ row: TogetherMergedRow; key: TogetherSortKey }> = [];
   for (const entry of entries) {
     const offline = entry.source.read === "offline";
     for (const session of entry.sessions) {
-      rows.push({
+      const row = {
         session,
         computerId: entry.source.key,
         computerName: entry.source.name,
         offline,
-      });
+      };
+      keyed.push({ row, key: togetherSortKey(row, sort) });
     }
   }
-  rows.sort((left, right) => compareTogetherRows(left, right, sort));
-  const tail = nextTogetherPage(entries, sort)?.tail;
-  const deferred = tail ? rows.findIndex(row => compareTogetherRows(row, tail, sort) > 0) : -1;
-  const visible = deferred === -1 ? rows : rows.slice(0, deferred);
+  keyed.sort((left, right) => compareTogetherKeys(left.key, right.key));
+  const tailKey = nextTogetherPage(entries, sort)?.tail;
+  // Upper bound includes every row tied with the frontier, even duplicate row keys.
+  let end = keyed.length;
+  if (tailKey) {
+    let start = 0;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (compareTogetherKeys(keyed[mid]!.key, tailKey) > 0) end = mid;
+      else start = mid + 1;
+    }
+  }
+  const visible: TogetherMergedRow[] = [];
+  for (let i = 0; i < end; i++) visible.push(keyed[i]!.row);
   const hierarchyEntries = entries.filter(entry => entry.ancestors !== undefined);
   if (hierarchyEntries.length === 0) return visible;
   const context = hierarchyEntries.flatMap(entry =>
@@ -171,34 +184,45 @@ export function mergeTogetherFlatRows(
     }))
   );
   // A parent can be ranked on its own computer's page and deferred by the shared frontier.
-  if (deferred !== -1) context.push(...rows.slice(deferred));
+  for (let i = end; i < keyed.length; i++) context.push(keyed[i]!.row);
   return withCatalogAncestors(visible, context, row => row.session);
 }
 
-function compareTogetherRows(
-  left: Pick<TogetherMergedRow, "session" | "computerId">,
-  right: Pick<TogetherMergedRow, "session" | "computerId">,
+/** The fields one row sorts by under the window sort, read once per row. */
+interface TogetherSortKey {
+  rank: number;
+  created: number;
+  title: string;
+  updated: number;
+  computerId: string;
+  sessionId: string;
+}
+
+// Orders titles as `localeCompare(other, undefined, { sensitivity: "base" })` does.
+const titleCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+function togetherSortKey(
+  row: Pick<TogetherMergedRow, "session" | "computerId">,
   sort: SessionListSort
-): number {
-  const rank =
-    sort === "attention" ? attentionRank(left.session) - attentionRank(right.session) : 0;
-  const created =
-    sort === "created" ? parseIso(right.session.created_at) - parseIso(left.session.created_at) : 0;
-  const name =
-    sort === "name"
-      ? getSessionDisplayTitle(left.session).localeCompare(
-          getSessionDisplayTitle(right.session),
-          undefined,
-          { sensitivity: "base" }
-        )
-      : 0;
+): TogetherSortKey {
+  return {
+    rank: sort === "attention" ? attentionRank(row.session) : 0,
+    created: sort === "created" ? parseIso(row.session.created_at) : 0,
+    title: sort === "name" ? getSessionDisplayTitle(row.session) : "",
+    updated: parseIso(row.session.updated_at),
+    computerId: row.computerId,
+    sessionId: row.session.id,
+  };
+}
+
+function compareTogetherKeys(left: TogetherSortKey, right: TogetherSortKey): number {
   return (
-    rank ||
-    created ||
-    name ||
-    parseIso(right.session.updated_at) - parseIso(left.session.updated_at) ||
+    left.rank - right.rank ||
+    right.created - left.created ||
+    (left.title !== right.title && titleCollator.compare(left.title, right.title)) ||
+    right.updated - left.updated ||
     left.computerId.localeCompare(right.computerId) ||
-    left.session.id.localeCompare(right.session.id)
+    left.sessionId.localeCompare(right.sessionId)
   );
 }
 
@@ -233,16 +257,15 @@ export function selectNextTogetherComputer(
 }
 
 function nextTogetherPage(entries: readonly TogetherFlatPageEntry[], sort: SessionListSort) {
-  type Tail = Pick<TogetherMergedRow, "session" | "computerId">;
-  let next: { target: NextTogetherComputer; tail: Tail | null } | null = null;
+  let next: { target: NextTogetherComputer; tail: TogetherSortKey | null } | null = null;
   for (const entry of entries) {
     if (!entry.hasMore || !entry.nextCursor || entry.source.read !== "ok") continue;
     const computerId = entry.source.key;
     const target = { computerId, computerName: entry.source.name, nextCursor: entry.nextCursor };
     const session = entry.sessions.at(-1);
     if (!session) return { target, tail: null };
-    const tail = { session, computerId };
-    if (!next?.tail || compareTogetherRows(tail, next.tail, sort) < 0) next = { target, tail };
+    const tail = togetherSortKey({ session, computerId }, sort);
+    if (!next?.tail || compareTogetherKeys(tail, next.tail) < 0) next = { target, tail };
   }
   return next;
 }

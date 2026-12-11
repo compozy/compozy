@@ -18,6 +18,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createDeferred } from "@/test/event-recorder";
 import { describe, expect, it, vi } from "vitest";
 
+import { annotatedThreadBranches } from "../session-annotated-fold";
 import { primarySessionFixture } from "../../testing";
 import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../../types";
 import {
@@ -581,6 +582,55 @@ describe("annotated child fold [UT-042]", () => {
     // The parent's own match reveals nothing: its members keep their default fold.
     expect(threadVisibleOrder(buildSessionListThreads(swarm, "billing"), folds())).toEqual([
       "lead",
+    ]);
+  });
+
+  it("Should stop cyclic branches after one hop per input row", () => {
+    const a = session("a", undefined, "b");
+    const b = session("b", undefined, "a");
+    const leaf = session("leaf", undefined, "a");
+
+    const { top, nested } = annotatedThreadBranches([a, b, leaf]);
+
+    expect(top).toEqual([]);
+    expect([...nested]).toEqual([
+      ["b", [a]],
+      ["a", [b, leaf]],
+    ]);
+  });
+
+  it("Should resolve duplicate rows separately and follow the last matching parent", () => {
+    const first = session("same", undefined, "missing");
+    const last = session("same", undefined, "api");
+    const leaf = session("leaf", undefined, "same");
+    const remote = withSessionComputer(session("leaf", undefined, "same"), "cmp_remote");
+
+    const { top, nested } = annotatedThreadBranches([first, leaf, remote, last, api]);
+
+    expect(top).toEqual([first, remote, api]);
+    expect([...nested]).toEqual([["api", [leaf, last]]]);
+  });
+
+  it("Should nest every row of a deep helper chain under its top member in thread order", () => {
+    const helpers = Array.from({ length: 40 }, (_, index) =>
+      annotated(
+        session(`h${index}`, undefined, index === 0 ? "api" : `h${index - 1}`),
+        `Helper ${index}`,
+        true
+      )
+    );
+    const threads = buildSessionListThreads([lead, api, schema, ...helpers], "");
+
+    expect(threadVisibleOrder(threads, folds({ open: ["lead"] }))).toEqual([
+      "lead",
+      "api",
+      "schema",
+    ]);
+    expect(threadVisibleOrder(threads, folds({ open: ["lead", "api"] }))).toEqual([
+      "lead",
+      "api",
+      ...helpers.map(helper => helper.id),
+      "schema",
     ]);
   });
 

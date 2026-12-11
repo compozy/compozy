@@ -237,6 +237,68 @@ describe("Together layout helpers (T-F6)", () => {
     expect(selectNextTogetherComputer(entries, "attention")?.computerId).toBe("cmp_devbox");
   });
 
+  it("Should merge by name and creation time and break ties by computer, then session id", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const devbox = makeSource({ key: "cmp_devbox", name: "devbox" });
+    const same = { created_at: "2026-04-10T10:00:00.000Z", updated_at: "2026-04-10T12:00:00.000Z" };
+    const entries = [
+      {
+        source: local,
+        sessions: [
+          makeSession({ id: "b", name: "beta", ...same }),
+          makeSession({ id: "a", name: "Alpha", ...same }),
+          makeSession({ id: "c", name: "gamma", ...same, created_at: "2026-04-11T00:00:00.000Z" }),
+        ],
+        hasMore: false,
+        nextCursor: null,
+      },
+      {
+        source: devbox,
+        sessions: [makeSession({ id: "a", name: "ALPHA", ...same })],
+        hasMore: false,
+        nextCursor: null,
+      },
+    ];
+    const keys = (sort: Parameters<typeof mergeTogetherFlatRows>[1]) =>
+      mergeTogetherFlatRows(entries, sort).map(row => `${row.computerId}/${row.session.id}`);
+
+    expect(keys("name")).toEqual([
+      "cmp_devbox/a",
+      `${LOCAL_COMPUTER_ID}/a`,
+      `${LOCAL_COMPUTER_ID}/b`,
+      `${LOCAL_COMPUTER_ID}/c`,
+    ]);
+    expect(keys("created")).toEqual([
+      `${LOCAL_COMPUTER_ID}/c`,
+      "cmp_devbox/a",
+      `${LOCAL_COMPUTER_ID}/a`,
+      `${LOCAL_COMPUTER_ID}/b`,
+    ]);
+  });
+
+  it("Should cut a name tie at the newest loaded tail and reveal deferred rows on continuation", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+    const newer = makeSession({ id: "z", name: " Cafe ", updated_at: "2026-05-01T00:00:00Z" });
+    const older = makeSession({ id: "a", name: "CAFÉ", updated_at: "invalid" });
+    const tied = { ...newer };
+    const entries = [
+      { source: remote, sessions: [older], hasMore: true, nextCursor: "remote-page" },
+      { source: local, sessions: [newer, tied], hasMore: true, nextCursor: "local-page" },
+    ];
+
+    expect(selectNextTogetherComputer(entries, "name")?.nextCursor).toBe("local-page");
+    expect(mergeTogetherFlatRows(entries, "name").map(row => row.session)).toEqual([newer, tied]);
+
+    const later = makeSession({ id: "b", name: "Zulu" });
+    entries[1] = { ...entries[1]!, sessions: [newer, tied, later], hasMore: false };
+    expect(mergeTogetherFlatRows(entries, "name").map(row => row.session)).toEqual([
+      newer,
+      tied,
+      older,
+    ]);
+  });
+
   it("Should keep a remote parent behind the merge frontier as context for its visible child", () => {
     const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
     const remote = makeSource({ key: "cmp_devbox", name: "Devbox" });
