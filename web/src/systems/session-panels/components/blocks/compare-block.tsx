@@ -17,6 +17,7 @@ export function CompareBlock({ block }: { block: PanelBlock }) {
       alt: media?.caption || label,
       label,
       caption: media?.caption,
+      timestamp: media?.time,
       state: src ? "ready" : "error",
     };
   };
