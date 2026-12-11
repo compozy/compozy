@@ -191,6 +191,65 @@ func TestClarifyAnswerResolutionMultiple(t *testing.T) {
 	if got, want := answer.Resolution(question), "One, Three"; got != want {
 		t.Fatalf("Resolution() = %q, want %q", got, want)
 	}
+
+	answer.Text = "after the backup finishes"
+	resolution := answer.Resolution(question)
+	if want := "One, Three\nafter the backup finishes"; resolution != want {
+		t.Fatalf("Resolution() = %q, want %q", resolution, want)
+	}
+	restored, ok := ClarifyAnswerFromResolution(question, resolution)
+	if !ok || !slices.Equal(restored.ChoiceIndices, []int{0, 2}) ||
+		restored.Text != "after the backup finishes" {
+		t.Fatalf("ClarifyAnswerFromResolution() = %#v, %t, want the rendered set and text", restored, ok)
+	}
+}
+
+func TestClarifyAnswerFromResolution(t *testing.T) {
+	t.Parallel()
+
+	question := ClarifyQuestion{
+		Question: "Pick",
+		Choices:  []string{"One", "Two", "Three"},
+		Multiple: true,
+	}
+	tests := []struct {
+		name       string
+		resolution string
+		want       ClarifyAnswer
+		wantOK     bool
+	}{
+		{
+			name:       "Should restore an exact matching choice label as a set",
+			resolution: "Two",
+			want:       ClarifyAnswer{ChoiceIndices: []int{1}},
+			wantOK:     true,
+		},
+		{
+			name:       "Should restore a text-only answer as an empty set",
+			resolution: "none of them",
+			want:       ClarifyAnswer{ChoiceIndices: []int{}, Text: "none of them"},
+			wantOK:     true,
+		},
+		{
+			name:       "Should restore labels and text written on the following line",
+			resolution: "One, Three\nship after the backup",
+			want:       ClarifyAnswer{ChoiceIndices: []int{0, 2}, Text: "ship after the backup"},
+			wantOK:     true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := ClarifyAnswerFromResolution(question, tt.resolution)
+			if ok != tt.wantOK || !slices.Equal(got.ChoiceIndices, tt.want.ChoiceIndices) ||
+				got.Text != tt.want.Text || got.Choice != nil {
+				t.Fatalf("ClarifyAnswerFromResolution() = %#v, %t, want %#v, %t", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+	if _, ok := ClarifyAnswerFromResolution(ClarifyQuestion{Choices: []string{"One"}}, "One"); ok {
+		t.Fatal("ClarifyAnswerFromResolution() accepted a single-choice question")
+	}
 }
 
 func TestClarifyEventValidateMultiple(t *testing.T) {

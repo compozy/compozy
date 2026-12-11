@@ -113,8 +113,15 @@ type ClarifyAnswer struct {
 	Fallback      bool   `json:"fallback"`
 }
 
+// clarifyResolutionTextSeparator separates the rendered choice labels from the
+// free-text companion in a multiple answer's stored resolution.
+const clarifyResolutionTextSeparator = "\n"
+
 // Resolution returns the operator-visible value represented by a normalized answer.
+// A multiple answer keeps its marked labels and, when present, the free-text
+// companion so a restart-durable resolution preserves both parts.
 func (a ClarifyAnswer) Resolution(question ClarifyQuestion) string {
+	text := strings.TrimSpace(a.Text)
 	if a.Choice != nil && *a.Choice >= 0 && *a.Choice < len(question.Choices) {
 		return strings.TrimSpace(question.Choices[*a.Choice])
 	}
@@ -127,10 +134,74 @@ func (a ClarifyAnswer) Resolution(question ClarifyQuestion) string {
 			}
 		}
 		if len(labels) > 0 {
-			return strings.Join(labels, ", ")
+			resolution := strings.Join(labels, ", ")
+			if text != "" {
+				resolution += clarifyResolutionTextSeparator + text
+			}
+			return resolution
 		}
 	}
-	return strings.TrimSpace(a.Text)
+	return text
+}
+
+// ClarifyAnswerFromResolution restores the structured answer behind a stored
+// multiple-question resolution. The labels keep the question's rendered order;
+// a trailing line is the answer's free-text companion.
+func ClarifyAnswerFromResolution(question ClarifyQuestion, resolution string) (ClarifyAnswer, bool) {
+	value := strings.TrimSpace(resolution)
+	if !question.Multiple || value == "" {
+		return ClarifyAnswer{}, false
+	}
+	labels, text := value, ""
+	if index := strings.Index(value, clarifyResolutionTextSeparator); index >= 0 {
+		labels = strings.TrimSpace(value[:index])
+		text = strings.TrimSpace(value[index+len(clarifyResolutionTextSeparator):])
+	}
+	indices := make([]int, 0, len(question.Choices))
+	rest := labels
+	for rest != "" {
+		index, label := longestClarifyChoicePrefix(question.Choices, rest)
+		if index < 0 {
+			break
+		}
+		indices = append(indices, index)
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, label))
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, ","))
+	}
+	if rest != "" {
+		switch {
+		case len(indices) == 0:
+			// No rendered label matched, so the stored value is only free text.
+			text = value
+		case text == "":
+			text = rest
+		default:
+			text = rest + clarifyResolutionTextSeparator + text
+		}
+	}
+	if len(indices) == 0 && text == "" {
+		return ClarifyAnswer{}, false
+	}
+	return ClarifyAnswer{ChoiceIndices: indices, Text: text}, true
+}
+
+// longestClarifyChoicePrefix finds the longest question choice that starts value
+// and ends on a label boundary. Longest-first keeps a label containing a comma
+// from being split by a shorter label that is its prefix.
+func longestClarifyChoicePrefix(choices []string, value string) (int, string) {
+	matchedIndex, matchedLabel := -1, ""
+	for index, choice := range choices {
+		label := strings.TrimSpace(choice)
+		if label == "" || len(label) <= len(matchedLabel) || !strings.HasPrefix(value, label) {
+			continue
+		}
+		remainder := value[len(label):]
+		if remainder != "" && !strings.HasPrefix(remainder, ",") {
+			continue
+		}
+		matchedIndex, matchedLabel = index, label
+	}
+	return matchedIndex, matchedLabel
 }
 
 // ClarifyAnswerResult reports the canonical outcome of one answer mutation.
