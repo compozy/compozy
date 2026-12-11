@@ -8801,6 +8801,27 @@ func TestDaemonNativeTools(t *testing.T) {
 			t.Fatalf("invalid board column = %v", invalidColumnErr)
 		}
 
+		_, facetErr := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionList,
+			Input: json.RawMessage(`{"workspace":"ws-stable","kind":["subagent","child"],"kind_match":"is_not",` +
+				`"agents":["reviewer"],"agents_match":"is","model":["codex/*"],"model_match":"is_not",` +
+				`"include_ancestors":true,"ancestor_scope":"thread"}`),
+		})
+		facets := seenListQuery.Facets
+		if facetErr != nil || facets == nil || !slices.Equal(facets.Kinds, []string{"child", "subagent"}) ||
+			!slices.Equal(facets.Agents, []string{"reviewer"}) || !slices.Equal(facets.Models, []string{"codex/*"}) ||
+			facets.KindMatch != store.SessionFacetIsNot || facets.ModelMatch != store.SessionFacetIsNot ||
+			!seenListQuery.IncludeAncestors || seenListQuery.AncestorScope != session.AncestorScopeThread {
+			t.Fatalf("session_list facets = %#v query = %#v error = %v", facets, seenListQuery, facetErr)
+		}
+		_, conflictErr := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionList,
+			Input:  json.RawMessage(`{"workspace":"ws-stable","agent":"coder","agents":["reviewer"]}`),
+		})
+		if !errors.Is(conflictErr, toolspkg.ErrToolInvalidInput) {
+			t.Fatalf("conflicting agent selectors = %v", conflictErr)
+		}
+
 		t.Run("Should archive a session", func(t *testing.T) {
 			result, callErr := registry.Call(
 				t.Context(),

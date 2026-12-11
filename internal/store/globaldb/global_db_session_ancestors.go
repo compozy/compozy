@@ -10,7 +10,7 @@ import (
 
 var _ store.SessionCatalogAncestorReader = (*SessionRepo)(nil)
 
-// SessionCatalogAncestors limits context to exact IDs that match the catalog filters.
+// SessionCatalogAncestors reads exact parent IDs within the supplied catalog scope and filters.
 func (g *SessionRepo) SessionCatalogAncestors(
 	ctx context.Context,
 	query store.SessionCatalogPageQuery,

@@ -110,7 +110,7 @@ func TestPanelTreeValidation(t *testing.T) {
 			return true
 		})
 		slices.Sort(found)
-		expected := slices.Clone(blockTypes)
+		expected := slices.Clone(legacyBlockTypes)
 		slices.Sort(expected)
 		if !slices.Equal(found, expected) {
 			t.Fatalf("builder block types = %v, want %v", found, expected)
@@ -294,6 +294,31 @@ func TestPanelProjection(t *testing.T) {
 
 func TestPanelActions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the action on a quiet live panel until its revision is released", func(t *testing.T) {
+		t.Parallel()
+		scope := fixtureScope()
+		now := time.Unix(1000, 0)
+		registry := &actionFixtureRegistry{call: func(context.Context, toolspkg.Scope, toolspkg.CallRequest) error {
+			return nil
+		}}
+		service := New(func(context.Context, string) (*session.Info, error) { return fixtureSession(scope), nil },
+			func(string, cmdpalette.ProfileLens) ([]Contribution, error) {
+				return []Contribution{fixtureContribution("swarm", "main")}, nil
+			}, nil, registry, func() time.Time { return now }, nil)
+		key := panelKey{scope, "ext.swarm.main"}
+		rememberAction(t, service, key, 0)
+		release := service.retainRevision(key, "r0")
+		now = now.Add(idleRetention + time.Second)
+		request := PanelActionRequest{Revision: "r0", ActionID: "run", IdempotencyKey: "quiet", Confirmed: true}
+		if _, err := service.Action(t.Context(), scope, key.panel, request); err != nil {
+			t.Fatalf("action for live revision: %v", err)
+		}
+		release()
+		request.IdempotencyKey = "released"
+		if _, err := service.Action(t.Context(), scope, key.panel, request); panelErrorCode(err) != "action_stale" {
+			t.Fatalf("action for released revision: %v, want action_stale", err)
+		}
+	})
 	t.Run("Should retain bound inputs and deduplicate actions by idempotency key [UT-065]", func(t *testing.T) {
 		t.Parallel()
 		scope := fixtureScope()

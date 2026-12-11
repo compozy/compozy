@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, ShieldCheck, Sparkles, TriangleAlert, X } from "@compozy/ui/icons";
 
 import {
@@ -34,6 +34,8 @@ export interface ComputersThisComputerSectionProps {
   devices: readonly AccountDeviceFixture[];
   pendingApprovals: readonly PendingApprovalFixture[];
   defaultDevicesOpen?: boolean;
+  remoteLinkActivation?: ReactNode;
+  remoteToggleDisabled?: boolean;
   onRequestToggleRunAgents: (next: boolean) => void;
   onToggleRemoteEnabled: (next: boolean) => void;
   onToggleHostedRoute?: (next: boolean) => void;
@@ -287,6 +289,8 @@ export function ComputersThisComputerSection({
   devices,
   pendingApprovals,
   defaultDevicesOpen = false,
+  remoteLinkActivation,
+  remoteToggleDisabled,
   onRequestToggleRunAgents,
   onToggleRemoteEnabled,
   onToggleHostedRoute,
@@ -339,6 +343,7 @@ export function ComputersThisComputerSection({
           <Switch
             aria-label="Remote access"
             checked={local.remoteEnabled}
+            disabled={remoteToggleDisabled}
             onCheckedChange={onToggleRemoteEnabled}
             size="sm"
           />
@@ -350,6 +355,8 @@ export function ComputersThisComputerSection({
         }
         label="Remote access"
       />
+
+      {remoteLinkActivation}
 
       {local.remoteEnabled ? (
         <>

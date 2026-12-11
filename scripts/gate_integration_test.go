@@ -443,7 +443,7 @@ exit 0
 	t.Run("Should reuse root lint evidence for module and Mage lanes", func(t *testing.T) {
 		t.Parallel()
 		repo := newRepo(t)
-		for _, path := range []string{".golangci.yml", "sdk/go/main.go", "magefiles/main.go", "internal/extension/testdata/command-fixture-go/main.go"} {
+		for _, path := range []string{"vxc.yml", "sdk/go/main.go", "magefiles/main.go", "internal/extension/testdata/command-fixture-go/main.go"} {
 			dest := filepath.Join(repo, path)
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				t.Fatal(err)
@@ -506,7 +506,7 @@ printf '%s\n' "$*" >> "$GATE_TEST_CALLS"
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				repo := newRepo(t)
-				for _, path := range []string{".golangci.yml", "sdk/go/main.go", "magefiles/main.go", ".gitignore"} {
+				for _, path := range []string{"vxc.yml", "sdk/go/main.go", "magefiles/main.go", ".gitignore"} {
 					dest := filepath.Join(repo, path)
 					if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 						t.Fatal(err)

@@ -4,19 +4,29 @@ export type {
   Panel,
   PanelAction,
   PanelActivation,
+  PanelActor,
   PanelAnnotation,
   PanelAnnotationMatch,
   PanelBlock,
+  PanelCommit,
   PanelConfirmation,
   PanelEdge,
   PanelField,
+  PanelFileEdit,
+  PanelFileEdits,
   PanelFilter,
+  PanelFinding,
   PanelHostCapabilities,
   PanelItem,
+  PanelLaneArc,
+  PanelLink,
+  PanelLogEntry,
+  PanelLoop,
   PanelMark,
   PanelMedia,
   PanelMediaSeries,
   PanelMetric,
+  PanelMilestone,
   PanelNode,
   PanelRange,
   PanelRow,
@@ -27,7 +37,9 @@ export type {
   PanelSource,
   PanelSourceResult,
   PanelSpan,
+  PanelStage,
   PanelState,
+  PanelStop,
   PanelSubmit,
   PanelTab,
   PanelWindow,
@@ -61,7 +73,13 @@ export function tabs(...items: PanelTab[]): PanelBlock {
 
 type BlockOptions<Fields extends keyof PanelBlock> = Pick<PanelBlock, "id" | "fallback" | Fields>;
 
-/** Builders take the generated fields for each v1 block plus optional id and fallback. */
+type VisualizationOptions<
+  RequiredFields extends keyof PanelBlock,
+  OptionalFields extends keyof PanelBlock = never,
+> = Required<Pick<PanelBlock, "fallback" | RequiredFields>> &
+  Pick<PanelBlock, "id" | "title" | "subtitle" | "summary" | OptionalFields>;
+
+/** Visualization builders require a fallback to a legacy v1 block. */
 export const panelBlocks = {
   header: (
     options: BlockOptions<"title" | "subtitle" | "state" | "metrics" | "actions" | "menu">
@@ -124,4 +142,52 @@ export const panelBlocks = {
     ...options,
     type: "empty",
   }),
+  stageTrack: (options: VisualizationOptions<"stages", "loops">): PanelBlock => ({
+    ...options,
+    type: "stage_track",
+  }),
+  criticalPath: (
+    options: VisualizationOptions<"lanes" | "spans", "critical_only">
+  ): PanelBlock => ({ ...options, type: "critical_path" }),
+  budgetMeter: (
+    options: VisualizationOptions<
+      "total" | "unit" | "complete" | "segments",
+      "limit" | "missing_sources" | "live" | "formatted_total" | "formatted_limit"
+    >
+  ): PanelBlock => ({ ...options, type: "budget_meter" }),
+  dag: (
+    options: VisualizationOptions<
+      "nodes" | "edges",
+      "critical_only" | "table_fallback" | "table_label"
+    >
+  ): PanelBlock => ({ ...options, type: "dag" }),
+  activityLog: (options: VisualizationOptions<"entries">): PanelBlock => ({
+    ...options,
+    type: "activity_log",
+  }),
+  lanes: (
+    options: VisualizationOptions<
+      "lanes" | "spans" | "range",
+      "marks" | "arcs" | "milestones" | "replay" | "playhead"
+    >
+  ): PanelBlock => ({ ...options, type: "lanes" }),
+  branchGraph: (options: VisualizationOptions<"branch" | "commits", "head">): PanelBlock => ({
+    ...options,
+    type: "branch_graph",
+  }),
+  conflictMatrix: (options: VisualizationOptions<"columns" | "files">): PanelBlock => ({
+    ...options,
+    type: "conflict_matrix",
+  }),
+  findings: (options: VisualizationOptions<"actors" | "findings">): PanelBlock => ({
+    ...options,
+    type: "findings",
+  }),
+  checks: (options: VisualizationOptions<"items", "total_duration_ms">): PanelBlock => ({
+    ...options,
+    type: "checks",
+  }),
+  runTransit: (
+    options: VisualizationOptions<"from" | "to" | "progress" | "status", "badge" | "meta" | "link">
+  ): PanelBlock => ({ ...options, type: "run_transit" }),
 };

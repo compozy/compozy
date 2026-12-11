@@ -21,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 	"github.com/compozy/compozy/internal/version"
+	"github.com/zalando/go-keyring"
 )
 
 const (
@@ -137,7 +138,12 @@ func waitForDaemon(f *fixture, d daemonInstance, cmd *exec.Cmd, done <-chan erro
 	})
 }
 
+const demoKeyringEnv = "COMPOZY_DEMO_MEMORY_KEYRING"
+
 func runDaemon(ctx context.Context) error {
+	if os.Getenv(demoKeyringEnv) == "1" {
+		keyring.MockInit()
+	}
 	defer version.OverrideVersionForTesting(remotetest.SSHFixtureVersion)()
 	options := []daemon.Option{daemon.WithCompozyExecutableResolver(func() (string, error) {
 		return exec.LookPath(os.Getenv(daemonBinaryEnv))

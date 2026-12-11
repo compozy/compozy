@@ -19,6 +19,7 @@ import {
 import { fetchHostedBrowserPeers } from "../adapters/hosted-browser-api";
 import { fetchMigrationNotices } from "../adapters/migration-notices-api";
 import { fetchRemoteDevices, fetchRemoteStatus } from "../adapters/remote-host-api";
+import { isComputersCloudUnreachableError } from "./computer-view";
 import { computerRegistryKeys } from "./query-keys";
 
 export function migrationNoticesOptions() {
@@ -55,7 +56,7 @@ export function availableComputersOptions(enabled = true) {
     queryFn: ({ signal }) => fetchAvailableComputers(signal),
     enabled,
     staleTime: 15_000,
-    retry: false,
+    retry: (failureCount, error) => failureCount === 0 && isComputersCloudUnreachableError(error),
   });
 }
 

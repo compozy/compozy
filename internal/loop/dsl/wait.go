@@ -38,7 +38,7 @@ const (
 // MonitorWait declares the native external observation a wait parks on. Exactly one
 // monitor kind is selected, and the kind owns which remaining fields are meaningful.
 type MonitorWait struct {
-	Kind       string         `json:"kind"                 yaml:"kind"`
+	Kind       string         `json:"kind"                  yaml:"kind"`
 	TerminalID string         `json:"terminal_id,omitempty" yaml:"terminal_id,omitempty"`
 	Until      string         `json:"until,omitempty"       yaml:"until,omitempty"`
 	Pattern    string         `json:"pattern,omitempty"     yaml:"pattern,omitempty"`

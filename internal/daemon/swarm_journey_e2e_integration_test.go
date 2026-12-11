@@ -142,30 +142,63 @@ func billingSwarmFixture(gate string) acpmock.Fixture {
 				{Name: "plan-billing", Match: acpmock.TurnMatch{RawUserTextContains: journeyObjective},
 					Steps: []acpmock.Step{
 						billingTool("start", "start", `{"objective":"`+journeyObjective+`","request_id":"billing"}`),
-						billingTool("plan", "plan", `{"title":"Billing table","groups":[{"name":"pages","title":"Pages"}]}`),
+						billingTool(
+							"plan",
+							"plan",
+							`{"title":"Billing table","groups":[{"name":"pages","title":"Pages"}]}`,
+						),
 						billingTool("add", "invoices", `{"name":"invoices","group":"pages","assignment":"Invoices",
 							"brief":"Write the invoice table file","workspace":"own","agent":"billing-member","request_id":"invoices"}`),
 						billingTool("add", "receipts", `{"name":"receipts","group":"pages","assignment":"Receipts",
 							"brief":"Review receipt table consumers","workspace":"own","agent":"billing-member","request_id":"receipts"}`),
-						{Kind: acpmock.StepKindCommand, Command: "cat", Args: []string{gate}, ToolCallID: "wait-billing"},
+						{
+							Kind:       acpmock.StepKindCommand,
+							Command:    "cat",
+							Args:       []string{gate},
+							ToolCallID: "wait-billing",
+						},
 					}},
-				{Name: "land-billing", Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
-					Steps: billingFinishSteps()},
+				{
+					Name:  "land-billing",
+					Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
+					Steps: billingFinishSteps(),
+				},
 			}},
 			{Name: journeyMember, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
 				{Name: "invoices", Match: acpmock.TurnMatch{RawUserTextContains: "Write the invoice table file"},
 					Steps: []acpmock.Step{
-						{Kind: acpmock.StepKindCommand, Command: "sh", ToolCallID: "commit-invoices", ExpectExitCode: new(0),
+						{
+							Kind:           acpmock.StepKindCommand,
+							Command:        "sh",
+							ToolCallID:     "commit-invoices",
+							ExpectExitCode: new(0),
 							Args: []string{"-ec", `printf 'billing table\n' > invoice-table.txt
 git add invoice-table.txt
-git -c user.name=Swarm -c user.email=swarm@example.com commit -m 'Migrate invoice table'`}},
-						billingTool("post", "invoices-post", `{"text":"Invoice table committed","request_id":"invoices-post"}`),
-						billingTool("done", "invoices-done", `{"summary":"Invoice table is ready","request_id":"invoices-done"}`),
+git -c user.name=Swarm -c user.email=swarm@example.com commit -m 'Migrate invoice table'`},
+						},
+						billingTool(
+							"post",
+							"invoices-post",
+							`{"text":"Invoice table committed","request_id":"invoices-post"}`,
+						),
+						billingTool(
+							"done",
+							"invoices-done",
+							`{"summary":"Invoice table is ready","request_id":"invoices-done"}`,
+						),
 					}},
 				{Name: "receipts", Match: acpmock.TurnMatch{RawUserTextContains: "Review receipt table consumers"},
 					Steps: []acpmock.Step{
-						billingTool("post", "receipts-post", `{"text":"Receipt consumers reviewed","request_id":"receipts-post"}`),
-						billingTool("done", "receipts-done", `{"summary":"Receipt consumers are ready","request_id":"receipts-done"}`),
+						billingTool(
+							"post",
+							"receipts-post",
+							`{"text":"Receipt consumers reviewed","request_id":"receipts-post"}`,
+						),
+						billingTool(
+							"done",
+							"receipts-done",
+							`{"summary":"Receipt consumers are ready","request_id":"receipts-done"}`,
+						),
 					}},
 			}},
 		},

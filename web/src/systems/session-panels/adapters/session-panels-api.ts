@@ -98,12 +98,17 @@ export async function openSessionPanel(
   scope: PanelScope,
   panel: string,
   body: PanelOpenRequest,
+  attachmentWorkspace: string,
   signal?: AbortSignal
 ): Promise<PanelOpenResponse> {
   const { data, error, response } = await apiClient.POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open",
     {
-      params: { path: { ...panelPath(scope), panel }, query: profileQuery(scope) },
+      params: {
+        path: { ...panelPath(scope), panel },
+        query: profileQuery(scope),
+        header: { "X-Compozy-Client-Workspace": attachmentWorkspace },
+      },
       body,
       signal,
     }
@@ -159,17 +164,24 @@ export async function sendPanelViewEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw sessionPanelError(response, error, "The panel didn't accept the event.");
+    const fallback = "The panel didn't accept the event.";
+    if (isRecord(error) && typeof error.error === "string") {
+      const message = typeof error.message === "string" ? error.message : fallback;
+      throw new SessionPanelApiError(message, response?.status ?? 0, error.error);
+    }
+    throw sessionPanelError(response, error, fallback);
   }
 }
 
 /** Closes the panel's view session; the program session ends with it. */
 export async function closePanelViewSession(
   viewSession: string,
-  attachmentToken: string
+  attachmentToken: string,
+  signal?: AbortSignal
 ): Promise<void> {
   const { error, response } = await apiClient.DELETE("/api/cmd-palette/view-sessions/{session}", {
     params: { path: { session: viewSession }, header: { [CLIENT_TOKEN_HEADER]: attachmentToken } },
+    signal,
   });
   if (apiRequestFailed(response, error)) {
     throw sessionPanelError(response, error, "Couldn't close the panel session.");

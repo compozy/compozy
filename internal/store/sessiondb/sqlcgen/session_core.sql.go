@@ -178,6 +178,32 @@ func (q *Queries) DeleteTranscriptToolRoutesInRange(ctx context.Context, arg Del
 	return err
 }
 
+const eventWindowSequences = `-- name: EventWindowSequences :one
+SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) AS first_sequence,
+       CAST(COALESCE(MAX(sequence), 0) AS INTEGER) AS last_sequence
+FROM events INDEXED BY idx_events_timestamp
+WHERE type = ?1
+  AND timestamp >= ?2 AND timestamp < ?3
+`
+
+type EventWindowSequencesParams struct {
+	EventType string `json:"event_type"`
+	Since     string `json:"since"`
+	Until     string `json:"until"`
+}
+
+type EventWindowSequencesRow struct {
+	FirstSequence int64 `json:"first_sequence"`
+	LastSequence  int64 `json:"last_sequence"`
+}
+
+func (q *Queries) EventWindowSequences(ctx context.Context, arg EventWindowSequencesParams) (EventWindowSequencesRow, error) {
+	row := q.db.QueryRowContext(ctx, eventWindowSequences, arg.EventType, arg.Since, arg.Until)
+	var i EventWindowSequencesRow
+	err := row.Scan(&i.FirstSequence, &i.LastSequence)
+	return i, err
+}
+
 const getConversationRewindReceipt = `-- name: GetConversationRewindReceipt :one
 SELECT idempotency_key, request_hash, target_message_id,
        archived_from_sequence, archived_to_sequence, archived_event_count,

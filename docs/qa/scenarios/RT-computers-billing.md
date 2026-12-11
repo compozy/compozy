@@ -23,4 +23,8 @@ qa_status: pending
 11. In the billing integration fixture, deliver an `invoice.paid` event for a subscription outside the configured Pro prices. Confirm the webhook acknowledges it and the account's billing records and plan stay unchanged. Move a known Pro subscription to a different Stripe price, deliver a subscription update, and confirm it removes the old entitlement. Repeat the price change with reconciliation as the trigger.
 12. On staging, load the upgrade and Checkout success pages at phone and desktop widths. Confirm the respective artwork loads on both pages and the image requests return HTTP 200.
 
+13. Simulate a Cloud outage during upgrade. Verify the purchase page offers **Try again**.
+    Confirm that upgrade, billing, and Account settings offer no **Status** link.
+    Confirm that the billing footer still links to Terms, Privacy, and Refunds.
+
 Use IT-111 for deletion and IT-060 through IT-066, IT-074, IT-082, IT-109, E2E-012, and E2E-013 as the integration evidence.

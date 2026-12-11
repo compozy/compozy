@@ -186,3 +186,29 @@ export function collectionFrame(
     collection,
   };
 }
+
+// The rich visualization kinds keep their fixtures in sibling files so this one stays small.
+export {
+  ACTIVITY_LOG_BLOCK,
+  BRANCH_GRAPH_BLOCK,
+  CONFLICT_MATRIX_BLOCK,
+  FINDINGS_BLOCK,
+  LANES_BLOCK,
+  VIZ_FIXTURE_NOW,
+} from "./panel-history-fixtures";
+export {
+  SPEC_CYCLE_STATES,
+  type SpecCycleState,
+  specCyclePanelTree,
+  specCycleStateTree,
+  VISUALIZATION_FIXTURES,
+} from "./panel-spec-cycle-tree";
+export {
+  BUDGET_METER_BLOCK,
+  CHECKS_BLOCK,
+  CRITICAL_PATH_BLOCK,
+  DAG_BLOCK,
+  DAG_SHORT_LABEL_BLOCK,
+  RUN_TRANSIT_BLOCK,
+  STAGE_TRACK_BLOCK,
+} from "./panel-visualization-fixtures";

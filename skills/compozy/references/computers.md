@@ -112,7 +112,15 @@ Keep link tokens, grants, computer key proofs and private keys out of logs and t
 
 ## This computer
 
-Use `compozy remote link` to link this computer and turn on its remote access. Use the printed activation URL and user code if sign-in is needed. SSH setup pipes the single-use link token to `compozy remote link --token-stdin`.
+Use `compozy remote link` to link this computer and enable remote access.
+If sign-in is necessary, direct the operator to the activation URL and code from the command.
+SSH setup supplies the single-use link token to `compozy remote link --token-stdin`.
+
+In **Settings → Computers**, **Remote access** links an unlinked computer through the local daemon.
+If the app displays a verification code, the operator must complete sign-in in the browser.
+If the sign-in gate interrupts the link, sign in to the same account to resume it.
+The move dialog offers **Link this computer** and states that it enables remote access.
+After the link succeeds, the dialog runs preflight again. Select **Try again** if that read fails.
 
 Read status with `compozy remote status --json` or `compozy__remote_status`. The tool is local to this computer and has no remote scope. Rename this computer with `compozy computer rename local <new-name>` or `PATCH /api/remote` with `name`. The host renames itself on Cloud with its computer key, keeps the name across restarts, and serves it in its descriptor right away. It must be linked; otherwise the call returns `remote_not_linked`. `GET /api/remote` reports the effective `name`: the custom name, or the hostname before any rename. The hosted route address does not change. Use `compozy remote disable` to close the listeners and keep the account link, `compozy remote enable` to reopen them, and `compozy remote unlink` to remove the account link and directory entry. A linked host revalidates its account link daily, including when its remote listeners are off.
 

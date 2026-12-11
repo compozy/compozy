@@ -1,4 +1,5 @@
 import type { SessionListViewModel } from "../hooks/use-session-list-view";
+import { DEFAULT_SESSION_LIST_FILTERS } from "../lib/session-list-filter";
 
 const noop = () => undefined;
 
@@ -23,8 +24,9 @@ export function sessionListViewFixture(
     setGroupBy: noop,
     showEmptyProjects: false,
     setShowEmptyProjects: noop,
-    showAutomation: false,
-    setShowAutomation: noop,
+    listFilters: DEFAULT_SESSION_LIST_FILTERS,
+    setListFilters: noop,
+    filtering: false,
     setShelf: noop,
     groups: [],
     groupsLoading: false,

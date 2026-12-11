@@ -20,6 +20,17 @@ import (
 func TestGenerate(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain the typed archive contract alongside the extended parameters", func(t *testing.T) {
+		t.Parallel()
+		var legacy contracts.HostAPIMethodContract[contracts.SessionTargetParams, contracts.SessionStatus]
+		var extended contracts.HostAPIMethodContract[contracts.SessionArchiveParams, contracts.SessionStatus]
+		legacy = contracts.HostAPISessionsArchiveContract
+		extended = contracts.HostAPISessionsArchiveWithProcessesContract
+		if legacy.Method != contracts.HostAPIMethodSessionsArchive || extended.Method != legacy.Method {
+			t.Fatalf("archive methods = %q, %q", legacy.Method, extended.Method)
+		}
+	})
+
 	t.Run("Should match contract counts and emit describe and conformance contracts", func(t *testing.T) {
 		t.Parallel()
 

@@ -965,10 +965,15 @@ type Extension struct {
 	PermissionsJson       string         `json:"permissions_json"`
 	Checksum              string         `json:"checksum"`
 	LifecycleToken        string         `json:"lifecycle_token"`
+	InstallationToken     string         `json:"installation_token"`
 	RegistrySlug          sql.NullString `json:"registry_slug"`
 	RegistryName          sql.NullString `json:"registry_name"`
 	RemoteVersion         sql.NullString `json:"remote_version"`
 	ProvenanceJson        string         `json:"provenance_json"`
+}
+
+type ExtensionArchiveCaptureFailure struct {
+	SessionID string `json:"session_id"`
 }
 
 type ExtensionBuiltinTombstone struct {
@@ -1034,9 +1039,16 @@ type ExtensionMcpOverride struct {
 }
 
 type ExtensionProfileEnablement struct {
-	ExtensionName string `json:"extension_name"`
-	ProfileID     string `json:"profile_id"`
-	Enabled       int64  `json:"enabled"`
+	ExtensionName  string `json:"extension_name"`
+	ProfileID      string `json:"profile_id"`
+	Enabled        int64  `json:"enabled"`
+	LifecycleToken string `json:"lifecycle_token"`
+}
+
+type ExtensionProfileLifecycle struct {
+	ExtensionName  string `json:"extension_name"`
+	ProfileID      string `json:"profile_id"`
+	LifecycleToken string `json:"lifecycle_token"`
 }
 
 type ExtensionProfileMarker struct {
@@ -2773,6 +2785,7 @@ type TokenUsageReceipt struct {
 	CostStatus          string         `json:"cost_status"`
 	CreatedAt           string         `json:"created_at"`
 	OwnershipUnresolved int64          `json:"ownership_unresolved"`
+	HasTokenTelemetry   bool           `json:"has_token_telemetry"`
 }
 
 type ToolApprovalGrant struct {

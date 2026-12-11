@@ -11,6 +11,7 @@
 // boundary.
 // Boundary OUT: transport and frames (panel session suite), the right-region store (its suite).
 
+import { createAtom } from "@xstate/store";
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -20,17 +21,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { useSessionWindowPanels } from "@/systems/os/apps/session/hooks/use-session-window-panels";
+import { DeskProfileContext } from "@/systems/os/contexts/desk-profile-context";
+import { OsShellContext, type OsShellHandle } from "@/systems/os/contexts/os-shell-context";
+import type { OsDesktopRuntimeStore } from "@/systems/os/lib/os-types";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import {
+  closePanelViewSession,
   extensionAssetUrl,
   listSessionPanels,
   openSessionPanel,
+  sendPanelViewEvent,
+  SessionPanelApiError,
 } from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SessionPanelHost } from "../components/session-panel-host";
+import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -122,7 +130,8 @@ describe("panel block registry [UT-044]", () => {
   });
 
   it("Should advertise only the block types it draws", () => {
-    // The whole v1 catalog (`_dx.md` "Block catalog (v1)"): nothing more, nothing less.
+    // The whole v1 catalog (`_dx.md` "Block catalog (v1)") plus the rich visualization kinds
+    // (`_uiux.md` S5): nothing more, nothing less.
     expect([...SUPPORTED_PANEL_BLOCKS].sort()).toEqual(
       [
         "header",
@@ -145,6 +154,17 @@ describe("panel block registry [UT-044]", () => {
         "composer",
         "attention",
         "empty",
+        "stage_track",
+        "critical_path",
+        "budget_meter",
+        "dag",
+        "activity_log",
+        "lanes",
+        "branch_graph",
+        "conflict_matrix",
+        "findings",
+        "checks",
+        "run_transit",
       ].sort()
     );
   });
@@ -190,6 +210,128 @@ function graphNodes(count: number) {
     title: `member-${index}`,
   }));
 }
+
+describe("panel section looks [UT-044]", () => {
+  const noticeCard: PanelBlock = {
+    type: "section",
+    title: "Handled by conductor",
+    hint: "The conductor resolves file overlaps on its own.",
+    tone: "neutral",
+    status: "running",
+    label: "File overlap",
+    subtitle: "Overlapping edits in export_routes.go",
+    blocks: [
+      { type: "text", text: "Two parts changed the same routes." },
+      { type: "banner", status: "running", text: "Conductor combining Async export queue" },
+      {
+        type: "section",
+        title: "Technical details",
+        collapsed: true,
+        blocks: [{ type: "text", text: "internal/billing/export_routes.go" }],
+      },
+      { type: "text", spans: [{ type: "tab", id: "integration", text: "View overlaps" }] },
+    ],
+  };
+
+  it("Should draw a toned section as a notice card with its kind, title, body and navigation", () => {
+    const open = vi.fn();
+    const onTabLink = vi.fn(() => open);
+    renderBlocks([noticeCard], { onTabLink });
+
+    const card = screen.getByRole("region", { name: "Handled by conductor" });
+    expect(card).toHaveAttribute("data-variant", "notice");
+    expect(within(card).getByText("File overlap")).toBeVisible();
+    expect(
+      within(card).getByRole("heading", { name: "Overlapping edits in export_routes.go" })
+    ).toBeVisible();
+    expect(within(card).getByText("Two parts changed the same routes.")).toBeVisible();
+    expect(within(card).getByText("Conductor combining Async export queue")).toBeVisible();
+    expect(within(card).getByRole("button", { name: "About handled by conductor" })).toBeVisible();
+
+    // Technical values stay folded inside the card until the reader asks for them.
+    expect(within(card).queryByText("internal/billing/export_routes.go")).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Technical details" }));
+    expect(within(card).getByText("internal/billing/export_routes.go")).toBeVisible();
+
+    fireEvent.click(within(card).getByRole("button", { name: "View overlaps" }));
+    expect(onTabLink).toHaveBeenCalledWith("integration", undefined);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should frame a collapsed root section with its hint and keep other sections flat", () => {
+    renderBlocks([
+      {
+        type: "section",
+        title: "Technical details",
+        subtitle: "Branch · commit · plan folder",
+        collapsed: true,
+        blocks: [{ type: "text", text: "feat/billing-export" }],
+      },
+      {
+        type: "section",
+        title: "Members",
+        blocks: [{ type: "text", text: "Reviewer" }],
+      },
+    ]);
+
+    const toggle = screen.getByRole("button", { name: /Technical details/ });
+    expect(toggle).toHaveTextContent("Branch · commit · plan folder");
+    expect(toggle.closest("[data-slot='panel-section-block']")).toHaveAttribute(
+      "data-variant",
+      "framed"
+    );
+    expect(screen.queryByText("feat/billing-export")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByText("feat/billing-export")).toBeVisible();
+
+    const members = screen.getByRole("button", { name: "Members" });
+    expect(members.closest("[data-slot='panel-section-block']")).not.toHaveAttribute(
+      "data-variant"
+    );
+    expect(screen.getByText("Reviewer")).toBeVisible();
+  });
+
+  it("Should put the state word and the progress fact on one meta row under the title", () => {
+    renderBlocks([
+      {
+        type: "header",
+        title: "Billing export",
+        subtitle: "4 of 9 parts done · 1 needs you",
+        state: { word: "Waiting on you", tone: "attention" },
+      },
+    ]);
+
+    const word = screen.getByText("Waiting on you", { exact: true });
+    const fact = screen.getByText("4 of 9 parts done · 1 needs you");
+    expect(screen.getByText("Billing export")).toBeVisible();
+    expect(word.parentElement).toBe(fact.parentElement);
+  });
+
+  it("Should keep a short finished fact inline and move a long summary below the meta row", () => {
+    const summary =
+      "All 4 members finished. The release notes, the migration guide and the changelog are ready.";
+    renderBlocks([
+      {
+        type: "header",
+        title: "Billing export",
+        subtitle: "All 9 parts shipped",
+        state: { word: "Shipped", tone: "success" },
+      },
+      {
+        type: "header",
+        title: "Release prep",
+        subtitle: summary,
+        state: { word: "Done", tone: "success" },
+      },
+    ]);
+
+    const shipped = screen.getByText("Shipped", { exact: true });
+    expect(shipped.parentElement).toBe(screen.getByText("All 9 parts shipped").parentElement);
+    const done = screen.getByText("Done", { exact: true });
+    expect(screen.getByText(summary).tagName).toBe("P");
+    expect(done.parentElement).not.toContainElement(screen.getByText(summary));
+  });
+});
 
 describe("graph block [UT-049]", () => {
   beforeEach(() => {
@@ -440,7 +582,7 @@ function HostProbe() {
     workspaceId: "ws-alpha",
     sessionId: "sess-disable",
     enabled: true,
-    attachmentToken: "token",
+    attachment: { current: { token: "token", workspace: "ws-alpha" } },
   });
   return (
     <div>
@@ -450,13 +592,23 @@ function HostProbe() {
   );
 }
 
-function WindowPanelsProbe() {
+function WindowPanelsProbe({ showPanel = false }: { showPanel?: boolean }) {
   const host = useSessionWindowPanels({
-    session: { ...primarySessionFixture, id: "sess-work", profile_name: "work" },
+    session: {
+      ...primarySessionFixture,
+      id: "sess-work",
+      profile_id: "work-profile",
+      profile_name: "work",
+    },
     workspaceId: "ws-alpha",
     computerId: LOCAL_COMPUTER_ID,
   });
-  return <span data-testid="panel-count">{host.panels.length}</span>;
+  return (
+    <>
+      <span data-testid="panel-count">{host.panels.length}</span>
+      {showPanel ? host.extensionPanel?.content : null}
+    </>
+  );
 }
 
 describe("panel list [UT-044]", () => {
@@ -478,6 +630,54 @@ describe("panel list [UT-044]", () => {
     expect(scope).toEqual({ workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" });
     expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
       "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png?profile=work"
+    );
+  });
+
+  it("Should ask for the owner profile and recover only with its desktop attachment", async () => {
+    const list = vi.mocked(listSessionPanels);
+    const open = vi.mocked(openSessionPanel);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    open.mockClear();
+    const recover = vi.fn();
+    const projection = createAtom({
+      client: { workspaceId: "global" },
+      clientAttachmentToken: "foreign-proof",
+    } as OsDesktopRuntimeStore);
+    const shell = { projection, recoverClient: recover } as unknown as OsShellHandle;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const frame = (profile: string) => (
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <DeskProfileContext.Provider value={profile}>
+            <OsShellContext.Provider value={shell}>
+              <WindowPanelsProbe showPanel />
+            </OsShellContext.Provider>
+          </DeskProfileContext.Provider>
+        </QueryClientProvider>
+      </UIProvider>
+    );
+    sessionRightRegionStore.trigger.opened({
+      sessionId: "sess-work",
+      kind: "extension",
+      panel: FIXTURE_PANEL.id,
+    });
+    const host = render(frame("destination-profile"));
+    expect(await screen.findByText("Switch to the work profile to open this panel.")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
+
+    open.mockRejectedValueOnce(
+      new SessionPanelApiError("Expired", 401, "attachment_token_invalid")
+    );
+    projection.set(value => ({ ...value, clientAttachmentToken: "owner-proof" }));
+    host.rerender(frame("work"));
+    await waitFor(() => expect(recover).toHaveBeenCalledExactlyOnceWith("owner-proof"));
+    expect(open).toHaveBeenCalledWith(
+      { workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" },
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "owner-proof" }),
+      "global",
+      expect.any(AbortSignal)
     );
   });
 
@@ -555,21 +755,27 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
-function renderHost(tree: PanelTree, activeTab: string) {
+function renderHost(
+  tree: PanelTree,
+  activeTab: string,
+  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
+  lastEventSeq = 0
+) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
     stream_token: "stream",
+    last_event_seq: lastEventSeq,
     revision: "r1",
     capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
     first_frame: fullFrame("r1", tree),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const element = (proof: PanelAttachmentSource, tab = activeTab) => (
     <UIProvider>
       <QueryClientProvider client={client}>
         <SessionPanelHost
-          activeTab={activeTab}
-          attachmentToken="attach"
+          activeTab={tab}
+          attachment={proof}
           descriptor={FIXTURE_PANEL}
           eventSourceFactory={quietEventSource}
           onClose={() => undefined}
@@ -579,12 +785,140 @@ function renderHost(tree: PanelTree, activeTab: string) {
       </QueryClientProvider>
     </UIProvider>
   );
+  const host = render(element(attachment));
+  return {
+    ...host,
+    replaceAttachment: (proof: PanelAttachmentSource) => host.rerender(element(proof)),
+    showTab: (tab: string) => host.rerender(element(attachment, tab)),
+  };
 }
 
 describe("panel presentation hints [UT-044]", () => {
+  it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    close.mockClear();
+    const open = vi.mocked(openSessionPanel);
+    open.mockClear();
+    let current = { token: "old-proof", workspace: "global" };
+    const readCurrent = () => current;
+    const host = renderHost(hintedTree(false), "people", { current, readCurrent });
+    expect(await screen.findByTestId("panel-list-row-alpha")).toBeInTheDocument();
+
+    current = { token: "new-proof", workspace: "global" };
+    host.replaceAttachment({ current, readCurrent });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    expect(close).toHaveBeenCalledWith(FIXTURE_VIEW_SESSION, "new-proof", expect.any(AbortSignal));
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[1]!);
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: "ws-1" }),
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "new-proof" }),
+      "global",
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("Should wait for the unmounted view to close before mounting another", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    const open = vi.mocked(openSessionPanel);
+    open.mockClear();
+    let finishClose = () => {};
+    close.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finishClose = resolve;
+        })
+    );
+    const first = renderHost(hintedTree(false), "people");
+    try {
+      await screen.findByTestId("panel-list-row-alpha");
+      first.unmount();
+      renderHost(hintedTree(false), "people");
+      await act(async () => {});
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      finishClose();
+    }
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  });
+
+  it("Should synchronize the restored tab above the last acknowledged event sequence", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    renderHost(hintedTree(false), "log", undefined, 12);
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["log"], seq: 13 })
+      )
+    );
+  });
+
+  it("Should retry a restored tab when its first event is refused by the transport", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    send.mockRejectedValueOnce(new Error("connection reset"));
+    renderHost(hintedTree(false), "log");
+    await waitFor(() => {
+      expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(
+        2
+      );
+    });
+  });
+
+  it("Should send one event when a user selects another tab", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(hintedTree(false), "people");
+    const messages = await screen.findByRole("tab", { name: "Log" });
+    await act(async () => {});
+    fireEvent.click(messages);
+    host.showTab("log");
+    await act(async () => {});
+    expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
+  });
+
+  it("Should apply a persisted tab change back to the first tab while another is pending", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(hintedTree(false), "people");
+    await screen.findByRole("tab", { name: "Log" });
+    await act(async () => {});
+    let acknowledgeLog = () => {};
+    send.mockImplementationOnce(() => new Promise<void>(resolve => (acknowledgeLog = resolve)));
+    host.showTab("log");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["log"] })
+      )
+    );
+    try {
+      host.showTab("people");
+      await waitFor(() => {
+        const selections = send.mock.calls
+          .map(([, , event]) => event)
+          .filter(event => event.handler === "tab.select");
+        expect(selections.map(event => event.args)).toEqual([["log"], ["people"]]);
+        expect(selections[1]?.seq).toBeGreaterThan(selections[0]?.seq ?? 0);
+      });
+    } finally {
+      await act(async () => acknowledgeLog());
+    }
+  });
+
   it("Should draw the roster and the position rail for another extension from the hints", async () => {
     const roster = renderHost(hintedTree(true), "people");
     expect(await screen.findByLabelText("Member view")).toBeInTheDocument();
+    expect(openSessionPanel).toHaveBeenLastCalledWith(
+      { workspaceId: "ws-1", sessionId: "sess-1", profile: undefined },
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "attach" }),
+      "global",
+      expect.any(AbortSignal)
+    );
     expect(screen.getByLabelText("Grid view")).toBeInTheDocument();
     roster.unmount();
 

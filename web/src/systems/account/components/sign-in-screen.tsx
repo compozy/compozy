@@ -15,7 +15,6 @@ import {
   AlertActions,
   AlertDescription,
   Button,
-  buttonVariants,
   Checkbox,
   cn,
   CodeBlock,
@@ -32,7 +31,6 @@ import {
 
 import {
   COMPOZY_PRIVACY_URL,
-  COMPOZY_STATUS_URL,
   COMPOZY_SUPPORT_MAILTO,
   COMPOZY_TERMS_URL,
   COMPOZY_WHY_SIGN_IN_URL,
@@ -387,13 +385,10 @@ function SignInNoticeActions({
   onRetryConnection,
   onUnlinkInstallation,
 }: SignInNoticeProps) {
-  const showStatusLink =
-    notice.kind === "cloud_unreachable" ||
-    Boolean("showStatusLink" in notice && notice.showStatusLink);
   const showUnlinkAction =
     notice.kind === "linked_other_account" ||
     Boolean("showUnlinkAction" in notice && notice.showUnlinkAction);
-  if (!notice.retryable && !showStatusLink && !showUnlinkAction) return null;
+  if (!notice.retryable && !showUnlinkAction) return null;
 
   return (
     <AlertActions className="justify-start pt-0.5">
@@ -407,17 +402,6 @@ function SignInNoticeActions({
         >
           Try again
         </Button>
-      )}
-      {showStatusLink && (
-        <a
-          className={buttonVariants({ size: "sm", variant: "ghost" })}
-          href={COMPOZY_STATUS_URL}
-          rel="noreferrer"
-          target="_blank"
-        >
-          Status
-          <ExternalLink aria-hidden="true" className="size-3" />
-        </a>
       )}
       {showUnlinkAction && onUnlinkInstallation && (
         <Button
