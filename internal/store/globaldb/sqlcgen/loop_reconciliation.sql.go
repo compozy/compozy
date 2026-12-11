@@ -8,6 +8,7 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const getLoopReconciliationStatus = `-- name: GetLoopReconciliationStatus :one
@@ -89,6 +90,75 @@ func (q *Queries) ListLoopReconciliationCandidates(ctx context.Context) ([]strin
 			return nil, err
 		}
 		items = append(items, loop_run_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listParkedMonitorWaits = `-- name: ListParkedMonitorWaits :many
+SELECT run.workspace_id, run.profile_id, run.id, run.loop_name, wait.generation,
+  wait.node_id, wait.item_index, wait.issued_epoch, wait.monitor_spec_json,
+  wait.next_escalation_at, wait.created_at
+FROM loop_node_waits AS wait
+JOIN loop_runs AS run ON run.id = wait.loop_run_id
+JOIN loop_generation_outputs AS output ON output.loop_run_id = wait.loop_run_id
+  AND output.generation = wait.generation AND output.node_id = wait.node_id
+  AND output.item_index = wait.item_index
+LEFT JOIN loop_node_controls AS control ON control.loop_run_id = wait.loop_run_id
+  AND control.node_id = wait.node_id
+WHERE wait.kind = 'monitor' AND wait.claim_state = 'waiting'
+  AND output.status = 'waiting' AND output.epoch = wait.issued_epoch
+  AND wait.monitor_spec_json IS NOT NULL
+  AND run.status NOT IN ('paused','done','no-op','blocked','failed','exhausted','stalled','canceled')
+  AND COALESCE(control.paused, 0) = 0 AND COALESCE(control.quarantined, 0) = 0
+  AND COALESCE(control.cancel_state, '') = ''
+ORDER BY run.workspace_id, run.id, wait.generation, wait.node_id, wait.item_index
+`
+
+type ListParkedMonitorWaitsRow struct {
+	WorkspaceID      string         `json:"workspace_id"`
+	ProfileID        string         `json:"profile_id"`
+	ID               string         `json:"id"`
+	LoopName         string         `json:"loop_name"`
+	Generation       int64          `json:"generation"`
+	NodeID           string         `json:"node_id"`
+	ItemIndex        int64          `json:"item_index"`
+	IssuedEpoch      int64          `json:"issued_epoch"`
+	MonitorSpecJson  sql.NullString `json:"monitor_spec_json"`
+	NextEscalationAt sql.NullTime   `json:"next_escalation_at"`
+	CreatedAt        time.Time      `json:"created_at"`
+}
+
+func (q *Queries) ListParkedMonitorWaits(ctx context.Context) ([]ListParkedMonitorWaitsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listParkedMonitorWaits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListParkedMonitorWaitsRow{}
+	for rows.Next() {
+		var i ListParkedMonitorWaitsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.ID,
+			&i.LoopName,
+			&i.Generation,
+			&i.NodeID,
+			&i.ItemIndex,
+			&i.IssuedEpoch,
+			&i.MonitorSpecJson,
+			&i.NextEscalationAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
