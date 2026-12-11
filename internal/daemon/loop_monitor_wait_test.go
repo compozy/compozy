@@ -381,6 +381,57 @@ func TestMonitorWaitWatchersShouldSettleAndFailClosed(t *testing.T) {
 		}
 	})
 
+	t.Run("Should never settle on a session outside the run scope", func(t *testing.T) {
+		t.Parallel()
+
+		// Invariant: a Loop wait observes only sessions of its own workspace and profile, so a
+		// rendered target from another scope can never report state or satisfy the condition.
+		stub := &monitorTargetManagerStub{
+			reads: map[string]int{},
+			infos: map[string]*session.Info{
+				"sess-mine": {ID: "sess-mine", WorkspaceID: "ws-1", ProfileID: "p",
+					State: session.StateActive},
+				"sess-foreign": {ID: "sess-foreign", WorkspaceID: "ws-2", ProfileID: "p",
+					State: session.StateActive},
+			},
+		}
+		targets := monitorSessionTargets{sessions: func() any { return stub }}
+		waiter := sessionMonitorWaiter{targets: func() monitorpkg.SessionTargets { return targets }}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err := waiter.Wait(ctx, monitorWaitTarget{
+			WorkspaceID: "ws-1", ProfileID: "p", RunID: "run-1",
+			Spec: dsl.MonitorWait{
+				Kind: dsl.MonitorKindSession, Targets: []string{"sess-foreign"},
+				Until: dsl.MonitorUntilAny, States: []string{monitorpkg.TargetStateIdle},
+			},
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("foreign-only target error = %v, want the wait to keep observing", err)
+		}
+
+		outcome, err := waiter.Wait(t.Context(), monitorWaitTarget{
+			WorkspaceID: "ws-1", ProfileID: "p", RunID: "run-1",
+			Spec: dsl.MonitorWait{
+				Kind: dsl.MonitorKindSession, Targets: []string{"sess-mine", "sess-foreign"},
+				Until: dsl.MonitorUntilAny, States: []string{monitorpkg.TargetStateIdle},
+			},
+		})
+		if err != nil || outcome.Status != monitorWaitStatusSettled || outcome.Session == nil {
+			t.Fatalf("in-scope target outcome = %#v, %v", outcome, err)
+		}
+		var foreign *monitorSessionTarget
+		for index := range outcome.Session.Targets {
+			if outcome.Session.Targets[index].SessionID == "sess-foreign" {
+				foreign = &outcome.Session.Targets[index]
+			}
+		}
+		if foreign == nil || foreign.State != monitorpkg.TargetStateUnknown || foreign.Matched {
+			t.Fatalf("foreign target report = %#v, want unknown and unmatched", foreign)
+		}
+	})
+
 	t.Run("Should not spin on a closed change signal", func(t *testing.T) {
 		t.Parallel()
 		targets := &fakeClosedChangeTargets{}
