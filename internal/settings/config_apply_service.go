@@ -191,6 +191,15 @@ func (s *service) ActiveConfig(ctx context.Context) (compozyconfig.Config, error
 	return state.config, nil
 }
 
+// ReconciledConfig returns the snapshot last applied to runtime dependencies.
+func (s *service) ReconciledConfig(ctx context.Context) (compozyconfig.Config, error) {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
+		return compozyconfig.Config{}, err
+	}
+	return state.reconciled, nil
+}
+
 // ListApplyRecords returns apply history rows.
 func (s *service) ListApplyRecords(
 	ctx context.Context,

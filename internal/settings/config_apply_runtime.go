@@ -42,7 +42,7 @@ func (s *service) persistRuntimeApply(
 	}
 	if plan.applied && !noChanges {
 		plan.partialFailures = s.reconcileRuntimeConfig(
-			ctx, &projection.view, configLifecycle, plan.generation,
+			ctx, &projection.reconciled, configLifecycle, plan.generation,
 		)
 		if len(plan.partialFailures) > 0 {
 			plan.status = lifecycle.StatusFailed

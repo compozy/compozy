@@ -36,8 +36,8 @@ reasoning effort, permissions and fallback chain that `compozy agent info` repor
 `compozy config get --scope profile` reads for that profile:
 
 ```bash
-compozy profile use pv1
 compozy config set agents.overrides.librarian.model PROFILE-MODEL --scope profile --profile pv1
+compozy profile use pv1
 compozy agent info librarian -o json   # effective_runtime.model == "PROFILE-MODEL"
 ```
 

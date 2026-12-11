@@ -50,6 +50,13 @@ func (s *service) SetProviderEnabled(
 	if err := validateEnabledProjection(&projected); err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
+	profileProjected, err := s.profileView(&projected, state.profileName)
+	if err != nil {
+		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
+	}
+	if err := validateEnabledProjection(&profileProjected); err != nil {
+		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
+	}
 	target, err := compozyconfig.ResolveConfigWriteTarget(s.homePaths, "", compozyconfig.WriteScopeUser, "")
 	if err != nil {
 		return ProviderItem{}, ApplyResult{}, err
@@ -223,6 +230,7 @@ func (s *service) recordProviderEnabledApply(
 		return ApplyResult{}, err
 	}
 	reportPendingRestart(&apply, &projection.view, &desired.view, projection.viewHash != desired.viewHash)
+	reportPendingRestart(&apply, &projection.global, &desired.global, projection.globalHash != desired.globalHash)
 	return apply, nil
 }
 

@@ -284,9 +284,11 @@ disabled_skills = ["alpha"]
 				t.Error(err)
 			}
 		})
+		applier := &fakeConfigRuntimeApplier{}
 		service := testService(t, homePaths, Dependencies{
 			ActiveProfileResolver: &activeProfileStub{name: "pv1"},
 			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
+			RuntimeApplier:        applier,
 		}).(*service)
 
 		before, beforeConfig, err := service.currentDesiredConfigHash(ctx)
@@ -295,6 +297,9 @@ disabled_skills = ["alpha"]
 		}
 		if got, want := beforeConfig.Skills.DisabledSkills, []string{"alpha"}; len(got) != 1 || got[0] != want[0] {
 			t.Fatalf("desired disabled skills = %#v, want %v", got, want)
+		}
+		if _, err := service.ActiveConfig(ctx); err != nil {
+			t.Fatalf("ActiveConfig() error = %v", err)
 		}
 
 		writeFile(t, profilePath, `
@@ -309,8 +314,13 @@ disabled_skills = ["beta"]
 			t.Fatal("desired hash is unchanged after the profile edit, want the profile layer covered")
 		}
 
-		if _, err := service.Reload(ctx); err != nil {
+		result, err := service.Reload(ctx)
+		if err != nil {
 			t.Fatalf("Reload() error = %v", err)
+		}
+		if !result.Applied || applier.calls != 1 || len(applier.snapshots) != 1 ||
+			len(applier.snapshots[0].Skills.DisabledSkills) != 1 || applier.snapshots[0].Skills.DisabledSkills[0] != "beta" {
+			t.Fatalf("Reload() = %+v, snapshots = %+v", result, applier.snapshots)
 		}
 		active, err := service.ActiveConfig(ctx)
 		if err != nil {

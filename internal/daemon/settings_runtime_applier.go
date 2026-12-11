@@ -91,9 +91,9 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 // previousActiveConfig uses the fully projected Settings snapshot, including user sidecars at boot.
 func (a daemonSettingsRuntimeApplier) previousActiveConfig(ctx context.Context) (compozyconfig.Config, error) {
 	if active, ok := a.state.deps.Settings.(interface {
-		ActiveConfig(context.Context) (compozyconfig.Config, error)
+		ReconciledConfig(context.Context) (compozyconfig.Config, error)
 	}); ok {
-		return active.ActiveConfig(ctx)
+		return active.ReconciledConfig(ctx)
 	}
 	a.daemon.mu.Lock()
 	defer a.daemon.mu.Unlock()

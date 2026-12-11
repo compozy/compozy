@@ -16,6 +16,6 @@ func (s *service) HasPendingConfigRestart(ctx context.Context) (bool, error) {
 	// The global divergence is compared separately from the read view: a profile overlay can
 	// mask a pending global field while the effective read value stays unchanged.
 	return desired.globalHash != state.globalHash ||
-		desired.viewHash != state.hash ||
+		desired.viewHash != state.reconciledHash ||
 		state.scopedRestartRequired, nil
 }

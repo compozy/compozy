@@ -97,9 +97,7 @@ func (s *service) activeConfigSnapshotLocked() activeSnapshot {
 	}
 }
 
-// initializeActiveConfigLocked installs the boot snapshot: the global file plus the active
-// profile layer is what the daemon starts with, so the base, the reconciled snapshot, and the
-// read view are all derived from it.
+// initializeActiveConfigLocked keeps the boot runtime baseline separate from the profile read view.
 func (s *service) initializeActiveConfigLocked(
 	ctx context.Context,
 	profileName string,
@@ -115,8 +113,8 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.initialized = true
 	s.activeConfig.global = cloneActiveConfig(&desired.global)
 	s.activeConfig.globalHash = desired.globalHash
-	s.activeConfig.reconciled = cloneActiveConfig(&desired.view)
-	s.activeConfig.reconciledHash = desired.viewHash
+	s.activeConfig.reconciled = cloneActiveConfig(&desired.global)
+	s.activeConfig.reconciledHash = desired.globalHash
 	s.activeConfig.config = cloneActiveConfig(&desired.view)
 	s.activeConfig.hash = desired.viewHash
 	s.activeConfig.generation = generation
