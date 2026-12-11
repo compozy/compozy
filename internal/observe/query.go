@@ -35,6 +35,9 @@ func (o *Observer) EventSequenceHead(ctx context.Context) (int64, error) {
 
 // QueryTokenStats returns aggregated per-session token usage rows.
 func (o *Observer) QueryTokenStats(ctx context.Context, query store.TokenStatsQuery) ([]store.TokenStats, error) {
+	if !query.From.IsZero() || !query.To.IsZero() {
+		return o.queryTokenUsageWindow(ctx, query)
+	}
 	return o.registry.ListTokenStats(ctx, query)
 }
 

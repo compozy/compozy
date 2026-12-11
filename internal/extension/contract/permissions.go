@@ -19,16 +19,18 @@ const (
 	permissionHeartbeatRead   = "heartbeat.read"
 	permissionHeartbeatWrite  = "heartbeat.write"
 	permissionLoopRead        = "loop.read"
+	permissionPanelWrite      = "panels.write"
 	permissionSessionVerdict  = "session.verdict"
 	permissionSessionRead     = "session.read"
 	permissionSessionWrite    = "session.write"
 	permissionSoulRead        = "soul.read"
 	permissionSoulWrite       = "soul.write"
-	permissionTaskRead        = "task.read"
-	permissionTaskWrite       = "task.write"
 )
 
 var consentByHostAPIMethod = map[string]string{
+	"loops/executions/list":      permissionLoopRead,
+	"loops/executions/get":       permissionLoopRead,
+	"loops/executions/result":    permissionLoopRead,
 	"automation/jobs":            permissionAutomationRead,
 	"automation/jobs/get":        permissionAutomationRead,
 	"automation/jobs/create":     permissionAutomationWrite,
@@ -58,24 +60,6 @@ var consentByHostAPIMethod = map[string]string{
 	"agents/soul/put":            permissionSoulWrite,
 	"agents/soul/rollback":       permissionSoulWrite,
 	"agents/soul/validate":       permissionSoulRead,
-	"tasks":                      permissionTaskRead,
-	"tasks/get":                  permissionTaskRead,
-	"tasks/timeline":             permissionTaskRead,
-	"tasks/tree":                 permissionTaskRead,
-	"tasks/dashboard":            permissionTaskRead,
-	"tasks/inbox":                permissionTaskRead,
-	"tasks/create":               permissionTaskWrite,
-	"tasks/update":               permissionTaskWrite,
-	"tasks/cancel":               permissionTaskWrite,
-	"tasks/runs":                 permissionTaskRead,
-	"tasks/runs/get":             permissionTaskRead,
-	"tasks/runs/result":          permissionTaskRead,
-	"tasks/runs/enqueue":         permissionTaskWrite,
-	"tasks/runs/start":           permissionTaskWrite,
-	"tasks/runs/attach_session":  permissionTaskWrite,
-	"tasks/runs/complete":        permissionTaskWrite,
-	"tasks/runs/fail":            permissionTaskWrite,
-	"tasks/runs/cancel":          permissionTaskWrite,
 	"resources/list":             "resources.read",
 	"resources/get":              "resources.read",
 	"resources/snapshot":         "resources.write",
@@ -85,8 +69,13 @@ var consentByHostAPIMethod = map[string]string{
 	"logs/list":                  "logs.read",
 	"loops/usage":                permissionLoopRead,
 	"observe/health":             "observe.read",
+	"worktrees/get":              permissionSessionRead,
+	"worktrees/remove":           permissionSessionWrite,
 	"sessions/verdict":           permissionSessionVerdict,
 	"sessions/usage":             permissionSessionRead,
+	"sessions/usage/summary":     permissionSessionRead,
+	"sessions/children/create":   permissionSessionWrite,
+	"sessions/annotate":          permissionSessionWrite,
 	"sessions/create":            permissionSessionWrite,
 	"sessions/events":            permissionSessionRead,
 	"sessions/health/get":        permissionSessionRead,
@@ -96,6 +85,8 @@ var consentByHostAPIMethod = map[string]string{
 	"sessions/inputs/replace":    permissionSessionWrite,
 	"sessions/list":              permissionSessionRead,
 	"sessions/prompt":            permissionSessionWrite,
+	"sessions/prompt/status":     permissionSessionRead,
+	"sessions/read":              permissionSessionRead,
 	"sessions/runtime/clear":     permissionSessionWrite,
 	"sessions/runtime/set":       permissionSessionWrite,
 	"sessions/soul/refresh":      "soul.write",
@@ -106,6 +97,8 @@ var consentByHostAPIMethod = map[string]string{
 	"sessions/unarchive":         permissionSessionWrite,
 	"skills/list":                "skills.read",
 	"clarify/ask":                "clarify.ask",
+	"assets/register":            permissionPanelWrite,
+	"panels/badge":               permissionPanelWrite,
 	"view/patch":                 "view.write",
 }
 

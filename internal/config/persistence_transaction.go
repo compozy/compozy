@@ -236,6 +236,7 @@ func editConfigOverlayAndApplyLocked(
 	if err != nil {
 		return Config{}, err
 	}
+	editor.scope = target.Scope()
 	// A new global config records the host zone as the user zone; automation inherits it. Existing
 	// overlays are never rewritten, so their schedules keep the zone they resolved to before.
 	if !existed && target.kind == WriteTargetGlobalConfig {

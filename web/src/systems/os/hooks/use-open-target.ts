@@ -29,8 +29,9 @@ export function useOpenTarget(): OpenTargetFn {
     const pending = pendingRef.current;
     if (
       pending === null ||
-      commandPartition !== pending.partition ||
-      desktopWorkspaceId !== pending.partition
+      desktopWorkspaceId === null ||
+      commandPartition !== desktopWorkspaceId ||
+      (pending.partition !== null && desktopWorkspaceId !== pending.partition)
     ) {
       return;
     }
@@ -45,6 +46,7 @@ export function useOpenTarget(): OpenTargetFn {
     void openTarget(target, {
       coordinator,
       dataScope,
+      desktopWorkspaceId,
       commandPartition,
       focusDestination,
       defer: pending => {

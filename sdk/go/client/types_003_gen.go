@@ -2,10 +2,33 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// AgentMemoryRollbackRequest is a daemon API value.
+type AgentMemoryRollbackRequest struct {
+	Revision string `json:"revision"`
+}
+
+// AgentMemorySearchRequest is a daemon API value.
+type AgentMemorySearchRequest struct {
+	Query           string `json:"query"`
+	IncludeSessions bool   `json:"include_sessions,omitempty"`
+}
+
+// AgentMemorySearchResponse is a daemon API value.
+type AgentMemorySearchResponse struct {
+	Results []AgentMemorySearchResult `json:"results"`
+}
+
+// AgentMemorySearchResult is a daemon API value.
+type AgentMemorySearchResult struct {
+	Source    string  `json:"source"`
+	Text      string  `json:"text"`
+	File      string  `json:"file,omitempty"`
+	Line      int     `json:"line,omitempty"`
+	Score     float64 `json:"score,omitempty"`
+	SessionID string  `json:"session_id,omitempty"`
+}
 
 // AgentMemoryValidateRequest is a daemon API value.
 type AgentMemoryValidateRequest struct {
@@ -411,39 +434,14 @@ type AgentSpawnResponse struct {
 	Spawn AgentSpawnPayload `json:"spawn"`
 }
 
-// AgentTaskClaimNextRequest is a daemon API value.
-type AgentTaskClaimNextRequest struct {
-	RunID                string   `json:"run_id,omitempty"`
-	WorkspaceID          string   `json:"workspace_id,omitempty"`
-	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
-	PriorityMin          int      `json:"priority_min,omitzero"`
-	LeaseSeconds         int64    `json:"lease_seconds,omitzero"`
-	Wait                 bool     `json:"wait,omitzero"`
-	IdempotencyKey       string   `json:"idempotency_key,omitempty"`
+// AgentWorkspacePayload is a daemon API value.
+type AgentWorkspacePayload struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	RootDir string `json:"root_dir,omitempty"`
 }
 
-// AgentTaskClaimPayload is a daemon API value.
-type AgentTaskClaimPayload struct {
-	Task  TaskReferencePayload       `json:"task"`
-	Run   TaskRunPayload             `json:"run"`
-	Lease TaskRunLeaseSummaryPayload `json:"lease"`
-}
-
-// AgentTaskClaimResponse is a daemon API value.
-type AgentTaskClaimResponse struct {
-	Claim AgentTaskClaimPayload `json:"claim"`
-}
-
-// AgentTaskCompleteRequest is a daemon API value.
-type AgentTaskCompleteRequest struct {
-	Result         json.RawMessage `json:"result,omitempty"`
-	CreatedTaskIDs []string        `json:"created_task_ids,omitempty"`
-}
-
-// AgentTaskContextPayload is a daemon API value.
-type AgentTaskContextPayload struct {
-	Available bool                        `json:"available"`
-	Task      *TaskReferencePayload       `json:"task,omitzero"`
-	Lease     *TaskRunLeaseSummaryPayload `json:"lease,omitzero"`
-	Bundle    *ContextBundle              `json:"bundle,omitzero"`
+// AgentsResponse is a daemon API value.
+type AgentsResponse struct {
+	Agents []AgentPayload `json:"agents"`
 }

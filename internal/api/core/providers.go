@@ -335,12 +335,14 @@ func (h *BaseHandlers) providerSummaryPayload(
 	if err != nil {
 		return contract.ProviderSummaryPayload{}, err
 	}
+	runtimeProvider := provider.RuntimeProviderName(providerName)
 	return contract.ProviderSummaryPayload{
 		ReviewerMode:     provider.ReviewerMode,
 		SessionEnvStatus: sessionEnvStatusPayloads(sessionEnv),
 		Name:             providerName,
 		DisplayName:      strings.TrimSpace(provider.DisplayName),
-		RuntimeStrategy:  providerRuntimeStrategy(providerName, provider.RuntimeProviderName(providerName)),
+		RuntimeStrategy:  providerRuntimeStrategy(providerName, runtimeProvider),
+		RuntimeLiveApply: providerRuntimeLiveApply(providerName, runtimeProvider),
 		Default:          compozyconfig.CanonicalProviderName(cfg.Defaults.Provider) == providerName,
 		Enabled:          !cfg.IsProviderDisabled(providerName),
 		AuthStatus:       authStatus,

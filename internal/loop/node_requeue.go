@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // NodeRequeueMutation requests one quarantined node to re-enter normal succession.
@@ -17,7 +18,7 @@ type NodeRequeueMutation struct {
 	NodeID           NodeID
 	Reason           string
 	ExpectedRevision *int64
-	Actor            task.ActorContext
+	Actor            actor.Context
 	RequestedAt      time.Time
 }
 
@@ -32,8 +33,8 @@ func (m NodeRequeueMutation) Normalize() NodeRequeueMutation {
 // NodeRequeueResult returns the cleared control and committed coordinator wake.
 type NodeRequeueResult struct {
 	Control     NodeControl
-	Coordinator task.Run
-	Workers     []task.Run
+	Coordinator execution.Execution
+	Workers     []execution.Execution
 }
 
 // NodeRequeueStore owns the atomic quarantine-clear and coordinator reservation.
@@ -42,9 +43,10 @@ type NodeRequeueStore interface {
 }
 
 // AppendQuarantineRequeue retains episode history and appends sanitized requeue provenance.
+// Watch-retired quarantine entries cannot be requeued until a WatchAmendment has been applied.
 func AppendQuarantineRequeue(
 	raw json.RawMessage,
-	actor task.ActorContext,
+	principal actor.Context,
 	reason string,
 	at time.Time,
 	generation int,
@@ -53,16 +55,27 @@ func AppendQuarantineRequeue(
 	if err != nil {
 		return nil, err
 	}
-	if entry.NodeID == "" || len(entry.Episodes) == 0 || generation < 1 || at.IsZero() {
+	if QuarantineEntryNeedsWatchAmend(entry) {
+		return nil, reasonError(
+			ReasonCodeNodeAmendRequired,
+			ErrNodeAmendRequired,
+			map[string]string{
+				metadataNodeIDKey:        string(entry.NodeID),
+				watchEventsPayloadReason: entry.Reason,
+			},
+		)
+	}
+	if entry.NodeID == "" || (len(entry.Episodes) == 0 && strings.TrimSpace(entry.Reason) == "") ||
+		generation < 1 || at.IsZero() {
 		return nil, fmt.Errorf("%w: quarantine entry cannot be requeued", ErrValidation)
 	}
-	entry.Requeues = append(entry.Requeues, requeueProvenance(actor, reason, at, generation))
+	entry.Requeues = append(entry.Requeues, requeueProvenance(principal, reason, at, generation))
 	return encodeQuarantineEntry(entry)
 }
 
 // ValidateNodeRequeueMutation rejects incomplete or stale node requeue requests.
 func ValidateNodeRequeueMutation(m NodeRequeueMutation) error {
-	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
+	if strings.TrimSpace(string(m.RunID)) == "" ||
 		strings.TrimSpace(string(m.NodeID)) == "" || m.RequestedAt.IsZero() {
 		return fmt.Errorf("%w: node requeue identity is incomplete", ErrValidation)
 	}

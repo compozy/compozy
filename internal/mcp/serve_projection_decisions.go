@@ -6,19 +6,29 @@ const (
 	projectionReasonAgentsExcluded     = "agents are outside the approved MCP families"
 	projectionReasonAutomationExcluded = "automation is outside the approved MCP families"
 	projectionReasonModelsExcluded     = "models are outside the approved MCP families"
-	projectionReasonTargetOnly         = "target-only request has no workspace binding"
+	projectionReasonLoopsExcluded      = "Loop inspection uses the native Loop tools"
 	projectionReasonVerdictExcluded    = "verdict sessions require operator-granted session.verdict consent"
 )
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
 var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionDecision{
-	extensionprotocol.HostAPIMethodSessionsVerdict:       {Reason: projectionReasonVerdictExcluded},
-	extensionprotocol.HostAPIMethodSessionsUsage:         {Publish: true},
-	extensionprotocol.HostAPIMethodSessionsList:          {Publish: true},
+	extensionprotocol.HostAPIMethodWorktreesGet:    {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodWorktreesRemove: {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodSessionsVerdict: {Reason: projectionReasonVerdictExcluded},
+	extensionprotocol.HostAPIMethodSessionsUsage:   {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsUsageSummary: {
+		Reason: "usage groups require an extension-owned annotation namespace",
+	},
+	extensionprotocol.HostAPIMethodSessionsList:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsChildCreate: {Reason: "requires an active extension tool invocation"},
+	extensionprotocol.HostAPIMethodSessionsAnnotate: {
+		Reason: "annotation writes require an extension-owned namespace",
+	},
 	extensionprotocol.HostAPIMethodSessionsCreate:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsArchive:       {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsUnarchive:     {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsPrompt:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsPromptStatus:  {Reason: "prompt admission status is scoped to extensions"},
 	extensionprotocol.HostAPIMethodSessionsRuntimeSet:    {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsRuntimeClear:  {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsInputsList:    {Publish: true},
@@ -28,6 +38,7 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodSessionsStop:          {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsStatus:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsEvents:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsRead:          {Reason: "conversation excerpts are scoped to extensions"},
 	extensionprotocol.HostAPIMethodSessionsSoulRefresh:   {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsHealthGet:     {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsStatusGet:     {Publish: true},
@@ -55,6 +66,12 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodAgentsHeartbeatRollback: {Reason: projectionReasonAgentsExcluded},
 	extensionprotocol.HostAPIMethodAgentsHeartbeatStatus:   {Reason: projectionReasonAgentsExcluded},
 	extensionprotocol.HostAPIMethodAgentsHeartbeatWake:     {Reason: projectionReasonAgentsExcluded},
+	extensionprotocol.HostAPIMethodPanelsBadge: {
+		Reason: "badge updates require an extension-owned session panel",
+	},
+	extensionprotocol.HostAPIMethodAssetsRegister: {
+		Reason: "asset registration requires extension-owned data scoped to a workspace and profile",
+	},
 	extensionprotocol.HostAPIMethodViewPatch: {
 		Reason: "method requires an extension-owned view session",
 	},
@@ -74,24 +91,9 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodAutomationTriggersRuns:   {Reason: projectionReasonAutomationExcluded},
 	extensionprotocol.HostAPIMethodAutomationTriggersFire:   {Reason: projectionReasonAutomationExcluded},
 	extensionprotocol.HostAPIMethodAutomationRuns:           {Reason: projectionReasonAutomationExcluded},
-	extensionprotocol.HostAPIMethodTasks:                    {Publish: true},
-	extensionprotocol.HostAPIMethodTasksGet:                 {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksTimeline:            {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksTree:                {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksDashboard:           {Publish: true},
-	extensionprotocol.HostAPIMethodTasksInbox:               {Publish: true},
-	extensionprotocol.HostAPIMethodTasksCreate:              {Publish: true},
-	extensionprotocol.HostAPIMethodTasksUpdate:              {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksCancel:              {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRuns:                {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsGet:             {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsResult:          {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsEnqueue:         {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsStart:           {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsAttachSession:   {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsComplete:        {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsFail:            {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsCancel:          {Reason: projectionReasonTargetOnly},
+	extensionprotocol.HostAPIMethodLoopExecutionsList:       {Reason: projectionReasonLoopsExcluded},
+	extensionprotocol.HostAPIMethodLoopExecutionsGet:        {Reason: projectionReasonLoopsExcluded},
+	extensionprotocol.HostAPIMethodLoopExecutionsResult:     {Reason: projectionReasonLoopsExcluded},
 	extensionprotocol.HostAPIMethodResourcesList:            {Publish: true},
 	extensionprotocol.HostAPIMethodResourcesGet:             {Publish: true},
 	extensionprotocol.HostAPIMethodResourcesSnapshot:        {Publish: true},

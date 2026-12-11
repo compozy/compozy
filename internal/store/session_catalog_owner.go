@@ -83,9 +83,10 @@ func LookupSessionOwner(
 		return SessionOwner{}, errors.New("store: session id is required")
 	}
 	entries, err := catalog.ListSessions(ctx, SessionListQuery{
-		ReadScope: ReadScope{AllProfiles: true},
-		ID:        target,
-		Limit:     2,
+		ReadScope:          ReadScope{AllProfiles: true},
+		ID:                 target,
+		IncludeMoveTargets: true,
+		Limit:              2,
 	})
 	if err != nil {
 		return SessionOwner{}, fmt.Errorf("store: read catalog owner for session %q: %w", target, err)

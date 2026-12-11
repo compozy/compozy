@@ -50,19 +50,48 @@ An SSH computer with a live connection remains eligible when a service warning a
 
 Set `computers.local_run_agents` to `false` once you have added a remote computer. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
 
+## Move a session to another computer
+
+Use **Continue on another computer** to move a session that already runs, with its conversation and
+its code, from one linked computer to another. The controller runs the move: it can move a session
+from this computer to a linked computer, back to this computer, or between two linked computers. The
+computer the session leaves keeps a read-only copy that points to the new location.
+
+```sh
+compozy session move-to-computer sess_1234 --to devbox
+compozy session move-to-computer sess_5678 --computer devbox --to local
+compozy session move-to-computer list --open
+```
+
+A move needs Compozy Pro, a release on each computer that supports session moves, and a target that
+is connected and runs agents. The target confirms the source computer's identity with the signing
+key that Compozy Cloud publishes in the account computer list. If it cannot read that key, the move
+is refused with `move_source_key_unavailable`. If the key does not match, or the source's key
+changes before the source commits the move, the move ends with `move_source_key_invalid`. Link the
+source computer again, then try again. After the commit, the target uses the key it saved at
+prepare, so the move finishes even when the source is offline.
+
+The controller calls the computers through `/c/{computer_id}` with your device's scopes. A move
+needs `sessions:operate`, `terminal:operate`, and `files:write` on the source, and
+`sessions:operate` and `files:write` on the target. The experimental peer `decide` operation uses all
+three source scopes to sign a decision. A device without the required scopes gets
+`move_scope_missing`. A browser on a hosted route can read a move's status only.
+
+See [Continue on another computer](/docs/sessions#continue-on-another-computer) for the full flow.
+
 ## Use the controller API
 
 Local HTTP and UDS expose the same `/api/computers` registry. Subscribe to `GET /api/computers/stream` for `computer.changed` events. Reconnect with the last event ID. After a `stream_reset`, fetch the registry again.
 
-Prefix the target API path with `/c/{computer_id}`, for example `GET /c/cmp_7f3k2q9x/api/sessions?all_workspaces=true`. For a session SSE connection, send `Last-Event-ID` when reconnecting. The controller supplies the remote credential, and task leases stay on the computer that owns them.
+Prefix the target API path with `/c/{computer_id}`, for example `GET /c/cmp_7f3k2q9x/api/sessions?all_workspaces=true`. For a session SSE connection, send `Last-Event-ID` when reconnecting. The controller supplies the remote credential, and Loop execution leases stay on the computer that owns them.
 
 The controller renews the credential five minutes before expiry. Streams on the same tunnel continue across renewal while the device keeps its scopes.
 
 The bridge accepts local operator requests. App tokens receive `403 app_token_route_forbidden`, and identified agent callers receive `403 agent_scope_denied`. Agent sessions can use native tool forwarding with the source session's policy and approval checks.
 
-Use the same operator routes for files, Changes, worktrees, Tasks, terminals, extensions, settings, and provider status. Each route checks the device's scope on the target. A `403 remote_scope_denied` response identifies the required scope in `details.scope`.
+Use the same operator routes for files, Changes, worktrees, Loops, terminals, extensions, settings, and provider status. Each route checks the device's scope on the target. A `403 remote_scope_denied` response identifies the required scope in `details.scope`.
 
-To run a task on the target, create it and enqueue a run with `POST /c/{computer_id}/api/tasks/{id}/runs`. Prompt an agent session on the same computer to claim the run. The session that owns the lease heartbeats and completes it there. Read progress with `GET /c/{computer_id}/api/task-runs/{run_id}`. Sending an `X-Compozy-Claim-Token` header returns `400 claim_token_not_remote`.
+To inspect Loop executions on the target computer, query `GET /c/{computer_id}/api/loop-executions?all_workspaces=true` or `GET /c/{computer_id}/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`. Sending an `X-Compozy-Claim-Token` header returns `400 claim_token_not_remote`.
 
 The tunnel returns `404 route_not_remote` for account, computer registry, agent-kernel, and computer link and unlink routes. A second `/c/{computer_id}` prefix returns `403 remote_bridge_not_transitive`.
 

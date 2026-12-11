@@ -69,7 +69,7 @@ func (m *Manager) ensureProfileRuntime(ctx context.Context, key InstanceKey) (In
 	if sourceKey.IsProfileScoped() {
 		return m.startInstalledProfileRuntime(ctx, key)
 	}
-	profileRuntime, err := m.newProfileRuntime(key)
+	profileRuntime, err := m.newProfileRuntime(ctx, key)
 	if err != nil {
 		return InstanceKey{}, err
 	}
@@ -185,7 +185,7 @@ func (m *Manager) startInstalledProfileRuntime(ctx context.Context, key Instance
 	return key, nil
 }
 
-func (m *Manager) newProfileRuntime(key InstanceKey) (*managedExtension, error) {
+func (m *Manager) newProfileRuntime(ctx context.Context, key InstanceKey) (*managedExtension, error) {
 	baseKey := key
 	baseKey.ProfileID = ""
 	m.mu.RLock()
@@ -195,7 +195,21 @@ func (m *Manager) newProfileRuntime(key InstanceKey) (*managedExtension, error) 
 	}
 	if base == nil || base.manifest == nil {
 		m.mu.RUnlock()
-		return nil, fmt.Errorf("extension: extension %q has no loaded runtime definition", key.Name)
+		installed, err := m.newInstalledInstance(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if err := m.discoverExtension(installed); err != nil {
+			return nil, err
+		}
+		if err := m.parseExtension(installed); err != nil {
+			return nil, err
+		}
+		installed.manifest = profileRuntimeManifest(installed.manifest)
+		if err := m.validateExtension(installed); err != nil {
+			return nil, err
+		}
+		return installed, nil
 	}
 	info := cloneExtensionInfo(&base.info)
 	manifest := profileRuntimeManifest(base.manifest)
@@ -231,7 +245,8 @@ func profileRuntimeManifest(source *Manifest) *Manifest {
 		manifest.Capabilities.Provides,
 		func(capability string) bool {
 			switch strings.TrimSpace(capability) {
-			case extensionprotocol.CapabilityToolProvider,
+			case extensionprotocol.CapabilityToolProvider, extensionprotocol.CapabilitySessionSubscriber,
+				extensionprotocol.CapabilityProvideTranscriptComponentProvider,
 				extensionprotocol.CapabilityProvideViewProvider:
 				return false
 			default:

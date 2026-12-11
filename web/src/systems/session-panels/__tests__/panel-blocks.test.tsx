@@ -1,0 +1,941 @@
+// Suite: panel block registry and panel list (US-029, US-032, UT-044), graph and media blocks
+// (US-023, US-034, UT-049)
+// Invariant: every block goes through the one registry; an unknown block draws its fallback or a
+// quiet placeholder; a block that throws on bad data shows its own error state while its siblings
+// still draw; a panel that leaves the list (extension disabled) loses its toggle and closes. The
+// graph table lists the same edges and counts as the canvas; media load only from the asset route.
+// The host picks the roster and the feed position rail from the block hints only, never from the
+// extension name (ADR-001 decision 5, ADR-006).
+// Boundary IN: registry, block view and boundary, useSessionPanelsHost and SessionPanelHost with
+// the panel adapter mocked at its I/O boundary, the graph canvas library mocked at its render
+// boundary.
+// Boundary OUT: transport and frames (panel session suite), the right-region store (its suite).
+
+import { createAtom } from "@xstate/store";
+import { UIProvider } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import type { StreamEventSource } from "@/lib/ticketed-event-source";
+import { useSessionWindowPanels } from "@/systems/os/apps/session/hooks/use-session-window-panels";
+import { DeskProfileContext } from "@/systems/os/contexts/desk-profile-context";
+import { OsShellContext, type OsShellHandle } from "@/systems/os/contexts/os-shell-context";
+import type { OsDesktopRuntimeStore } from "@/systems/os/lib/os-types";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+
+import {
+  closePanelViewSession,
+  extensionAssetUrl,
+  listSessionPanels,
+  openSessionPanel,
+  sendPanelViewEvent,
+  SessionPanelApiError,
+} from "../adapters/session-panels-api";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
+import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { SessionPanelHost } from "../components/session-panel-host";
+import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
+import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
+import {
+  feedItems,
+  FIXTURE_PANEL,
+  FIXTURE_VIEW_SESSION,
+  fullFrame,
+  messagesFeed,
+} from "../mocks/panel-fixtures";
+import { createPanelActionStore } from "../stores/panel-action-store";
+import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
+import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
+import type { PanelBlock, PanelTree } from "../types";
+
+vi.mock("../adapters/session-panels-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../adapters/session-panels-api")>()),
+  listSessionPanels: vi.fn(),
+  openSessionPanel: vi.fn(),
+  sendPanelViewEvent: vi.fn(async () => undefined),
+  closePanelViewSession: vi.fn(async () => undefined),
+}));
+
+interface CapturedCanvas {
+  nodes?: { id: string; data: PanelGraphNodeData }[];
+  edges?: { id: string; source: string; target: string; data: PanelGraphEdgeData }[];
+}
+
+let capturedCanvas: CapturedCanvas = {};
+
+vi.mock("@xyflow/react", async importOriginal => ({
+  ...(await importOriginal<typeof import("@xyflow/react")>()),
+  Background: () => null,
+  ReactFlow: (props: CapturedCanvas & { children?: ReactNode }) => {
+    capturedCanvas = props;
+    return <div data-testid="graph-canvas">{props.children}</div>;
+  },
+}));
+
+function blockHost(overrides: Partial<PanelBlockHost> = {}): PanelBlockHost {
+  return {
+    extensionName: "release-checks",
+    actions: createPanelActionStore(),
+    runAction: vi.fn(async () => true),
+    renderBlocks: blocks => <PanelBlockList blocks={blocks} />,
+    headerCondensed: false,
+    ...overrides,
+  };
+}
+
+function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> = {}) {
+  return render(
+    <UIProvider>
+      <PanelBlockHostContext value={blockHost(overrides)}>
+        <PanelBlockList blocks={blocks} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+describe("panel block registry [UT-044]", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("Should request adjacent ranges for a windowed block from any extension", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          id: "screens",
+          type: "media_strip",
+          window: { first: 6, last: 10, total: 13, has_earlier: true },
+        },
+      ],
+      { sendEvent }
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+
+    expect(sendEvent).toHaveBeenNthCalledWith(1, "range", [
+      { block: "screens", first: 1, last: 5 },
+    ]);
+    expect(sendEvent).toHaveBeenNthCalledWith(2, "range", [
+      { block: "screens", first: 11, last: 13 },
+    ]);
+  });
+
+  it("Should advertise only the block types it draws", () => {
+    // The whole v1 catalog (`_dx.md` "Block catalog (v1)") plus the rich visualization kinds
+    // (`_uiux.md` S5): nothing more, nothing less.
+    expect([...SUPPORTED_PANEL_BLOCKS].sort()).toEqual(
+      [
+        "header",
+        "tabs",
+        "section",
+        "banner",
+        "split",
+        "metric_grid",
+        "progress",
+        "list",
+        "feed",
+        "timeline",
+        "graph",
+        "media_strip",
+        "compare",
+        "text",
+        "form",
+        "action",
+        "menu",
+        "composer",
+        "attention",
+        "empty",
+        "stage_track",
+        "critical_path",
+        "budget_meter",
+        "dag",
+        "activity_log",
+        "lanes",
+        "branch_graph",
+        "conflict_matrix",
+        "findings",
+        "checks",
+        "run_transit",
+      ].sort()
+    );
+  });
+
+  it("Should draw the fallback of an unknown block", () => {
+    renderBlocks([
+      {
+        type: "sparkline_v9",
+        fallback: { type: "text", text: "Throughput rose 12% today" },
+      },
+    ]);
+
+    expect(screen.getByText("Throughput rose 12% today")).toBeInTheDocument();
+    expect(screen.queryByTestId("panel-unsupported-block")).toBeNull();
+  });
+
+  it("Should draw the placeholder for an unknown block with no fallback", () => {
+    renderBlocks([{ type: "sparkline_v9" }, { type: "text", text: "Still here" }]);
+
+    const placeholder = screen.getByTestId("panel-unsupported-block");
+    expect(placeholder).toHaveAttribute("data-block-type", "sparkline_v9");
+    expect(placeholder).toHaveTextContent("release-checks");
+    expect(screen.getByText("Still here")).toBeInTheDocument();
+  });
+
+  it("Should isolate a block that throws on bad data and keep its siblings", () => {
+    const bad = { bad: true } as unknown as string;
+    renderBlocks([
+      { type: "text", text: "Before" },
+      { type: "text", spans: [{ type: "text", text: bad }] },
+      { type: "banner", tone: "attention", text: "After" },
+    ]);
+
+    expect(screen.getByTestId("panel-invalid-block")).toHaveAttribute("data-block-type", "text");
+    expect(screen.getByText("Before")).toBeInTheDocument();
+    expect(screen.getByText("After")).toBeInTheDocument();
+  });
+});
+
+function graphNodes(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `n${index}`,
+    title: `member-${index}`,
+  }));
+}
+
+describe("panel section looks [UT-044]", () => {
+  const noticeCard: PanelBlock = {
+    type: "section",
+    title: "Handled by conductor",
+    hint: "The conductor resolves file overlaps on its own.",
+    tone: "neutral",
+    status: "running",
+    label: "File overlap",
+    subtitle: "Overlapping edits in export_routes.go",
+    blocks: [
+      { type: "text", text: "Two parts changed the same routes." },
+      { type: "banner", status: "running", text: "Conductor combining Async export queue" },
+      {
+        type: "section",
+        title: "Technical details",
+        collapsed: true,
+        blocks: [{ type: "text", text: "internal/billing/export_routes.go" }],
+      },
+      { type: "text", spans: [{ type: "tab", id: "integration", text: "View overlaps" }] },
+    ],
+  };
+
+  it("Should draw a toned section as a notice card with its kind, title, body and navigation", () => {
+    const open = vi.fn();
+    const onTabLink = vi.fn(() => open);
+    renderBlocks([noticeCard], { onTabLink });
+
+    const card = screen.getByRole("region", { name: "Handled by conductor" });
+    expect(card).toHaveAttribute("data-variant", "notice");
+    expect(within(card).getByText("File overlap")).toBeVisible();
+    expect(
+      within(card).getByRole("heading", { name: "Overlapping edits in export_routes.go" })
+    ).toBeVisible();
+    expect(within(card).getByText("Two parts changed the same routes.")).toBeVisible();
+    expect(within(card).getByText("Conductor combining Async export queue")).toBeVisible();
+    expect(within(card).getByRole("button", { name: "About handled by conductor" })).toBeVisible();
+
+    // Technical values stay folded inside the card until the reader asks for them.
+    expect(within(card).queryByText("internal/billing/export_routes.go")).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Technical details" }));
+    expect(within(card).getByText("internal/billing/export_routes.go")).toBeVisible();
+
+    fireEvent.click(within(card).getByRole("button", { name: "View overlaps" }));
+    expect(onTabLink).toHaveBeenCalledWith("integration", undefined);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should frame a collapsed root section with its hint and keep other sections flat", () => {
+    renderBlocks([
+      {
+        type: "section",
+        title: "Technical details",
+        subtitle: "Branch · commit · plan folder",
+        collapsed: true,
+        blocks: [{ type: "text", text: "feat/billing-export" }],
+      },
+      {
+        type: "section",
+        title: "Members",
+        blocks: [{ type: "text", text: "Reviewer" }],
+      },
+    ]);
+
+    const toggle = screen.getByRole("button", { name: /Technical details/ });
+    expect(toggle).toHaveTextContent("Branch · commit · plan folder");
+    expect(toggle.closest("[data-slot='panel-section-block']")).toHaveAttribute(
+      "data-variant",
+      "framed"
+    );
+    expect(screen.queryByText("feat/billing-export")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByText("feat/billing-export")).toBeVisible();
+
+    const members = screen.getByRole("button", { name: "Members" });
+    expect(members.closest("[data-slot='panel-section-block']")).not.toHaveAttribute(
+      "data-variant"
+    );
+    expect(screen.getByText("Reviewer")).toBeVisible();
+  });
+
+  it("Should put the state word and the progress fact on one meta row under the title", () => {
+    renderBlocks([
+      {
+        type: "header",
+        title: "Billing export",
+        subtitle: "4 of 9 parts done · 1 needs you",
+        state: { word: "Waiting on you", tone: "attention" },
+      },
+    ]);
+
+    const word = screen.getByText("Waiting on you", { exact: true });
+    const fact = screen.getByText("4 of 9 parts done · 1 needs you");
+    expect(screen.getByText("Billing export")).toBeVisible();
+    expect(word.parentElement).toBe(fact.parentElement);
+  });
+
+  it("Should keep a short finished fact inline and move a long summary below the meta row", () => {
+    const summary =
+      "All 4 members finished. The release notes, the migration guide and the changelog are ready.";
+    renderBlocks([
+      {
+        type: "header",
+        title: "Billing export",
+        subtitle: "All 9 parts shipped",
+        state: { word: "Shipped", tone: "success" },
+      },
+      {
+        type: "header",
+        title: "Release prep",
+        subtitle: summary,
+        state: { word: "Done", tone: "success" },
+      },
+    ]);
+
+    const shipped = screen.getByText("Shipped", { exact: true });
+    expect(shipped.parentElement).toBe(screen.getByText("All 9 parts shipped").parentElement);
+    const done = screen.getByText("Done", { exact: true });
+    expect(screen.getByText(summary).tagName).toBe("P");
+    expect(done.parentElement).not.toContainElement(screen.getByText(summary));
+  });
+});
+
+describe("graph block [UT-049]", () => {
+  beforeEach(() => {
+    capturedCanvas = {};
+  });
+
+  it("Should share the activity view switch and keep the focused sheet across Graph and Table", async () => {
+    const sendEvent = vi.fn();
+    const openMessages = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "tabs",
+          label: "Activity view",
+          tabs: [
+            { id: "lanes", title: "Lanes", blocks: [{ type: "timeline", replay: true }] },
+            {
+              id: "graph",
+              title: "Graph",
+              blocks: [
+                {
+                  type: "graph",
+                  id: "activity-graph",
+                  table_label: "Who mentioned whom",
+                  nodes: [
+                    { id: "lead", title: "lead" },
+                    { id: "api", title: "api" },
+                  ],
+                  edges: [{ from: "api", to: "lead", weight: 1 }],
+                  blocks: [
+                    {
+                      type: "feed",
+                      id: "activity-messages",
+                      title: "Messages where api mentioned lead",
+                      window: { first: 1, last: 1, total: 1, has_earlier: false },
+                      spans: [
+                        { type: "mention", name: "api" },
+                        { type: "mention", name: "lead" },
+                        { type: "tab", id: "messages", text: "Messages" },
+                      ],
+                      items: [{ number: 1, author: "api", text: "Ready for review." }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      { sendEvent, onTabLink: id => (id === "messages" ? openMessages : undefined) }
+    );
+
+    const views = within(screen.getByRole("group", { name: "Activity view" }));
+    expect(views.getAllByRole("button").map(button => button.textContent)).toEqual([
+      "Lanes",
+      "Graph",
+      "Table",
+    ]);
+    fireEvent.click(views.getByRole("button", { name: "Graph" }));
+    const sheet = await screen.findByRole("region", { name: "Messages where api mentioned lead" });
+    expect(within(sheet).getByText("Ready for review.")).toBeInTheDocument();
+    fireEvent.click(views.getByRole("button", { name: "Table" }));
+    expect(screen.getByRole("table", { name: "Who mentioned whom" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Messages where api mentioned lead" })).toBe(sheet);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Messages" }));
+    expect(openMessages).toHaveBeenCalledOnce();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close message list" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "activity-graph" }]);
+  });
+
+  it("Should list every canvas edge in the table with the same counts", async () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "graph",
+          id: "mentions",
+          table_label: "Who mentioned whom",
+          nodes: [
+            { id: "lead", title: "lead" },
+            { id: "api", title: "api" },
+            { id: "ui", title: "ui" },
+          ],
+          edges: [
+            { from: "lead", to: "api", weight: 3 },
+            { from: "api", to: "ui", weight: 1 },
+            { from: "lead", to: "api", weight: 2 },
+            { from: "ui", to: "ghost", weight: 9 },
+          ],
+        },
+      ],
+      { sendEvent }
+    );
+
+    await screen.findByTestId("graph-canvas");
+    const canvasCounts = (capturedCanvas.edges ?? []).map(edge => [
+      edge.source,
+      edge.target,
+      edge.data.link.weight,
+    ]);
+    expect(canvasCounts).toEqual([
+      ["api", "ui", 1],
+      ["lead", "api", 5],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    const table = screen.getByRole("table", { name: "Who mentioned whom" });
+    const rows = Array.from(table.querySelectorAll("tbody tr")).map(row =>
+      Array.from(row.querySelectorAll("td")).map(cell => cell.textContent)
+    );
+    expect(rows).toEqual([
+      ["api", "ui", "1"],
+      ["lead", "api", "5"],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "lead" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "mentions", edge: { from: "lead", to: "api" } },
+    ]);
+  });
+
+  it("Should use the compact layout over 16 nodes", async () => {
+    const nodes = graphNodes(17);
+    const edges = nodes.slice(1).map(node => ({ from: "n0", to: node.id, weight: 1 }));
+    renderBlocks([{ type: "graph", nodes, edges }]);
+
+    await screen.findByTestId("graph-canvas");
+    expect(document.querySelector("[data-slot=panel-graph-block]")).toHaveAttribute(
+      "data-density",
+      "compact"
+    );
+    expect(capturedCanvas.nodes?.every(node => node.data.density === "compact")).toBe(true);
+  });
+
+  it("Should keep the regular layout at 16 nodes", async () => {
+    const nodes = graphNodes(16);
+    const edges = nodes.slice(1).map(node => ({ from: "n0", to: node.id, weight: 1 }));
+    renderBlocks([{ type: "graph", nodes, edges }]);
+
+    await screen.findByTestId("graph-canvas");
+    expect(capturedCanvas.nodes?.every(node => node.data.density === "regular")).toBe(true);
+  });
+});
+
+describe("media blocks (US-034)", () => {
+  it("Should compare only a multi-image series and use originals in the viewer [UT-055]", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "media_strip",
+          id: "captures",
+          series: [
+            {
+              id: "billing",
+              title: "Billing",
+              items: [
+                { asset: "before-thumb.png", caption: "Before", ref: "1" },
+                { asset: "after-thumb.png", caption: "After", ref: "2" },
+              ],
+              originals: ["before.png", "after.png"],
+            },
+            {
+              id: "receipts",
+              title: "Receipts",
+              items: [{ asset: "receipts-thumb.png", caption: "Receipts" }],
+              originals: ["receipts.png"],
+            },
+          ],
+        },
+      ],
+      { assetUrl: asset => (asset ? `/assets/${asset}` : null), sendEvent }
+    );
+
+    const billing = screen.getByRole("region", { name: "Billing, 2 images" });
+    expect(screen.getAllByRole("button", { name: /^Compare$/ })).toHaveLength(1);
+    expect(within(billing).getByRole("img", { name: "After" })).toHaveAttribute(
+      "src",
+      "/assets/after-thumb.png"
+    );
+    fireEvent.click(within(billing).getByRole("button", { name: /^Compare$/ }));
+    // An edge-aligned Base UI thumb stays `visibility: hidden` until it measures its control, and
+    // jsdom has no layout, so the query includes hidden elements. Testing Library gives a hidden
+    // element an empty accessible name, so the label is read from its attribute.
+    expect(within(billing).getByRole("slider", { hidden: true })).toHaveAttribute(
+      "aria-label",
+      "Compare Billing"
+    );
+    expect(
+      within(billing)
+        .getAllByRole("img", { name: "Before" })
+        .some(image => image.getAttribute("src") === "/assets/before.png")
+    ).toBe(true);
+    fireEvent.click(
+      within(billing).getByRole("button", { name: "Swap before and after captures" })
+    );
+    expect(within(billing).getByRole("button", { name: "Before capture" })).toHaveTextContent(
+      "After"
+    );
+    fireEvent.click(within(billing).getByRole("button", { name: "Full size" }));
+    const viewer = screen.getByRole("dialog");
+    expect(within(viewer).getByRole("img", { name: "After" })).toHaveAttribute(
+      "src",
+      "/assets/after.png"
+    );
+    fireEvent.click(within(viewer).getByRole("button", { name: "Previous" }));
+    expect(within(viewer).getByRole("img", { name: "Before" })).toHaveAttribute(
+      "src",
+      "/assets/before.png"
+    );
+    fireEvent.click(within(viewer).getByRole("button", { name: "Go to #1" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "captures", ref: "1" }]);
+  });
+
+  it("Should load images only through the asset route of the panel's extension", () => {
+    const scope = { workspaceId: "ws-alpha", sessionId: "sess-media" };
+    renderBlocks(
+      [
+        {
+          type: "media_strip",
+          series: [
+            {
+              id: "billing",
+              title: "Billing page",
+              items: [
+                { asset: "https://cdn.example.com/shot.png", caption: "Remote shot" },
+                { asset: "cap-2.png", caption: "Local shot" },
+              ],
+            },
+          ],
+        },
+      ],
+      { assetUrl: (asset, attempt) => extensionAssetUrl(scope, "release-checks", asset, attempt) }
+    );
+
+    const sources = Array.from(document.querySelectorAll("img")).map(img =>
+      img.getAttribute("src")
+    );
+    expect(sources).toContain(
+      "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png"
+    );
+    expect(sources.some(src => src?.includes("cdn.example.com"))).toBe(false);
+  });
+});
+
+function HostProbe() {
+  const host = useSessionPanelsHost({
+    workspaceId: "ws-alpha",
+    sessionId: "sess-disable",
+    enabled: true,
+    attachment: { current: { token: "token", workspace: "ws-alpha" } },
+  });
+  return (
+    <div>
+      {host.panelsControl}
+      <span data-testid="open-panel">{host.extensionPanel?.title ?? "none"}</span>
+    </div>
+  );
+}
+
+function WindowPanelsProbe({ showPanel = false }: { showPanel?: boolean }) {
+  const host = useSessionWindowPanels({
+    session: {
+      ...primarySessionFixture,
+      id: "sess-work",
+      profile_id: "work-profile",
+      profile_name: "work",
+    },
+    workspaceId: "ws-alpha",
+    computerId: LOCAL_COMPUTER_ID,
+  });
+  return (
+    <>
+      <span data-testid="panel-count">{host.panels.length}</span>
+      {showPanel ? host.extensionPanel?.content : null}
+    </>
+  );
+}
+
+describe("panel list [UT-044]", () => {
+  it("Should scope a session window's panels and assets to the session's profile", async () => {
+    const list = vi.mocked(listSessionPanels);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <WindowPanelsProbe />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    // The probe draws "0" before the panel list query resolves; wait for the listed panel.
+    await waitFor(() => expect(screen.getByTestId("panel-count")).toHaveTextContent("1"));
+    const scope = list.mock.calls.at(-1)?.[0];
+    expect(scope).toEqual({ workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" });
+    expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
+      "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png?profile=work"
+    );
+  });
+
+  it("Should ask for the owner profile and recover only with its desktop attachment", async () => {
+    const list = vi.mocked(listSessionPanels);
+    const open = vi.mocked(openSessionPanel);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    open.mockClear();
+    const recover = vi.fn();
+    const projection = createAtom({
+      client: { workspaceId: "global" },
+      clientAttachmentToken: "foreign-proof",
+    } as OsDesktopRuntimeStore);
+    const shell = { projection, recoverClient: recover } as unknown as OsShellHandle;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const frame = (profile: string) => (
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <DeskProfileContext.Provider value={profile}>
+            <OsShellContext.Provider value={shell}>
+              <WindowPanelsProbe showPanel />
+            </OsShellContext.Provider>
+          </DeskProfileContext.Provider>
+        </QueryClientProvider>
+      </UIProvider>
+    );
+    sessionRightRegionStore.trigger.opened({
+      sessionId: "sess-work",
+      kind: "extension",
+      panel: FIXTURE_PANEL.id,
+    });
+    const host = render(frame("destination-profile"));
+    expect(await screen.findByText("Switch to the work profile to open this panel.")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
+
+    open.mockRejectedValueOnce(
+      new SessionPanelApiError("Expired", 401, "attachment_token_invalid")
+    );
+    projection.set(value => ({ ...value, clientAttachmentToken: "owner-proof" }));
+    host.rerender(frame("work"));
+    await waitFor(() => expect(recover).toHaveBeenCalledExactlyOnceWith("owner-proof"));
+    expect(open).toHaveBeenCalledWith(
+      { workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" },
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "owner-proof" }),
+      "global",
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("Should remove the toggle and close the panel when its extension is disabled", async () => {
+    const list = vi.mocked(listSessionPanels);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    sessionRightRegionStore.trigger.opened({
+      sessionId: "sess-disable",
+      kind: "extension",
+      panel: FIXTURE_PANEL.id,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <HostProbe />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    expect(
+      await screen.findByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("open-panel")).toHaveTextContent("Release checks");
+
+    list.mockResolvedValueOnce({ panels: [] });
+    await act(() => client.refetchQueries());
+
+    await waitFor(() =>
+      expect(screen.queryByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)).toBeNull()
+    );
+    expect(screen.getByTestId("open-panel")).toHaveTextContent("none");
+    expect(sessionRightRegion("sess-disable")).toMatchObject({ kind: "none" });
+  });
+});
+
+/** A program tree with a list tab and a feed tab; `hinted` sets the roster and rail hints. */
+function hintedTree(hinted: boolean): PanelTree {
+  const roster: PanelBlock = {
+    type: "list",
+    id: "crew",
+    ...(hinted ? { roster: true } : {}),
+    groups: [
+      {
+        title: "Working",
+        count: 2,
+        rows: [
+          { id: "alpha", title: "alpha" },
+          { id: "beta", title: "beta" },
+        ],
+      },
+    ],
+  };
+  return {
+    protocol_version: 1,
+    tabs: [
+      { id: "people", title: "People", blocks: [roster] },
+      {
+        id: "log",
+        title: "Log",
+        blocks: [messagesFeed(feedItems(1, 6), { id: "log", ...(hinted ? { rail: true } : {}) })],
+      },
+    ],
+  };
+}
+
+function quietEventSource(): StreamEventSource {
+  return {
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    close: () => undefined,
+    onmessage: null,
+    onerror: null,
+    onopen: null,
+  };
+}
+
+function renderHost(
+  tree: PanelTree,
+  activeTab: string,
+  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
+  lastEventSeq = 0
+) {
+  vi.mocked(openSessionPanel).mockResolvedValue({
+    view_session: FIXTURE_VIEW_SESSION,
+    stream_token: "stream",
+    last_event_seq: lastEventSeq,
+    revision: "r1",
+    capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
+    first_frame: fullFrame("r1", tree),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const element = (proof: PanelAttachmentSource, tab = activeTab) => (
+    <UIProvider>
+      <QueryClientProvider client={client}>
+        <SessionPanelHost
+          activeTab={tab}
+          attachment={proof}
+          descriptor={FIXTURE_PANEL}
+          eventSourceFactory={quietEventSource}
+          onClose={() => undefined}
+          onSelectTab={() => undefined}
+          scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
+        />
+      </QueryClientProvider>
+    </UIProvider>
+  );
+  const host = render(element(attachment));
+  return {
+    ...host,
+    replaceAttachment: (proof: PanelAttachmentSource) => host.rerender(element(proof)),
+    showTab: (tab: string) => host.rerender(element(attachment, tab)),
+  };
+}
+
+describe("panel presentation hints [UT-044]", () => {
+  it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    close.mockClear();
+    const open = vi.mocked(openSessionPanel);
+    open.mockClear();
+    let current = { token: "old-proof", workspace: "global" };
+    const readCurrent = () => current;
+    const host = renderHost(hintedTree(false), "people", { current, readCurrent });
+    expect(await screen.findByTestId("panel-list-row-alpha")).toBeInTheDocument();
+
+    current = { token: "new-proof", workspace: "global" };
+    host.replaceAttachment({ current, readCurrent });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    expect(close).toHaveBeenCalledWith(FIXTURE_VIEW_SESSION, "new-proof", expect.any(AbortSignal));
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[1]!);
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: "ws-1" }),
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "new-proof" }),
+      "global",
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("Should wait for the unmounted view to close before mounting another", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    const open = vi.mocked(openSessionPanel);
+    open.mockClear();
+    let finishClose = () => {};
+    close.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finishClose = resolve;
+        })
+    );
+    const first = renderHost(hintedTree(false), "people");
+    try {
+      await screen.findByTestId("panel-list-row-alpha");
+      first.unmount();
+      renderHost(hintedTree(false), "people");
+      await act(async () => {});
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      finishClose();
+    }
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  });
+
+  it("Should synchronize the restored tab above the last acknowledged event sequence", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    renderHost(hintedTree(false), "log", undefined, 12);
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["log"], seq: 13 })
+      )
+    );
+  });
+
+  it("Should retry a restored tab when its first event is refused by the transport", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    send.mockRejectedValueOnce(new Error("connection reset"));
+    renderHost(hintedTree(false), "log");
+    await waitFor(() => {
+      expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(
+        2
+      );
+    });
+  });
+
+  it("Should send one event when a user selects another tab", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(hintedTree(false), "people");
+    const messages = await screen.findByRole("tab", { name: "Log" });
+    await act(async () => {});
+    fireEvent.click(messages);
+    host.showTab("log");
+    await act(async () => {});
+    expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
+  });
+
+  it("Should apply a persisted tab change back to the first tab while another is pending", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(hintedTree(false), "people");
+    await screen.findByRole("tab", { name: "Log" });
+    await act(async () => {});
+    let acknowledgeLog = () => {};
+    send.mockImplementationOnce(() => new Promise<void>(resolve => (acknowledgeLog = resolve)));
+    host.showTab("log");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["log"] })
+      )
+    );
+    try {
+      host.showTab("people");
+      await waitFor(() => {
+        const selections = send.mock.calls
+          .map(([, , event]) => event)
+          .filter(event => event.handler === "tab.select");
+        expect(selections.map(event => event.args)).toEqual([["log"], ["people"]]);
+        expect(selections[1]?.seq).toBeGreaterThan(selections[0]?.seq ?? 0);
+      });
+    } finally {
+      await act(async () => acknowledgeLog());
+    }
+  });
+
+  it("Should draw the roster and the position rail for another extension from the hints", async () => {
+    const roster = renderHost(hintedTree(true), "people");
+    expect(await screen.findByLabelText("Member view")).toBeInTheDocument();
+    expect(openSessionPanel).toHaveBeenLastCalledWith(
+      { workspaceId: "ws-1", sessionId: "sess-1", profile: undefined },
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "attach" }),
+      "global",
+      expect.any(AbortSignal)
+    );
+    expect(screen.getByLabelText("Grid view")).toBeInTheDocument();
+    roster.unmount();
+
+    renderHost(hintedTree(true), "log");
+    expect(
+      await screen.findByRole("navigation", { name: "Message position rail" })
+    ).toBeInTheDocument();
+  });
+
+  it("Should draw a plain list and feed when the blocks carry no hint", async () => {
+    const list = renderHost(hintedTree(false), "people");
+    expect(await screen.findByTestId("panel-list-row-alpha")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Member view")).toBeNull();
+    list.unmount();
+
+    renderHost(hintedTree(false), "log");
+    expect(await screen.findByTestId("panel-feed-viewport")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Message position rail" })).toBeNull();
+  });
+});

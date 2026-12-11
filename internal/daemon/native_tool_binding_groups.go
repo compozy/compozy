@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"maps"
-
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -73,7 +71,10 @@ func (n *daemonNativeTools) sessionToolBindings(
 			call:         n.sessionReparent,
 			availability: catalogAvailability,
 		},
-		toolspkg.ToolIDSessionMoveToProfile: {call: n.sessionMoveToProfile, availability: catalogAvailability},
+		toolspkg.ToolIDSessionMoveToProfile: {
+			call:         n.sessionMoveToProfile,
+			availability: catalogAvailability,
+		},
 		toolspkg.ToolIDSessionCreate: {
 			call:         n.sessionCreate,
 			availability: n.sessionCreateAvailability(),
@@ -119,6 +120,37 @@ func (n *daemonNativeTools) sessionToolBindings(
 		},
 		toolspkg.ToolIDSessionDescribe: {
 			call:         n.sessionDescribe,
+			availability: availability,
+		},
+	}
+}
+
+func (n *daemonNativeTools) sessionComputerMoveToolBindings(
+	availability *toolspkg.NativeAvailabilityGroup,
+) map[toolspkg.ToolID]nativeToolBinding {
+	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionComputerMoveStart: {
+			call:         n.startComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveReleaseCheckout: {
+			call:         n.releaseComputerMoveCheckout,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveStatus: {
+			call:         n.statusComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMovePropose: {
+			call:         n.proposeComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveConfirm: {
+			call:         n.confirmComputerMove,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionComputerMoveCancel: {
+			call:         n.cancelComputerMove,
 			availability: availability,
 		},
 	}
@@ -185,121 +217,6 @@ func (n *daemonNativeTools) observeToolBindings(
 		toolspkg.ToolIDObserveSearch: {
 			call:         n.observeSearch,
 			availability: availability,
-		},
-	}
-}
-
-func (n *daemonNativeTools) taskToolBindings(
-	availability *toolspkg.NativeAvailabilityGroup,
-) map[toolspkg.ToolID]nativeToolBinding {
-	bindings := map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDTaskList: {
-			call:         n.taskList,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRead: {
-			call:         n.taskRead,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskCreate: {
-			call:         n.taskCreate,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskChildCreate: {
-			call:         n.taskChildCreate,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskUpdate: {
-			call:         n.taskUpdate,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskCancel: {
-			call:         n.taskCancel,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskBlock: {
-			call:         n.taskBlock,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskUnblock: {
-			call:         n.taskUnblock,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskBlocks: {
-			call:         n.taskBlocks,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRecover: {
-			call:         n.taskRecover,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskExecutionProfileGet: {
-			call:         n.taskExecutionProfileGet,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskExecutionProfileSet: {
-			call:         n.taskExecutionProfileSet,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskWorktreePolicySet: {
-			call:         n.taskWorktreePolicySet,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskExecutionProfileDelete: {
-			call:         n.taskExecutionProfileDelete,
-			availability: availability,
-		},
-	}
-	mergeNativeToolBindings(bindings, n.taskRunToolBindings(availability))
-	mergeNativeToolBindings(bindings, n.taskFanOutToolBindings(availability))
-	return bindings
-}
-
-func mergeNativeToolBindings(
-	dst map[toolspkg.ToolID]nativeToolBinding,
-	src map[toolspkg.ToolID]nativeToolBinding,
-) {
-	maps.Copy(dst, src)
-}
-
-func (n *daemonNativeTools) taskFanOutToolBindings(
-	availability *toolspkg.NativeAvailabilityGroup,
-) map[toolspkg.ToolID]nativeToolBinding {
-	return map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDTaskFanOutRuns: {
-			call:         n.taskFanOutRuns,
-			availability: availability,
-		},
-	}
-}
-
-func (n *daemonNativeTools) autonomyToolBindings(
-	availability *toolspkg.NativeAvailabilityGroup,
-) map[toolspkg.ToolID]nativeToolBinding {
-	return map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDTaskRunClaimNext: {
-			call:         n.autonomyClaimNext,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRunHeartbeat: {
-			call:         n.autonomyHeartbeat,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRunComplete: {
-			call:         n.autonomyComplete,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRunFail: {
-			call:         n.autonomyFail,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRunRelease: {
-			call:         n.autonomyRelease,
-			availability: availability,
-		},
-		toolspkg.ToolIDTaskRunReviewSubmit: {
-			call:         n.submitRunReview,
-			availability: &toolspkg.NativeAvailabilityGroup{Check: n.submitRunReviewAvailability},
 		},
 	}
 }

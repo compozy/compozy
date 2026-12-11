@@ -23,6 +23,11 @@ const (
 	sessionCatalogSortAttention     = "attention"
 )
 
+const sessionCatalogVisibleMove = `NOT EXISTS (
+ SELECT 1 FROM session_moves AS hidden_move
+ WHERE hidden_move.session_id = sessions.id AND hidden_move.session_id <> ''
+   AND hidden_move.role = 'target' AND hidden_move.phase IN ('preparing','prepared'))`
+
 const sessionCatalogVerdictOnlyExpression = `(session_type = 'system' AND EXISTS (
  SELECT 1 FROM session_creation_profiles AS policy
  WHERE policy.profile_ref = sessions.creation_profile_ref
@@ -57,7 +62,8 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at,
 	auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json,
 	lineage_kind, origin_message_id, origin_agent_name,
-	state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail,
+	state, archived_at, acp_session_id, stop_actor, stop_seq, stop_reason,
+	stop_escalated, stop_verification_failed, stop_detail,
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,
@@ -66,6 +72,7 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	soul_snapshot_id, soul_digest, parent_soul_digest,
 	parked_at, park_reason, park_until, later_returned_at, ` + sessionLaterPendingMessagesExpression + `,
 	failure_seen_at, pinned_at,
+	annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
 	created_at, updated_at, ` + sessionCatalogVerdictOnlyExpression + `
 FROM sessions`
 
@@ -88,6 +95,7 @@ func (g *SessionRepo) PageSessions(
 	}
 	singleQuery := query.SkipTotal &&
 		(query.Folder == "" || len(query.ExcludeIDs) == 0) &&
+		!needsCatalogOverlayMains(&query) &&
 		!sessionCatalogPinnedSort(query)
 	if singleQuery {
 		page.Sessions, err = querySessionCatalogRows(ctx, g.readDB, query, where, args)
@@ -106,11 +114,8 @@ func (g *SessionRepo) PageSessions(
 		joinCleanupError(&err, rollbackTx(tx, "session catalog page"))
 	}()
 
-	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
-		page.FolderMemberIDs, err = readSessionCatalogFolderOverlay(ctx, tx, query)
-		if err != nil {
-			return store.SessionCatalogPage{}, err
-		}
+	if err := readSessionCatalogPageOverlay(ctx, tx, &query, &page); err != nil {
+		return store.SessionCatalogPage{}, err
 	}
 	if !query.SkipTotal {
 		if err := countSessionCatalogPage(ctx, tx, query, where, args, &page); err != nil {
@@ -133,6 +138,29 @@ func (g *SessionRepo) PageSessions(
 		return store.SessionCatalogPage{}, fmt.Errorf("store: commit session catalog page transaction: %w", err)
 	}
 	return page, nil
+}
+
+func readSessionCatalogPageOverlay(
+	ctx context.Context,
+	tx *sql.Tx,
+	query *store.SessionCatalogPageQuery,
+	page *store.SessionCatalogPage,
+) error {
+	if needsCatalogOverlayMains(query) {
+		mains, err := readCatalogOverlayMains(ctx, tx, query.ExcludeIDs)
+		if err != nil {
+			return err
+		}
+		page.OverlayMains = mains
+	}
+	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
+		members, err := readSessionCatalogFolderOverlay(ctx, tx, *query)
+		if err != nil {
+			return err
+		}
+		page.FolderMemberIDs = members
+	}
+	return nil
 }
 
 func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
@@ -244,7 +272,7 @@ func querySessionCatalogRows(
 }
 
 func appendSessionCatalogVisibilityFilters(where []string, query store.SessionCatalogPageQuery) []string {
-	where = append(where, "session_type <> 'triage'", sessionSideVisible)
+	where = append(where, "session_type <> 'triage'", sessionNotReplaced, sessionSideVisible)
 	if query.ExcludeVerdictOnly {
 		where = append(where, "NOT "+sessionCatalogVerdictOnlyExpression)
 	}
@@ -301,9 +329,11 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	where = append(where, sessionCatalogVisibleMove)
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
-	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)
+	where, args, err := appendSessionCatalogListFacets(where, args, &query)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -311,6 +341,41 @@ func sessionCatalogPageFilters(
 	if err != nil {
 		return nil, nil, err
 	}
+	where, args = appendSessionCatalogBadgeAndColumnFilters(where, args, query)
+	where = appendSessionCatalogVisibilityFilters(where, query)
+	if query.Resumable {
+		where = append(where, sessionListResumableWhere)
+		args = append(args, now)
+	}
+	where, args = appendSessionArchiveFilter(where, args, query.Archive)
+	where = appendSessionLaterFilter(where, query.Later)
+	where = appendSessionPinnedFilter(where, query.Pinned)
+	return appendSessionCatalogExclusions(
+		where,
+		args,
+		query.ExcludeIDs,
+		query.ExcludeSessionTypes,
+		query.ExcludeSpawnRoles,
+	)
+}
+
+func appendSessionCatalogExclusions(
+	where []string, args []any, ids, types, roles []string,
+) ([]string, []any, error) {
+	where, args, err := appendSessionCatalogExclusion(where, args, "id", ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	where, args, err = appendSessionCatalogExclusion(where, args, sessionCatalogSessionTypeColumn, types)
+	if err != nil {
+		return nil, nil, err
+	}
+	return appendSessionCatalogExclusion(where, args, sessionCatalogSpawnRoleColumn, roles)
+}
+
+func appendSessionCatalogBadgeAndColumnFilters(
+	where []string, args []any, query store.SessionCatalogPageQuery,
+) ([]string, []any) {
 	if query.AttentionOnly {
 		where = append(
 			where,
@@ -336,37 +401,7 @@ func sessionCatalogPageFilters(
 		}
 		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
 	}
-	where = appendSessionCatalogVisibilityFilters(where, query)
-	if query.Resumable {
-		where = append(where, sessionListResumableWhere)
-		args = append(args, now)
-	}
-	where, args = appendSessionArchiveFilter(where, args, query.Archive)
-	where = appendSessionLaterFilter(where, query.Later)
-	where = appendSessionPinnedFilter(where, query.Pinned)
-	where, args, err = appendSessionCatalogExclusion(where, args, "id", query.ExcludeIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
-		where,
-		args,
-		sessionCatalogSessionTypeColumn,
-		query.ExcludeSessionTypes,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
-		where,
-		args,
-		sessionCatalogSpawnRoleColumn,
-		query.ExcludeSpawnRoles,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	return where, args, nil
+	return where, args
 }
 
 func appendSessionArchiveFilter(

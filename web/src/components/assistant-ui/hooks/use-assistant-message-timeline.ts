@@ -19,6 +19,11 @@ import {
 } from "@/systems/session/lib/timeline-message-parts";
 import { timelineRowLogic } from "./use-timeline-row-context";
 import { useSessionTurnOutcomes } from "@/systems/session/hooks/use-session-turn-outcomes";
+import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
+import {
+  sessionOpenUIMessage,
+  type SessionOpenUIMessage,
+} from "@/systems/session/lib/session-openui";
 import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
 import { isSessionErrorEvent } from "@/systems/session/lib/runtime-activity-notice";
@@ -324,6 +329,8 @@ export function useAssistantMessageTimeline() {
     interrupted: unionTurnIds(recorded.interrupted, ended.interrupted),
   };
   const goal = goalPromptMeta(message.content);
+  // Fences render as blocks only inside a session transcript, where the daemon routes exist.
+  const openUI = useSessionRuntimeRenderContext() ? sessionOpenUIMessage(message) : null;
   const timelineStore = useStore(timelineRowLogic, undefined);
   const expandedWorkGroups = useSelector(timelineStore, state => state.context.expandedWorkGroups);
   const expandedChangedFiles = useSelector(
@@ -360,10 +367,12 @@ export function useAssistantMessageTimeline() {
   return {
     rows,
     goal,
+    openUI,
     timelineStore,
   } satisfies {
     rows: SessionRow[];
     goal: GoalPromptMeta | null;
+    openUI: SessionOpenUIMessage | null;
     timelineStore: typeof timelineStore;
   };
 }

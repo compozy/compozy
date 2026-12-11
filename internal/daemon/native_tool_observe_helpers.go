@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -77,40 +77,40 @@ func logEventPayloads(events []store.EventSummary) []contract.LogEventPayload {
 	for index := range events {
 		event := &events[index]
 		item := core.LogEventPayloadFromSummary(*event)
-		item.Summary = taskpkg.RedactClaimTokens(strings.TrimSpace(item.Summary))
+		item.Summary = actorpkg.RedactClaimTokens(strings.TrimSpace(item.Summary))
 		payload = append(payload, item)
 	}
 	return payload
 }
 
 func redactObserveHealthPayload(payload contract.ObserveHealthPayload) contract.ObserveHealthPayload {
-	payload.Retention.LastSweepError = taskpkg.RedactClaimTokens(strings.TrimSpace(payload.Retention.LastSweepError))
+	payload.Retention.LastSweepError = actorpkg.RedactClaimTokens(strings.TrimSpace(payload.Retention.LastSweepError))
 	for i := range payload.Failures.Recent {
-		payload.Failures.Recent[i].Summary = taskpkg.RedactClaimTokens(
+		payload.Failures.Recent[i].Summary = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Failures.Recent[i].Summary),
 		)
-		payload.Failures.Recent[i].CrashBundlePath = taskpkg.RedactClaimTokens(
+		payload.Failures.Recent[i].CrashBundlePath = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Failures.Recent[i].CrashBundlePath),
 		)
 	}
 	for i := range payload.AgentProbes {
-		payload.AgentProbes[i].Command = taskpkg.RedactClaimTokens(strings.TrimSpace(payload.AgentProbes[i].Command))
-		payload.AgentProbes[i].Executable = taskpkg.RedactClaimTokens(
+		payload.AgentProbes[i].Command = actorpkg.RedactClaimTokens(strings.TrimSpace(payload.AgentProbes[i].Command))
+		payload.AgentProbes[i].Executable = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.AgentProbes[i].Executable),
 		)
-		payload.AgentProbes[i].Error = taskpkg.RedactClaimTokens(strings.TrimSpace(payload.AgentProbes[i].Error))
+		payload.AgentProbes[i].Error = actorpkg.RedactClaimTokens(strings.TrimSpace(payload.AgentProbes[i].Error))
 	}
 	for i := range payload.Activities {
-		payload.Activities[i].LastActivityDetail = taskpkg.RedactClaimTokens(
+		payload.Activities[i].LastActivityDetail = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Activities[i].LastActivityDetail),
 		)
-		payload.Activities[i].CurrentTool = taskpkg.RedactClaimTokens(
+		payload.Activities[i].CurrentTool = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Activities[i].CurrentTool),
 		)
-		payload.Activities[i].ToolCallID = taskpkg.RedactClaimTokens(
+		payload.Activities[i].ToolCallID = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Activities[i].ToolCallID),
 		)
-		payload.Activities[i].StallReason = taskpkg.RedactClaimTokens(
+		payload.Activities[i].StallReason = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Activities[i].StallReason),
 		)
 	}
@@ -163,18 +163,39 @@ func sessionHistoryPayload(history []store.TurnHistory, info *session.Info) []an
 	return payload
 }
 
-func actorContextFromScope(scope toolspkg.Scope) (taskpkg.ActorContext, error) {
-	var actor taskpkg.ActorContext
+func actorContextFromScope(scope toolspkg.Scope) (actorpkg.Context, error) {
+	var actor actorpkg.Context
 	var err error
 	if sessionID := strings.TrimSpace(scope.SessionID); sessionID != "" {
-		actor, err = taskpkg.DeriveAgentSessionActorContext(sessionID, scope.WorkspaceID)
+		actor, err = actorpkg.DeriveAgentSessionContext(sessionID, scope.WorkspaceID)
 	} else {
-		actor, err = taskpkg.DeriveDaemonActorContext("native-tools", "tool.registry")
+		actor, err = actorpkg.DeriveDaemonContext("native-tools", "tool.registry")
 	}
 	if err != nil {
-		return taskpkg.ActorContext{}, err
+		return actorpkg.Context{}, err
 	}
-	return bindNativeTaskActorProfile(actor, scope)
+	return bindNativeActorProfile(actor, scope)
+}
+
+func bindNativeActorProfile(
+	actor actorpkg.Context,
+	scope toolspkg.Scope,
+) (actorpkg.Context, error) {
+	profileID := strings.TrimSpace(scope.ProfileID)
+	if profileID == "" {
+		if actor.Actor.Kind.Normalize() == actorpkg.KindAgentSession {
+			return actorpkg.Context{}, fmt.Errorf("daemon: agent actor profile is required")
+		}
+		return actor, nil
+	}
+	actor.ReadScope = store.ReadScope{ProfileID: profileID}
+	if scope.AllProfiles {
+		actor.ReadScope = store.ReadScope{AllProfiles: true}
+	}
+	if err := actor.Validate(); err != nil {
+		return actorpkg.Context{}, err
+	}
+	return actor, nil
 }
 
 func searchSkills(skillList []*skills.Skill, query string) []*skills.Skill {

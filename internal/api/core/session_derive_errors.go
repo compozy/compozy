@@ -13,10 +13,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	sessionNotFoundCode    = "session_not_found"
+	sessionNotFoundMessage = "session not found"
+)
+
 // Public continue/fork/preview error codes (session-continue-fork _dx.md error matrix).
 const (
 	deriveCodeInvalidRequest       = "invalid_request"
-	deriveCodeSessionNotFound      = "session_not_found"
 	deriveCodeAdmissionUnavailable = "new_work_admission_unavailable"
 	deriveCodeSessionNotDerivable  = "session_not_derivable"
 	deriveCodeSessionArchived      = "session_archived"
@@ -143,6 +147,9 @@ func DeriveErrorPayload(err error) contract.SessionDeriveErrorPayload {
 func deriveErrorPayload(payload contract.ErrorPayload, err error) contract.SessionDeriveErrorPayload {
 	if errors.Is(err, session.ErrDeriveSourceBusy) {
 		payload.Retryable = true
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
+			payload.Details = map[string]string{"work": blocked.Work}
+		}
 	}
 	if payload.Code == "" && payload.Diagnostic != nil {
 		payload.Code = strings.TrimSpace(payload.Diagnostic.Code)
@@ -167,7 +174,7 @@ func deriveBoundaryCode(err error) string {
 		return deriveCodeAdmissionUnavailable
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound),
 		errors.Is(err, errWorkspaceScopedResourceNotFound):
-		return deriveCodeSessionNotFound
+		return sessionNotFoundCode
 	case errors.Is(err, session.ErrValidation):
 		return deriveCodeInvalidRequest
 	default:
@@ -216,7 +223,7 @@ func statusForDeriveError(err error) (int, bool) {
 	switch DeriveErrorCode(err) {
 	case deriveCodeSessionNotDerivable, deriveCodeInvalidRequest:
 		return http.StatusBadRequest, true
-	case deriveCodeAgentNotFound, deriveCodeMessageNotFound, deriveCodeSessionNotFound:
+	case deriveCodeAgentNotFound, deriveCodeMessageNotFound, sessionNotFoundCode:
 		return http.StatusNotFound, true
 	case deriveCodeSessionArchived, deriveCodeRouteNotFound, deriveCodeFenceConflict,
 		deriveCodeIdempotencyConflict, deriveCodeTurnInProgress, deriveCodeSourceBusy:

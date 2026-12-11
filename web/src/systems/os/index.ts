@@ -10,6 +10,7 @@ export { OsRouteNotFound } from "./components/os-route-not-found";
 export { OsShellContext, type OsShellHandle } from "./contexts/os-shell-context";
 export { useOsShell } from "./hooks/use-os-shell";
 export { useOpenFilesApp, useOpenProjectFiles } from "./hooks/use-open-files-app";
+export { useOpenOsApp } from "./hooks/use-open-os-app";
 export { useShellFocusedSessionId } from "./hooks/use-focused-session-id";
 export { useDesktop } from "./hooks/use-desktop";
 // Pass `{ reduced }` to `runViewTransition` from any system's in-window transition.
@@ -43,7 +44,7 @@ export type {
   OpenInEditorParams,
   OpenInEditorResult,
 } from "./lib/desktop-shell-bridge";
-export { stableWindowManagerClientId } from "./lib/window-manager-client-identity";
+export { useWindowManagerDocumentClientId } from "./hooks/use-window-manager-document-client-id";
 
 // Bindings and aliases: one daemon-owned settings section, mutated through one
 // path. The daemon decides conflicts and echoes the section it produced, so no

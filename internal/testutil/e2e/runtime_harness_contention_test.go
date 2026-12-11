@@ -581,7 +581,13 @@ func measureWorkspaceProfileDetail(t *testing.T, h *RuntimeHarness, output strin
 	t.Helper()
 	ctx := t.Context()
 	const name = "empty-profile"
-	if err := h.HTTPJSON(ctx, http.MethodPost, "/api/profiles", contract.CreateProfileRequest{Name: name}, nil); err != nil {
+	if err := h.HTTPJSON(
+		ctx,
+		http.MethodPost,
+		"/api/profiles",
+		contract.CreateProfileRequest{Name: name},
+		nil,
+	); err != nil {
 		t.Fatal(err)
 	}
 	route := "/api/workspaces/" + h.WorkspaceID + "?profile=" + name
@@ -630,7 +636,17 @@ func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers 
 			env = map[string]string{agentidentity.EnvSessionID: id, agentidentity.EnvAgent: agent}
 		}
 		start := time.Now()
-		data, stderr, err := h.CLI.RunInDirWithEnv(ctx, "", env, "task", "list", "--workspace", h.WorkspaceID, "-o", "json")
+		data, stderr, err := h.CLI.RunInDirWithEnv(
+			ctx,
+			"",
+			env,
+			"task",
+			"list",
+			"--workspace",
+			h.WorkspaceID,
+			"-o",
+			"json",
+		)
 		if err != nil || !json.Valid([]byte(data)) {
 			t.Fatalf("workspace task list failed: %v: %s", err, stderr)
 		}

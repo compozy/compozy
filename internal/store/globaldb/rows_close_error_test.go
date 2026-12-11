@@ -49,8 +49,8 @@ func (queryRowsCloseErrorConn) QueryContext(
 		return nil, err
 	}
 	switch {
-	case strings.Contains(query, "FROM task_runs"):
-		return invalidRowsWithCloseError(len(strings.Split(taskRunSelectColumnsSQL, ","))), nil
+	case strings.Contains(query, "FROM loop_executions"):
+		return invalidRowsWithCloseError(len(strings.Split(loopExecutionSelectColumns, ","))), nil
 	case strings.Contains(query, "FROM loop_runs"):
 		return invalidRowsWithCloseError(len(strings.Split(loopRunSelectColumnsSQL, ","))), nil
 	case strings.Contains(query, "FROM model_catalog_reasoning_efforts"):
@@ -107,6 +107,6 @@ func openQueryRowsCloseErrorGlobalDB(t *testing.T) *GlobalDB {
 		}
 	})
 	globalDB := &GlobalDB{db: db, readDB: db, now: func() time.Time { return time.Unix(0, 0).UTC() }}
-	globalDB.initializeRepositories(openConfig{})
+	globalDB.initializeRepositories(&openConfig{})
 	return globalDB
 }

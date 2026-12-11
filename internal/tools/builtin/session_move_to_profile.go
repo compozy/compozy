@@ -25,7 +25,7 @@ func sessionMoveToProfileDescriptor() toolspkg.Descriptor {
 		true,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "profile", "move"},
+		[]string{sessionsSessionsKey, "profile", moveToolVerb},
 		[]string{"move session to another profile", "change session profile", "transfer session to profile"},
 	), sessionMoveToProfileCompactOutputSchema, `{"type":"object"}`)
 }

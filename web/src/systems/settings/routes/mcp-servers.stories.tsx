@@ -139,6 +139,56 @@ export const SelectedExtensionRow: Story = {
   },
 };
 
+// The extension's GitHub grant ended at the provider, as the bell item and its notice report it.
+const endedSignInCollection = {
+  ...mcpOwnerCollectionFixture,
+  mcp_servers: mcpOwnerCollectionFixture.mcp_servers.map(server =>
+    server.owner === "extension:github" && server.auth_status
+      ? {
+          ...server,
+          auth_status: {
+            ...server.auth_status,
+            last_refresh_failure: {
+              attempts: 1,
+              class: "grant_rejected",
+              grant_rejected: true,
+              http_status: 400,
+              oauth_error: "invalid_grant",
+              occurred_at: "2026-07-01T00:00:00Z",
+            },
+          },
+        }
+      : server
+  ),
+};
+
+/**
+ * A sign-in notice (bell row or desktop notification) opened the page: its exact server is
+ * selected with Reauthorize, and the search narrows the list to its name.
+ */
+export const SignInNoticeTarget: Story = {
+  args: {},
+  tags: ["play-fn"],
+  parameters: {
+    ...appRouteParameters(`${ROUTE}?server=github&owner=extension%3Agithub&scope=user`),
+    ...storybookMswParameters({
+      settings: [
+        compozyApiMock.get("/api/settings/mcp-servers", () =>
+          HttpResponse.json(endedSignInCollection)
+        ),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByTestId("settings-page-mcp-selection");
+    await expect(await canvas.findByTestId(`${EXTENSION_GITHUB_ROW}-authorize`)).toHaveTextContent(
+      "Reauthorize"
+    );
+  },
+};
+
 /** authorize-waiting-desktop / authorize-mobile: the extension's own token, not the manual one, in the panel beside the row. */
 export const AuthorizeWaiting: Story = {
   args: {},

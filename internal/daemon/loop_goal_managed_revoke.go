@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (l *loopGoalManagedInputLifecycle) Revoke(
@@ -30,13 +30,13 @@ func (l *loopGoalManagedInputLifecycle) Revoke(
 		Key:                  operation.key,
 		ExpectedControlEpoch: owner.ControlEpoch,
 		ExpectedBindingEpoch: owner.BindingEpoch,
-		TaskRunID:            owner.TaskRunID,
+		ExecutionID:          owner.TaskRunID,
 		QueueEntryID:         owner.QueueEntryID,
 		PromptID:             owner.PromptID,
 		Disposition:          looppkg.ActionDispositionPaused,
 		Status:               string(looppkg.StatusPaused),
 		Cause:                looppkg.ReasonCodeGoalControlRevokedInFlight,
-		ActorKind:            string(taskpkg.ActorKindDaemon),
+		ActorKind:            string(actorpkg.KindDaemon),
 		ActorID:              firstNonEmptyManagedGoal(strings.TrimSpace(reason), "managed-input-revoke"),
 		ProjectionCause:      goalpkg.SessionOutboxCauseStatus,
 		RevokedAt:            l.currentTime(),

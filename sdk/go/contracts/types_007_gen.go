@@ -7,84 +7,6 @@ import (
 	"time"
 )
 
-type DescribeProfileDefaults struct {
-	Agent    string `json:"agent,omitempty"`
-	Provider string `json:"provider,omitempty"`
-}
-
-type DescribeResourcePath struct {
-	Path    string `json:"path"`
-	Profile string `json:"profile,omitempty"`
-}
-
-type DescribeResources struct {
-	Skills     []DescribeResourcePath `json:"skills,omitempty"`
-	Loops      []DescribeResourcePath `json:"loops,omitempty"`
-	Agents     []DescribeResourcePath `json:"agents,omitempty"`
-	Automation []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts    []DescribeResourcePath `json:"layouts,omitempty"`
-	CmdPalette CmdPaletteConfig       `json:"cmd_palette,omitzero"`
-}
-
-type DescribeSDKInfo struct {
-	Name              string `json:"name"`
-	Version           string `json:"version"`
-	ProtocolVersion   string `json:"protocol_version"`
-	MinCompozyVersion string `json:"min_compozy_version"`
-}
-
-type DescribeSubprocess struct {
-	Command string            `json:"command"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-}
-
-type DetailBody struct {
-	IsLoading bool        `json:"is_loading,omitempty"`
-	Markdown  string      `json:"markdown,omitempty"`
-	Metadata  []MetaField `json:"metadata,omitempty"`
-	Actions   []RowAction `json:"actions,omitempty"`
-}
-
-type DiagnosticItem struct {
-	ID               string         `json:"id"`
-	Code             string         `json:"code"`
-	Severity         string         `json:"severity"`
-	Category         string         `json:"category"`
-	Title            string         `json:"title"`
-	Message          string         `json:"message"`
-	SuggestedCommand string         `json:"suggested_command,omitempty"`
-	DocURL           string         `json:"doc_url,omitempty"`
-	DataFreshness    string         `json:"data_freshness"`
-	Evidence         map[string]any `json:"evidence,omitempty"`
-}
-
-type Disposition string
-
-const (
-	DispositionDirect       Disposition = "direct"
-	DispositionSteering     Disposition = "steering"
-	DispositionQueued       Disposition = "queued"
-	DispositionInterrupting Disposition = "interrupting"
-	DispositionLater        Disposition = "later"
-)
-
-type Effect struct {
-	ID        string           `json:"id"`
-	Toast     *ToastEffect     `json:"toast,omitempty"`
-	Copy      *CopyEffect      `json:"copy,omitempty"`
-	OpenURL   *OpenURLEffect   `json:"open_url,omitempty"`
-	OpenApp   *OpenAppEffect   `json:"open_app,omitempty"`
-	PickFiles *PickFilesEffect `json:"pick_files,omitempty"`
-}
-
-type EffectResult struct {
-	EffectID string          `json:"effect_id"`
-	Payload  json.RawMessage `json:"payload,omitempty"`
-}
-
-type Effort string
-
 type EmptyResult struct{}
 
 type EmptyState struct {
@@ -195,15 +117,101 @@ type ExtensionCommandSpec struct {
 	Flags   map[string]string `json:"flags,omitempty"`
 }
 
+type ExtensionComponentListItem struct {
+	Extension   string                   `json:"extension"`
+	ID          string                   `json:"id"`
+	OpenUIName  string                   `json:"openui_name"`
+	Live        bool                     `json:"live"`
+	Status      ExtensionComponentStatus `json:"status"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Tools       []string                 `json:"tools"`
+	Args        []string                 `json:"args"`
+}
+
+type ExtensionComponentStatus string
+
 type ExtensionManifestSummary struct {
-	Name              string   `json:"name"`
-	Version           string   `json:"version"`
-	Description       string   `json:"description,omitempty"`
-	MinCompozyVersion string   `json:"min_compozy_version"`
-	Provides          []string `json:"provides"`
-	Permissions       []string `json:"permissions"`
+	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
+	Name                 string                       `json:"name"`
+	Version              string                       `json:"version"`
+	Description          string                       `json:"description,omitempty"`
+	MinCompozyVersion    string                       `json:"min_compozy_version"`
+	Provides             []string                     `json:"provides"`
+	Permissions          []string                     `json:"permissions"`
 }
 
 type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
 }
+
+type ExtensionSessionTurn struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+type ExtensionToolCallRequest struct {
+	ToolID           ToolID                       `json:"tool_id"`
+	Handler          string                       `json:"handler"`
+	SessionID        string                       `json:"session_id,omitempty"`
+	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
+	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
+	Input            json.RawMessage              `json:"input"`
+}
+
+type ExtensionToolCallResponse struct {
+	Result ToolResult `json:"result"`
+}
+
+type ExtensionToolRuntimeDescriptor struct {
+	Profile             string                `json:"profile,omitempty"`
+	ID                  ToolID                `json:"id"`
+	Handler             string                `json:"handler"`
+	Description         string                `json:"description,omitempty"`
+	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
+	Preview             string                `json:"preview,omitempty"`
+	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
+	ResultComponent     string                `json:"result_component,omitempty"`
+	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
+	InputSchemaDigest   string                `json:"input_schema_digest"`
+	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
+	ReadOnly            bool                  `json:"read_only"`
+	Risk                RiskClass             `json:"risk"`
+	RequiresInteraction bool                  `json:"requires_interaction"`
+	Capabilities        []string              `json:"capabilities,omitempty"`
+	Command             *ExtensionCommandSpec `json:"command,omitempty"`
+}
+
+type ExtensionToolWorkspaceScope struct {
+	ID   string `json:"id"`
+	Root string `json:"root"`
+}
+
+type ExtensionValidatePayload struct {
+	Inputs       []MarketplaceInputPayload      `json:"inputs,omitempty"`
+	Status       string                         `json:"status"`
+	Format       string                         `json:"format"`
+	Name         string                         `json:"name,omitempty"`
+	Version      string                         `json:"version,omitempty"`
+	WouldIngest  []ExtensionValidationComponent `json:"would_ingest,omitempty"`
+	Manifest     *ExtensionManifestSummary      `json:"manifest,omitempty"`
+	Issues       []ValidationIssue              `json:"issues"`
+	ConsentAreas []ConsentArea                  `json:"consent_areas,omitempty"`
+}
+
+type ExtensionValidationComponent struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Transport string `json:"transport,omitempty"`
+}
+
+type FailureHealth struct {
+	Status string                 `json:"status"`
+	Total  int                    `json:"total"`
+	ByKind map[FailureKind]int    `json:"by_kind,omitempty"`
+	Recent []SessionFailureHealth `json:"recent,omitempty"`
+}
+
+type FailureKind string

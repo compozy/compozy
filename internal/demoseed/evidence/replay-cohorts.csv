@@ -1,0 +1,4 @@
+cohort,intents,callbacks_per_intent
+normal_callback,7920,1
+duplicate_callback,60,2
+late_ack_after_retry,20,2

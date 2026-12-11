@@ -17,7 +17,6 @@ import (
 
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestRuntimeHarnessCaptureHelpersPersistArtifacts(t *testing.T) {
@@ -169,12 +168,6 @@ func TestRuntimeHarnessCaptureHelpersPersistArtifacts(t *testing.T) {
 		if err := harness.CaptureAutomationRuns(testContext(t), url.Values{"status": {"completed"}}); err != nil {
 			t.Fatalf("CaptureAutomationRuns() error = %v", err)
 		}
-		if err := harness.CaptureTasks(testContext(t), url.Values{"limit": {"10"}}); err != nil {
-			t.Fatalf("CaptureTasks() error = %v", err)
-		}
-		if err := harness.CaptureTaskRuns(testContext(t), "task-1", url.Values{"status": {"completed"}}); err != nil {
-			t.Fatalf("CaptureTaskRuns() error = %v", err)
-		}
 		if err := harness.CaptureToolHostDiagnosticsJSON(ToolHostDiagnosticsArtifact{
 			SessionID: "sess-1",
 			Operations: []ToolHostOperationDiagnostic{{
@@ -243,7 +236,7 @@ func TestRuntimeHarnessCaptureHelpersPersistArtifacts(t *testing.T) {
 		}
 
 		manifest := harness.Artifacts.Manifest()
-		if got, wantMin := len(manifest.Artifacts), 12; got < wantMin {
+		if got, wantMin := len(manifest.Artifacts), 10; got < wantMin {
 			t.Fatalf("len(manifest.Artifacts) = %d, want at least %d", got, wantMin)
 		}
 
@@ -252,14 +245,8 @@ func TestRuntimeHarnessCaptureHelpersPersistArtifacts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("os.ReadFile(%q) error = %v", manifestPath, err)
 		}
-		for _, want := range []string{
-			"automation_runs.json",
-			"tasks.json",
-			"task_runs.json",
-		} {
-			if !strings.Contains(string(manifestBytes), want) {
-				t.Fatalf("manifest = %s, want %s entry", string(manifestBytes), want)
-			}
+		if !strings.Contains(string(manifestBytes), "automation_runs.json") {
+			t.Fatalf("manifest = %s, want automation_runs.json entry", string(manifestBytes))
 		}
 
 		automationRunsPath, ok := harness.Artifacts.ArtifactPath(ArtifactKindAutomationRuns)
@@ -272,31 +259,6 @@ func TestRuntimeHarnessCaptureHelpersPersistArtifacts(t *testing.T) {
 		}
 		if !strings.Contains(string(automationRunsBytes), `"session_id": "sess-1"`) {
 			t.Fatalf("automation runs artifact = %s, want linked session id", string(automationRunsBytes))
-		}
-
-		tasksPath, ok := harness.Artifacts.ArtifactPath(ArtifactKindTasks)
-		if !ok {
-			t.Fatal("ArtifactPath(tasks) = missing, want present")
-		}
-		tasksBytes, err := os.ReadFile(tasksPath)
-		if err != nil {
-			t.Fatalf("os.ReadFile(%q) error = %v", tasksPath, err)
-		}
-		if !strings.Contains(string(tasksBytes), `"ref": "run:run-1"`) {
-			t.Fatalf("tasks artifact = %s, want automation origin linkage", string(tasksBytes))
-		}
-
-		taskRunsPath, ok := harness.Artifacts.ArtifactPath(ArtifactKindTaskRuns)
-		if !ok {
-			t.Fatal("ArtifactPath(task_runs) = missing, want present")
-		}
-		taskRunsBytes, err := os.ReadFile(taskRunsPath)
-		if err != nil {
-			t.Fatalf("os.ReadFile(%q) error = %v", taskRunsPath, err)
-		}
-		if !strings.Contains(string(taskRunsBytes), `"session_id": "sess-1"`) ||
-			!strings.Contains(string(taskRunsBytes), `"idempotency_key": "automation-run:run-1"`) {
-			t.Fatalf("task runs artifact = %s, want session linkage and idempotency key", string(taskRunsBytes))
 		}
 
 		combinedFlowPath, ok := harness.Artifacts.ArtifactPath(ArtifactKindCombinedFlow)
@@ -509,56 +471,6 @@ func newHarnessTestServer(t testing.TB) *harnessTestServer {
 				SessionID: "sess-1",
 				Status:    "completed",
 				Attempt:   1,
-			}},
-		})
-	})
-	mux.HandleFunc("/api/tasks", func(w http.ResponseWriter, r *http.Request) {
-		if got, want := r.URL.Query().Get("limit"), "10"; got != want {
-			reportHarnessHandlerError(
-				w,
-				handlerErrs,
-				http.StatusBadRequest,
-				"tasks query limit = %q, want %q",
-				got,
-				want,
-			)
-			return
-		}
-		writeJSON(w, compozycontract.TasksResponse{
-			Tasks: []compozycontract.TaskCatalogItemPayload{{
-				ID:        "task-1",
-				Scope:     "workspace",
-				Title:     "demo",
-				Status:    "in_progress",
-				CreatedBy: taskpkg.ActorIdentity{Kind: taskpkg.ActorKindAutomation, Ref: "job-1"},
-				Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindAutomation, Ref: "run:run-1"},
-				CreatedAt: now,
-				UpdatedAt: now,
-			}},
-		})
-	})
-	mux.HandleFunc("/api/tasks/task-1/runs", func(w http.ResponseWriter, r *http.Request) {
-		if got, want := r.URL.Query().Get("status"), "completed"; got != want {
-			reportHarnessHandlerError(
-				w,
-				handlerErrs,
-				http.StatusBadRequest,
-				"task runs query status = %q, want %q",
-				got,
-				want,
-			)
-			return
-		}
-		writeJSON(w, compozycontract.TaskRunsResponse{
-			Runs: []compozycontract.TaskRunPayload{{
-				ID:             "task-run-1",
-				TaskID:         "task-1",
-				Status:         taskpkg.TaskRunStatusCompleted,
-				Attempt:        1,
-				SessionID:      "sess-1",
-				Origin:         taskpkg.Origin{Kind: taskpkg.OriginKindAutomation, Ref: "run:run-1"},
-				IdempotencyKey: "automation-run:run-1",
-				QueuedAt:       now,
 			}},
 		})
 	})

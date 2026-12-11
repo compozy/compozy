@@ -4,6 +4,9 @@ import "github.com/compozy/compozy/internal/loop/dsl"
 
 func cloneLoopsConfig(source *LoopsConfig) LoopsConfig {
 	cloned := *source
+	if source.MaxActiveExecutionsPerWorkspace != nil {
+		cloned.MaxActiveExecutionsPerWorkspace = new(*source.MaxActiveExecutionsPerWorkspace)
+	}
 	cloned.Defaults.Delivery = cloneLoopDefaultConfig(source.Defaults.Delivery)
 	cloned.Defaults.Watch = cloneLoopDefaultConfig(source.Defaults.Watch)
 	cloned.Inputs = cloneLoopInputDefaults(source.Inputs)

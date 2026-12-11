@@ -1,0 +1,148 @@
+{
+    "version": 6,
+    "workspace_id": "__WORKSPACE_ID__",
+    "revision": 4,
+    "desktops": [
+        {
+            "id": "desk-1",
+            "name": "Main",
+            "order": 0,
+            "tabs": [
+                {
+                    "id": "tab-tasks",
+                    "pinned": false,
+                    "root": {
+                        "id": "node-tasks",
+                        "kind": "leaf",
+                        "window_id": "win-tasks"
+                    }
+                },
+                {
+                    "id": "tab-scheduler",
+                    "pinned": false,
+                    "root": {
+                        "id": "node-scheduler",
+                        "kind": "leaf",
+                        "window_id": "win-scheduler"
+                    }
+                },
+                {
+                    "id": "tab-loops",
+                    "pinned": false,
+                    "root": {
+                        "id": "node-loops",
+                        "kind": "leaf",
+                        "window_id": "win-loops"
+                    }
+                }
+            ],
+            "active_tab_id": "tab-tasks"
+        }
+    ],
+    "windows": {
+        "win-tasks": {
+            "id": "win-tasks",
+            "app": "tasks",
+            "route": {
+                "pathname": "/tasks/task-standalone-ready",
+                "search": {}
+            },
+            "nav_stack": [
+                {
+                    "pathname": "/tasks",
+                    "search": {}
+                }
+            ],
+            "desktop_id": "desk-1",
+            "tab_id": "tab-tasks"
+        },
+        "win-scheduler": {
+            "id": "win-scheduler",
+            "app": "scheduler",
+            "route": {
+                "pathname": "/scheduler",
+                "search": {}
+            },
+            "nav_stack": [],
+            "desktop_id": "desk-1",
+            "tab_id": "tab-scheduler"
+        },
+        "win-loops": {
+            "id": "win-loops",
+            "app": "loops",
+            "route": {
+                "pathname": "/loops",
+                "search": {}
+            },
+            "nav_stack": [],
+            "desktop_id": "desk-1",
+            "tab_id": "tab-loops"
+        }
+    },
+    "closed_entries": [
+        {
+            "windows": [
+                {
+                    "id": "win-closed-tasks",
+                    "app": "tasks",
+                    "route": {
+                        "pathname": "/tasks",
+                        "search": {}
+                    },
+                    "nav_stack": [],
+                    "desktop_id": "desk-1",
+                    "tab_id": "tab-closed-tasks"
+                }
+            ],
+            "tabs": [
+                {
+                    "id": "tab-closed-tasks",
+                    "pinned": false,
+                    "root": {
+                        "id": "node-closed-tasks",
+                        "kind": "leaf",
+                        "window_id": "win-closed-tasks"
+                    },
+                    "index": 0
+                }
+            ],
+            "desktop_id": "desk-1",
+            "closed_at": "2026-12-08T08:30:00Z"
+        },
+        {
+            "windows": [
+                {
+                    "id": "win-closed-scheduler",
+                    "app": "scheduler",
+                    "route": {
+                        "pathname": "/scheduler",
+                        "search": {}
+                    },
+                    "nav_stack": [],
+                    "desktop_id": "desk-1",
+                    "tab_id": "tab-closed-scheduler"
+                }
+            ],
+            "tabs": [
+                {
+                    "id": "tab-closed-scheduler",
+                    "pinned": false,
+                    "root": {
+                        "id": "node-closed-scheduler",
+                        "kind": "leaf",
+                        "window_id": "win-closed-scheduler"
+                    },
+                    "index": 1
+                }
+            ],
+            "desktop_id": "desk-1",
+            "closed_at": "2026-12-08T08:35:00Z"
+        }
+    ],
+    "history": {
+        "undo": [],
+        "redo": []
+    },
+    "overrides": {},
+    "updated_at": "2026-12-08T09:00:00Z"
+}

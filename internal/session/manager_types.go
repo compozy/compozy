@@ -86,7 +86,10 @@ type CreateOpts struct {
 
 // CreateAcceptedOpts carries one logical user-session creation request.
 type CreateAcceptedOpts struct {
-	Session CreateOpts
+	ChildToolGrant   *store.ChildToolGrant
+	Session          CreateOpts
+	Annotation       *store.SessionAnnotation
+	AnnotationIntent string
 }
 
 // StoreOpener opens the per-session events store for the exact immutable owner.
@@ -118,6 +121,7 @@ type HostedMCPLauncher interface {
 // HostedMCPLaunchRequest describes the session identity for a hosted MCP entry.
 type HostedMCPLaunchRequest struct {
 	EagerTools  bool
+	Automation  bool
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
@@ -174,6 +178,10 @@ type Manager struct {
 	metadataWarnings              loggerpkg.FailureWarnings
 	missingAncestorWarned         sync.Map
 	supervisionMu                 sync.Mutex
+	replacementStopSweepMu        sync.Mutex
+	replacementStopRetries        map[store.SessionReplacementEdge]replacementStopRetry
+	replacementStopInitialDelay   time.Duration
+	replacementStopMaximumDelay   time.Duration
 	workSignals                   *WorkSignalRegistry
 	mu                            sync.RWMutex
 	lifecycleMu                   lifecycleMutex
@@ -189,9 +197,12 @@ type Manager struct {
 	conversationFinalizing        map[string]chan struct{}
 	conversationOperationMu       sync.Mutex
 	conversationOperationLocks    map[string]*conversationOperationLock
+	moveAdmissionMu               sync.Mutex
+	moveAdmissionGates            map[string]*moveAdmissionGate
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
-	spawnMu                       sync.Mutex
+	pendingPromptAdmissions       map[string]int
+	spawnMu                       lifecycleMutex
 	managedInputMu                sync.Mutex
 	managedInputLeases            map[string]managedInputLease
 	goalCommandMu                 sync.RWMutex
@@ -206,12 +217,15 @@ type Manager struct {
 	resumeLifecycle               sessionResumeLifecycle
 	processWatchLifecycle         sessionProcessWatchLifecycle
 
-	soulLocksMu             sync.Mutex
-	soulLocks               map[string]chan struct{}
-	sessionHealthHookMu     sync.Mutex
-	sessionHealthHookLast   map[string]time.Time
-	streamEventsMu          sync.Mutex
-	streamEvents            *sessionEventBroadcaster
+	soulLocksMu           sync.Mutex
+	soulLocks             map[string]chan struct{}
+	sessionHealthHookMu   sync.Mutex
+	sessionHealthHookLast map[string]time.Time
+	streamEventsMu        sync.Mutex
+	streamEvents          *sessionEventBroadcaster
+
+	extensionCatalogObserver func(CatalogEvent)
+
 	catalogEventsMu         sync.Mutex
 	catalogEvents           *sessionCatalogBroadcaster
 	historyCleanupMu        sync.Mutex
@@ -260,6 +274,10 @@ type Manager struct {
 	localExecution             func() error
 	transportsListening        chan struct{}
 	transportsListeningOnce    sync.Once
+	moveService                *MoveService
+	moveDecisionSigner         MoveDecisionSigner
+	moveDecisionVerifier       MoveDecisionVerifier
+	pendingMoveStop            func(context.Context, store.SessionMove) error
 	goalCommandHandler         GoalCommandHandler
 	startupOverlay             StartupPromptOverlay
 	hooks                      HookSet
@@ -295,6 +313,7 @@ type Manager struct {
 	readSessionMeta              sessionMetaReader
 	settledStatus                settledStoredStatus
 	openStore                    StoreOpener
+	componentLifetimeID          string
 	openQueryStore               QueryStoreOpener
 	queryStoreExplicit           bool
 	queryStoreRuntime            *queryStoreRuntime

@@ -169,7 +169,7 @@ func (m *Manager) settleAcceptedSessionStartFailure(
 		return m.discardAcceptedSessionStart(cleanupCtx, accepted, startErr)
 	}
 
-	accepted.spec.cleanupSessionDir = false
+	accepted.storage.createdDir = ""
 	verified, processErr := m.stopFailedStartProcess(accepted, true)
 	if !verified {
 		return m.deferFailedStartCleanup(accepted, errors.Join(startErr, processErr))
@@ -286,7 +286,7 @@ func (m *Manager) discardClosedSessionStart(
 	startErr = errors.Join(startErr, processErr)
 	session := accepted.session
 	var staged *stagedSessionDelete
-	if accepted.spec.cleanupSessionDir {
+	if accepted.storage.createdDir != "" {
 		entry, stageErr := m.stageSessionDirectoryDelete(ctx, session.ID, session.Info())
 		if stageErr != nil {
 			pending, retainErr := m.retainAcceptedSessionAfterDiscardFailure(
@@ -299,12 +299,9 @@ func (m *Manager) discardClosedSessionStart(
 		}
 		staged = &entry
 	}
-	if m.sessionCatalog != nil {
+	if accepted.catalogRowCreated && staged != nil {
 		if catalogErr := m.sessionCatalog.DeleteSession(ctx, session.ID); catalogErr != nil {
-			var rollbackErr error
-			if staged != nil {
-				rollbackErr = m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{*staged})
-			}
+			rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{*staged})
 			pending, retainErr := m.retainAcceptedSessionAfterDiscardFailure(
 				ctx,
 				accepted,
@@ -325,6 +322,9 @@ func (m *Manager) discardClosedSessionStart(
 				errors.Join(startErr, cleanupErr, directoryErr))
 		}
 	} else {
+		if err := m.settleDiscardedStart(ctx, accepted, startErr); err != nil {
+			return true, errors.Join(startErr, cleanupErr, err)
+		}
 		m.remove(session.ID)
 	}
 	if m.hostedMCP != nil {
@@ -332,6 +332,28 @@ func (m *Manager) discardClosedSessionStart(
 	}
 	session.clearProviderSecretRedactions()
 	return false, errors.Join(startErr, cleanupErr, directoryErr)
+}
+
+func (m *Manager) settleDiscardedStart(ctx context.Context, accepted *acceptedSessionStart, cause error) error {
+	prior := accepted.spec.resumeMeta
+	if prior == nil && accepted.catalogRowCreated {
+		meta := accepted.session.Meta()
+		meta.RuntimeStatus = RuntimeStatusFailed
+		meta.RuntimeTransition = RuntimeTransitionInitialBind
+		meta.Failure = sessionFailureFromError(cause, store.FailureStartup)
+		meta.StopReason = new(failureStopReason(meta.Failure))
+		meta.StopDetail = failureSummary(meta.Failure, cause.Error())
+		meta.SetRuntimeFailure(meta.StopDetail)
+		prior = &meta
+	}
+	if prior == nil {
+		return nil
+	}
+	meta, err := m.restoreFailedResumeStart(accepted.session.MetaPath(), prior, false)
+	if err != nil {
+		return err
+	}
+	return m.persistSessionCatalogFromMeta(ctx, &meta)
 }
 
 // deferFailedStartCleanup keeps the existing start run pending until its recorder releases ownership.
@@ -431,7 +453,7 @@ func (m *Manager) discardUncommittedSessionStart(accepted *acceptedSessionStart,
 // removeUncommittedSessionStart removes the captured child only after its process and recorder release ownership.
 func (m *Manager) removeUncommittedSessionStart(accepted *acceptedSessionStart) error {
 	session := accepted.session
-	cleanupErr := m.cleanupFailedStart(accepted.storage.sessionDir, nil, nil)
+	cleanupErr := m.cleanupFailedStart(accepted.storage.createdDir, nil, nil)
 	m.remove(session.ID)
 	if m.hostedMCP != nil {
 		m.hostedMCP.CancelLaunch(session.ID)

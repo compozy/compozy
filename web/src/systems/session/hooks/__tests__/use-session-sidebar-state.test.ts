@@ -27,12 +27,24 @@
 // The list's shelf (active, archive, or Later; #1706) is per window and survives the remount a
 // session selection causes, but is never persisted: a reload and a new window start active; a
 // closed window's shelf is pruned with its rail entry.
+// The Filter (type, agent, model, project, automation runs) is per window and survives a reload.
+// An entry written before it existed keeps its "Show automation runs" choice as the Automation runs
+// filter, and a facet saved without values reads as no facet.
 // Boundary IN: useSessionSidebarState + its persisted store + window.localStorage.
 // Boundary OUT: SessionSidebar layout, topbar toggle chrome, the session list query.
 
 import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 const STORAGE_KEY = "compozy:session:sidebar:v1";
 const WINDOW_ONE = "win_one";
@@ -260,6 +272,43 @@ describe("useSessionSidebarState", () => {
     expect(renderInScope(after, WINDOW_TWO).current.showAutomation).toBe(false);
   });
 
+  it("Should carry an older entry's Show automation runs into the Filter, and keep a Filter across a reload", async () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        context: {
+          byScope: { [WINDOW_ONE]: { open: true, showAutomation: true } },
+          partitionByScope: {},
+        },
+        version: 3,
+      })
+    );
+    const before = await loadFreshSidebarState();
+    const one = renderInScope(before, WINDOW_ONE);
+    expect(one.current.filters).toMatchObject({ automation: true, type: null, model: null });
+    expect(one.current.showAutomation).toBe(true);
+
+    act(() =>
+      one.current.setFilters({
+        ...one.current.filters,
+        model: { match: "is_not", values: ["codex/*"] },
+        // A chip still waiting on its first value stays on screen, never on disk.
+        agent: { match: "is", values: [] },
+      })
+    );
+    expect(one.current.filters.agent).toEqual({ match: "is", values: [] });
+    expect(renderInScope(before, WINDOW_TWO).current.filters.model).toBeNull();
+
+    const after = await loadFreshSidebarState();
+    await waitFor(() =>
+      expect(renderInScope(after, WINDOW_ONE).current.filters).toMatchObject({
+        automation: true,
+        model: { match: "is_not", values: ["codex/*"] },
+        agent: null,
+      })
+    );
+  });
+
   it("Should keep each window's Archived or Later shelf across a session selection, never across a reload", async () => {
     const sidebar = await loadFreshSidebarState();
     const one = renderInScopeMounted(sidebar, WINDOW_ONE);
@@ -433,7 +482,7 @@ describe("useSessionSidebarState", () => {
 
   describe("per-window Sort and Group by", () => {
     let daemonSessions: { sort?: string; group_by?: string } = {};
-    let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+    let fetcher: MockInstance<typeof globalThis.fetch>;
 
     beforeEach(() => {
       daemonSessions = {};

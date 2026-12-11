@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
-import { Bell, Check, PenLine, ShieldAlert, X } from "@compozy/ui/icons";
+import { Bell, Check, PenLine, X } from "@compozy/ui/icons";
 
-import { Button, cn, Eyebrow, formatRelativeTime, StateGlyph } from "@compozy/ui";
+import { Button, cn, Eyebrow, StateGlyph } from "@compozy/ui";
 
 import type {
   LoopApprovalFact,
@@ -11,9 +11,14 @@ import type {
 import { isTerminalLoopStatus } from "../../lib/loop-formatters";
 import type { LoopNodeLifecycle } from "../../lib/loop-node-lifecycle";
 import { humanizeLoopNodeId } from "../../lib/loop-node-labels";
+import { partitionQuarantinedNodes } from "../../lib/loop-quarantine-recovery";
 import type { LoopRequestView } from "../../lib/loop-request-model";
 import type { LoopRunRecord } from "../../types";
 import { LoopSection } from "../loop-section";
+import {
+  LoopQuarantineRows,
+  type LoopQuarantineGroupAction,
+} from "./recovery/loop-quarantine-rows";
 import {
   LoopRequestQuestionnaire,
   type LoopRequestFocusTarget,
@@ -27,6 +32,7 @@ interface LoopRunNeedsYouCardProps {
 
   fallbackFacts: LoopApprovalFact[];
   isPending?: boolean;
+  isQuarantinePending?: boolean;
   /** When true, the approval decision block renders. */
   showApproval?: boolean;
   /** Quarantined lanes that need an entry point above the fold. */
@@ -37,6 +43,10 @@ interface LoopRunNeedsYouCardProps {
   requestState?: LoopRunRequestState;
   workspaceId?: string;
   onOpenQuarantine?: (nodeId: string) => void;
+  onOpenQuarantineGroup?: (reason: string) => void;
+  onQuarantineGroupAction?: (request: LoopQuarantineGroupAction) => void;
+  onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
+  onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
   onDecision: (decision: LoopGateDecision, gateId: string) => void;
 }
 
@@ -67,34 +77,20 @@ const GATE_DECISIONS = [
   },
 ] as const;
 
-function nodeRowKey(node: LoopNodeLifecycle): string {
-  return `${node.nodeId}${node.itemIndex === null ? "" : `-${node.itemIndex}`}-g${node.generation}`;
-}
-
 const NO_QUARANTINED_NODES: readonly LoopNodeLifecycle[] = [];
 const NO_REQUEST_VIEWS: readonly LoopRequestView[] = [];
 
 /**
- * Requeue is a live verb: the daemon rejects it once the run has ended, so a
- * terminal row keeps the reason and the entry but stops asking for one.
- */
-function quarantineDetail(attempts: number, runEnded: boolean): string {
-  const setAside = attempts > 0 ? `Set aside after ${attempts} tries.` : "Set aside.";
-  return runEnded
-    ? `${setAside} This run has ended.`
-    : `${setAside} Retry it once the problem is fixed.`;
-}
-
-/**
- * The "Needs you" region: a neutral panelbox whose only colour is the state
- * glyph (attention for a decision, failed for a quarantined step). Requests present as a one-at-a-time questionnaire; approval decisions
- * and quarantine entries share the same shell.
+ * The "Needs you" region: a neutral panelbox whose signal colour is the warning
+ * state glyph. Requests present as a one-at-a-time questionnaire; approval decisions
+ * and grouped or individual quarantine rows share the same shell.
  */
 export function LoopRunNeedsYouCard({
   run,
   request,
   fallbackFacts,
   isPending,
+  isQuarantinePending = false,
   showApproval = true,
   quarantinedNodes = NO_QUARANTINED_NODES,
   requests = NO_REQUEST_VIEWS,
@@ -102,11 +98,18 @@ export function LoopRunNeedsYouCard({
   requestState,
   workspaceId = "",
   onOpenQuarantine,
+  onOpenQuarantineGroup,
+  onQuarantineGroupAction,
+  onSingleWatchAmend,
+  onSingleNodeVerb,
   onDecision,
 }: LoopRunNeedsYouCardProps) {
   if (!showApproval && quarantinedNodes.length === 0 && requests.length === 0) return null;
-  const gistCount = (showApproval ? 1 : 0) + quarantinedNodes.length + requests.length;
+  const partition = partitionQuarantinedNodes(quarantinedNodes);
+  const quarantineRowCount = partition.groups.length + partition.genericNodes.length;
+  const gistCount = (showApproval ? 1 : 0) + quarantineRowCount + requests.length;
   const runEnded = isTerminalLoopStatus(run.status);
+
   return (
     <LoopSection
       data-testid="loop-run-needs-you"
@@ -133,52 +136,19 @@ export function LoopRunNeedsYouCard({
             followsRequests={requests.length > 0}
           />
         ) : null}
-        {quarantinedNodes.map((node, index) => {
-          const attempts = node.quarantineEntry?.attemptCount ?? 0;
-          const rowKey = nodeRowKey(node);
-          return (
-            <div
-              className={`flex items-start gap-3 px-4 py-3.5 ${
-                showApproval || requests.length > 0 || index > 0 ? "border-t border-line-soft" : ""
-              }`}
-              data-testid={`loop-run-needs-quarantine-${rowKey}`}
-              key={rowKey}
-            >
-              <StateGlyph className="mt-1" state="failed" />
-              <div className="min-w-0 flex-1">
-                <div className="text-ws-name font-medium text-fg-strong">
-                  {node.label} was set aside
-                </div>
-                <p
-                  className="mt-1 max-w-[62ch] text-small-body leading-relaxed text-muted-foreground"
-                  data-testid={`loop-run-needs-quarantine-detail-${rowKey}`}
-                >
-                  {quarantineDetail(attempts, runEnded)}
-                </p>
-              </div>
-              <span className="flex shrink-0 items-center gap-2 pt-0.5">
-                {node.quarantinedAt ? (
-                  <span className="font-mono text-mono-id whitespace-nowrap text-subtle">
-                    {formatRelativeTime(node.quarantinedAt)}
-                  </span>
-                ) : null}
-                {onOpenQuarantine ? (
-                  <Button
-                    className="shrink-0"
-                    data-testid={`loop-run-needs-open-quarantine-${rowKey}`}
-                    onClick={() => onOpenQuarantine(node.nodeId)}
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    <ShieldAlert aria-hidden="true" className="size-3.5" />
-                    View details
-                  </Button>
-                ) : null}
-              </span>
-            </div>
-          );
-        })}
+        {quarantinedNodes.length > 0 ? (
+          <LoopQuarantineRows
+            hasLeadingRows={showApproval || requests.length > 0}
+            isPending={isQuarantinePending}
+            nodes={quarantinedNodes}
+            onGroupAction={onQuarantineGroupAction}
+            onOpenQuarantine={onOpenQuarantine}
+            onOpenQuarantineGroup={onOpenQuarantineGroup}
+            onSingleNodeVerb={onSingleNodeVerb}
+            onSingleWatchAmend={onSingleWatchAmend}
+            runEnded={runEnded}
+          />
+        ) : null}
       </div>
     </LoopSection>
   );
@@ -201,12 +171,6 @@ function LoopRunApprovalDecision({
   > & { followsRequests: boolean }) {
   const gateId = request?.gateId ?? run.active_gate_id ?? "approve";
   const facts = request?.facts && request.facts.length > 0 ? request.facts : fallbackFacts;
-  // Who is asking, and from which round — the "who asks" half of the card's
-  // stated anatomy. This line used to read `needs_approval · <gate id>`, and
-  // `needs_approval · budget · on_exceeded: <enum>` on the budget gate: two wire
-  // enums and a machine id, printed in the default register that task_05
-  // requirement 1 forbids them from. The budget policy is not restated either —
-  // the usage rail already says it in a sentence (`loop-run-usage.ts:146`).
   const gateName = request?.gateId ?? run.active_gate_id ?? "";
   const micro = [
     gateName === "" ? null : humanizeLoopNodeId(gateName),
@@ -261,8 +225,6 @@ function LoopRunApprovalDecision({
           ))}
         </div>
         {micro === "" ? null : (
-          // Plain language, so not the mono face the ids and fixed
-          // operational values wear.
           <div
             className="mt-3 text-form-hint text-faint"
             data-testid="loop-run-needs-approval-origin"

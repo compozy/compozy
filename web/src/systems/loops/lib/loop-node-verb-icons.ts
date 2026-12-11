@@ -42,7 +42,7 @@ export const LOOP_NODE_VERB_ICON_TONE: Record<LoopNodeVerb, ConfirmDialogIconTon
   "resume-wait": "brand",
   cancel: "destructive",
   requeue: "brand",
-  "open-quarantine": "destructive",
+  "open-quarantine": "warning",
   amend: "brand",
   rerun: "brand",
 };

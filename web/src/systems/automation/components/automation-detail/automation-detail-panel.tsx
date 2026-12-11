@@ -7,7 +7,7 @@ import { automationDeleteConsequence, describeScheduleStarts } from "../../lib/a
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
 import { triggerEventLabel } from "../../lib/automation-rule";
 import { projectAutomationTarget } from "../../lib/automation-target";
-import type { SentenceContext } from "../../lib/automation-sentence";
+import { isRetiredAutomationTarget, type SentenceContext } from "../../lib/automation-sentence";
 import type { AutomationView } from "../../lib/automation-view";
 import type { AutomationRun } from "../../types";
 import { AutomationDeleteAction } from "../automation-delete-action";
@@ -148,12 +148,11 @@ function ruleGist(entity: AutomationEntity, ctx: SentenceContext): string {
     ? triggerEventLabel(entity)
     : describeScheduleStarts(entity, ctx).headline;
   const target = projectAutomationTarget(entity);
-  const does =
-    !isAutomationTrigger(entity) && entity.task
-      ? "a task"
-      : target.kind === "loop"
-        ? target.loopName
-        : (ctx.agentLabel?.(target.agentName) ?? target.agentName);
+  const does = isRetiredAutomationTarget(entity)
+    ? "retired task target"
+    : target.kind === "loop"
+      ? target.loopName
+      : (ctx.agentLabel?.(target.agentName) ?? target.agentName);
   return `${starts} → ${does}`;
 }
 
@@ -213,7 +212,7 @@ function AutomationDetailLoaded({
       data-testid="automation-detail-panel"
       {...props}
     >
-      {view.canEdit ? (
+      {view.source === "dynamic" ? (
         <AutomationDeleteAction
           consequence={automationDeleteConsequence(entity, sentenceContext.agentLabel)}
           hideTrigger

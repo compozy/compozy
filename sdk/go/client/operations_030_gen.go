@@ -9,55 +9,6 @@ import (
 	"strings"
 )
 
-// PublishTask Publish one draft task and enqueue executable work
-func (c *Client) PublishTask(ctx context.Context, params PublishTaskParams, body TaskExecutionRequest) (*TaskExecutionResponse, error) {
-	path := "/api/tasks/{id}/publish"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskExecutionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PutAgentHeartbeatParams carries the path, query, and header parameters.
-type PutAgentHeartbeatParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// PutAgentHeartbeat Create or replace HEARTBEAT.md through managed authoring
-func (c *Client) PutAgentHeartbeat(ctx context.Context, params PutAgentHeartbeatParams, body HeartbeatPutByPathRequest) (*HeartbeatMutationResponse, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatMutationResponse
-	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PutAgentMemoryParams carries the path, query, and header parameters.
-type PutAgentMemoryParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
 // PutAgentMemory Replace memory with a digest check (experimental) Experimental: pin the exact SDK version.
 func (c *Client) PutAgentMemory(ctx context.Context, params PutAgentMemoryParams, body AgentMemoryWriteRequest) (*AgentMemoryDocument, error) {
 	path := "/api/agents/{name}/memory"
@@ -413,6 +364,34 @@ func (c *Client) QueryTerminalJournal(ctx context.Context, params QueryTerminalJ
 	return &out, nil
 }
 
+// ReadExtensionAssetParams carries the path, query, and header parameters.
+type ReadExtensionAssetParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Extension   string  `url:"extension"`
+	Asset       string  `url:"asset"`
+	Profile     *string `url:"profile"`
+}
+
+// ReadExtensionAsset Read a registered extension image Experimental: pin the exact SDK version.
+func (c *Client) ReadExtensionAsset(ctx context.Context, params ReadExtensionAssetParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{extension}", url.PathEscape(params.Extension))
+	path = strings.ReplaceAll(path, "{asset}", url.PathEscape(params.Asset))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReadFileBytesParams carries the path, query, and header parameters.
 type ReadFileBytesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -441,4 +420,14 @@ func (c *Client) ReadFileBytes(ctx context.Context, params ReadFileBytesParams) 
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ReadFileContentParams carries the path, query, and header parameters.
+type ReadFileContentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	WorktreeID  *string `url:"worktree_id"`
+	Path        string  `url:"path"`
+	Reveal      *bool   `url:"reveal"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }

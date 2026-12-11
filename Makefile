@@ -12,6 +12,7 @@ endif
 
 DEMO_HOME ?= $(HOME)/.compozy-demo
 DEMO_PORT ?= 2124
+DEMO_MAX_ACTIVE ?= 40
 
 deps:
 	@$(MAGE_RUN) deps
@@ -120,10 +121,7 @@ demo-live: build web-build
 
 
 demo-seed: build web-build
-	@go run ./scripts/demo-seed --home "$(DEMO_HOME)" --replace
-	@COMPOZY_HOME="$(DEMO_HOME)" ./bin/compozy config set http.port "$(DEMO_PORT)" --scope user
-	@COMPOZY_HOME="$(DEMO_HOME)" ./bin/compozy config set shell.sessions.group_by project --scope user
-	@COMPOZY_HOME="$(DEMO_HOME)" ./bin/compozy config set agents.always_on.max_active_instances 40 --scope user
+	@go run ./scripts/demo-seed --home "$(DEMO_HOME)" --replace --recording-port "$(DEMO_PORT)" --recording-max-active "$(DEMO_MAX_ACTIVE)"
 	@COMPOZY_HOME="$(DEMO_HOME)" COMPOZY_WEB_DIST_DIR="$(CURDIR)/web/dist" ./bin/compozy daemon start
 
 demo-seed-desktop: demo-seed

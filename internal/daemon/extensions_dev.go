@@ -6,16 +6,16 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) Dev(
 	ctx context.Context,
 	req contract.DevLinkExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionPayload{}, err
@@ -52,7 +52,7 @@ func (s *daemonExtensionService) linkDevelopmentExtension(
 	runtime extensionDevRuntime,
 	key extensionpkg.InstanceKey,
 	generation extensionpkg.DevelopmentGeneration,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	profile extensionpkg.ProfileLens,
 	item *contract.ExtensionPayload,
 ) error {
@@ -94,7 +94,7 @@ func (s *daemonExtensionService) ReloadDev(
 	ctx context.Context,
 	name string,
 	req contract.ReloadExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionPayload{}, err
@@ -125,7 +125,7 @@ func (s *daemonExtensionService) reloadDevLocked(
 	runtime extensionDevRuntime,
 	key extensionpkg.InstanceKey,
 	req contract.ReloadExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	snapshot, err := s.snapshotDevLink(key)
 	if err != nil {
@@ -174,7 +174,7 @@ func (s *daemonExtensionService) applyDevReload(
 	key extensionpkg.InstanceKey,
 	snapshot *extensionpkg.DevLink,
 	generation extensionpkg.DevelopmentGeneration,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	allocations, err := s.snapshotMCPAllocations(ctx, key, extensionMCPWorkspaceAllocations)
 	if err != nil {
@@ -208,7 +208,7 @@ func (s *daemonExtensionService) applyDevReload(
 
 func (s *daemonExtensionService) recordDevReloadEvents(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	key extensionpkg.InstanceKey,
 	generationHash string,
 ) error {
@@ -225,7 +225,7 @@ func (s *daemonExtensionService) ExtensionLogs(
 	name string,
 	after int64,
 	streamEpoch string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionLogsResponse, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionLogsResponse{}, err
@@ -237,7 +237,7 @@ func (s *daemonExtensionService) ExtensionLogs(
 		return contract.ExtensionLogsResponse{}, err
 	}
 	if !actor.Authority.Read {
-		return contract.ExtensionLogsResponse{}, taskpkg.ErrPermissionDenied
+		return contract.ExtensionLogsResponse{}, actorpkg.ErrPermissionDenied
 	}
 	workspaceID, err := s.scopedDevelopmentWorkspaceID(ctx, actor)
 	if err != nil {
@@ -254,10 +254,13 @@ func (s *daemonExtensionService) ExtensionLogs(
 	if err != nil {
 		return contract.ExtensionLogsResponse{}, err
 	}
-	snapshot, err := runtime.Logs(
-		extensionpkg.ProfileInstanceKey(name, profile.ID, workspaceID),
-		extensionpkg.ExtensionLogCursor{Sequence: after, StreamEpoch: strings.TrimSpace(streamEpoch)},
-	)
+	cursor := extensionpkg.ExtensionLogCursor{Sequence: after, StreamEpoch: strings.TrimSpace(streamEpoch)}
+	snapshot, err := runtime.Logs(extensionpkg.ProfileInstanceKey(name, profile.ID, workspaceID), cursor)
+	if errors.Is(err, extensionpkg.ErrExtensionNotDevLinked) && workspaceID != "" && actor.Scope.Operator {
+		// Global and bundled runtimes share stderr across workspaces in the profile.
+		// Only an operator can read that stream when there is no workspace-owned instance.
+		snapshot, err = runtime.Logs(extensionpkg.ProfileInstanceKey(name, profile.ID, ""), cursor)
+	}
 	if err != nil {
 		return contract.ExtensionLogsResponse{}, err
 	}
@@ -276,7 +279,7 @@ func (s *daemonExtensionService) ExtensionLogs(
 
 func (s *daemonExtensionService) ListScoped(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) ([]contract.ExtensionPayload, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -285,7 +288,7 @@ func (s *daemonExtensionService) ListScoped(
 		return nil, err
 	}
 	if !actor.Authority.Read {
-		return nil, taskpkg.ErrPermissionDenied
+		return nil, actorpkg.ErrPermissionDenied
 	}
 	runtime, err := s.devRuntime()
 	if err != nil {
@@ -325,7 +328,7 @@ func (s *daemonExtensionService) ListScoped(
 func (s *daemonExtensionService) StatusScoped(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if err := ctx.Err(); err != nil {
 		return contract.ExtensionPayload{}, err
@@ -334,7 +337,7 @@ func (s *daemonExtensionService) StatusScoped(
 		return contract.ExtensionPayload{}, err
 	}
 	if !actor.Authority.Read {
-		return contract.ExtensionPayload{}, taskpkg.ErrPermissionDenied
+		return contract.ExtensionPayload{}, actorpkg.ErrPermissionDenied
 	}
 	runtime, err := s.devRuntime()
 	if err != nil {
@@ -368,7 +371,7 @@ func (s *daemonExtensionService) devRuntime() (extensionDevRuntime, error) {
 
 func (s *daemonExtensionService) developmentWorkspaceID(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (string, error) {
 	workspaceID, err := s.scopedDevelopmentWorkspaceID(ctx, actor)
 	if err != nil {
@@ -382,7 +385,7 @@ func (s *daemonExtensionService) developmentWorkspaceID(
 
 func (s *daemonExtensionService) scopedDevelopmentWorkspaceID(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (string, error) {
 	workspaceRef := strings.TrimSpace(actor.Scope.WorkspaceID)
 	if workspaceRef == "" {

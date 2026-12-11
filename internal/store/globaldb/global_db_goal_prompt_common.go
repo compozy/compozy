@@ -24,7 +24,7 @@ type goalPromptRow struct {
 	sessionID              string
 	status                 string
 	text                   string
-	taskRunID              string
+	executionID            string
 	runGeneration          sql.NullInt64
 	loopRunID              sql.NullString
 	ownerKind              sql.NullString
@@ -56,7 +56,7 @@ type goalPromptRow struct {
 
 func loadGoalPromptRow(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	promptID string,
 ) (goalPromptRow, error) {
@@ -74,7 +74,7 @@ func loadGoalPromptRow(
 
 func findGoalPromptRow(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	promptID string,
 ) (goalPromptRow, bool, error) {
@@ -185,11 +185,11 @@ func hashGoalDispatchToken(token string) string {
 func requireGoalPromptOwner(
 	row *goalPromptRow,
 	key goal.TurnKey,
-	taskRunID string,
+	executionID string,
 	queueEntryID string,
 	bindingEpoch int64,
 ) error {
-	if row.id != strings.TrimSpace(queueEntryID) || row.taskRunID != strings.TrimSpace(taskRunID) ||
+	if row.id != strings.TrimSpace(queueEntryID) || row.executionID != strings.TrimSpace(executionID) ||
 		!row.loopRunID.Valid || row.loopRunID.String != string(key.LoopRunID) ||
 		!row.ownerKind.Valid || row.ownerKind.String != goalPromptOwnerKind ||
 		!row.ownerEpoch.Valid || row.ownerEpoch.Int64 < 1 ||

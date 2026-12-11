@@ -5,7 +5,12 @@ package protocol
 const (
 	HostAPIMethodSessionsList             HostAPIMethod = "sessions/list"
 	HostAPIMethodSessionsCreate           HostAPIMethod = "sessions/create"
+	HostAPIMethodSessionsChildCreate      HostAPIMethod = "sessions/children/create"
+	HostAPIMethodSessionsAnnotate         HostAPIMethod = "sessions/annotate"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
+	HostAPIMethodSessionsPromptStatus     HostAPIMethod = "sessions/prompt/status"
+	HostAPIMethodWorktreesGet             HostAPIMethod = "worktrees/get"
+	HostAPIMethodWorktreesRemove          HostAPIMethod = "worktrees/remove"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"
 	HostAPIMethodSessionsRuntimeClear     HostAPIMethod = "sessions/runtime/clear"
 	HostAPIMethodSessionsInputsList       HostAPIMethod = "sessions/inputs/list"
@@ -17,11 +22,13 @@ const (
 	HostAPIMethodSessionsUnarchive        HostAPIMethod = "sessions/unarchive"
 	HostAPIMethodSessionsStatus           HostAPIMethod = "sessions/status"
 	HostAPIMethodSessionsEvents           HostAPIMethod = "sessions/events"
+	HostAPIMethodSessionsRead             HostAPIMethod = "sessions/read"
 	HostAPIMethodSessionsSoulRefresh      HostAPIMethod = "sessions/soul/refresh"
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
 	HostAPIMethodSessionsVerdict          HostAPIMethod = "sessions/verdict"
 	HostAPIMethodSessionsUsage            HostAPIMethod = "sessions/usage"
+	HostAPIMethodSessionsUsageSummary     HostAPIMethod = "sessions/usage/summary"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
 	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
@@ -43,6 +50,8 @@ const (
 	HostAPIMethodAgentsHeartbeatRollback  HostAPIMethod = "agents/heartbeat/rollback"
 	HostAPIMethodAgentsHeartbeatStatus    HostAPIMethod = "agents/heartbeat/status"
 	HostAPIMethodAgentsHeartbeatWake      HostAPIMethod = "agents/heartbeat/wake"
+	HostAPIMethodAssetsRegister           HostAPIMethod = "assets/register"
+	HostAPIMethodPanelsBadge              HostAPIMethod = "panels/badge"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
@@ -59,24 +68,9 @@ const (
 	HostAPIMethodAutomationTriggersRuns   HostAPIMethod = "automation/triggers/runs"
 	HostAPIMethodAutomationTriggersFire   HostAPIMethod = "automation/triggers/fire"
 	HostAPIMethodAutomationRuns           HostAPIMethod = "automation/runs"
-	HostAPIMethodTasks                    HostAPIMethod = "tasks"
-	HostAPIMethodTasksGet                 HostAPIMethod = "tasks/get"
-	HostAPIMethodTasksTimeline            HostAPIMethod = "tasks/timeline"
-	HostAPIMethodTasksTree                HostAPIMethod = "tasks/tree"
-	HostAPIMethodTasksDashboard           HostAPIMethod = "tasks/dashboard"
-	HostAPIMethodTasksInbox               HostAPIMethod = "tasks/inbox"
-	HostAPIMethodTasksCreate              HostAPIMethod = "tasks/create"
-	HostAPIMethodTasksUpdate              HostAPIMethod = "tasks/update"
-	HostAPIMethodTasksCancel              HostAPIMethod = "tasks/cancel"
-	HostAPIMethodTasksRuns                HostAPIMethod = "tasks/runs"
-	HostAPIMethodTasksRunsGet             HostAPIMethod = "tasks/runs/get"
-	HostAPIMethodTasksRunsResult          HostAPIMethod = "tasks/runs/result"
-	HostAPIMethodTasksRunsEnqueue         HostAPIMethod = "tasks/runs/enqueue"
-	HostAPIMethodTasksRunsStart           HostAPIMethod = "tasks/runs/start"
-	HostAPIMethodTasksRunsAttachSession   HostAPIMethod = "tasks/runs/attach_session"
-	HostAPIMethodTasksRunsComplete        HostAPIMethod = "tasks/runs/complete"
-	HostAPIMethodTasksRunsFail            HostAPIMethod = "tasks/runs/fail"
-	HostAPIMethodTasksRunsCancel          HostAPIMethod = "tasks/runs/cancel"
+	HostAPIMethodLoopExecutionsList       HostAPIMethod = "loops/executions/list"
+	HostAPIMethodLoopExecutionsGet        HostAPIMethod = "loops/executions/get"
+	HostAPIMethodLoopExecutionsResult     HostAPIMethod = "loops/executions/result"
 	HostAPIMethodResourcesList            HostAPIMethod = "resources/list"
 	HostAPIMethodResourcesGet             HostAPIMethod = "resources/get"
 	HostAPIMethodResourcesSnapshot        HostAPIMethod = "resources/snapshot"
@@ -86,7 +80,12 @@ const (
 var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsList,
 	HostAPIMethodSessionsCreate,
+	HostAPIMethodSessionsChildCreate,
+	HostAPIMethodSessionsAnnotate,
 	HostAPIMethodSessionsPrompt,
+	HostAPIMethodSessionsPromptStatus,
+	HostAPIMethodWorktreesGet,
+	HostAPIMethodWorktreesRemove,
 	HostAPIMethodSessionsRuntimeSet,
 	HostAPIMethodSessionsRuntimeClear,
 	HostAPIMethodSessionsInputsList,
@@ -98,11 +97,13 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsUnarchive,
 	HostAPIMethodSessionsStatus,
 	HostAPIMethodSessionsEvents,
+	HostAPIMethodSessionsRead,
 	HostAPIMethodSessionsSoulRefresh,
 	HostAPIMethodSessionsHealthGet,
 	HostAPIMethodSessionsStatusGet,
 	HostAPIMethodSessionsVerdict,
 	HostAPIMethodSessionsUsage,
+	HostAPIMethodSessionsUsageSummary,
 	HostAPIMethodObserveHealth,
 	HostAPIMethodListLogs,
 	HostAPIMethodLoopsUsage,
@@ -124,6 +125,8 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAgentsHeartbeatRollback,
 	HostAPIMethodAgentsHeartbeatStatus,
 	HostAPIMethodAgentsHeartbeatWake,
+	HostAPIMethodAssetsRegister,
+	HostAPIMethodPanelsBadge,
 	HostAPIMethodViewPatch,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,
@@ -140,24 +143,9 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAutomationTriggersRuns,
 	HostAPIMethodAutomationTriggersFire,
 	HostAPIMethodAutomationRuns,
-	HostAPIMethodTasks,
-	HostAPIMethodTasksGet,
-	HostAPIMethodTasksTimeline,
-	HostAPIMethodTasksTree,
-	HostAPIMethodTasksDashboard,
-	HostAPIMethodTasksInbox,
-	HostAPIMethodTasksCreate,
-	HostAPIMethodTasksUpdate,
-	HostAPIMethodTasksCancel,
-	HostAPIMethodTasksRuns,
-	HostAPIMethodTasksRunsGet,
-	HostAPIMethodTasksRunsResult,
-	HostAPIMethodTasksRunsEnqueue,
-	HostAPIMethodTasksRunsStart,
-	HostAPIMethodTasksRunsAttachSession,
-	HostAPIMethodTasksRunsComplete,
-	HostAPIMethodTasksRunsFail,
-	HostAPIMethodTasksRunsCancel,
+	HostAPIMethodLoopExecutionsList,
+	HostAPIMethodLoopExecutionsGet,
+	HostAPIMethodLoopExecutionsResult,
 	HostAPIMethodResourcesList,
 	HostAPIMethodResourcesGet,
 	HostAPIMethodResourcesSnapshot,

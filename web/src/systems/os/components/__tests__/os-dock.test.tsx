@@ -261,31 +261,31 @@ describe("OsDock", () => {
       const onPreload = vi.fn();
       const onSelect = vi.fn();
       const props = {
-        items: [{ id: "tasks", name: "Tasks", icon: "tasks" as const }],
+        items: [{ id: "loops", name: "Loops", icon: "loops" as const }],
         onPreload,
         onSelect,
       };
       renderDock(surface === "rail" ? <OsDock {...props} /> : <OsDockTabBar {...props} />);
-      const tasks = screen.getByRole("button", { name: "Tasks" });
+      const loops = screen.getByRole("button", { name: "Loops" });
 
-      fireEvent.pointerEnter(tasks);
+      fireEvent.pointerEnter(loops);
       expect(onPreload).not.toHaveBeenCalled();
       await act(() => vi.advanceTimersByTimeAsync(150));
-      expect(onPreload).toHaveBeenCalledExactlyOnceWith("tasks");
+      expect(onPreload).toHaveBeenCalledExactlyOnceWith("loops");
       expect(onSelect).not.toHaveBeenCalled();
 
-      fireEvent.pointerLeave(tasks);
+      fireEvent.pointerLeave(loops);
       onPreload.mockClear();
-      fireEvent.focus(tasks);
+      fireEvent.focus(loops);
       await act(() => vi.advanceTimersByTimeAsync(150));
-      expect(onPreload).toHaveBeenCalledExactlyOnceWith("tasks");
+      expect(onPreload).toHaveBeenCalledExactlyOnceWith("loops");
 
-      fireEvent.blur(tasks);
+      fireEvent.blur(loops);
       onPreload.mockClear();
-      await act(async () => fireEvent.touchStart(tasks));
-      expect(onPreload).toHaveBeenCalledExactlyOnceWith("tasks");
+      await act(async () => fireEvent.touchStart(loops));
+      expect(onPreload).toHaveBeenCalledExactlyOnceWith("loops");
       expect(onSelect).not.toHaveBeenCalled();
-      fireEvent.click(tasks);
+      fireEvent.click(loops);
       expect(onSelect).toHaveBeenCalledOnce();
     }
   );
@@ -297,7 +297,7 @@ describe("OsDock", () => {
       const onPreload = vi.fn();
       const dock = (disabled = false) => {
         const props = {
-          items: [{ id: "tasks", name: "Tasks", icon: "tasks" as const }],
+          items: [{ id: "loops", name: "Loops", icon: "loops" as const }],
           onPreload,
           onSelect: vi.fn(),
           disabled,
@@ -309,23 +309,23 @@ describe("OsDock", () => {
         );
       };
       const view = render(dock());
-      const tasks = screen.getByRole("button", { name: "Tasks" });
+      const loops = screen.getByRole("button", { name: "Loops" });
 
-      fireEvent.pointerEnter(tasks);
-      fireEvent.pointerLeave(tasks);
-      fireEvent.focus(tasks);
-      fireEvent.blur(tasks);
+      fireEvent.pointerEnter(loops);
+      fireEvent.pointerLeave(loops);
+      fireEvent.focus(loops);
+      fireEvent.blur(loops);
       await act(() => vi.advanceTimersByTimeAsync(150));
       expect(onPreload).not.toHaveBeenCalled();
 
-      fireEvent.pointerEnter(tasks);
+      fireEvent.pointerEnter(loops);
       view.rerender(dock(true));
-      fireEvent.touchStart(tasks);
+      fireEvent.touchStart(loops);
       await act(() => vi.advanceTimersByTimeAsync(150));
       expect(onPreload).not.toHaveBeenCalled();
 
       view.rerender(dock());
-      fireEvent.pointerEnter(screen.getByRole("button", { name: "Tasks" }));
+      fireEvent.pointerEnter(screen.getByRole("button", { name: "Loops" }));
       view.unmount();
       await act(() => vi.advanceTimersByTimeAsync(150));
       expect(onPreload).not.toHaveBeenCalled();
@@ -336,11 +336,11 @@ describe("OsDock", () => {
     const older = catalogSession("older", "2026-08-01T00:00:00Z");
     const latest = catalogSession("latest", "2026-08-02T00:00:00Z");
     launchCatalog.sessions = [latest, older];
-    setDockState(desktopState({ tasks: windowFixture("tasks", "tasks") }));
+    setDockState(desktopState({ loops: windowFixture("loops", "loops") }));
     const onPreload = vi.fn();
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn(), onPreload }));
 
-    await act(async () => result.current.handlePreload("tasks"));
+    await act(async () => result.current.handlePreload("loops"));
     expect(onPreload).not.toHaveBeenCalled();
     await act(async () => result.current.handlePreload("session"));
     expect(onPreload).toHaveBeenCalledExactlyOnceWith("session", latest);
@@ -359,7 +359,7 @@ describe("OsDock", () => {
   // item render boundary; canonical suite: OS dock state (this file).
   it("Should preserve unchanged launcher menus when focus changes", () => {
     const items: OsDockItemData[] = [
-      { id: "tasks", name: "Tasks", icon: "tasks", running: true, active: true },
+      { id: "loops", name: "Loops", icon: "loops", running: true, active: true },
       { id: "dashboard", name: "Dashboard", icon: "dashboard", running: true, active: false },
       { id: "agents", name: "Agents", icon: "agents", active: false },
     ];
@@ -377,12 +377,12 @@ describe("OsDock", () => {
 
     view.rerender(<OsDock items={switched} onSelect={onSelect} renderItemMenu={renderItemMenu} />);
 
-    expect(renderItemMenu.mock.calls.map(([item]) => item.id)).toEqual(["tasks", "dashboard"]);
+    expect(renderItemMenu.mock.calls.map(([item]) => item.id)).toEqual(["loops", "dashboard"]);
     expect(screen.getByRole("button", { name: "Dashboard" })).toHaveAttribute(
       "aria-current",
       "true"
     );
-    expect(screen.getByRole("button", { name: "Tasks" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: "Loops" })).not.toHaveAttribute("aria-current");
     const nextSelect = vi.fn();
     view.rerender(
       <OsDock
@@ -402,7 +402,7 @@ describe("OsDock", () => {
         items={[
           { id: "dashboard", name: "Dashboard", icon: "dashboard", running: true },
           { id: "session", name: "Sessions", icon: "sessions", running: true, active: true },
-          { id: "tasks", name: "Tasks", icon: "tasks", running: true },
+          { id: "loops", name: "Loops", icon: "loops", running: true },
           { id: "agents", name: "Agents", icon: "agents" },
         ]}
         onSelect={vi.fn()}
@@ -418,7 +418,7 @@ describe("OsDock", () => {
       "aria-current",
       "true"
     );
-    expect(screen.getByRole("button", { name: "Tasks" })).toHaveAttribute("data-state", "running");
+    expect(screen.getByRole("button", { name: "Loops" })).toHaveAttribute("data-state", "running");
     expect(screen.getByRole("button", { name: "Agents" })).toHaveAttribute("data-state", "closed");
   });
 
@@ -433,10 +433,10 @@ describe("OsDock", () => {
         contextMenusEnabled
       />
     );
-    const tasks = screen.getByRole("button", { name: "Tasks" });
+    const loops = screen.getByRole("button", { name: "Loops" });
 
-    expect(tasks).toBeDisabled();
-    fireEvent.click(tasks);
+    expect(loops).toBeDisabled();
+    fireEvent.click(loops);
     expect(dockShell.coordinator.userOpen).not.toHaveBeenCalled();
 
     setDockState({ ...desktopState(), connectionStatus: "reconnecting" });
@@ -451,10 +451,10 @@ describe("OsDock", () => {
       </TooltipProvider>
     );
 
-    const reconnectedTasks = screen.getByRole("button", { name: "Tasks" });
-    expect(reconnectedTasks).toBeEnabled();
-    await user.click(reconnectedTasks);
-    expect(dockShell.coordinator.userOpen).toHaveBeenCalledWith({ app: "tasks" });
+    const reconnectedLoops = screen.getByRole("button", { name: "Loops" });
+    expect(reconnectedLoops).toBeEnabled();
+    await user.click(reconnectedLoops);
+    expect(dockShell.coordinator.userOpen).toHaveBeenCalledWith({ app: "loops" });
   });
 
   it("Should hide zero badges and cap large attention counts at 9+ (UT-066)", () => {
@@ -464,7 +464,7 @@ describe("OsDock", () => {
           { id: "dashboard", name: "Dashboard", icon: "dashboard", badge: 0 },
           { id: "terminal", name: "Terminal", icon: "terminal", badge: 1 },
           { id: "sessions", name: "Sessions", icon: "sessions", badge: 3 },
-          { id: "tasks", name: "Tasks", icon: "tasks", badge: 12 },
+          { id: "loops", name: "Loops", icon: "loops", badge: 12 },
         ]}
         onSelect={vi.fn()}
       />
@@ -473,7 +473,7 @@ describe("OsDock", () => {
     expect(screen.getByRole("button", { name: "Dashboard" })).not.toHaveTextContent("0");
     expect(screen.getByRole("button", { name: "Terminal — 1 needs you" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "Sessions — 3 need you" })).toHaveTextContent("3");
-    expect(screen.getByRole("button", { name: "Tasks — 12 need you" })).toHaveTextContent("9+");
+    expect(screen.getByRole("button", { name: "Loops — 12 need you" })).toHaveTextContent("9+");
   });
 
   it("Should rove focus across launchers with one tab stop and show the name in a tooltip", async () => {
@@ -482,7 +482,7 @@ describe("OsDock", () => {
       <OsDock
         items={[
           { id: "dashboard", name: "Dashboard", icon: "dashboard" },
-          { id: "tasks", name: "Tasks", icon: "tasks", running: true, active: true },
+          { id: "loops", name: "Loops", icon: "loops", running: true, active: true },
           { id: "marketplace", name: "Marketplace", icon: "marketplace" },
         ]}
         onSelect={vi.fn()}
@@ -490,7 +490,7 @@ describe("OsDock", () => {
     );
 
     await user.tab();
-    expect(screen.getByRole("button", { name: "Tasks" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Loops" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("button", { name: "Marketplace" })).toHaveFocus();
     await waitFor(() => {
@@ -510,8 +510,8 @@ describe("OsDock", () => {
   });
 
   it("Should focus the MRU task instance, cycle on repeat, and reach a tab behind another (UT-043)", () => {
-    const first = windowFixture("window:tasks-a", "tasks");
-    const second = windowFixture("window:tasks-b", "tasks", { tabActive: false, shown: false });
+    const first = windowFixture("window:loops-a", "loops");
+    const second = windowFixture("window:loops-b", "loops", { tabActive: false, shown: false });
     const other = windowFixture("window:dashboard", "dashboard");
     const { result, rerender } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
 
@@ -522,7 +522,7 @@ describe("OsDock", () => {
       ])
     );
     rerender();
-    act(() => result.current.handleSelect("tasks"));
+    act(() => result.current.handleSelect("loops"));
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(second.id);
 
     setDockState(
@@ -537,26 +537,26 @@ describe("OsDock", () => {
       )
     );
     rerender();
-    act(() => result.current.handleSelect("tasks"));
+    act(() => result.current.handleSelect("loops"));
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
   });
 
   it("Should activate the focused window again instead of hiding it", () => {
-    const tasks = windowFixture("window:tasks", "tasks");
+    const loops = windowFixture("window:loops", "loops");
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
-    setDockState(desktopState({ [tasks.id]: tasks }, tasks.id, [tasks.id]));
+    setDockState(desktopState({ [loops.id]: loops }, loops.id, [loops.id]));
 
-    act(() => result.current.handleSelect("tasks"));
+    act(() => result.current.handleSelect("loops"));
 
-    expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledWith(tasks.id);
+    expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledWith(loops.id);
   });
 
   it("Should target a task instance on another desktop through the activation coordinator (UT-044)", () => {
-    const remote = windowFixture("window:tasks-remote", "tasks", { desktopId: "desktop:two" });
+    const remote = windowFixture("window:loops-remote", "loops", { desktopId: "desktop:two" });
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
     setDockState(desktopState({ [remote.id]: remote }, null, [remote.id]));
 
-    act(() => result.current.handleSelect("tasks"));
+    act(() => result.current.handleSelect("loops"));
 
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledWith(remote.id);
   });
@@ -627,7 +627,6 @@ describe("OsDock", () => {
       "terminal",
       "agents",
       "files",
-      "tasks",
       "loops",
       "automations",
       "marketplace",
@@ -948,7 +947,7 @@ describe("OsDock", () => {
     setDockState({ ...desktopState(), presentation: "compact" });
     renderDock(
       <DesktopDock
-        badges={{ tasks: 2 }}
+        badges={{ loops: 2 }}
         onNewSession={vi.fn()}
         onOpenSettings={vi.fn()}
         contextMenusEnabled
@@ -957,8 +956,8 @@ describe("OsDock", () => {
 
     const tabBar = document.querySelector('[data-slot="os-dock-tabbar"]');
     if (!(tabBar instanceof HTMLElement)) throw new Error("Expected the compact tab bar");
-    expect(tabBar.querySelectorAll('[data-slot="os-dock-item"]')).toHaveLength(10);
-    expect(screen.getByRole("button", { name: "Tasks — 2 need you" })).toBeInTheDocument();
+    expect(tabBar.querySelectorAll('[data-slot="os-dock-item"]')).toHaveLength(9);
+    expect(screen.getByRole("button", { name: "Loops — 2 need you" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New session" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
     expect(document.querySelector('[data-slot="os-rail"]')).toBeNull();
@@ -1080,8 +1079,8 @@ describe("OsDock", () => {
     const user = userEvent.setup();
     const onLaunch = vi.fn();
     render(
-      <OsDockAppMenu appId="tasks" onLaunch={onLaunch}>
-        <button type="button">Tasks</button>
+      <OsDockAppMenu appId="loops" onLaunch={onLaunch}>
+        <button type="button">Loops</button>
       </OsDockAppMenu>
     );
 
@@ -1090,13 +1089,13 @@ describe("OsDock", () => {
       ["Open in split", "split"],
       ["Open in new desktop", "desktop"],
     ] as const) {
-      fireEvent.contextMenu(screen.getByRole("button", { name: "Tasks" }));
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
       await user.click(await screen.findByText(label));
       expect(onLaunch).toHaveBeenLastCalledWith(placement);
     }
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Tasks" }));
-    expect(await screen.findByTestId("os-dock-app-menu-tasks-split")).toHaveTextContent("⌥ click");
-    expect(screen.getByTestId("os-dock-app-menu-tasks-desktop")).toHaveTextContent("⇧ click");
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
+    expect(await screen.findByTestId("os-dock-app-menu-loops-split")).toHaveTextContent("⌥ click");
+    expect(screen.getByTestId("os-dock-app-menu-loops-desktop")).toHaveTextContent("⇧ click");
   });
 
   it("Should open each explicit destination as a new instance of the launcher (UT-083)", async () => {
@@ -1108,23 +1107,23 @@ describe("OsDock", () => {
     });
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
 
-    act(() => result.current.handleLaunch("tasks", "tab"));
+    act(() => result.current.handleLaunch("loops", "tab"));
     expect(dockShell.coordinator.userOpen).toHaveBeenLastCalledWith({
-      app: "tasks",
+      app: "loops",
       forceNewInstance: true,
       afterWindowId: focused.id,
     });
-    act(() => result.current.handleLaunch("tasks", "split"));
+    act(() => result.current.handleLaunch("loops", "split"));
     expect(dockShell.coordinator.userOpen).toHaveBeenLastCalledWith({
-      app: "tasks",
+      app: "loops",
       forceNewInstance: true,
       placement: "split",
     });
 
-    act(() => result.current.handleLaunch("tasks", "desktop"));
+    act(() => result.current.handleLaunch("loops", "desktop"));
     await waitFor(() =>
       expect(dockShell.coordinator.userOpen).toHaveBeenLastCalledWith({
-        app: "tasks",
+        app: "loops",
         forceNewInstance: true,
         desktopId: expect.stringMatching(/^desktop-[0-9a-f]{32}$/),
       })
@@ -1144,7 +1143,7 @@ describe("OsDock", () => {
     });
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
 
-    act(() => result.current.handleLaunch("tasks", "desktop"));
+    act(() => result.current.handleLaunch("loops", "desktop"));
 
     await waitFor(() =>
       expect(notifyUser).toHaveBeenCalledExactlyOnceWith({
@@ -1166,7 +1165,7 @@ describe("OsDock", () => {
     dockShell.coordinator.userOpen.mockResolvedValue(null);
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
 
-    act(() => result.current.handleLaunch("tasks", "desktop"));
+    act(() => result.current.handleLaunch("loops", "desktop"));
 
     await waitFor(() =>
       expect(notifyUser).toHaveBeenCalledExactlyOnceWith({
@@ -1180,7 +1179,7 @@ describe("OsDock", () => {
   });
 
   it("Should split on ⌥-click and open a new desktop on ⇧-click, including Sessions", async () => {
-    const task = windowFixture("window:tasks", "tasks");
+    const task = windowFixture("window:loops", "loops");
     setDockState(desktopState({ [task.id]: task }, task.id, [task.id]));
     launchCatalog.sessions = [catalogSession("session:latest", "2026-07-31T00:00:00Z")];
     dockShell.manager.createDesktop.mockReturnValue({
@@ -1189,10 +1188,10 @@ describe("OsDock", () => {
     });
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
 
-    act(() => result.current.handleSelect("tasks", { altKey: true, shiftKey: false }));
+    act(() => result.current.handleSelect("loops", { altKey: true, shiftKey: false }));
     expect(dockShell.coordinator.userActivateWindow).not.toHaveBeenCalled();
     expect(dockShell.coordinator.userOpen).toHaveBeenLastCalledWith({
-      app: "tasks",
+      app: "loops",
       forceNewInstance: true,
       placement: "split",
     });
@@ -1215,52 +1214,52 @@ describe("OsDock", () => {
     );
 
     // A plain click on the focused app keeps its window: the dock has no minimize (US-018.AC-1).
-    act(() => result.current.handleSelect("tasks"));
+    act(() => result.current.handleSelect("loops"));
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledExactlyOnceWith(task.id);
   });
 
   it("Should report pointer modifiers but treat keyboard activation as a plain click", () => {
     const onSelect = vi.fn();
     renderDock(
-      <OsDock items={[{ id: "tasks", name: "Tasks", icon: "tasks" }]} onSelect={onSelect} />
+      <OsDock items={[{ id: "loops", name: "Loops", icon: "loops" }]} onSelect={onSelect} />
     );
-    const tasks = screen.getByRole("button", { name: "Tasks" });
+    const loops = screen.getByRole("button", { name: "Loops" });
 
-    fireEvent.click(tasks, { detail: 1, altKey: true });
-    expect(onSelect).toHaveBeenLastCalledWith("tasks", { altKey: true, shiftKey: false });
-    fireEvent.click(tasks, { detail: 0, shiftKey: true });
-    expect(onSelect).toHaveBeenLastCalledWith("tasks", undefined);
+    fireEvent.click(loops, { detail: 1, altKey: true });
+    expect(onSelect).toHaveBeenLastCalledWith("loops", { altKey: true, shiftKey: false });
+    fireEvent.click(loops, { detail: 0, shiftKey: true });
+    expect(onSelect).toHaveBeenLastCalledWith("loops", undefined);
   });
 
   it("Should expose Go to tab only while the launcher has an instance (UT-084)", async () => {
     const user = userEvent.setup();
-    const task = windowFixture("window:tasks", "tasks");
+    const task = windowFixture("window:loops", "loops");
     setDockState(desktopState({ [task.id]: task }, null, [task.id]));
     const view = render(
-      <OsDockAppMenu appId="tasks" onLaunch={vi.fn()}>
-        <button type="button">Tasks</button>
+      <OsDockAppMenu appId="loops" onLaunch={vi.fn()}>
+        <button type="button">Loops</button>
       </OsDockAppMenu>
     );
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Tasks" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
     expect(await screen.findByText("Open in new tab")).not.toHaveAttribute("data-disabled");
     await user.click(screen.getByText("Go to tab"));
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledWith(task.id);
 
     setDockState(desktopState());
     view.rerender(
-      <OsDockAppMenu appId="tasks" onLaunch={vi.fn()}>
-        <button type="button">Tasks</button>
+      <OsDockAppMenu appId="loops" onLaunch={vi.fn()}>
+        <button type="button">Loops</button>
       </OsDockAppMenu>
     );
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Tasks" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
     await screen.findByText("Open in new tab");
     expect(screen.queryByText("Go to tab")).not.toBeInTheDocument();
   });
 
   it("Should close an open destination menu and keep it unavailable while an overlay is active (UT-085)", async () => {
     // "Open in new window" opened a floating window, which tabs retire; any destination item proves the menu.
-    const task = windowFixture("window:tasks", "tasks");
+    const task = windowFixture("window:loops", "loops");
     setDockState(desktopState({ [task.id]: task }, task.id, [task.id]));
     const view = renderDock(
       <DesktopDock
@@ -1270,7 +1269,7 @@ describe("OsDock", () => {
         contextMenusEnabled
       />
     );
-    const taskButton = screen.getByRole("button", { name: "Tasks" });
+    const taskButton = screen.getByRole("button", { name: "Loops" });
     fireEvent.contextMenu(taskButton);
     await screen.findByText("Open in new desktop");
 
@@ -1286,25 +1285,25 @@ describe("OsDock", () => {
     );
 
     await waitFor(() => expect(screen.queryByText("Open in new desktop")).not.toBeInTheDocument());
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Tasks" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
     expect(screen.queryByText("Open in new desktop")).not.toBeInTheDocument();
   });
 
   it("Should open the destination menu with the keyboard and select its focused item (UT-086)", async () => {
     const user = userEvent.setup();
-    const task = windowFixture("window:tasks", "tasks");
+    const task = windowFixture("window:loops", "loops");
     const focused = windowFixture("window:dashboard", "dashboard");
     setDockState(
       desktopState({ [task.id]: task, [focused.id]: focused }, focused.id, [task.id, focused.id])
     );
     const onLaunch = vi.fn();
     render(
-      <OsDockAppMenu appId="tasks" onLaunch={onLaunch}>
-        <button type="button">Tasks</button>
+      <OsDockAppMenu appId="loops" onLaunch={onLaunch}>
+        <button type="button">Loops</button>
       </OsDockAppMenu>
     );
 
-    const trigger = screen.getByRole("button", { name: "Tasks" });
+    const trigger = screen.getByRole("button", { name: "Loops" });
     vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
       left: 100,
       top: 40,

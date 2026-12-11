@@ -231,7 +231,8 @@ func (e *daemonAPIError) Error() string {
 }
 
 func (e *daemonAPIError) cliExitCode() int {
-	if e == nil || e.payload.Code == account.ErrSignInRequired.Code {
+	if e == nil || e.payload.Code == account.ErrSignInRequired.Code ||
+		e.payload.Code == contract.SessionToolGrantNotFoundCode {
 		return 1
 	}
 	return apiStatusExitCode(e.statusCode)
@@ -294,10 +295,14 @@ func readAPIErrorBody(statusCode int, status string, body []byte) error {
 			parseWindowManagerAPIError,
 			parseWorktreeRemovalAPIError,
 			parseGoalCommandAPIError,
+			// The terminal parser also accepts generic nested error envelopes.
+			parseSessionPanelAPIError,
 			parseTerminalAPIError,
 			parseSessionDeriveAPIError,
 			parseProviderModelRefreshAPIError,
+			parseLoopExecutionAPIError,
 			parseLoopInputValidationAPIError,
+			parseReleaseCheckoutStale,
 			parseDaemonAPIError,
 			parseToolAPIError,
 		} {

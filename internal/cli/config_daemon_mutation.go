@@ -346,6 +346,18 @@ func settingsSkillsPayloadFromConfig(cfg compozyconfig.SkillsConfig) contract.Se
 	}
 }
 
+func configUnsetMutationPath(raw string) ([]string, error) {
+	segments, err := parseDottedConfigPath(raw)
+	if err != nil {
+		return nil, err
+	}
+	if compozyconfig.IsRetiredConfigPath(segments) {
+		return segments, nil
+	}
+	path, _, _, err := configMutationPath(raw)
+	return path, err
+}
+
 func configMutationPath(raw string) ([]string, configSetValueKind, bool, error) {
 	segments, err := parseDottedConfigPath(raw)
 	if err != nil {

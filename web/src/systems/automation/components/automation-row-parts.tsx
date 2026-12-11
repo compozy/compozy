@@ -57,11 +57,19 @@ export function AutomationSentenceText({
   );
 }
 
-/** Exception-only badges: hollow "Off" and the config/package lock. */
-export function AutomationBadges({ view }: { view: Pick<AutomationView, "enabled" | "source"> }) {
+/** Exception-only badges: hollow "Retired" / "Off" and the config/package lock. */
+export function AutomationBadges({
+  view,
+}: {
+  view: Pick<AutomationView, "enabled" | "source" | "retiredNote">;
+}) {
   return (
     <>
-      {view.enabled ? null : (
+      {view.retiredNote ? (
+        <Pill data-testid="automation-retired-badge" form="hollow" size="xs">
+          Retired
+        </Pill>
+      ) : view.enabled ? null : (
         <Pill data-testid="automation-off-badge" form="hollow" size="xs">
           Off
         </Pill>

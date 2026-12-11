@@ -18,14 +18,14 @@ describe("resolveLivePaletteClientContext", () => {
         breadthMode: "all",
         focusedSessionState: "waiting-for-input",
         registeredWorkspaceTrusted: undefined,
-        destinationRoute: { pathname: "/tasks", search: { query: "review" } },
+        destinationRoute: { pathname: "/loops", search: { query: "review" } },
         globalShortcuts: [],
       })
     ).toEqual({
       scopeGlobal: true,
       focusedSessionState: "waiting-for-input",
       workspaceTrusted: false,
-      destinationIntent: { pathname: "/tasks", search: { query: "review" } },
+      destinationIntent: { pathname: "/loops", search: { query: "review" } },
       globalShortcuts: [],
     });
   });
@@ -59,9 +59,9 @@ describe("selectPaletteDestinationRoute", () => {
   it("Should prefer the palette intent window over the focused window", () => {
     const focused: OsWindow = {
       id: "window:focused",
-      app: "tasks",
+      app: "loops",
       instanceKey: null,
-      route: { pathname: "/tasks", search: {} },
+      route: { pathname: "/loops", search: {} },
       navStack: [],
       desktopId: "desktop:main",
       tabId: "tab:focused",

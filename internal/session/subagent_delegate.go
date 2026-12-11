@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -104,6 +105,13 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 	if err != nil {
 		unlock()
 		return Subagent{}, err
+	}
+	defer admission.Track(s.workAdmission)()
+	if s.workAdmission != nil {
+		if err := s.workAdmission.Check(ctx); err != nil {
+			unlock()
+			return Subagent{}, err
+		}
 	}
 	row, created, err := s.reserveDelegation(ctx, req, target, depth, fingerprint)
 	if err != nil {

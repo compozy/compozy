@@ -2,15 +2,13 @@ package situation
 
 import (
 	"context"
-
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
-
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/soul"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -19,8 +17,6 @@ const (
 	DefaultSectionLimit = 8
 	// ProvenanceSource identifies the local daemon context assembler.
 	ProvenanceSource = "daemon.situation"
-
-	defaultMaxActiveTaskLeases = 1
 )
 
 // WorkspaceResolver resolves persisted workspaces into runtime snapshots.
@@ -43,17 +39,11 @@ type SkillRegistry interface {
 	) ([]*skillspkg.Skill, error)
 }
 
-// TaskStore is the narrowed task read surface required by agent context.
-type TaskStore interface {
-	GetTask(ctx context.Context, id string) (taskpkg.Task, error)
-	GetTaskRun(ctx context.Context, id string) (taskpkg.Run, error)
-	ListTaskRuns(ctx context.Context, query taskpkg.RunQuery) ([]taskpkg.Run, error)
-	ListTaskEvents(ctx context.Context, query taskpkg.EventQuery) ([]taskpkg.Event, error)
-	ListTaskEventRecords(ctx context.Context, query taskpkg.EventRecordQuery) ([]taskpkg.EventRecord, error)
-	GetExecutionProfile(ctx context.Context, taskID string) (taskpkg.ExecutionProfile, error)
-	GetRunReview(ctx context.Context, reviewID string) (taskpkg.RunReview, error)
-	LookupRunReviewBySession(ctx context.Context, sessionID string) (taskpkg.RunReview, error)
-	ListRunReviews(ctx context.Context, query taskpkg.RunReviewQuery) ([]taskpkg.RunReview, error)
+// ExecutionStore is the narrowed Loop execution read surface required by agent context.
+type ExecutionStore interface {
+	GetExecution(ctx context.Context, id string) (execution.Execution, error)
+	ListExecutionsBySession(ctx context.Context, sessionID string) ([]execution.Execution, error)
+	ListLoopRunExecutions(ctx context.Context, loopRunID string) ([]execution.Execution, error)
 }
 
 // SpawnAllowanceResolver resolves a session's child-spawn allowance with the spawn
@@ -93,8 +83,8 @@ type Deps struct {
 	AgentResolverFunc     func() AgentResolver
 	SkillRegistry         SkillRegistry
 	SkillRegistryFunc     func() SkillRegistry
-	TaskStore             TaskStore
-	TaskStoreFunc         func() TaskStore
+	ExecutionStore        ExecutionStore
+	ExecutionStoreFunc    func() ExecutionStore
 
 	SoulSnapshots     SoulSnapshotStore
 	SoulSnapshotsFunc func() SoulSnapshotStore
@@ -118,8 +108,8 @@ type Service struct {
 	agentResolverFunc     func() AgentResolver
 	skillRegistry         SkillRegistry
 	skillRegistryFunc     func() SkillRegistry
-	taskStore             TaskStore
-	taskStoreFunc         func() TaskStore
+	executionStore        ExecutionStore
+	executionStoreFunc    func() ExecutionStore
 
 	soulSnapshots      SoulSnapshotStore
 	soulSnapshotsFunc  func() SoulSnapshotStore
@@ -152,8 +142,8 @@ func NewService(deps Deps) *Service {
 		agentResolverFunc:     deps.AgentResolverFunc,
 		skillRegistry:         deps.SkillRegistry,
 		skillRegistryFunc:     deps.SkillRegistryFunc,
-		taskStore:             deps.TaskStore,
-		taskStoreFunc:         deps.TaskStoreFunc,
+		executionStore:        deps.ExecutionStore,
+		executionStoreFunc:    deps.ExecutionStoreFunc,
 
 		soulSnapshots:      deps.SoulSnapshots,
 		soulSnapshotsFunc:  deps.SoulSnapshotsFunc,

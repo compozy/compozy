@@ -3,7 +3,11 @@ import { fn } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
-import type { OsAttentionSections, OsSessionAttentionRow } from "../../lib/attention-model";
+import type {
+  OsAttentionSections,
+  OsMcpAuthAttentionRow,
+  OsSessionAttentionRow,
+} from "../../lib/attention-model";
 import { AttentionBell } from "../attention-bell";
 
 const NEEDS_YOU: OsSessionAttentionRow = {
@@ -30,7 +34,22 @@ const FINISHED: OsSessionAttentionRow = {
   reason: "finished while you were away",
 };
 
+/** A provider ended an MCP server's sign-in: no session, it opens Settings › MCP servers. */
+const MCP_SIGN_IN_ENDED: OsMcpAuthAttentionRow = {
+  kind: "mcp-auth",
+  id: "mcp-occurrence",
+  notificationId: "mcp-occurrence",
+  title: "linear sign-in ended",
+  workspaceId: "",
+  workspaceLabel: "",
+  reason: "Sign in again · HTTP 400 invalid_grant",
+  occurredAt: "2026-08-16T12:04:00Z",
+  stale: false,
+  target: { server_name: "linear", owner: "manual", scope: "user" },
+};
+
 type BellState =
+  | "mcp-sign-in-ended"
   | "gate-before"
   | "needs-you"
   | "finished"
@@ -52,11 +71,13 @@ function AttentionBellContract({ state }: { state: BellState }) {
               reason: "Stopped after 12s · the agent did not answer the stop",
             },
           ]
-        : state === "needs-you" || state === "disconnected"
-          ? [NEEDS_YOU]
-          : state === "muted"
-            ? [{ ...NEEDS_YOU, muted: true }]
-            : [],
+        : state === "mcp-sign-in-ended"
+          ? [NEEDS_YOU, MCP_SIGN_IN_ENDED]
+          : state === "needs-you" || state === "disconnected"
+            ? [NEEDS_YOU]
+            : state === "muted"
+              ? [{ ...NEEDS_YOU, muted: true }]
+              : [],
     finished: state === "finished" ? [FINISHED] : [],
   };
   return (
@@ -64,7 +85,6 @@ function AttentionBellContract({ state }: { state: BellState }) {
       <AttentionBell
         sections={sections}
         sessionsDisconnected={state === "disconnected"}
-        tasksDisconnected={false}
         loopRequestsDisconnected={false}
         loading={state === "loading"}
         onSelect={fn()}
@@ -91,6 +111,8 @@ type Story = StoryObj<typeof meta>;
 
 export const NeedsYouOnly: Story = { args: { state: "needs-you" } };
 export const FinishedOnly: Story = { args: { state: "finished" } };
+/** An ended MCP sign-in beside a session request: it names the server and asks for a new sign-in. */
+export const McpSignInEnded: Story = { args: { state: "mcp-sign-in-ended" } };
 export const Quiet: Story = { args: { state: "quiet" } };
 export const Disconnected: Story = { args: { state: "disconnected" } };
 export const MutedWorkspace: Story = { args: { state: "muted" } };

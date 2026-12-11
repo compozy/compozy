@@ -35,9 +35,14 @@ func TestSeedAlwaysOn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Seed(replace) error = %v", err)
 		}
-		if result.Counts.AlwaysOnInstances != len(scenarioInstances(newTimeline(now))) || result.Counts.InstanceReports == 0 ||
-			result.Counts.ProposalPicks == 0 || result.Counts.CheckIns == 0 {
-			t.Fatalf("Seed(replace).Counts = %#v, want every seat turned on with check-ins, reports and picks", result.Counts)
+		if result.Counts.AlwaysOnInstances != len(scenarioInstances(newTimeline(now))) ||
+			result.Counts.InstanceReports == 0 ||
+			result.Counts.ProposalPicks == 0 ||
+			result.Counts.CheckIns == 0 {
+			t.Fatalf(
+				"Seed(replace).Counts = %#v, want every seat turned on with check-ins, reports and picks",
+				result.Counts,
+			)
 		}
 		db, err := globaldb.OpenGlobalDB(ctx, result.DatabaseFile)
 		if err != nil {
@@ -230,7 +235,11 @@ func assertStoredSessions(t *testing.T, ctx context.Context, db *globaldb.Global
 	stored := map[string]bool{}
 	for _, workspaceID := range result.WorkspaceIDs {
 		sessions, err := db.ListSessions(ctx, store.SessionListQuery{
-			ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: workspaceID, Archive: store.SessionArchiveInclude,
+			ReadScope: store.ReadScope{
+				AllProfiles: true,
+			},
+			WorkspaceID: workspaceID,
+			Archive:     store.SessionArchiveInclude,
 		})
 		if err != nil {
 			t.Fatalf("ListSessions(%s) error = %v", workspaceID, err)

@@ -1246,6 +1246,65 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should retain discovery failures only for the selected profile reload", func(t *testing.T) {
+		t.Parallel()
+		selected := ProfileInstanceKey("swarm", "profile-selected", "")
+		unrelated := ProfileInstanceKey("swarm", "profile-unrelated", "")
+		chosenErr := errors.New("selected profile store unavailable")
+		otherErr := errors.New("unrelated profile store unavailable")
+		m := NewManager(
+			nil,
+			WithStartupProfileRuntimes(func(context.Context) ([]InstanceKey, map[InstanceKey]error, error) {
+				return nil, map[InstanceKey]error{selected: chosenErr, unrelated: otherErr}, nil
+			}),
+		)
+		err := m.startProfileRuntimesOnBoot(t.Context(), []string{"swarm"}, selected.ProfileID)
+		if !errors.Is(err, chosenErr) || errors.Is(err, otherErr) {
+			t.Fatalf("selected profile discovery failures = %v", err)
+		}
+	})
+	t.Run("Should ignore an unreadable store when its profile runtime is disabled", func(t *testing.T) {
+		t.Parallel()
+		env := newRegistryTestEnv(t)
+		dir, manifest, checksum := createRegistryTestExtension(t, "swarm", registryManifestOptions{})
+		if err := env.registry.Install(manifest, dir, checksum); err != nil {
+			t.Fatal(err)
+		}
+		profileID := insertActiveRegistryProfile(t, env, "unreadable")
+		key := ProfileInstanceKey(manifest.Name, profileID, "")
+		discoveryErr := errors.New("swarm store unreadable")
+		failures := map[InstanceKey]error{key: discoveryErr}
+		m := NewManager(env.registry, WithStartupProfileRuntimes(
+			func(context.Context) ([]InstanceKey, map[InstanceKey]error, error) {
+				return nil, failures, nil
+			},
+		))
+		if err := m.startProfileRuntimesOnBoot(
+			t.Context(),
+			[]string{manifest.Name},
+			profileID,
+		); !errors.Is(
+			err,
+			discoveryErr,
+		) {
+			t.Fatalf("enabled profile should surface its discovery error: %v", err)
+		}
+		if err := env.registry.SetEnabledForProfile(manifest.Name, profileID, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.startProfileRuntimesOnBoot(t.Context(), []string{manifest.Name}, profileID); err != nil {
+			t.Fatalf("disabled profile should skip discovery: %v", err)
+		}
+		if err := env.registry.Disable(manifest.Name); err != nil {
+			t.Fatal(err)
+		}
+		storeErr := errors.New("unable to enumerate swarm stores")
+		failures[GlobalInstanceKey(manifest.Name)] = storeErr
+		if err := m.startProfileRuntimesOnBoot(t.Context(), []string{manifest.Name}, ""); !errors.Is(err, storeErr) ||
+			errors.Is(err, discoveryErr) {
+			t.Fatalf("a disabled default runtime masked the store-wide failure: %v", err)
+		}
+	})
 }
 
 func TestManagerStartRejectsIncompatibleManifest(t *testing.T) {
@@ -2727,11 +2786,17 @@ func (h *extensionHelperServer) handleRequest(req helperRequest) error {
 		if err := h.sendResult(req.ID, subprocess.HealthCheckResponse{Healthy: true}); err != nil {
 			return err
 		}
-		if h.scenario == "retired_host_call" {
+		switch h.scenario {
+		case "retired_host_call":
 			h.mu.Lock()
 			h.pendingReq = "host-retired"
 			h.mu.Unlock()
 			return h.sendRequest("host-retired", "memory/recall", map[string]string{"query": "needle"})
+		case "retired_task_host_call":
+			h.mu.Lock()
+			h.pendingReq = "host-retired-task"
+			h.mu.Unlock()
+			return h.sendRequest("host-retired-task", "tasks/get", map[string]string{"id": "task-1"})
 		}
 		return nil
 
@@ -2859,7 +2924,7 @@ func (h *extensionHelperServer) handleResponse(resp helperResponse) {
 	if h.pendingReq == "" || fmt.Sprint(resp.ID) != h.pendingReq || h.marker == "" {
 		return
 	}
-	if h.scenario == "retired_host_call" && len(resp.Error) > 0 {
+	if (h.scenario == "retired_host_call" || h.scenario == "retired_task_host_call") && len(resp.Error) > 0 {
 		if err := fileutil.AtomicWriteFile(h.marker, resp.Error, 0o600); err != nil {
 			h.pendingReq = ""
 			return

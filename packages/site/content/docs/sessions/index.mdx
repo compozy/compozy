@@ -108,9 +108,21 @@ operator-created sessions ordered by their latest runtime activity. The response
 `sessions` and reports exact `total`, applied `limit`, `has_more`, and `next_cursor` values under
 `page`.
 
+Use `--kind`, `--agents`, and `--model` to find sessions by type, agent, and model. A model selector
+uses `provider/model`. For example, `--model 'codex/*'` includes every model from Codex. Repeat a
+flag to match any of its values. A session must match every filter you set. Use the corresponding
+`--kind-match`, `--agents-match`, or `--model-match` flag with `is_not` to exclude selected values.
+In All projects, `--workspace-ids` and `--workspace-match` work the same way. Use either `--agent`
+or `--agents` for agent filtering. See the [session list reference](/docs/cli/session/list).
+
 Archived sessions are omitted by default. Use `--archived` to return only archived sessions, or
 `--include-archived` to return archived and unarchived sessions together. Archiving changes catalog
 visibility, not the runtime state, and preserves the complete session record.
+
+To see an archived session with its parents, run
+`compozy session list --archived --include-ancestors --ancestor-scope thread -o json`. Parents in
+your selected project and profile scope appear in `ancestors`, even when the archive or other
+filters hide them from `sessions`. The page count and cursor refer to `sessions`.
 
 Sessions in Later are omitted by default too. Use `--later` to return only sessions in Later, or
 `--include-later` to include them.
@@ -250,20 +262,31 @@ The composer's control row starts with the agent picker, before the model picker
 on-demand agents. Always-on agents are not listed: they run as their own instances.
 
 1. Choose another agent, for example a spec agent when you are ready to implement.
-   The model picker gives way to the note "Send continues in a new session".
+   The model picker gives way to the note "Send to switch agents".
 2. Type the message and send it.
 
 CompozyOS continues the conversation with that agent, the same way as **Continue with another
 agent**, and sends your message as its first message. A terminal excerpt you staged goes with the
-message. The new session uses the agent's default model and replaces the current one in this
-window. The original session stays unchanged in the
-sessions list. To cancel before you send, select **Cancel** beside the note, or choose the session's own agent
-again.
+message. The conversation keeps its place in the window and session list. The new agent uses
+its default model. Open **Earlier conversation** to see the messages from previous agents.
+To cancel before you send, select **Cancel** or choose the current agent again.
 
-The picker is not available on remote computers, archived sessions, sessions an agent spawned, and
-an always-on agent's main session. Files cannot go with the message yet: send the text alone, then
-attach files in the new session. To pick a model or a route for the new session, use **Continue
-with another agent** from the session menu.
+On a remote computer, the picker lists agents from the session's profile on that computer.
+The new session runs on the same computer. **Continue with another agent** in the session menu
+also uses that computer and profile. Use the menu to choose a model or a route.
+On older remote computers, switching creates a separate session and keeps the source in the
+session list.
+
+Wait for the current turn to finish before you switch. Let active monitors, queued or Later messages,
+and running child sessions or subagents finish. Wait for any replies from other sessions.
+If another session is waiting for a reply from this session, let this session answer first.
+If the source remains open in a window, select **Open the current one** to continue the
+conversation. Deleting the current session restores its immediate predecessor.
+Earlier conversation keeps its attachments. Use the current session to archive the conversation
+or move it to Later. Its existing children follow it in the session list.
+
+The picker is available for live user sessions outside an always-on agent's main session.
+Send the text first. Attach files in the new session.
 
 If the new session starts but its first message fails, the error message offers **Open new
 session**. Open it there instead of sending again.
@@ -470,6 +493,7 @@ The move is refused, with the reason in the dialog, when the session:
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
   detached checkout, or a worktree that belongs to a task run
 - changed worktrees while the move was starting (try again)
+- continued the conversation through an agent switch that replaced an earlier session
 
 If a step fails after the original was archived, the daemon undoes the move: it releases the new
 checkout, checks the branch out again for the original profile, unarchives the original, and
@@ -503,6 +527,189 @@ cannot move its own session, and writing to the target profile follows the same 
 as any other cross-profile write. A refused request returns HTTP 409 with a
 `session_move_to_profile_*` error code naming the rule. `compozy session move` is a different
 command: it only places a session in a folder.
+
+## Continue on another computer
+
+Move a running piece of work to another computer you linked, for example from a laptop to a
+devbox. **Continue on another computer** moves the session with its conversation and its code. The
+branch, the commits you did not push, and the staged and unstaged changes arrive without a push to
+any remote. The agent continues on the other computer in a new turn. The copy that stays behind is
+read-only and points to the new location.
+
+You need [Compozy Pro](/docs/computers) and at least two
+[linked computers](/docs/computers/controller). Both computers must run a CompozyOS release that
+supports session moves. The target must be connected and must run agents (**Run agents here**).
+The target checks the source computer's identity with Compozy Cloud, so both computers must be
+signed in to the same account.
+
+Let the session's active Goal or queued or running Loop execution finish before moving it.
+
+### Move a session
+
+1. Open the session menu and choose **Move** ▸ **Continue on another computer…**. In the command
+   palette, the same action is available for the focused session.
+2. If the dialog asks, select **Link this computer**. The dialog checks your destinations after the link completes.
+   If the link fails, read the error. Select **Open Computers** to open Settings.
+3. Pick the destination computer. Each row shows its status and project path.
+   The row shows **No project yet** if the project is missing. You cannot select an offline computer.
+   If the computer cannot accept the session, its row shows the reason.
+4. Check **Profile on \{computer\}**. The default is the profile that owns the project on that
+   computer, else its active profile. Pick another profile if necessary.
+5. Read **What moves** and **Stops before copy**, and the notes below them.
+6. Optionally, add a message under **Add a message for the agent**. It becomes the first prompt on
+   the other computer.
+7. Select **Move to \{computer\}**.
+
+The dialog shows each step: stopping processes, copying, preparing, running the project setup, and
+starting on the other computer. You can close the dialog, and the move keeps going. When the
+session is active there, the window switches to it. A **Session moved · \{source\} → \{target\}**
+divider separates the earlier conversation from the agent's first turn there. That turn starts with
+a notice that tells the agent what moved and what did not.
+
+Only your own top-level user sessions can move. Subagent, spawned, side chat, always-on main, and
+automation sessions cannot. A browser that reaches the computer through a hosted route can see a
+move's status, but it cannot start, confirm, or cancel a move.
+
+### What moves and what stays
+
+| Moves                                                                  | Does not move                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| The conversation, up to `session.move.max_transcript_bytes`            | Ignored files, such as `.env` and `node_modules`                               |
+| The branch and the commits you did not push                            | Running processes and terminals. They stop before the copy                     |
+| Staged and unstaged changes, including new files that are not ignored  | Subagents and side chats. Finish or stop them first                            |
+| Title, agent, permission settings, and the folder when it exists there | The provider's own session state. The agent starts again with the conversation |
+| Pull request monitors, which are created again on the target           | Other monitors. They are cancelled, and the agent is told                      |
+
+The bytes of every staged, unstaged, and new file are the same on the target. On the target, the
+project's bootstrap copy list and setup command make the ignored files again. The session keeps
+its provider and model when the target has them. Otherwise it uses the target's default, and the
+dialog and the arrival notice say so.
+
+### Notes before you confirm
+
+The dialog shows these notes only when they apply:
+
+- **Ignored files.** Removing the old worktree deletes its ignored files. The dialog shows how many
+  ignored items there are and their size. Top-level folders that the project setup makes again,
+  such as `node_modules`, are not counted (`session.move.ignored_regenerable`).
+- **New branch name.** When the target's project root has the branch checked out, the session
+  continues on a derived branch, such as `fix/coupon-before-tax-moved-3f2a`.
+- **No project yet.** When the target does not have the project, the button reads **Add project and
+  move**. The target clones `origin` into `session.move.clone_root`. Only `https` and `ssh` origins
+  can be cloned.
+- **Release and move.** When this session's kept worktree on the target holds the branch, the
+  dialog lists that worktree's files that were not part of the move. They are deleted after the
+  move succeeds. If the move fails, the worktree stays.
+- **Running turn.** A session with a running turn moves after that turn. The status line reads
+  **Moves to \{computer\} after this turn**. If you send a message before the turn ends, the move is
+  cancelled and the session stays.
+
+### Processes that stop
+
+The dialog lists the processes and terminals of the session that stop before the copy. Nothing
+stops until you confirm. The processes do not start again by themselves, on either computer.
+
+If the list changes before the copy starts, for example because the agent started a test watcher,
+nothing stops. The status line reads **Move to \{computer\} needs your review**. Choose **Review**,
+check the new list (new items are marked), and select **Stop and move**, or **Cancel move**. If you
+do not answer within `session.move.phase_timeout`, the move is cancelled.
+
+### After the move
+
+On the source computer, the session is archived and read-only. Its composer is replaced by **This
+session moved to \{computer\}.** with **Open on \{computer\}** and **Fork**. If the session moved again
+later, **Open on** follows it to its current computer.
+
+The old worktree is removed when its files match what was sent and no other session uses it. The
+branch, the project root, and the commits are never changed. Otherwise the worktree is kept, and
+the banner names the reason with **Remove worktree**. That action shows the path, the size, the
+files the target did not receive, and the ignored items that are deleted too. If the worktree
+changes while you read the list, the dialog shows the new list and asks again. The source keeps
+the copy it sent for `session.move.retention` (14 days by default).
+
+To bring the session back, open it on the target and move it to **This computer**. If the kept
+worktree here holds the branch, the dialog offers **Release and move**.
+
+**Fork** on a moved copy creates a separate session on the source computer. The session on the
+other computer keeps going, and the two can diverge. The fork dialog names its code source: the
+changes as of the move, the current worktree when it changed after the move, or the branch tip only
+when neither is available.
+
+### When a move fails
+
+Before the source commits the move, you can cancel it, and any failure ends it. The session stays
+on the source with all its changes and is writable again. A failure is shown as **Move to
+\{computer\} failed: \{reason\}** in the transcript. Processes that the move stopped are listed and do
+not restart.
+
+After the commit, the move always completes on the target, and cancel is refused. If the target
+is offline, the source shows **Waiting for \{computer\} to start the session** until it is back.
+
+The computer that runs the move is the one your app talks to. If it goes away before the commit,
+the source cancels the move at its own deadline. After the commit, any of your computers can finish
+the move. `compozy session move-to-computer list --open` shows the open moves on every reachable
+computer, with `controller: none` for a move that lost its controller.
+
+Common refusals:
+
+| Code                            | Meaning                                                             |
+| ------------------------------- | ------------------------------------------------------------------- |
+| `move_requires_linked_computer` | The computer must be linked to your account.                        |
+| `move_requires_pro`             | Continue on another computer is part of Compozy Pro.                |
+| `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents here** there.  |
+| `move_session_busy_interaction` | Answer the pending question first.                                  |
+| `move_queued_input`             | Clear or send the session's queued messages first.                  |
+| `move_live_descendants`         | Finish or stop the session's subagents first.                       |
+| `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
+| `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
+| `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
+| `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
+| `move_committed`                | The move is committed and cannot be cancelled.                      |
+| `session_moved`                 | The session moved. Write to it on its new computer.                 |
+| `session_move_in_progress`      | The session is moving. Wait for the move to finish.                 |
+
+### Let the agent propose a move
+
+An agent can suggest a move, but only you can start it. The agent calls
+`compozy__session_computer_move_propose` with the computer, a reason, and the prompt to continue
+with. A card appears above the composer: **\{agent\} suggests moving to \{computer\}**. Select **Move
+to \{computer\}** to review the same checks as in the dialog, or **Dismiss**. A newer suggestion
+replaces the older card. When you send a message while the card is open, the card is dismissed.
+
+### From the CLI, the API, and native tools
+
+```bash
+compozy session move-to-computer sess_1234 --to devbox
+compozy session move-to-computer sess_1234 --computer devbox --to local --message "Run the e2e suite"
+compozy session move-to-computer status mv_01JF8Q2Z7K4T --json
+compozy session move-to-computer list --open
+compozy session move-to-computer cancel mv_01JF8Q2Z7K4T
+compozy session move-to-computer confirm mv_01JF8Q2Z7K4T
+compozy session move-to-computer dismiss mvr_01JF8Q1A
+compozy session release-checkout sess_1234 --preview
+```
+
+The CLI prints the preflight facts and asks once. `--yes` skips the questions, `--no-wait` returns
+when the move is accepted, and `--add-project` clones the project on the target. Exit codes: `0`
+moved (or accepted with `--no-wait`), `1` failed after the start, `2` refused at preflight, `3`
+cancelled. `compozy session describe --json` shows the latest hop as `computer_move`, with its
+`phase`, `source`, `target`, and `worktree.disposition`.
+
+HTTP and UDS expose the same operations: `POST /api/session-moves/preflight`,
+`POST /api/session-moves`, `GET /api/session-moves/{move_id}`, `GET /api/session-moves?state=open`,
+`POST /api/session-moves/{move_id}/confirm`, `POST /api/session-moves/{move_id}/cancel`,
+`POST /api/session-moves/requests/{request_id}/dismiss`, and on the computer that keeps a worktree,
+`GET /api/sessions/{id}/release-checkout/preview` and `POST /api/sessions/{id}/release-checkout`.
+The peer protocol for session moves is experimental and can change between releases.
+
+Native tools are in the `sessions` toolset. `compozy__session_computer_move_status` reads a move
+or the open moves. `compozy__session_computer_move_propose` records an agent's suggestion. Start,
+confirm, cancel, and worktree release (`compozy__session_computer_move_start`, `_confirm`,
+`_cancel`, `_release_checkout`) are for you only: an agent caller gets `move_operator_only`.
+
+The daemon emits `session.move.requested`, `session.move.progress`, `session.move.committed`,
+`session.moved`, `session.move.failed`, and `session.move.writers_changed`. Settings for limits and
+time-outs are in [`[session.move]`](/docs/configuration/config-toml#sessionmove).
 
 ## Copy a session's ID or title
 

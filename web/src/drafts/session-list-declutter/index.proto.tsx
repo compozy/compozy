@@ -37,7 +37,6 @@ import { SessionListGroupToggle } from "@/systems/session/components/session-lis
 import { SessionListSubagentRow } from "@/systems/session/components/session-list/session-list-subagent-row";
 import { roster } from "@/systems/session/components/subagents/stories/subagent-story-fixtures";
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
-import { SessionRowActions } from "@/systems/session/components/session-row-actions";
 import { childSessionSignalState } from "@/systems/session/lib/session-hierarchy";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 import { sessionSubagentCounts } from "@/systems/session/lib/session-subagent-summary";
@@ -52,6 +51,7 @@ import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { COMPOZY_ROW } from "../always-on-agents-shared/sessions-fixtures";
 import { AlwaysOnRow } from "../always-on-agents-shared/always-on-row";
+import { DraftSessionRowActions } from "../always-on-agents-shared/draft-session-row-menus";
 import { useIconCatalog } from "../agent-create/hooks/use-icon-catalog";
 import { useCanvasTheme } from "../always-on-agents-shared/use-canvas-theme";
 import {
@@ -83,7 +83,7 @@ function Row({ session, branch }: { session: SessionPayload; branch?: ReactNode 
     <SessionListRowView
       onSelect={() => undefined}
       preloadHandlers={SESSION_ENTRY_PRELOAD_FIXTURE}
-      rowActions={<SessionRowActions actions={actions} session={session} />}
+      rowActions={<DraftSessionRowActions actions={actions} session={session} />}
       runtime={boardRuntimeFixture(session)}
       session={session}
       sessionActions={actions}

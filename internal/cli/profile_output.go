@@ -240,7 +240,7 @@ func profileOperationBundle(item contract.ProfileOperation) outputBundle {
 }
 
 func renderProfileDeletePreview(name string, removed contract.ProfileRemovalSummary) string {
-	return fmt.Sprintf(
+	preview := fmt.Sprintf(
 		"%s owns no work. This removes permanently:\n"+
 			"  agents: %d   skills: %d   loops: %d   mcp servers: %d\n"+
 			"  config overrides: %d keys   credential overrides: %d"+
@@ -257,4 +257,8 @@ func renderProfileDeletePreview(name string, removed contract.ProfileRemovalSumm
 		removed.AgentInstances,
 		removed.AgentMemoryFiles,
 	)
+	if removed.ArchivedTaskRecords > 0 {
+		preview += fmt.Sprintf("   archived task records: %d", removed.ArchivedTaskRecords)
+	}
+	return preview
 }

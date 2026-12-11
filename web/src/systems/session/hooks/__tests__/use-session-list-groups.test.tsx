@@ -12,7 +12,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 vi.mock("../../adapters/session-api", () => ({ fetchSessions: vi.fn() }));
 vi.mock("../../adapters/session-catalog-api", () => ({
@@ -399,7 +399,7 @@ describe("useSessionListView", () => {
   let moveResponse: Promise<Response> | undefined;
   let sessionFolders: unknown[];
   const shell = { sort: "created", group_by: "none" };
-  let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+  let fetcher: MockInstance<typeof globalThis.fetch>;
   let registered: Array<[string, string]> = [];
   let layout: { folders: unknown[]; placements: unknown[] } = { folders: [], placements: [] };
   let workspaceOrders: unknown[] = [];
@@ -1227,5 +1227,43 @@ describe("remote computer session-list pipeline (T-F5)", () => {
     );
     expect(unmatched.current.groups).toEqual([]);
     expect(fetchSessionFacets).not.toHaveBeenCalled();
+  });
+
+  // Invariant: a local Project chip names local workspaces. A remote grouped read drops it and
+  // keeps its own breadth; a local grouped read applies it.
+  it("Should keep a local Project filter out of a remote computer's grouped reads", async () => {
+    vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse([["ws_r1", counts(3)]]));
+    const filterParams = { workspace_ids: ["ws-alpha"], workspace_match: "is_not" as const };
+    const { result: remote } = renderHook(
+      () =>
+        useSessionListGroups(
+          groupsInput({
+            computerId: "cmp_devbox",
+            lens: { all_profiles: true },
+            workspaces: [{ id: "ws_r1", name: "Remote" }],
+            filterParams,
+          })
+        ),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(remote.current.groups).toHaveLength(1));
+    const remoteParams = vi.mocked(fetchSessionFacets).mock.calls[0]?.[0];
+    expect(remoteParams).toMatchObject({ all_workspaces: true });
+    expect(remoteParams).not.toHaveProperty("workspace_ids");
+    expect(remoteParams).not.toHaveProperty("workspace_match");
+
+    vi.clearAllMocks();
+    vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse([["ws-beta", counts(3)]]));
+    const { result: local } = renderHook(
+      () => useSessionListGroups(groupsInput({ filterParams })),
+      { wrapper: clientWrapper() }
+    );
+
+    await waitFor(() => expect(local.current.groups.length).toBeGreaterThan(0));
+    expect(fetchSessionFacets).toHaveBeenCalledWith(
+      expect.objectContaining(filterParams),
+      expect.any(AbortSignal)
+    );
   });
 });

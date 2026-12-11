@@ -8,7 +8,6 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type StubObserver struct {
@@ -21,14 +20,8 @@ type StubObserver struct {
 	QueryHookRunsFn               func(context.Context, store.HookRunQuery) ([]hookspkg.HookRunRecord, error)
 	QueryHookEventsFn             func(context.Context, hookspkg.EventFilter) ([]hookspkg.EventDescriptor, error)
 
-	HealthFn             func(context.Context) (observe.Health, error)
-	QueryTokenStatsFn    func(context.Context, store.TokenStatsQuery) ([]store.TokenStats, error)
-	QueryTaskDashboardFn func(context.Context, observe.TaskDashboardQuery) (observe.TaskDashboardView, error)
-	QueryTaskInboxFn     func(
-		context.Context,
-		observe.TaskInboxQuery,
-		taskpkg.ActorIdentity,
-	) (observe.TaskInboxView, error)
+	HealthFn               func(context.Context) (observe.Health, error)
+	QueryTokenStatsFn      func(context.Context, store.TokenStatsQuery) ([]store.TokenStats, error)
 	QueryObserveOverviewFn func(context.Context, observe.OverviewQuery) (observe.OverviewView, error)
 }
 
@@ -55,27 +48,6 @@ func (s StubObserver) OnAgentEvent(ctx context.Context, sessionID string, event 
 		return
 	}
 	s.OnAgentEventFn(ctx, sessionID, agentEvent)
-}
-
-func (s StubObserver) QueryTaskDashboard(
-	ctx context.Context,
-	query observe.TaskDashboardQuery,
-) (observe.TaskDashboardView, error) {
-	if s.QueryTaskDashboardFn != nil {
-		return s.QueryTaskDashboardFn(ctx, query)
-	}
-	return observe.TaskDashboardView{}, nil
-}
-
-func (s StubObserver) QueryTaskInbox(
-	ctx context.Context,
-	query observe.TaskInboxQuery,
-	actor taskpkg.ActorIdentity,
-) (observe.TaskInboxView, error) {
-	if s.QueryTaskInboxFn != nil {
-		return s.QueryTaskInboxFn(ctx, query, actor)
-	}
-	return observe.TaskInboxView{}, nil
 }
 
 func (s StubObserver) QueryObserveOverview(

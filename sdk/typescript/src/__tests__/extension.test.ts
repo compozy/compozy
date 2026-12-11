@@ -1,5 +1,7 @@
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -22,11 +24,28 @@ import {
   ShutdownInProgressError,
   ToolExecutionError,
 } from "../errors.js";
+import { panel, panelBlocks } from "../panel-blocks.js";
+import type { PanelSession } from "../session-panel.js";
+import { TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
+import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
+import {
+  registerSessionSubscriber,
+  SESSION_CHANGED_METHOD,
+  type SessionChangedContext,
+} from "../session-subscriber.js";
 import { TestHarness } from "../testing/harness.js";
 import { createMockTransportPair } from "../testing/mock-transport.js";
-import type { DescribePayload, InitializeRequest, JSONValue, ViewFrame } from "../types.js";
+import { StdioTransport } from "../transport.js";
+import type {
+  DescribePayload,
+  InitializeRequest,
+  JSONValue,
+  ViewFrame,
+  ViewOpenRequest,
+} from "../types.js";
 import {
+  TRANSCRIPT_VIEW_SURFACE,
   VIEW_CLOSE_METHOD,
   VIEW_EVENT_METHOD,
   VIEW_OPEN_METHOD,
@@ -103,6 +122,53 @@ describe("Extension", () => {
       cmd_palette_views: ["browser"],
     });
     await expect(startPromise).resolves.toBeDefined();
+  });
+
+  it("delivers a session change notification without inventing a request ID or writing a response", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const transport = new StdioTransport({ input, output });
+    const write = vi.fn();
+    output.on("data", write);
+    const extension = new Extension({ name: "subscriber", version: "0.1.0" }, { transport });
+    const params = {
+      session_id: "sess-1",
+      stopped_by: "human",
+      stop_seq: 1,
+      turn: { id: "turn-1", state: "completed" },
+    };
+    const delivered = new Promise<{ context: SessionChangedContext; notification: unknown }>(
+      resolve => {
+        registerSessionSubscriber(extension, (context, notification) => {
+          resolve({ context, notification });
+        });
+      }
+    );
+
+    try {
+      const ready = extension.start();
+      const initialized = once(output, "data");
+      input.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: initializeFor(extension),
+        })}\n`
+      );
+      await Promise.all([ready, initialized]);
+      input.write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: SESSION_CHANGED_METHOD, params })}\n`
+      );
+
+      const { context, notification } = await delivered;
+      expect(notification).toEqual(params);
+      expect(context.request).toMatchObject({ method: SESSION_CHANGED_METHOD });
+      expect(context).not.toHaveProperty("requestId");
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      await transport.close();
+    }
   });
 
   it("handle routes inbound requests to the correct handler", async () => {
@@ -252,9 +318,10 @@ describe("Extension", () => {
           },
         },
       },
-      async ({ input, trustedWorkspace, invocationId, askClarification }) => {
+      async ({ input, trustedWorkspace, invocationId, caller, askClarification }) => {
         expect(trustedWorkspace).toEqual({ id: "workspace-1", root: "/workspace/one" });
         expect(invocationId).toBe("invocation-1");
+        expect(caller).toEqual({ kind: "agent_session", session_id: "session-1" });
         const answer = await askClarification({ question: "Deploy?", choices: ["yes", "no"] });
         return {
           content: [{ type: "text", text: `found ${input.query}: ${answer.text}` }],
@@ -299,6 +366,7 @@ describe("Extension", () => {
         handler: "search",
         session_id: "session-1",
         invocation_id: "invocation-1",
+        caller: { kind: "agent_session", session_id: "session-1" },
         trusted_workspace: { id: "workspace-1", root: "/workspace/one" },
         input: { query: "alpha" },
       })
@@ -770,6 +838,125 @@ describe("Extension", () => {
     expect(signals.every(signal => signal instanceof AbortSignal)).toBe(true);
   });
 
+  it("routes session panels alongside palette views and fences provider updates by revision", async () => {
+    const harness = new TestHarness();
+    const publish = vi
+      .fn<(params: unknown) => Promise<object>>()
+      .mockRejectedValueOnce(new Error("frame rejected"))
+      .mockResolvedValue({});
+    harness.mockHostAPI("view/patch", publish);
+    const declaration = {
+      id: "activity",
+      title: "Activity",
+      icon: "activity",
+      program: true,
+      activation: { annotation: { namespace: "activity", kinds: ["lead"] } },
+      source: { tool: "ext__activity__panel_read" },
+    };
+    const extension = new Extension({
+      name: "activity",
+      version: "0.1.0",
+      subprocess: { command: "node", args: ["index.js"] },
+      resources: { session_panels: [declaration] },
+      permissions: { requires: ["view/patch"] },
+    });
+    const handle: { updates?: PanelSession } = {};
+    extension.sessionPanel("activity", {
+      open: request => {
+        handle.updates = request.updates;
+        return panel(panelBlocks.header({ title: request.session.id }));
+      },
+      event: async event => {
+        expect(event.name).toBe("range");
+        await event.updates.replaceRange("activity", { first: 5, last: 8 }, [{ key: "entry" }]);
+      },
+    });
+    registerViewProvider(extension, {
+      open: (_context, request) => viewFrame(request.view_session, "palette-revision", 0),
+      event: () => undefined,
+      close: () => undefined,
+    });
+    expect(extension.describe().resources?.session_panels).toEqual([declaration]);
+    await harness.loadExtension(extension);
+
+    const common = { workspace: "ws_1", client: "client_1", profile_lens: DEFAULT_PROFILE_LENS };
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, {
+        ...common,
+        view: "activity.browser",
+        view_session: "vs_palette",
+      })
+    ).resolves.toMatchObject({ revision: "palette-revision" });
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, {
+        ...common,
+        view: "ext.activity.activity",
+        view_session: "vs_panel",
+        session: {
+          id: "sess_actual",
+          workspace: "ws_1",
+          profile_id: DEFAULT_PROFILE_LENS.profile_lens_id,
+          annotation: {
+            namespace: "activity",
+            key: "one",
+            kind: "lead",
+            name: "lead",
+            fold: false,
+          },
+        },
+        host: { protocol_version: 1, blocks: ["header"], capabilities: ["collection"] },
+        args: { session: "sess_untrusted" },
+      })
+    ).resolves.toMatchObject({
+      revision: "1",
+      payload: { panel: { header: { type: "header", title: "sess_actual" } } },
+    });
+
+    const { updates } = handle;
+    if (!updates) {
+      throw new Error("open did not supply a panel update handle");
+    }
+    const op = { op: "replace", path: "/header/title", value: "Updated" };
+    await expect(updates.patch(op)).rejects.toThrow("frame rejected");
+    await updates.patch(op);
+    expect(publish).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        revision: "2",
+        patch: { view_id: "ext.activity.activity", from: "1", to: "2", ops: [op] },
+      })
+    );
+    await harness.call(VIEW_EVENT_METHOD, {
+      view_session: "vs_panel",
+      handler: "range",
+      revision: "2",
+      seq: 3,
+      generation: 1,
+    });
+    expect(publish).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        revision: "3",
+        generation: 1,
+        in_reply_to: 3,
+        collection: {
+          from: "2",
+          block: "activity",
+          op: "replace_range",
+          first_seq: 5,
+          last_seq: 8,
+          items: [{ key: "entry" }],
+        },
+      })
+    );
+    await harness.call(VIEW_CLOSE_METHOD, {
+      view_session: "vs_panel",
+      profile_lens: DEFAULT_PROFILE_LENS,
+    });
+    await expect(updates.patch(op)).rejects.toThrow("open view");
+    expect(publish).toHaveBeenCalledTimes(3);
+  });
+
   it("rolls back view sessions when open fails", async () => {
     const harness = new TestHarness();
     const extension = new Extension({ name: "view-open-failure", version: "0.1.0" });
@@ -797,6 +984,101 @@ describe("Extension", () => {
       })
     ).rejects.toThrow("open failed");
     expect(registry.size).toBe(0);
+  });
+
+  it("passes client capabilities to the provider and accepts collection frames", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "collection-view", version: "0.1.0" });
+    const open = vi.fn<ViewProviderHandlers["open"]>((_context, request) =>
+      viewFrame(request.view_session, "r1", 0)
+    );
+    registerViewProvider(extension, {
+      open,
+      event: (_context, request) => ({
+        view_session: request.view_session,
+        revision: "r2",
+        generation: request.generation,
+        collection: { block: "notes", from: "r1", op: "append", items: [{ id: "note-2" }] },
+        handlers: ["range"],
+      }),
+      close: () => undefined,
+    });
+    await harness.loadExtension(extension);
+
+    const capabilities = ["resync", "collection"];
+    await harness.call(VIEW_OPEN_METHOD, {
+      view_session: "vs_1",
+      view: "notes.browser",
+      profile_lens: DEFAULT_PROFILE_LENS,
+      workspace: "ws_1",
+      client: "client_1",
+      capabilities,
+    });
+    expect(open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ capabilities }));
+    await expect(
+      harness.call(VIEW_EVENT_METHOD, {
+        view_session: "vs_1",
+        handler: "range",
+        revision: "r1",
+        seq: 1,
+        generation: 1,
+      })
+    ).resolves.toMatchObject({
+      revision: "r2",
+      collection: { block: "notes", from: "r1", op: "append", items: [{ id: "note-2" }] },
+    });
+  });
+
+  it("opens a live transcript component without a palette client or workspace", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "live-card", version: "0.1.0" });
+    const opened: ViewOpenRequest[] = [];
+    registerViewProvider(extension, {
+      open: (_context, request) => {
+        opened.push(request);
+        return {
+          view_session: request.view_session,
+          revision: "vr_1",
+          generation: 0,
+          block: { block: "v1", root: { type: "text", props: { content: "Run 1" } } },
+          handlers: [],
+        };
+      },
+      event: () => undefined,
+      close: () => undefined,
+    });
+    await harness.loadExtension(extension);
+    const transcriptOpen = {
+      view_session: "vs_live",
+      view: "ci_run",
+      profile_lens: DEFAULT_PROFILE_LENS,
+      workspace: "",
+      client: "",
+      surface: TRANSCRIPT_VIEW_SURFACE,
+      component: "ci_run",
+      props: { run_id: "42" },
+      block_id: "cb_1",
+      session_id: "sess_1",
+    };
+
+    await expect(harness.call(VIEW_OPEN_METHOD, transcriptOpen)).resolves.toMatchObject({
+      block: { block: "v1" },
+    });
+    expect(opened[0]).toMatchObject({
+      workspace: "",
+      client: "",
+      surface: "transcript",
+      component: "ci_run",
+      props: { run_id: "42" },
+      block_id: "cb_1",
+      session_id: "sess_1",
+    });
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, { ...transcriptOpen, view_session: "vs_2", block_id: "" })
+    ).rejects.toBeInstanceOf(InvalidParamsError);
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, { ...transcriptOpen, view_session: "vs_3", surface: "" })
+    ).rejects.toBeInstanceOf(InvalidParamsError);
   });
 
   it("keeps forge provider registration atomic across collisions", () => {
@@ -939,3 +1221,86 @@ function viewFrame(viewSession: string, revision: string, generation: number): V
     handlers: ["search"],
   };
 }
+
+describe("Transcript components", () => {
+  const schema = {
+    type: "object",
+    required: ["id"],
+    properties: {
+      assignee: { type: "string" },
+      title: { type: "string" },
+      id: { type: "string" },
+      status: { type: "string" },
+    },
+  };
+  const component = {
+    id: "issue_card",
+    name: "IssueCard",
+    title: "Issue",
+    props_schema: schema,
+    args: ["id", "title", "status", "assignee"],
+  };
+  const base = {
+    name: "linear",
+    version: "0.1.0",
+    subprocess: { command: "node" },
+  };
+
+  it("raises the transcript floor and preserves a higher author floor [UT-048]", () => {
+    const resources = { transcript: { components: [component] } };
+    expect(new Extension({ ...base, resources }).describe().sdk.min_compozy_version).toBe(
+      TRANSCRIPT_COMPONENTS_FLOOR
+    );
+    expect(
+      new Extension({ ...base, resources, min_compozy_version: "2.1.0" }).describe().sdk
+        .min_compozy_version
+    ).toBe("2.1.0");
+    expect(new Extension(base).describe().sdk.min_compozy_version).toBe(SDK_MIN_COMPOZY_VERSION);
+  });
+
+  it("keeps explicit argument order and renders through component/render [UT-046]", async () => {
+    const pair = createMockTransportPair();
+    const extension = new Extension(
+      { ...base, resources: { transcript: { components: [component] } } },
+      { transport: pair.extension }
+    );
+    extension.component<{ id: string }>("issue_card", (props, context) =>
+      card({ title: props.id }, [text(context.origin)])
+    );
+    expect(extension.describe().resources.transcript).toEqual({ components: [component] });
+    const starting = extension.start();
+    await expect(pair.host.call("initialize", initializeFor(extension))).resolves.toMatchObject({
+      accepted_capabilities: { provides: ["transcript.component_provider"] },
+      implemented_methods: expect.arrayContaining(["component/render"]),
+    });
+    await starting;
+    await expect(
+      pair.host.call("component/render", {
+        component: "issue_card",
+        props: { id: "ENG-142" },
+        context: { workspace: "", origin: "preview" },
+      })
+    ).resolves.toEqual({
+      block: { block: "v1", root: card({ title: "ENG-142" }, [text("preview")]) },
+    });
+  });
+
+  it("rejects integer-index arguments and permits a tool-only schema [UT-045]", () => {
+    const numbered = {
+      ...component,
+      props_schema: { type: "object", required: ["1"], properties: { "1": {}, "2": {} } },
+      args: ["2", "1"],
+    };
+    const extension = new Extension({
+      ...base,
+      resources: { transcript: { components: [numbered] } },
+    });
+    expect(() => extension.describe()).toThrow('args: "2" is not a valid argument name');
+    expect(
+      new Extension({
+        ...base,
+        resources: { transcript: { components: [{ ...numbered, args: [] }] } },
+      }).describe().resources.transcript?.components?.[0]?.args
+    ).toEqual([]);
+  });
+});

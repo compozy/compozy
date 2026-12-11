@@ -175,7 +175,6 @@ export const COMPOZY_TERMS_URL = "https://compozy.com/legal/terms";
 export const COMPOZY_PRIVACY_URL = "https://compozy.com/legal/privacy";
 export const COMPOZY_REFUNDS_URL = "https://compozy.com/legal/refunds";
 export const COMPOZY_WHY_SIGN_IN_URL = "https://compozy.com/docs/account/sign-in";
-export const COMPOZY_STATUS_URL = "https://status.compozy.com";
 export const COMPOZY_SUPPORT_MAILTO = "mailto:support@compozy.com";
 
 const REFUND_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;

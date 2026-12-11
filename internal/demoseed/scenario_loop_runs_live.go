@@ -287,7 +287,7 @@ func quarantineEvents(
 		}},
 		loopEventStory{Kind: evtNodeFailed, At: attemptThree, Payload: map[string]any{
 			keyNodeID: nodeBuildBundle, keyItemIndex: 2, keyGeneration: 1,
-			keyReason: "evidence payload failed its declared schema",
+			keyReason: evidenceSchemaCause,
 		}},
 		loopEventStory{Kind: evtNodeQuarantined, At: quarantinedAt, Payload: map[string]any{
 			keyNodeID: nodeBuildBundle, keyItemIndex: 2, keyGeneration: 1,
@@ -321,7 +321,7 @@ func quarantineAttempts(first time.Time, second time.Time, third time.Time) []lo
 		{
 			NodeID: nodeBuildBundle, ItemIndex: 2, Attempt: 3,
 			FailureClass: "quality_rejection", FailureCode: "schema_mismatch",
-			Cause:  "evidence payload failed its declared schema",
+			Cause:  evidenceSchemaCause,
 			Hint:   "requeue after the partner export is corrected",
 			Target: partnerEvidenceTgt, Disposition: "quarantined",
 			StartedAt: third.Add(-8 * time.Minute), EndedAt: third,

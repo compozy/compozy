@@ -1,0 +1,132 @@
+import type { ComputerId } from "@/lib/computer-scope";
+
+import {
+  useSessionMoveDialog,
+  type SessionMoveDialogState,
+} from "../hooks/use-session-move-dialog";
+import type { SessionPayload } from "../types";
+import { SessionMoveAccessDialog } from "./session-move-access-dialog";
+import { SessionMoveReleaseBlock } from "./session-move-release-block";
+import { SessionMoveToComputerDialogView } from "./session-move-to-computer-dialog-view";
+
+export interface SessionMoveToComputerDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  source: SessionPayload;
+  sourceComputer: ComputerId;
+  openInThisWindow?: (session: SessionPayload) => void;
+  onOpenComputers: () => void;
+}
+
+/**
+ * "Continue on another computer" (`_uiux.md` S2, S3), driven by the controller's preflight. It
+ * stays open while the move runs, and closes when the window retargets to the new copy.
+ */
+export function SessionMoveToComputerDialog({
+  open,
+  onOpenChange,
+  source,
+  sourceComputer,
+  openInThisWindow,
+  onOpenComputers,
+}: SessionMoveToComputerDialogProps) {
+  const dialog = useSessionMoveDialog({
+    source,
+    sourceComputer,
+    onClose: () => onOpenChange(false),
+    openInThisWindow,
+  });
+  if (dialog.accessReason) {
+    return (
+      <SessionMoveAccessDialog
+        onLinked={() => void dialog.refreshPreflight()}
+        onOpenChange={onOpenChange}
+        open={open}
+        reason={dialog.accessReason}
+        refreshing={dialog.isPreflightFetching}
+      />
+    );
+  }
+  return (
+    <MoveDialogContent
+      dialog={dialog}
+      open={open && !dialog.progress?.moved}
+      onOpenChange={onOpenChange}
+      onOpenComputers={onOpenComputers}
+    />
+  );
+}
+
+function moveDialogSubmit(dialog: SessionMoveDialogState) {
+  switch (dialog.phase) {
+    case "writers-changed":
+      return { label: "Stop and move", submit: dialog.confirmWriters };
+    case "failed":
+      return { label: "Try again", submit: dialog.retry };
+    case "progress":
+      return { label: `Move to ${dialog.targetName}`, submit: dialog.submit };
+    default:
+      return { label: dialog.model.primaryLabel, submit: dialog.submit };
+  }
+}
+
+function MoveDialogContent({
+  dialog,
+  open,
+  onOpenChange,
+  onOpenComputers,
+}: Pick<SessionMoveToComputerDialogProps, "open" | "onOpenChange" | "onOpenComputers"> & {
+  dialog: SessionMoveDialogState;
+}) {
+  const { model, phase, progress } = dialog;
+  const hold = model.releaseHold;
+  const { label, submit } = moveDialogSubmit(dialog);
+  const refusal = dialog.preflightError
+    ? { message: dialog.preflightError, actionLabel: "Try again", onAction: dialog.retryPreflight }
+    : dialog.sessionRefusal;
+  return (
+    <SessionMoveToComputerDialogView
+      capture={dialog.capture}
+      committed={progress?.committed ?? false}
+      error={dialog.error}
+      canSubmit={phase !== "choose" || dialog.model.canSubmit}
+      loading={dialog.loading}
+      message={dialog.message}
+      notes={model.notes}
+      onCancelMove={dialog.cancelMove}
+      onMessageChange={dialog.setMessage}
+      onOpenChange={onOpenChange}
+      onOpenComputers={onOpenComputers}
+      onSelect={dialog.select}
+      onSubmit={submit}
+      open={open}
+      pending={dialog.pending}
+      phase={phase}
+      primaryLabel={label}
+      profile={dialog.profile}
+      releaseBlock={
+        hold && model.target ? (
+          <SessionMoveReleaseBlock
+            branch={hold.branch}
+            files={hold.files}
+            ignoredCount={hold.ignoredCount}
+            stale={dialog.releaseStale}
+            targetName={model.target.name}
+          />
+        ) : null
+      }
+      selectedId={dialog.selectedId}
+      sessionRefusal={refusal}
+      source={dialog.source}
+      steps={progress?.steps}
+      stepsNote={
+        progress?.note ??
+        (progress?.committed ? `Waiting for ${dialog.targetName} to start the session.` : null)
+      }
+      targetLoading={dialog.targetLoading}
+      targets={dialog.targets}
+      writers={dialog.writers}
+      writersNotice={dialog.writersNotice}
+    />
+  );
+}

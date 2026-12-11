@@ -101,7 +101,7 @@ func (m *Manager) dispatchResumedInputs(ctx context.Context, id string) {
 	if service := m.subagentService(); service != nil {
 		m.logSubagentError(service.OnParentResumed(ctx, id))
 	}
-	m.startNextQueuedInputPrompt(id)
+	m.startNextQueuedInputPromptWithContext(ctx, id)
 }
 
 func (m *Manager) publishSubagentActivity(ctx context.Context, child *Session, event acp.AgentEvent) {

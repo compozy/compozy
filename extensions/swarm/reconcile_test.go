@@ -1,0 +1,775 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+// The swarm store owns durable state and notices. Use real SQLite and the
+// existing Host API fake to inject complete and incomplete session snapshots.
+func TestReconcileSwarm(t *testing.T) {
+	t.Parallel()
+	t.Run("Should latch an operator stop and preserve the roster through lead archive and unarchive", testReconcileLead)
+	t.Run(
+		"Should preserve members until an operator confirms finish after the lead leaves the catalog",
+		testMissingLead,
+	)
+	t.Run("Should let a post commit while reconciliation reads usage from the host", testReconcileHostDoesNotFencePost)
+	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
+	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
+	t.Run("Should remove only an orphan checkout with a distinct landing checkout", testReconcileOrphanCheckout)
+	t.Run("Should adopt a matching child with a durable first prompt", testReconcileAdopt)
+	t.Run("Should clean up a shared child after its create reply was lost", testReconcileSharedAdd)
+	t.Run("Should retry a helper cascade after an external member retirement", testReconcileExternalCascade)
+	t.Run("Should settle an expired owned checkout without forcing removal", testReconcileExpiredCheckout)
+	t.Run("Should resume a partially completed finish without repeating the stop", testReconcileFinishSaga)
+	t.Run("Should preserve the roster when the annotated catalog is incomplete", testReconcileIncomplete)
+	t.Run("Should reject archived leads regardless of pause cause and discard superseded samples", testReconcileEpoch)
+	t.Run("Should checkpoint backfilled usage and invalidate a stale complete sample", testFinishedUsageRecovery)
+	t.Run("Should display the live finish cost as estimated before backfill", testFinishUsageEstimate)
+}
+
+func testFinishUsageEstimate(t *testing.T) {
+	t.Parallel()
+	_, c, _, host := reconciliationFixture(t)
+	host.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{{
+				SessionID: c.caller.SessionID,
+				Usage: contracts.SessionUsage{
+					TotalTokens: new(int64(30)), TotalCost: new(0.01), CostCurrency: "USD",
+				},
+			}},
+		}
+		return true, nil
+	}
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Finished the work."}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := status(t.Context(), c, statusInput{})
+	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
+		!strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
+		t.Fatalf("finished usage before backfill = %+v (%q), %v", got.Usage, panelUsage(got).Text, err)
+	}
+}
+
+func testReconcileEpoch(t *testing.T) {
+	t.Parallel()
+	_, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	lead.Archived = true
+	setReconcileCatalog(t, host, lead)
+	_, err := resume(t.Context(), c, controlInput{})
+	wantCode(t, err, "swarm_state")
+	checks, err := loadSwarmChecks(t.Context(), c.db, id)
+	if err != nil || len(checks) != 1 {
+		t.Fatalf("reconcile sample = %v, %v", checks, err)
+	}
+	current := lead
+	current.Archived = false
+	setReconcileCatalog(t, host, current)
+	if _, err := resume(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcileSwarmState(t.Context(), c, &checks[0], lead, usageCheck{}, nil); err != nil ||
+		!checks[0].stale || number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE state = 'open'") != 1 {
+		t.Fatalf("stale archive sample paused a resumed swarm: %v", err)
+	}
+}
+
+func testFinishedUsageRecovery(t *testing.T) {
+	t.Parallel()
+	_, c, id, h := reconciliationFixture(t)
+	sample := usageCheck{totalTokens: 30, complete: true, cost: 0.01, costCurrency: "USD", costEstimate: true,
+		reported: map[string]contracts.SessionUsage{"sess-lead": {}}}
+	if err := storeUsageSample(t.Context(), c.db, id, sample, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	stale := sample
+	stale.started = time.Now().Add(-time.Hour)
+	stale.totalTokens = 10
+	if err := storeUsageSample(t.Context(), c.db, id, stale, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := status(t.Context(), c, statusInput{}); err != nil || got.Usage.TotalTokens != 30 {
+		t.Fatalf("superseded host sample replaced saved usage: %+v, %v", got.Usage, err)
+	}
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsUsageSummary {
+			return true, errInterrupted
+		}
+		return false, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := status(t.Context(), c, statusInput{})
+	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
+		number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
+		t.Fatalf("failed final sample = %+v, %v", got.Usage, err)
+	}
+	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
+		t.Fatalf("partial sample hid its available cost: %v", panelUsage(got).Text)
+	}
+	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		params := in.(contracts.SessionsUsageSummaryParams)
+		if len(params.Windows) != 1 || params.Windows[0].SessionID != "sess-lead" ||
+			params.Windows[0].To != "2030-01-01T00:00:00Z" || params.Windows[0].From == "" {
+			t.Fatalf("history requested unbounded lifetime usage: %+v", params)
+		}
+		return true, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
+		t.Fatal("missing historical receipt prevented a later retry")
+	}
+	h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{
+				{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(40))}},
+			},
+		}
+		return true, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	got, err = status(t.Context(), c, statusInput{})
+	if err != nil || !got.Usage.Complete || got.Usage.TotalTokens != 40 ||
+		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
+		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
+	}
+	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
+		t.Fatalf("bounded usage erased its estimated cost: %v", panelUsage(got).Text)
+	}
+	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
+	if usage := source.usage["sess-lead"]; err != nil || source.status.Usage.TotalTokens != 40 ||
+		usage.TotalTokens == nil || *usage.TotalTokens != 40 {
+		t.Fatalf("finished panel usage = %+v, %v", source, err)
+	}
+}
+
+func reconciliationFixture(t *testing.T) (*provider, call, string, *testHost) {
+	t.Helper()
+	p, c, host := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	p.stores = &stores{opened: map[string]*swarmStore{c.workspace: c.db}}
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		return method == sdk.HostAPIMethodSessionsEvents, nil
+	}
+	return p, c, id, host
+}
+
+func snapshot(id, session, kind, name, activity string) contracts.AnnotatedSessionSummary {
+	return contracts.AnnotatedSessionSummary{
+		ID: session, Activity: activity,
+		Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Key: id, Name: name, Kind: kind},
+	}
+}
+
+func setReconcileCatalog(t *testing.T, host *testHost, rows ...contracts.AnnotatedSessionSummary) {
+	t.Helper()
+	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		if q.Archive != "include" || q.Annotation == nil || q.Annotation.Namespace != Name {
+			t.Errorf("list scope = %#v", q)
+		}
+		return contracts.SessionsAnnotatedListResult{Sessions: rows, Complete: true}, nil
+	}
+}
+
+func requireReconciliation(t *testing.T, p *provider, c call, now time.Time) {
+	t.Helper()
+	if err := p.reconcileWorkspace(t.Context(), c.workspace, c.host, now, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testReconcileLead(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "working")
+	lead.StoppedBy, lead.StopSeq = "daemon", 2
+	member := snapshot(id, "sess-api", roleMember, "api", "idle")
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host, lead, member)
+	frame := sdk.SessionChangedNotification{
+		WorkspaceID: c.workspace, SessionID: lead.ID, Annotation: lead.Annotation, StoppedBy: "human", StopSeq: 1,
+	}
+	if err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now(), &frame); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readStatus(t.Context(), c.db, id)
+	if err != nil || got.State != statePaused || got.PauseCause != "operator_stopped" || len(host.prompts) != 0 {
+		t.Fatalf("reconciled state = %+v, %v; prompts = %+v", got, err, host.prompts)
+	}
+	if _, err := resume(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requireReconciliation(t, p, c, time.Now())
+	assertReconcileState(t, c.db, id, stateOpen)
+	lead.Archived = true
+	setReconcileCatalog(t, host, lead, member)
+	requireReconciliation(t, p, c, time.Now())
+	got, err = readStatus(t.Context(), c.db, id)
+	if err != nil || got.State != statePaused || got.PauseCause != leadArchivedCause || len(host.retired) != 0 {
+		t.Fatalf("lead archive = %+v, %v, host calls = %v", got, err, host.retired)
+	}
+	_, err = resume(t.Context(), c, controlInput{})
+	wantCode(t, err, codeSwarmState)
+	lead.Archived = false
+	setReconcileCatalog(t, host, lead, member)
+	if _, err := resume(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	assertReconcileState(t, c.db, id, stateOpen)
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") != 2 || len(host.retired) != 0 {
+		t.Fatalf("unarchive changed roster: host calls %v", host.retired)
+	}
+}
+
+func testMissingLead(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host)
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	got, err := readStatus(t.Context(), c.db, id)
+	if err != nil || got.State != statePaused || got.PauseCause != "lead_unavailable" || len(host.retired) != 0 {
+		t.Fatalf("missing lead reconciliation = %+v, %v; lifecycle calls = %v", got, err, host.retired)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") < 1 {
+		t.Fatal("the missing lead retired the roster")
+	}
+	frame := sdk.SessionChangedNotification{
+		WorkspaceID: c.workspace, SessionID: "sess-lead", Deleted: true,
+		Annotation: snapshot(id, "sess-lead", roleLead, roleLead, "idle").Annotation,
+	}
+	if err := p.reconcileWorkspace(t.Context(), c.workspace, host, now, &frame); err != nil {
+		t.Fatal(err)
+	}
+	assertReconcileState(t, c.db, id, statePaused)
+	if len(host.retired) != 0 {
+		t.Fatalf("lead deletion retired members: %v", host.retired)
+	}
+	operator := c
+	operator.caller = sdk.ToolCaller{Kind: callerHuman}
+	control := controlInput{SwarmID: id}
+	if _, err := finish(
+		t.Context(),
+		operator,
+		finishInput{controlInput: control, Summary: "Lead deleted."},
+	); err != nil {
+		t.Fatal(err)
+	}
+	assertReconcileState(t, c.db, id, stateFinished)
+}
+
+func testReconcileHostDoesNotFencePost(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		close(started)
+		<-release
+		return true, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- p.reconcileWorkspace(ctx, c.workspace, host, time.Now(), nil) }()
+	defer func() {
+		unblock()
+		if err := <-done; err != nil {
+			t.Errorf("reconciliation did not finish: %v", err)
+		}
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	got, err := post(ctx, c, postInput{Text: "Posted during reconciliation", RequestID: "during-reconcile"})
+	if err != nil || got.Seq == 0 {
+		t.Fatalf("post blocked behind background host I/O: %+v, %v", got, err)
+	}
+}
+
+func testReconcileMember(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "stopped")
+	lead.StoppedBy, lead.StopSeq = "extension:swarm", 1
+	member := snapshot(id, "sess-api", roleMember, "api", "failed")
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host, lead, member)
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE kind = 'error'") != 1 || len(host.prompts) != 1 {
+		t.Fatalf("member failure should produce one message and notice: %+v", host.prompts)
+	}
+	assertReconcileState(t, c.db, id, stateOpen)
+
+	member.Activity, member.StoppedBy, member.StopSeq = "idle", "human", 1
+	setReconcileCatalog(t, host, lead, member)
+	requireReconciliation(t, p, c, now.Add(2*time.Minute))
+	if number(t, c.db, "SELECT operator_stopped FROM members WHERE name = 'api'") != 1 {
+		t.Fatal("operator stop did not latch after the member returned to idle")
+	}
+	member.Archived = true
+	setReconcileCatalog(t, host, lead, member)
+	requireReconciliation(t, p, c, now.Add(3*time.Minute))
+	member.Archived = false
+	setReconcileCatalog(t, host, lead, member)
+	requireReconciliation(t, p, c, now.Add(4*time.Minute))
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND state = 'retired'") != 1 {
+		t.Fatal("unarchiving a retired member returned it to the roster")
+	}
+}
+
+func testReconcileJournal(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	now := time.Now()
+	applySQL(t, c.db, "DELETE FROM members WHERE swarm_id = ?", id)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'starting' WHERE id = ?", id)
+	delete(host.annotations, "sess-lead")
+	orphan := snapshot("sw_orphan", "sess-orphan", roleLead, roleLead, "working")
+	host.annotations[orphan.ID] = orphan.Annotation
+	setReconcileCatalog(t, host, orphan)
+	requireReconciliation(t, p, c, now)
+	assertReconcileState(t, c.db, id, stateOpen)
+	if host.annotations["sess-lead"].Key != id || host.annotations[orphan.ID].Key != "" ||
+		slices.Contains(host.retired, sdk.HostAPIMethodSessionsStop) {
+		t.Fatalf("lead repair wrote unexpected annotations or lifecycle calls: %v %v", host.annotations, host.retired)
+	}
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	orphanMember := snapshot(id, "sess-orphan-member", roleMember, "orphan", "idle")
+	orphanMember.CreatedByExtension = true
+	setReconcileCatalog(t, host, lead, orphanMember)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, added_by, request_id, request_json)
+		VALUES (?, 'missing', 'member', 'adding', 'lead', 'missing', '{}')`, id)
+	requireReconciliation(t, p, c, now)
+	setReconcileCatalog(t, host, lead)
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'add_failed'") != 1 ||
+		len(host.prompts) != 1 || !slices.Contains(host.retired, sdk.HostAPIMethodSessionsArchive) {
+		t.Fatalf("could not recover missing add or retire orphan: %v %v", host.prompts, host.retired)
+	}
+}
+
+func testReconcileOrphanCheckout(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.WorktreeID = "wt-lead"
+	owned := snapshot(id, "sess-orphan", roleMember, "orphan", "idle")
+	owned.CreatedByExtension, owned.ParentSessionID, owned.WorktreeID = true, lead.ID, "wt-owned"
+	shared := snapshot(id, "sess-shared", roleMember, "shared", "idle")
+	shared.CreatedByExtension, shared.ParentSessionID, shared.WorktreeID = true, lead.ID, lead.WorktreeID
+	setReconcileCatalog(t, host, lead, owned, shared)
+	var removals []contracts.WorktreesRemoveParams
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodWorktreesRemove {
+			return false, nil
+		}
+		removals = append(removals, in.(contracts.WorktreesRemoveParams))
+		if len(removals) == 1 {
+			return true, errInterrupted
+		}
+		out.(*contracts.WorktreesRemoveResult).Removed = true
+		return true, nil
+	}
+	if err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now()); !errors.Is(err, errInterrupted) {
+		t.Fatalf("orphan checkout failure = %v", err)
+	}
+	owned.Archived = true
+	setReconcileCatalog(t, host, lead, owned, shared)
+	requireReconciliation(t, p, c, time.Now())
+	if len(removals) != 2 ||
+		number(t, c.db, "SELECT COUNT(*) FROM orphan_checkout_cleanup WHERE disposition = 'removed'") != 1 ||
+		removals[0].WorkspaceID != c.workspace ||
+		removals[0].WorktreeID != owned.WorktreeID ||
+		removals[0].LandedIn == nil ||
+		removals[0].LandedIn.SessionID != lead.ID {
+		t.Fatalf("orphan checkout removals = %+v", removals)
+	}
+	applySQL(t, c.db, `INSERT INTO orphan_checkout_cleanup (session_id, workspace_id, worktree_id, landing_session_id)
+		VALUES ('sess-no-longer-visible', ?, 'wt-keep', ?)`, c.workspace, lead.ID)
+	requireReconciliation(t, p, c, time.Now())
+	if len(removals) != 2 || number(t, c.db, `SELECT COUNT(*) FROM orphan_checkout_cleanup
+		WHERE session_id = 'sess-no-longer-visible' AND disposition = 'ownership_unverified'`) != 1 {
+		t.Fatal("an absent catalog member did not receive a safe checkout disposition")
+	}
+}
+
+func testReconcileIncomplete(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		return contracts.SessionsAnnotatedListResult{Complete: false}, nil
+	}
+	err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now(), nil)
+	if err == nil || len(host.retired) != 0 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") != 2 {
+		t.Fatalf("incomplete catalog applied changes: %v, requests: %v", err, host.retired)
+	}
+	assertReconcileState(t, c.db, id, stateOpen)
+}
+
+func addLiveReconcileMember(t *testing.T, c call, id string) {
+	t.Helper()
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'api', 'member', 'live', 'sess-api')`, id)
+}
+
+func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
+	t.Helper()
+	r, err := readStatus(t.Context(), db, id)
+	if err != nil || r.State != want {
+		t.Fatalf("swarm state = %q, %v, want %q", r.State, err, want)
+	}
+}
+
+func TestReconcileStall(t *testing.T) {
+	t.Parallel()
+	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
+}
+
+func testReconcileStall(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	member := snapshot(id, "sess-api", roleMember, "api", "idle")
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host, lead, member)
+	badges := capturePanelBadges(host)
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(5*time.Minute))
+	// A replacement provider consults the same journal rather than restarting the quiet period.
+	restarted := &provider{stores: p.stores}
+	requireReconciliation(t, restarted, c, now.Add(10*time.Minute))
+	requireReconciliation(t, restarted, c, now.Add(11*time.Minute))
+	r, err := readStatus(t.Context(), c.db, id)
+	if err != nil || !r.Stalled || len(host.prompts) != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", stallNotice) != 1 {
+		t.Fatalf("stall = %+v, %v; prompts = %v", r, err, host.prompts)
+	}
+	restarted.refreshPanels(t.Context(), c.workspace, host)
+	if badge := badges[lead.ID]; badge.Count != 1 || badge.Tone != "attention" {
+		t.Fatalf("stall badge = %+v", badge)
+	}
+	member.Activity = "working"
+	setReconcileCatalog(t, host, lead, member)
+	requireReconciliation(t, restarted, c, now.Add(12*time.Minute))
+	r, err = readStatus(t.Context(), c.db, id)
+	restarted.refreshPanels(t.Context(), c.workspace, host)
+	if badge := badges[lead.ID]; err != nil || r.Stalled || badge.Count != 0 || badge.Tone != "neutral" {
+		t.Fatalf("stall did not clear: %+v, %v, badge = %+v", r, err, badge)
+	}
+}
+
+func TestReconcileProviderNotices(t *testing.T) {
+	t.Parallel()
+	t.Run("Should batch failures, deduplicate events and prompt only an open swarm lead", testReconcileProviderNotices)
+}
+
+func testReconcileProviderNotices(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host, lead, snapshot(id, "sess-api", roleMember, "api", "idle"))
+	ctx := t.Context()
+	writeNotice := func(key, message string) error {
+		return c.db.write(ctx, func(tx *sql.Tx) error {
+			return queueProviderNotice(ctx, tx, id, key, message)
+		})
+	}
+	if err := writeNotice("add:missing", "Could not add missing"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	if len(host.prompts) != 0 {
+		t.Fatalf("notices escaped the batching interval: %+v", host.prompts)
+	}
+	for i, state := range []string{wakeLost, wakeRefused} {
+		applySQL(t, c.db, `INSERT INTO outbox (swarm_id, target_name, first_unread_seq, reason, origin, state,
+			idempotency_key) VALUES (?, 'api', 1, 'mention', 'invocation', ?, ?)`, id, state, state)
+		requireReconciliation(t, p, c, now.Add(time.Duration(i+1)*20*time.Second))
+	}
+	if len(host.prompts) != 0 {
+		t.Fatalf("notices escaped the batching interval: %+v", host.prompts)
+	}
+	if err := writeNotice("add:missing", "Could not add missing"); err != nil {
+		t.Fatal(err)
+	}
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	if len(host.prompts) != 1 || host.prompts[0].SessionID != lead.ID || host.prompts[0].InvocationID != "" {
+		t.Fatalf("provider prompts = %+v", host.prompts)
+	}
+	for _, want := range []string{"Could not add missing", wakeLost, wakeRefused} {
+		if !strings.Contains(host.prompts[0].Message, want) {
+			t.Fatalf("batch missing %q: %+v", want, host.prompts[0])
+		}
+	}
+	for _, state := range []string{statePaused, stateFinished} {
+		applySQL(t, c.db, "UPDATE swarms SET state = ? WHERE id = ?", state, id)
+		if err := writeNotice(state, "Should be held"); err != nil {
+			t.Fatal(err)
+		}
+		if err := sendWakeNotice(ctx, c, id, now.Add(2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(host.prompts) != 1 {
+		t.Fatalf("notice escaped a paused or finished swarm: %+v", host.prompts)
+	}
+}
+
+func testReconcileAdopt(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	host.failPrompt = true
+	_, err := p.add(t.Context(), c, addInput{Name: "api", Assignment: "API", Brief: "Original brief",
+		Workspace: checkoutShared, RequestID: "api"})
+	if err == nil {
+		t.Fatal("expected interrupted first admission")
+	}
+	api := snapshot(id, "sess-api", roleMember, "api", "idle")
+	api.CreatedByExtension, api.ParentSessionID = true, "sess-lead"
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"), api)
+	applySQL(t, c.db, "UPDATE members SET session_id = NULL WHERE name = 'api'")
+	host.admitted["swarm:"+id+":first:api"] = true
+	requireReconciliation(t, p, c, time.Now())
+	if number(
+		t,
+		c.db,
+		"SELECT COUNT(*) FROM members WHERE name = 'api' AND state = 'live' AND session_id = 'sess-api'",
+	) != 1 {
+		t.Fatal("matching child with an admitted first prompt was not adopted")
+	}
+	if len(host.prompts) != 0 || number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = 'Original brief'") != 1 {
+		t.Fatalf("recovery duplicated a first prompt or rewrote its brief: %v", host.prompts)
+	}
+}
+
+func testReconcileSharedAdd(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	host.failCreate = true
+	_, err := p.add(t.Context(), c, addInput{
+		Name: "api", Assignment: "API", Brief: "Start the API", Workspace: checkoutShared, RequestID: "api",
+	})
+	if !errors.Is(err, errInterrupted) {
+		t.Fatalf("add = %v, want lost reply", err)
+	}
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.WorktreeID = "wt-lead"
+	api := snapshot(id, "sess-api", roleMember, "api", "idle")
+	api.CreatedByExtension, api.ParentSessionID, api.WorktreeID = true, lead.ID, lead.WorktreeID
+	setReconcileCatalog(t, host, lead, api)
+	requireReconciliation(t, p, c, time.Now())
+	if number(t, c.db, `SELECT COUNT(*) FROM members WHERE name = 'api' AND session_id = 'sess-api'
+		AND state = 'add_failed' AND retire_step >= ?`, retireArchived) != 1 {
+		t.Fatal("the inherited checkout prevented immediate interrupted-child cleanup")
+	}
+	want := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive}
+	if !slices.Equal(host.retired, want) {
+		t.Fatalf("shared recovery host calls = %v, want %v", host.retired, want)
+	}
+}
+
+func testReconcileExternalCascade(t *testing.T) {
+	t.Parallel()
+	for _, archived := range []bool{true, false} {
+		label := "deleted"
+		if archived {
+			label = "archived"
+		}
+		t.Run("Should retire helpers of a "+label+" member", func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			addLiveReconcileMember(t, c, id)
+			applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id, added_by)
+				VALUES (?, 'helper', 'helper', 'live', 'sess-helper', 'api')`, id)
+			rows := []contracts.AnnotatedSessionSummary{
+				snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+				snapshot(id, "sess-helper", roleMember, "helper", "working"),
+			}
+			if archived {
+				member := snapshot(id, "sess-api", roleMember, "api", "stopped")
+				member.Archived = true
+				rows = append(rows, member)
+			}
+			setReconcileCatalog(t, host, rows...)
+			stops, archives := 0, 0
+			host.onRequest = func(method sdk.HostAPIMethod, args, _ any) (bool, error) {
+				switch method {
+				case sdk.HostAPIMethodSessionsStop:
+					stops++
+				case sdk.HostAPIMethodSessionsArchive:
+					archives++
+				default:
+					return false, nil
+				}
+				if lifecycleTargetID(t, args) != "sess-helper" {
+					t.Fatalf("unexpected lifecycle call %s: %#v", method, args)
+				}
+				if method == sdk.HostAPIMethodSessionsArchive && archives == 1 {
+					return true, errInterrupted
+				}
+				return true, nil
+			}
+			now := time.Now()
+			err := p.reconcileWorkspace(t.Context(), c.workspace, host, now, nil)
+			if !errors.Is(err, errInterrupted) ||
+				number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retiring'") != 2 {
+				t.Fatalf("first cascade did not retain progress: %v", err)
+			}
+			requireReconciliation(t, p, c, now.Add(time.Minute))
+			if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 ||
+				stops != 1 || archives != 2 {
+				t.Fatalf("retried cascade stopped %d times and archived %d times", stops, archives)
+			}
+		})
+	}
+}
+
+func testReconcileExpiredCheckout(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"", "worktree_not_found", "worktree_dirty_requires_force"} {
+		t.Run("Should settle "+firstNonempty(code, "removed"), func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			host.childErr = errInterrupted
+			_, err := p.add(t.Context(), c, addInput{
+				Name: "api", Assignment: "API", Brief: "Start the API", Workspace: checkoutOwn, RequestID: "api",
+			})
+			if !errors.Is(err, errInterrupted) || len(host.creates) != 1 || host.creates[0].Worktree == nil {
+				t.Fatalf("missing interrupted checkout intent: %v", err)
+			}
+			checkout := host.creates[0].Worktree.ID
+			setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+			removals := 0
+			host.onRequest = func(method sdk.HostAPIMethod, args, result any) (bool, error) {
+				switch method {
+				case sdk.HostAPIMethodWorktreesRemove:
+					removals++
+					params := args.(contracts.WorktreesRemoveParams)
+					if params.WorkspaceID != c.workspace || params.WorktreeID != checkout ||
+						params.LandedIn == nil || params.LandedIn.SessionID != "sess-lead" {
+						t.Fatalf("expired checkout removal = %#v", params)
+					}
+					if code != "" {
+						return true, hostFailure(code, "")
+					}
+					result.(*contracts.WorktreesRemoveResult).Removed = true
+				case sdk.HostAPIMethodWorktreesGet:
+					result.(*contracts.WorktreesGetResult).Path = "/retained"
+				default:
+					return false, nil
+				}
+				return true, nil
+			}
+			now := time.Now().Add(addTimeout)
+			requireReconciliation(t, p, c, now)
+			requireReconciliation(t, p, c, now.Add(time.Minute))
+			if removals != 1 || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'add_failed'") != 1 {
+				t.Fatalf("expired reservation did not settle once, removals = %d", removals)
+			}
+			want := 0
+			if code == "worktree_dirty_requires_force" {
+				want = 1
+			}
+			if number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM members WHERE worktree_path = '/retained' AND worktree_kept_reason = ?",
+				code,
+			) != want {
+				t.Fatalf("retained checkout was recorded incorrectly for %q", code)
+			}
+		})
+	}
+}
+
+func TestReconcileTurnSpans(t *testing.T) {
+	t.Parallel()
+	t.Run("Should persist a completed turn and its cursor between snapshots", func(t *testing.T) {
+		t.Parallel()
+		_, c, id, _ := reconciliationFixture(t)
+		now := time.Now()
+		events := []contracts.SessionEvent{
+			{Sequence: 2, TurnID: "turn-1", Type: "user_message", Timestamp: now},
+			{Sequence: 5, TurnID: "turn-1", Type: "done", Timestamp: now.Add(time.Second),
+				Data: map[string]any{"prompt_stop_reason": "end_turn"}},
+		}
+		if err := storeTurnEventPage(t.Context(), c.db, id, roleLead, 0, events); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, "SELECT events_cursor FROM members WHERE kind = 'lead'") != 5 ||
+			number(t, c.db, `SELECT COUNT(*) FROM turn_spans WHERE turn_id = 'turn-1'
+				AND started_at IS NOT NULL AND ended_at IS NOT NULL AND end_reason = 'end_turn'`) != 1 {
+			t.Fatal("turn span and cursor did not commit together")
+		}
+	})
+}
+
+func testReconcileFinishSaga(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-api", roleMember, "api", "stopped"))
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		return method == sdk.HostAPIMethodSessionsArchive, errInterrupted
+	}
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Original final summary"}); err == nil {
+		t.Fatal("archive fault did not interrupt finish")
+	}
+	host.onRequest = nil
+	requireReconciliation(t, p, c, time.Now())
+	requireReconciliation(t, p, c, time.Now())
+	assertReconcileState(t, c.db, id, stateFinished)
+	want := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive}
+	if !slices.Equal(host.retired, want) ||
+		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%Original final summary%'") != 1 {
+		t.Fatalf("finish replay repeated or skipped a lifecycle step: %v", host.retired)
+	}
+}

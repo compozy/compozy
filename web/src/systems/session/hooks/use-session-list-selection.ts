@@ -10,7 +10,7 @@ import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-act
 import { useSessionListBulkSelection } from "./use-session-list-bulk-selection";
 import { useSessionSubagentActions } from "./use-session-subagent-actions";
 import { subagentSelectionRegistryLogic } from "../stores/subagent-selection-registry-store";
-import type { SessionFoldSet } from "../lib/session-sidebar-scope";
+import type { SessionThreadFoldSet } from "../lib/session-sidebar-scope";
 
 /**
  * The list's one bulk selection. A flat list selects its own catalog in its
@@ -25,7 +25,7 @@ export function useSessionListSelection(input: {
   /** The flat list's sessions, visible threads, and folder layout. */
   sessions: readonly SessionPayload[];
   visibleThreads: readonly SessionThreadModel[];
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   layout?: SessionListLayout;
   sessionActions: SessionLifecycleActionHandlers;
 }) {

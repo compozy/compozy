@@ -8,6 +8,7 @@ import (
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
@@ -26,6 +27,12 @@ func (h *HostAPIHandler) Handle(
 	}
 
 	method = strings.TrimSpace(method)
+	if replacement, isRetired := retired.Lookup(retired.HostMethod, method); isRetired {
+		return nil, hostAPIRetiredRPCError(&ErrHostAPIRetiredError{
+			Method:      method,
+			Replacement: replacement,
+		})
+	}
 	handler, ok := h.methods[method]
 	if !ok {
 		return nil, methodNotFoundRPCError(method)
@@ -39,14 +46,23 @@ func (h *HostAPIHandler) Handle(
 		return nil, rpcCapabilityDenied(err)
 	}
 	limiter := h.limiter
+	hostCtx := withHostAPIExtensionName(ctx, extName)
+	rateKey := extName
 	if method == string(extensioncontract.HostAPIMethodViewPatch) {
 		limiter = h.viewLimiter
+		rateKey = h.viewHostAPIRateKey(hostCtx, extName, params)
+	} else if _, scoped := h.workspaceRateScopes[extName]; scoped {
+		if binding, defined := HostAPIWorkspaceBindingFor(
+			extensioncontract.HostAPIMethod(method),
+		); defined &&
+			binding != HostAPIWorkspaceBindingNone {
+			rateKey = h.workspaceHostAPIRateKey(hostCtx, extName, params)
+		}
 	}
-	if err := limiter.Allow(extName, method); err != nil {
+	if err := limiter.Allow(rateKey, method); err != nil {
 		return nil, normalizeHostAPIRPCError(method, err)
 	}
 
-	hostCtx := withHostAPIExtensionName(ctx, extName)
 	params, err := h.bindWorkspaceScopedParams(hostCtx, method, params)
 	if err != nil {
 		return nil, normalizeHostAPIRPCError(method, err)
@@ -66,11 +82,18 @@ func (h *HostAPIHandler) HandleMethod(method string) subprocess.HandlerFunc {
 	}
 }
 
-// MethodHandlers returns the subprocess-compatible handler set for every Host API method.
+// MethodHandlers returns the subprocess-compatible handler set for every Host API method,
+// including retired Task Host API methods so they return host_api_retired over real transport.
 func (h *HostAPIHandler) MethodHandlers() map[string]subprocess.HandlerFunc {
-	out := make(map[string]subprocess.HandlerFunc, len(h.methods))
+	retiredMethods := retired.Names(retired.HostMethod)
+	out := make(map[string]subprocess.HandlerFunc, len(h.methods)+len(retiredMethods))
 	for method := range h.methods {
 		out[method] = h.HandleMethod(method)
+	}
+	for _, method := range retiredMethods {
+		if _, exists := out[method]; !exists {
+			out[method] = h.HandleMethod(method)
+		}
 	}
 	return out
 }

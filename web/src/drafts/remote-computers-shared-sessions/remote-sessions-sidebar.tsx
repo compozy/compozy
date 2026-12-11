@@ -1,9 +1,12 @@
+import { useEffect, useRef, type ReactNode } from "react";
+
 import { Button, cn, Eyebrow, SearchInput } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import type { RemoteSessionRowEntry } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
 import { SessionListToolbar } from "@/systems/session/components/session-list/session-list-toolbar";
+import type { SessionListShelf } from "@/systems/session/lib/session-list-shelf";
 import { SessionListTotals } from "@/systems/session/components/session-list/session-list-totals";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
@@ -34,6 +37,12 @@ export interface RemoteSessionsSidebarProps {
   perComputerMore?: readonly PerComputerPaginationBlock[];
   onNewSession?: () => void;
   onOpenSearch?: () => void;
+  /** Names this computer's group (a hosted tab's computer, or the Mac a screen shows). */
+  localName?: string;
+  /** Trailing content of a row, e.g. its `…` menu. */
+  renderRowEnd?: (entry: RemoteSessionRowEntry) => ReactNode;
+  /** The shelf the toolbar shows as on; `archive` lists the archived sessions. */
+  shelf?: SessionListShelf;
 }
 
 /**
@@ -51,8 +60,18 @@ export function RemoteSessionsSidebar({
   failedComputers = [],
   perComputerMore = [],
   onNewSession,
+  localName,
+  renderRowEnd,
+  shelf = "active",
 }: RemoteSessionsSidebarProps) {
-  const sidebar = useRemoteSessionsSidebar(sessions, initialGroupBy);
+  const sidebar = useRemoteSessionsSidebar(sessions, initialGroupBy, localName);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeSessionId) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [activeSessionId, sidebar.groupBy]);
 
   return (
     <aside
@@ -74,11 +93,9 @@ export function RemoteSessionsSidebar({
         onGroupByChange={next => sidebar.setGroupBy(next === "project" ? "project" : "none")}
         onNewSession={() => onNewSession?.()}
         onShelfChange={() => undefined}
-        onShowAutomationChange={() => undefined}
         onShowEmptyProjectsChange={() => undefined}
         onSortChange={() => undefined}
-        shelf="active"
-        showAutomation={false}
+        shelf={shelf}
         showEmptyProjects={false}
         sort="created"
         testIdPrefix="remote-rail"
@@ -94,7 +111,10 @@ export function RemoteSessionsSidebar({
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pt-0.5 pb-2">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pt-0.5 pb-2"
+        ref={listRef}
+      >
         {sidebar.groupBy === "none" ? (
           <div className="flex flex-col gap-0.5">
             {sidebar.filtered.map(entry => (
@@ -103,6 +123,7 @@ export function RemoteSessionsSidebar({
                 entry={entry}
                 key={entry.id}
                 onSelect={() => onSelectSession?.(entry)}
+                end={renderRowEnd?.(entry)}
               />
             ))}
           </div>
@@ -161,6 +182,7 @@ export function RemoteSessionsSidebar({
                           hideProject
                           key={entry.id}
                           onSelect={() => onSelectSession?.(entry)}
+                          end={renderRowEnd?.(entry)}
                         />
                       ))}
                     </div>

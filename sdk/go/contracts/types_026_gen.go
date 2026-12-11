@@ -2,9 +2,42 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
-type ToolsetID string
+type TranscriptNodeType string
+
+const (
+	TranscriptNodeTypeCard      TranscriptNodeType = "card"
+	TranscriptNodeTypeStack     TranscriptNodeType = "stack"
+	TranscriptNodeTypeText      TranscriptNodeType = "text"
+	TranscriptNodeTypeMarkdown  TranscriptNodeType = "markdown"
+	TranscriptNodeTypeBadge     TranscriptNodeType = "badge"
+	TranscriptNodeTypeMetadata  TranscriptNodeType = "metadata"
+	TranscriptNodeTypeTable     TranscriptNodeType = "table"
+	TranscriptNodeTypeStat      TranscriptNodeType = "stat"
+	TranscriptNodeTypeProgress  TranscriptNodeType = "progress"
+	TranscriptNodeTypeImage     TranscriptNodeType = "image"
+	TranscriptNodeTypeActions   TranscriptNodeType = "actions"
+	TranscriptNodeTypeChart     TranscriptNodeType = "chart"
+	TranscriptNodeTypeBreakdown TranscriptNodeType = "breakdown"
+	TranscriptNodeTypeList      TranscriptNodeType = "list"
+	TranscriptNodeTypeTimeline  TranscriptNodeType = "timeline"
+	TranscriptNodeTypeGallery   TranscriptNodeType = "gallery"
+	TranscriptNodeTypeDraft     TranscriptNodeType = "draft"
+	TranscriptNodeTypeSources   TranscriptNodeType = "sources"
+	TranscriptNodeTypeChoice    TranscriptNodeType = "choice"
+)
+
+type TranscriptOrigin string
+
+const (
+	TranscriptOriginTool    TranscriptOrigin = "tool"
+	TranscriptOriginAgent   TranscriptOrigin = "agent"
+	TranscriptOriginPreview TranscriptOrigin = "preview"
+)
 
 type Trigger struct {
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
@@ -174,6 +207,17 @@ type ViewCloseRequest struct {
 	Reason      string      `json:"reason,omitempty"`
 }
 
+type ViewCollection struct {
+	From     string            `json:"from"`
+	Block    string            `json:"block"`
+	Op       ViewCollectionOp  `json:"op"`
+	Items    []json.RawMessage `json:"items"`
+	FirstSeq *int64            `json:"first_seq,omitempty"`
+	LastSeq  *int64            `json:"last_seq,omitempty"`
+}
+
+type ViewCollectionOp string
+
 type ViewEvent struct {
 	ViewSession  string        `json:"view_session"`
 	Handler      string        `json:"handler"`
@@ -186,23 +230,34 @@ type ViewEvent struct {
 }
 
 type ViewFrame struct {
-	ViewSession string       `json:"view_session"`
-	Revision    string       `json:"revision"`
-	InReplyTo   int64        `json:"in_reply_to,omitempty"`
-	Generation  uint64       `json:"generation"`
-	Payload     *ViewPayload `json:"payload,omitempty"`
-	Patch       *ViewPatch   `json:"patch,omitempty"`
-	Effects     []Effect     `json:"effects,omitempty"`
-	Handlers    []string     `json:"handlers"`
+	ViewSession string           `json:"view_session"`
+	Revision    string           `json:"revision"`
+	InReplyTo   int64            `json:"in_reply_to,omitempty"`
+	Generation  uint64           `json:"generation"`
+	Payload     *ViewPayload     `json:"payload,omitempty"`
+	Patch       *ViewPatch       `json:"patch,omitempty"`
+	Collection  *ViewCollection  `json:"collection,omitempty"`
+	Resync      bool             `json:"resync,omitempty"`
+	Effects     []Effect         `json:"effects,omitempty"`
+	Handlers    []string         `json:"handlers"`
+	Block       *TranscriptBlock `json:"block,omitempty"`
 }
 
 type ViewOpenRequest struct {
-	ViewSession string         `json:"view_session"`
-	View        string         `json:"view"`
-	ProfileLens ProfileLens    `json:"profile_lens"`
-	Workspace   WorkspaceID    `json:"workspace"`
-	Client      ClientID       `json:"client"`
-	Args        map[string]any `json:"args,omitempty"`
+	Session      *PanelSessionContext   `json:"session,omitempty"`
+	Host         *PanelHostCapabilities `json:"host,omitempty"`
+	ViewSession  string                 `json:"view_session"`
+	View         string                 `json:"view"`
+	ProfileLens  ProfileLens            `json:"profile_lens"`
+	Workspace    WorkspaceID            `json:"workspace"`
+	Client       ClientID               `json:"client"`
+	Args         map[string]any         `json:"args,omitempty"`
+	Capabilities []string               `json:"capabilities,omitempty"`
+	Surface      ViewSurface            `json:"surface,omitempty"`
+	Component    string                 `json:"component,omitempty"`
+	Props        json.RawMessage        `json:"props,omitempty"`
+	BlockID      string                 `json:"block_id,omitempty"`
+	SessionID    string                 `json:"session_id,omitempty"`
 }
 
 type ViewPatch struct {
@@ -213,6 +268,7 @@ type ViewPatch struct {
 }
 
 type ViewPayload struct {
+	Panel    *Panel      `json:"panel,omitempty"`
 	View     string      `json:"view"`
 	Chrome   *ViewChrome `json:"chrome,omitempty"`
 	Sections []Section   `json:"sections,omitempty"`
@@ -223,44 +279,6 @@ type ViewPayload struct {
 	Grid     *GridBody   `json:"grid,omitempty"`
 }
 
+type ViewSurface string
+
 type Visibility string
-
-type WindowManagerActor struct {
-	Kind string `json:"kind,omitempty"`
-	ID   string `json:"id,omitempty"`
-}
-
-type WindowManagerChanges struct {
-	TabIDs         []string `json:"tab_ids,omitempty"`
-	TabSplit       []string `json:"tab_split,omitempty"`
-	TabUnsplit     []string `json:"tab_unsplit,omitempty"`
-	DesktopIDs     []string `json:"desktop_ids,omitempty"`
-	WindowIDs      []string `json:"window_ids,omitempty"`
-	GroupIDs       []string `json:"group_ids,omitempty"`
-	NodeIDs        []string `json:"node_ids,omitempty"`
-	ClientIDs      []string `json:"client_ids,omitempty"`
-	StackGrouped   []string `json:"stack_grouped,omitempty"`
-	StackUngrouped []string `json:"stack_ungrouped,omitempty"`
-}
-
-type WindowManagerDesktopCreatedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
-type WindowManagerDesktopDeletedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}

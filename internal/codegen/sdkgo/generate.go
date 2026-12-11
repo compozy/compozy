@@ -1,12 +1,16 @@
 package sdkgo
 
 import (
+	_ "embed"
 	"fmt"
 	"maps"
 	"slices"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 )
+
+//go:embed panel_json.go.tmpl
+var panelJSON []byte
 
 // Result is the complete deterministic Go SDK contract tree.
 type Result struct {
@@ -50,6 +54,11 @@ func Generate() (Result, error) {
 		if err := generator.addNamed(spec.Result); err != nil {
 			return Result{}, err
 		}
+		if spec.AlternateResult.Name != "" {
+			if err := generator.addNamed(spec.AlternateResult); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	for _, spec := range hookSpecs {
 		if err := generator.addNamed(spec.Payload); err != nil {
@@ -64,8 +73,9 @@ func Generate() (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	files := make(map[string][]byte, len(typeFiles)+5)
+	files := make(map[string][]byte, len(typeFiles)+6)
 	maps.Copy(files, typeFiles)
+	files["panel_json_gen.go"] = panelJSON
 	renderers := map[string]func() ([]byte, error){
 		"host_methods_gen.go":   func() ([]byte, error) { return renderHostMethods(hostSpecs) },
 		"host_contracts_gen.go": func() ([]byte, error) { return renderHostContracts(hostSpecs) },

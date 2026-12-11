@@ -276,7 +276,8 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		}
 	})
 
-	// Registry details must remain readable for cleanup without loading missing project files.
+	// Invariant: a missing root omits profile providers without reporting a resolver failure.
+	// Owner: workspace detail HTTP projection. Suite: TestWorkspaceHandlersDelegateToService.
 	t.Run("Should retain missing workspace details and sessions", func(t *testing.T) {
 		t.Parallel()
 		fixture, workspace, _, _, _, _, _, _ := setup(t)
@@ -286,13 +287,20 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceRootMissing
 			},
 		}
-		response := performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID, nil)
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/workspaces/"+workspace.ID+"?include_profile_providers=true",
+			nil,
+		)
 		if response.Code != http.StatusOK {
 			t.Fatalf("missing workspace = %d %s", response.Code, response.Body)
 		}
 		var payload contract.WorkspaceDetailPayload
 		testutil.DecodeJSONResponse(t, response, &payload)
-		if !payload.Workspace.RootMissing || len(payload.Sessions) != 1 || len(payload.Agents) != 0 {
+		if !payload.Workspace.RootMissing || len(payload.Sessions) != 1 || len(payload.Agents) != 0 ||
+			payload.ProfileProviders != nil || payload.ProfileProvidersUnavailable {
 			t.Fatalf("missing details = %#v", payload)
 		}
 	})
@@ -302,9 +310,23 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 
 		fixture, workspace, resolved, _, _, _, _, _ := setup(t)
 		resolved.WorkspaceID = "metadata-alpha"
+		var refuseProfileProviders bool
 		fixture.Handlers.Workspaces = testutil.StubWorkspaceService{
 			ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) { return resolved, nil },
 			GetFn:     func(context.Context, string) (workspacepkg.Workspace, error) { return workspace, nil },
+			ResolveForProfileFn: func(_ context.Context, id, profile string) (workspacepkg.ResolvedWorkspace, error) {
+				if id != workspace.ID || profile != "marketing" {
+					t.Fatalf("resolve provider scope = %q, %q", id, profile)
+				}
+				if refuseProfileProviders {
+					return workspacepkg.ResolvedWorkspace{}, fmt.Errorf("profile config unavailable")
+				}
+				profileWorkspace := resolved
+				profileWorkspace.Config.Providers = map[string]compozyconfig.ProviderConfig{
+					"marketing-runtime": {Command: "marketing-runtime --acp"},
+				}
+				return profileWorkspace, nil
+			},
 		}
 		fixture.Handlers.Profiles = sessionProfileServiceStub{}
 		fixture.Handlers.Sessions = &testutil.StubSessionManager{
@@ -320,14 +342,21 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				return []*session.Info{own, other}, nil
 			},
 		}
+		// Invariant: profile providers are opt-in and an overlay failure preserves workspace detail.
+		// Owner: HTTP workspace detail. Suite: TestWorkspaceHandlersDelegateToService.
 		for _, scope := range []struct {
-			name, query string
-			want        []string
+			name, query      string
+			want             []string
+			profileProviders bool
+			refuse           bool
 		}{
-			{"Should include all profile owners", "?all_profiles=true", []string{"other-profile", "own"}},
-			{"Should select only the named profile", "?profile=marketing", []string{"other-profile"}},
+			{"Should include all profile owners", "?all_profiles=true", []string{"other-profile", "own"}, false, false},
+			{"Should scope sessions and keep default providers", "?profile=marketing", []string{"other-profile"}, false, false},
+			{"Should add profile providers on request", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, true, false},
+			{"Should omit unavailable profile providers", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, false, true},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
+				refuseProfileProviders = scope.refuse
 				response := performRequest(
 					t,
 					fixture.Engine,
@@ -340,6 +369,34 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				}
 				var payload contract.WorkspaceDetailPayload
 				testutil.DecodeJSONResponse(t, response, &payload)
+				hasProvider := func(name string) bool {
+					return slices.ContainsFunc(
+						payload.Providers,
+						func(provider contract.SessionProviderOptionPayload) bool {
+							return provider.Name == name
+						},
+					)
+				}
+				if !hasProvider("alpha") || hasProvider("marketing-runtime") {
+					t.Fatalf("provider options = %#v, want alpha", payload.Providers)
+				}
+				if payload.ProfileProvidersUnavailable != scope.refuse {
+					t.Fatalf(
+						"profile provider projection failure flag = %t, want %t",
+						payload.ProfileProvidersUnavailable,
+						scope.refuse,
+					)
+				}
+				if scope.profileProviders {
+					if payload.ProfileProviders == nil || !slices.ContainsFunc(
+						*payload.ProfileProviders,
+						func(provider contract.SessionProviderOptionPayload) bool { return provider.Name == "marketing-runtime" },
+					) {
+						t.Fatalf("profile providers = %v, want marketing-runtime", payload.ProfileProviders)
+					}
+				} else if payload.ProfileProviders != nil {
+					t.Fatalf("profile providers = %v, want omitted", *payload.ProfileProviders)
+				}
 				ids := make([]string, 0, len(payload.Sessions))
 				for _, item := range payload.Sessions {
 					ids = append(ids, item.ID)

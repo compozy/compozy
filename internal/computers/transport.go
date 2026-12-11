@@ -40,10 +40,11 @@ const (
 )
 
 type tunnel struct {
-	mux       *yamux.Session
-	socket    *websocket.Conn
-	transport *http.Transport
-	once      sync.Once
+	mux           *yamux.Session
+	socket        *websocket.Conn
+	transport     *http.Transport
+	moveTransport *http.Transport
+	once          sync.Once
 }
 
 type connection struct {
@@ -166,7 +167,7 @@ func multiplexTunnel(inner net.Conn, socket *websocket.Conn) (*tunnel, error) {
 	if err != nil {
 		return nil, errors.Join(err, socket.CloseNow())
 	}
-	return &tunnel{mux: mux, socket: socket, transport: &http.Transport{
+	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -175,7 +176,11 @@ func multiplexTunnel(inner net.Conn, socket *websocket.Conn) (*tunnel, error) {
 		},
 		DisableKeepAlives: true, DisableCompression: true, ResponseHeaderTimeout: headerTimeout,
 		MaxConnsPerHost: 128, MaxResponseHeaderBytes: maxTunnelResponse,
-	}}, nil
+	}
+	// Move peers have a controller-owned deadline that includes the target setup allowance.
+	moveTransport := transport.Clone()
+	moveTransport.ResponseHeaderTimeout = 0
+	return &tunnel{mux: mux, socket: socket, transport: transport, moveTransport: moveTransport}, nil
 }
 
 func (t *tunnel) close() {
@@ -187,6 +192,7 @@ func (t *tunnel) close() {
 			slog.Debug("Could not close the remote tunnel multiplexer", "error", err)
 		}
 		t.transport.CloseIdleConnections()
+		t.moveTransport.CloseIdleConnections()
 	})
 }
 

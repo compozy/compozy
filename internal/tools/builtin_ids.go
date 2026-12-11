@@ -52,7 +52,14 @@ const (
 	// ToolIDSessionReparent nests a top-level user session under another session, or detaches it.
 	ToolIDSessionReparent ToolID = "compozy__session_reparent"
 	// ToolIDSessionMoveToProfile copies a stopped user session into another profile and archives it.
-	ToolIDSessionMoveToProfile ToolID = "compozy__session_move_to_profile"
+	ToolIDSessionMoveToProfile               ToolID = "compozy__session_move_to_profile"
+	ToolIDSessionComputerMoveStart           ToolID = "compozy__session_computer_move_start"
+	ToolIDSessionComputerMoveReleaseCheckout ToolID = "compozy__session_computer_move_release_checkout"
+	ToolIDSessionComputerMoveStatus          ToolID = "compozy__session_computer_move_status"
+	ToolIDSessionComputerMovePropose         ToolID = "compozy__session_computer_move_propose"
+	ToolIDSessionComputerMoveConfirm         ToolID = "compozy__session_computer_move_confirm"
+	ToolIDSessionComputerMoveCancel          ToolID = "compozy__session_computer_move_cancel"
+
 	// ToolIDSessionFolderList lists one workspace's session folders.
 	ToolIDSessionFolderList ToolID = "compozy__session_folder_list"
 	// ToolIDSessionFolderCreate creates one session folder.
@@ -208,58 +215,6 @@ const (
 	ToolIDAccountStatus       ToolID = "compozy__account_status"
 	ToolIDAccountDeviceList   ToolID = "compozy__account_device_list"
 	ToolIDAccountDeviceRename ToolID = "compozy__account_device_rename"
-	// ToolIDTaskList lists task summaries through the task service.
-	ToolIDTaskList ToolID = "compozy__task_list"
-	// ToolIDTaskRead reads one task view through the task service.
-	ToolIDTaskRead ToolID = "compozy__task_read"
-	// ToolIDTaskCreate creates one root task through the task service.
-	ToolIDTaskCreate ToolID = "compozy__task_create"
-	// ToolIDTaskChildCreate creates one child task through the task service.
-	ToolIDTaskChildCreate ToolID = "compozy__task_child_create"
-	// ToolIDTaskUpdate updates one task through the task service.
-	ToolIDTaskUpdate ToolID = "compozy__task_update"
-	// ToolIDTaskCancel cancels one task through the task service.
-	ToolIDTaskCancel ToolID = "compozy__task_cancel"
-	// ToolIDTaskBlock creates one runtime-declared task block.
-	ToolIDTaskBlock ToolID = "compozy__task_block"
-	// ToolIDTaskUnblock clears one runtime-declared task block.
-	ToolIDTaskUnblock ToolID = "compozy__task_unblock"
-	// ToolIDTaskBlocks lists runtime-declared task blocks.
-	ToolIDTaskBlocks ToolID = "compozy__task_blocks"
-	// ToolIDTaskRecover clears task-level needs_attention state.
-	ToolIDTaskRecover ToolID = "compozy__task_recover"
-	// ToolIDTaskRunList lists task runs through the task service.
-	ToolIDTaskRunList ToolID = "compozy__task_run_list"
-	// ToolIDTaskRunResult pages one task-run result through the task service.
-	ToolIDTaskRunResult ToolID = "compozy__task_run_result"
-	// ToolIDTaskRunReviewRequest requests a review for one terminal task run.
-	ToolIDTaskRunReviewRequest ToolID = "compozy__task_run_review_request"
-	// ToolIDTaskRunReviewList lists task-run reviews through the task service.
-	ToolIDTaskRunReviewList ToolID = "compozy__task_run_review_list"
-	// ToolIDTaskRunReviewShow reads one task-run review through the task service.
-	ToolIDTaskRunReviewShow ToolID = "compozy__task_run_review_show"
-	// ToolIDTaskExecutionProfileGet reads one task execution profile.
-	ToolIDTaskExecutionProfileGet ToolID = "compozy__task_execution_profile_get"
-	// ToolIDTaskExecutionProfileSet updates one task execution profile.
-	ToolIDTaskExecutionProfileSet ToolID = "compozy__task_execution_profile_set"
-	// ToolIDTaskWorktreePolicySet updates only one task execution profile's worktree policy.
-	ToolIDTaskWorktreePolicySet ToolID = "compozy__task_worktree_policy_set"
-	// ToolIDTaskExecutionProfileDelete removes one task execution profile.
-	ToolIDTaskExecutionProfileDelete ToolID = "compozy__task_execution_profile_delete"
-	// ToolIDTaskFanOutRuns creates designated sibling task runs.
-	ToolIDTaskFanOutRuns ToolID = "compozy__task_fanout_runs"
-	// ToolIDTaskRunClaimNext claims the next run for the caller session.
-	ToolIDTaskRunClaimNext ToolID = "compozy__task_run_claim_next"
-	// ToolIDTaskRunHeartbeat extends the caller session's active run lease.
-	ToolIDTaskRunHeartbeat ToolID = "compozy__task_run_heartbeat"
-	// ToolIDTaskRunComplete completes the caller session's active run lease.
-	ToolIDTaskRunComplete ToolID = "compozy__task_run_complete"
-	// ToolIDTaskRunFail fails the caller session's active run lease.
-	ToolIDTaskRunFail ToolID = "compozy__task_run_fail"
-	// ToolIDTaskRunRelease releases the caller session's active run lease.
-	ToolIDTaskRunRelease ToolID = "compozy__task_run_release"
-	// ToolIDTaskRunReviewSubmit submits the caller session's bound task-run review verdict.
-	ToolIDTaskRunReviewSubmit ToolID = "compozy__task_run_review_submit"
 	// ToolIDConfigShow shows the redacted effective config.
 	ToolIDConfigShow ToolID = "compozy__config_show"
 	// ToolIDConfigList lists redacted effective config entries.
@@ -376,10 +331,6 @@ const (
 	ToolsetIDToolApprovals ToolsetID = "compozy__tool_approvals"
 	// ToolsetIDClarify exposes the session-scoped human clarification tool.
 	ToolsetIDClarify ToolsetID = "compozy__clarify"
-	// ToolsetIDTasks groups bounded task tools.
-	ToolsetIDTasks ToolsetID = "compozy__tasks"
-	// ToolsetIDAutonomy groups session-bound task-run autonomy tools.
-	ToolsetIDAutonomy ToolsetID = "compozy__autonomy"
 	// ToolsetIDSessions groups runtime session tools.
 	ToolsetIDSessions ToolsetID = "compozy__sessions"
 	// ToolsetIDAuthoredContext groups managed Soul/Heartbeat read and wake tools.

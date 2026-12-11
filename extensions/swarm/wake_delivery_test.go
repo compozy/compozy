@@ -1,0 +1,717 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+func TestMessageWakes(t *testing.T) {
+	t.Parallel()
+	t.Run("Should coalesce mentions until a read and report retired targets", testCoalescedWakes)
+	t.Run("Should wake the lead from the original member invocation for urgent reports", testReportWakes)
+	t.Run("Should reserve one wake for concurrent mentions", testConcurrentWakes)
+	t.Run("Should keep queued wakes through working notices and settle terminal prompt states", testWakeStatus)
+	t.Run("Should recover a pending wake without prompting the member", testWakeStartup)
+}
+
+func testCoalescedWakes(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "old")
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'old'")
+	for i := range 3 {
+		post := requirePost(t, c, postInput{Text: "@api @old Check", RequestID: fmt.Sprint(i)})
+		if !slices.Equal(post.Woken, []string{"api"}) ||
+			!slices.Equal(post.NotWoken, []wakeOutcome{{"old", "retired"}}) {
+			t.Fatalf("post %d = %#v", i, post)
+		}
+	}
+	api := memberCall(c, "api")
+	if len(host.prompts) != 1 || number(t, c.db, "SELECT COUNT(*) FROM outbox") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 1 {
+		t.Fatalf("prompts = %d or reservation was not coalesced", len(host.prompts))
+	}
+	page, err := read(t.Context(), api, readInput{})
+	if err != nil || len(page.Messages) != 4 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed'") != 1 {
+		t.Fatalf("read = %#v, %v", page, err)
+	}
+	requirePost(t, c, postInput{Text: "@api Another", RequestID: "new"})
+	if len(host.prompts) != 2 || !strings.Contains(host.prompts[1].Message, "from #5 (from: lead)") {
+		t.Fatalf("new wake = %#v", host.prompts)
+	}
+}
+
+func testReportWakes(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{kindNote, kindBlocked, kindError, kindDone} {
+		t.Run("Should handle "+kind, func(t *testing.T) {
+			t.Parallel()
+			c, _, host := messageFixture(t, "api")
+			api := memberCall(c, "api")
+			var err error
+			if kind == kindDone {
+				_, err = done(t.Context(), api, doneInput{Summary: "Work summary", RequestID: "report"})
+			} else {
+				_, err = post(t.Context(), api, postInput{Text: "Work summary", Kind: kind, RequestID: "report"})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == kindNote {
+				if len(host.prompts) != 0 {
+					t.Fatal("a plain note woke the lead")
+				}
+				return
+			}
+			if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
+				host.prompts[0].InvocationID != api.invocation ||
+				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE reason = 'report'") != 1 {
+				t.Fatalf("report prompts = %#v", host.prompts)
+			}
+		})
+	}
+}
+
+func testConcurrentWakes(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			r, err := post(t.Context(), c, postInput{Text: "@api Work", RequestID: fmt.Sprint(i)})
+			if err != nil || !slices.Equal(r.Woken, []string{"api"}) {
+				t.Errorf("post %d = %#v, %v", i, r, err)
+			}
+		})
+	}
+	wg.Wait()
+	if len(host.prompts) != 1 || number(t, c.db, "SELECT COUNT(*) FROM outbox") != 1 {
+		t.Fatalf("concurrent prompts = %d", len(host.prompts))
+	}
+}
+
+func testWakeStatus(t *testing.T) {
+	t.Parallel()
+	for _, terminal := range []contracts.PromptAdmissionState{"completed", "failed", "canceled"} {
+		t.Run("Should consume a "+string(terminal)+" wake", func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "q1"}, nil
+			}
+			promptState := contracts.PromptAdmissionState("queued")
+			host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+				return contracts.SessionPromptStatusResult{State: promptState, QueueEntryID: "q1"}, nil
+			}
+			requirePost(t, c, postInput{Text: "@api One", RequestID: "one"})
+			// The notice for an older working turn is only a signal to read this prompt's state.
+			if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+				t.Fatal(err)
+			}
+			requirePost(t, c, postInput{Text: "@api Two", RequestID: "two"})
+			if len(host.prompts) != 1 {
+				t.Fatalf("queued wake was replaced after a working notice: %v", host.prompts)
+			}
+			promptState = terminal
+			if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+				t.Fatal(err)
+			}
+			requirePost(t, c, postInput{Text: "@api Three", RequestID: "three"})
+			if len(host.prompts) != 2 || number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed'") != 1 {
+				t.Fatalf("new wake did not follow terminal status: %v", host.prompts)
+			}
+		})
+	}
+}
+
+func testWakeStartup(t *testing.T) {
+	t.Parallel()
+	p, c, host := newTestSwarm(t)
+	p.stores = &stores{
+		paths: config.HomePaths{ExtensionDataRoot: t.TempDir()}, profile: "00000000000000000000000000",
+		opened: map[string]*swarmStore{},
+	}
+	db, err := p.stores.open(t.Context(), c.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.db = db
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, db, `INSERT INTO members (swarm_id,name,kind,state,session_id)
+		VALUES (?,'api','member','live','sess-api')`, id)
+	err = db.write(t.Context(), func(tx *sql.Tx) error {
+		_, err := reserveWake(t.Context(), tx, actor{swarmID: id, role: roleLead}, stateOpen, "api", "mention", 0)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.stores.close(); err != nil {
+		t.Fatal(err)
+	}
+	p.stores = &stores{paths: p.stores.paths, profile: p.stores.profile, opened: map[string]*swarmStore{}}
+	t.Cleanup(func() {
+		if err := p.stores.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	host.annotations["sess-api"] = contracts.SessionAnnotationPayload{
+		Namespace: Name,
+		Key:       id,
+		Kind:      roleMember,
+		Name:      "api",
+	}
+	for range 2 {
+		if err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.db, err = p.stores.open(t.Context(), c.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := readStatus(t.Context(), c.db, id)
+	if err != nil || result.Wakes.Lost != 0 || result.Wakes.Outstanding != 0 || len(host.prompts) != 1 ||
+		host.prompts[0].SessionID != "sess-api" || host.prompts[0].InvocationID != "" ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed' AND origin = 'extension'") != 1 {
+		t.Fatalf("recovered status = %#v, %v, prompts = %#v", result.Wakes, err, host.prompts)
+	}
+}
+
+func TestWakeDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should cancel an archived target once and clear the outstanding pointer", testArchivedWake)
+	t.Run("Should withdraw a recovered admission when the member read first", testReadDuringWakeReplay)
+	t.Run("Should retain newer unread mentions before and during queued wake withdrawal", testCoalescedWakeCoverage)
+	t.Run("Should replace a failed wake when a new mention arrives during the status read", testFailedWakeCoverage)
+	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
+	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
+	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
+	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
+	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
+	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
+	t.Run("Should hold a paused wake and deliver through the same path on resume", testHeldWake)
+	t.Run("Should guard member wakes against operator stops [UT-021]", testOperatorStopWake)
+	t.Run("Should take back only queued swarm wakes and resume under a new key [UT-062]", testQueuedWakeFence)
+	t.Run("Should settle the committed batch after a caller cancels", testCanceledPostWakes)
+	t.Run("Should replay abandoned reservations and notify the lead when a delivery is lost", testAbandonedWakes)
+	t.Run("Should retry Host API backpressure with the same wake identity", testHostBackpressure)
+}
+
+func testHostBackpressure(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	c.host = pacedHost{sessionHost: host, budget: &c.db.hostBudget}
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if len(host.prompts) == 1 {
+			return contracts.SessionPromptResult{}, sdk.NewRPCError(extensioncontract.HostAPIRateLimitedCode,
+				"Rate limited", details{"retry_after_ms": 1})
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "paced"})
+	if !slices.Equal(got.Woken, []string{"api"}) || len(host.prompts) != 2 ||
+		host.prompts[0].IdempotencyKey != host.prompts[1].IdempotencyKey ||
+		host.prompts[0].InvocationID != host.prompts[1].InvocationID ||
+		number(t, c.db, "SELECT attempt FROM outbox WHERE state = 'admitted'") != 1 {
+		t.Fatalf("paced post = %+v, prompts = %+v", got, host.prompts)
+	}
+}
+
+func testCanceledPostWakes(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" {
+			cancel()
+		}
+		if p.SessionID == "sess-docs" && p.InvocationID != "" {
+			return contracts.SessionPromptResult{}, hostFailure("invocation_not_found", "")
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	_, err := post(ctx, c, postInput{Text: "@api @docs Continue", RequestID: "cancel-batch"})
+	if !errors.Is(err, context.Canceled) || len(host.prompts) != 2 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'pending'") != 1 {
+		t.Fatalf("dispatch after cancellation = %v, prompts = %v", err, host.prompts)
+	}
+	c.invocation = ""
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 3 || host.prompts[2].InvocationID != "" ||
+		host.prompts[2].IdempotencyKey != host.prompts[1].IdempotencyKey ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 2 {
+		t.Fatalf("recovered dispatch prompts = %#v", host.prompts)
+	}
+}
+
+func testArchivedWake(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{}, hostFailure("session_archived", "")
+	}
+	got := requirePost(t, c, postInput{Text: "@api Archived", RequestID: "archived-target"})
+	if len(host.prompts) != 1 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", stateRetired}}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'canceled'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
+		t.Fatalf("archived target = %+v, attempts = %d", got, len(host.prompts))
+	}
+}
+
+func testReadDuringWakeReplay(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-api", roleMember, "api", "idle"))
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, c, postInput{Text: "@api Message", RequestID: "raced-replay"})
+	if err := reopenSwarm(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if got, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil || len(got.Messages) == 0 {
+			t.Fatalf("concurrent read = %+v, %v", got, err)
+		}
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "unneeded"}, nil
+	}
+	var canceled string
+	host.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != cancelInputMethod {
+			return false, nil
+		}
+		canceled = in.(contracts.SessionInputTargetParams).QueueEntryID
+		return true, nil
+	}
+	c.invocation = ""
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil || canceled != "unneeded" ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed' AND queue_entry_id = 'unneeded'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
+		t.Fatalf("unused wake delivery was retained: cancel %q, error %v", canceled, err)
+	}
+}
+
+func testCoalescedWakeCoverage(t *testing.T) {
+	t.Helper()
+	for _, when := range []string{"before withdrawal", "during withdrawal"} {
+		t.Run("Should retain the mention "+when, func(t *testing.T) {
+			c, _, host := messageFixture(t, "api")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "old-input"}, nil
+			}
+			requirePost(t, c, postInput{Text: "@api First message", RequestID: "first"})
+			id := number(t, c.db, "SELECT outstanding_wake_id FROM members WHERE name = 'api'")
+			w, err := loadWake(t.Context(), c.db, int64(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil || len(got.Messages) == 0 {
+				t.Fatalf("read before coalescing = %+v, %v", got, err)
+			}
+			var secondSeq int
+			postAgain := func() {
+				secondSeq = requirePost(t, c, postInput{Text: "@api Second message", RequestID: "second"}).Seq
+			}
+			canceled := 0
+			host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+				if method == cancelInputMethod {
+					canceled++
+					if when == "during withdrawal" {
+						postAgain()
+					}
+					return true, nil
+				}
+				return false, nil
+			}
+			if when == "before withdrawal" {
+				postAgain()
+			}
+			withdrawn, err := withdrawReadWake(t.Context(), c, w, "old-input")
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := number(t, c.db, `SELECT COALESCE(outstanding_wake_id, 0) FROM members WHERE name = 'api'`)
+			if when == "before withdrawal" {
+				if withdrawn || canceled != 0 || next != id {
+					t.Fatalf("usable queued wake was withdrawn: %v, %d, %d", withdrawn, canceled, next)
+				}
+			} else if !withdrawn || canceled != 1 || next == id || next == 0 ||
+				secondSeq == 0 || number(t, c.db, `SELECT COUNT(*) FROM outbox WHERE id = ? AND state = 'pending'
+					AND origin = 'extension' AND covered_seq = ?`, next, secondSeq) != 1 {
+				t.Fatalf("withdrawal did not reserve the newer wake: %v, %d, %d", withdrawn, canceled, next)
+			}
+		})
+	}
+}
+
+func testFailedWakeCoverage(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "old-input"}, nil
+	}
+	requirePost(t, c, postInput{Text: "@api First message", RequestID: "first"})
+	old := number(t, c.db, "SELECT outstanding_wake_id FROM members WHERE name = 'api'")
+	var second int
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		second = requirePost(t, c, postInput{Text: "@api While checking status", RequestID: "second"}).Seq
+		return contracts.SessionPromptStatusResult{State: "failed"}, nil
+	}
+	if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if second == 0 || number(t, c.db, `SELECT COUNT(*) FROM outbox
+		WHERE id = (SELECT outstanding_wake_id FROM members WHERE name = 'api')
+		AND id <> ? AND state = 'pending' AND first_unread_seq = ? AND covered_seq = ?`, old, second, second) != 1 {
+		t.Fatalf("failed wake %d did not preserve the unread mention at sequence %d", old, second)
+	}
+}
+
+func testAbandonedWakes(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	p := &provider{stores: &stores{opened: map[string]*swarmStore{c.workspace: c.db}}}
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-api", roleMember, "api", "idle"), snapshot(id, "sess-docs", roleMember, "docs", "idle"))
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, c, postInput{Text: "@api @docs Continue", RequestID: "held-batch"})
+	if err := reopenSwarm(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE outbox SET state = 'pending' WHERE target_name = 'api'")
+	applySQL(t, c.db, "UPDATE outbox SET attempt = ? WHERE target_name = 'docs'", maxWakeAttempts-1)
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-docs" {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(wakeNoticeInterval+time.Second))
+	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE target_name = 'docs' AND state = 'lost'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'docs' AND outstanding_wake_id IS NOT NULL") != 0 ||
+		len(host.prompts) != 3 || host.prompts[0].SessionID != "sess-api" || host.prompts[2].SessionID != "sess-lead" ||
+		!strings.Contains(host.prompts[2].Message, "Wake to docs: lost") {
+		t.Fatalf("abandoned reservations were not released and reported: %v", host.prompts)
+	}
+}
+
+func testOperatorStopWake(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "peer")
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if slices.Contains(p.RefuseIfStoppedBy, "human") {
+			return contracts.SessionPromptResult{}, hostFailure("session_stopped", "")
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	blocked := requirePost(t, memberCall(c, "peer"), postInput{Text: "@api Review", RequestID: "peer"})
+	if !slices.Equal(blocked.NotWoken, []wakeOutcome{{Name: "api", Reason: "stopped"}}) ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{"human"}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused' AND last_error = 'stopped'") != 1 {
+		t.Fatalf("member wake = %#v, prompts = %#v", blocked, host.prompts)
+	}
+	assertStarted := func(t *testing.T, sender call, request string) {
+		t.Helper()
+		got := requirePost(t, sender, postInput{Text: "@api Review", RequestID: request})
+		last := host.prompts[len(host.prompts)-1]
+		if !slices.Equal(got.Woken, []string{"api"}) || last.SessionID != "sess-api" ||
+			last.InvocationID != sender.invocation || len(last.RefuseIfStoppedBy) != 0 {
+			t.Fatalf("%s wake = %#v, prompt = %#v", request, got, last)
+		}
+		if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertStarted(t, c, "lead")
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: "human"}, "sess-lead", "operator"
+	assertStarted(t, operator, "operator")
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, memberCall(c, "peer"), postInput{Text: "@api Held", RequestID: "held-peer"})
+	if _, err := resume(t.Context(), operator, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	last := host.prompts[len(host.prompts)-1]
+	if last.InvocationID != operator.invocation || !slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
+		t.Fatalf("resume lost the member-authored wake guard: %#v", last)
+	}
+}
+
+func testQueuedWakeFence(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "ui")
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		// The host reports the running turn that a queued prompt waits behind.
+		return contracts.SessionPromptResult{
+			Disposition: "queued", TurnID: "older-turn", QueueEntryID: "q-" + p.SessionID,
+		}, nil
+	}
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		result := contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q-" + p.SessionID}
+		if p.SessionID == "sess-ui" {
+			result.State, result.TurnID = "running", "newer-turn"
+		}
+		return result, nil
+	}
+	var canceled []contracts.SessionInputTargetParams
+	host.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method == cancelInputMethod {
+			canceled = append(canceled, in.(contracts.SessionInputTargetParams))
+			return true, nil
+		}
+		return false, nil
+	}
+	requirePost(t, c, postInput{Text: "@api @ui Continue", RequestID: "queued"})
+	oldKey := host.prompts[0].IdempotencyKey
+	insertUnrelatedWakeInput(t, c)
+	for range 2 {
+		got, err := pause(t.Context(), c, controlInput{})
+		if err != nil || got.State != statePaused || got.HeldWakes != 1 {
+			t.Fatalf("pause = %#v, %v", got, err)
+		}
+	}
+	if !slices.Equal(canceled, []contracts.SessionInputTargetParams{
+		{WorkspaceID: c.workspace, SessionID: "sess-api", QueueEntryID: "q-sess-api"},
+	}) || number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'held' AND send_epoch = 1") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE target_name = 'ui' AND state = 'admitted'") != 1 {
+		t.Fatalf("pause canceled = %#v", canceled)
+	}
+	c.invocation = "resume"
+	opened, err := resume(t.Context(), c, controlInput{})
+	if err != nil || opened.State != stateOpen || opened.HeldWakes != 0 || len(host.prompts) != 3 {
+		t.Fatalf("resume = %#v, %v, prompts = %#v", opened, err, host.prompts)
+	}
+	got := host.prompts[2]
+	if got.SessionID != "sess-api" || got.InvocationID != c.invocation ||
+		got.IdempotencyKey != strings.TrimSuffix(oldKey, ":0")+":1" {
+		t.Fatalf("resumed prompt = %#v, original key = %s", got, oldKey)
+	}
+}
+
+func testResumeWithInactiveQueuedWake(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "q-" + p.SessionID}, nil
+	}
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q-" + p.SessionID}, nil
+	}
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == cancelInputMethod {
+			return true, hostFailure("session_not_active", "")
+		}
+		return false, nil
+	}
+	requirePost(t, c, postInput{Text: "@api Keep this queued request", RequestID: "inactive-queued"})
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := resume(t.Context(), c, controlInput{})
+	if err != nil || resumed.State != stateOpen || len(host.prompts) != 1 ||
+		number(
+			t,
+			c.db,
+			"SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND last_error = 'session_not_active'",
+		) != 1 {
+		t.Fatalf("resume discarded or duplicated an inactive queue entry: %+v, %v", resumed, err)
+	}
+}
+
+func insertUnrelatedWakeInput(t *testing.T, c call) {
+	t.Helper()
+	// First assignment prompts are tracked separately from message wakes.
+	applySQL(t, c.db, `INSERT INTO outbox(swarm_id, target_name, first_unread_seq, reason, origin,
+		state, queue_entry_id, idempotency_key)
+		SELECT id, 'api', 1, 'first_prompt', 'invocation', 'admitted', 'q-brief', 'unrelated' FROM swarms`)
+}
+
+func testWakeAdmission(t *testing.T) {
+	t.Parallel()
+	c, swarmID, host := messageFixture(t, "api")
+	requirePost(t, c, postInput{Text: "@api Private body", RequestID: "msg"})
+	id := number(t, c.db, "SELECT id FROM outbox")
+	wantKey := fmt.Sprintf("swarm:%s:wake:%d:0", swarmID, id)
+	got := host.prompts[0]
+	if got.IdempotencyKey != wantKey || got.InvocationID != c.invocation ||
+		got.Wait != "admission" || got.WhenBusy != "queue" || strings.Contains(got.Message, "Private body") {
+		t.Fatalf("prompt = %#v", got)
+	}
+	current, err := loadWake(t.Context(), c.db, int64(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aheadOfAttempt := current
+	aheadOfAttempt.attempt--
+	aheadOfAttempt.state = promptSending
+	changed, err := settleWake(t.Context(), c.db, aheadOfAttempt, wakeSettlement{state: wakeLost, reason: wakeLost})
+	if err != nil || changed ||
+		number(
+			t,
+			c.db,
+			"SELECT COUNT(*) FROM outbox WHERE state='admitted' AND disposition='started' AND turn_id='turn-1'",
+		) != 1 {
+		t.Fatalf("late result changed an admission: updated=%t, err=%v", changed, err)
+	}
+}
+
+func testWakeReceipt(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{}, errInterrupted
+	}
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q1"}, nil
+	}
+	got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "receipt"})
+	if len(host.prompts) != 1 || !slices.Equal(got.Woken, []string{"api"}) ||
+		number(
+			t,
+			c.db,
+			"SELECT COUNT(*) FROM outbox WHERE state='admitted' AND disposition='queued' AND queue_entry_id='q1'",
+		) != 1 {
+		t.Fatalf("receipt result = %#v, prompts = %#v", got, host.prompts)
+	}
+}
+
+func testWakeLost(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
+		return contracts.SessionPromptResult{Disposition: "started"}, nil
+	}
+	got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "lost"})
+	if len(host.prompts) != 3 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", wakeLost}}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state='lost' AND attempt=3") != 1 {
+		t.Fatalf("lost result = %#v, prompts = %#v", got, host.prompts)
+	}
+	for i := range 3 {
+		if host.prompts[i].IdempotencyKey != host.prompts[0].IdempotencyKey ||
+			host.prompts[i].InvocationID != c.invocation {
+			t.Fatalf("changed identity on attempt %d: %#v", i, host.prompts[i])
+		}
+	}
+	if err := sendWakeNotice(t.Context(), c, id, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 4 || host.prompts[3].SessionID != "sess-lead" ||
+		!strings.Contains(host.prompts[3].Message, wakeLost) {
+		t.Fatalf("lost wake did not produce a lead notice: %+v", host.prompts)
+	}
+}
+
+func testWakeRefusal(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"message_hop_limit", "message_rate_limited", "session_not_active", "session_prompt_idempotency_conflict"} {
+		t.Run("Should settle "+code+" without retry", func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				if p.SessionID == "sess-api" {
+					return contracts.SessionPromptResult{}, hostFailure(code, "")
+				}
+				return contracts.SessionPromptResult{Disposition: "started"}, nil
+			}
+			in := postInput{Text: "@api Work", RequestID: "refused"}
+			for range 2 {
+				got := requirePost(t, c, in)
+				if !slices.Equal(got.NotWoken, []wakeOutcome{{"api", code}}) {
+					t.Fatalf("refusal = %#v", got)
+				}
+			}
+			if len(host.prompts) != 1 {
+				t.Fatalf("refusal produced an extra prompt before the batch was due: %+v", host.prompts)
+			}
+			if err := sendWakeNotice(t.Context(), c, id, time.Now().Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			result, err := status(t.Context(), c, statusInput{})
+			if err != nil || result.Wakes.Refused != 1 || result.Wakes.LastRefusal != code ||
+				len(host.prompts) != 2 || host.prompts[1].SessionID != "sess-lead" ||
+				host.prompts[1].InvocationID != "" || !strings.Contains(host.prompts[1].Message, code) {
+				t.Fatalf("refused status = %#v, %v, prompts = %#v", result.Wakes, err, host.prompts)
+			}
+		})
+	}
+}
+
+func testHeldWake(t *testing.T) {
+	t.Parallel()
+	c, swarmID, host := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE swarms SET state = 'paused' WHERE id = ?", swarmID)
+	got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "held"})
+	if len(host.prompts) != 0 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", statePaused}}) {
+		t.Fatalf("held result = %#v, prompts = %#v", got, host.prompts)
+	}
+	id := number(t, c.db, "SELECT id FROM outbox WHERE state = 'held'")
+	// The lifecycle owner opens the swarm and uses this same delivery entry point for held rows.
+	applySQL(t, c.db, "UPDATE swarms SET state = 'open' WHERE id = ?", swarmID)
+	c.invocation = "resume-invocation"
+	for range 2 {
+		if err := deliverWake(t.Context(), c, int64(id), wakeHeld); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" {
+		t.Fatalf("resume prompts = %#v", host.prompts)
+	}
+}
+
+func testWakeNoticeThrottle(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" {
+			return contracts.SessionPromptResult{}, hostFailure("message_hop_limit", "")
+		}
+		return contracts.SessionPromptResult{Disposition: "started"}, nil
+	}
+	at := time.Unix(500, 0)
+	for _, requestID := range []string{"one", "two"} {
+		_, _, err := sendMessage(t.Context(), c, "", messageDraft{
+			kind: kindNote, body: "@api hello", requestID: requestID,
+		}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(host.prompts) != 2 {
+		t.Fatalf("sent %d prompts before the batch was due, want two member attempts", len(host.prompts))
+	}
+	for range 2 {
+		if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(host.prompts) != 3 || host.prompts[2].SessionID != "sess-lead" ||
+		strings.Count(host.prompts[2].Message, "message_hop_limit") != 2 {
+		t.Fatalf("lead notice was lost or duplicated: %#v", host.prompts)
+	}
+}

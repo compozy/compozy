@@ -38,7 +38,7 @@ function spec(
   return { label, note, props: { tabId: members[0]!.id, members, pinned, active, width } };
 }
 
-const FOUR = [W.tasks, W.terminal, W.files, W.agents];
+const FOUR = [W.loops, W.terminal, W.files, W.agents];
 
 const GROUPS: { title: string; items: Specimen[] }[] = [
   {
@@ -51,7 +51,7 @@ const GROUPS: { title: string; items: Specimen[] }[] = [
   {
     title: "Splits",
     items: [
-      spec("Two windows", [W.tasks, W.terminal], { width: 224 }),
+      spec("Two windows", [W.loops, W.terminal], { width: 224 }),
       spec("Three windows", [W.tabs, W.terminal, W.files], { width: 224 }),
       spec("Four or more", FOUR, {
         note: "Three tiles, the count says the rest",
@@ -72,7 +72,7 @@ const GROUPS: { title: string; items: Specimen[] }[] = [
     items: [
       spec("Pinned", [W.dash], { pinned: true }),
       spec("Pinned, active", [W.agents], { pinned: true, active: true }),
-      spec("Pinned split", [W.dash, W.tasks], { pinned: true }),
+      spec("Pinned split", [W.dash, W.loops], { pinned: true }),
       spec("Pinned, needs you", [W.review], {
         note: "The signal rides the tile's corner",
         pinned: true,

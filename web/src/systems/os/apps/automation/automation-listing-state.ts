@@ -11,7 +11,7 @@ export interface AutomationStartCounts {
 export interface AutomationListLoad {
   /** The list renders in the current Start view. */
   shown: boolean;
-  /** The query runs at all (`target=task` never asks for triggers). */
+  /** Whether the list query runs at all. */
   fetched: boolean;
   error: Error | null;
   loaded: boolean;

@@ -162,6 +162,7 @@ type Extension struct {
 }
 
 type managedExtension struct {
+	profileLifecycleToken string
 	key                   InstanceKey
 	info                  ExtensionInfo
 	rootDir               string
@@ -218,27 +219,29 @@ type launchedRuntime struct {
 
 // Manager orchestrates extension loading, subprocess lifecycle, and resource registration.
 type Manager struct {
-	lifecycleMu sync.Mutex
-	mu          sync.RWMutex
+	sessionChanges sessionChangeQueue
+	lifecycleMu    sync.Mutex
+	mu             sync.RWMutex
 
-	registry           *Registry
-	capChecker         *CapabilityChecker
-	lifecycleEventSink LifecycleEventSink
-	sourceSessions     resources.SourceSessionManager
-	workspaceResolver  workspacepkg.RuntimeResolver
-	homePaths          compozyconfig.HomePaths
-	processRegistry    *toolruntime.Registry
-	logger             *slog.Logger
-	now                func() time.Time
-	getenv             func(string) string
-	compozyExecutable  func() (string, error)
-	secretResolver     SecretRefResolver
-	envBindings        EnvBindingStore
-	inputRows          InputRowReader
-	profileNames       ProfileNameResolver
-	launch             processLauncher
-	toolCallTracker    ExtensionToolCallTracker
-	hostMethods        map[string]subprocess.HandlerFunc
+	registry               *Registry
+	capChecker             *CapabilityChecker
+	lifecycleEventSink     LifecycleEventSink
+	sourceSessions         resources.SourceSessionManager
+	workspaceResolver      workspacepkg.RuntimeResolver
+	homePaths              compozyconfig.HomePaths
+	processRegistry        *toolruntime.Registry
+	logger                 *slog.Logger
+	now                    func() time.Time
+	getenv                 func(string) string
+	compozyExecutable      func() (string, error)
+	secretResolver         SecretRefResolver
+	envBindings            EnvBindingStore
+	inputRows              InputRowReader
+	profileNames           ProfileNameResolver
+	startupProfileRuntimes func(context.Context) ([]InstanceKey, map[InstanceKey]error, error)
+	launch                 processLauncher
+	toolCallTracker        ExtensionToolCallTracker
+	hostMethods            map[string]subprocess.HandlerFunc
 
 	protocolVersion           string
 	supportedProtocolVersions []string

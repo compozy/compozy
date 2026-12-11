@@ -29,7 +29,6 @@
         "**/*.ts",
         "**/*.tsx",
         ".next/types/**/*.ts",
-        ".source/**/*.ts",
         ".velite/**/*.ts",
         ".next/dev/types/**/*.ts"
     ],

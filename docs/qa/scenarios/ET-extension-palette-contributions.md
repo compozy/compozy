@@ -52,8 +52,11 @@ Walk (task_11 plan):
    (degraded + retry), and three misses (circuit-broken). Esc, Backspace, the root palette, and a
    built-in view must keep working in both clients.
 6. Type faster than a pending round-trip — the echo stays instant and a stale controlled-value
-   echo never reverts typing. Force a patch-revision gap: the host requests a full payload instead
-   of applying the gap, and the current generation wins.
+   echo never reverts typing. Through the view-session API, stall the stream during 100 frames.
+   The ordinary client receives its buffered frames and the stream ends. Repeat with
+   `capabilities: ["resync"]` on open. The client receives the newest frame marked
+   `resync: true` and remains subscribed. Send `resync` with its last usable revision and
+   confirm that a provider implementing recovery returns a full payload.
 7. Trigger one host effect, acknowledge it, then reconnect — the effect never repeats. A
    file-picker result returns only to its matching effect id.
 8. Kill the fixture subprocess — contributions stay listed, unavailable with the crash reason;
@@ -68,8 +71,9 @@ Walk (task_11 plan):
 Expected evidence: `cmd-palette list --source ext.<name>` transcripts for healthy enable/disable
 and re-enable; `cmd-palette list --source ext.<name> --available=false` for the kill/unavailable
 capture; screenshots of the dormant-conflict row, the program view in both clients, slow-mode
-soft/hard/circuit states, a generation-gap resync, an at-most-once effect, the degraded/reloaded
-frames, and the Settings palette panel; dev-diagnostics excerpt for the broken reload.
+soft/hard/circuit states, an at-most-once effect, the degraded/reloaded frames, and the Settings
+palette panel; SSE traces of overflow and negotiated recovery; dev-diagnostics excerpt for the
+broken reload.
 
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated

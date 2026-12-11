@@ -57,7 +57,8 @@ func (s *Scheduler) Stop(ctx context.Context) error {
 	s.stopped = true
 	s.started = false
 	runtime := s.runtime
-	for jobID, registration := range s.registrations {
+	for jobID := range s.registrations {
+		registration := s.registrations[jobID]
 		if registration.cancel != nil {
 			registration.cancel()
 			registration.cancel = nil

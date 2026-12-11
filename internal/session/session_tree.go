@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -14,8 +13,6 @@ import (
 // maxDeleteTreePasses bounds the re-walks that catch children created while a
 // session tree was being deleted.
 const maxDeleteTreePasses = 8
-
-const spawnAdmissionPollInterval = 20 * time.Millisecond
 
 // ErrSessionTreeContainsCaller refuses a tree operation that would reach the
 // session requesting it.
@@ -47,7 +44,7 @@ func (m *Manager) Descendants(ctx context.Context, workspaceID string, sessionID
 	if err != nil {
 		return nil, err
 	}
-	rows, err := treeStore.ListSessionDescendants(ctx, workspaceID, sessionID)
+	rows, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +63,7 @@ func (m *Manager) Descendants(ctx context.Context, workspaceID string, sessionID
 	hidden := map[string]bool{root.ID: rootHidden}
 	for i := range rows {
 		row := &rows[i]
-		parent := store.HierarchyParentSessionID(row.Lineage)
+		parent := sessionTreeParent(row)
 		hidden[row.ID] = isSideLineage(row.Lineage) || hidden[parent]
 		if !hidden[row.ID] && (row.Lineage == nil || !IsInternalSpawnRole(row.Lineage.SpawnRole)) {
 			visible = append(visible, *row)
@@ -87,9 +84,20 @@ func (m *Manager) ArchiveWithChildren(
 	sessionID string,
 	opts ArchiveTreeOptions,
 ) (*Tree, error) {
+	if ctx == nil {
+		return nil, errors.New("session: archive context is required")
+	}
 	sessionID = strings.TrimSpace(sessionID)
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
+		return nil, err
+	}
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
 		return nil, err
 	}
 	archiveTree := treeStore.ArchiveSessionTree
@@ -141,6 +149,7 @@ func (m *Manager) ArchiveWithChildren(
 	}
 	// The archive is committed, so a failed watch release does not fail it.
 	for _, member := range slices.Concat([]*Info{tree.Root}, tree.Descendants) {
+		m.recordExpiredMoveRequest(ctx, member)
 		if err := m.releaseArchivedSessionWatches(ctx, member.ID); err != nil {
 			m.logger.Warn("session: release watches of archived member", "session_id", member.ID, "error", err)
 		}
@@ -162,7 +171,7 @@ func (m *Manager) archiveTreeWithResumeGuard(
 ) (store.SessionTreeArchive, error) {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
-	descendants, err := treeStore.ListSessionDescendants(ctx, workspaceID, sessionID)
+	descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
 	if err != nil {
 		return store.SessionTreeArchive{}, err
 	}
@@ -221,24 +230,84 @@ func (m *Manager) DeleteWithChildren(
 func (m *Manager) deleteWithChildren(
 	ctx context.Context, workspaceID, sessionID string, deleteOne func(context.Context, string) error,
 ) (_ []string, err error) {
-	sessionID = strings.TrimSpace(sessionID)
+	if ctx == nil {
+		return nil, errors.New("session: tree delete context is required")
+	}
+	sessionID, err = normalizeStoredSessionID(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveDelete)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
 	}
-	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	var stopAccepted bool
 	defer func() {
 		if stopAccepted && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) &&
 			!errors.Is(err, ErrDeleteStopAccepted) {
 			err = errors.Join(ErrDeleteStopAccepted, err)
 		}
 	}()
-	if err != nil {
-		return nil, err
-	}
-	deleted := make([]string, 0)
 	for range maxDeleteTreePasses {
-		descendants, err := treeStore.ListSessionDescendants(ctx, workspaceID, sessionID)
+		deleted, accepted, err := m.tryDeleteTree(ctx, treeStore, workspaceID, sessionID, deleteOne)
+		stopAccepted = stopAccepted || accepted
+		if !errors.Is(err, errAdmittedSpawnsPending) {
+			return deleted, err
+		}
+		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("session: delete %q: %w", sessionID, ErrPromptInProgress)
+}
+
+func (m *Manager) tryDeleteTree(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
+	deleteOne func(context.Context, string) error,
+) ([]string, bool, error) {
+	ctx, unlock, predecessors, err := m.lockDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+	root, err := m.durableSessionInfoForLifecycleTransition(ctx, sessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	if root.WorkspaceID != strings.TrimSpace(workspaceID) {
+		return nil, false, ErrSessionNotFound
+	}
+	if err := m.refuseReplacedSession(ctx, sessionID, true); err != nil {
+		return nil, false, err
+	}
+	if err := m.refuseOpenProfileMove(ctx, sessionID); err != nil {
+		return nil, false, err
+	}
+	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
+		return nil, false, err
+	}
+	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, stopAccepted, err
+	}
+	deleted, err := deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, predecessors, deleteOne)
+	return deleted, stopAccepted, err
+}
+
+func deleteSessionTreeMembers(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
+	predecessors map[string]string, deleteOne func(context.Context, string) error,
+) ([]string, error) {
+	deleted := make([]string, 0)
+	expected := make(map[string]bool)
+	growthPasses := 0
+	for {
+		descendants, err := readDeleteTreeDescendants(ctx, treeStore, workspaceID, sessionID)
 		if err != nil {
 			return deleted, err
 		}
@@ -248,24 +317,48 @@ func (m *Manager) deleteWithChildren(
 			}
 			return append(deleted, sessionID), nil
 		}
+		if hasNewDeleteTreeMembers(descendants, expected) {
+			if growthPasses == maxDeleteTreePasses {
+				return deleted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+			}
+			growthPasses++
+		}
+		clear(expected)
 		for i := range slices.Backward(descendants) {
+			if err := ctx.Err(); err != nil {
+				return deleted, err
+			}
 			id := descendants[i].ID
 			if err := deleteOne(ctx, id); err != nil {
-				if errors.Is(err, ErrSessionNotFound) {
+				_, replaced := errors.AsType[*store.SessionReplacedError](err)
+				if replaced || errors.Is(err, ErrSessionNotFound) {
 					continue
 				}
 				return deleted, fmt.Errorf("session: delete child %q of %q: %w", id, sessionID, err)
 			}
 			deleted = append(deleted, id)
+			if source := predecessors[id]; source != "" {
+				// A restored predecessor can still belong to an ancestor in this pass.
+				expected[source] = true
+				for j := range i {
+					expected[descendants[j].ID] = true
+				}
+				break
+			}
 		}
 	}
-	return deleted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
 }
 
-// stopDeleteTree stops the tree top-down, waiting for spawns already in flight,
-// until no new member appears. A stopped session accepts no new spawns, so a
-// deletion below cannot leave a child behind a parent it just removed, and
-// nothing a parent delegated wakes it while the tree goes away.
+func hasNewDeleteTreeMembers(descendants []store.SessionInfo, expected map[string]bool) bool {
+	for i := range descendants {
+		if !expected[descendants[i].ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// stopDeleteTree stops the tree top-down and checks for new members after spawn admission drains.
 func (m *Manager) stopDeleteTree(
 	ctx context.Context,
 	treeStore store.SessionTreeStore,
@@ -277,11 +370,17 @@ func (m *Manager) stopDeleteTree(
 	stopAccepted := false
 	for range maxDeleteTreePasses {
 		for _, id := range pending {
+			if err := ctx.Err(); err != nil {
+				return stopAccepted, err
+			}
 			seen[id] = struct{}{}
 			if _, active := m.Get(id); !active {
 				continue
 			}
-			err := m.stopWithDeleteReceipt(ctx, id, CauseUserRequested, "session deleted")
+			err := m.stopUnreplacedDeleteTreeSession(ctx, id)
+			if _, replaced := errors.AsType[*store.SessionReplacedError](err); replaced && id != sessionID {
+				continue
+			}
 			if errors.Is(err, ErrSessionNotFound) {
 				continue
 			}
@@ -290,10 +389,10 @@ func (m *Manager) stopDeleteTree(
 			}
 			stopAccepted = true
 		}
-		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+		if err := m.checkAdmittedSpawns(ctx); err != nil {
 			return stopAccepted, err
 		}
-		descendants, err := treeStore.ListSessionDescendants(ctx, workspaceID, sessionID)
+		descendants, err := readDeleteTreeDescendants(ctx, treeStore, workspaceID, sessionID)
 		if err != nil {
 			return stopAccepted, err
 		}
@@ -310,18 +409,28 @@ func (m *Manager) stopDeleteTree(
 	return stopAccepted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
 }
 
-// waitForAdmittedSpawnsContext is waitForAdmittedSpawns for a request: Spawn can
-// hold spawnMu through a slow child start, and a canceled delete stops waiting.
-func (m *Manager) waitForAdmittedSpawnsContext(ctx context.Context) error {
-	for !m.spawnMu.TryLock() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(spawnAdmissionPollInterval):
-		}
+func (m *Manager) stopUnreplacedDeleteTreeSession(ctx context.Context, id string) error {
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveDelete)
+	if err != nil {
+		return err
 	}
-	m.spawnMu.Unlock()
-	return nil
+	defer releaseMove()
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return m.stopWithDeleteReceipt(ctx, id, CauseUserRequested, "session deleted")
+}
+
+func readDeleteTreeDescendants(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
+) ([]store.SessionInfo, error) {
+	descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return descendants, ctx.Err()
 }
 
 func (m *Manager) sessionTreeStore() (store.SessionTreeStore, error) {
@@ -338,4 +447,40 @@ func sessionInfosFromCatalog(rows []store.SessionInfo) []*Info {
 		infos = append(infos, sessionInfoFromCatalog(&rows[i]))
 	}
 	return infos
+}
+
+func sessionTreeLockIDs(
+	ctx context.Context, tree store.SessionTreeStore, workspaceID, rootID string,
+) ([]string, error) {
+	if ctx == nil {
+		return nil, errors.New("session: mutation context is required")
+	}
+	descendants, err := projectedSessionDescendants(ctx, tree, workspaceID, rootID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 1, len(descendants)+1)
+	ids[0] = rootID
+	for i := range descendants {
+		ids = append(ids, descendants[i].ID)
+	}
+	return ids, nil
+}
+
+func projectedSessionDescendants(
+	ctx context.Context, tree store.SessionTreeStore, workspaceID, rootID string,
+) ([]store.SessionInfo, error) {
+	if projected, ok := tree.(interface {
+		ListProjectedSessionDescendants(context.Context, string, string) ([]store.SessionInfo, error)
+	}); ok {
+		return projected.ListProjectedSessionDescendants(ctx, workspaceID, rootID)
+	}
+	return tree.ListSessionDescendants(ctx, workspaceID, rootID)
+}
+
+func sessionTreeParent(row *store.SessionInfo) string {
+	if row.TreeParentID != "" {
+		return row.TreeParentID
+	}
+	return store.HierarchyParentSessionID(row.Lineage)
 }

@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -37,11 +37,12 @@ func TestSubprocessHealthEscalator(t *testing.T) {
 	t.Run("Should escalate one exact nonterminal binding after the threshold", func(t *testing.T) {
 		t.Parallel()
 
-		runs := &subprocessHealthRunSourceStub{runs: []taskpkg.Run{{
-			ID:        "run-health",
-			TaskID:    "task-health",
+		runs := &subprocessHealthRunSourceStub{runs: []execution.Execution{{
+			ID:        "exec-health",
+			LoopRunID: "looprun-health",
 			SessionID: "sess-health",
-			Status:    taskpkg.TaskRunStatusRunning,
+			Status:    execution.StatusRunning,
+			Kind:      execution.KindWorker,
 		}}}
 		actor := &subprocessHealthEscalationActorStub{runs: runs}
 		escalator, err := newSubprocessHealthEscalator(runs, actor, 3, discardLogger())
@@ -53,16 +54,16 @@ func TestSubprocessHealthEscalator(t *testing.T) {
 		escalator.OnSubprocessHealth(testutil.Context(t), unhealthySubprocessObservation(3))
 		escalator.OnSubprocessHealth(testutil.Context(t), unhealthySubprocessObservation(4))
 
-		if got, want := runs.lastQuery.SessionID, "sess-health"; got != want {
-			t.Fatalf("ListTaskRuns().SessionID = %q, want %q", got, want)
+		if got, want := runs.lastSessionID, "sess-health"; got != want {
+			t.Fatalf("ListExecutionsBySession() sessionID = %q, want %q", got, want)
 		}
 		if got, want := actor.markCalls, 1; got != want {
-			t.Fatalf("MarkRunNeedsAttention() calls = %d, want %d", got, want)
+			t.Fatalf("MarkExecutionNeedsAttention() calls = %d, want %d", got, want)
 		}
-		if actor.runID != "run-health" || strings.Contains(actor.diagnostic, "super-secret") ||
+		if actor.runID != "exec-health" || strings.Contains(actor.diagnostic, "super-secret") ||
 			!strings.Contains(actor.diagnostic, "probe failed") {
 			t.Fatalf(
-				"escalation = run:%q diagnostic:%q, want redacted correlated failure",
+				"escalation = execution:%q diagnostic:%q, want redacted correlated failure",
 				actor.runID,
 				actor.diagnostic,
 			)
@@ -72,11 +73,12 @@ func TestSubprocessHealthEscalator(t *testing.T) {
 	t.Run("Should leave a terminal binding unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		runs := &subprocessHealthRunSourceStub{runs: []taskpkg.Run{{
-			ID:        "run-terminal",
-			TaskID:    "task-terminal",
+		runs := &subprocessHealthRunSourceStub{runs: []execution.Execution{{
+			ID:        "exec-terminal",
+			LoopRunID: "looprun-terminal",
 			SessionID: "sess-health",
-			Status:    taskpkg.TaskRunStatusCompleted,
+			Status:    execution.StatusCompleted,
+			Kind:      execution.KindWorker,
 		}}}
 		actor := &subprocessHealthEscalationActorStub{runs: runs}
 		escalator, err := newSubprocessHealthEscalator(runs, actor, 3, discardLogger())
@@ -87,20 +89,19 @@ func TestSubprocessHealthEscalator(t *testing.T) {
 		escalator.OnSubprocessHealth(testutil.Context(t), unhealthySubprocessObservation(3))
 
 		if actor.markCalls != 0 {
-			t.Fatalf("MarkRunNeedsAttention() calls = %d, want 0", actor.markCalls)
+			t.Fatalf("MarkExecutionNeedsAttention() calls = %d, want 0", actor.markCalls)
 		}
 	})
 
 	t.Run("Should leave a confirmed Loop worker crash to the Loop recovery owner", func(t *testing.T) {
 		t.Parallel()
 
-		runs := &subprocessHealthRunSourceStub{runs: []taskpkg.Run{{
-			ID:        "run-loop-crash",
-			TaskID:    "task-loop-crash",
-			SessionID: "sess-health",
-			Status:    taskpkg.TaskRunStatusRunning,
-			RunKind:   taskpkg.RunKindWorker,
+		runs := &subprocessHealthRunSourceStub{runs: []execution.Execution{{
+			ID:        "exec-loop-crash",
 			LoopRunID: "looprun-health",
+			SessionID: "sess-health",
+			Status:    execution.StatusRunning,
+			Kind:      execution.KindWorker,
 		}}}
 		actor := &subprocessHealthEscalationActorStub{runs: runs}
 		escalator, err := newSubprocessHealthEscalator(runs, actor, 3, discardLogger())
@@ -119,7 +120,7 @@ func TestSubprocessHealthEscalator(t *testing.T) {
 
 		if actor.markCalls != 0 {
 			t.Fatalf(
-				"MarkRunNeedsAttention() calls = %d, want Loop crash recovery to remain authoritative",
+				"MarkExecutionNeedsAttention() calls = %d, want Loop crash recovery to remain authoritative",
 				actor.markCalls,
 			)
 		}
@@ -127,21 +128,21 @@ func TestSubprocessHealthEscalator(t *testing.T) {
 }
 
 type subprocessHealthRunSourceStub struct {
-	mu        sync.Mutex
-	runs      []taskpkg.Run
-	listCalls int
-	lastQuery taskpkg.RunQuery
+	mu            sync.Mutex
+	runs          []execution.Execution
+	listCalls     int
+	lastSessionID string
 }
 
-func (s *subprocessHealthRunSourceStub) ListTaskRuns(
+func (s *subprocessHealthRunSourceStub) ListExecutionsBySession(
 	_ context.Context,
-	query taskpkg.RunQuery,
-) ([]taskpkg.Run, error) {
+	sessionID string,
+) ([]execution.Execution, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.listCalls++
-	s.lastQuery = query
-	return append([]taskpkg.Run(nil), s.runs...), nil
+	s.lastSessionID = sessionID
+	return append([]execution.Execution(nil), s.runs...), nil
 }
 
 type subprocessHealthEscalationActorStub struct {
@@ -152,27 +153,29 @@ type subprocessHealthEscalationActorStub struct {
 	diagnostic string
 }
 
-func (a *subprocessHealthEscalationActorStub) MarkRunNeedsAttention(
+func (a *subprocessHealthEscalationActorStub) MarkExecutionNeedsAttention(
 	_ context.Context,
-	runID string,
+	exec *execution.Execution,
 	diagnostic string,
-) (taskpkg.Run, error) {
+) (execution.Execution, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.markCalls++
-	a.runID = runID
+	if exec != nil {
+		a.runID = exec.ID
+	}
 	a.diagnostic = diagnostic
 
 	a.runs.mu.Lock()
 	defer a.runs.mu.Unlock()
 	for idx := range a.runs.runs {
-		if a.runs.runs[idx].ID != runID {
+		if a.runs.runs[idx].ID != a.runID {
 			continue
 		}
-		a.runs.runs[idx].Status = taskpkg.TaskRunStatusNeedsAttention
+		a.runs.runs[idx].Status = execution.StatusNeedsAttention
 		return a.runs.runs[idx], nil
 	}
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
+	return execution.Execution{}, execution.ErrNotFound
 }
 
 func unhealthySubprocessObservation(failures int) session.SubprocessHealthSnapshot {

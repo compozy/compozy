@@ -23,6 +23,7 @@ import { sessionCheckboxGesture } from "../../lib/session-selection-gesture";
 import { sessionIsUnrestricted } from "../../lib/session-unrestricted";
 import type { SessionPayload } from "../../types";
 import { SessionBadgeMark } from "../session-badge-mark";
+import type { SessionDescendantsEscalation } from "../../types";
 import { SessionUnrestrictedBadge } from "../session-unrestricted-badge";
 import {
   SESSION_ROW_END_SLOT_FRAME,
@@ -211,16 +212,20 @@ export function SessionRowBadgeMark({
   session,
   selection,
   descendantsRunning = hasRunningDescendant(session, []),
+  descendantsEscalation = null,
 }: {
   session: SessionPayload;
   selection: SessionRowSelection | undefined;
   descendantsRunning?: boolean;
+  /** A folded annotated branch below needs you or failed (US-018). */
+  descendantsEscalation?: SessionDescendantsEscalation | null;
 }) {
   return (
     <SessionBadgeMark
       badge={session.badge}
       waitingOn={sessionWaitingOn(session)}
       descendantsRunning={descendantsRunning}
+      descendantsEscalation={descendantsEscalation}
       className={badgeMarkClass(selection)}
     />
   );

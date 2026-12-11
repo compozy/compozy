@@ -68,6 +68,9 @@ type harness struct {
 	// lifetime of a session, and the stop terminal event keys its idempotent
 	// identity on them.
 	turnIDs IDGenerator
+	// sessionIDs survives manager restarts: a daemon never reuses a session ID, and move
+	// recovery keys retired worktrees on the target session ID.
+	sessionIDs IDGenerator
 }
 
 func reportSessionStop(t *testing.T, h *harness, sessionID string) {
@@ -102,6 +105,7 @@ func newHarness(t testing.TB, extraOpts ...Option) *harness {
 		workspaceID:   "ws-primary",
 		workspaceName: "workspace",
 		turnIDs:       sequentialIDGenerator("turn"),
+		sessionIDs:    sequentialIDGenerator("sess"),
 	}
 	h.cfg.Providers = compozyconfig.CloneProviderConfigs(h.cfg.Providers)
 	builtinProviders := compozyconfig.BuiltinProviders()
@@ -192,7 +196,7 @@ func newManagerWithHarness(t testing.TB, h *harness, extraOpts ...Option) *Manag
 			manager.queryStoreExplicit = false
 		},
 		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		WithSessionIDGenerator(sequentialIDGenerator("sess")),
+		WithSessionIDGenerator(h.sessionIDGenerator()),
 		WithTurnIDGenerator(h.turnIDs),
 		// The fake driver keeps a prompt stream open after its process stops, so a shutdown stop
 		// would otherwise spend the whole production grace waiting for a terminal event.
@@ -403,6 +407,13 @@ func countEventType(events []store.SessionEvent, want string) int {
 	return count
 }
 
+func (h *harness) sessionIDGenerator() IDGenerator {
+	if h.sessionIDs == nil {
+		return sequentialIDGenerator("sess")
+	}
+	return h.sessionIDs
+}
+
 func sequentialIDGenerator(prefix string) IDGenerator {
 	var counter atomic.Int64
 	return func() (string, error) {
@@ -524,7 +535,12 @@ func (n *fakeNotifier) OnAgentEvent(_ context.Context, sessionID string, event a
 	}
 	n.events[sessionID] = append(n.events[sessionID], agentEvent)
 	n.mu.Unlock()
-	n.eventSignal <- notifiedAgentEvent{sessionID: sessionID, eventType: agentEvent.Type}
+	// A real notifier never blocks the publisher. Most tests never read this signal, so a full
+	// buffer drops the signal and keeps the event in n.events.
+	select {
+	case n.eventSignal <- notifiedAgentEvent{sessionID: sessionID, eventType: agentEvent.Type}:
+	default:
+	}
 }
 
 type notifiedAgentEvent struct {

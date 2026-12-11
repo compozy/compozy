@@ -256,7 +256,7 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 	if normalized.Delivery == "" {
 		normalized.Delivery = SessionInputDeliveryAfterTurn
 	}
-	normalized.Text = strings.TrimSpace(normalized.Text)
+	normalized.Text = NormalizeSessionInputText(normalized.Text, normalized.Origin)
 	normalized.Runtime = normalized.Runtime.Normalize()
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)

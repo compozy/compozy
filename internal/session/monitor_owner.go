@@ -69,6 +69,16 @@ func (m *Manager) ResumeMonitorOwner(ctx context.Context, id, binding string) er
 	if err := m.checkPromptAdmissionSuperseded(ctx, id); err != nil {
 		return err
 	}
+	move, err := m.sessionMove(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := checkMoveOperation(&move, moveMonitorWake); err != nil {
+		if _, moved := errors.AsType[*ErrSessionMoved](err); moved {
+			return ErrMonitorOwnerStopped
+		}
+		return err
+	}
 	var checkpoint store.SessionRestartCheckpoint
 	if binding == "" || json.Unmarshal([]byte(binding), &checkpoint) != nil {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
@@ -79,6 +89,11 @@ func (m *Manager) ResumeMonitorOwner(ctx context.Context, id, binding string) er
 func (m *Manager) resumeMonitorOwnerBinding(
 	ctx context.Context, id string, checkpoint store.SessionRestartCheckpoint, purpose restartOwnerResume,
 ) error {
+	ctx, releaseMove, err := m.guardMonitorOwnerMove(ctx, id, purpose)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
 	if active, ok := m.Get(id); ok && active.Info().State == StateActive {
 		// A restart continuation or an operator may already have resumed the owner under a new route
 		// or policy; an old monitor must not be delivered under it.
@@ -100,8 +115,11 @@ func (m *Manager) resumeMonitorOwnerBinding(
 		if err := m.resumeMonitorOwnerParent(ctx, &meta, checkpoint); err != nil {
 			return err
 		}
-		m.spawnMu.Lock()
-		defer m.spawnMu.Unlock()
+		unlock, err := m.lockSpawnAdmission(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
 	if err != nil {
@@ -134,6 +152,23 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	m.restartInputsHeld.Delete(id)
 	m.dispatchResumedInputs(ctx, id)
 	return nil
+}
+
+func (m *Manager) guardMonitorOwnerMove(
+	ctx context.Context, id string, purpose restartOwnerResume,
+) (context.Context, func(), error) {
+	operation := moveRestart
+	if purpose == resumeForMonitor {
+		operation = moveMonitorWake
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	if err != nil {
+		if _, moved := errors.AsType[*ErrSessionMoved](err); moved && purpose == resumeForMonitor {
+			return ctx, nil, ErrMonitorOwnerStopped
+		}
+		return ctx, nil, err
+	}
+	return ctx, releaseMove, nil
 }
 
 func (m *Manager) resumeMonitorOwnerParent(

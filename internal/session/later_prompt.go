@@ -14,7 +14,7 @@ func (m *Manager) agentMessageToLater(
 	target *promptAdmissionTarget,
 	req *promptRequest,
 ) (bool, error) {
-	if target.session != nil || req.meta.Origin == nil {
+	if target.session != nil || !req.meta.Origin.IsSessionMessage() {
 		return false, nil
 	}
 	return m.sessionInLater(ctx, target.workspaceID, req.target)
@@ -39,6 +39,7 @@ func (m *Manager) enqueueAdmittedOfflinePrompt(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	result, err := sendPromptResultFromAdmission(admission)
 	if err != nil {
 		return SendPromptResult{}, err

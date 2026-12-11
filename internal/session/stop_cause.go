@@ -1,5 +1,7 @@
 package session
 
+import "github.com/compozy/compozy/internal/store"
+
 // StopCause records why a session stop was initiated.
 type StopCause int
 
@@ -22,6 +24,7 @@ const (
 	// CauseOwnerReleased ends a managed session's ownership without asserting
 	// that its task succeeded or that an operator canceled it.
 	CauseOwnerReleased
+	CauseMove
 )
 
 const stopDetailInactivity = "inactivity"
@@ -30,13 +33,15 @@ const stopDetailInactivity = "inactivity"
 func (cause StopCause) String() string {
 	switch cause {
 	case CauseCompleted:
-		return "completed"
+		return string(store.StopCompleted)
 	case CauseOwnerReleased:
 		return "owner_released"
 	case CauseFailed:
 		return string(BadgeFailed)
 	case CauseUserRequested:
 		return "user_requested"
+	case CauseMove:
+		return "session_move"
 	case CauseShutdown:
 		return "shutdown"
 	case CauseHookDenied:

@@ -104,7 +104,13 @@ func TestCatalogServiceHTTPProjectionIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		var archive bytes.Buffer
-		if _, err := fileutil.WriteTarGzipDirectory(t.Context(), &archive, root, nil, fileutil.TarGzipLimits{}); err != nil {
+		if _, err := fileutil.WriteTarGzipDirectory(
+			t.Context(),
+			&archive,
+			root,
+			nil,
+			fileutil.TarGzipLimits{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		var limited, projectPackages atomic.Bool
@@ -131,29 +137,36 @@ func TestCatalogServiceHTTPProjectionIntegration(t *testing.T) {
 			}
 		}))
 		t.Cleanup(server.Close)
-		resolver := &pluginsource.Resolver{Cache: &pluginsource.PackageCache{Root: t.TempDir()}, Sources: pluginsource.Sources{
-			TempDir: t.TempDir(), GitHubOptions: []pluginsource.GitHubOption{
-				pluginsource.WithGitHubBaseURL(server.URL), pluginsource.WithGitHubHTTPClient(server.Client()),
-				pluginsource.WithGitHubNow(func() time.Time { return now }),
+		resolver := &pluginsource.Resolver{
+			Cache: &pluginsource.PackageCache{Root: t.TempDir()},
+			Sources: pluginsource.Sources{
+				TempDir: t.TempDir(), GitHubOptions: []pluginsource.GitHubOption{
+					pluginsource.WithGitHubBaseURL(server.URL), pluginsource.WithGitHubHTTPClient(server.Client()),
+					pluginsource.WithGitHubNow(func() time.Time { return now }),
+				},
 			},
-		}}
-		projector, err := NewPluginProjector(resolver, func(_ context.Context, root, _ string) (PluginInspection, error) {
-			if limited.Load() {
-				t.Error("rate-limited package must not reach inspection")
-			}
-			content, err := os.ReadFile(filepath.Join(root, manifestPath))
-			if err == nil && string(content) != manifest {
-				t.Errorf("recovered package manifest = %q", content)
-			}
-			return PluginInspection{Contents: PluginContents{Skills: 1}}, err
-		})
+		}
+		projector, err := NewPluginProjector(
+			resolver,
+			func(_ context.Context, root, _ string) (PluginInspection, error) {
+				if limited.Load() {
+					t.Error("rate-limited package must not reach inspection")
+				}
+				content, err := os.ReadFile(filepath.Join(root, manifestPath))
+				if err == nil && string(content) != manifest {
+					t.Errorf("recovered package manifest = %q", content)
+				}
+				return PluginInspection{Contents: PluginContents{Skills: 1}}, err
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		fetcher := &recordingSource{fetch: func(ctx context.Context) (*Document, error) {
 			if projectPackages.Load() {
 				entries, _, err := projector.Project(ctx, pluginsource.Document{
-					SourceRef: "github:owner/catalog", Plugins: []pluginsource.Plugin{{Name: "tool", Source: pluginsource.PluginSource{
+					SourceRef: "github:owner/catalog",
+					Plugins: []pluginsource.Plugin{{Name: "tool", Source: pluginsource.PluginSource{
 						Kind: pluginsource.SourceGitHub, Ref: "github:owner/plugin",
 					}}},
 				}, "team", nil)

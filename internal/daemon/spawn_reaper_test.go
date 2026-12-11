@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *testing.T) {
@@ -278,30 +279,27 @@ func roleReaperInfo(id string) *session.Info {
 
 type fakeSpawnLeaseReleaser struct {
 	resultCountBySession map[string]int
-	releases             []taskpkg.SessionLeaseRelease
+	releases             []execution.SessionRelease
 	sequence             *[]string
 }
 
-func (f *fakeSpawnLeaseReleaser) ReleaseSessionRunLeases(
+func (f *fakeSpawnLeaseReleaser) ReleaseSession(
 	_ context.Context,
-	release taskpkg.SessionLeaseRelease,
-	_ taskpkg.ActorContext,
-) ([]taskpkg.SessionLeaseReleaseResult, error) {
+	release execution.SessionRelease,
+	_ actorpkg.Context,
+) ([]execution.Key, error) {
 	f.releases = append(f.releases, release)
 	if f.sequence != nil {
 		*f.sequence = append(*f.sequence, "release:"+release.SessionID)
 	}
 	count := f.resultCountBySession[release.SessionID]
-	results := make([]taskpkg.SessionLeaseReleaseResult, 0, count)
+	results := make([]execution.Key, 0, count)
 	for range count {
-		results = append(results, taskpkg.SessionLeaseReleaseResult{
-			Run: taskpkg.Run{
-				ID:        release.SessionID + "-run",
-				SessionID: release.SessionID,
-			},
-			PreviousRunStatus: taskpkg.TaskRunStatusRunning,
-			PreviousSessionID: release.SessionID,
-			Reason:            release.Reason,
+		results = append(results, execution.Key{
+			ReadScope:   actorpkg.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-1",
+			RunID:       release.SessionID + "-loop",
+			ExecutionID: release.SessionID + "-exec",
 		})
 	}
 	return results, nil
@@ -427,7 +425,7 @@ func assertStopWithCause(
 
 func assertReleaseReason(
 	t *testing.T,
-	releases []taskpkg.SessionLeaseRelease,
+	releases []execution.SessionRelease,
 	sessionID string,
 	reason string,
 ) {

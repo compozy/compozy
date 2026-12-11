@@ -19,7 +19,7 @@ require (
 	github.com/charmbracelet/x/xpty v0.1.4
 	github.com/coder/acp-go-sdk v0.13.5
 	github.com/coder/websocket v1.8.15
-	github.com/compozy/compozy-web-assets v0.0.925
+	github.com/compozy/compozy-web-assets v0.0.963
 	github.com/compozy/compozy/sdk/go v0.4.8
 	github.com/creativeprojects/go-selfupdate v1.7.0
 	github.com/dave/jennifer v1.7.1
@@ -70,6 +70,7 @@ require (
 	go.opentelemetry.io/proto/otlp v1.11.0
 	go.uber.org/goleak v1.3.0
 	golang.org/x/crypto v0.58.0
+	golang.org/x/image v0.47.0
 	golang.org/x/mod v0.42.0
 	golang.org/x/sync v0.24.0
 	golang.org/x/sys v0.49.0

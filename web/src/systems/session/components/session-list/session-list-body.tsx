@@ -25,7 +25,7 @@ import type { SessionListComputerLayout } from "../../lib/session-list-preferenc
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import type { buildSessionListThreads } from "../../lib/session-list-threads";
-import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, WorkspaceFolderPayload } from "../../types";
 import { SessionListComputerBody } from "./session-list-computer-body";
@@ -40,6 +40,7 @@ import { SessionListGroups } from "./session-list-groups";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
+import { computerFilterParams } from "../../lib/session-list-filter";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
@@ -65,7 +66,7 @@ export interface SessionListSingleBodyProps {
   rankPrefix?: readonly number[];
   filtering: boolean;
   normalizedFilter: string;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -223,7 +224,7 @@ export interface SessionListMultiComputerBodyProps {
   bulk: ReturnType<typeof useSessionListBulkSelection>;
   groupSelection: SessionListGroupSelection;
   filtering: boolean;
-  collapsedThreads: SessionFoldSet;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -316,7 +317,8 @@ export function SessionListMultiComputerBody({
               sectionRank={index}
               sessionActions={sessionActions}
               shelf={view.shelf}
-              showAutomation={view.showAutomation}
+              showAutomation={view.listFilters.automation}
+              filterParams={computerFilterParams(view, source.isLocal)}
               source={source}
               subagentThreads={subagentThreads}
               testIdPrefix={testIdPrefix}

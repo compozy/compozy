@@ -28,6 +28,14 @@ export {
   mcpManagementScopeLabel,
 } from "./lib/mcp-management-target";
 export type { MCPManagementFilter } from "./lib/mcp-management-target";
+export {
+  mcpAuthNoticeFailure,
+  mcpAuthNoticeIdFromSearch,
+  mcpAuthNoticeLocation,
+  mcpAuthNoticeMatches,
+  mcpAuthNoticeTargetFromSearch,
+  mcpAuthNoticeWorkspaceId,
+} from "./lib/mcp-sign-in-notice-target";
 export type {
   MCPAuthorizeLabel,
   MCPAuthStatus,

@@ -67,7 +67,7 @@ func (s *subagentService) compensateIsolation(
 		return false, errors.New("session: worktree service unavailable")
 	}
 	// Keep the reservation itself retryable even when ownership lookup is temporarily unreadable.
-	if err := s.store.SetSubagentWorktreeCleanup(ctx, row.ID, "pending"); err != nil {
+	if err := s.store.SetSubagentWorktreeCleanup(ctx, row.ID, subagentCheckoutCleanupPending); err != nil {
 		return false, err
 	}
 	if err := s.findIsolationWorktree(ctx, row); err != nil {
@@ -306,7 +306,7 @@ func (s *subagentService) recoverIsolation(ctx context.Context, row store.Sessio
 func (s *subagentService) markWorktreeCleanupPending(ctx context.Context, id string) error {
 	markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	return s.store.SetSubagentWorktreeCleanup(markCtx, id, "pending")
+	return s.store.SetSubagentWorktreeCleanup(markCtx, id, subagentCheckoutCleanupPending)
 }
 
 // settleRecoveredIsolation is the shared tail of boot recovery and of the

@@ -1,0 +1,2 @@
+ALTER TABLE sessions ADD COLUMN stop_actor TEXT;
+ALTER TABLE sessions ADD COLUMN stop_seq INTEGER NOT NULL DEFAULT 0;

@@ -207,7 +207,6 @@ func newSessionFilesParityHTTPRouter(
 			sessions,
 		),
 		httpapi.WithSessionFileSearcher(index),
-		httpapi.WithTaskService(&testutil.StubTaskManager{}),
 		httpapi.WithObserver(testutil.StubObserver{}),
 		httpapi.WithWorkspaceResolver(parityWorkspaceService()),
 	); err != nil {
@@ -237,7 +236,6 @@ func newSessionFilesParityUDSRouter(
 			sessions,
 		),
 		udsapi.WithSessionFileSearcher(index),
-		udsapi.WithTaskService(&testutil.StubTaskManager{}),
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(parityWorkspaceService()),
 	); err != nil {

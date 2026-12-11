@@ -57,6 +57,17 @@ func validateJobResourceSpec(_ context.Context, scope resources.ResourceScope, s
 	); err != nil {
 		return Job{}, fmt.Errorf("automation: bind job resource scope: %w", err)
 	}
+	if next.IsRetiredTaskTarget() {
+		owner := "resource:" + next.Name
+		if next.ID != "" {
+			owner = "resource:" + next.ID
+		}
+		next.MarkRetiredTaskTarget(owner)
+		if err := next.ValidateLoaded("job"); err != nil {
+			return Job{}, fmt.Errorf("automation: validate job resource spec: %w", err)
+		}
+		return next, nil
+	}
 	if err := next.Validate("job"); err != nil {
 		return Job{}, fmt.Errorf("automation: validate job resource spec: %w", err)
 	}

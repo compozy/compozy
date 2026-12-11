@@ -7,11 +7,15 @@ import (
 
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
 
 // HostAPIMethod identifies one extension -> Compozy Host API request.
 type HostAPIMethod = extensionprotocol.HostAPIMethod
+
+// HostAPIRateLimitedCode is the JSON-RPC error code for Host API backpressure.
+const HostAPIRateLimitedCode = -32002
 
 // NamedType links a generated TypeScript export name to a Go type.
 type NamedType struct {
@@ -21,10 +25,11 @@ type NamedType struct {
 
 // HostAPIMethodSpec describes one Host API request/response contract.
 type HostAPIMethodSpec struct {
-	Method         HostAPIMethod
-	Params         NamedType
-	Result         NamedType
-	OptionalParams bool
+	Method          HostAPIMethod
+	Params          NamedType
+	Result          NamedType
+	AlternateResult NamedType
+	OptionalParams  bool
 }
 
 // EmptyResult is the empty JSON-RPC result for methods without payloads.
@@ -58,8 +63,11 @@ type LoopsUsageResult struct {
 
 // SessionsListParams filters visible sessions.
 type SessionsListParams struct {
-	Workspace string `json:"workspace,omitempty"`
-	Archive   string `json:"archive,omitempty"`
+	Workspace  string                   `json:"workspace,omitempty"`
+	Archive    string                   `json:"archive,omitempty"`
+	Annotation *SessionAnnotationFilter `json:"annotation,omitempty"`
+	Cursor     string                   `json:"cursor,omitempty"`
+	Limit      int                      `json:"limit,omitempty"`
 }
 
 // SessionsCreateParams starts a new session.
@@ -85,14 +93,43 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
-	WorkspaceID    string                                     `json:"workspace_id"`
-	SessionID      string                                     `json:"session_id"`
-	Message        string                                     `json:"message"`
-	MessageID      string                                     `json:"message_id"`
-	IdempotencyKey string                                     `json:"idempotency_key"`
-	Mode           apicontract.PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID string                                     `json:"expected_turn_id,omitempty"`
-	Runtime        *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	WorkspaceID       string                                     `json:"workspace_id"`
+	SessionID         string                                     `json:"session_id"`
+	Message           string                                     `json:"message"`
+	MessageID         string                                     `json:"message_id"`
+	IdempotencyKey    string                                     `json:"idempotency_key"`
+	Mode              apicontract.PromptMode                     `json:"mode,omitempty"`
+	ExpectedTurnID    string                                     `json:"expected_turn_id,omitempty"`
+	Runtime           *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	InvocationID      string                                     `json:"invocation_id,omitempty"`
+	Wait              PromptWait                                 `json:"wait,omitempty"`
+	RefuseIfStoppedBy []string                                   `json:"refuse_if_stopped_by,omitempty"`
+	WhenBusy          PromptWhenBusy                             `json:"when_busy,omitempty"`
+}
+
+type PromptWait string
+
+const (
+	PromptWaitTurn      PromptWait = "turn"
+	PromptWaitAdmission PromptWait = "admission"
+)
+
+type PromptWhenBusy string
+
+const PromptWhenBusyQueue PromptWhenBusy = "queue"
+
+// SessionPromptStatusParams identifies one durable prompt admission.
+type SessionPromptStatusParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// SessionPromptStatusResult reports the state of the prompt identified by the admission.
+type SessionPromptStatusResult struct {
+	State        session.PromptAdmissionState `json:"state"`
+	TurnID       string                       `json:"turn_id,omitempty"`
+	QueueEntryID string                       `json:"queue_entry_id,omitempty"`
 }
 
 // SessionRuntimeSetParams durably selects the default runtime for future prompts.
@@ -156,16 +193,49 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
+type SessionArchiveParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Processes   string `json:"processes,omitempty"`
+}
+
+// SessionReadParams identifies one session within the extension's workspace.
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
+// SessionReadResult is a bounded projection of one session's retained conversation.
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+// SessionReadMessage contains visible text from a user or assistant message.
+type SessionReadMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
 // SessionEventsParams filters persisted session events.
 type SessionEventsParams struct {
-	WorkspaceID string    `json:"workspace_id"`
-	SessionID   string    `json:"session_id"`
-	Type        string    `json:"type,omitempty"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	TurnID      string    `json:"turn_id,omitempty"`
-	Limit       int       `json:"limit,omitempty"`
-	Offset      int64     `json:"offset,omitempty"`
-	Since       time.Time `json:"since,omitzero"`
+	WorkspaceID  string    `json:"workspace_id"`
+	SessionID    string    `json:"session_id"`
+	Type         string    `json:"type,omitempty"`
+	Types        []string  `json:"types,omitempty"`
+	AgentName    string    `json:"agent_name,omitempty"`
+	TurnID       string    `json:"turn_id,omitempty"`
+	Limit        int       `json:"limit,omitempty"`
+	Offset       int64     `json:"offset,omitempty"`
+	Forward      bool      `json:"forward,omitempty"`
+	TopLevelOnly bool      `json:"top_level_only,omitempty"`
+	Since        time.Time `json:"since,omitzero"`
 }
 
 // SessionSoulRefreshParams refreshes one session's Soul snapshot through managed CAS.

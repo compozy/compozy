@@ -47,9 +47,10 @@ func reflectSchemaValue(
 		}
 	}
 	sources := make(map[*openapi3.Schema]reflect.Type)
+	generated := make(openapi3.Schemas)
 	schemaRef, err := openapi3gen.NewSchemaRefForValue(
 		value,
-		schemas,
+		generated,
 		openapi3gen.CreateTypeNameGenerator(func(t reflect.Type) string {
 			if name := names[t]; name != "" {
 				return name
@@ -71,6 +72,11 @@ func reflectSchemaValue(
 	)
 	if err != nil {
 		return nil, nil, err
+	}
+	for name, ref := range generated {
+		if !recursivePanelType(sources[ref.Value]) {
+			schemas[name] = ref
+		}
 	}
 	resolveSchemaReferences(schemaRef, schemas, make(map[*openapi3.Schema]struct{}))
 	applySchemaRequirements(schemaRef, rootType)
@@ -170,10 +176,14 @@ func schemaRefForParameter(spec ParameterSpec) *openapi3.SchemaRef {
 			schema.Format = spec.Format
 		}
 	}
+	valueSchema := schema
+	if spec.Kind == specArrayKind {
+		valueSchema = schema.Items.Value
+	}
 	if len(spec.Enum) > 0 {
-		schema.Enum = make([]any, 0, len(spec.Enum))
+		valueSchema.Enum = make([]any, 0, len(spec.Enum))
 		for _, value := range spec.Enum {
-			schema.Enum = append(schema.Enum, value)
+			valueSchema.Enum = append(valueSchema.Enum, value)
 		}
 	}
 	if spec.Pattern != "" {
@@ -205,6 +215,7 @@ func schemaCustomizer(_ string, t reflect.Type, tag reflect.StructTag, schema *o
 		schema.Min = new(float64(0))
 		schema.Max = nil
 	}
+	normalizePanelSchema(t, schema)
 	if customizer, ok := schemaCustomizers[t]; ok {
 		customizer(schema)
 		return nil

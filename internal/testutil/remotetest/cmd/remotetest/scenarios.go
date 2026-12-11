@@ -5,8 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,20 +64,32 @@ type scenarioManifest struct {
 	EdgePort           int              `json:"edge_port,omitempty"`
 	HostedURL          string           `json:"hosted_url,omitempty"`
 	StripeURL          string           `json:"stripe_url,omitempty"`
+	// Session move fixtures: the source session's managed worktree and its project on the target.
+	SourceComputer    string `json:"source_computer,omitempty"`
+	SourceWorktree    string `json:"source_worktree,omitempty"`
+	TargetProject     string `json:"target_project,omitempty"`
+	RemoteProject     string `json:"remote_project,omitempty"`
+	RemoteSessionID   string `json:"remote_session_id,omitempty"`
+	RemoteWorkspaceID string `json:"remote_workspace_id,omitempty"`
+	// BarrierDir holds the session move fixture barriers: the E2E test creates their files.
+	BarrierDir string `json:"barrier_dir,omitempty"`
 }
 
 type computerTarget struct {
-	ID        remoteproto.ComputerID `json:"id,omitempty"`
-	Name      string                 `json:"name"`
-	Socket    string                 `json:"socket"`
-	Container string                 `json:"container,omitempty"`
+	ID          remoteproto.ComputerID `json:"id,omitempty"`
+	Name        string                 `json:"name"`
+	Socket      string                 `json:"socket"`
+	Container   string                 `json:"container,omitempty"`
+	WorkspaceID string                 `json:"workspace_id,omitempty"`
+	Project     string                 `json:"project,omitempty"`
 }
 
 func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	f.Helper()
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
-		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade {
+		name != signInFirstRun && name != signInSignOut && name != remoteLinkSignedOut && name != accountDeletePro && name != gatewayUpgrade &&
+		name != sessionMove && name != remoteDemo {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
 	const pgEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -109,14 +124,20 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name == freeUpgrade {
 		return prepareFreeUpgrade(f, db, assets)
 	}
-	if name == signInFirstRun {
-		return prepareSignInFirstRun(f, db)
+	if name == signInFirstRun || name == remoteLinkSignedOut {
+		return prepareSignInFirstRun(f, db, name)
 	}
 	if name == signInSignOut {
 		return prepareSignInSignOut(f, db)
 	}
 	if name == accountDeletePro {
 		return prepareAccountDeletePro(f, db)
+	}
+	if name == remoteDemo {
+		return prepareRemoteDemo(f, db)
+	}
+	if name == sessionMove {
+		return prepareSessionMove(f, db)
 	}
 	cloudURL := startCloud(f, db, listenHost, nil).Server.URL
 	controller := prepareDaemon(f, false)
@@ -141,6 +162,15 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 
 func startCloud(
 	f *fixture, db *remotetest.Database, host string, configure func(*cloud.Config, *remotetest.IdentityProvider),
+) *remotetest.Replica {
+	f.Helper()
+	return startCloudWith(f, db, host, configure, nil)
+}
+
+// startCloudWith wraps selected cloud endpoints, such as the account computer directory.
+func startCloudWith(
+	f *fixture, db *remotetest.Database, host string, configure func(*cloud.Config, *remotetest.IdentityProvider),
+	wrap func(*cloud.App) http.Handler,
 ) *remotetest.Replica {
 	f.Helper()
 	hostname := host
@@ -170,7 +200,56 @@ func startCloud(
 	if configure != nil {
 		configure(&cfg, idp)
 	}
+	if wrap != nil {
+		return remotetest.StartLocalReplicaOnWithHandler(f, host, cfg, nil, wrap)
+	}
 	return remotetest.StartLocalReplicaOn(f, host, cfg, nil)
+}
+
+// moveDirectoryHandler adds each account computer's public link key to `GET /v1/computers`. The
+// Cloud rollout of signing keys is external, as in the S4 multi-daemon suite.
+func moveDirectoryHandler(app *cloud.App) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet || req.URL.Path != "/v1/computers" {
+			app.ServeHTTP(w, req)
+			return
+		}
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, req)
+		for name, values := range response.Header() {
+			for _, value := range values {
+				w.Header().Add(name, value)
+			}
+		}
+		if response.Code != http.StatusOK {
+			w.WriteHeader(response.Code)
+			_, _ = io.Copy(w, response.Body)
+			return
+		}
+		var list struct {
+			Computers []remoteproto.AccountComputer `json:"computers"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+			http.Error(w, "decode account computers", http.StatusInternalServerError)
+			return
+		}
+		for i := range list.Computers {
+			computer := &list.Computers[i]
+			pc, err := app.Store.ControlComputer(req.Context(), computer.ID)
+			if err != nil {
+				http.Error(w, "load account computer", http.StatusInternalServerError)
+				return
+			}
+			kid, err := pc.Key.Thumbprint()
+			if err != nil {
+				http.Error(w, "read signing key id", http.StatusInternalServerError)
+				return
+			}
+			computer.SigningJWK, computer.SigningKID = &pc.Key, kid
+		}
+		w.Header().Del("Content-Length")
+		_ = json.MarshalWrite(w, list)
+	})
 }
 
 func prepareSSH(
@@ -273,14 +352,16 @@ func prepareAccountHost(f *fixture, db *remotetest.Database, cloudURL, mock stri
 
 func configureLocalAgent(f *fixture, host daemonInstance, mock string) {
 	f.Helper()
+	configureLabAgent(f, host, mock, remotetest.SSHAgent)
+}
+
+func configureLabAgent(f *fixture, host daemonInstance, mock, name string) {
+	f.Helper()
 	paths, err := config.ResolveHomePathsFrom(host.Home)
 	if err != nil {
 		f.Fatal(err)
 	}
-	registered, err := acpmock.Register(
-		paths,
-		acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: remotetest.SSHAgent},
-	)
+	registered, err := acpmock.Register(paths, acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: name})
 	if err != nil {
 		f.Fatal(err)
 	}

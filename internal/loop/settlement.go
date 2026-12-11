@@ -1,8 +1,8 @@
 package loop
 
-import taskpkg "github.com/compozy/compozy/internal/task"
+import "github.com/compozy/compozy/internal/loop/execution"
 
-// TerminalCause is the terminal outcome that determines task settlement.
+// TerminalCause is the terminal outcome that determines Loop execution settlement.
 type TerminalCause string
 
 const (
@@ -19,5 +19,5 @@ const (
 type SettleResult struct {
 	CellsSettled      int
 	RunsCanceled      int
-	CoordinatorStatus taskpkg.Status
+	CoordinatorStatus execution.Status
 }

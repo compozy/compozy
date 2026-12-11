@@ -9,134 +9,6 @@ import (
 	"time"
 )
 
-func TestTaskRunPreClaimDenyAndNarrowCriteriaOnly(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should denies claim", func(t *testing.T) {
-		t.Parallel()
-
-		hooks := newTestHooks(
-			t,
-			WithNativeDeclarations([]HookDecl{{
-				Name:         "deny-claim",
-				Event:        HookTaskRunPreClaim,
-				Mode:         HookModeSync,
-				ExecutorKind: HookExecutorNative,
-			}}),
-			WithExecutorResolver(testExecutorResolver(map[string]Executor{
-				"deny-claim": NewTypedNativeExecutor(
-					func(
-						_ context.Context,
-						_ RegisteredHook,
-						_ TaskRunPreClaimPayload,
-					) (TaskRunPreClaimPatch, error) {
-						return TaskRunPreClaimPatch{
-							Deny:       true,
-							DenyReason: "capacity gate",
-						}, nil
-					},
-				),
-			})),
-		)
-		if err := hooks.Rebuild(t.Context()); err != nil {
-			t.Fatalf("Rebuild() error = %v", err)
-		}
-
-		result, err := hooks.DispatchTaskRunPreClaim(t.Context(), baseTaskRunPreClaimPayload())
-		if err == nil || !strings.Contains(err.Error(), string(HookTaskRunPreClaim)) {
-			t.Fatalf("DispatchTaskRunPreClaim() error = %v, want denial error", err)
-		}
-		if !result.Denied || result.DenyReason != "capacity gate" {
-			t.Fatalf("result denial = denied:%v reason:%q, want hook denial", result.Denied, result.DenyReason)
-		}
-	})
-
-	t.Run("Should narrows claim criteria", func(t *testing.T) {
-		t.Parallel()
-
-		priorityMin := 30
-		hooks := newTestHooks(
-			t,
-			WithNativeDeclarations([]HookDecl{{
-				Name:         "narrow-claim",
-				Event:        HookTaskRunPreClaim,
-				Mode:         HookModeSync,
-				ExecutorKind: HookExecutorNative,
-			}}),
-			WithExecutorResolver(testExecutorResolver(map[string]Executor{
-				"narrow-claim": NewTypedNativeExecutor(
-					func(
-						_ context.Context,
-						_ RegisteredHook,
-						_ TaskRunPreClaimPayload,
-					) (TaskRunPreClaimPatch, error) {
-						return TaskRunPreClaimPatch{
-							AddRequiredCapabilities: []string{"review", "gpu"},
-							PriorityMin:             &priorityMin,
-						}, nil
-					},
-				),
-			})),
-		)
-		if err := hooks.Rebuild(t.Context()); err != nil {
-			t.Fatalf("Rebuild() error = %v", err)
-		}
-
-		result, err := hooks.DispatchTaskRunPreClaim(t.Context(), baseTaskRunPreClaimPayload())
-		if err != nil {
-			t.Fatalf("DispatchTaskRunPreClaim() error = %v", err)
-		}
-		if got, want := result.Criteria.PriorityMin, priorityMin; got != want {
-			t.Fatalf("PriorityMin = %d, want %d", got, want)
-		}
-		wantCaps := []string{"code", "review", "gpu"}
-		if !reflect.DeepEqual(result.Criteria.RequiredCapabilities, wantCaps) {
-			t.Fatalf("RequiredCapabilities = %#v, want %#v", result.Criteria.RequiredCapabilities, wantCaps)
-		}
-	})
-
-	t.Run("Should rejects broadening criteria patch", func(t *testing.T) {
-		t.Parallel()
-
-		priorityMin := 10
-		hooks := newTestHooks(
-			t,
-			WithNativeDeclarations([]HookDecl{{
-				Name:         "broaden-claim",
-				Event:        HookTaskRunPreClaim,
-				Mode:         HookModeSync,
-				ExecutorKind: HookExecutorNative,
-			}}),
-			WithExecutorResolver(testExecutorResolver(map[string]Executor{
-				"broaden-claim": NewTypedNativeExecutor(
-					func(
-						_ context.Context,
-						_ RegisteredHook,
-						_ TaskRunPreClaimPayload,
-					) (TaskRunPreClaimPatch, error) {
-						return TaskRunPreClaimPatch{
-							AddRequiredCapabilities: []string{" "},
-							PriorityMin:             &priorityMin,
-						}, nil
-					},
-				),
-			})),
-		)
-		if err := hooks.Rebuild(t.Context()); err != nil {
-			t.Fatalf("Rebuild() error = %v", err)
-		}
-
-		original := baseTaskRunPreClaimPayload()
-		result, err := hooks.DispatchTaskRunPreClaim(t.Context(), original)
-		if err != nil {
-			t.Fatalf("DispatchTaskRunPreClaim() error = %v", err)
-		}
-		if !reflect.DeepEqual(result.Criteria, original.Criteria) {
-			t.Fatalf("result.Criteria = %#v, want unchanged %#v", result.Criteria, original.Criteria)
-		}
-	})
-}
-
 func TestLoopControlHooksDenyAndFailOpen(t *testing.T) {
 	t.Parallel()
 
@@ -487,79 +359,11 @@ func TestAutonomyObservationDispatchMethodsNoop(t *testing.T) {
 
 	hooks := newTestHooks(t)
 	now := time.Now().UTC()
-	coordinator := CoordinatorLifecyclePayload{
-		Timestamp:            now,
-		WorkspaceID:          "ws-1",
-		CoordinatorSessionID: "coord-sess-1",
-	}
-	taskRunLease := TaskRunLeasePayload{
-		Timestamp:   now,
-		TaskID:      "task-1",
-		RunID:       "run-1",
-		WorkspaceID: "ws-1",
-	}
 	spawn := SpawnLifecyclePayload{
 		Timestamp:       now,
 		ParentSessionID: "parent-1",
 		ChildSessionID:  "child-1",
 		WorkspaceID:     "ws-1",
-	}
-
-	if _, err := hooks.DispatchCoordinatorSpawned(
-		t.Context(),
-		withCoordinatorEvent(coordinator, HookCoordinatorSpawned),
-	); err != nil {
-		t.Fatalf("DispatchCoordinatorSpawned() error = %v", err)
-	}
-	if _, err := hooks.DispatchCoordinatorDecision(
-		t.Context(),
-		withCoordinatorEvent(coordinator, HookCoordinatorDecision),
-	); err != nil {
-		t.Fatalf("DispatchCoordinatorDecision() error = %v", err)
-	}
-	if _, err := hooks.DispatchCoordinatorStopped(
-		t.Context(),
-		withCoordinatorEvent(coordinator, HookCoordinatorStopped),
-	); err != nil {
-		t.Fatalf("DispatchCoordinatorStopped() error = %v", err)
-	}
-	if _, err := hooks.DispatchCoordinatorFailed(
-		t.Context(),
-		withCoordinatorEvent(coordinator, HookCoordinatorFailed),
-	); err != nil {
-		t.Fatalf("DispatchCoordinatorFailed() error = %v", err)
-	}
-
-	if _, err := hooks.DispatchTaskRunPostClaim(t.Context(), TaskRunPostClaimPayload{
-		Event: HookTaskRunPostClaim, Timestamp: now,
-		TaskRunContext: taskRunLease.TaskRunContext,
-		ClaimedAt:      now,
-	}); err != nil {
-		t.Fatalf("DispatchTaskRunPostClaim() error = %v", err)
-	}
-	if _, err := hooks.DispatchTaskRunLeaseExtended(
-		t.Context(),
-		withTaskRunLeaseEvent(taskRunLease, HookTaskRunLeaseExtended),
-	); err != nil {
-		t.Fatalf("DispatchTaskRunLeaseExtended() error = %v", err)
-	}
-	if _, err := hooks.DispatchTaskRunLeaseExpired(
-		t.Context(),
-		withTaskRunLeaseEvent(taskRunLease, HookTaskRunLeaseExpired),
-	); err != nil {
-		t.Fatalf("DispatchTaskRunLeaseExpired() error = %v", err)
-	}
-	if _, err := hooks.DispatchTaskRunLeaseRecovered(
-		t.Context(),
-		withTaskRunLeaseEvent(taskRunLease, HookTaskRunLeaseRecovered),
-	); err != nil {
-		t.Fatalf("DispatchTaskRunLeaseRecovered() error = %v", err)
-	}
-	if _, err := hooks.DispatchTaskRunReleased(
-		t.Context(),
-		withTaskRunLeaseEvent(taskRunLease, HookTaskRunReleased),
-	); err != nil {
-		t.Fatalf("DispatchTaskRunReleased() error = %v", err)
 	}
 
 	if _, err := hooks.DispatchSpawnCreated(t.Context(), withSpawnEvent(spawn, HookSpawnCreated)); err != nil {
@@ -576,22 +380,6 @@ func TestAutonomyObservationDispatchMethodsNoop(t *testing.T) {
 	}
 	if _, err := hooks.DispatchSpawnReaped(t.Context(), withSpawnEvent(spawn, HookSpawnReaped)); err != nil {
 		t.Fatalf("DispatchSpawnReaped() error = %v", err)
-	}
-}
-
-func baseTaskRunPreClaimPayload() TaskRunPreClaimPayload {
-	return TaskRunPreClaimPayload{
-		Event: HookTaskRunPreClaim, Timestamp: time.Now().UTC(),
-		TaskRunContext: &TaskRunContext{
-			TaskID:      "task-1",
-			RunID:       "run-1",
-			WorkspaceID: "ws-1",
-		},
-		Criteria: TaskRunClaimCriteria{
-			WorkspaceID:          "ws-1",
-			RequiredCapabilities: []string{"code"},
-			PriorityMin:          20,
-		},
 	}
 }
 
@@ -638,16 +426,6 @@ func baseSpawnPreCreatePayload() SpawnPreCreatePayload {
 		ParentPermissions: &parentPermissions,
 		ChildPermissions:  &childPermissions,
 	}
-}
-
-func withCoordinatorEvent(payload CoordinatorLifecyclePayload, event HookEvent) CoordinatorLifecyclePayload {
-	payload.Event = event
-	return payload
-}
-
-func withTaskRunLeaseEvent(payload TaskRunLeasePayload, event HookEvent) TaskRunLeasePayload {
-	payload.Event = event
-	return payload
 }
 
 func withSpawnEvent(payload SpawnLifecyclePayload, event HookEvent) SpawnLifecyclePayload {

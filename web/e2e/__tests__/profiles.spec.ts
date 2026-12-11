@@ -1270,10 +1270,10 @@ test.describe("Profiles", () => {
       await expect(ui.switcher).toHaveAccessibleName("Profile: marketing");
     });
 
-    await test.step("E2E-019: the empty task listing names its profile", async () => {
-      const tasks = await openAppWindow(appPage, "Tasks", "tasks");
+    await test.step("E2E-019: the empty automations listing names its profile", async () => {
+      const automations = await openAppWindow(appPage, "Automations", "automations");
       await expect(
-        tasks.getByRole("heading", { name: /No tasks in marketing yet/i })
+        automations.getByRole("heading", { name: /No automations in marketing yet/i })
       ).toBeVisible();
     });
   });

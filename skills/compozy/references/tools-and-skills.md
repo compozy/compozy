@@ -105,8 +105,9 @@ Operator fallback is `compozy tool artifact read <artifact-uri> --workspace <wor
 and paging metadata. A `result_persistence_failed` tool error preserves a bounded partial result but
 does not promise a durable artifact; inspect the partial result and do not fabricate or retry a URI.
 
-A task-run `result_ref` is a different resource. Resolve `compozy__task_run_result` and page it by
-run ID; never pass a task-run reference to `compozy__tool_artifact_read`.
+A Loop execution `result_ref` is a different resource. Resolve `compozy__loop_execution_result` and
+page it by run ID and execution ID; never pass an execution reference to
+`compozy__tool_artifact_read`.
 
 ## Tool Presentation Metadata
 
@@ -289,8 +290,14 @@ renewal clears that server's authentication-related dead mark without clearing h
 `last_refresh_failure` on auth status (`compozy mcp auth status`, `compozy__mcp_auth_status`,
 settings) records `class`, `http_status`, the sanitized provider `oauth_error`, `attempts`,
 `occurred_at`, and `grant_rejected=true` when only a new sign-in helps; a new sign-in or logout
-clears it, and a daemon restart forgets it. Tool errors and the extension
-`extension_mcp_server_unhealthy` diagnostic name the same status and code.
+clears it. Definitive rejections survive daemon restarts. The daemon forgets transient failures on
+restart. Tool errors and the extension `extension_mcp_server_unhealthy` diagnostic name the same
+status and code.
+
+An ended grant produces one attention bell item and one live desktop notification when the
+operator is connected and the existing notification policy allows it. The notice has no session.
+Workspace mutes apply. The notice opens Settings → MCP servers for the affected owner and scope.
+Select **Reauthorize** to start a new sign-in. A new sign-in or logout clears the bell item.
 `mcp.auth.refresh_failed` logs contain server, cause class, `http_status`, `oauth_error`,
 `grant_rejected`, and attempt count, never credentials or the provider's `error_description`.
 
@@ -480,6 +487,22 @@ Inactive skills stay manageable and readable with structured reasons but are abs
 Keep administrative `enabled` separate from runtime `activation.active`.
 Tool-gated skills re-evaluate on the next projection without a daemon restart.
 
+## Session tool grants
+
+An operator's admitted slash command on an extension skill can grant the receiving session access
+to tools declared in the skill's `allowed-tools`. Only tools published by the providing extension
+qualify. The grant applies at the agent allow-list. Session ceilings, deny lists, tool placement,
+source policy, and approvals apply independently. Agent skill loads leave grants unchanged.
+
+`compozy__session_describe` returns active `tool_grants`. Operators can list active and revoked
+grants with `compozy__session_tool_grant_list` or `compozy session tool-grant list <session-id>`.
+Revoke one with `compozy__session_tool_grant_revoke` using `session_id` and `grant_id`, or use
+`compozy session tool-grant revoke <session-id> <grant-id>`. The next tool resolution uses the
+updated grants. Replaying the original admission receipt preserves the revoke.
+
+Extension children receive delegated consent with `grant_own_tools: true` when the invoking session
+holds an active grant from the same extension. Each child grant is revoked independently.
+
 ## Skill Sources And Exposure
 
 The watcher checks skill and agent metadata on `skills.poll_interval` (default `3s`) and reuses
@@ -560,7 +583,7 @@ follow the returned body as if it were inlined. Oversized skills never fail prom
 
 The bundled `compozy` skill ships `SKILL.md` plus flat `references/*.md` resources.
 
-Bundled `spec-cycle` globally publishes exactly `cy-create-spec` and `git-rebase` to managed sessions. It provides the always-on `orchestrator` and on-demand `spec_conductor`, `code_implementer`, and `reviewer` agents, with no tools or Loops. Agents carry their own delivery procedure and require no skill; after the operator approves a spec, `cy-create-spec` offers to start `spec_conductor` and never starts it without an explicit yes. Operators inspect skills with `compozy skill list|view`; managed sessions use native skill tools. Workspace definitions shadow only locally.
+Bundled `spec-cycle` globally publishes exactly `cy-create-spec` and `git-rebase` to managed sessions. It provides the always-on `orchestrator` and on-demand `spec_conductor`, `code_implementer`, and `reviewer` agents, with no Loops. Its only tools are `ext__spec_cycle__attach` and `ext__spec_cycle__panel_read`, which feed the read-only Spec Cycle session panel (`references/session-panels.md`). Agents carry their own delivery procedure and require no skill; after the operator approves a spec, `cy-create-spec` offers to start `spec_conductor` and never starts it without an explicit yes. Operators inspect skills with `compozy skill list|view`; managed sessions use native skill tools. Workspace definitions shadow only locally.
 
 ## Skill Provenance And Shadows
 

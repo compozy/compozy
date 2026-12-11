@@ -49,6 +49,9 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 		return ListQuery{}, err
 	}
 	trimListQueryText(&query)
+	if err := query.NormalizeFacets(); err != nil {
+		return ListQuery{}, err
+	}
 	if err := normalizeListSearch(&query); err != nil {
 		return ListQuery{}, err
 	}
@@ -62,18 +65,7 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 	} else if query.Sort == "" {
 		query.Sort = ListSortRecent
 	}
-	if query.Archive == "" {
-		query.Archive = ArchiveExclude
-	}
-	if err := query.Archive.Validate(); err != nil {
-		return ListQuery{}, fmt.Errorf("%w: %w", ErrListQueryInvalid, err)
-	}
-	later, err := normalizeLaterFilter(query.Later)
-	if err != nil {
-		return ListQuery{}, err
-	}
-	query.Later = later
-	if err := normalizePinnedFilter(&query); err != nil {
+	if err := normalizeListShelves(&query); err != nil {
 		return ListQuery{}, err
 	}
 	scopeAutomationExclusions(&query)
@@ -95,6 +87,21 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 	return query, nil
 }
 
+func normalizeListShelves(query *ListQuery) error {
+	if query.Archive == "" {
+		query.Archive = ArchiveExclude
+	}
+	if err := query.Archive.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrListQueryInvalid, err)
+	}
+	later, err := normalizeLaterFilter(query.Later)
+	if err != nil {
+		return err
+	}
+	query.Later = later
+	return normalizePinnedFilter(query)
+}
+
 func trimListQueryText(query *ListQuery) {
 	query.WorktreeID = strings.TrimSpace(query.WorktreeID)
 	query.State = strings.TrimSpace(query.State)
@@ -106,6 +113,9 @@ func trimListQueryText(query *ListQuery) {
 	query.Archive = store.SessionArchiveFilter(strings.TrimSpace(string(query.Archive)))
 	query.Sort = strings.TrimSpace(query.Sort)
 	query.Cursor = strings.TrimSpace(query.Cursor)
+	if query.AnnotationFilter != nil && *query.AnnotationFilter == (store.SessionAnnotationFilter{}) {
+		query.AnnotationFilter = nil
+	}
 }
 
 func validateListQueryEnums(query *ListQuery) error {
@@ -228,14 +238,14 @@ func sessionMatchesIdentityFilters(info *Info, query ListQuery) bool {
 		(query.SessionType == "" && isInternalVerificationSession(info)) {
 		return false
 	}
-	return query.ReadScope.Matches(info.ProfileID) &&
+	return query.AnnotationFilter.Matches(info.Annotation) && query.ReadScope.Matches(info.ProfileID) &&
 		(query.WorkspaceID == "" || strings.TrimSpace(info.WorkspaceID) == query.WorkspaceID ||
 			(query.WorkspaceID == workspaceaccess.UserSelector && info.WorkspaceID == "")) &&
-		sessionMatchesWorkspaceIDs(info.WorkspaceID, query.WorkspaceIDs) &&
+		query.MatchesWorkspaceFacet(info.WorkspaceID) && query.matchesSessionFacets(info) &&
 		(query.WorktreeID == "" || strings.TrimSpace(info.WorktreeID) == query.WorktreeID) &&
 		(query.State == "" || strings.TrimSpace(string(info.State)) == query.State) &&
 		(query.SessionType == "" || normalizeSessionType(info.Type) == query.SessionType) &&
-		(query.AgentName == "" || strings.TrimSpace(info.AgentName) == query.AgentName)
+		query.MatchesAgentFacet(info.AgentName)
 }
 
 func isPublicSessionCatalogInfo(info *Info) bool {

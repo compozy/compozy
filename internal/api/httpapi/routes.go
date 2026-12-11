@@ -13,6 +13,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	if handlers == nil {
 		return
 	}
+	router.Use(core.RetiredTaskRoutesMiddleware())
 
 	signIn := core.NewSignInRoutes(router, handlers.BaseHandlers)
 	api := router.Group("/api")
@@ -28,7 +29,9 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	}
 
 	operator := operatorRouteGroups{router: api}
-	signIn.RequireSignedIn(core.SignInAnonymous, func() { registerSignedOutOperatorRoutes(operator, handlers) })
+	signIn.RequireSignedIn(core.SignInAnonymous, func() {
+		registerSignedOutOperatorRoutes(operator, handlers)
+	})
 	signIn.RequireSignedIn(core.SignInLocal, func() {
 		registerAppSDKRoutes(api, handlers)
 		core.RegisterIngressRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
@@ -57,6 +60,7 @@ func registerStatusRoutes(api operatorRouteGroups, handlers *Handlers) {
 	diagnostics := api.group("", remoteproto.ScopeSettings)
 	diagnostics.GET("/doctor", handlers.GetDoctor)
 	privileged := handlers.privilegedMutationGuard()
+	diagnostics.GET("/drain", privileged, handlers.GetDrainStatus)
 	diagnostics.POST("/drain", privileged, handlers.DrainDaemon)
 	diagnostics.POST("/undrain", privileged, handlers.UndrainDaemon)
 }
@@ -118,10 +122,6 @@ func registerObserveRoutes(api operatorRouteGroups, handlers *Handlers) {
 	permissions.GET("", handlers.PermissionEntries)
 	observeGroup := api.group("/observe", remoteproto.ScopeSessions)
 	observeGroup.GET("/overview", handlers.ObserveOverview)
-
-	taskObserveGroup := api.group("/observe/tasks", remoteproto.ScopeTasks)
-	taskObserveGroup.GET("/dashboard", handlers.TaskDashboard)
-	taskObserveGroup.GET("/inbox", handlers.TaskInbox)
 }
 
 func registerHookRoutes(api gin.IRouter, handlers *Handlers) {
@@ -182,96 +182,9 @@ func registerToolRoutes(api operatorRouteGroups, handlers *Handlers) {
 	approvalGrants.DELETE("/:id", handlers.privilegedMutationGuard(), handlers.RevokeToolApprovalGrant)
 }
 
-func registerTaskRoutes(api gin.IRouter, handlers *Handlers, includeTaskMutations, remote bool) {
-	tasks := api.Group("/tasks")
-	tasks.GET("", handlers.ListTasks)
-	tasks.GET("/:id", handlers.GetTask)
-	tasks.GET("/:id/inspect", handlers.InspectTask)
-	tasks.GET("/:id/execution-profile", handlers.GetTaskExecutionProfile)
-	tasks.GET("/:id/reviews", handlers.ListTaskReviews)
-	tasks.GET("/:id/blocks", handlers.ListTaskBlocks)
-	tasks.GET("/:id/timeline", handlers.TaskTimeline)
-	tasks.GET("/:id/stream", handlers.StreamTask)
-	tasks.GET("/:id/tree", handlers.TaskTree)
-	tasks.GET("/:id/runs", handlers.ListTaskRuns)
-	if includeTaskMutations {
-		registerTaskMutationRoutes(tasks, handlers)
-	}
-
-	taskRuns := api.Group("/task-runs")
-	taskRuns.GET("/:id", handlers.GetTaskRun)
-	taskRuns.GET("/:id/result", handlers.ReadTaskRunResult)
-	taskRuns.GET("/:id/reviews", handlers.ListTaskRunReviews)
-	if includeTaskMutations {
-		taskRuns.POST("/:id/reviews", handlers.RequestTaskRunReview)
-		taskRuns.POST("/:id/cancel", handlers.CancelTaskRun)
-		// Direct start and attach can claim a queued run. Remote operators enqueue instead.
-		if !remote {
-			taskRuns.POST("/:id/start", handlers.StartTaskRun)
-			taskRuns.POST("/:id/attach-session", handlers.AttachTaskRunSession)
-		}
-		// These operator transitions are limited to runs without a claim token.
-		taskRuns.POST("/:id/complete", handlers.CompleteTaskRun)
-		taskRuns.POST("/:id/fail", handlers.FailTaskRun)
-	}
-
-	runs := api.Group("/runs")
-	runs.GET("/:id/inspect", handlers.InspectRun)
-	if includeTaskMutations {
-		registerRunMutationRoutes(runs, handlers)
-	}
-
-	if includeTaskMutations {
-		registerSchedulerRoutes(api, handlers)
-	}
-
-	taskReviews := api.Group("/task-reviews")
-	taskReviews.GET("/:id", handlers.GetTaskRunReview)
-	if includeTaskMutations {
-		taskReviews.POST("/:id/verdict", handlers.SubmitTaskRunReviewVerdict)
-	}
-}
-
-func registerTaskMutationRoutes(tasks *gin.RouterGroup, handlers *Handlers) {
-	tasks.POST("", handlers.CreateTask)
-	tasks.DELETE("/:id", handlers.DeleteTask)
-	tasks.PATCH("/:id", handlers.UpdateTask)
-	tasks.PUT("/:id/execution-profile", handlers.SetTaskExecutionProfile)
-	tasks.PATCH("/:id/execution-profile/worktree", handlers.SetTaskWorktreePolicy)
-	tasks.DELETE("/:id/execution-profile", handlers.DeleteTaskExecutionProfile)
-	tasks.POST("/:id/publish", handlers.PublishTask)
-	tasks.POST("/:id/start", handlers.StartTask)
-	tasks.POST("/:id/cancel", handlers.CancelTask)
-	tasks.POST("/:id/pause", handlers.PauseTask)
-	tasks.POST("/:id/resume", handlers.ResumeTask)
-	tasks.POST("/:id/blocks", handlers.BlockTask)
-	tasks.POST("/:id/blocks/:block_id/clear", handlers.ClearTaskBlock)
-	tasks.POST("/:id/recover", handlers.RecoverTask)
-	tasks.POST("/:id/children", handlers.CreateChildTask)
-	tasks.POST("/:id/dependencies", handlers.AddTaskDependency)
-	tasks.DELETE("/:id/dependencies/:depends_on_id", handlers.RemoveTaskDependency)
-	tasks.POST("/:id/approve", handlers.ApproveTask)
-	tasks.POST("/:id/reject", handlers.RejectTask)
-	tasks.POST("/:id/triage/read", handlers.MarkTaskRead)
-	tasks.POST("/:id/triage/archive", handlers.ArchiveTask)
-	tasks.POST("/:id/triage/dismiss", handlers.DismissTask)
-	tasks.POST("/:id/runs", handlers.EnqueueTaskRun)
-	tasks.POST("/:id/runs/fan-out", handlers.FanOutTaskRuns)
-}
-
-func registerRunMutationRoutes(runs *gin.RouterGroup, handlers *Handlers) {
-	runs.POST("/bulk/release", handlers.BulkForceReleaseTaskRuns)
-	runs.POST("/bulk/fail", handlers.BulkForceFailTaskRuns)
-	runs.POST("/:id/release", handlers.ForceReleaseTaskRun)
-	runs.POST("/:id/fail", handlers.ForceFailTaskRun)
-	runs.POST("/:id/retry", handlers.RetryTaskRun)
-	runs.POST("/:id/recover", handlers.RecoverTaskRun)
-}
-
 func registerSchedulerRoutes(api gin.IRouter, handlers *Handlers) {
 	scheduler := api.Group("/scheduler")
 	scheduler.GET("", handlers.GetScheduler)
-	scheduler.GET("/backlog", handlers.GetSchedulerBacklog)
 	scheduler.POST("/pause", handlers.PauseScheduler)
 	scheduler.POST("/resume", handlers.ResumeScheduler)
 	scheduler.POST("/drain", handlers.DrainScheduler)
@@ -309,6 +222,8 @@ func registerExtensionRoutes(api gin.IRouter, handlers *Handlers) {
 	extensions.GET("/search", handlers.SearchExtensions)
 	extensions.GET("/removed-builtins", handlers.ListRemovedBuiltinExtensions)
 	extensions.GET("/commands", handlers.ExtensionCommands)
+	extensions.GET("/components", handlers.ListExtensionComponents)
+	extensions.POST("/components/render", privileged, handlers.RenderExtensionComponent)
 	extensions.POST("/preview-install", privileged, handlers.PreviewExtensionInstall)
 	extensions.POST("", privileged, handlers.InstallExtension)
 	extensions.POST("/dev", privileged, handlers.DevExtension)

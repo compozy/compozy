@@ -95,7 +95,7 @@ func sessionPRText(result contract.SessionPullRequestResponse) string {
 	if result.Branch == "" {
 		return "No branch linked to this session.\n"
 	}
-	lookup := "pending"
+	lookup := statusOTelPending
 	if result.PullRequestLookup != nil {
 		lookup = string(result.PullRequestLookup.State)
 		if result.PullRequestLookup.Stale {

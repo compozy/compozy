@@ -19,6 +19,7 @@ const (
 	MarkerPromptInterrupted      = "transcript_marker.prompt_interrupted"
 	MarkerPromptSuperseded       = "transcript_marker.prompt_superseded"
 	MarkerPromptSteered          = "transcript_marker.prompt_steered"
+	MarkerToolGrantRestricted    = "transcript_marker.tool_grant_restricted"
 	MarkerPromptQueued           = "transcript_marker.prompt_queued"
 	MarkerPromptAccepted         = "transcript_marker.prompt_accepted"
 	MarkerPromptDropped          = "transcript_marker.prompt_dropped"
@@ -29,6 +30,9 @@ const (
 	MarkerProviderFailure        = "transcript_marker.provider_failure"
 	MarkerMCPAuthRequired        = "transcript_marker.mcp_auth_required"
 	MarkerFileMutationUnverified = "transcript_marker.file_mutation_unverified"
+	MarkerSessionMoved           = "transcript_marker.session_moved"
+	MarkerSessionMoveRequest     = "transcript_marker.session_move_request"
+	MarkerSessionMoveFailed      = "transcript_marker.session_move_failed"
 	MarkerRuntimeChanged         = "transcript_marker.runtime_changed"
 
 	maxMarkerSummaryBytes = 2048
@@ -175,6 +179,7 @@ func validMarkerKind(kind string) bool {
 		MarkerPromptSteered,
 		MarkerPromptSuperseded,
 		MarkerPromptQueued,
+		MarkerToolGrantRestricted,
 		MarkerPromptAccepted,
 		MarkerPromptDropped,
 		MarkerQueueCleared,
@@ -184,7 +189,7 @@ func validMarkerKind(kind string) bool {
 		MarkerProviderFailure,
 		MarkerMCPAuthRequired,
 		MarkerFileMutationUnverified,
-		MarkerRuntimeChanged:
+		MarkerRuntimeChanged, MarkerSessionMoved, MarkerSessionMoveFailed, MarkerSessionMoveRequest:
 		return true
 	default:
 		return false

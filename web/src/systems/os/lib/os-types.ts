@@ -23,7 +23,6 @@ export type OsAppId =
   | "new-tab"
   | "session"
   | "terminal"
-  | "tasks"
   | "agents"
   | "files"
   | "loops"

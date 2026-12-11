@@ -322,7 +322,7 @@ func (m *Manager) CompletedCompactionBoundary(ctx context.Context, id string) (*
 			return nil, fmt.Errorf("session: decode compaction event %d: %w", row.Sequence, err)
 		}
 		if event.Compaction != nil && event.Compaction.Terminal &&
-			event.Compaction.Status == managedInputOutcomeCompleted &&
+			event.Compaction.Status == compactionStatusCompleted &&
 			(boundary == nil || row.Sequence > *boundary) {
 			boundary = new(row.Sequence)
 		}

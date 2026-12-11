@@ -7,18 +7,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
+
+var _ execution.LoopRunLivenessReader = (*LoopRepo)(nil)
 
 // ReconcileLoopCoordinatorsOnBoot re-enqueues missing coordinators and parked
 // watch-events runs with durable cursor gaps.
 func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	ctx context.Context,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-) ([]taskpkg.Run, error) {
+) ([]execution.Execution, error) {
 	if err := g.checkReady(ctx, "reconcile loop coordinators on boot"); err != nil {
 		return nil, err
 	}
@@ -28,17 +31,12 @@ func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	}
 	now = g.normalizeLoopCoordinatorReconcileTime(now)
 
-	enqueued := make([]taskpkg.Run, 0)
-	if err := g.withTaskImmediateTransaction(
+	enqueued := make([]execution.Execution, 0)
+	if err := g.withImmediateTransaction(
 		ctx,
 		"reconcile loop coordinators on boot",
-		func(exec taskSQLExecutor) error {
-			recovered, err := g.reconcileMissingRunningLoopCoordinators(
-				ctx,
-				exec,
-				normalizedOrigin,
-				now,
-			)
+		func(exec globalSQLExecutor) error {
+			recovered, err := g.reconcileMissingRunningLoopCoordinators(ctx, exec, normalizedOrigin, now)
 			if err != nil {
 				return err
 			}
@@ -53,149 +51,134 @@ func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	); err != nil {
 		return nil, err
 	}
-	watchEventsRuns, err := g.EnqueueWatchEventsGapWakes(ctx, normalizedOrigin, now)
-	enqueued = append(enqueued, watchEventsRuns...)
+	watchEventsExecs, err := g.EnqueueWatchEventsGapWakes(ctx, normalizedOrigin, now)
+	enqueued = append(enqueued, watchEventsExecs...)
 	if err != nil {
 		return enqueued, err
 	}
 	return enqueued, nil
 }
 
-// EnqueueLoopCoordinatorWake reserves a coordinator run for one loop_run.
+// EnqueueLoopCoordinatorWake reserves a coordinator execution for one loop_run.
 func (g *LoopRepo) EnqueueLoopCoordinatorWake(
 	ctx context.Context,
 	loopRunID string,
 	idempotencyKey string,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
-	return g.enqueueLoopCoordinatorWakeWithRunID(ctx, loopRunID, "", idempotencyKey, origin, now)
+) (execution.Execution, bool, error) {
+	return g.enqueueLoopCoordinatorWakeWithID(ctx, loopRunID, "", idempotencyKey, origin, now)
 }
 
-func (g *LoopRepo) enqueueLoopCoordinatorWakeWithRunID(
+func (g *LoopRepo) enqueueLoopCoordinatorWakeWithID(
 	ctx context.Context,
 	loopRunID string,
-	runID string,
+	executionID string,
 	idempotencyKey string,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
+) (execution.Execution, bool, error) {
 	if err := g.checkReady(ctx, "enqueue loop coordinator wake"); err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
 	trimmedLoopRunID := strings.TrimSpace(loopRunID)
 	if trimmedLoopRunID == "" {
-		return taskpkg.Run{}, false, fmt.Errorf("%w: loop_run_id is required", taskpkg.ErrValidation)
+		return execution.Execution{}, false, fmt.Errorf("%w: loop_run_id is required", execution.ErrValidation)
 	}
 	key := strings.TrimSpace(idempotencyKey)
 	if key == "" {
-		return taskpkg.Run{}, false, fmt.Errorf("%w: idempotency_key is required", taskpkg.ErrValidation)
+		return execution.Execution{}, false, fmt.Errorf("%w: idempotency_key is required", execution.ErrValidation)
 	}
 	normalizedOrigin, err := normalizeLoopCoordinatorReconcileOrigin(origin)
 	if err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
 	now = g.normalizeLoopCoordinatorReconcileTime(now)
 
-	var run taskpkg.Run
-	var added bool
-	if err := g.withTaskImmediateTransaction(
+	var (
+		created execution.Execution
+		added   bool
+	)
+	if err := g.withImmediateTransaction(
 		ctx,
 		"enqueue loop coordinator wake",
-		func(exec taskSQLExecutor) error {
-			taskID, err := lastCoordinatorTaskIDForLoopRun(ctx, exec, trimmedLoopRunID)
-			switch {
-			case err == nil:
-			case errorsIsNoRows(err):
-				current, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(trimmedLoopRunID))
-				if err != nil {
-					return err
-				}
-				taskID, err = g.ensureLoopCoordinatorTaskWithExecutor(ctx, exec, current, now)
-				if err != nil {
-					return err
-				}
-			default:
+		func(exec globalSQLExecutor) error {
+			current, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(trimmedLoopRunID))
+			if err != nil {
 				return err
 			}
-			run, added, err = g.reserveCoordinatorRun(
-				ctx,
-				exec,
-				taskID,
-				trimmedLoopRunID,
-				runID,
-				key,
-				normalizedOrigin,
-				now,
+			openID, err := findOpenCoordinatorExecutionIDWithExecutor(ctx, exec, trimmedLoopRunID)
+			if err != nil {
+				return err
+			}
+			if openID != "" {
+				created, err = getLoopExecutionByIDWithExecutor(ctx, exec, openID)
+				return err
+			}
+			created, added, err = g.reserveLoopCoordinatorExecutionWithExecutor(
+				ctx, exec, current, normalizedOrigin, now, executionID, key,
 			)
 			return err
 		},
 	); err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
-	return run, added, nil
+	return created, added, nil
 }
 
-// PromoteOldestQueuedLoopRun promotes the FIFO queued run for one workspace loop when no run is live.
+// PromoteOldestQueuedLoopRun promotes the FIFO queued run for one workspace/profile loop when no run is live.
 func (g *LoopRepo) PromoteOldestQueuedLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	profileID string,
 	loopName string,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
+) (execution.Execution, bool, error) {
 	if err := g.checkReady(ctx, "promote oldest queued loop run"); err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
 	normalizedOrigin, err := normalizeLoopCoordinatorReconcileOrigin(origin)
 	if err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
 	now = g.normalizeLoopCoordinatorReconcileTime(now)
 
-	var run taskpkg.Run
-	var added bool
-	if err := g.withTaskImmediateTransaction(
+	var (
+		created execution.Execution
+		added   bool
+	)
+	if err := g.withImmediateTransaction(
 		ctx,
 		"promote oldest queued loop run",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			candidate, err := oldestQueuedLoopRunReadyForPromotion(
-				ctx,
-				exec,
-				strings.TrimSpace(workspaceID),
-				profileID,
-				strings.TrimSpace(loopName),
+				ctx, exec, strings.TrimSpace(workspaceID), strings.TrimSpace(profileID), strings.TrimSpace(loopName),
 			)
-			if err != nil {
+			if err != nil || candidate == nil {
 				return err
 			}
-			if candidate == nil {
-				return nil
-			}
-			run, added, err = g.promoteQueuedLoopCoordinator(ctx, exec, *candidate, normalizedOrigin, now)
+			created, added, err = g.promoteQueuedLoopCoordinator(ctx, exec, *candidate, normalizedOrigin, now)
 			return err
 		},
 	); err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
-	return run, added, nil
+	return created, added, nil
 }
 
-func normalizeLoopCoordinatorReconcileOrigin(origin taskpkg.Origin) (taskpkg.Origin, error) {
-	normalized := taskpkg.Origin{
+func normalizeLoopCoordinatorReconcileOrigin(origin actor.Origin) (actor.Origin, error) {
+	normalized := actor.Origin{
 		Kind: origin.Kind.Normalize(),
 		Ref:  strings.TrimSpace(origin.Ref),
 	}
 	if err := normalized.Validate("loop_coordinator_reconcile.origin"); err != nil {
-		return taskpkg.Origin{}, err
+		return actor.Origin{}, err
 	}
 	return normalized, nil
 }
 
-// CoordinatedLoopRunLive reports whether one Loop run still accepts coordinator work. A coordinator
-// evaluation re-reads it after registering so a cancellation that committed before the registration
-// still stops the evaluation before it starts a gate command.
+// CoordinatedLoopRunLive reports whether one Loop run still accepts coordinator work.
 func (g *LoopRepo) CoordinatedLoopRunLive(ctx context.Context, loopRunID string) (bool, error) {
 	trimmedLoopRunID := strings.TrimSpace(loopRunID)
 	if trimmedLoopRunID == "" {
@@ -211,8 +194,7 @@ func (g *LoopRepo) CoordinatedLoopRunLive(ctx context.Context, loopRunID string)
 	return run.Status.Live(), nil
 }
 
-var _ taskpkg.LoopRunLivenessReader = (*LoopRepo)(nil)
-
+// AdvanceLoopRunProgress updates last_progress_at for a non-terminal Loop run.
 func (g *LoopRepo) AdvanceLoopRunProgress(ctx context.Context, loopRunID string, at time.Time) error {
 	if err := g.checkReady(ctx, "advance loop run progress"); err != nil {
 		return err
@@ -237,7 +219,8 @@ func (g *LoopRepo) AdvanceLoopRunProgress(ctx context.Context, loopRunID string,
 				return nil
 			}
 			return queries.AdvanceLoopRunProgress(ctx, sqlcgen.AdvanceLoopRunProgressParams{
-				ProgressAt: at, ID: trimmedLoopRunID,
+				ProgressAt: at,
+				ID:         trimmedLoopRunID,
 			})
 		},
 	); err != nil {

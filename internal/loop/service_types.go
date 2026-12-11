@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // WorkspaceID is the workspace owner for loop aggregate state.
@@ -227,8 +227,8 @@ type Run struct {
 	StartedAt             time.Time
 	LastProgressAt        time.Time
 	CompletedAt           *time.Time
-	StartedBy             task.ActorIdentity
-	StartedOrigin         task.Origin
+	StartedBy             actor.Identity
+	StartedOrigin         actor.Origin
 	DefinitionVersion     int
 	DefinitionDigest      string
 	DefinitionSnapshot    json.RawMessage
@@ -243,7 +243,7 @@ type Run struct {
 	ParentLoopRunID       RunID
 	Historical            bool
 	PauseRequested        bool
-	ControlActor          task.ActorIdentity
+	ControlActor          actor.Identity
 	ControlRequestedAt    time.Time
 	GoalContextNudgeRatio float64
 	*RunStartState
@@ -277,7 +277,7 @@ type GateDecisionRecord struct {
 	GateID      NodeID
 	CriterionID string
 	Decision    GateDecision
-	Actor       task.ActorContext
+	Actor       actor.Context
 	Note        string
 	DecidedAt   time.Time
 }
@@ -360,7 +360,7 @@ type Store interface {
 		ws WorkspaceID,
 		runID RunID,
 		requested bool,
-		actor task.ActorContext,
+		principal actor.Context,
 	) error
 	UpsertLoopConfig(ctx context.Context, ws WorkspaceID, profileID string, loopName string, cfg LoopConfig) error
 	GetLoopConfig(ctx context.Context, ws WorkspaceID, profileID string, loopName string) (*LoopConfig, error)
@@ -368,14 +368,14 @@ type Store interface {
 
 // Service is the task_04 loop aggregate API surface.
 type Service interface {
-	Start(ctx context.Context, ws WorkspaceID, name string, inputs Inputs, actor task.ActorContext) (*Run, error)
+	Start(ctx context.Context, ws WorkspaceID, name string, inputs Inputs, principal actor.Context) (*Run, error)
 	StartInline(
 		ctx context.Context,
 		ws WorkspaceID,
 		definition dsl.Definition,
 		inputs Inputs,
 		origin RunOrigin,
-		actor task.ActorContext,
+		principal actor.Context,
 	) (*Run, error)
 	ReplaceInline(
 		ctx context.Context,
@@ -384,16 +384,16 @@ type Service interface {
 		definition dsl.Definition,
 		inputs Inputs,
 		origin RunOrigin,
-		actor task.ActorContext,
+		principal actor.Context,
 	) (InlineReplaceResult, error)
 	ClearInlineGoal(
 		ctx context.Context,
 		ws WorkspaceID,
 		originSessionID string,
-		actor task.ActorContext,
+		principal actor.Context,
 	) error
 	DryRun(ctx context.Context, ws WorkspaceID, name string, inputs Inputs) (*PlanPreview, error)
-	CancelRun(ctx context.Context, ws WorkspaceID, runID RunID, reason string, actor task.ActorContext) error
+	CancelRun(ctx context.Context, ws WorkspaceID, runID RunID, reason string, principal actor.Context) error
 	CancelNode(
 		ctx context.Context,
 		ws WorkspaceID,
@@ -401,25 +401,25 @@ type Service interface {
 		nodeID NodeID,
 		itemIndex *int,
 		reason string,
-		actor task.ActorContext,
+		principal actor.Context,
 	) error
-	Pause(ctx context.Context, ws WorkspaceID, runID RunID, actor task.ActorContext) error
+	Pause(ctx context.Context, ws WorkspaceID, runID RunID, principal actor.Context) error
 	// Resume reactivates paused runs; session Goals must settle pending pauses before reentry.
-	Resume(ctx context.Context, ws WorkspaceID, runID RunID, actor task.ActorContext) error
+	Resume(ctx context.Context, ws WorkspaceID, runID RunID, principal actor.Context) error
 	Approve(
 		ctx context.Context,
 		ws WorkspaceID,
 		runID RunID,
 		gateID NodeID,
 		decision GateDecision,
-		actor task.ActorContext,
+		principal actor.Context,
 	) error
 	ListRequests(ctx context.Context, ws WorkspaceID, query RequestQuery) (RequestPage, error)
 	GetRequest(ctx context.Context, ws WorkspaceID, ref RequestRef) (RequestDetail, error)
 	Respond(ctx context.Context, input RespondInput) (RespondResult, error)
 	AmendNodeOutput(ctx context.Context, input AmendInput) (NodeAmendment, error)
 	Configure(ctx context.Context, ws WorkspaceID, profileID string, name string, cfg LoopConfig) error
-	GetConfig(ctx context.Context, ws WorkspaceID, name string) (*LoopConfig, error)
+	GetConfig(ctx context.Context, ws WorkspaceID, profileID string, name string) (*LoopConfig, error)
 	GetConfigSnapshot(ctx context.Context, ws WorkspaceID, profileID string, name string) (ConfigSnapshot, error)
 	Get(ctx context.Context, ws WorkspaceID, runID RunID) (*Run, error)
 	Transition(ctx context.Context, runID RunID, to Status, cause TransitionCause) error

@@ -96,7 +96,7 @@ CREATE TABLE sessions (
 				CHECK (creation_digest IS NULL OR length(trim(creation_digest)) > 0), policy_spec_digest TEXT
 				CHECK (policy_spec_digest IS NULL OR length(trim(policy_spec_digest)) > 0), creation_profile_ref TEXT
 				CHECK (creation_profile_ref IS NULL OR length(trim(creation_profile_ref)) > 0), lineage_kind TEXT NOT NULL DEFAULT ''
-				CHECK (lineage_kind IN ('', 'provenance', 'spawn', 'continue', 'fork', 'recovery', 'side')), origin_message_id TEXT, origin_agent_name TEXT NOT NULL DEFAULT '',
+				CHECK (lineage_kind IN ('', 'provenance', 'spawn', 'continue', 'fork', 'recovery', 'side', 'move')), origin_message_id TEXT, origin_agent_name TEXT NOT NULL DEFAULT '',
 		effective_workspace_access TEXT NOT NULL DEFAULT '',
 		branch TEXT NOT NULL DEFAULT '',
 		ended_early_turn_id TEXT NOT NULL DEFAULT '',
@@ -116,6 +116,11 @@ CREATE TABLE sessions (
 			REFERENCES worktrees(workspace_id, id),
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),
 		UNIQUE (workspace_id, id));
+
+CREATE TABLE session_replacements (
+	source_session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+	child_session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE
+);
 
 -- Immutable usage receipts are intentionally independent of the sessions FK:
 -- quiet instance triage deletes its session after a completed turn, but must

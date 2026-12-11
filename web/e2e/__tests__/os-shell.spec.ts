@@ -14,6 +14,7 @@ import {
   menubarCommandItem,
   openAppWindow as openDockApp,
   openCommandPalette,
+  paletteDomainRow,
   paletteEmptyState,
   paletteRow,
   paletteRowReason,
@@ -32,7 +33,6 @@ import {
   osShellSelectors,
   sessionLifecycleSelectors,
   sessionWorkspaceSwitchSelectors,
-  tasksOperatorSelectors,
 } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
@@ -239,30 +239,30 @@ test("E2E-001 / E2E-014: fresh boot shows an empty desktop and a CLI move splits
   });
 
   await test.step("E2E-014: a CLI window move splits two tabs into one, rendered live", async () => {
-    const tasks = await openDockApp(appPage, "Tasks", "tasks");
-    const tasksID = await windowID(tasks);
+    const loops = await openDockApp(appPage, "Loops", "loops");
+    const loopsID = await windowID(loops);
     // A window that joins another tab's split keeps its pane: the same element, never a remount
     // of its app (a peer converging on a split would otherwise pay a full app startup). The probe
     // is set while the pane is shown; the locator only matches a shown pane.
-    await tasks.evaluate(element => Reflect.set(element, "__mountProbe", true));
+    await loops.evaluate(element => Reflect.set(element, "__mountProbe", true));
     const agents = await openDockApp(appPage, "Agents", "agents");
     const agentsID = await windowID(agents);
-    await expect(tasks).toBeHidden();
+    await expect(loops).toBeHidden();
 
-    await moveWindowFromCLI(runtime, workspace.id, tasksID, agentsID, "right");
+    await moveWindowFromCLI(runtime, workspace.id, loopsID, agentsID, "right");
 
     await expect
       .poll(async () => {
         const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), agentsID);
         return tab?.root.kind === "split" ? nodeWindowIds(tab.root) : null;
       })
-      .toEqual([agentsID, tasksID]);
-    await expect(tasks).toBeVisible();
+      .toEqual([agentsID, loopsID]);
+    await expect(loops).toBeVisible();
     await expect(agents).toBeVisible();
-    const [agentsBox, tasksBox] = await Promise.all([agents.boundingBox(), tasks.boundingBox()]);
-    if (!agentsBox || !tasksBox) throw new Error("split members must have visible bounds");
-    expect(agentsBox.x + agentsBox.width).toBeLessThanOrEqual(tasksBox.x + 1);
-    expect(await tasks.evaluate(element => Reflect.get(element, "__mountProbe"))).toBe(true);
+    const [agentsBox, loopsBox] = await Promise.all([agents.boundingBox(), loops.boundingBox()]);
+    if (!agentsBox || !loopsBox) throw new Error("split members must have visible bounds");
+    expect(agentsBox.x + agentsBox.width).toBeLessThanOrEqual(loopsBox.x + 1);
+    expect(await loops.evaluate(element => Reflect.get(element, "__mountProbe"))).toBe(true);
   });
 });
 
@@ -302,7 +302,7 @@ test("E2E-136 / ENG-136: Session menu owns the catalog while the dock creates or
   await expect(createDialog).toHaveCount(0);
 
   // Another tab takes the view; the dock brings the session's tab back and focuses it.
-  await openDockApp(appPage, "Tasks", "tasks");
+  await openDockApp(appPage, "Loops", "loops");
   await expect(seededWindow).toBeHidden();
   await sessionsDockButton.click();
   await expect(seededWindow).toBeVisible();
@@ -336,8 +336,8 @@ test("E2E-825: a new session lands in the existing Session window instead of ope
   await expect(windowPane(hostWindow)).toHaveAttribute("data-focused", "");
 
   // Session window in a background tab: its tab comes forward with the new session.
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  await expect(windowPane(tasks)).toHaveAttribute("data-focused", "");
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  await expect(windowPane(loops)).toHaveAttribute("data-focused", "");
   const second = await createSessionFromMenubar(appPage);
   await expect(sessionWindow(appPage, second)).toBeVisible();
   expect(await windowID(sessionWindow(appPage, second))).toBe(hostID);
@@ -351,30 +351,29 @@ test("E2E-825: a new session lands in the existing Session window instead of ope
     .toBe(second);
 });
 
-test("E2E-005: a direct task detail deep link returns to the catalog with Back", async ({
+test("E2E-005: a direct loop detail deep link returns to the catalog with Back", async ({
   appPage,
   runtime,
 }) => {
-  await prepareShell(appPage, runtime);
-  const task = await createTask(runtime, "Deep-link task");
-  await appPage.goto(runtime.url("/tasks"), { waitUntil: "domcontentloaded" });
-  await expect(appWindow(appPage, "tasks")).toBeVisible();
+  const workspace = await prepareShell(appPage, runtime);
+  const loopName = "deep-link-loop";
+  await createPaletteLoop(runtime, workspace.id, loopName);
+  await appPage.goto(runtime.url("/loops"), { waitUntil: "domcontentloaded" });
+  await expect(appWindow(appPage, "loops")).toBeVisible();
 
-  await appPage.goto(runtime.url(`/tasks/${encodeURIComponent(task.id)}`), {
+  await appPage.goto(runtime.url(`/loops/${encodeURIComponent(loopName)}`), {
     waitUntil: "domcontentloaded",
   });
-  const tasksUI = tasksOperatorSelectors(appPage);
-  const tasksWindow = appWindow(appPage, "tasks");
-  await expect(tasksUI.detailContent).toBeVisible();
-  const windowPath = tasksWindow.getByRole("navigation", { name: "Window path" });
-  await expect(windowPath.getByRole("button", { name: "Tasks", exact: true })).toBeVisible();
-  await expect(tasksWindow.getByTestId("tasks-detail-title")).toContainText(task.title);
-  await expect(tasksWindow.locator('[data-slot="topbar-title"]')).toContainText(task.title);
+  const loopsWindow = appWindow(appPage, "loops");
+  await expect(loopsWindow.getByTestId("loop-detail")).toBeVisible();
+  const windowPath = loopsWindow.getByRole("navigation", { name: "Window path" });
+  await expect(windowPath.getByRole("button", { name: "Loops", exact: true })).toBeVisible();
+  await expect(loopsWindow.locator('[data-slot="topbar-title"]')).toContainText(loopName);
   await expect(windowPath).not.toContainText(/^compozy\b/);
 
   await appPage.goBack({ waitUntil: "domcontentloaded" });
-  await expect(appPage).toHaveURL(/\/tasks$/);
-  await expect(tasksWindow.getByTestId("tasks-shell")).toBeVisible();
+  await expect(appPage).toHaveURL(/\/loops$/);
+  await expect(loopsWindow.getByTestId("loop-catalog")).toBeVisible();
 });
 
 test("Issue 1655: dock Files writes one history entry and one Back returns to the window it left", async ({
@@ -382,9 +381,9 @@ test("Issue 1655: dock Files writes one history entry and one Back returns to th
   runtime,
 }) => {
   await prepareProjectShell(appPage, runtime);
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  await expect(windowPane(tasks)).toHaveAttribute("data-focused", "");
-  await expect(appPage).toHaveURL(/\/tasks$/);
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  await expect(windowPane(loops)).toHaveAttribute("data-focused", "");
+  await expect(appPage).toHaveURL(/\/loops$/);
 
   // Files is not open yet, then it is: both open-or-focus paths write exactly one entry.
   for (const pass of ["opens", "focuses"]) {
@@ -393,8 +392,8 @@ test("Issue 1655: dock Files writes one history entry and one Back returns to th
     await expect(appPage).toHaveURL(/\/files(?:\/|$|\?)/);
 
     await appPage.goBack({ waitUntil: "domcontentloaded" });
-    await expect(appPage, pass).toHaveURL(/\/tasks$/);
-    await expect(windowPane(appWindow(appPage, "tasks")), pass).toHaveAttribute("data-focused", "");
+    await expect(appPage, pass).toHaveURL(/\/loops$/);
+    await expect(windowPane(appWindow(appPage, "loops")), pass).toHaveAttribute("data-focused", "");
   }
 });
 
@@ -404,14 +403,14 @@ test("E2E-007: window.navigate preserves detail and search across peers, reload,
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const task = await createTask(runtime, "Durable route task");
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
+  const job = await createShellAutomationJob(runtime, "durable-route-job");
+  const automations = await openDockApp(appPage, "Automations", "automations");
+  const automationsID = await windowID(automations);
   const peer = await openPeerPage(browser, runtime);
   try {
     const clientId = await browserClientId(appPage);
-    const pathname = `/tasks/${encodeURIComponent(task.id)}`;
-    const search = { inspect: "stream", tab: "activity" };
+    const pathname = `/automations/jobs/${encodeURIComponent(job.id)}`;
+    const search = { start: "schedule", scope: "global" };
     await runWindowManagerCLI(runtime, [
       "window",
       "navigate",
@@ -422,7 +421,7 @@ test("E2E-007: window.navigate preserves detail and search across peers, reload,
       "--client",
       clientId,
       "--id",
-      tasksID,
+      automationsID,
       "--pathname",
       pathname,
       "--search-json",
@@ -431,19 +430,23 @@ test("E2E-007: window.navigate preserves detail and search across peers, reload,
 
     await expect
       .poll(
-        async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]?.route
+        async () =>
+          (await windowManagerSnapshot(runtime, workspace.id)).windows[automationsID]?.route
       )
       .toEqual({ pathname, search });
-    await expect(tasks.getByTestId("tasks-detail-title")).toContainText(task.title);
-    await expect(appWindow(peer, "tasks").getByTestId("tasks-detail-title")).toContainText(
-      task.title
-    );
+    await expect(automations.locator('[data-slot="topbar-crumbs"]')).toContainText(job.name);
+    await expect(automations.getByTestId("automation-detail-panel")).toContainText(job.id);
+    const peerAutomations = appWindow(peer, "automations");
+    await expect(peerAutomations.locator('[data-slot="topbar-crumbs"]')).toContainText(job.name);
+    await expect(peerAutomations.getByTestId("automation-detail-panel")).toContainText(job.id);
     await expect.poll(() => currentRoute(appPage)).toEqual({ pathname, search });
 
     await appPage.reload({ waitUntil: "domcontentloaded" });
-    await expect(appWindow(appPage, "tasks").getByTestId("tasks-detail-title")).toContainText(
-      task.title
+    const reloadedAutomations = appWindow(appPage, "automations");
+    await expect(reloadedAutomations.locator('[data-slot="topbar-crumbs"]')).toContainText(
+      job.name
     );
+    await expect(reloadedAutomations.getByTestId("automation-detail-panel")).toContainText(job.id);
     await expect.poll(() => currentRoute(appPage)).toEqual({ pathname, search });
     const restartLocation = appPage.url();
 
@@ -456,13 +459,16 @@ test("E2E-007: window.navigate preserves detail and search across peers, reload,
       .toBe("ready");
     await appPage.reload({ waitUntil: "domcontentloaded" });
     await expect(appPage).toHaveURL(restartLocation);
-    await expect(appWindow(appPage, "tasks").getByTestId("tasks-detail-title")).toContainText(
-      task.title
+    const restartedAutomations = appWindow(appPage, "automations");
+    await expect(restartedAutomations.locator('[data-slot="topbar-crumbs"]')).toContainText(
+      job.name
     );
+    await expect(restartedAutomations.getByTestId("automation-detail-panel")).toContainText(job.id);
     await expect.poll(() => currentRoute(appPage)).toEqual({ pathname, search });
     await expect
       .poll(
-        async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]?.route
+        async () =>
+          (await windowManagerSnapshot(runtime, workspace.id)).windows[automationsID]?.route
       )
       .toEqual({ pathname, search });
   } finally {
@@ -537,7 +543,7 @@ test("E2E-006: visible session windows stream without focus and catch up after r
     .toBe(parkedScrollTop);
 
   // Another tab takes the view: the split stays mounted but hidden.
-  await openDockApp(appPage, "Tasks", "tasks");
+  await openDockApp(appPage, "Loops", "loops");
   await expect(primaryWindow).toHaveCount(1);
   await expect(primaryWindow).toBeHidden();
   await expect
@@ -777,7 +783,7 @@ test("Herdr E2E-019: palette views push, pop, and always reopen at the root", as
   await expect(paletteRow(palette, "palette.view.sessions")).toBeVisible();
 });
 
-test("Command palette E2E-009 / ENG-131: Tasks filters clear and a loop row opens its detail route", async ({
+test("Command palette E2E-005 / ENG-131: Tasks and Scheduler are absent and a loop row opens its detail route", async ({
   appPage,
   runtime,
 }) => {
@@ -787,27 +793,20 @@ test("Command palette E2E-009 / ENG-131: Tasks filters clear and a loop row open
   // opening the palette because runtime API writes do not invalidate that cache.
   await createPaletteLoop(runtime, workspace.id, loopName);
 
-  await test.step("Command palette E2E-009: Tasks reports truthful zero counts and clears one filter", async () => {
-    const task = await createTask(runtime, "Palette filter target", workspace.id);
-
+  await test.step("E2E-005: Command palette omits Tasks and Scheduler while Loops view works", async () => {
     const palette = await openCommandPalette(appPage);
-    await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("Tasks");
-    await paletteRow(palette, "palette.view.tasks").click();
-    await expect(palette).toHaveAttribute("data-palette-view", "tasks");
-    await expect(palette.getByTestId(`os-palette-domain-task-${task.id}`)).toBeVisible();
+    const rootSearch = palette.getByPlaceholder("Search apps, sessions, and actions…");
+    await rootSearch.fill("Tasks");
+    await expect(paletteRow(palette, "palette.view.tasks")).toHaveCount(0);
+    await expect(paletteRow(palette, "app.open.tasks")).toHaveCount(0);
+    await rootSearch.fill("Scheduler");
+    await expect(paletteRow(palette, "app.open.scheduler")).toHaveCount(0);
+    await expect(palette.locator('[data-testid*="scheduler"]')).toHaveCount(0);
 
-    const failed = palette.getByTestId("os-palette-domain-filter-failed");
-    await expect(failed).toHaveAccessibleName("Failed, 0");
-    await failed.click();
-    await expect(palette.getByText("No tasks are failed.")).toBeVisible();
-
-    const search = palette.getByPlaceholder("Search tasks…");
-    await search.press("Backspace");
-    await expect(palette.getByTestId(`os-palette-domain-task-${task.id}`)).toBeVisible();
-    await expect(palette.getByTestId("os-palette-domain-filter-all")).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
+    await rootSearch.fill("Loops");
+    await paletteRow(palette, "palette.view.loops").click();
+    await expect(palette).toHaveAttribute("data-palette-view", "loops");
+    await expect(paletteDomainRow(palette, `loop:${workspace.id}:${loopName}`)).toBeVisible();
     await appPage.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
   });
@@ -844,11 +843,11 @@ test("E2E-010 and E2E-018: peers converge topology while the active tab stays cl
   const second = await openPeerPage(browser, runtime);
   try {
     await expect(osShellSelectors(second).tabOfWindow(agentsID ?? "")).toBeVisible();
-    const firstWindow = await openDockApp(appPage, "Tasks", "tasks");
-    const tasksID = await windowID(firstWindow);
-    const secondWindow = appWindow(second, "tasks");
+    const firstWindow = await openDockApp(appPage, "Loops", "loops");
+    const loopsID = await windowID(firstWindow);
+    const secondWindow = appWindow(second, "loops");
     // The peer's bar gains the tab without switching to it.
-    await expect(osShellSelectors(second).tabOfWindow(tasksID)).toBeVisible();
+    await expect(osShellSelectors(second).tabOfWindow(loopsID)).toBeVisible();
     await expect(secondWindow).toBeHidden();
     const [firstClientId, secondClientId] = await Promise.all([
       browserClientId(appPage),
@@ -889,7 +888,7 @@ test("E2E-010 and E2E-018: peers converge topology while the active tab stays cl
     await expect(activeDesktop(appPage, targetDesktop.id)).toHaveAttribute("data-active", "true");
     await expect(activeDesktop(second, "desktop-default")).toHaveAttribute("data-active", "true");
     // The target desktop starts with no tabs (#1799); its first tab is where both clients stand
-    // there, so the moved Tasks tab arrives inactive for the peer.
+    // there, so the moved Loops tab arrives inactive for the peer.
     await executeWindowManagerCommand(runtime, workspace.id, {
       commandId: "window.open",
       payload: {
@@ -901,37 +900,85 @@ test("E2E-010 and E2E-018: peers converge topology while the active tab stays cl
         },
       },
     });
-    // Moving the Tasks tab converges for every client; which tab each one shows stays its own.
+    // Moving the Loops tab converges for every client; which tab each one shows stays its own.
     await executeWindowManagerCommand(runtime, workspace.id, {
       commandId: "window.move",
       payload: {
-        window_id: tasksID,
+        window_id: loopsID,
         destination_desktop_id: targetDesktop.id,
         placement: "tab",
         move_group: true,
       },
     });
     await expect
-      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID])
+      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID])
       .toMatchObject({ desktop_id: targetDesktop.id });
     const firstShell = osShellSelectors(appPage);
     const peerShell = osShellSelectors(second);
-    await expect(firstShell.tabOfWindow(tasksID)).toBeVisible();
+    await expect(firstShell.tabOfWindow(loopsID)).toBeVisible();
     await expect(secondWindow).toBeHidden();
     await second
       .getByRole("button", {
         name: new RegExp(`^Desktop \\d+ of 2: ${escapeRegExp(targetDesktop.name)}$`),
       })
       .click();
-    await expect(peerShell.tabOfWindow(tasksID)).toBeVisible();
+    await expect(peerShell.tabOfWindow(loopsID)).toBeVisible();
 
-    await firstShell.tabOfWindow(tasksID).click();
+    await firstShell.tabOfWindow(loopsID).click();
     await expect(firstWindow).toBeVisible();
-    await expect(firstShell.tabOfWindow(tasksID)).toHaveAttribute("aria-selected", "true");
-    await expect(peerShell.tabOfWindow(tasksID)).not.toHaveAttribute("aria-selected", "true");
+    await expect(firstShell.tabOfWindow(loopsID)).toHaveAttribute("aria-selected", "true");
+    await expect(peerShell.tabOfWindow(loopsID)).not.toHaveAttribute("aria-selected", "true");
     await expect(secondWindow).toBeHidden();
   } finally {
     await second.context().close();
+  }
+});
+
+test("a copied tab claims its own window-manager identity without rotating the original proof", async ({
+  appPage: page,
+  runtime,
+}) => {
+  const workspace = await prepareShell(page, runtime);
+  await switchWorkspace(page, workspace.id, workspace.name);
+  const initial = await browserClientId(page);
+  const registered = (client: string) =>
+    windowManagerClient(runtime, workspace.id, client).then(
+      () => true,
+      () => false
+    );
+  await expect.poll(() => registered(initial)).toBe(true);
+  const duplicate = await page.context().newPage();
+  const claims: string[] = [];
+  duplicate.on("request", request => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/window-manager/clients")
+    ) {
+      claims.push(request.postDataJSON().client_id);
+    }
+  });
+  try {
+    await duplicate.addInitScript(({ key, client }) => window.sessionStorage.setItem(key, client), {
+      key: windowManagerClientStorageKey,
+      client: initial,
+    });
+    await duplicate.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(duplicate);
+    await switchWorkspace(duplicate, workspace.id, workspace.name);
+    await expect.poll(() => browserClientId(duplicate)).not.toBe(initial);
+    const copied = await browserClientId(duplicate);
+    await expect.poll(() => registered(copied)).toBe(true);
+    expect(claims).toContain(copied);
+    expect(claims).not.toContain(initial);
+    expect(await browserClientId(page)).toBe(initial);
+    const registration = page.waitForRequest(
+      request => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/clients")
+    );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    expect((await registration).postDataJSON().client_id).toBe(initial);
+    await expect.poll(() => browserClientId(page)).toBe(initial);
+  } finally {
+    await duplicate.close();
   }
 });
 
@@ -950,98 +997,133 @@ test("E2E-012: blocked window-manager stream degrades without blocking work and 
     .filter({ hasText: /Reconnecting…|Can.t save window layout/ });
   await expect(degradedStatus).toBeVisible();
   // Commands travel over HTTP, so opening a tab still works while the stream is down.
-  const tasks = await openDockApp(degradedPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
-  await expect(osShellSelectors(degradedPage).tabOfWindow(tasksID)).toBeVisible();
+  const loops = await openDockApp(degradedPage, "Loops", "loops");
+  const loopsID = await windowID(loops);
+  await expect(osShellSelectors(degradedPage).tabOfWindow(loopsID)).toBeVisible();
 
   stream.unblock();
   await expect(degradedStatus).toHaveCount(0);
   await degradedPage.reload({ waitUntil: "domcontentloaded" });
-  await expect(appWindow(degradedPage, "tasks")).toBeVisible();
-  await expect(osShellSelectors(degradedPage).tabOfWindow(tasksID)).toHaveAttribute(
+  await expect(appWindow(degradedPage, "loops")).toBeVisible();
+  await expect(osShellSelectors(degradedPage).tabOfWindow(loopsID)).toHaveAttribute(
     "aria-selected",
     "true"
   );
 });
 
-test("E2E-015: bell approval stays live and a CLI-resolved item reports truthful conflict", async ({
+test("E2E-003 / E2E-005 / IT-057: retired /tasks routes redirect to /sessions, dock omits Tasks and Scheduler, and Bell hides Clear all for safety-hook-only notices", async ({
   appPage,
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const tasksUI = tasksOperatorSelectors(appPage);
-  const first = await createApprovalTask(runtime, "Primary approval", workspace.id);
-  const bell = appPage.getByRole("button", { name: "Attention" });
 
-  await expect(bell).toHaveText("1");
-  await bell.click();
-  const firstAttentionRow = appPage.getByTestId(`os-attention-task-${first.id}`);
-  await expect(firstAttentionRow).toContainText(first.title);
-  await firstAttentionRow.click();
-  const tasksWindow = appWindow(appPage, "tasks");
-  await expect(tasksWindow).toBeVisible();
-  await expect(tasksUI.detailContent).toBeVisible();
-  await expect(
-    tasksWindow.getByRole("button", { name: "Approve", exact: true }).first()
-  ).toBeVisible();
-  await expect(
-    tasksWindow.getByRole("button", { name: "Reject", exact: true }).first()
-  ).toBeVisible();
-
-  await tasksWindow
-    .getByRole("navigation", { name: "Window path" })
-    .getByRole("button", { name: "Tasks", exact: true })
-    .click();
-  await tasksUI.modeInbox.click();
-  await expect(tasksUI.inboxItem(first.id)).toBeVisible();
-  const approveResponsePromise = appPage.waitForResponse(response => {
-    return (
-      response.request().method() === "POST" &&
-      response.url().endsWith(`/api/tasks/${encodeURIComponent(first.id)}/approve`)
-    );
+  await test.step("E2E-005: Dock omits Tasks and Scheduler", async () => {
+    const dock = appPage.locator('[data-slot="os-dock"]');
+    await expect(dock).toBeVisible();
+    await expect(dock.getByRole("button", { name: /^Tasks$/i })).toHaveCount(0);
+    await expect(dock.getByRole("button", { name: /^Scheduler$/i })).toHaveCount(0);
   });
-  await tasksUI.inboxApprove(first.id).click();
-  const approveResponse = await approveResponsePromise;
-  expect(approveResponse.ok()).toBe(true);
-  await expect.poll(() => taskApprovalState(runtime, first.id)).toBe("approved");
-  await expect(tasksUI.inboxItem(first.id)).toHaveCount(0);
-  await expect(bell).toHaveText("");
 
-  const second = await createApprovalTask(runtime, "CLI race approval", workspace.id);
-  await expect(bell).toHaveText("1");
-  await bell.click();
-  await appPage.getByTestId(`os-attention-task-${second.id}`).click();
-  await expect(
-    tasksWindow.getByRole("button", { name: "Approve", exact: true }).first()
-  ).toBeVisible();
-  await expect(
-    tasksWindow.getByRole("button", { name: "Reject", exact: true }).first()
-  ).toBeVisible();
-  await tasksWindow
-    .getByRole("navigation", { name: "Window path" })
-    .getByRole("button", { name: "Tasks", exact: true })
-    .click();
-  await tasksUI.modeInbox.click();
-  await expect(tasksUI.inboxItem(second.id)).toBeVisible();
+  await test.step("E2E-003: /tasks and /tasks/* redirect cleanly to /sessions and retired tasks windows restore as session", async () => {
+    await appPage.goto(runtime.url("/tasks"), { waitUntil: "domcontentloaded" });
+    await expect.poll(() => new URL(appPage.url()).pathname).toBe("/sessions");
 
-  await approveTaskFromCLI(runtime, second.id);
-  const rejectResponsePromise = appPage.waitForResponse(response => {
-    return (
-      response.request().method() === "POST" &&
-      response.url().endsWith(`/api/tasks/${encodeURIComponent(second.id)}/reject`)
-    );
+    await appPage.goto(runtime.url("/tasks/task-123/runs/run-1"), {
+      waitUntil: "domcontentloaded",
+    });
+    await expect.poll(() => new URL(appPage.url()).pathname).toBe("/sessions");
+
+    const retiredID = "e2e-retired-tasks-window";
+    await executeWindowManagerCommand(runtime, workspace.id, {
+      commandId: "window.open",
+      payload: {
+        window: {
+          id: retiredID,
+          app: "tasks",
+          route: { pathname: "/tasks/task-123", search: {} },
+          desktop_id: "desktop-default",
+        },
+      },
+    });
+    await expect
+      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[retiredID])
+      .toMatchObject({
+        app: "session",
+        route: { pathname: "/sessions", search: {} },
+      });
   });
-  await tasksUI.inboxReject(second.id).click();
-  const rejectResponse = await rejectResponsePromise;
-  expect(rejectResponse.status()).toBe(409);
-  await expect(appPage.locator("[data-sonner-toast]:last-of-type")).toContainText(
-    'cannot transition approval from "approved" to "rejected"'
-  );
-  await expect.poll(() => taskApprovalState(runtime, second.id)).toBe("approved");
-  await expect(bell).toHaveText("");
+
+  await test.step("IT-057 / S2 Bell: hides Clear all when only safety-hook row remains and supports individual dismiss", async () => {
+    let dismissed = false;
+    const acknowledgedIDs: Array<string | undefined> = [];
+    const safetyNoticeID = "retired-hook:retired_task_pre_claim_hook:2026-11-13T09:00:00Z";
+    const safetyTitle = "Safety hook retired: task.run.pre_claim";
+
+    await appPage.route("**/api/notifications/attention**", async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/notifications/attention" && route.request().method() === "GET") {
+        await route.fulfill({
+          json: {
+            snapshot: "snap-safety-hook-only",
+            needs_you: dismissed ? 0 : 1,
+            total: dismissed ? 0 : 1,
+            items: dismissed
+              ? []
+              : [
+                  {
+                    id: safetyNoticeID,
+                    kind: "retired-hook",
+                    source_id: "retired_task_pre_claim_hook",
+                    title: safetyTitle,
+                    detail:
+                      "1 retired task.run.pre_claim safety hook no longer runs. Migrate to loop.execution.pre_claim.",
+                    workspace_id: "",
+                    workspace_label: "User",
+                    occurred_at: "2026-11-13T09:00:00Z",
+                    finished: false,
+                  },
+                ],
+          },
+        });
+        return;
+      }
+      if (
+        url.pathname === "/api/notifications/attention/acknowledge" &&
+        route.request().method() === "POST"
+      ) {
+        const body = route.request().postDataJSON() as { id?: string; snapshot?: string };
+        acknowledgedIDs.push(body.id);
+        if (body.id === safetyNoticeID) {
+          dismissed = true;
+        }
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+      await route.continue();
+    });
+
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    const bell = appPage.getByRole("button", { name: "Attention" });
+    await expect(bell).toHaveText("1", { timeout: 15_000 });
+    await bell.click();
+
+    const bellPanel = appPage.getByTestId("os-attention-bell");
+    await expect(bellPanel).toBeVisible();
+    await expect(
+      bellPanel.getByTestId("os-attention-retired-hook-retired_task_pre_claim_hook")
+    ).toBeVisible();
+    // Only a safety-hook notice remains: Clear all must stay hidden.
+    await expect(bellPanel.getByRole("button", { name: "Clear all" })).toHaveCount(0);
+
+    // Individual dismiss clears the safety-hook row explicitly.
+    await bellPanel.getByRole("button", { name: `Mark ${safetyTitle} as read` }).click();
+    await expect.poll(() => acknowledgedIDs).toContain(safetyNoticeID);
+    await expect(bellPanel.getByTestId("os-bell-empty")).toBeVisible();
+    await expect(bell).toHaveText("");
+  });
 });
 
-test("E2E-024: a Tasks confirm stays scoped while a session remains interactive", async ({
+test("E2E-024: an Automations confirm stays scoped while a session remains interactive", async ({
   appPage,
   runtime,
 }) => {
@@ -1049,7 +1131,7 @@ test("E2E-024: a Tasks confirm stays scoped while a session remains interactive"
   await switchWorkspace(appPage, workspace.id, workspace.name);
   await expect(appPage.getByRole("button", { name: /^Desktop 1 of 1:/ })).toBeEnabled();
   const session = await createNamedSession(runtime, workspace.id, "Scoped modal session");
-  const task = await createTask(runtime, "Window-scoped deletion");
+  const job = await createShellAutomationJob(runtime, "window-scoped-deletion");
 
   await openSessionsCatalog(appPage);
   const sessionsModal = appPage.getByTestId("os-sessions-modal");
@@ -1062,45 +1144,42 @@ test("E2E-024: a Tasks confirm stays scoped while a session remains interactive"
   await composer.press("Enter");
   await expect(sessionWin.getByTestId("chat-view")).toContainText("Primary stream is warming up.");
 
-  await appPage.goto(runtime.url(`/tasks/${encodeURIComponent(task.id)}`), {
+  await appPage.goto(runtime.url(`/automations/jobs/${encodeURIComponent(job.id)}`), {
     waitUntil: "domcontentloaded",
   });
-  const tasksWindow = appWindow(appPage, "tasks");
-  const tasksWindowID = await windowID(tasksWindow);
-  const tasksUI = tasksOperatorSelectors(appPage);
-  await expect(tasksUI.detailContent).toBeVisible();
-  // The session joins the Tasks tab as the right half of a split.
-  await splitWindowBeside(runtime, workspace.id, sessionWindowID, tasksWindowID, "right");
-  await expect(tasksWindow).toBeVisible();
+  const automationsWindow = appWindow(appPage, "automations");
+  const automationsWindowID = await windowID(automationsWindow);
+  await expect(automationsWindow.getByTestId("automation-detail-panel")).toBeVisible();
+  // The session joins the Automations tab as the right half of a split.
+  await splitWindowBeside(runtime, workspace.id, sessionWindowID, automationsWindowID, "right");
+  await expect(automationsWindow).toBeVisible();
   await expect(sessionWin).toBeVisible();
 
-  await tasksUI.detailOverflow.click();
-  await tasksUI.detailDelete.click();
-  const dialog = tasksUI.detailDeleteDialog;
+  await automationsWindow.getByTestId("automation-detail-overflow").click();
+  await appPage.getByTestId("automation-delete-btn").click();
+  const dialog = automationsWindow
+    .locator('[data-slot="os-window-overlays"]')
+    .getByTestId("automation-delete-dialog");
   await expect(dialog).toBeVisible();
   await expect(
-    tasksWindow
-      .locator('[data-slot="os-window-overlays"]')
-      .getByTestId("tasks-detail-delete-dialog")
-  ).toBeVisible();
-  await expect(
-    sessionWin.locator('[data-slot="os-window-overlays"]').getByTestId("tasks-detail-delete-dialog")
+    sessionWin.locator('[data-slot="os-window-overlays"]').getByTestId("automation-delete-dialog")
   ).toHaveCount(0);
 
-  await composer.fill("session remains interactive while Tasks confirms");
-  await expect(composer).toHaveText("session remains interactive while Tasks confirms");
+  await composer.fill("session remains interactive while Automations confirms");
+  await expect(composer).toHaveText("session remains interactive while Automations confirms");
 
+  await dialog.getByTestId("automation-delete-confirm-typing").fill(job.name);
   const deleteResponsePromise = appPage.waitForResponse(response => {
     return (
       response.request().method() === "DELETE" &&
-      response.url().endsWith(`/api/tasks/${encodeURIComponent(task.id)}`)
+      new URL(response.url()).pathname === `/api/automation/jobs/${encodeURIComponent(job.id)}`
     );
   });
-  await tasksUI.detailDeleteConfirm.click();
+  await dialog.getByTestId("confirm-delete-automation-btn").click();
   expect((await deleteResponsePromise).ok()).toBe(true);
   await expect(dialog).toHaveCount(0);
   await expect(sessionWin).toBeVisible();
-  await expect(composer).toHaveText("session remains interactive while Tasks confirms");
+  await expect(composer).toHaveText("session remains interactive while Automations confirms");
 });
 
 test("E2E-019: raw layout validate rejects invalid topology and apply commits atomically", async ({
@@ -1108,7 +1187,7 @@ test("E2E-019: raw layout validate rejects invalid topology and apply commits at
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  await openDockApp(appPage, "Tasks", "tasks");
+  await openDockApp(appPage, "Loops", "loops");
   const basePath = windowManagerPath(workspace.id);
   const before = await windowManagerSnapshot(runtime, workspace.id);
   const exported = await runtime.requestJSON<WindowManagerLayoutDocument>(`${basePath}/layout`);
@@ -1282,26 +1361,26 @@ test("E2E-026: a CLI arrange builds one split tab whose weights render the same 
   const workspace = await prepareShell(appPage, runtime);
   const second = await openPeerPage(browser, runtime);
   try {
-    const tasks = await openDockApp(appPage, "Tasks", "tasks");
-    const tasksID = await windowID(tasks);
+    const loops = await openDockApp(appPage, "Loops", "loops");
+    const loopsID = await windowID(loops);
     const agents = await openDockApp(appPage, "Agents", "agents");
     const agentsID = await windowID(agents);
 
-    await arrangeSplitFromCLI(runtime, workspace.id, "desktop-default", [tasksID, agentsID]);
+    await arrangeSplitFromCLI(runtime, workspace.id, "desktop-default", [loopsID, agentsID]);
     await expect
       .poll(async () => {
-        const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+        const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
         return tab?.root.kind === "split" ? nodeWindowIds(tab.root) : null;
       })
-      .toEqual([tasksID, agentsID]);
-    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+      .toEqual([loopsID, agentsID]);
+    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
     if (!tab) throw new Error("the arrange must leave both windows in one tab");
 
     // Each client lays the same weights over its own width (1440 and 1280 wide).
     const share = async (page: Page) => {
       const shell = osShellSelectors(page);
       const [left, right] = await Promise.all([
-        shell.window(tasksID).boundingBox(),
+        shell.window(loopsID).boundingBox(),
         shell.window(agentsID).boundingBox(),
       ]);
       if (!left || !right) throw new Error("both split members must have visible bounds");
@@ -1309,18 +1388,18 @@ test("E2E-026: a CLI arrange builds one split tab whose weights render the same 
     };
     for (const page of [appPage, second]) {
       await osShellSelectors(page).tab(tab.id).click();
-      await expect(osShellSelectors(page).window(tasksID)).toBeVisible();
+      await expect(osShellSelectors(page).window(loopsID)).toBeVisible();
       await expect(osShellSelectors(page).window(agentsID)).toBeVisible();
       await expect.poll(() => share(page)).toBeCloseTo(0.5, 1);
     }
 
-    await resizeSplitOf(runtime, workspace.id, tasksID, -0.2);
+    await resizeSplitOf(runtime, workspace.id, loopsID, -0.2);
     for (const page of [appPage, second]) {
       await expect.poll(() => share(page)).toBeCloseTo(0.3, 1);
     }
     const [firstBox, peerBox] = await Promise.all([
-      osShellSelectors(appPage).window(tasksID).boundingBox(),
-      osShellSelectors(second).window(tasksID).boundingBox(),
+      osShellSelectors(appPage).window(loopsID).boundingBox(),
+      osShellSelectors(second).window(loopsID).boundingBox(),
     ]);
     if (!firstBox || !peerBox) throw new Error("split members must have visible bounds");
     expect(Math.round(firstBox.width)).not.toBe(Math.round(peerBox.width));
@@ -1403,10 +1482,10 @@ test("Issue 836: the sessions rail resizes by drag and keyboard, persists, and r
   await expect.poll(railWidth).toBe(chosen);
 
   // A narrow window keeps at least half its width for the session pane: split
-  // Tasks beside the session, then move the seam toward the session.
-  const [tasksID] = await openFixtureWindows(runtime, workspace.id, ["tasks"]);
-  if (!tasksID) throw new Error("the narrowing fixture must open a Tasks window");
-  await splitWindowBeside(runtime, workspace.id, tasksID, windowId, "right");
+  // Loops beside the session, then move the seam toward the session.
+  const [loopsID] = await openFixtureWindows(runtime, workspace.id, ["loops"]);
+  if (!loopsID) throw new Error("the narrowing fixture must open a Loops window");
+  await splitWindowBeside(runtime, workspace.id, loopsID, windowId, "right");
   await resizeSplitOf(runtime, workspace.id, windowId, -0.2);
   await expect
     .poll(async () => {
@@ -1454,6 +1533,9 @@ test("Issue 1923: picking a rail row keeps the sessions list where it was", asyn
   await showTab(appPage, runtime, workspace.id, windowId);
   const shownWin = sessionWindow(appPage, shown.id);
   await expect(shownWin).toBeVisible();
+  // Until the session loads, the window shows an inert placeholder rail that the live rail
+  // replaces. Scroll only the live rail, the one the operator can use.
+  await expect(shownWin.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
 
   const targetRow = shownWin
     .getByTestId("session-sidebar")
@@ -1486,10 +1568,10 @@ test("E2E-009: the pager and overview keep desktop arrangements independent", as
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
-  const tasksTab = (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]?.tab_id;
-  if (!tasksTab) throw new Error("Tasks must sit in an authoritative tab");
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  const loopsID = await windowID(loops);
+  const loopsTab = (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.tab_id;
+  if (!loopsTab) throw new Error("Loops must sit in an authoritative tab");
 
   for (let index = 2; index <= 8; index += 1) {
     await executeWindowManagerCommand(runtime, workspace.id, {
@@ -1509,7 +1591,7 @@ test("E2E-009: the pager and overview keep desktop arrangements independent", as
 
   await pager.getByRole("button", { name: "Desktop 2 of 8: Desktop 2" }).click();
   await expect(activeDesktop(appPage, "desktop-e2e-2")).toHaveAttribute("data-active", "true");
-  await expect(tasks).toBeHidden();
+  await expect(loops).toBeHidden();
   // A fresh desktop has no tabs and shows the empty-desktop prompt (#1799). Every desktop stays
   // mounted behind `inert`, so scope to the desktop the pager just activated.
   const desktopTwo = activeDesktop(appPage, "desktop-e2e-2");
@@ -1531,8 +1613,8 @@ test("E2E-009: the pager and overview keep desktop arrangements independent", as
   const vaultTab = (await windowManagerSnapshot(runtime, workspace.id)).windows[vaultID]?.tab_id;
   if (!vaultTab) throw new Error("Vault must sit in an authoritative tab");
   for (const [desktop, present, absent] of [
-    ["Desktop 1", tasksTab, vaultTab],
-    ["Desktop 2", vaultTab, tasksTab],
+    ["Desktop 1", loopsTab, vaultTab],
+    ["Desktop 2", vaultTab, loopsTab],
   ] as const) {
     const card = overview.getByRole("listitem", { name: desktop, exact: true });
     await expect(card.locator(`[data-tab-id="${present}"]`)).toBeVisible();
@@ -1541,13 +1623,13 @@ test("E2E-009: the pager and overview keep desktop arrangements independent", as
   await expect(overview).toBeVisible();
   await overview.getByRole("button", { name: "Switch to Desktop 1" }).click();
 
-  const tasksBack = appWindow(appPage, "tasks");
-  await expect(tasksBack).toBeVisible();
+  const loopsBack = appWindow(appPage, "loops");
+  await expect(loopsBack).toBeVisible();
   await expect(vault).toBeHidden();
   await expect(activeDesktop(appPage, "desktop-default")).toHaveAttribute("data-active", "true");
-  expect((await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]).toMatchObject({
+  expect((await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]).toMatchObject({
     desktop_id: "desktop-default",
-    tab_id: tasksTab,
+    tab_id: loopsTab,
   });
 });
 
@@ -1556,18 +1638,18 @@ test("E2E-011: a compact viewport shows one split member at a time and keeps its
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  const loopsID = await windowID(loops);
   const [agentsID] = await openFixtureWindows(runtime, workspace.id, ["agents"]);
   if (!agentsID) throw new Error("compact fixture must open a second window");
-  await splitWindowBeside(runtime, workspace.id, agentsID, tasksID, "right");
+  await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
   const shell = osShellSelectors(appPage);
-  await expect(shell.window(tasksID)).toBeVisible();
+  await expect(shell.window(loopsID)).toBeVisible();
   await expect(shell.window(agentsID)).toBeVisible();
-  const before = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+  const before = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
   if (before?.root.kind !== "split") throw new Error("compact fixture must hold one split tab");
   const members = appPage
-    .locator(`[data-testid="os-window-${tasksID}"], [data-testid="os-window-${agentsID}"]`)
+    .locator(`[data-testid="os-window-${loopsID}"], [data-testid="os-window-${agentsID}"]`)
     .filter({ visible: true });
 
   // Below the breakpoint the split shows one member at a time behind its switcher.
@@ -1580,7 +1662,7 @@ test("E2E-011: a compact viewport shows one split member at a time and keeps its
   if (!memberBox || !viewport) throw new Error("the shown member must be measurable");
   expect(Math.round(memberBox.width)).toBe(viewport.width);
   expect(
-    tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID)?.root.weights
+    tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID)?.root.weights
   ).toEqual(before.root.weights);
 
   // Back above the breakpoint both members return side by side.
@@ -1629,8 +1711,8 @@ test("E2E-004: appearance stays client-local and never writes the window layout"
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const tasksWindow = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasksWindow);
+  const loopsWindow = await openDockApp(appPage, "Loops", "loops");
+  const loopsID = await windowID(loopsWindow);
 
   await openMenu(appPage, "CompozyOS");
   await appPage.getByRole("menuitem", { name: "Settings → Appearance" }).click();
@@ -1677,12 +1759,12 @@ test("E2E-004: appearance stays client-local and never writes the window layout"
     revisionBeforePreferences
   );
 
-  // Settings holds the active tab; Tasks keeps its own tab and shows again when chosen.
+  // Settings holds the active tab; Loops keeps its own tab and shows again when chosen.
   const shell = osShellSelectors(appPage);
-  await expect(tasksWindow).toBeHidden();
-  await shell.tabOfWindow(tasksID).click();
-  await expect(shell.tabOfWindow(tasksID)).toHaveAttribute("aria-selected", "true");
-  await expect(tasksWindow).toBeVisible();
+  await expect(loopsWindow).toBeHidden();
+  await shell.tabOfWindow(loopsID).click();
+  await expect(shell.tabOfWindow(loopsID)).toHaveAttribute("aria-selected", "true");
+  await expect(loopsWindow).toBeVisible();
 });
 
 test("E2E-016 / cross-workspace E2E-008, E2E-009, E2E-011: a foreign session deep link confirms before switching and exposes nothing foreign", async ({
@@ -1698,11 +1780,11 @@ test("E2E-016 / cross-workspace E2E-008, E2E-009, E2E-011: a foreign session dee
   const menubarWorkspace = appPage.locator('[data-slot="os-menubar-workspace"]');
 
   // Arrange A so its integrity is checkable across the whole confirmation journey.
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
-  const arrangedTasksTab = (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  const loopsID = await windowID(loops);
+  const arrangedLoopsTab = (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]
     ?.tab_id;
-  if (!arrangedTasksTab) throw new Error("Tasks must sit in an authoritative tab");
+  if (!arrangedLoopsTab) throw new Error("Loops must sit in an authoritative tab");
 
   // Every API path the browser touches, so the pre-confirm reads can be proved minimal.
   const apiRequests: string[] = [];
@@ -1757,10 +1839,10 @@ test("E2E-016 / cross-workspace E2E-008, E2E-009, E2E-011: a foreign session dee
     .toBe(fallbackAgentPath);
   await expect(menubarWorkspace).toContainText(workspace.name);
   await expect(sessionWindow(appPage, session.id)).toHaveCount(0);
-  // The fallback opened its own tab; A's Tasks tab is untouched.
-  await expect(osShellSelectors(appPage).tab(arrangedTasksTab)).toBeVisible();
-  expect((await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]?.tab_id).toBe(
-    arrangedTasksTab
+  // The fallback opened its own tab; A's Loops tab is untouched.
+  await expect(osShellSelectors(appPage).tab(arrangedLoopsTab)).toBeVisible();
+  expect((await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.tab_id).toBe(
+    arrangedLoopsTab
   );
 
   // A session that exists nowhere keeps the not-found outcome with no confirmation at all.
@@ -1794,36 +1876,33 @@ test("E2E-020: compact keeps deep links, truthful badges, and the rail overlay w
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  await createApprovalTask(runtime, "Compact parity approval", workspace.id);
-  const detailTask = await createTask(runtime, "Compact deep link target", workspace.id);
+  const detailLoop = "compact-deep-link-loop";
+  await createPaletteLoop(runtime, workspace.id, detailLoop);
 
   await appPage.setViewportSize({ width: 390, height: 844 });
-  await appPage.goto(runtime.url(`/tasks/${encodeURIComponent(detailTask.id)}`), {
+  await appPage.goto(runtime.url(`/loops/${encodeURIComponent(detailLoop)}`), {
     waitUntil: "domcontentloaded",
   });
   await completeOnboardingIfPrompted(appPage);
 
   // Deep link lands focused in the stack.
-  const tasksWindow = appWindow(appPage, "tasks");
-  await expect(tasksWindow).toBeVisible();
-  await expect(tasksWindow).toContainText(detailTask.title);
-
-  // Badges render truthfully in the tab bar (awaiting-approval projection).
-  const tabbar = appPage.locator('[data-slot="os-dock-tabbar"]');
-  await expect(tabbar).toBeVisible();
-  await expect(tabbar.locator('[data-app="tasks"] [data-slot="os-dock-badge"]')).toHaveText("1");
+  const loopsWindow = appWindow(appPage, "loops");
+  await expect(loopsWindow).toBeVisible();
+  await expect(loopsWindow).toContainText(detailLoop);
 
   // Tab-bar semantics: tapping the focused app switches to it — never hides it.
-  await tabbar.locator('[data-app="tasks"]').click();
-  await expect(tasksWindow).toBeVisible();
+  const tabbar = appPage.locator('[data-slot="os-dock-tabbar"]');
+  await expect(tabbar).toBeVisible();
+  await tabbar.locator('[data-app="loops"]').click();
+  await expect(loopsWindow).toBeVisible();
 
   // Compact chrome has no menubar, so the palette owns the dedicated catalog entry.
   await openSessionsCatalogFromPalette(appPage);
   const sessionsModal = appPage.getByTestId("os-sessions-modal");
   await appPage.keyboard.press("Escape");
   await expect(sessionsModal).toHaveCount(0);
-  await expect(tasksWindow).toBeVisible();
-  await expect(tasksWindow).toContainText(detailTask.title);
+  await expect(loopsWindow).toBeVisible();
+  await expect(loopsWindow).toContainText(detailLoop);
 });
 
 test("E2E-032 (logical E2E-005): the tab shortcut creates a real destination-backed tab", async ({
@@ -1831,8 +1910,8 @@ test("E2E-032 (logical E2E-005): the tab shortcut creates a real destination-bac
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  const loopsID = await windowID(loops);
   const shell = osShellSelectors(appPage);
   const existing = new Set(
     Object.keys((await windowManagerSnapshot(runtime, workspace.id)).windows)
@@ -1853,33 +1932,33 @@ test("E2E-032 (logical E2E-005): the tab shortcut creates a real destination-bac
   if (!newWindow) throw new Error("⌘T must create a daemon-backed new-tab window");
   const order = desktopTabIds(snapshot, "desktop-default");
   expect(order.indexOf(newWindow.tab_id)).toBe(
-    order.indexOf(snapshot.windows[tasksID]?.tab_id ?? "") + 1
+    order.indexOf(snapshot.windows[loopsID]?.tab_id ?? "") + 1
   );
   await expect(shell.window(newWindow.id)).toBeVisible();
   await expect(shell.window(newWindow.id).getByTestId("new-tab-empty")).toBeVisible();
   await expect(shell.tab(newWindow.tab_id)).toHaveAttribute("aria-selected", "true");
   const destinationPicker = appPage.getByTestId("os-command-palette");
   await expect(destinationPicker).toHaveAttribute("data-destination", "");
-  await destinationPicker.getByPlaceholder("Open in this tab…").fill("Tasks");
-  await destinationPicker.getByTestId("os-palette-command-app.open.tasks").click();
+  await destinationPicker.getByPlaceholder("Open in this tab…").fill("Loops");
+  await destinationPicker.getByTestId("os-palette-command-app.open.loops").click();
   await expect
     .poll(async () => {
       const current = await windowManagerSnapshot(runtime, workspace.id);
       const destination = Object.values(current.windows).find(
-        window => window.app === "tasks" && window.id !== tasksID
+        window => window.app === "loops" && window.id !== loopsID
       );
       return destination !== undefined && current.windows[newWindow.id] === undefined;
     })
     .toBe(true);
   const destinationSnapshot = await windowManagerSnapshot(runtime, workspace.id);
   const destinationWindow = Object.values(destinationSnapshot.windows).find(
-    window => window.app === "tasks" && window.id !== tasksID
+    window => window.app === "loops" && window.id !== loopsID
   );
-  if (!destinationWindow) throw new Error("destination picker must create a fresh Tasks surface");
+  if (!destinationWindow) throw new Error("destination picker must create a fresh Loops surface");
   await expect(shell.tabOfWindow(destinationWindow.id)).toHaveAttribute("aria-selected", "true");
   // The previous-tab shortcut steps back to the tab the new one opened after.
   await appPage.keyboard.press("Control+Shift+Tab");
-  await expect(shell.tabOfWindow(tasksID)).toHaveAttribute("aria-selected", "true");
+  await expect(shell.tabOfWindow(loopsID)).toHaveAttribute("aria-selected", "true");
 });
 
 test("E2E-033 (logical E2E-006): dock context opens a second app instance as a tab", async ({
@@ -1887,57 +1966,57 @@ test("E2E-033 (logical E2E-006): dock context opens a second app instance as a t
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const primaryID = await windowID(tasks);
-  await expect(tasks).toBeVisible();
-  const tasksDockItem = appPage
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  const primaryID = await windowID(loops);
+  await expect(loops).toBeVisible();
+  const loopsDockItem = appPage
     .locator('[data-slot="os-dock"]')
-    .getByRole("button", { name: "Tasks", exact: true });
-  await tasksDockItem.focus();
-  await tasksDockItem.press("Shift+F10");
-  let menu = appPage.getByTestId("os-dock-app-menu-tasks");
+    .getByRole("button", { name: "Loops", exact: true });
+  await loopsDockItem.focus();
+  await loopsDockItem.press("Shift+F10");
+  let menu = appPage.getByTestId("os-dock-app-menu-loops");
   await expect(menu).toBeVisible();
-  await menu.getByTestId("os-dock-app-menu-tasks-tab").click();
+  await menu.getByTestId("os-dock-app-menu-loops-tab").click();
 
-  await tasksDockItem.click({ button: "right" });
-  menu = appPage.getByTestId("os-dock-app-menu-tasks");
+  await loopsDockItem.click({ button: "right" });
+  menu = appPage.getByTestId("os-dock-app-menu-loops");
   await expect(menu).toBeVisible();
-  await menu.getByTestId("os-dock-app-menu-tasks-tab").click();
+  await menu.getByTestId("os-dock-app-menu-loops-tab").click();
 
   await expect
     .poll(async () => {
       const snapshot = await windowManagerSnapshot(runtime, workspace.id);
-      return Object.values(snapshot.windows).filter(window => window.app === "tasks").length;
+      return Object.values(snapshot.windows).filter(window => window.app === "loops").length;
     })
     .toBe(3);
   const snapshot = await windowManagerSnapshot(runtime, workspace.id);
-  const taskIDs = Object.values(snapshot.windows)
-    .filter(window => window.app === "tasks")
+  const loopIDs = Object.values(snapshot.windows)
+    .filter(window => window.app === "loops")
     .map(window => window.id);
   // Every instance is its own tab of the desktop's bar.
-  expect(new Set(taskIDs.map(id => snapshot.windows[id]?.tab_id)).size).toBe(3);
-  const secondaryID = taskIDs.find(id => id !== primaryID);
+  expect(new Set(loopIDs.map(id => snapshot.windows[id]?.tab_id)).size).toBe(3);
+  const secondaryID = loopIDs.find(id => id !== primaryID);
   if (!secondaryID) throw new Error("dock context must create an independently routable tab");
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.navigate",
     payload: {
       window_id: secondaryID,
       mode: "replace",
-      route: { pathname: "/tasks", search: { mode: "kanban" } },
+      route: { pathname: "/loops", search: { view: "cards" } },
     },
   });
   await expect
     .poll(
       async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[secondaryID]?.route
     )
-    .toEqual({ pathname: "/tasks", search: { mode: "kanban" } });
+    .toEqual({ pathname: "/loops", search: { view: "cards" } });
   const client = await windowManagerClient(runtime, workspace.id, await browserClientId(appPage));
-  const stableTaskIDs = [...taskIDs].sort();
-  const focusedIndex = stableTaskIDs.indexOf(client.focused_window_id ?? "");
-  if (focusedIndex < 0) throw new Error("dock cycle requires one focused Tasks instance");
-  const expectedCycleID = stableTaskIDs[(focusedIndex + 1) % stableTaskIDs.length];
-  if (!expectedCycleID) throw new Error("dock cycle requires a successor Tasks instance");
-  await tasksDockItem.click();
+  const stableLoopIDs = [...loopIDs].sort();
+  const focusedIndex = stableLoopIDs.indexOf(client.focused_window_id ?? "");
+  if (focusedIndex < 0) throw new Error("dock cycle requires one focused Loops instance");
+  const expectedCycleID = stableLoopIDs[(focusedIndex + 1) % stableLoopIDs.length];
+  if (!expectedCycleID) throw new Error("dock cycle requires a successor Loops instance");
+  await loopsDockItem.click();
   await expect(osShellSelectors(appPage).tabOfWindow(expectedCycleID)).toHaveAttribute(
     "aria-selected",
     "true"
@@ -1950,8 +2029,8 @@ test("Shell-rail P6: the rail opens a second app as a tab after the active one a
 }) => {
   const workspace = await prepareShell(appPage, runtime);
   const dock = appPage.locator('[data-slot="os-dock"]');
-  const tasks = await openDockApp(appPage, "Tasks", "tasks");
-  const tasksID = await windowID(tasks);
+  const loops = await openDockApp(appPage, "Loops", "loops");
+  const loopsID = await windowID(loops);
   const agents = await openDockApp(appPage, "Agents", "agents");
   const agentsID = await windowID(agents);
 
@@ -1959,22 +2038,22 @@ test("Shell-rail P6: the rail opens a second app as a tab after the active one a
     .poll(async () => {
       const snapshot = await windowManagerSnapshot(runtime, workspace.id);
       const order = desktopTabIds(snapshot, "desktop-default");
-      const tasksTab = snapshot.windows[tasksID]?.tab_id ?? "";
+      const loopsTab = snapshot.windows[loopsID]?.tab_id ?? "";
       const agentsTab = snapshot.windows[agentsID]?.tab_id ?? "";
-      return tasksTab !== agentsTab && order.indexOf(agentsTab) === order.indexOf(tasksTab) + 1;
+      return loopsTab !== agentsTab && order.indexOf(agentsTab) === order.indexOf(loopsTab) + 1;
     })
     .toBe(true);
   const shell = osShellSelectors(appPage);
-  await expect(shell.tabOfWindow(tasksID)).toBeVisible();
+  await expect(shell.tabOfWindow(loopsID)).toBeVisible();
   await expect(shell.tabOfWindow(agentsID)).toHaveAttribute("aria-selected", "true");
 
-  await dock.getByRole("button", { name: "Tasks", exact: true }).click({ modifiers: ["Alt"] });
+  await dock.getByRole("button", { name: "Loops", exact: true }).click({ modifiers: ["Alt"] });
   let splitID = "";
   await expect
     .poll(async () => {
       const snapshot = await windowManagerSnapshot(runtime, workspace.id);
       const split = Object.values(snapshot.windows).find(
-        window => window.app === "tasks" && window.id !== tasksID
+        window => window.app === "loops" && window.id !== loopsID
       );
       splitID = split?.id ?? "";
       if (split === undefined) return null;
@@ -1994,45 +2073,45 @@ test("E2E-034 (logical E2E-008): a pinned tab refuses Cmd+W and offers Unpin unt
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("pin fixture must open two tabs");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("pin fixture must open two tabs");
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.pin",
-    payload: { window_id: tasksID, pinned: true },
+    payload: { window_id: loopsID, pinned: true },
   });
   const snapshot = await windowManagerSnapshot(runtime, workspace.id);
-  const tasksTab = snapshot.windows[tasksID]?.tab_id ?? "";
+  const loopsTab = snapshot.windows[loopsID]?.tab_id ?? "";
   const agentsTab = snapshot.windows[agentsID]?.tab_id ?? "";
   // Pinned tabs sit at the start of the bar.
-  expect(desktopTabIds(snapshot, "desktop-default")[0]).toBe(tasksTab);
+  expect(desktopTabIds(snapshot, "desktop-default")[0]).toBe(loopsTab);
 
   const shell = osShellSelectors(appPage);
-  await expect(shell.tab(tasksTab)).toHaveAttribute("data-pinned", "");
-  await expect(shell.tabClose(tasksTab)).toHaveCount(0);
-  await shell.tab(tasksTab).click();
-  await expect(shell.window(tasksID)).toBeVisible();
+  await expect(shell.tab(loopsTab)).toHaveAttribute("data-pinned", "");
+  await expect(shell.tabClose(loopsTab)).toHaveCount(0);
+  await shell.tab(loopsTab).click();
+  await expect(shell.window(loopsID)).toBeVisible();
   await appPage.keyboard.press("ControlOrMeta+W");
-  await expect(shell.tab(tasksTab)).toBeVisible();
-  await expect(shell.window(tasksID)).toBeVisible();
+  await expect(shell.tab(loopsTab)).toBeVisible();
+  await expect(shell.window(loopsID)).toBeVisible();
 
-  await shell.tab(tasksTab).click({ button: "right" });
+  await shell.tab(loopsTab).click({ button: "right" });
   await expect(appPage.getByRole("menuitem", { name: "Unpin tab" })).toBeVisible();
   await expect(appPage.getByRole("menuitem", { name: "Close tab", exact: true })).toHaveCount(0);
   // Bulk close (Close ▸ Other tabs) skips pinned tabs.
-  await appPage.getByTestId(`os-tab-close-menu-${tasksTab}`).click();
+  await appPage.getByTestId(`os-tab-close-menu-${loopsTab}`).click();
   await appPage.getByRole("menuitem", { name: "Other tabs", exact: true }).click();
   await expect(shell.tab(agentsTab)).toHaveCount(0);
-  await expect(shell.tab(tasksTab)).toBeVisible();
+  await expect(shell.tab(loopsTab)).toBeVisible();
 
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.pin",
-    payload: { window_id: tasksID, pinned: false },
+    payload: { window_id: loopsID, pinned: false },
   });
-  await expect(shell.tab(tasksTab)).not.toHaveAttribute("data-pinned", "");
-  await shell.tab(tasksTab).hover();
-  await expect(shell.tabClose(tasksTab)).toHaveCount(1);
-  await shell.tabClose(tasksTab).click();
-  await expect(shell.tab(tasksTab)).toHaveCount(0);
+  await expect(shell.tab(loopsTab)).not.toHaveAttribute("data-pinned", "");
+  await shell.tab(loopsTab).hover();
+  await expect(shell.tabClose(loopsTab)).toHaveCount(1);
+  await shell.tabClose(loopsTab).click();
+  await expect(shell.tab(loopsTab)).toHaveCount(0);
 });
 
 // Invariant: opening a window adds a tab right after the opener's active tab and activates it
@@ -2091,7 +2170,7 @@ test("Tabs-split E2E-002: close, reopen, and middle-click keep the bar's order a
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const ids = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents", "marketplace"]);
+  const ids = await openFixtureWindows(runtime, workspace.id, ["loops", "agents", "marketplace"]);
   const shell = osShellSelectors(appPage);
   const opened = await windowManagerSnapshot(runtime, workspace.id);
   const order = desktopTabIds(opened, "desktop-default");
@@ -2103,7 +2182,7 @@ test("Tabs-split E2E-002: close, reopen, and middle-click keep the bar's order a
   const closedTab = order[target.index] ?? "";
   const rightNeighbour = order[target.index + 1] ?? "";
   const routes: Record<string, WindowRoute> = {
-    tasks: { pathname: "/tasks", search: { mode: "kanban" } },
+    loops: { pathname: "/loops", search: { view: "cards" } },
     agents: { pathname: `/agents/${encodeURIComponent(browserLifecycleAgent)}`, search: {} },
     marketplace: { pathname: "/marketplace", search: { q: "reopen" } },
   };
@@ -2155,7 +2234,7 @@ test("Tabs-split E2E-003: jump and next/previous shortcuts activate the expected
   await appPage.reload({ waitUntil: "domcontentloaded" });
   const workspace = await prepareShell(appPage, runtime);
   // A fresh desktop has no tabs (#1799), so four windows make four tabs.
-  await openFixtureWindows(runtime, workspace.id, ["tasks", "agents", "marketplace", "tasks"]);
+  await openFixtureWindows(runtime, workspace.id, ["loops", "agents", "marketplace", "loops"]);
   const shell = osShellSelectors(appPage);
   const order = desktopTabIds(
     await windowManagerSnapshot(runtime, workspace.id),
@@ -2195,8 +2274,8 @@ test("Tabs-split E2E-014 / E2E-037: two clients keep independent active tabs and
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("client-independence fixture must open two tabs");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("client-independence fixture must open two tabs");
   const peer = await openPeerPage(browser, runtime);
   try {
     const shell = osShellSelectors(appPage);
@@ -2206,12 +2285,12 @@ test("Tabs-split E2E-014 / E2E-037: two clients keep independent active tabs and
       browserClientId(peer),
     ]);
     const snapshot = await windowManagerSnapshot(runtime, workspace.id);
-    const tasksTab = snapshot.windows[tasksID]?.tab_id ?? "";
+    const loopsTab = snapshot.windows[loopsID]?.tab_id ?? "";
     const agentsTab = snapshot.windows[agentsID]?.tab_id ?? "";
 
-    await shell.tab(tasksTab).click();
+    await shell.tab(loopsTab).click();
     await peerShell.tab(agentsTab).click();
-    await expect(shell.window(tasksID)).toBeVisible();
+    await expect(shell.window(loopsID)).toBeVisible();
     await expect(peerShell.window(agentsID)).toBeVisible();
     await expect
       .poll(
@@ -2220,7 +2299,7 @@ test("Tabs-split E2E-014 / E2E-037: two clients keep independent active tabs and
             "desktop-default"
           ]
       )
-      .toBe(tasksTab);
+      .toBe(loopsTab);
     await expect
       .poll(
         async () =>
@@ -2234,17 +2313,17 @@ test("Tabs-split E2E-014 / E2E-037: two clients keep independent active tabs and
     await shell.tab(agentsTab).click();
     await expect(shell.window(agentsID)).toBeVisible();
     await expect(peerShell.tab(agentsTab)).toHaveAttribute("aria-selected", "true");
-    await peerShell.tab(tasksTab).click();
-    await expect(peerShell.window(tasksID)).toBeVisible();
+    await peerShell.tab(loopsTab).click();
+    await expect(peerShell.window(loopsID)).toBeVisible();
     await expect(shell.tab(agentsTab)).toHaveAttribute("aria-selected", "true");
-    await expect(shell.window(tasksID)).toBeHidden();
+    await expect(shell.window(loopsID)).toBeHidden();
 
     // A tab opened in one client appears in the other's bar without taking over its view.
     const marketplace = await openDockApp(appPage, "Marketplace", "marketplace");
     const marketplaceID = await windowID(marketplace);
     await expect(peerShell.tabOfWindow(marketplaceID)).toBeVisible();
     await expect(peerShell.tabOfWindow(marketplaceID)).not.toHaveAttribute("aria-selected", "true");
-    await expect(peerShell.tab(tasksTab)).toHaveAttribute("aria-selected", "true");
+    await expect(peerShell.tab(loopsTab)).toHaveAttribute("aria-selected", "true");
     await expect(peer.getByTestId(`os-window-${marketplaceID}`)).toBeHidden();
   } finally {
     await peer.context().close();
@@ -2261,7 +2340,7 @@ test("Tabs-split E2E-004: dragging a tab two positions persists its order; a pin
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
   // A fresh desktop has no tabs (#1799), so four windows make four tabs.
-  await openFixtureWindows(runtime, workspace.id, ["tasks", "agents", "marketplace", "tasks"]);
+  await openFixtureWindows(runtime, workspace.id, ["loops", "agents", "marketplace", "loops"]);
   const shell = osShellSelectors(appPage);
   const order = desktopTabIds(
     await windowManagerSnapshot(runtime, workspace.id),
@@ -2322,32 +2401,32 @@ test("Tabs-split E2E-005: dropping tabs on a window's edge and on the content's 
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID, marketplaceID] = await openFixtureWindows(runtime, workspace.id, [
-    "tasks",
+  const [loopsID, agentsID, marketplaceID] = await openFixtureWindows(runtime, workspace.id, [
+    "loops",
     "agents",
     "marketplace",
   ]);
-  if (!tasksID || !agentsID || !marketplaceID) throw new Error("split fixture needs three tabs");
+  if (!loopsID || !agentsID || !marketplaceID) throw new Error("split fixture needs three tabs");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
 
-  const tasksBox = await requiredBox(shell.window(tasksID));
+  const loopsBox = await requiredBox(shell.window(loopsID));
   await startPointerDrag(appPage, await boxCenter(shell.tabOfWindow(agentsID)));
   await movePointer(appPage, {
-    x: tasksBox.x + tasksBox.width * 0.85,
-    y: tasksBox.y + tasksBox.height / 2,
+    x: loopsBox.x + loopsBox.width * 0.85,
+    y: loopsBox.y + loopsBox.height / 2,
   });
   await expect(appPage.locator('[data-slot="os-drop-zone"][data-edge="right"]')).toBeVisible();
   await appPage.mouse.up();
   await expect
     .poll(async () => {
-      const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+      const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
       return tab?.root.kind === "split"
         ? { axis: tab.root.axis, members: nodeWindowIds(tab.root), weights: tab.root.weights }
         : null;
     })
-    .toEqual({ axis: "horizontal", members: [tasksID, agentsID], weights: [0.5, 0.5] });
-  await expect(shell.window(tasksID)).toBeVisible();
+    .toEqual({ axis: "horizontal", members: [loopsID, agentsID], weights: [0.5, 0.5] });
+  await expect(shell.window(loopsID)).toBeVisible();
   await expect(shell.window(agentsID)).toBeVisible();
 
   const layer = await requiredBox(appPage.locator('[data-slot="os-desk-layer"]'));
@@ -2357,12 +2436,12 @@ test("Tabs-split E2E-005: dropping tabs on a window's edge and on the content's 
   await appPage.mouse.up();
   await expect
     .poll(async () => {
-      const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+      const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
       return tab?.root.kind === "split"
         ? { axis: tab.root.axis, members: (tab.root.children ?? []).map(nodeWindowIds) }
         : null;
     })
-    .toEqual({ axis: "horizontal", members: [[marketplaceID], [tasksID], [agentsID]] });
+    .toEqual({ axis: "horizontal", members: [[marketplaceID], [loopsID], [agentsID]] });
 });
 
 // Invariant: dragging the active tab below the bar previews the previously active tab as the
@@ -2373,10 +2452,10 @@ test("Tabs-split E2E-006: dragging the active tab previews the previous tab and 
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("preview fixture needs two tabs");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("preview fixture needs two tabs");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   await showTab(appPage, runtime, workspace.id, agentsID);
   const before = await windowManagerSnapshot(runtime, workspace.id);
 
@@ -2384,7 +2463,7 @@ test("Tabs-split E2E-006: dragging the active tab previews the previous tab and 
   const layer = await requiredBox(appPage.locator('[data-slot="os-desk-layer"]'));
   await startPointerDrag(appPage, from);
   await movePointer(appPage, { x: layer.x + layer.width * 0.6, y: layer.y + layer.height / 2 });
-  await expect(shell.window(tasksID)).toBeVisible();
+  await expect(shell.window(loopsID)).toBeVisible();
   await expect(shell.window(agentsID)).toBeHidden();
   await expect(appPage.locator('[data-slot="os-drag-ghost"]')).toBeVisible();
 
@@ -2393,7 +2472,7 @@ test("Tabs-split E2E-006: dragging the active tab previews the previous tab and 
   await expect(appPage.locator('[data-slot="os-drag-ghost"]')).toHaveCount(0);
   await expect(shell.tabOfWindow(agentsID)).toHaveAttribute("aria-selected", "true");
   await expect(shell.window(agentsID)).toBeVisible();
-  await expect(shell.window(tasksID)).toBeHidden();
+  await expect(shell.window(loopsID)).toBeHidden();
   const after = await windowManagerSnapshot(runtime, workspace.id);
   expect(desktopTabIds(after, "desktop-default")).toEqual(desktopTabIds(before, "desktop-default"));
   expect(tabForWindow(after, agentsID)?.root.kind).toBe("leaf");
@@ -2407,40 +2486,40 @@ test("Tabs-split E2E-007: a head dropped on a sibling's top edge stacks them, an
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("rearrange fixture needs two windows");
-  await splitWindowBeside(runtime, workspace.id, agentsID, tasksID, "right");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("rearrange fixture needs two windows");
+  await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   await expect(shell.window(agentsID)).toBeVisible();
 
   // The title is the head's grab surface; the head's centre may land on a picker or an action.
   const head = (windowId: string) =>
     shell.window(windowId).locator('[data-slot="os-window-head"] [data-slot="topbar-title"]');
-  const tasksBox = await requiredBox(shell.window(tasksID));
+  const loopsBox = await requiredBox(shell.window(loopsID));
   await startPointerDrag(appPage, await boxCenter(head(agentsID)));
   await movePointer(appPage, {
-    x: tasksBox.x + tasksBox.width / 2,
-    y: tasksBox.y + tasksBox.height * 0.2,
+    x: loopsBox.x + loopsBox.width / 2,
+    y: loopsBox.y + loopsBox.height * 0.2,
   });
   await expect(appPage.locator('[data-slot="os-drop-zone"][data-edge="top"]')).toBeVisible();
   await appPage.mouse.up();
   const arrangement = async () => {
-    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
     return tab?.root.kind === "split"
       ? { axis: tab.root.axis, members: nodeWindowIds(tab.root) }
       : null;
   };
-  await expect.poll(arrangement).toEqual({ axis: "vertical", members: [agentsID, tasksID] });
+  await expect.poll(arrangement).toEqual({ axis: "vertical", members: [agentsID, loopsID] });
 
-  const target = await requiredBox(shell.window(tasksID));
+  const target = await requiredBox(shell.window(loopsID));
   await startPointerDrag(appPage, await boxCenter(head(agentsID)));
   await appPage.keyboard.down("Shift");
   await movePointer(appPage, { x: target.x + target.width / 2, y: target.y + target.height / 2 });
   await expect(appPage.locator('[data-slot="os-drop-zone"][data-mode="swap"]')).toBeVisible();
   await appPage.mouse.up();
   await appPage.keyboard.up("Shift");
-  await expect.poll(arrangement).toEqual({ axis: "vertical", members: [tasksID, agentsID] });
+  await expect.poll(arrangement).toEqual({ axis: "vertical", members: [loopsID, agentsID] });
 });
 
 // Invariant: the palette's directional swap trades the focused member with its on-screen
@@ -2452,26 +2531,26 @@ test("Tabs-split #1658: palette Swap right trades the focused member with its ne
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID, marketplaceID] = await openFixtureWindows(runtime, workspace.id, [
-    "tasks",
+  const [loopsID, agentsID, marketplaceID] = await openFixtureWindows(runtime, workspace.id, [
+    "loops",
     "agents",
     "marketplace",
   ]);
-  if (!tasksID || !agentsID || !marketplaceID) throw new Error("swap fixture needs three windows");
-  await splitWindowBeside(runtime, workspace.id, agentsID, tasksID, "right");
+  if (!loopsID || !agentsID || !marketplaceID) throw new Error("swap fixture needs three windows");
+  await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
   await splitWindowBeside(runtime, workspace.id, marketplaceID, agentsID, "right");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   const members = async () => {
-    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
     return tab ? nodeWindowIds(tab.root) : [];
   };
-  await expect.poll(members).toEqual([tasksID, agentsID, marketplaceID]);
+  await expect.poll(members).toEqual([loopsID, agentsID, marketplaceID]);
   const clientID = await browserClientId(appPage);
   const focused = async () =>
     (await windowManagerClient(runtime, workspace.id, clientID)).focused_window_id;
-  await focusWindow(appPage, shell.window(tasksID));
-  await expect.poll(focused).toBe(tasksID);
+  await focusWindow(appPage, shell.window(loopsID));
+  await expect.poll(focused).toBe(loopsID);
 
   const runPaletteCommand = async (query: string, commandId: string) => {
     await appPage.keyboard.press("ControlOrMeta+K");
@@ -2483,11 +2562,11 @@ test("Tabs-split #1658: palette Swap right trades the focused member with its ne
   };
 
   await runPaletteCommand("swap", "window.swap.right");
-  await expect.poll(members).toEqual([agentsID, tasksID, marketplaceID]);
-  await expect.poll(focused).toBe(tasksID);
+  await expect.poll(members).toEqual([agentsID, loopsID, marketplaceID]);
+  await expect.poll(focused).toBe(loopsID);
 
   await runPaletteCommand("undo layout", "layout.undo");
-  await expect.poll(members).toEqual([tasksID, agentsID, marketplaceID]);
+  await expect.poll(members).toEqual([loopsID, agentsID, marketplaceID]);
 });
 
 // Invariant: a seam drag changes only its two sides' shares and persists; a double-click
@@ -2499,15 +2578,15 @@ test("Tabs-split E2E-008: seam drag persists, double-click balances, and arrow k
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("seam fixture needs two windows");
-  await splitWindowBeside(runtime, workspace.id, agentsID, tasksID, "right");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("seam fixture needs two windows");
+  await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   const seam = appPage.locator('[data-slot="os-split-seam"][role="separator"]:visible');
   await expect(seam).toHaveCount(1);
   const leading = async () =>
-    splitHoldingWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID)?.weights?.[0] ??
+    splitHoldingWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID)?.weights?.[0] ??
     0;
 
   const from = await boxCenter(seam);
@@ -2518,10 +2597,10 @@ test("Tabs-split E2E-008: seam drag persists, double-click balances, and arrow k
   await expect.poll(leading).toBeGreaterThan(0.55);
   const committed = await leading();
   await appPage.reload({ waitUntil: "domcontentloaded" });
-  await expect(shell.window(tasksID)).toBeVisible();
+  await expect(shell.window(loopsID)).toBeVisible();
   const share = async () => {
     const [left, right] = await Promise.all([
-      requiredBox(shell.window(tasksID)),
+      requiredBox(shell.window(loopsID)),
       requiredBox(shell.window(agentsID)),
     ]);
     return left.width / (left.width + right.width);
@@ -2562,29 +2641,29 @@ test("Tabs-split E2E-009: Move to new tab unsplits a member, and a closed member
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("unsplit fixture needs two windows");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("unsplit fixture needs two windows");
   const shell = osShellSelectors(appPage);
   const members = async () => {
-    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID);
+    const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID);
     return tab ? nodeWindowIds(tab.root) : [];
   };
   const unsplit = async () => {
     const snapshot = await windowManagerSnapshot(runtime, workspace.id);
     const order = desktopTabIds(snapshot, "desktop-default");
-    const tasksTab = tabForWindow(snapshot, tasksID);
+    const loopsTab = tabForWindow(snapshot, loopsID);
     const agentsTab = tabForWindow(snapshot, agentsID);
     return {
-      tasks: tasksTab ? nodeWindowIds(tasksTab.root) : [],
+      loops: loopsTab ? nodeWindowIds(loopsTab.root) : [],
       agents: agentsTab ? nodeWindowIds(agentsTab.root) : [],
-      next: order.indexOf(agentsTab?.id ?? "") === order.indexOf(tasksTab?.id ?? "") + 1,
+      next: order.indexOf(agentsTab?.id ?? "") === order.indexOf(loopsTab?.id ?? "") + 1,
     };
   };
-  const twoTabs = { tasks: [tasksID], agents: [agentsID], next: true };
+  const twoTabs = { loops: [loopsID], agents: [agentsID], next: true };
   const splitAgain = async () => {
-    await splitWindowBeside(runtime, workspace.id, agentsID, tasksID, "right");
-    await expect.poll(members).toEqual([tasksID, agentsID]);
-    await showTab(appPage, runtime, workspace.id, tasksID);
+    await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
+    await expect.poll(members).toEqual([loopsID, agentsID]);
+    await showTab(appPage, runtime, workspace.id, loopsID);
     await expect(shell.window(agentsID)).toBeVisible();
   };
   const moveToNewTab = (windowId: string) =>
@@ -2592,12 +2671,12 @@ test("Tabs-split E2E-009: Move to new tab unsplits a member, and a closed member
 
   // The head's button.
   await splitAgain();
-  await expect(moveToNewTab(tasksID)).toBeVisible();
+  await expect(moveToNewTab(loopsID)).toBeVisible();
   await moveToNewTab(agentsID).click();
   await expect.poll(unsplit).toEqual(twoTabs);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   // A window alone in its tab offers no way out of a split.
-  await expect(moveToNewTab(tasksID)).toHaveCount(0);
+  await expect(moveToNewTab(loopsID)).toHaveCount(0);
 
   // The Window menu acts on the focused member.
   await splitAgain();
@@ -2625,14 +2704,14 @@ test("Tabs-split E2E-009: Move to new tab unsplits a member, and a closed member
   // Closing a member collapses the split; reopening puts it back on the same side.
   await splitAgain();
   await shell.window(agentsID).getByRole("button", { name: "Close window" }).click();
-  await expect.poll(members).toEqual([tasksID]);
+  await expect.poll(members).toEqual([loopsID]);
   await expect(shell.window(agentsID)).toHaveCount(0);
-  await expect(shell.window(tasksID)).toBeVisible();
+  await expect(shell.window(loopsID)).toBeVisible();
   await appPage.keyboard.press("ControlOrMeta+Shift+T");
-  await expect.poll(members).toEqual([tasksID, agentsID]);
+  await expect.poll(members).toEqual([loopsID, agentsID]);
   await expect(shell.window(agentsID)).toBeVisible();
   const [left, right] = await Promise.all([
-    requiredBox(shell.window(tasksID)),
+    requiredBox(shell.window(loopsID)),
     requiredBox(shell.window(agentsID)),
   ]);
   expect(left.x).toBeLessThan(right.x);
@@ -2652,16 +2731,16 @@ test("Tabs-split E2E-010: directional focus, tile left, Split with, and undo/red
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, [
-    "tasks",
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, [
+    "loops",
     "agents",
     "marketplace",
   ]);
-  if (!tasksID || !agentsID) throw new Error("split shortcut fixture needs three tabs");
+  if (!loopsID || !agentsID) throw new Error("split shortcut fixture needs three tabs");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   const opened = await windowManagerSnapshot(runtime, workspace.id);
-  const tasksTab = opened.windows[tasksID]?.tab_id ?? "";
+  const loopsTab = opened.windows[loopsID]?.tab_id ?? "";
   const agentsTab = opened.windows[agentsID]?.tab_id ?? "";
   const tabMembers = async (windowId: string) => {
     const tab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), windowId);
@@ -2669,38 +2748,38 @@ test("Tabs-split E2E-010: directional focus, tile left, Split with, and undo/red
   };
 
   // Split with ▸ joins the chosen tab to this one's right.
-  await shell.tab(tasksTab).click({ button: "right" });
-  await appPage.getByTestId(`os-tab-split-with-menu-${tasksTab}`).click();
+  await shell.tab(loopsTab).click({ button: "right" });
+  await appPage.getByTestId(`os-tab-split-with-menu-${loopsTab}`).click();
   await appPage.getByTestId(`os-tab-split-with-${agentsTab}`).click();
-  await expect.poll(() => tabMembers(tasksID)).toEqual([tasksID, agentsID]);
+  await expect.poll(() => tabMembers(loopsID)).toEqual([loopsID, agentsID]);
   await expect(shell.tab(agentsTab)).toHaveCount(0);
   await expect(shell.window(agentsID)).toBeVisible();
 
   // Undo takes the split back; redo replays it.
-  await focusWindow(appPage, shell.window(tasksID));
+  await focusWindow(appPage, shell.window(loopsID));
   await appPage.keyboard.press("Meta+KeyZ");
-  await expect.poll(() => tabMembers(tasksID)).toEqual([tasksID]);
+  await expect.poll(() => tabMembers(loopsID)).toEqual([loopsID]);
   await expect.poll(() => tabMembers(agentsID)).toEqual([agentsID]);
   await appPage.keyboard.press("Meta+Shift+KeyZ");
-  await expect.poll(() => tabMembers(tasksID)).toEqual([tasksID, agentsID]);
+  await expect.poll(() => tabMembers(loopsID)).toEqual([loopsID, agentsID]);
   await expect(shell.window(agentsID)).toBeVisible();
 
   // The arrows move focus between members.
   const clientID = await browserClientId(appPage);
   const focused = async () =>
     (await windowManagerClient(runtime, workspace.id, clientID)).focused_window_id;
-  await focusWindow(appPage, shell.window(tasksID));
-  await expect.poll(focused).toBe(tasksID);
+  await focusWindow(appPage, shell.window(loopsID));
+  await expect.poll(focused).toBe(loopsID);
   await appPage.keyboard.press("Control+ArrowRight");
   await expect.poll(focused).toBe(agentsID);
   await appPage.keyboard.press("Control+ArrowLeft");
-  await expect.poll(focused).toBe(tasksID);
+  await expect.poll(focused).toBe(loopsID);
 
   // Tile left sends the focused member to the tab's left edge.
   await appPage.keyboard.press("Control+ArrowRight");
   await expect.poll(focused).toBe(agentsID);
   await appPage.keyboard.press("Control+Alt+ArrowLeft");
-  await expect.poll(() => tabMembers(tasksID)).toEqual([agentsID, tasksID]);
+  await expect.poll(() => tabMembers(loopsID)).toEqual([agentsID, loopsID]);
 });
 
 // Invariant: a tab dragged onto a top-bar desktop indicator moves to that desktop and each bar
@@ -2716,8 +2795,8 @@ test("Tabs-split E2E-011: a tab dragged onto a desktop indicator moves there; th
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("the overview fixture needs two windows");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("the overview fixture needs two windows");
   const second = "desktop-e2e-second";
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "desktop.create",
@@ -2729,8 +2808,8 @@ test("Tabs-split E2E-011: a tab dragged onto a desktop indicator moves there; th
   if (!agentsTab) throw new Error("Agents must sit in an authoritative tab");
   const firstTabs = desktopTabIds(snapshot, "desktop-default");
 
-  const tasksTab = tabForWindow(snapshot, tasksID)?.id;
-  if (!tasksTab) throw new Error("Tasks must sit in an authoritative tab");
+  const loopsTab = tabForWindow(snapshot, loopsID)?.id;
+  if (!loopsTab) throw new Error("Loops must sit in an authoritative tab");
   const indicators = appPage.getByRole("navigation", { name: "Desktops" });
   const dragTabOntoIndicator = async (tabId: string, desktopName: string) => {
     await startPointerDrag(appPage, await boxCenter(shell.tab(tabId)));
@@ -2742,24 +2821,24 @@ test("Tabs-split E2E-011: a tab dragged onto a desktop indicator moves there; th
   };
 
   await test.step("a tab dragged onto a top-bar indicator moves there and each bar shows it", async () => {
-    await dragTabOntoIndicator(tasksTab, "Second");
+    await dragTabOntoIndicator(loopsTab, "Second");
     await expect
-      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID])
-      .toMatchObject({ desktop_id: second, tab_id: tasksTab });
-    await expect(shell.tab(tasksTab)).toHaveCount(0);
+      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID])
+      .toMatchObject({ desktop_id: second, tab_id: loopsTab });
+    await expect(shell.tab(loopsTab)).toHaveCount(0);
     await indicators.getByRole("button", { name: "Desktop 2 of 2: Second" }).click();
     await expect(activeDesktop(appPage, second)).toHaveAttribute("data-active", "true");
-    await expect(shell.tab(tasksTab)).toBeVisible();
+    await expect(shell.tab(loopsTab)).toBeVisible();
 
     // And back, so the overview steps start from the fixture's own tabs.
-    await dragTabOntoIndicator(tasksTab, "Desktop 1");
+    await dragTabOntoIndicator(loopsTab, "Desktop 1");
     await expect
-      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID])
-      .toMatchObject({ desktop_id: "desktop-default", tab_id: tasksTab });
-    await expect(shell.tab(tasksTab)).toHaveCount(0);
+      .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID])
+      .toMatchObject({ desktop_id: "desktop-default", tab_id: loopsTab });
+    await expect(shell.tab(loopsTab)).toHaveCount(0);
     await indicators.getByRole("button", { name: "Desktop 1 of 2: Desktop 1" }).click();
     await expect(activeDesktop(appPage, "desktop-default")).toHaveAttribute("data-active", "true");
-    await expect(shell.tab(tasksTab)).toBeVisible();
+    await expect(shell.tab(loopsTab)).toBeVisible();
   });
 
   const overview = appPage.locator('[data-slot="desktops-overview"]');
@@ -2777,7 +2856,7 @@ test("Tabs-split E2E-011: a tab dragged onto a desktop indicator moves there; th
     await expect(card("Desktop 1").locator('[data-slot="desktop-overview-tab"]')).toHaveCount(
       Math.min(firstTabs.length, 4)
     );
-    // A new desktop starts with no tabs, and the Tasks tab moved back out of it (#1799).
+    // A new desktop starts with no tabs, and the Loops tab moved back out of it (#1799).
     await expect(card("Second").locator('[data-slot="desktop-overview-tab"]')).toHaveCount(0);
     await expect(card("Second").getByText("0 tabs", { exact: true })).toBeVisible();
   });
@@ -2877,11 +2956,11 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   const [, floatingID, snappedID, minimizedID, splitLeadID, splitMemberID] =
     await openFixtureWindows(runtime, workspace.id, [
       "marketplace",
-      "tasks",
+      "loops",
       "agents",
       "marketplace",
       "agents",
-      "tasks",
+      "loops",
     ]);
   if (!floatingID || !snappedID || !minimizedID || !splitLeadID || !splitMemberID) {
     throw new Error("v5 fixture needs five windows");
@@ -3041,15 +3120,15 @@ test("Tabs-split E2E-013: no minimize, zoom, float or corner-tile control is lef
 }) => {
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("retired-control fixture needs two windows");
-  await splitWindowBeside(runtime, workspace.id, agentsID, tasksID, "right");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("retired-control fixture needs two windows");
+  await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
   const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  await showTab(appPage, runtime, workspace.id, loopsID);
   await expect(shell.window(agentsID)).toBeVisible();
 
   // Window head: Move to new tab and Close, nothing else.
-  for (const id of [tasksID, agentsID]) {
+  for (const id of [loopsID, agentsID]) {
     const controls = shell.window(id).locator('[data-slot="os-window-control"]');
     await expect
       .poll(() => controls.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))))
@@ -3057,9 +3136,9 @@ test("Tabs-split E2E-013: no minimize, zoom, float or corner-tile control is lef
   }
 
   // Tab menu.
-  const tasksTab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), tasksID)?.id;
-  if (!tasksTab) throw new Error("the split must sit in a tab");
-  await shell.tab(tasksTab).click({ button: "right" });
+  const loopsTab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID)?.id;
+  if (!loopsTab) throw new Error("the split must sit in a tab");
+  await shell.tab(loopsTab).click({ button: "right" });
   const tabMenu = appPage.getByRole("menu");
   await expect(tabMenu).toBeVisible();
   await expect(tabMenu).not.toContainText(RETIRED_CONTROL);
@@ -3081,8 +3160,8 @@ test("Tabs-split E2E-013: no minimize, zoom, float or corner-tile control is lef
   // Dock buttons and an app's menu.
   const dock = appPage.locator('[data-slot="os-dock"]:visible');
   await expect(dock.getByRole("button", { name: RETIRED_CONTROL })).toHaveCount(0);
-  await dock.getByRole("button", { name: "Tasks" }).click({ button: "right" });
-  const dockMenu = appPage.getByTestId("os-dock-app-menu-tasks");
+  await dock.getByRole("button", { name: "Loops" }).click({ button: "right" });
+  const dockMenu = appPage.getByTestId("os-dock-app-menu-loops");
   await expect(dockMenu).toBeVisible();
   await expect(dockMenu).not.toContainText(RETIRED_CONTROL);
   await appPage.keyboard.press("Escape");
@@ -3106,12 +3185,12 @@ test("E2E-038 (logical E2E-014): palette Go to tab crosses desktops by opaque id
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID, duplicateAgentsID] = await openFixtureWindows(runtime, workspace.id, [
-    "tasks",
+  const [loopsID, agentsID, duplicateAgentsID] = await openFixtureWindows(runtime, workspace.id, [
+    "loops",
     "agents",
     "agents",
   ]);
-  if (!tasksID || !agentsID || !duplicateAgentsID) {
+  if (!loopsID || !agentsID || !duplicateAgentsID) {
     throw new Error("palette fixture must create duplicate tab labels");
   }
   const created = await executeWindowManagerCommand(runtime, workspace.id, {
@@ -3142,7 +3221,7 @@ test("E2E-038 (logical E2E-014): palette Go to tab crosses desktops by opaque id
   await executeWindowManagerCommand(
     runtime,
     workspace.id,
-    { commandId: "window.focus", payload: { window_id: tasksID, direction: "" } },
+    { commandId: "window.focus", payload: { window_id: loopsID, direction: "" } },
     firstClientID
   );
 
@@ -3182,7 +3261,7 @@ test("E2E-039 (logical E2E-004/013): a crowded tab bar keeps overflow, tooltip, 
   const ids = await openFixtureWindows(
     runtime,
     workspace.id,
-    Array.from({ length: 30 }, () => "tasks")
+    Array.from({ length: 30 }, () => "loops")
   );
   const shell = osShellSelectors(appPage);
   const order = desktopTabIds(
@@ -3205,7 +3284,7 @@ test("E2E-039 (logical E2E-004/013): a crowded tab bar keeps overflow, tooltip, 
   await expect(lastTab).toBeVisible();
   await appPage.mouse.move(1, 1);
   await lastTab.hover();
-  await expect(appPage.locator('[data-slot="tooltip-content"]')).toContainText("Tasks");
+  await expect(appPage.locator('[data-slot="tooltip-content"]')).toContainText("Loops");
   await lastTab.click();
   await expect(lastTab).toHaveAttribute("aria-selected", "true");
   await expect(shell.window(lastID)).toBeVisible();
@@ -3223,8 +3302,8 @@ test("E2E-040 (logical E2E-007): Cmd+W closes an attention-bearing session tab a
     "permission-hardening-agent"
   );
   const secondSession = await createNamedSession(runtime, workspace.id, "Closed-tab reverse order");
-  const [tasksID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID) throw new Error("reopen fixture must open a Tasks tab");
+  const [loopsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID) throw new Error("reopen fixture must open a Loops tab");
   const sessionID = await openSessionWindowInAuthority(runtime, workspace.id, session);
   const secondSessionID = await openSessionWindowInAuthority(runtime, workspace.id, secondSession);
   const shell = osShellSelectors(appPage);
@@ -3252,7 +3331,7 @@ test("E2E-040 (logical E2E-007): Cmd+W closes an attention-bearing session tab a
   await appPage.keyboard.press("ControlOrMeta+W");
   await expect(shell.window(secondSessionID)).toHaveCount(0);
   await appPage.reload({ waitUntil: "domcontentloaded" });
-  await expect(shell.tabOfWindow(tasksID)).toBeVisible();
+  await expect(shell.tabOfWindow(loopsID)).toBeVisible();
   await expect(layoutUnavailable).toHaveCount(0);
   await appPage.keyboard.press("ControlOrMeta+Shift+T");
   await expect(shell.window(secondSessionID)).toBeVisible();
@@ -3264,36 +3343,40 @@ test("E2E-040 (logical E2E-007): Cmd+W closes an attention-bearing session tab a
   ).toBeVisible();
 });
 
-test("E2E-041 (logical E2E-003): Task root, Task Run, and session document heads survive tab switches", async ({
+test("E2E-041 (logical E2E-003): Loops root, Loop configure, and session document heads survive tab switches", async ({
   appPage,
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const task = await createTask(runtime, "Tab head identity");
-  const run = await createTaskRun(runtime, task.id);
+  const loopName = "tab-head-identity-loop";
+  await createPaletteLoop(runtime, workspace.id, loopName);
   const session = await createNamedSession(runtime, workspace.id, "Draft preservation");
-  const [tasksID, taskRunID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "tasks"]);
-  if (!tasksID || !taskRunID) throw new Error("head fixture must open root and Task Run tabs");
+  const [loopsID, loopConfigID] = await openFixtureWindows(runtime, workspace.id, [
+    "loops",
+    "loops",
+  ]);
+  if (!loopsID || !loopConfigID) {
+    throw new Error("head fixture must open root and Loop configure tabs");
+  }
   const sessionID = await openSessionWindowInAuthority(runtime, workspace.id, session);
   const shell = osShellSelectors(appPage);
 
-  await shell.tabOfWindow(tasksID).click();
-  await expect(shell.window(tasksID).locator('[data-slot="topbar-title"]')).toContainText("Tasks");
+  await shell.tabOfWindow(loopsID).click();
+  await expect(shell.window(loopsID).locator('[data-slot="topbar-title"]')).toContainText("Loops");
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.navigate",
     payload: {
-      window_id: taskRunID,
+      window_id: loopConfigID,
       mode: "push",
       route: {
-        pathname: `/tasks/${encodeURIComponent(task.id)}/runs/${encodeURIComponent(run.id)}`,
+        pathname: `/loops/${encodeURIComponent(loopName)}/configure`,
         search: {},
       },
     },
   });
-  await shell.tabOfWindow(taskRunID).click();
-  await expect(shell.window(taskRunID).getByTestId("tasks-run-detail-content")).toBeVisible();
-  await expect(shell.window(taskRunID).locator('[data-slot="topbar-crumbs"]')).toContainText(
-    task.title
+  await shell.tabOfWindow(loopConfigID).click();
+  await expect(shell.window(loopConfigID).locator('[data-slot="topbar-crumbs"]')).toContainText(
+    loopName
   );
   await shell.tabOfWindow(sessionID).click();
   const composer = shell.window(sessionID).getByRole("textbox", { name: "Session prompt" });
@@ -3302,8 +3385,8 @@ test("E2E-041 (logical E2E-003): Task root, Task Run, and session document heads
   await expect(shell.window(sessionID).locator('[data-slot="topbar-title"]')).toContainText(
     "Draft preservation"
   );
-  await shell.tabOfWindow(tasksID).click();
-  await expect(shell.window(tasksID).locator('[data-slot="topbar-title"]')).toContainText("Tasks");
+  await shell.tabOfWindow(loopsID).click();
+  await expect(shell.window(loopsID).locator('[data-slot="topbar-title"]')).toContainText("Loops");
   await expect(shell.window(sessionID)).toBeHidden();
   await shell.tabOfWindow(sessionID).click();
   await expect(composer).toHaveText("draft survives a tab switch");
@@ -3314,43 +3397,44 @@ test("E2E-042 (logical E2E-009): breadcrumb back pops only the active tab naviga
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const task = await createTask(runtime, "Tab-local navigation");
-  const run = await createTaskRun(runtime, task.id);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("navigation fixture must open two tabs");
+  const loopName = "tab-local-nav-loop";
+  await createPaletteLoop(runtime, workspace.id, loopName);
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("navigation fixture must open two tabs");
   const shell = osShellSelectors(appPage);
-  await shell.tabOfWindow(tasksID).click();
-  await expect(shell.tabOfWindow(tasksID)).toHaveAttribute("aria-selected", "true");
+  await shell.tabOfWindow(loopsID).click();
+  await expect(shell.tabOfWindow(loopsID)).toHaveAttribute("aria-selected", "true");
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.navigate",
     payload: {
-      window_id: tasksID,
+      window_id: loopsID,
       mode: "push",
-      route: { pathname: `/tasks/${encodeURIComponent(task.id)}`, search: {} },
+      route: { pathname: `/loops/${encodeURIComponent(loopName)}`, search: {} },
     },
   });
-  await expect(shell.window(tasksID).getByTestId("tasks-detail-title")).toContainText(task.title);
+  await expect(shell.window(loopsID).getByTestId("loop-detail")).toBeVisible();
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.navigate",
     payload: {
-      window_id: tasksID,
+      window_id: loopsID,
       mode: "push",
       route: {
-        pathname: `/tasks/${encodeURIComponent(task.id)}/runs/${encodeURIComponent(run.id)}`,
+        pathname: `/loops/${encodeURIComponent(loopName)}/run`,
         search: {},
       },
     },
   });
   await expect
-    .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]?.route)
+    .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.route)
     .toEqual({
-      pathname: `/tasks/${task.id}/runs/${run.id}`,
+      pathname: `/loops/${loopName}/run`,
       search: {},
     });
-  await shell.window(tasksID).locator('[data-slot="topbar-back"]').click();
+  await expect(shell.window(loopsID).locator('[data-slot="topbar-back"]')).toBeVisible();
+  await shell.window(loopsID).locator('[data-slot="topbar-back"]').click();
   await expect
-    .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[tasksID]?.route)
-    .toEqual({ pathname: `/tasks/${task.id}`, search: { tab: "overview" } });
+    .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.route)
+    .toEqual({ pathname: `/loops/${loopName}`, search: {} });
   expect((await windowManagerSnapshot(runtime, workspace.id)).windows[agentsID]?.route).toEqual({
     pathname: "/agents",
     search: {},
@@ -3370,7 +3454,7 @@ test("E2E-043 (logical E2E-011): CLI close removes an attention tab without losi
     "CLI managed attention",
     "permission-hardening-agent"
   );
-  await openFixtureWindows(runtime, workspace.id, ["tasks"]);
+  await openFixtureWindows(runtime, workspace.id, ["loops"]);
   const sessionID = await openSessionWindowInAuthority(runtime, workspace.id, session);
   const shell = osShellSelectors(appPage);
   const sessionWindow = shell.window(sessionID);
@@ -3416,18 +3500,18 @@ test("E2E-044 (logical E2E-015): daemon restart preserves tab order, pin, naviga
   runtime,
 }) => {
   const workspace = await prepareShell(appPage, runtime);
-  const [tasksID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["tasks", "agents"]);
-  if (!tasksID || !agentsID) throw new Error("restart fixture must open two tabs");
+  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
+  if (!loopsID || !agentsID) throw new Error("restart fixture must open two tabs");
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.pin",
-    payload: { window_id: tasksID, pinned: true },
+    payload: { window_id: loopsID, pinned: true },
   });
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.navigate",
     payload: {
-      window_id: tasksID,
+      window_id: loopsID,
       mode: "push",
-      route: { pathname: "/tasks/example-task", search: {} },
+      route: { pathname: "/loops/example-loop", search: {} },
     },
   });
   const shell = osShellSelectors(appPage);
@@ -3436,7 +3520,7 @@ test("E2E-044 (logical E2E-015): daemon restart preserves tab order, pin, naviga
   await expect(shell.tabOfWindow(agentsID)).toHaveAttribute("aria-selected", "true");
   const before = await windowManagerSnapshot(runtime, workspace.id);
   const agentsTab = before.windows[agentsID]?.tab_id ?? "";
-  const tasksTab = before.windows[tasksID]?.tab_id ?? "";
+  const loopsTab = before.windows[loopsID]?.tab_id ?? "";
   await expect
     .poll(
       async () =>
@@ -3460,9 +3544,9 @@ test("E2E-044 (logical E2E-015): daemon restart preserves tab order, pin, naviga
   const after = await windowManagerSnapshot(runtime, workspace.id);
   expect(after.version).toBe(6);
   expect(desktopTabIds(after, "desktop-default")).toEqual(beforeOrder);
-  expect(tabForWindow(after, tasksID)).toMatchObject({ id: tasksTab, pinned: true });
-  expect(after.windows[tasksID]?.nav_stack).toEqual([{ pathname: "/tasks", search: {} }]);
-  await expect(shell.tab(tasksTab)).toHaveAttribute("data-pinned", /.*/);
+  expect(tabForWindow(after, loopsID)).toMatchObject({ id: loopsTab, pinned: true });
+  expect(after.windows[loopsID]?.nav_stack).toEqual([{ pathname: "/loops", search: {} }]);
+  await expect(shell.tab(loopsTab)).toHaveAttribute("data-pinned", /.*/);
   await expect(shell.tab(agentsTab)).toHaveAttribute("aria-selected", "true");
   await expect(shell.window(agentsID)).toBeVisible();
   await expect
@@ -3546,52 +3630,54 @@ test("Memory removal E2E-008: a saved layout holding a retired knowledge window 
   expect(consoleErrors).toEqual([]);
 });
 
-test("E2E-045 (logical E2E-018): Tasks views and Marketplace search stay in their window strips", async ({
+test("E2E-045 (logical E2E-018): Loops search and Marketplace search stay in their window strips", async ({
   appPage,
   runtime,
 }, testInfo) => {
   const workspace = await prepareShell(appPage, runtime);
-  const task = await createTask(runtime, "Window strip drill state");
-  const [tasksID, marketplaceID] = await openFixtureWindows(runtime, workspace.id, [
-    "tasks",
+  const loopName = "window-strip-drill-loop";
+  await createPaletteLoop(runtime, workspace.id, loopName);
+  const [loopsID, marketplaceID] = await openFixtureWindows(runtime, workspace.id, [
+    "loops",
     "marketplace",
   ]);
-  if (!tasksID || !marketplaceID) throw new Error("strip fixture must open two windows");
-  await splitWindowBeside(runtime, workspace.id, marketplaceID, tasksID, "right");
-  await showTab(appPage, runtime, workspace.id, tasksID);
+  if (!loopsID || !marketplaceID) throw new Error("strip fixture must open two windows");
+  await splitWindowBeside(runtime, workspace.id, marketplaceID, loopsID, "right");
+  await showTab(appPage, runtime, workspace.id, loopsID);
   const shell = osShellSelectors(appPage);
-  const tasksWindow = shell.window(tasksID);
+  const loopsWindow = shell.window(loopsID);
   const marketplaceWindow = shell.window(marketplaceID);
-  const tasksViews = tasksWindow.getByRole("navigation", { name: "Tasks views" });
+  const loopsSearch = loopsWindow.getByTestId("loop-search-input");
   const marketplaceSearch = marketplaceWindow.getByRole("searchbox", { name: "Search extensions" });
 
-  await expect(tasksViews).toBeVisible();
+  await expect(loopsSearch).toBeVisible();
   await expect(marketplaceSearch).toBeVisible();
-  await expect(tasksWindow.locator('[data-slot="os-window-toolbar"]')).toContainText("List");
+  await expect(
+    loopsWindow.locator('[data-slot="os-window-toolbar"]').getByTestId("loop-search-input")
+  ).toBeVisible();
   await expect(
     marketplaceWindow
       .locator('[data-slot="os-window-toolbar"]')
       .getByRole("searchbox", { name: "Search extensions" })
   ).toBeVisible();
-  await expect(tasksWindow.locator('[data-slot="os-window-head"]')).not.toContainText("Kanban");
   await expect(marketplaceWindow.locator('[data-slot="os-window-head"]')).not.toContainText("MCPs");
-  await expect(tasksWindow.getByTestId("topbar-title-text")).toHaveText("Tasks");
+  await expect(loopsWindow.getByTestId("topbar-title-text")).toHaveText("Loops");
   await expect(marketplaceWindow.getByTestId("topbar-title-text")).toHaveText("Marketplace");
   await expect(
-    tasksWindow.locator('[data-slot="os-window-head"] [data-slot="topbar-crumbs"]')
+    loopsWindow.locator('[data-slot="os-window-head"] [data-slot="topbar-crumbs"]')
   ).toHaveCount(0);
   await executeWindowManagerCommand(runtime, workspace.id, {
     commandId: "window.navigate",
     payload: {
-      window_id: tasksID,
+      window_id: loopsID,
       mode: "push",
-      route: { pathname: `/tasks/${encodeURIComponent(task.id)}`, search: {} },
+      route: { pathname: `/loops/${encodeURIComponent(loopName)}`, search: {} },
     },
   });
-  await expect(tasksWindow.getByTestId("tasks-detail-title")).toContainText(task.title);
-  await expect(tasksWindow.getByTestId("topbar-title-text")).toHaveText(task.title);
-  await expect(tasksWindow.locator('[data-slot="topbar-crumbs"]')).toBeVisible();
-  await expect(tasksWindow.locator('[data-slot="os-window-head"]')).not.toContainText("List");
+  await expect(loopsWindow.getByTestId("loop-detail")).toBeVisible();
+  await expect(loopsWindow.getByTestId("topbar-title-text")).toHaveText(loopName);
+  await expect(loopsWindow.locator('[data-slot="topbar-crumbs"]')).toBeVisible();
+  await expect(loopsWindow.locator('[data-slot="os-window-toolbar"]')).toHaveCount(0);
   await testInfo.attach("e2e-045-window-strips", {
     body: await appPage.screenshot(),
     contentType: "image/png",
@@ -3600,7 +3686,7 @@ test("E2E-045 (logical E2E-018): Tasks views and Marketplace search stay in thei
 
 const PERF_APPS = [
   "dashboard",
-  "tasks",
+  "usage",
   "agents",
   "new-tab",
   "loops",
@@ -3625,11 +3711,10 @@ test("E2E-023: the 11-tab envelope holds for tab switches, restore, and converge
     if (!id) throw new Error(`performance fixture must open ${app}`);
     perfWindowIDs.set(app, id);
   }
-  // Jobs and Triggers merged into one Automations app and Knowledge was removed; a
-  // second Tasks window keeps the envelope at 11 windows.
-  const [extraTasksID] = await openFixtureWindows(runtime, workspace.id, ["tasks"]);
-  if (!extraTasksID) throw new Error("performance fixture must open the second tasks window");
-  perfWindowIDs.set("tasks#2", extraTasksID);
+  // A second Loops window keeps the envelope at 11 windows.
+  const [extraLoopsID] = await openFixtureWindows(runtime, workspace.id, ["loops"]);
+  if (!extraLoopsID) throw new Error("performance fixture must open the second loops window");
+  perfWindowIDs.set("loops#2", extraLoopsID);
 
   await appPage.addInitScript(() => {
     const perf = {
@@ -4541,43 +4626,27 @@ async function createNamedSessionForAgent(
   return payload.session;
 }
 
-async function createApprovalTask(
+async function createShellAutomationJob(
   runtime: BrowserRuntime,
-  title: string,
-  workspaceId: string
-): Promise<{ id: string; title: string }> {
-  const payload = await runtime.requestJSON<{ task: { id: string; title: string } }>("/api/tasks", {
-    method: "POST",
-    body: JSON.stringify({
-      approval_policy: "manual",
-      description: "OS shell attention E2E approval fixture.",
-      owner: { kind: "human", ref: "os-shell-operator" },
-      priority: "high",
-      scope: "workspace",
-      title,
-      workspace: workspaceId,
-    }),
-  });
-  return payload.task;
-}
-
-async function createTask(
-  runtime: BrowserRuntime,
-  title: string,
-  workspaceId?: string
-): Promise<{ id: string; title: string }> {
-  const payload = await runtime.requestJSON<{ task: { id: string; title: string } }>("/api/tasks", {
-    method: "POST",
-    body: JSON.stringify({
-      description: "OS shell window-controller E2E fixture.",
-      owner: { kind: "human", ref: "os-shell-operator" },
-      priority: "medium",
-      scope: workspaceId ? "workspace" : "global",
-      title,
-      ...(workspaceId ? { workspace: workspaceId } : {}),
-    }),
-  });
-  return payload.task;
+  name: string
+): Promise<{ id: string; name: string }> {
+  const payload = await runtime.requestJSON<{ job: { id: string; name: string } }>(
+    "/api/automation/jobs",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: browserLifecycleAgent,
+        enabled: true,
+        fire_limit: { max: 12, window: "1h" },
+        name,
+        prompt: "OS shell window-controller E2E fixture.",
+        retry: { strategy: "none", max_retries: 0, base_delay: "" },
+        schedule: { mode: "cron", expr: "0 9 * * *" },
+        scope: "global",
+      }),
+    }
+  );
+  return payload.job;
 }
 
 async function createPaletteLoop(
@@ -4622,43 +4691,6 @@ async function createPaletteLoop(
       },
     }),
   });
-}
-
-async function createTaskRun(runtime: BrowserRuntime, taskId: string): Promise<{ id: string }> {
-  const payload = await runtime.requestJSON<{ run: { id: string } }>(
-    `/api/tasks/${encodeURIComponent(taskId)}/runs`,
-    {
-      method: "POST",
-      body: JSON.stringify({ idempotency_key: `os-shell-deck-run-${taskId}` }),
-    }
-  );
-  return payload.run;
-}
-
-async function taskApprovalState(runtime: BrowserRuntime, taskId: string): Promise<string> {
-  const payload = await runtime.requestJSON<{
-    task: {
-      summary?: { approval_state?: string | null };
-      task?: { approval_state?: string | null };
-    };
-  }>(`/api/tasks/${encodeURIComponent(taskId)}`);
-  return payload.task.summary?.approval_state ?? payload.task.task?.approval_state ?? "";
-}
-
-async function approveTaskFromCLI(runtime: BrowserRuntime, taskId: string): Promise<void> {
-  if (!runtime.paths) throw new Error("E2E-015 requires launch-mode runtime paths");
-  await execFileAsync(
-    runtime.paths.cliShim,
-    ["task", "approve", taskId, "--idempotency-key", `os-shell-cli-${taskId}`, "-o", "json"],
-    {
-      env: {
-        ...process.env,
-        COMPOZY_HOME: runtime.paths.homeDir,
-        HOME: runtime.paths.operatorHomeDir,
-      },
-      maxBuffer: 10 * 1024 * 1024,
-    }
-  );
 }
 
 async function sessionHistoryContains(
@@ -4747,7 +4779,7 @@ async function openSessionsCatalogFromPalette(page: Page): Promise<void> {
 /**
  * E2E-005: the command switcher, the menubar menu, and the overview render one
  * nested tree from one query; keyboard-only traversal reaches nested entries;
- * and selecting a worktree scopes session and task reads server-side.
+ * and selecting a worktree scopes session reads server-side.
  */
 test("operator sees one nested worktree tree across all three workspace-listing surfaces", async ({
   appPage,
@@ -4785,7 +4817,7 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     const parentRequests: string[] = [];
     appPage.on("request", request => {
       const url = request.url();
-      if (!url.includes("/api/sessions") && !url.includes("/api/tasks")) return;
+      if (!url.includes("/api/sessions")) return;
       const worktreeID = new URL(url).searchParams.get("worktree");
       if (worktreeID === worktree.id) scopedRequests.push(url);
       if (worktreeID === null) parentRequests.push(url);
@@ -4812,7 +4844,7 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     );
 
     // A fresh window inherits the shell selection and issues scoped reads.
-    await openDockApp(appPage, "Tasks", "tasks");
+    await openDockApp(appPage, "Loops", "loops");
     await expect(appPage.locator('[data-slot="os-menubar-worktree"]')).toHaveText(
       "/ payments-retry"
     );
@@ -4843,7 +4875,7 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     expect(overviewRows[0]).toContain("payments-retry");
     await appPage.keyboard.press("Escape");
 
-    // Selection scopes the reads themselves, server-side, for sessions and tasks.
+    // Selection scopes the reads themselves, server-side, for sessions.
     // The Sessions list reads only while a sessions surface is open, so open one.
     await openSessionsCatalog(appPage);
     await expect
@@ -4851,11 +4883,8 @@ test("operator sees one nested worktree tree across all three workspace-listing 
       .toBe(true);
     await appPage.keyboard.press("Escape");
     await expect(appPage.getByTestId("os-sessions-modal")).toHaveCount(0);
-    await expect
-      .poll(() => scopedRequests.some(url => url.includes("/api/tasks")), { timeout: 15_000 })
-      .toBe(true);
 
-    // Selecting the parent clears the worktree scope and returns both views to
+    // Selecting the parent clears the worktree scope and returns the view to
     // the whole workspace instead of keeping a hidden client-side filter.
     await appPage.locator('[data-slot="os-menubar-workspace"]').click();
     await appPage.getByTestId(`os-workspace-option-${workspace.id}`).click();
@@ -4865,9 +4894,6 @@ test("operator sees one nested worktree tree across all three workspace-listing 
       .poll(() => parentRequests.some(url => url.includes("/api/sessions")), { timeout: 15_000 })
       .toBe(true);
     await appPage.keyboard.press("Escape");
-    await expect
-      .poll(() => parentRequests.some(url => url.includes("/api/tasks")), { timeout: 15_000 })
-      .toBe(true);
   } finally {
     await repo.cleanup();
   }
@@ -4947,12 +4973,12 @@ test("E2E-015: destination mode offers only eligible targets and exits clean whe
   await expect(destination.getByPlaceholder("Open in this tab…")).toBeVisible();
 
   // Only navigable targets are offered; shell operations are absent, not disabled.
-  await destination.getByPlaceholder("Open in this tab…").fill("Tasks");
-  await expect(paletteRow(destination, "app.open.tasks")).toBeVisible();
+  await destination.getByPlaceholder("Open in this tab…").fill("Loops");
+  await expect(paletteRow(destination, "app.open.loops")).toBeVisible();
   await expect(paletteRow(destination, "window.close")).toHaveCount(0);
 
-  await paletteRow(destination, "app.open.tasks").click();
-  await expect(appWindow(appPage, "tasks")).toBeVisible();
+  await paletteRow(destination, "app.open.loops").click();
+  await expect(appWindow(appPage, "loops")).toBeVisible();
   await expect(destination).toHaveCount(0);
 
   // Zero-eligible variant: an impossible query says so and Esc leaves cleanly.
@@ -4971,7 +4997,7 @@ test("E2E-018: a cold daemon explains and refuses primary actions while exempt c
 }) => {
   const workspace = await prepareShell(appPage, runtime);
   // A focused window for Close window to act on: a fresh desktop has no tabs (#1799).
-  await openDockApp(appPage, "Tasks", "tasks");
+  await openDockApp(appPage, "Loops", "loops");
   const palette = await openCommandPalette(appPage);
   await expect(paletteRow(palette, "window.close")).toBeEnabled();
 
@@ -5026,7 +5052,7 @@ test("E2E-018: a cold daemon explains and refuses primary actions while exempt c
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await prepareShell(appPage, runtime);
   // Recovery replaces the transport failure with the live context: the reloaded shell focuses
-  // its Tasks window again, so Close window is available again.
+  // its Loops window again, so Close window is available again.
   const reopened = await openCommandPalette(appPage);
   await expect(paletteRow(reopened, "window.close")).toBeEnabled();
   await expect(paletteRowReason(reopened, "window.close")).toHaveCount(0);

@@ -14,19 +14,19 @@ import (
 )
 
 type goalReentryRow struct {
-	state         looppkg.GoalControlState
-	outputStatus  string
-	outputTaskRun string
-	grantID       sql.NullInt64
-	grantKind     sql.NullString
-	grantCause    sql.NullString
-	grantTurn     sql.NullInt64
-	grantScope    sql.NullString
-	grantConsumed sql.NullInt64
-	parkedAt      time.Time
+	state             looppkg.GoalControlState
+	outputStatus      string
+	outputExecutionID string
+	grantID           sql.NullInt64
+	grantKind         sql.NullString
+	grantCause        sql.NullString
+	grantTurn         sql.NullInt64
+	grantScope        sql.NullString
+	grantConsumed     sql.NullInt64
+	parkedAt          time.Time
 }
 
-func goalReentryClearsOperation(ctx context.Context, exec taskSQLExecutor, current goalReentryRow) (bool, error) {
+func goalReentryClearsOperation(ctx context.Context, exec globalSQLExecutor, current goalReentryRow) (bool, error) {
 	if current.state.Cause == looppkg.ReasonCodeGoalRecoveryAmbiguous {
 		return true, nil
 	}
@@ -45,12 +45,12 @@ func goalReentryStillAwaiting(current goalReentryRow, expected looppkg.GoalContr
 	return current.state.ControlEpoch == expected.ControlEpoch &&
 		current.state.RunStatus == expected.RunStatus &&
 		current.outputStatus == looppkg.GenerationOutputStatusAwaitingGoal &&
-		strings.TrimSpace(current.outputTaskRun) == strings.TrimSpace(expected.TaskRunID)
+		strings.TrimSpace(current.outputExecutionID) == strings.TrimSpace(expected.ExecutionID)
 }
 
 func loadAwaitingGoalControlWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 ) (goalReentryRow, bool, error) {
@@ -73,7 +73,7 @@ func loadAwaitingGoalControlWithExecutor(
 
 func loadGoalReentryRowWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	state looppkg.GoalControlState,
 ) (goalReentryRow, error) {
 	generated, err := sqlcgen.New(exec).GetGoalReentryState(ctx, sqlcgen.GetGoalReentryStateParams{
@@ -103,8 +103,8 @@ func goalReentryRowFromAwaiting(
 ) goalReentryRow {
 	return newGoalReentryRow(workspaceID, runID, row.Generation, row.NodeID, row.ItemIndex,
 		row.ControlEpoch, row.GoalStatus, row.ControlCause, row.TurnsUsed, row.TurnLimit,
-		row.TaskRunID, row.QueueEntryID, row.PromptID, row.PromptKind, row.OpenTurn, row.RunStatus,
-		row.ActiveGateID, row.OutputStatus, row.OutputTaskRun, row.ControlGrantID,
+		row.ExecutionID, row.QueueEntryID, row.PromptID, row.PromptKind, row.OpenTurn, row.RunStatus,
+		row.ActiveGateID, row.OutputStatus, row.OutputExecutionID, row.ControlGrantID,
 		row.ControlGrantKind, row.ControlGrantCause, row.ControlGrantTurn, row.ControlGrantScope,
 		row.ControlGrantConsumed)
 }
@@ -116,8 +116,8 @@ func goalReentryRowFromState(
 ) goalReentryRow {
 	return newGoalReentryRow(workspaceID, runID, row.Generation, row.NodeID, row.ItemIndex,
 		row.ControlEpoch, row.GoalStatus, row.ControlCause, row.TurnsUsed, row.TurnLimit,
-		row.TaskRunID, row.QueueEntryID, row.PromptID, row.PromptKind, row.OpenTurn, row.RunStatus,
-		row.ActiveGateID, row.OutputStatus, row.OutputTaskRun, row.ControlGrantID,
+		row.ExecutionID, row.QueueEntryID, row.PromptID, row.PromptKind, row.OpenTurn, row.RunStatus,
+		row.ActiveGateID, row.OutputStatus, row.OutputExecutionID, row.ControlGrantID,
 		row.ControlGrantKind, row.ControlGrantCause, row.ControlGrantTurn, row.ControlGrantScope,
 		row.ControlGrantConsumed)
 }
@@ -126,8 +126,8 @@ func newGoalReentryRow(
 	workspaceID looppkg.WorkspaceID, runID looppkg.RunID,
 	generation int64, nodeID string, itemIndex int64, controlEpoch int64,
 	goalStatus string, cause string, turnsUsed int64, turnLimit int64,
-	taskRunID string, queueEntryID string, promptID string, promptKind string,
-	openTurn bool, runStatus string, gateID string, outputStatus string, outputTaskRun string,
+	executionID string, queueEntryID string, promptID string, promptKind string,
+	openTurn bool, runStatus string, gateID string, outputStatus string, outputExecutionID string,
 	grantID int64, grantKind sql.NullString, grantCause sql.NullString, grantTurn sql.NullInt64,
 	grantScope sql.NullString, grantConsumed int64,
 ) goalReentryRow {
@@ -136,11 +136,11 @@ func newGoalReentryRow(
 			WorkspaceID: workspaceID, LoopRunID: runID, Generation: int(generation),
 			NodeID: looppkg.NodeID(nodeID), ItemIndex: int(itemIndex), ControlEpoch: controlEpoch,
 			GoalStatus: goalStatus, Cause: looppkg.ReasonCode(cause), TurnsUsed: int(turnsUsed),
-			TurnLimit: int(turnLimit), TaskRunID: taskRunID, QueueEntryID: queueEntryID,
+			TurnLimit: int(turnLimit), ExecutionID: executionID, QueueEntryID: queueEntryID,
 			PromptID: promptID, PromptKind: promptKind, OpenTurn: openTurn,
 			RunStatus: looppkg.Status(runStatus), GateID: looppkg.NodeID(gateID),
 		},
-		outputStatus: outputStatus, outputTaskRun: outputTaskRun,
+		outputStatus: outputStatus, outputExecutionID: outputExecutionID,
 		grantID: sql.NullInt64{Int64: grantID, Valid: true}, grantKind: grantKind,
 		grantCause: grantCause, grantTurn: grantTurn, grantScope: grantScope,
 		grantConsumed: sql.NullInt64{Int64: grantConsumed, Valid: true},
@@ -152,8 +152,8 @@ func finalizeGoalReentryState(row *goalReentryRow) error {
 		return fmt.Errorf("%w: Goal reentry row is required", looppkg.ErrValidation)
 	}
 	row.state.Cause = goalControlCause(row.state)
-	if row.state.Cause == "" || strings.TrimSpace(row.state.TaskRunID) == "" ||
-		strings.TrimSpace(row.outputTaskRun) != strings.TrimSpace(row.state.TaskRunID) {
+	if row.state.Cause == "" || strings.TrimSpace(row.state.ExecutionID) == "" ||
+		strings.TrimSpace(row.outputExecutionID) != strings.TrimSpace(row.state.ExecutionID) {
 		return goalReentryStaleError("Goal reentry correlation is incomplete")
 	}
 	return nil
@@ -202,7 +202,7 @@ func goalReactivationStateValid(state looppkg.GoalControlState) bool {
 		strings.TrimSpace(string(state.NodeID)) != "" &&
 		state.ItemIndex >= 0 &&
 		state.ControlEpoch >= 1 &&
-		strings.TrimSpace(state.TaskRunID) != "" &&
+		strings.TrimSpace(state.ExecutionID) != "" &&
 		state.Cause != ""
 }
 
@@ -263,4 +263,66 @@ func normalizeGoalReentryDecisions(
 		return nil, nil
 	}
 	return normalizeLoopGateDecisionRecords(records, now())
+}
+
+func shiftGoalReentryClocks(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	current goalReentryRow,
+	resumedAt time.Time,
+) error {
+	if current.parkedAt.IsZero() {
+		return nil
+	}
+	parkedFor := resumedAt.UTC().Sub(current.parkedAt.UTC())
+	if parkedFor <= 0 {
+		return nil
+	}
+	firstScheduledAt, err := shiftedLoopCellFirstScheduledAt(
+		ctx, exec, current.state.LoopRunID, current.state.Generation,
+		current.state.NodeID, current.state.ItemIndex, parkedFor,
+	)
+	if err != nil {
+		return err
+	}
+	result, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET first_scheduled_at = ?
+		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
+		AND status = 'enqueued'`, firstScheduledAt, current.state.LoopRunID,
+		current.state.Generation, current.state.NodeID, current.state.ItemIndex)
+	if err != nil {
+		return fmt.Errorf("store: shift Goal node clock after reentry: %w", err)
+	}
+	if err := requireGoalRowsAffected(result, "shift Goal node clock after reentry"); err != nil {
+		return err
+	}
+	return shiftLoopWallClockIfUnparked(ctx, exec, current.state.LoopRunID, parkedFor)
+}
+
+func goalCheckpointPhaseForReentry(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	current goalReentryRow,
+	clearOperation bool,
+) (string, error) {
+	if clearOperation || strings.TrimSpace(current.state.QueueEntryID) == "" ||
+		strings.TrimSpace(current.state.PromptID) == "" {
+		return goalCheckpointPhaseIdle, nil
+	}
+	if !current.state.OpenTurn {
+		return goalCheckpointPhaseQueued, nil
+	}
+	row, err := loadGoalPromptRow(ctx, exec, current.state.LoopRunID, current.state.PromptID)
+	if err != nil {
+		return "", err
+	}
+	if row.terminalAt == nil {
+		return "", goalReentryStaleError("open Goal turn has no terminal result to settle")
+	}
+	if row.terminalKind.Valid && row.terminalKind.String == string(looppkg.ActionPromptOutcomeCompleted) &&
+		row.terminalStopReason.Valid &&
+		(row.terminalStopReason.String == string(looppkg.ActionStopEndTurn) ||
+			row.terminalStopReason.String == string(looppkg.ActionStopMaxTurnRequests)) {
+		return goalCheckpointPhaseJudging, nil
+	}
+	return goalCheckpointPhasePersisting, nil
 }

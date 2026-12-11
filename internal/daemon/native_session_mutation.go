@@ -247,25 +247,11 @@ func (n *daemonNativeTools) sendSessionPrompt(
 	input sessionPromptInput,
 	target *store.InstancePromptTarget,
 ) (toolspkg.ToolResult, error) {
-	sessionID, err := requiredNativeString(req.ToolID, "session_id", input.SessionID)
+	ids, err := nativeSessionPromptIDs(req.ToolID, &input)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	message := strings.TrimSpace(input.Message)
-	if message == "" && len(input.Attachments) == 0 {
-		return toolspkg.ToolResult{}, nativeInputError(
-			req.ToolID,
-			errors.New("message or attachments is required"),
-		)
-	}
-	messageID, err := requiredNativeString(req.ToolID, nativeSessionMessageIDKey, input.MessageID)
-	if err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	idempotencyKey, err := requiredNativeString(req.ToolID, "idempotency_key", input.IdempotencyKey)
-	if err != nil {
-		return toolspkg.ToolResult{}, err
-	}
+	sessionID, message, messageID, idempotencyKey := ids.sessionID, ids.message, ids.messageID, ids.idempotencyKey
 	mode := session.BusyInputMode(strings.TrimSpace(input.Mode))
 	expectedTurnID := strings.TrimSpace(input.ExpectedTurnID)
 	resolved, err := n.nativeSessionPromptWorkspace(ctx, scope, req.ToolID, input)
@@ -302,24 +288,76 @@ func (n *daemonNativeTools) sendSessionPrompt(
 	deliveryCtx, cancelDelivery := context.WithCancel(ctx)
 	defer cancelDelivery()
 	result, err := n.deps.Sessions.SendPrompt(ctx, sessionID, session.SendPromptOpts{
-		InstanceTarget: target,
-		Message:        message, MessageID: messageID, IdempotencyKey: idempotencyKey,
-		Mode: mode, ExpectedTurnID: expectedTurnID,
-		DeliveryContext: deliveryCtx,
-		Origin:          origin, NotifyOnComplete: input.NotifyOnComplete, Supersede: input.Supersede,
-		Caller:  nativeSessionPromptCaller(scope, req.ToolID),
-		Runtime: core.PromptRuntimeSelectionFromPayload(input.Runtime), Attachments: attachments,
+		InstanceTarget:   target,
+		Message:          message,
+		MessageID:        messageID,
+		IdempotencyKey:   idempotencyKey,
+		Mode:             mode,
+		ExpectedTurnID:   expectedTurnID,
+		DeliveryContext:  deliveryCtx,
+		Origin:           origin,
+		NotifyOnComplete: input.NotifyOnComplete,
+		Supersede:        input.Supersede,
+		Caller: nativeSessionPromptCaller(
+			scope,
+			req.ToolID,
+		),
+		AllowCommands: target == nil && nativeHumanOperator(scope),
+		Runtime:       core.PromptRuntimeSelectionFromPayload(input.Runtime),
+		Attachments:   attachments,
 	})
 	if err != nil {
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+			return toolspkg.ToolResult{}, core.NativeToolError(req.ToolID, replaced)
+		}
 		return toolspkg.ToolResult{}, err
 	}
 	logSessionMessageSent(ctx, origin, sessionID, messageID, mode)
-	if input.Wait && result.Events != nil {
-		if err := drainNativeSessionPromptEvents(result.Events); err != nil {
+	return n.finishNativeSessionPrompt(ctx, &result, input.Wait)
+}
+
+type nativeSessionPromptIdentity struct {
+	sessionID      string
+	message        string
+	messageID      string
+	idempotencyKey string
+}
+
+// nativeSessionPromptIDs validates the required identity fields of a session prompt call.
+func nativeSessionPromptIDs(toolID toolspkg.ToolID, input *sessionPromptInput) (nativeSessionPromptIdentity, error) {
+	sessionID, err := requiredNativeString(toolID, "session_id", input.SessionID)
+	if err != nil {
+		return nativeSessionPromptIdentity{}, err
+	}
+	message := strings.TrimSpace(input.Message)
+	if message == "" && len(input.Attachments) == 0 {
+		return nativeSessionPromptIdentity{}, nativeInputError(
+			toolID,
+			errors.New("message or attachments is required"),
+		)
+	}
+	messageID, err := requiredNativeString(toolID, nativeSessionMessageIDKey, input.MessageID)
+	if err != nil {
+		return nativeSessionPromptIdentity{}, err
+	}
+	idempotencyKey, err := requiredNativeString(toolID, "idempotency_key", input.IdempotencyKey)
+	if err != nil {
+		return nativeSessionPromptIdentity{}, err
+	}
+	return nativeSessionPromptIdentity{
+		sessionID: sessionID, message: message, messageID: messageID, idempotencyKey: idempotencyKey,
+	}, nil
+}
+
+func (n *daemonNativeTools) finishNativeSessionPrompt(
+	ctx context.Context, result *session.SendPromptResult, wait bool,
+) (toolspkg.ToolResult, error) {
+	if wait && result.Events != nil {
+		if err := drainNativeSessionPromptEvents(ctx, result.Events); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}
-	return n.nativeSessionPromptResult(result)
+	return n.nativeSessionPromptResult(*result)
 }
 
 func (n *daemonNativeTools) sessionRewind(

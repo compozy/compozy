@@ -28,6 +28,10 @@ func (m *Manager) parseSendPromptRequest(
 		if err != nil {
 			return promptRequest{}, err
 		}
+		if opts.Origin.IsComponent() {
+			req.message = opts.Message
+			req.authoredMessage = opts.Message
+		}
 		req.attachments = attachments
 		return req, nil
 	}

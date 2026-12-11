@@ -1,0 +1,302 @@
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  StateGlyph,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@compozy/ui";
+import { Check, ChevronDown, ChevronUp } from "@compozy/ui/icons";
+import { Fragment, useState } from "react";
+
+import { panelKeyedEntries } from "../../lib/panel-keys";
+import { panelMetricValue, panelSignalTone } from "../../lib/panel-format";
+import type { PanelAction, PanelBlock, PanelMetric } from "../../types";
+import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { PanelBlockDialog } from "./panel-block-dialog";
+
+const NO_ACTIONS: readonly PanelAction[] = [];
+const NO_METRICS: readonly PanelMetric[] = [];
+
+function stateGlyph(tone: string | undefined) {
+  if (tone === "success") return "done";
+  if (tone === "idle") return "idle";
+  const signal = panelSignalTone(tone);
+  if (signal === "attention") return "attention";
+  if (signal === "danger") return "failed";
+  return "running";
+}
+
+function stateWordClass(tone: string | undefined): string {
+  return panelSignalTone(tone) === "danger" ? "font-medium text-destructive" : "text-fg-2";
+}
+
+/** The leading state glyph before the title. Draws nothing without a state word. */
+function HeaderGlyph({ state }: { state: PanelBlock["state"] }) {
+  if (!state?.word) return null;
+  const glyph = stateGlyph(state.tone);
+  return (
+    <StateGlyph
+      aria-hidden="true"
+      className="shrink-0"
+      size="sm"
+      state={glyph}
+      still={glyph !== "running"}
+    />
+  );
+}
+
+/** The header's state word. Draws nothing without a word. */
+function HeaderStateWord({ state }: { state: PanelBlock["state"] }) {
+  if (!state?.word) return null;
+  return <span className={cn("shrink-0", stateWordClass(state.tone))}>{state.word}</span>;
+}
+
+/** The longest finished summary that still reads as one meta-row fact. */
+const INLINE_SUMMARY_LIMIT = 80;
+
+function isLongSummary(subtitle: string | undefined): boolean {
+  return Boolean(subtitle && (subtitle.includes("\n") || subtitle.length > INLINE_SUMMARY_LIMIT));
+}
+
+/**
+ * The meta row under the title: `<state word> · <subtitle>` on one line. A finished header
+ * with a long or multi-line summary keeps it as its own scrolling paragraph below the word.
+ */
+function HeaderMeta({ block }: { block: PanelBlock }) {
+  const summary = block.state?.tone === "success" && isLongSummary(block.subtitle);
+  const inline = block.subtitle && !summary ? block.subtitle : undefined;
+  const hasWord = Boolean(block.state?.word);
+  return (
+    <>
+      {hasWord || inline ? (
+        <div className="flex min-w-0 items-center gap-x-2 text-meta text-muted-foreground tabular-nums">
+          <HeaderStateWord state={block.state} />
+          {hasWord && inline ? (
+            <span aria-hidden="true" className="text-faint">
+              ·
+            </span>
+          ) : null}
+          {inline ? (
+            <span className="min-w-0 truncate" title={inline}>
+              {inline}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {summary && block.subtitle ? (
+        <p
+          className="m-0 max-h-24 overflow-y-auto text-meta whitespace-pre-wrap text-muted-foreground"
+          title={block.subtitle}
+        >
+          {block.subtitle}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** Expands or collapses a condensed header in place. */
+function HeaderExpandToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  const label = expanded ? "Collapse summary" : "Show summary";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-expanded={expanded}
+            aria-label={label}
+            onClick={onToggle}
+            size="icon-xs"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        {expanded ? (
+          <ChevronUp aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ChevronDown aria-hidden="true" className="size-3.5" />
+        )}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Condensed headers fold every action into the menu. Full headers show actions inline. */
+function HeaderControls({
+  block,
+  condensed,
+  expandToggle,
+}: {
+  block: PanelBlock;
+  condensed: boolean;
+  expandToggle: { expanded: boolean; onToggle: () => void } | null;
+}) {
+  const [formId, setFormId] = useState<string>();
+  const forms = block.blocks?.filter(child => child.type === "form" && child.id) ?? [];
+  const selectedForm = forms.find(form => form.id === formId);
+  const formEntries =
+    forms.length > 0 ? <HeaderFormEntries forms={forms} onSelect={setFormId} /> : undefined;
+  const actions = block.actions ?? NO_ACTIONS;
+  const menu = block.menu ?? NO_ACTIONS;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {condensed
+        ? null
+        : actions.map(action => <PanelActionButton action={action} key={action.id} />)}
+      <PanelActionMenu
+        iconOnly
+        items={condensed ? [...actions, ...menu] : menu}
+        label="More"
+        trailing={formEntries}
+      />
+      {selectedForm ? (
+        <PanelBlockDialog block={selectedForm} onClose={() => setFormId(undefined)} />
+      ) : null}
+      {expandToggle ? (
+        <HeaderExpandToggle expanded={expandToggle.expanded} onToggle={expandToggle.onToggle} />
+      ) : null}
+    </div>
+  );
+}
+
+function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
+  if (metrics.length === 0) return null;
+  return (
+    <dl className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1">
+      {metrics.map(metric => (
+        <div
+          className="flex items-baseline gap-1.5 text-micro tabular-nums"
+          key={metric.label}
+          title={metric.hint}
+        >
+          <dt className="text-subtle">{metric.label}</dt>
+          <dd className="m-0 font-medium text-fg-strong">{panelMetricValue(metric.value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * `header`: a leading state glyph and the title, the `<state word> · <subtitle>` meta row,
+ * metrics and controls. Off the first tab it condenses to one 44 px row that expands in place.
+ */
+export function HeaderBlock({ block }: { block: PanelBlock }) {
+  const { headerCondensed, renderBlocks } = usePanelBlockHost();
+  const [expanded, setExpanded] = useState(false);
+  const condensed = headerCondensed && !expanded;
+
+  const topRow = (
+    <div className={cn("flex items-center gap-2", condensed ? "h-11 px-4" : "min-h-7")}>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <HeaderGlyph state={block.state} />
+        <HeaderTitle block={block} />
+        {condensed ? (
+          <span className="text-micro">
+            <HeaderStateWord state={block.state} />
+          </span>
+        ) : null}
+      </div>
+      <HeaderControls
+        block={block}
+        condensed={condensed}
+        expandToggle={
+          headerCondensed ? { expanded, onToggle: () => setExpanded(previous => !previous) } : null
+        }
+      />
+    </div>
+  );
+
+  if (condensed) {
+    return (
+      <header data-density="condensed" data-slot="panel-header-block">
+        {topRow}
+      </header>
+    );
+  }
+  return (
+    <header
+      className="flex flex-col gap-1.5 px-4 py-2.5"
+      data-density="full"
+      data-slot="panel-header-block"
+    >
+      {topRow}
+      <HeaderMeta block={block} />
+      <HeaderMetrics metrics={block.metrics ?? NO_METRICS} />
+      {renderBlocks(block.blocks?.filter(child => child.type !== "form"))}
+    </header>
+  );
+}
+
+function HeaderTitle({ block }: { block: PanelBlock }) {
+  const { sendEvent } = usePanelBlockHost();
+  const title = (
+    <span
+      className="min-w-0 truncate text-item-title font-medium text-fg-strong"
+      title={block.title}
+    >
+      {block.title}
+    </span>
+  );
+  if (!sendEvent || !block.filters?.length) {
+    return <h2 className="m-0 min-w-0 truncate">{title}</h2>;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`${block.title ?? "Panel"} history`}
+        render={<Button className="min-w-0 justify-start" size="xs" variant="quiet" />}
+      >
+        {title}
+        <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {block.filters.map(option => (
+          <DropdownMenuItem
+            aria-current={block.id === option.id ? "true" : undefined}
+            key={option.id}
+            onClick={() => sendEvent("filter", ["history", option.id])}
+          >
+            <span className="flex-1">{option.label}</span>
+            {block.id === option.id ? <Check aria-hidden="true" className="size-3.5" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function HeaderFormEntries({
+  forms,
+  onSelect,
+}: {
+  forms: readonly PanelBlock[];
+  onSelect: (id: string | undefined) => void;
+}) {
+  return panelKeyedEntries(forms, form => form.id ?? `title:${form.title ?? ""}`).map(
+    ({ entry: form, key }, index) => (
+      <Fragment key={key}>
+        {index > 0 &&
+        panelSignalTone(forms[index - 1]?.tone) === "danger" &&
+        panelSignalTone(form.tone) !== "danger" ? (
+          <DropdownMenuSeparator />
+        ) : null}
+        <DropdownMenuItem
+          className={cn(panelSignalTone(form.tone) === "danger" && "text-destructive")}
+          onClick={() => onSelect(form.id)}
+        >
+          {form.title}
+        </DropdownMenuItem>
+      </Fragment>
+    )
+  );
+}

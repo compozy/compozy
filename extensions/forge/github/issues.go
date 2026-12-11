@@ -21,6 +21,8 @@ const issuesParamsSchema = `{
   "repo":{"type":"string","pattern":"^[\\w.-]+/[\\w.-]+$"},
   "labels":{"type":"array","items":{"type":"string"}},
   "exclude_labels":{"type":"array","items":{"type":"string"}},
+  "assignee":{"type":"string","description":"GitHub login to match, or none for unassigned issues."},
+  "exclude_assignee":{"type":"string","description":"Skip issues assigned to this GitHub login."},
   "backfill":{"type":"string"}
  },
  "additionalProperties":false
@@ -29,10 +31,12 @@ const issuesParamsSchema = `{
 var issueRepoPattern = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 
 type issuesParams struct {
-	Repo          string   `json:"repo"`
-	Labels        []string `json:"labels"`
-	ExcludeLabels []string `json:"exclude_labels"`
-	Backfill      string   `json:"backfill"`
+	Repo            string   `json:"repo"`
+	Labels          []string `json:"labels"`
+	ExcludeLabels   []string `json:"exclude_labels"`
+	Assignee        string   `json:"assignee"`
+	ExcludeAssignee string   `json:"exclude_assignee"`
+	Backfill        string   `json:"backfill"`
 }
 type issuesState struct {
 	MaxNumber     int       `json:"max_number"`
@@ -201,7 +205,7 @@ func issueBatch(
 	result := compozysdk.HeartbeatSourceResult{Items: []compozysdk.HeartbeatSourceItem{}}
 	budget := max(0, limits.MaxSummaryBytes)
 	for _, issue := range issues {
-		if !issueMatchesLabels(issue, params) {
+		if !issueMatchesLabels(issue, params) || !issueMatchesAssignees(issue, params) {
 			state.MaxNumber = max(state.MaxNumber, issue.Number)
 			continue
 		}
@@ -250,6 +254,22 @@ func issueMatchesLabels(issue graphIssue, params issuesParams) bool {
 		}
 	}
 	return true
+}
+
+func issueMatchesAssignees(issue graphIssue, params issuesParams) bool {
+	assignees := issue.Assignees.Nodes
+	matchesLogin := func(login string) bool {
+		return slices.ContainsFunc(assignees, func(assignee struct{ Login string }) bool {
+			return strings.EqualFold(assignee.Login, login)
+		})
+	}
+	if params.ExcludeAssignee != "" && matchesLogin(params.ExcludeAssignee) {
+		return false
+	}
+	if params.Assignee == "none" {
+		return len(assignees) == 0
+	}
+	return params.Assignee == "" || matchesLogin(params.Assignee)
 }
 
 func issueBoundBytes(text string, limit int) string {

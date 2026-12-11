@@ -4,7 +4,18 @@ import { TreeBranch, TreeBranchNode } from "@compozy/ui";
 
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 
-import { childSessionSignalState, isSubagentSession } from "../../lib/session-hierarchy";
+import { useAnnotatedGroupSummary } from "../../hooks/use-annotated-group-summary";
+import {
+  annotatedThreadBranches,
+  foldsByDefault as branchFoldsByDefault,
+  sessionBranchFolded,
+} from "../../lib/session-annotated-fold";
+import {
+  childSessionSignalState,
+  foldedChildSummary,
+  isOrphanedSubagentSession,
+} from "../../lib/session-hierarchy";
+import { subagentStaysOpen } from "../../lib/session-list-threads";
 import { hasRunningDescendant } from "../../lib/session-running";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { sessionSubagentCounts } from "../../lib/session-subagent-summary";
@@ -16,12 +27,13 @@ import {
 import type { SessionListTarget, SessionPayload } from "../../types";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
+import type { SessionDescendantsEscalation } from "../../types";
 import { SessionListBranch } from "./session-list-branch";
 import { SessionListChildBranch } from "./session-list-child-branch";
-import { SessionListBranchToggle } from "./session-list-branch-toggle";
+import { SessionListBranchToggle, SessionListGroupSummary } from "./session-list-branch-toggle";
 import { SessionListRow, type SessionListRowProps } from "./session-list-row";
 import { SessionListSubagentBranch } from "./session-list-subagent-branch";
-import type { SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import type { SessionSubagentFolds, SessionThreadFoldSet } from "../../lib/session-sidebar-scope";
 
 /** Folder, order, and drag wiring a row carries (folder and order verbs on roots only). */
 export type SessionThreadRootLayout = Pick<
@@ -39,6 +51,12 @@ export interface SessionListThreadProps {
   currentSessionId?: string;
   /** The root's child sessions are folded away. */
   collapsed: boolean;
+  /** A child row carries `annotation.fold`: each row nests its own descendants (US-018). */
+  foldsByDefault?: boolean;
+  /** An active search matched a child row: nested branches show it too. */
+  revealed?: boolean;
+  /** The list's child-session folds, which the nested branches of an annotated thread read. */
+  threadFolds?: SessionThreadFoldSet;
   /** Sessions whose subagent list is open. */
   subagentThreads: SessionSubagentFolds;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -50,6 +68,26 @@ export interface SessionListThreadProps {
   /** Each row's folder, order, and drag wiring, root and children alike. */
   layoutFor?: (session: SessionPayload) => SessionThreadRootLayout | undefined;
 }
+
+/** A folded annotated branch lifts only what must not hide: a row that needs you, then a failure. */
+function branchEscalation(rows: readonly SessionPayload[]): SessionDescendantsEscalation | null {
+  const signal = childSessionSignalState(rows);
+  return signal === "attention" || signal === "failed" ? signal : null;
+}
+
+/** Whether a child's listed parent, the root or another row of its thread, is archived. */
+function parentArchived(
+  root: SessionPayload,
+  childSessions: readonly SessionPayload[],
+  child: SessionPayload
+): boolean {
+  const parentId = child.lineage?.parent_session_id;
+  const parent = parentId === root.id ? root : childSessions.find(other => other.id === parentId);
+  return parent !== undefined && parent.archived_at !== null;
+}
+
+/** Without the list's folds, an annotated branch keeps its default fold. */
+const NO_FOLDS: SessionThreadFoldSet = { has: () => false };
 
 /**
  * One provenance thread: the root session row and its branch — the child
@@ -64,6 +102,9 @@ function SessionListThreadView({
   childSessions,
   currentSessionId,
   collapsed,
+  foldsByDefault = false,
+  revealed: searchRevealed = false,
+  threadFolds,
   subagentThreads,
   onThreadBranchChange,
   onSelectSession,
@@ -73,22 +114,53 @@ function SessionListThreadView({
   testIdPrefix,
   layoutFor,
 }: SessionListThreadProps) {
-  // A revealed subagent session is not a plain child: it adds no toggle count and
-  // never folds away while the operator is viewing it (nav VC-02).
-  const foldable = childSessions.filter(child => !isSubagentSession(child));
-  const revealed = childSessions.filter(isSubagentSession);
-  // A child's listed parent is the root or another row of this thread.
-  const parentArchived = (child: SessionPayload) => {
-    const parentId = child.lineage?.parent_session_id;
-    const parent =
-      parentId === session.id ? session : childSessions.find(other => other.id === parentId);
-    return parent !== undefined && parent.archived_at !== null;
+  // A revealed subagent session is not a plain child: it adds no toggle count and sits outside
+  // the fold, by the same rule the visible order and the keyboard read.
+  const folds = threadFolds ?? NO_FOLDS;
+  const foldable = childSessions.filter(child => !subagentStaysOpen(child, folds));
+  const revealed = childSessions.filter(child => subagentStaysOpen(child, folds));
+  const shownRowKeys = new Set(revealed.map(child => sessionRowKeyFor(child)));
+  // An annotated thread nests each row's descendants under it: a helper under its member.
+  const branches = foldsByDefault ? annotatedThreadBranches(foldable) : null;
+  const topRows = branches?.top ?? foldable;
+  const nestedCollapsed = (child: SessionPayload, below: readonly SessionPayload[]) =>
+    below.length === 0 ||
+    sessionBranchFolded(folds, sessionRowKeyFor(child), {
+      foldsByDefault: branchFoldsByDefault(below),
+      revealed: searchRevealed,
+      context: child.listContext === true,
+    });
+  const childRowView = (
+    child: SessionPayload,
+    trailing: React.ReactNode,
+    marks?: Pick<SessionListRowProps, "descendantsRunning" | "descendantsEscalation">
+  ) => {
+    const childOwner = ownerOf?.(child);
+    return (
+      <SessionListRow
+        {...layoutFor?.(child)}
+        {...marks}
+        session={child}
+        // A child in its root's profile repeats nothing; only a different owner is tagged.
+        owner={childOwner && childOwner.id !== owner?.id ? childOwner : undefined}
+        inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
+        parentArchived={parentArchived(session, childSessions, child)}
+        current={sessionRowKeyFor(child) === currentSessionId}
+        onSelect={() => onSelectSession(child)}
+        selection={selection}
+        sessionActions={sessionActions}
+        showActions={showActions}
+        testIdPrefix={testIdPrefix}
+        trailing={trailing}
+      />
+    );
   };
   const branch = (
     <SessionListBranchRow
+      shownRowKeys={shownRowKeys}
       selection={selection}
       session={session}
-      childSessions={foldable}
+      childSessions={topRows}
       selectedIds={selection?.selectedIds}
       collapsed={collapsed}
       subagentThreads={subagentThreads}
@@ -101,7 +173,7 @@ function SessionListThreadView({
           {...layoutFor?.(session)}
           session={session}
           // Context rules make a subagent a root only when its ancestry was deleted.
-          orphanedSubagent={isSubagentSession(session)}
+          orphanedSubagent={isOrphanedSubagentSession(session)}
           // Running work anywhere below shows in the root's own mark column (#1926). Only the
           // root aggregates: the thread is one nesting level, every descendant a row beneath it,
           // and a child row lifts for its own live subagents (the row view's default).
@@ -117,35 +189,46 @@ function SessionListThreadView({
         />
       )}
       childRow={child => {
-        const childOwner = ownerOf?.(child);
+        const childKey = sessionRowKeyFor(child);
+        const below = branches?.nested.get(childKey) ?? [];
         return (
-          <TreeBranchNode key={sessionRowKeyFor(child)}>
+          <TreeBranchNode key={childKey}>
             <SessionListBranchRow
+              shownRowKeys={shownRowKeys}
               selection={selection}
               session={child}
-              childSessions={[]}
-              collapsed
+              childSessions={below}
+              collapsed={nestedCollapsed(child, below)}
               subagentThreads={subagentThreads}
               onThreadBranchChange={onThreadBranchChange}
               currentSessionId={currentSessionId}
               onSelectSession={onSelectSession}
               testIdPrefix={testIdPrefix}
-              row={trailing => (
-                <SessionListRow
-                  {...layoutFor?.(child)}
-                  session={child}
-                  // A child in its root's profile repeats nothing; only a different owner is tagged.
-                  owner={childOwner && childOwner.id !== owner?.id ? childOwner : undefined}
-                  inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
-                  parentArchived={parentArchived(child)}
-                  current={sessionRowKeyFor(child) === currentSessionId}
-                  onSelect={() => onSelectSession(child)}
-                  selection={selection}
-                  sessionActions={sessionActions}
-                  showActions={showActions}
-                  testIdPrefix={testIdPrefix}
-                  trailing={trailing}
-                />
+              nested
+              row={trailing =>
+                childRowView(child, trailing, {
+                  descendantsRunning: hasRunningDescendant(child, below),
+                  descendantsEscalation: nestedCollapsed(child, below)
+                    ? branchEscalation(below)
+                    : null,
+                })
+              }
+              childRow={nestedChild => (
+                <TreeBranchNode key={sessionRowKeyFor(nestedChild)}>
+                  <SessionListBranchRow
+                    shownRowKeys={shownRowKeys}
+                    selection={selection}
+                    session={nestedChild}
+                    childSessions={[]}
+                    collapsed
+                    subagentThreads={subagentThreads}
+                    onThreadBranchChange={onThreadBranchChange}
+                    currentSessionId={currentSessionId}
+                    onSelectSession={onSelectSession}
+                    testIdPrefix={testIdPrefix}
+                    row={trailing => childRowView(nestedChild, trailing)}
+                  />
+                </TreeBranchNode>
               )}
             />
           </TreeBranchNode>
@@ -164,6 +247,7 @@ function SessionListThreadView({
           {revealed.map(child => (
             <TreeBranchNode key={sessionRowKeyFor(child)}>
               <SessionListBranchRow
+                shownRowKeys={shownRowKeys}
                 selection={selection}
                 session={child}
                 childSessions={[]}
@@ -178,7 +262,7 @@ function SessionListThreadView({
                     {...layoutFor?.(child)}
                     session={child}
                     inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
-                    parentArchived={parentArchived(child)}
+                    parentArchived={parentArchived(session, childSessions, child)}
                     current={sessionRowKeyFor(child) === currentSessionId}
                     onSelect={() => onSelectSession(child)}
                     selection={selection}
@@ -205,7 +289,7 @@ function SessionListThreadView({
 export const SessionListThread = memo(SessionListThreadView, (prev, next) => {
   const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
   for (const key of keys as Set<keyof SessionListThreadProps>) {
-    if (key === "subagentThreads" || key === "owner") continue;
+    if (key === "subagentThreads" || key === "owner" || key === "threadFolds") continue;
     if (prev[key] !== next[key]) return false;
   }
   return (
@@ -213,6 +297,7 @@ export const SessionListThread = memo(SessionListThreadView, (prev, next) => {
     [next.session, ...next.childSessions].every(row => {
       const rowKey = sessionRowKeyFor(row);
       return (
+        sameThreadFold(prev.threadFolds, next.threadFolds, rowKey) &&
         prev.subagentThreads.has(rowKey) === next.subagentThreads.has(rowKey) &&
         prev.subagentThreads.whenChildless?.has(rowKey) ===
           next.subagentThreads.whenChildless?.has(rowKey)
@@ -220,6 +305,21 @@ export const SessionListThread = memo(SessionListThreadView, (prev, next) => {
     })
   );
 });
+
+// The list builds its fold set per render; only the answers for this thread's rows count.
+function sameThreadFold(
+  a: SessionThreadFoldSet | undefined,
+  b: SessionThreadFoldSet | undefined,
+  rowKey: string
+): boolean {
+  if (a === b) return true;
+  return (
+    a?.has(rowKey) === b?.has(rowKey) &&
+    a?.hasFoldedByDefault?.(rowKey) === b?.hasFoldedByDefault?.(rowKey) &&
+    a?.foldsSubagents === b?.foldsSubagents &&
+    a?.current === b?.current
+  );
+}
 
 // Aggregate lists resolve a fresh owner object per render; equal fields are the same tag.
 function sameOwner(a: ProfileOwner | undefined, b: ProfileOwner | undefined): boolean {
@@ -252,6 +352,8 @@ function SessionListBranchRow({
   childRow,
   selectedIds,
   selection,
+  shownRowKeys,
+  nested = false,
 }: {
   session: SessionPayload;
   childSessions: readonly SessionPayload[];
@@ -266,9 +368,14 @@ function SessionListBranchRow({
   testIdPrefix: string;
   row: (trailing: React.ReactNode) => React.ReactNode;
   childRow?: (child: SessionPayload) => React.ReactNode;
+  /** An annotated member's helpers: the toggle is the "+N" chip (US-018). */
+  nested?: boolean;
+  /** Sessions the thread shows outside its fold, which the subagent roster leaves out. */
+  shownRowKeys?: ReadonlySet<string>;
 }) {
   const rowKey = sessionRowKeyFor(session);
   const subagentCounts = sessionSubagentCounts(session);
+  const summary = useAnnotatedGroupSummary(session);
   const segment = sessionThreadSegment({
     hasChildren: childSessions.length > 0,
     hasSubagents: subagentCounts !== null,
@@ -277,7 +384,13 @@ function SessionListBranchRow({
       subagentThreads.has(rowKey) ||
       (childSessions.length === 0 && subagentThreads.whenChildless?.has(rowKey) === true),
   });
-  if (childSessions.length === 0 && subagentCounts === null) return row(undefined);
+  if (childSessions.length === 0 && subagentCounts === null) {
+    return row(
+      summary ? (
+        <SessionListGroupSummary session={session} summary={summary} testIdPrefix={testIdPrefix} />
+      ) : undefined
+    );
+  }
 
   const branchId = `${testIdPrefix}-branch-${session.id}`;
   const list = (shown: SessionThreadSegment) =>
@@ -304,6 +417,7 @@ function SessionListBranchRow({
           testIdPrefix={testIdPrefix}
           selection={selection}
           parentArchived={Boolean(session.archived_at)}
+          shownRowKeys={shownRowKeys}
         />
       </TreeBranch>
     );
@@ -319,7 +433,10 @@ function SessionListBranchRow({
               ? childSessionSignalState(childSessions)
               : null
           }
+          childSummary={segment !== "children" ? foldedChildSummary(childSessions) : null}
           subagentCounts={subagentCounts}
+          summary={summary}
+          nested={nested && childSessions.length > 0}
           segment={segment}
           onChange={next => onThreadBranchChange(rowKey, next)}
           branchId={branchId}

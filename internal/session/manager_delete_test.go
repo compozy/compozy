@@ -20,7 +20,9 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -171,6 +173,317 @@ func (f sessionWindowReconcilerFunc) ReconcileDeletedSession(
 
 func TestManagerDelete(t *testing.T) {
 	t.Parallel()
+	// Invariant: Later and recursive delete finish when a child's lock sorts before its parent's.
+	// Owner: daemon session-family operations. Suite: TestManagerDelete.
+	t.Run("Should serialize Later and recursive delete when the child sorts first", func(t *testing.T) {
+		t.Parallel()
+		entered, release := make(chan struct{}, 1), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		hooks := &spyHookDispatcher{}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		child := createSession(t, h.harness)
+		parent := createSession(t, h.harness)
+		if child.ID >= parent.ID {
+			t.Fatalf("expected child %s before parent %s in lock order", child.ID, parent.ID)
+		}
+		if _, err := h.manager.AdoptSession(t.Context(), h.workspaceID, child.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		hooks.dispatchSessionPreStopFn = func(
+			ctx context.Context, payload hookspkg.SessionPreStopPayload,
+		) (hookspkg.SessionPreStopPayload, error) {
+			if payload.SessionID == parent.ID {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			}
+			return payload, nil
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		var workers sync.WaitGroup
+		defer func() {
+			unblock()
+			cancel()
+			workers.Wait()
+		}()
+		type outcome struct {
+			deleted []string
+			err     error
+		}
+		deletion, later := make(chan outcome, 1), make(chan error, 1)
+		workers.Go(func() {
+			ids, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, parent.ID)
+			deletion <- outcome{deleted: ids, err: err}
+		})
+		select {
+		case <-entered:
+		case result := <-deletion:
+			t.Fatalf("DeleteWithChildren ended before parent stop: %v", result.err)
+		case <-ctx.Done():
+			t.Fatal("DeleteWithChildren did not reach the parent stop")
+		}
+		workers.Go(func() {
+			_, err := h.manager.MoveToLater(ctx, h.workspaceID, parent.ID, LaterRequest{})
+			later <- err
+		})
+		waitForCondition(t, "Later waiting for a family lock", func() bool {
+			h.manager.conversationOperationMu.Lock()
+			defer h.manager.conversationOperationMu.Unlock()
+			for _, id := range []string{child.ID, parent.ID} {
+				if lock := h.manager.conversationOperationLocks[id]; lock != nil && lock.refs > 1 {
+					return true
+				}
+			}
+			return false
+		})
+		if !h.manager.laterOpMu.TryLock() {
+			t.Fatal("Later held its operation mutex while waiting for family locks")
+		}
+		h.manager.laterOpMu.Unlock()
+		unblock()
+		select {
+		case result := <-deletion:
+			if result.err != nil || !slices.Equal(result.deleted, []string{child.ID, parent.ID}) {
+				t.Fatalf("DeleteWithChildren() = %v, %v, want child then parent", result.deleted, result.err)
+			}
+		case <-ctx.Done():
+			t.Fatal("DeleteWithChildren did not finish while Later waited")
+		}
+		select {
+		case err := <-later:
+			if !errors.Is(err, ErrSessionNotFound) {
+				t.Fatalf("MoveToLater() error = %v, want session not found after delete", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("MoveToLater did not finish after deletion")
+		}
+	})
+
+	// Invariant: recursive delete and monitor recovery both finish when recovery needs a family member's lock.
+	// Owner: daemon session-family operations. Suite: TestManagerDelete.
+	t.Run("Should finish recursive delete while a monitor resumes a worker", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		stopEntered, resumeStop := make(chan struct{}), make(chan struct{})
+		announceStop := sync.OnceFunc(func() { close(stopEntered) })
+		releaseStop := sync.OnceFunc(func() { close(resumeStop) })
+		var parentID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				ctx context.Context, payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID != parentID {
+					return payload, nil
+				}
+				announceStop()
+				select {
+				case <-resumeStop:
+					return payload, nil
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		parent := createSession(t, h.harness)
+		parentID = parent.ID
+		worker, err := h.manager.Spawn(ctx, &SpawnOpts{
+			ParentSessionID: parentID, AgentName: "coder", TTL: time.Hour, AutoStopOnParent: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := h.manager.MonitorOwnerBinding(ctx, worker.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.StopWithCause(ctx, worker.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+
+		var operations sync.WaitGroup
+		defer func() {
+			releaseStop()
+			cancel()
+			operations.Wait()
+		}()
+		type deleteResult struct {
+			ids []string
+			err error
+		}
+		deleted := make(chan deleteResult, 1)
+		recovered := make(chan error, 1)
+		operations.Go(func() {
+			ids, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, parentID)
+			deleted <- deleteResult{ids, err}
+		})
+		select {
+		case <-stopEntered:
+		case outcome := <-deleted:
+			t.Fatalf("recursive delete returned before stopping the root: %v", outcome.err)
+		case <-ctx.Done():
+			t.Fatal("recursive delete did not reach the parent stop")
+		}
+
+		operations.Go(func() { recovered <- h.manager.ResumeMonitorOwner(ctx, worker.ID, binding) })
+		waitForCondition(t, "monitor recovery waiting for the worker lock", func() bool {
+			h.manager.conversationOperationMu.Lock()
+			defer h.manager.conversationOperationMu.Unlock()
+			lock := h.manager.conversationOperationLocks[worker.ID]
+			return lock != nil && lock.refs > 1
+		})
+		releaseStop()
+
+		select {
+		case err := <-recovered:
+			if err != nil && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrMonitorOwnerStopped) {
+				refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err)
+				if !ok || refusal.Reason != restartParentStoppedReason {
+					t.Fatalf("ResumeMonitorOwner() = %v, want success or a clean refusal", err)
+				}
+			}
+		case <-ctx.Done():
+			t.Fatal("monitor recovery did not finish after the parent stopped")
+		}
+		select {
+		case result := <-deleted:
+			if result.err != nil || !slices.Equal(result.ids, []string{worker.ID, parentID}) {
+				t.Fatalf("DeleteWithChildren() = %v, %v, want worker then parent", result.ids, result.err)
+			}
+		case <-ctx.Done():
+			t.Fatal("recursive delete did not finish after monitor recovery")
+		}
+	})
+
+	// Invariant: catalog-only deletion restores a replacement predecessor that is still in memory.
+	// Owner: daemon session deletion. Suite: TestManagerDelete.
+	t.Run("Should restore a predecessor after deleting its successor with missing history", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sourceID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		opts := h.continueOpts(source, "replace-before-delete")
+		opts.ReplaceSource = true
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", result, err)
+		}
+		childID := result.Child.ID
+		before, err := h.manager.Status(ctx, sourceID)
+		if err != nil || before.State != StateActive || before.ReplacedBySessionID != childID {
+			t.Fatalf("predecessor before deletion = %+v, %v, want frozen active session", before, err)
+		}
+		if err := h.manager.Stop(ctx, childID); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(filepath.Join(h.manager.homePaths.SessionsDir, childID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Delete(ctx, childID); err != nil {
+			t.Fatal(err)
+		}
+		after, err := h.manager.Status(ctx, sourceID)
+		if err != nil || after.State != StateActive || after.ReplacedBySessionID != "" {
+			t.Fatalf("predecessor after catalog-only deletion = %+v, %v, want restored active session", after, err)
+		}
+		sessions, err := h.manager.ListForWorkspace(
+			ctx,
+			h.workspaceID,
+			store.ReadScope{ProfileID: store.DefaultProfileID},
+		)
+		if err != nil || !slices.ContainsFunc(sessions, func(info *Info) bool { return info.ID == sourceID }) {
+			t.Fatalf("workspace sessions after catalog-only deletion = %+v, %v, want predecessor", sessions, err)
+		}
+	})
+
+	// Invariant: restoring a predecessor during recursive delete is not tree growth.
+	// Owner: recursive deletion. Suite: TestManagerDelete.
+	t.Run("Should delete a descendant chain longer than the tree growth limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		parent := h.newDeriveSource(t)
+		child := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, child.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(child, "delete-chain")
+		opts.ReplaceSource = true
+		for i := range maxDeleteTreePasses {
+			opts.IdempotencyKey = fmt.Sprintf("delete-chain-%d", i)
+			replacement, err := h.manager.ContinueSession(ctx, opts)
+			if err != nil {
+				t.Fatalf("replace link %d: %v", i, err)
+			}
+			opts.SourceSessionID = replacement.ChildSessionID
+			if opts.AgentName == "b" {
+				opts.AgentName = "coder"
+			} else {
+				opts.AgentName = "b"
+			}
+		}
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, parent.ID)
+		if err != nil || len(deleted) != maxDeleteTreePasses+2 || deleted[len(deleted)-1] != parent.ID {
+			t.Fatalf("DeleteWithChildren() = %v, %v, want all predecessors followed by the root", deleted, err)
+		}
+	})
+
+	// Invariant: recursive delete removes a restored nested predecessor before its parent.
+	// Owner: daemon session-family operations. Suite: TestManagerDelete.
+	t.Run("Should delete a restored grandchild before its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		root := createSession(t, h.harness)
+		parent := createSession(t, h.harness)
+		predecessor := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, parent.ID, root.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, predecessor.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(predecessor, "replace-grandchild")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.ChildSessionID == "" {
+			t.Fatalf("ContinueSession(grandchild) = %+v, %v", replacement, err)
+		}
+
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, root.ID)
+		want := []string{replacement.ChildSessionID, predecessor.ID, parent.ID, root.ID}
+		if err != nil || !slices.Equal(deleted, want) {
+			t.Fatalf("DeleteWithChildren() = %v, %v, want %v", deleted, err, want)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("catalog after recursive delete = %+v, %v, want empty workspace", rows, err)
+		}
+		if _, err := os.Stat(predecessor.SessionDir()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("restored grandchild history after delete: %v, want missing directory", err)
+		}
+	})
+
 	// Invariant: contention respects the caller deadline without staging or losing history.
 	// Owner: Manager deletion admission; canonical suite: TestManagerDelete.
 	t.Run("Should cancel lifecycle admission and allow deletion after contention", func(t *testing.T) {

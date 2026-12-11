@@ -3,6 +3,8 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 const (
+	sessionCatalogKindParam                = "kind"
+	sessionCatalogWorkspaceMatchParam      = "workspace_match"
 	agentIdentityDeniedDescription         = "Agent identity is denied"
 	sessionAttentionUnavailableDescription = "Session attention is unavailable"
 	finishedAutomationParamDescription     = "Exclude settled automation-run sessions; " +
@@ -97,9 +99,14 @@ func sessionCatalogListParameters() []ParameterSpec {
 		queryParam("workspace_id", "Workspace id or path", false),
 		boolQueryParam("all_workspaces", "Use the explicit all-workspaces aggregate"),
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
+		sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 		boolQueryParam("include_health", "Include metadata-only health for returned sessions"),
-		boolQueryParam("include_ancestors", "Include matching ancestors outside the ranked page. "+
-			"The ancestors field does not change the total or cursor. Pinned order ignores this option."),
+		boolQueryParam(
+			"include_ancestors",
+			"Include ancestors outside the ranked page without changing the total or cursor. "+
+				"Pinned order ignores this option with the default matching scope.",
+		),
+		sessionAncestorScopeQueryParam(),
 		boolQueryParam("skip_total", "Omit the exact catalog count for a bounded cursor read"),
 		boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from the page and its total"),
 		boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
@@ -110,7 +117,17 @@ func sessionCatalogListParameters() []ParameterSpec {
 			[]string{"starting", specActiveKey, "stopping", specStoppedKey},
 		),
 		enumQueryParam("type", "Filter by exact session type", sessionCatalogTypeValues()),
-		queryParam("agent", "Filter by exact agent definition name", false),
+		queryParam("agent", "Filter by exact agent definition name; cannot be combined with agents", false),
+		queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),
+		queryParam("annotation_key", "Filter by exact session annotation group key", false),
+	}
+	params = append(params, sessionCatalogKindAgentModelParameters()...)
+	params = append(params, sessionCatalogRowParameters()...)
+	return withProfileScope(params...)
+}
+
+func sessionCatalogRowParameters() []ParameterSpec {
+	return []ParameterSpec{
 		enumQueryParam(
 			"subagents",
 			"Subagent session visibility (default include)",
@@ -146,8 +163,6 @@ func sessionCatalogListParameters() []ParameterSpec {
 			Description: "Repeatable board column filter: needs_you, working, waiting, in_review, done",
 		},
 		queryParam("badge", "Filter by comma-separated exact session badges", false),
-	}
-	return withProfileScope(append(params,
 		enumQueryParam(
 			"archive",
 			"Archived session visibility",
@@ -171,7 +186,44 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		queryParam("cursor", "Opaque next_cursor from the previous page", false),
 		intQueryParam("limit", "Sessions per page (1-100)"),
-	)...)
+	}
+}
+
+func sessionCatalogKindAgentModelParameters() []ParameterSpec {
+	return []ParameterSpec{
+		{
+			Name: sessionCatalogKindParam, In: specParameterInQuery, Kind: specArrayKind,
+			Enum:        []string{"root", "child", "subagent", "always_on"},
+			Description: "Repeatable session kinds; any selected value matches",
+		},
+		sessionMatchQueryParam("kind_match", "Session kind match mode"),
+		{
+			Name: "agents", In: specParameterInQuery, Kind: specArrayKind,
+			Description: "Repeatable exact agent definition names; cannot be combined with agent",
+		},
+		sessionMatchQueryParam("agents_match", "Agent match mode"),
+		{
+			Name: "model", In: specParameterInQuery, Kind: specArrayKind,
+			Description: "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+		},
+		sessionMatchQueryParam("model_match", "Model match mode"),
+	}
+}
+
+func sessionMatchQueryParam(name, description string) ParameterSpec {
+	param := enumQueryParam(name, description, []string{"is", "is_not"})
+	param.Default = "is"
+	return param
+}
+
+func sessionAncestorScopeQueryParam() ParameterSpec {
+	param := enumQueryParam(
+		"ancestor_scope",
+		"With include_ancestors, matching applies the list filters; thread includes all authorized ancestors",
+		[]string{"matching", "thread"},
+	)
+	param.Default = "matching"
+	return param
 }
 
 func sessionPresenceOperation() OperationSpec {
@@ -290,6 +342,7 @@ func sessionCatalogStreamOperation() OperationSpec {
 					responseBodyOf[contract.SessionAttentionEventPayload](),
 					responseBodyOf[contract.OperatorNotificationEventPayload](),
 					responseBodyOf[contract.AgentInstancePayload](),
+					responseBodyOf[contract.MCPAuthGrantRejectedEventPayload](),
 				),
 				ContentType: specContentTypeEventStream,
 			},
@@ -308,15 +361,18 @@ func sessionCatalogFacetsOperation() OperationSpec {
 		Summary:     "Count session catalog facets",
 		Tags:        []string{specSessionsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters: withProfileScope(
+		Parameters: withProfileScope(append([]ParameterSpec{
 			boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from all session counts"),
 			boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
 			boolQueryParam("exclude_automation", automationFacetsParamDescription),
 			queryParam("workspace_id", "Workspace id or path", false),
 			boolQueryParam("all_workspaces", "Use the explicit all-workspaces aggregate"),
 			workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
+			sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 			queryParam("worktree", "Filter by bound worktree id", false),
-			queryParam("agent", "Filter by exact agent name", false),
+			queryParam("agent", "Filter by exact agent definition name; cannot be combined with agents", false),
+			queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),
+			queryParam("annotation_key", "Filter by exact session annotation group key", false),
 			enumQueryParam(
 				"subagents",
 				"Subagent session visibility (default include)",
@@ -352,7 +408,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 				"Visibility of pinned sessions and the subtrees their pins carry; included by default",
 				[]string{specExcludeKey, specOnlyKey, specIncludeKey},
 			),
-		),
+		}, sessionCatalogKindAgentModelParameters()...)...),
 		Responses: []ResponseSpec{
 			{
 				Status:      200,

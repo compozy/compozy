@@ -20,7 +20,7 @@ const (
 
 func appendLoopGenerationStartedEventWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	provenance looppkg.GenerationIntent,
 	at time.Time,
@@ -49,7 +49,7 @@ func appendLoopGenerationStartedEventWithExecutor(
 
 func appendLoopGateVerdictEventWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	generation int,
 	verdict gate.VerdictIntent,
@@ -160,7 +160,7 @@ func loopGateVerdictSummaryScore(criteria []gate.CriterionResult) (float64, bool
 
 func appendLoopNeedsApprovalEventWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	gateID looppkg.NodeID,
 	generation int,

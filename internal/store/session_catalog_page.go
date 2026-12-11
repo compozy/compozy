@@ -64,6 +64,8 @@ func (p SessionCatalogPosition) Validate() error {
 // explicit profile or the AllProfiles aggregate. Cursor decoding and
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
+	AnnotationFilter *SessionAnnotationFilter
+	Facets           *SessionListFacets
 	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
 	FacetOverlayIDs    []string
 	DefaultBranches    map[string][]string
@@ -77,25 +79,24 @@ type SessionCatalogPageQuery struct {
 	// operator has not prompted, whatever its state.
 	ExcludeAutomation bool
 	SkipTotal         bool
-	// AttentionOnly and Resumable sit with the other flags so the query packs
-	// below the by-value size budget.
-	AttentionOnly   bool
-	Resumable       bool
-	Subagents       string
-	ReadScope       ReadScope
-	WorkspaceIDs    []string
-	WorkspaceID     string
-	WorktreeID      string
-	Folder          string
-	State           string
-	SessionType     string
-	AgentName       string
-	ParentSessionID string
-	RootSessionID   string
+	// SearchTitleAgent selects the visible-title and agent search instead of the default fields.
+	SearchTitleAgent bool
+	AttentionOnly    bool
+	Resumable        bool
+	Subagents        string
+	ReadScope        ReadScope
+	WorkspaceIDs     []string
+	WorkspaceID      string
+	WorktreeID       string
+	Folder           string
+	State            string
+	SessionType      string
+	AgentName        string
+	ParentSessionID  string
+	RootSessionID    string
 	// ExcludeRootSessionID leaves out that session and every session rooted at it.
 	ExcludeRootSessionID string
 	LineageKind          LineageKind
-	SearchFields         string
 	Search               string
 	Badges               []string
 	Archive              SessionArchiveFilter
@@ -128,9 +129,6 @@ func (q SessionCatalogPageQuery) Validate() error {
 	}
 	if q.Folder != "" && (q.WorkspaceID == "" || q.ReadScope.AllProfiles) {
 		return fmt.Errorf("store: session catalog folder requires one workspace and profile")
-	}
-	if q.SearchFields != "" && q.SearchFields != "title_agent" {
-		return fmt.Errorf("store: unsupported session catalog search_fields %q", q.SearchFields)
 	}
 	if q.Limit <= 0 {
 		return fmt.Errorf("store: session catalog page limit must be positive")
@@ -180,8 +178,10 @@ func (q SessionCatalogPageQuery) validateCursor() error {
 // SessionCatalogPage is one bounded durable-catalog result. Total is counted
 // before the keyset anchor and excludes IDs owned by the active overlay.
 type SessionCatalogPage struct {
-	Sessions []SessionInfo
-	Total    int
+	// OverlayMains identifies live candidates that are current always-on mains.
+	OverlayMains map[string]SessionCatalogMainOwner
+	Sessions     []SessionInfo
+	Total        int
 	// Working counts the rows in Total whose catalog badge is running, the facets' working
 	// notion. It is counted with Total, so a pinned-sort read or SkipTotal leaves it zero.
 	Working int
@@ -195,12 +195,17 @@ type SessionCatalogPage struct {
 	FolderMemberIDs map[string]struct{}
 }
 
+type SessionCatalogMainOwner struct {
+	ProfileID   string
+	WorkspaceID string
+}
+
 // SessionCatalogPager exposes the bounded catalog read used by public session lists.
 type SessionCatalogPager interface {
 	PageSessions(ctx context.Context, query SessionCatalogPageQuery) (SessionCatalogPage, error)
 }
 
-// SessionCatalogAncestorReader reads matching parents by exact ID outside the page cursor.
+// SessionCatalogAncestorReader reads scoped parents by exact ID outside the page cursor.
 type SessionCatalogAncestorReader interface {
 	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
 }

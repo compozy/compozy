@@ -358,7 +358,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 			windowManagerTestPath("workspace-a")+"/commands",
 			`{"workspace_id":"workspace-a","command_id":"window.open","expected_revision":0,`+
 				`"actor":{"kind":"test","id":"actor"},"origin":"core-test","payload":{"window":{`+
-				`"id":"window-a","app":"tasks","route":{"pathname":"/tasks","search":{"status":"open"}},`+
+				`"id":"window-a","app":"loops","route":{"pathname":"/loops","search":{"status":"active"}},`+
 				`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
 				`"insert_tiled":false}}}`,
 		)
@@ -366,8 +366,8 @@ func TestWindowManagerHandlers(t *testing.T) {
 		var result contract.WindowManagerResult
 		decodeWindowManagerTestBody(t, opened, &result)
 		window := result.Snapshot.Windows["window-a"]
-		if window.Route.Pathname != "/tasks" ||
-			string(window.Route.Search["status"]) != `"open"` ||
+		if window.Route.Pathname != "/loops" ||
+			string(window.Route.Search["status"]) != `"active"` ||
 			window.TabID == "" {
 			t.Fatalf("opened window = %+v", window)
 		}
@@ -379,22 +379,22 @@ func TestWindowManagerHandlers(t *testing.T) {
 			windowManagerTestPath("workspace-a")+"/commands",
 			`{"workspace_id":"workspace-a","command_id":"window.navigate","expected_revision":1,`+
 				`"actor":{"kind":"test","id":"actor"},"origin":"core-test",`+
-				`"payload":{"window_id":"window-a","route":{"pathname":"/tasks/detail",`+
-				`"search":{"task_id":"task-123"}}}}`,
+				`"payload":{"window_id":"window-a","route":{"pathname":"/loops/detail",`+
+				`"search":{"run_id":"run-123"}}}}`,
 		)
 		requireWindowManagerStatus(t, navigated, http.StatusOK)
 		decodeWindowManagerTestBody(t, navigated, &result)
 		window = result.Snapshot.Windows["window-a"]
 		if !result.Applied ||
 			result.Snapshot.Revision != 2 ||
-			window.Route.Pathname != "/tasks/detail" ||
-			string(window.Route.Search["task_id"]) != `"task-123"` {
+			window.Route.Pathname != "/loops/detail" ||
+			string(window.Route.Search["run_id"]) != `"run-123"` {
 			t.Fatalf("navigate result = %+v", result)
 		}
 
 		for name, payload := range map[string]string{
 			"legacy location":   `{"window_id":"window-a","location":"/legacy"}`,
-			"non-object search": `{"window_id":"window-a","route":{"pathname":"/tasks","search":[]}}`,
+			"non-object search": `{"window_id":"window-a","route":{"pathname":"/loops","search":[]}}`,
 		} {
 			t.Run("Should reject "+name, func(t *testing.T) {
 				t.Parallel()

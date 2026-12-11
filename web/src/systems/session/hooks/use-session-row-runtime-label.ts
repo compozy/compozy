@@ -4,7 +4,8 @@ import { sessionComputerOf } from "../lib/session-row-ref";
 import { SessionAgentDefaultsContext } from "./use-session-catalog-metadata";
 import { sessionRuntimeProjection } from "../lib/session-runtime-projection";
 import type { SessionPayload } from "../types";
-import { useSessionRuntimeLabel, type SessionRuntimeLabel } from "./use-session-runtime-label";
+import type { SessionRuntimeLabel } from "../types";
+import { useSessionRuntimeLabel } from "./use-session-runtime-label";
 
 /**
  * The row's runtime: what the session runs now (or last ran), falling back to the

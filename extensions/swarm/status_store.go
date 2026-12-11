@@ -1,0 +1,219 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+)
+
+func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult, err error) {
+	r.SwarmID = id
+	r.ReadOnly = db.readOnly
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return r, err
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	err = tx.QueryRowContext(ctx, `SELECT title, state, lead_session_id, objective, objective_line,
+		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
+		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(stalled_since, ''),
+		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id ORDER BY seq DESC LIMIT 1), ''),
+		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id AND kind = 'system'
+			AND text = ?
+			ORDER BY seq DESC LIMIT 1), '')
+		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
+		Scan(&r.Title, &r.State, &r.LeadSessionID, &r.Objective, &r.ObjectiveLine,
+			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
+			&r.createdAt, &r.finalSummary, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, swarmNotFound()
+	}
+	if err != nil {
+		return r, err
+	}
+	r.Groups, err = loadGroups(ctx, tx, id)
+	if err != nil {
+		return r, err
+	}
+	if err := loadMemberSummaries(ctx, tx, &r); err != nil {
+		return r, err
+	}
+	if err := loadStoredUsage(ctx, tx, &r, db.readOnly); err != nil {
+		return r, err
+	}
+	loadBlockedOn(r.Members)
+	err = tx.QueryRowContext(ctx, `SELECT
+		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),
+		COUNT(*) FILTER (WHERE state = 'held'), COUNT(*) FILTER (WHERE state = 'refused'),
+		COUNT(*) FILTER (WHERE state = 'lost'),
+		COALESCE((SELECT last_error FROM outbox WHERE swarm_id = ? AND state = 'refused'
+			ORDER BY settled_at DESC, id DESC LIMIT 1), '')
+		FROM outbox WHERE swarm_id = ? AND reason <> ?`, id, id, firstPrompt).
+		Scan(&r.Wakes.Outstanding, &r.Wakes.Held, &r.Wakes.Refused, &r.Wakes.Lost, &r.Wakes.LastRefusal)
+	return r, err
+}
+
+func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err error) {
+	rows, err := tx.QueryContext(ctx, "SELECT name, title FROM groups WHERE swarm_id = ? ORDER BY position", id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	groups = make([]group, 0)
+	for rows.Next() {
+		var g group
+		if err := rows.Scan(&g.Name, &g.Title); err != nil {
+			return nil, err
+		}
+		groups = append(groups, g)
+	}
+	return groups, rows.Err()
+}
+
+func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
+		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
+		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
+		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
+		COALESCE((SELECT f.text FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+			AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1), ''),
+		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
+		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
+			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
+		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
+		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
+		COALESCE(m.workspace_mode, '') = 'own'
+		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
+			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
+		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
+			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+			ORDER BY f.seq DESC LIMIT 1)
+		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	r.Members, r.KeptWorktrees = make([]memberSummary, 0), make([]keptWorktree, 0)
+	for rows.Next() {
+		var member memberSummary
+		var worktree keptWorktree
+		var work assignment
+		var runtime string
+		var ownsWorktree bool
+		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
+			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
+			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
+			&member.pending, &member.providerError, &member.addStartedMS, &member.lastTurnAt,
+			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage,
+			&member.retiredAt, &ownsWorktree); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
+			return err
+		}
+		if member.Kind != roleLead {
+			r.countMember(&member, &work)
+		}
+		member.worktreeID = worktree.worktreeID
+		r.Members = append(r.Members, member)
+		if ownsWorktree && worktree.Path != "" && worktree.Reason != "" {
+			worktree.Name = member.Name
+			worktree.sessionID = member.SessionID
+			r.KeptWorktrees = append(r.KeptWorktrees, worktree)
+		}
+	}
+	return rows.Err()
+}
+
+func (r *statusResult) countMember(m *memberSummary, work *assignment) {
+	m.Assignment = work
+	switch m.State {
+	case stateLive:
+		r.Counts.Live++
+	case stateRetired:
+		r.Counts.Retired++
+	}
+	if m.State != stateAdding && m.State != stateAddFailed {
+		r.Assignments.Total++
+		if work.State == stateFinished {
+			r.Assignments.Finished++
+		}
+	}
+}
+
+const (
+	defaultSwarmListLimit = 50
+	maxSwarmListLimit     = 100
+)
+
+type swarmListCursor struct {
+	Created string `json:"created"`
+	RowID   int64  `json:"row"`
+}
+
+func decodeSwarmListQuery(in listInput) (int, swarmListCursor, error) {
+	var cursor swarmListCursor
+	limit := in.Limit
+	if limit == 0 {
+		limit = defaultSwarmListLimit
+	}
+	if limit < 1 || limit > maxSwarmListLimit {
+		return 0, cursor, invalid(fieldLimit, "use a limit from 1 to 100")
+	}
+	if in.Cursor != "" {
+		if len(in.Cursor) > 256 {
+			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
+		if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Created == "" || cursor.RowID < 1 {
+			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		}
+	}
+	return limit, cursor, nil
+}
+
+func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int, cursor swarmListCursor) (
+	swarms []swarmSummary, next string, err error,
+) {
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id, s.created_at, s.rowid,
+		COUNT(*) FILTER (WHERE m.state = 'live'), COUNT(*) FILTER (WHERE m.state = 'retired')
+		FROM swarms s LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead'
+		WHERE s.state <> 'starting' AND (? = '' OR s.state = ?) AND (? = '' OR s.id = ?)
+			AND (? = '' OR (s.created_at, s.rowid) < (?, ?))
+		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC LIMIT ?`,
+		input.State, input.State, input.SwarmID, input.SwarmID, cursor.Created, cursor.Created, cursor.RowID, limit+1)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	swarms = make([]swarmSummary, 0)
+	var last swarmListCursor
+	for rows.Next() {
+		if len(swarms) == limit {
+			wire, err := json.Marshal(last)
+			return swarms, base64.RawURLEncoding.EncodeToString(wire), err
+		}
+		var s swarmSummary
+		s.ReadOnly = db.readOnly
+		if err := rows.Scan(
+			&s.SwarmID,
+			&s.Title,
+			&s.State,
+			&s.LeadSessionID,
+			&last.Created,
+			&last.RowID,
+			&s.Counts.Live,
+			&s.Counts.Retired,
+		); err != nil {
+			return nil, "", err
+		}
+		swarms = append(swarms, s)
+	}
+	return swarms, "", rows.Err()
+}

@@ -48,7 +48,7 @@ SET compaction_cancel_prompt_id = ?1,
 WHERE loop_run_id = ?5 AND generation = ?6
   AND node_id = ?7 AND item_index = ?8
   AND control_epoch = ?9 AND binding_epoch = ?10
-  AND phase = 'compacting' AND task_run_id = ?11
+  AND phase = 'compacting' AND execution_id = ?11
   AND queue_entry_id = ?12 AND prompt_id = ?13
   AND compaction_cancel_cause IS NULL
 `
@@ -64,7 +64,7 @@ type BeginGoalCompactionCancelParams struct {
 	ItemIndex                   int64          `json:"item_index"`
 	ControlEpoch                int64          `json:"control_epoch"`
 	BindingEpoch                sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID                   sql.NullString `json:"task_run_id"`
+	ExecutionID                 sql.NullString `json:"execution_id"`
 	QueueEntryID                sql.NullString `json:"queue_entry_id"`
 	PromptID                    sql.NullString `json:"prompt_id"`
 }
@@ -81,7 +81,7 @@ func (q *Queries) BeginGoalCompactionCancel(ctx context.Context, arg BeginGoalCo
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -102,14 +102,14 @@ func (q *Queries) ClearGoalRunControlActor(ctx context.Context, id string) error
 	return err
 }
 
-const flushGoalTaskUsage = `-- name: FlushGoalTaskUsage :execrows
-UPDATE task_runs
+const flushGoalExecutionUsage = `-- name: FlushGoalExecutionUsage :execrows
+UPDATE loop_executions
 SET tokens_used = CASE
     WHEN ?1 = 1 AND ?2 > tokens_used
       THEN ?2
     ELSE tokens_used
 END
-WHERE task_runs.id = ?3 AND task_runs.loop_run_id = ?4
+WHERE loop_executions.id = ?3 AND loop_executions.loop_run_id = ?4
   AND EXISTS (
       SELECT 1 FROM loop_goal_checkpoints AS checkpoint
       WHERE checkpoint.loop_run_id = ?5
@@ -119,17 +119,17 @@ WHERE task_runs.id = ?3 AND task_runs.loop_run_id = ?4
         AND checkpoint.control_epoch = ?9
         AND COALESCE(checkpoint.binding_epoch, 0) = ?10
         AND checkpoint.phase = ?11
-        AND COALESCE(checkpoint.task_run_id, '') = ?12
+        AND COALESCE(checkpoint.execution_id, '') = ?12
         AND COALESCE(checkpoint.queue_entry_id, '') = ?13
         AND COALESCE(checkpoint.prompt_id, '') = ?14
   )
 `
 
-type FlushGoalTaskUsageParams struct {
+type FlushGoalExecutionUsageParams struct {
 	TokensReported      any            `json:"tokens_reported"`
 	LiveTokensUsed      int64          `json:"live_tokens_used"`
 	ID                  string         `json:"id"`
-	TaskLoopRunID       sql.NullString `json:"task_loop_run_id"`
+	ExecutionLoopRunID  string         `json:"execution_loop_run_id"`
 	CheckpointLoopRunID string         `json:"checkpoint_loop_run_id"`
 	Generation          int64          `json:"generation"`
 	NodeID              string         `json:"node_id"`
@@ -137,17 +137,17 @@ type FlushGoalTaskUsageParams struct {
 	ControlEpoch        int64          `json:"control_epoch"`
 	BindingEpoch        sql.NullInt64  `json:"binding_epoch"`
 	Phase               string         `json:"phase"`
-	TaskRunID           sql.NullString `json:"task_run_id"`
+	ExecutionID         sql.NullString `json:"execution_id"`
 	QueueEntryID        sql.NullString `json:"queue_entry_id"`
 	PromptID            sql.NullString `json:"prompt_id"`
 }
 
-func (q *Queries) FlushGoalTaskUsage(ctx context.Context, arg FlushGoalTaskUsageParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, flushGoalTaskUsage,
+func (q *Queries) FlushGoalExecutionUsage(ctx context.Context, arg FlushGoalExecutionUsageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, flushGoalExecutionUsage,
 		arg.TokensReported,
 		arg.LiveTokensUsed,
 		arg.ID,
-		arg.TaskLoopRunID,
+		arg.ExecutionLoopRunID,
 		arg.CheckpointLoopRunID,
 		arg.Generation,
 		arg.NodeID,
@@ -155,7 +155,7 @@ func (q *Queries) FlushGoalTaskUsage(ctx context.Context, arg FlushGoalTaskUsage
 		arg.ControlEpoch,
 		arg.BindingEpoch,
 		arg.Phase,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -168,7 +168,7 @@ func (q *Queries) FlushGoalTaskUsage(ctx context.Context, arg FlushGoalTaskUsage
 const getAwaitingGoalControl = `-- name: GetAwaitingGoalControl :one
 SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
        COALESCE(c.control_cause, '') AS control_cause,
-       c.turns_used, c.turn_limit, COALESCE(c.task_run_id, '') AS task_run_id,
+       c.turns_used, c.turn_limit, COALESCE(c.execution_id, '') AS execution_id,
        COALESCE(c.queue_entry_id, '') AS queue_entry_id,
        COALESCE(c.prompt_id, '') AS prompt_id, COALESCE(c.prompt_kind, '') AS prompt_kind,
        EXISTS (
@@ -178,7 +178,7 @@ SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
              AND t.result_status IS NULL
        ) AS open_turn,
        l.status AS run_status, l.active_gate_id, o.status AS output_status,
-       COALESCE(o.task_run_id, '') AS output_task_run,
+       COALESCE(o.execution_id, '') AS output_execution_id,
        c.control_grant_id, c.control_grant_kind, c.control_grant_cause,
        c.control_grant_turn, c.control_grant_scope, c.control_grant_consumed
 FROM loop_goal_checkpoints c
@@ -207,7 +207,7 @@ type GetAwaitingGoalControlRow struct {
 	ControlCause         string         `json:"control_cause"`
 	TurnsUsed            int64          `json:"turns_used"`
 	TurnLimit            int64          `json:"turn_limit"`
-	TaskRunID            string         `json:"task_run_id"`
+	ExecutionID          string         `json:"execution_id"`
 	QueueEntryID         string         `json:"queue_entry_id"`
 	PromptID             string         `json:"prompt_id"`
 	PromptKind           string         `json:"prompt_kind"`
@@ -215,7 +215,7 @@ type GetAwaitingGoalControlRow struct {
 	RunStatus            string         `json:"run_status"`
 	ActiveGateID         string         `json:"active_gate_id"`
 	OutputStatus         string         `json:"output_status"`
-	OutputTaskRun        string         `json:"output_task_run"`
+	OutputExecutionID    string         `json:"output_execution_id"`
 	ControlGrantID       int64          `json:"control_grant_id"`
 	ControlGrantKind     sql.NullString `json:"control_grant_kind"`
 	ControlGrantCause    sql.NullString `json:"control_grant_cause"`
@@ -236,7 +236,7 @@ func (q *Queries) GetAwaitingGoalControl(ctx context.Context, arg GetAwaitingGoa
 		&i.ControlCause,
 		&i.TurnsUsed,
 		&i.TurnLimit,
-		&i.TaskRunID,
+		&i.ExecutionID,
 		&i.QueueEntryID,
 		&i.PromptID,
 		&i.PromptKind,
@@ -244,7 +244,7 @@ func (q *Queries) GetAwaitingGoalControl(ctx context.Context, arg GetAwaitingGoa
 		&i.RunStatus,
 		&i.ActiveGateID,
 		&i.OutputStatus,
-		&i.OutputTaskRun,
+		&i.OutputExecutionID,
 		&i.ControlGrantID,
 		&i.ControlGrantKind,
 		&i.ControlGrantCause,
@@ -256,7 +256,7 @@ func (q *Queries) GetAwaitingGoalControl(ctx context.Context, arg GetAwaitingGoa
 }
 
 const getGoalCheckpoint = `-- name: GetGoalCheckpoint :one
-SELECT wait_started_at, wait_deferrals, pending_compaction, loop_run_id, generation, node_id, item_index, control_epoch, control_actor_kind, control_actor_id, control_requested_at, phase, goal_status, turns_used, turn_limit, broken_streak, recovery_streak, task_run_id, queue_entry_id, prompt_id, prompt_kind, prompt_attempt, context_state, usage_sequence, usage_pending_after_sequence, session_id, binding_handle, binding_epoch, context_nudge_ratio, control_grant_id, control_grant_kind, control_grant_cause, control_grant_turn, control_grant_scope, control_grant_consumed, judge_attempt_id, compaction_cancel_prompt_id, compaction_cancel_cause, compaction_cancel_requested_at, report_prompt_id, report_status, report_evidence_ref, report_binding_epoch, report_actor_kind, report_actor_id, report_recorded_at, updated_at, control_cause, compaction_baseline_used, compaction_recovery_required
+SELECT wait_started_at, wait_deferrals, pending_compaction, loop_run_id, generation, node_id, item_index, control_epoch, control_actor_kind, control_actor_id, control_requested_at, phase, goal_status, turns_used, turn_limit, broken_streak, recovery_streak, execution_id, queue_entry_id, prompt_id, prompt_kind, prompt_attempt, context_state, usage_sequence, usage_pending_after_sequence, session_id, binding_handle, binding_epoch, context_nudge_ratio, control_grant_id, control_grant_kind, control_grant_cause, control_grant_turn, control_grant_scope, control_grant_consumed, judge_attempt_id, compaction_cancel_prompt_id, compaction_cancel_cause, compaction_cancel_requested_at, report_prompt_id, report_status, report_evidence_ref, report_binding_epoch, report_actor_kind, report_actor_id, report_recorded_at, updated_at, control_cause, compaction_baseline_used, compaction_recovery_required
 FROM loop_goal_checkpoints
 WHERE loop_run_id = ?1 AND generation = ?2
   AND node_id = ?3 AND item_index = ?4
@@ -295,7 +295,7 @@ func (q *Queries) GetGoalCheckpoint(ctx context.Context, arg GetGoalCheckpointPa
 		&i.TurnLimit,
 		&i.BrokenStreak,
 		&i.RecoveryStreak,
-		&i.TaskRunID,
+		&i.ExecutionID,
 		&i.QueueEntryID,
 		&i.PromptID,
 		&i.PromptKind,
@@ -347,7 +347,7 @@ const getGoalReentryState = `-- name: GetGoalReentryState :one
 SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
        c.control_requested_at, c.updated_at,
        COALESCE(c.control_cause, '') AS control_cause,
-       c.turns_used, c.turn_limit, COALESCE(c.task_run_id, '') AS task_run_id,
+       c.turns_used, c.turn_limit, COALESCE(c.execution_id, '') AS execution_id,
        COALESCE(c.queue_entry_id, '') AS queue_entry_id,
        COALESCE(c.prompt_id, '') AS prompt_id, COALESCE(c.prompt_kind, '') AS prompt_kind,
        EXISTS (
@@ -357,7 +357,7 @@ SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
              AND t.result_status IS NULL
        ) AS open_turn,
        l.status AS run_status, l.active_gate_id, o.status AS output_status,
-       COALESCE(o.task_run_id, '') AS output_task_run,
+       COALESCE(o.execution_id, '') AS output_execution_id,
        c.control_grant_id, c.control_grant_kind, c.control_grant_cause,
        c.control_grant_turn, c.control_grant_scope, c.control_grant_consumed
 FROM loop_goal_checkpoints c
@@ -389,7 +389,7 @@ type GetGoalReentryStateRow struct {
 	ControlCause         string         `json:"control_cause"`
 	TurnsUsed            int64          `json:"turns_used"`
 	TurnLimit            int64          `json:"turn_limit"`
-	TaskRunID            string         `json:"task_run_id"`
+	ExecutionID          string         `json:"execution_id"`
 	QueueEntryID         string         `json:"queue_entry_id"`
 	PromptID             string         `json:"prompt_id"`
 	PromptKind           string         `json:"prompt_kind"`
@@ -397,7 +397,7 @@ type GetGoalReentryStateRow struct {
 	RunStatus            string         `json:"run_status"`
 	ActiveGateID         string         `json:"active_gate_id"`
 	OutputStatus         string         `json:"output_status"`
-	OutputTaskRun        string         `json:"output_task_run"`
+	OutputExecutionID    string         `json:"output_execution_id"`
 	ControlGrantID       int64          `json:"control_grant_id"`
 	ControlGrantKind     sql.NullString `json:"control_grant_kind"`
 	ControlGrantCause    sql.NullString `json:"control_grant_cause"`
@@ -426,7 +426,7 @@ func (q *Queries) GetGoalReentryState(ctx context.Context, arg GetGoalReentrySta
 		&i.ControlCause,
 		&i.TurnsUsed,
 		&i.TurnLimit,
-		&i.TaskRunID,
+		&i.ExecutionID,
 		&i.QueueEntryID,
 		&i.PromptID,
 		&i.PromptKind,
@@ -434,7 +434,7 @@ func (q *Queries) GetGoalReentryState(ctx context.Context, arg GetGoalReentrySta
 		&i.RunStatus,
 		&i.ActiveGateID,
 		&i.OutputStatus,
-		&i.OutputTaskRun,
+		&i.OutputExecutionID,
 		&i.ControlGrantID,
 		&i.ControlGrantKind,
 		&i.ControlGrantCause,
@@ -515,7 +515,7 @@ INSERT INTO loop_goal_checkpoints (
     wait_deferrals, pending_compaction, wait_started_at,
     loop_run_id, generation, node_id, item_index, control_epoch,
     control_actor_kind, control_actor_id, control_requested_at, phase, goal_status, control_cause,
-    turns_used, turn_limit, broken_streak, recovery_streak, task_run_id,
+    turns_used, turn_limit, broken_streak, recovery_streak, execution_id,
     queue_entry_id, prompt_id, prompt_kind, prompt_attempt, context_state,
     usage_sequence, usage_pending_after_sequence, compaction_baseline_used,
     compaction_recovery_required, session_id, binding_handle, binding_epoch,
@@ -564,7 +564,7 @@ type InsertGoalCheckpointParams struct {
 	TurnLimit                   int64          `json:"turn_limit"`
 	BrokenStreak                int64          `json:"broken_streak"`
 	RecoveryStreak              int64          `json:"recovery_streak"`
-	TaskRunID                   sql.NullString `json:"task_run_id"`
+	ExecutionID                 sql.NullString `json:"execution_id"`
 	QueueEntryID                sql.NullString `json:"queue_entry_id"`
 	PromptID                    sql.NullString `json:"prompt_id"`
 	PromptKind                  sql.NullString `json:"prompt_kind"`
@@ -618,7 +618,7 @@ func (q *Queries) InsertGoalCheckpoint(ctx context.Context, arg InsertGoalCheckp
 		arg.TurnLimit,
 		arg.BrokenStreak,
 		arg.RecoveryStreak,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 		arg.PromptKind,
@@ -790,7 +790,7 @@ SET phase = ?1, goal_status = ?2,
 WHERE loop_run_id = ?5 AND generation = ?6
   AND node_id = ?7 AND item_index = ?8
   AND control_epoch = ?9 AND binding_epoch = ?10
-  AND session_id = ?11 AND task_run_id = ?12
+  AND session_id = ?11 AND execution_id = ?12
   AND phase = ?13 AND phase IN ('idle','waiting','preparing')
   AND prompt_id IS NULL AND queue_entry_id IS NULL
   AND control_actor_kind IS NULL AND control_actor_id IS NULL
@@ -808,7 +808,7 @@ type SetGoalCheckpointWaitParams struct {
 	ControlEpoch  int64          `json:"control_epoch"`
 	BindingEpoch  sql.NullInt64  `json:"binding_epoch"`
 	SessionID     sql.NullString `json:"session_id"`
-	TaskRunID     sql.NullString `json:"task_run_id"`
+	ExecutionID   sql.NullString `json:"execution_id"`
 	ExpectedPhase string         `json:"expected_phase"`
 }
 
@@ -825,7 +825,7 @@ func (q *Queries) SetGoalCheckpointWait(ctx context.Context, arg SetGoalCheckpoi
 		arg.ControlEpoch,
 		arg.BindingEpoch,
 		arg.SessionID,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.ExpectedPhase,
 	)
 	if err != nil {
@@ -897,7 +897,7 @@ WHERE loop_run_id = ?8 AND generation = ?9
   AND control_epoch = ?12
   AND COALESCE(binding_epoch, 0) = ?13
   AND phase = ?14
-  AND COALESCE(task_run_id, '') = ?15
+  AND COALESCE(execution_id, '') = ?15
   AND COALESCE(queue_entry_id, '') = ?16
   AND COALESCE(prompt_id, '') = ?17
 `
@@ -917,7 +917,7 @@ type UpdateGoalCheckpointControlParams struct {
 	ControlEpoch       int64          `json:"control_epoch"`
 	BindingEpoch       sql.NullInt64  `json:"binding_epoch"`
 	ExpectedPhase      string         `json:"expected_phase"`
-	TaskRunID          sql.NullString `json:"task_run_id"`
+	ExecutionID        sql.NullString `json:"execution_id"`
 	QueueEntryID       sql.NullString `json:"queue_entry_id"`
 	PromptID           sql.NullString `json:"prompt_id"`
 }
@@ -938,7 +938,7 @@ func (q *Queries) UpdateGoalCheckpointControl(ctx context.Context, arg UpdateGoa
 		arg.ControlEpoch,
 		arg.BindingEpoch,
 		arg.ExpectedPhase,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)
@@ -952,7 +952,7 @@ const updateGoalCheckpointForReentry = `-- name: UpdateGoalCheckpointForReentry 
 UPDATE loop_goal_checkpoints
 SET control_epoch = ?1, phase = ?2,
     goal_status = 'active', control_cause = NULL, turn_limit = ?3,
-    task_run_id = ?4,
+    execution_id = ?4,
     queue_entry_id = CASE WHEN ?5 = 1 THEN NULL ELSE queue_entry_id END,
     prompt_id = CASE WHEN ?5 = 1 THEN NULL ELSE prompt_id END,
     prompt_kind = CASE WHEN ?5 = 1 THEN NULL ELSE prompt_kind END,
@@ -966,14 +966,14 @@ SET control_epoch = ?1, phase = ?2,
 WHERE loop_run_id = ?13 AND generation = ?14
   AND node_id = ?15 AND item_index = ?16
   AND control_epoch = ?17 AND phase = 'awaiting_control'
-  AND task_run_id = ?18
+  AND execution_id = ?18
 `
 
 type UpdateGoalCheckpointForReentryParams struct {
 	NextControlEpoch     int64          `json:"next_control_epoch"`
 	Phase                string         `json:"phase"`
 	TurnLimit            int64          `json:"turn_limit"`
-	SuccessorTaskRunID   sql.NullString `json:"successor_task_run_id"`
+	SuccessorExecutionID sql.NullString `json:"successor_execution_id"`
 	ClearOperation       any            `json:"clear_operation"`
 	ControlGrantID       int64          `json:"control_grant_id"`
 	ControlGrantKind     sql.NullString `json:"control_grant_kind"`
@@ -987,7 +987,7 @@ type UpdateGoalCheckpointForReentryParams struct {
 	NodeID               string         `json:"node_id"`
 	ItemIndex            int64          `json:"item_index"`
 	ExpectedControlEpoch int64          `json:"expected_control_epoch"`
-	ExpectedTaskRunID    sql.NullString `json:"expected_task_run_id"`
+	ExpectedExecutionID  sql.NullString `json:"expected_execution_id"`
 }
 
 func (q *Queries) UpdateGoalCheckpointForReentry(ctx context.Context, arg UpdateGoalCheckpointForReentryParams) (int64, error) {
@@ -995,7 +995,7 @@ func (q *Queries) UpdateGoalCheckpointForReentry(ctx context.Context, arg Update
 		arg.NextControlEpoch,
 		arg.Phase,
 		arg.TurnLimit,
-		arg.SuccessorTaskRunID,
+		arg.SuccessorExecutionID,
 		arg.ClearOperation,
 		arg.ControlGrantID,
 		arg.ControlGrantKind,
@@ -1009,7 +1009,7 @@ func (q *Queries) UpdateGoalCheckpointForReentry(ctx context.Context, arg Update
 		arg.NodeID,
 		arg.ItemIndex,
 		arg.ExpectedControlEpoch,
-		arg.ExpectedTaskRunID,
+		arg.ExpectedExecutionID,
 	)
 	if err != nil {
 		return 0, err
@@ -1019,28 +1019,28 @@ func (q *Queries) UpdateGoalCheckpointForReentry(ctx context.Context, arg Update
 
 const updateGoalOutputForReentry = `-- name: UpdateGoalOutputForReentry :execrows
 UPDATE loop_generation_outputs
-SET status = 'enqueued', task_run_id = ?1, goal_status = 'active',
+SET status = 'enqueued', execution_id = ?1, goal_status = 'active',
     goal_turns_used = ?2, goal_turn_limit = ?3
 WHERE loop_run_id = ?4 AND generation = ?5
   AND node_id = ?6 AND item_index = ?7
-  AND status = ?8 AND task_run_id = ?9
+  AND status = ?8 AND execution_id = ?9
 `
 
 type UpdateGoalOutputForReentryParams struct {
-	SuccessorTaskRunID sql.NullString `json:"successor_task_run_id"`
-	GoalTurnsUsed      sql.NullInt64  `json:"goal_turns_used"`
-	GoalTurnLimit      sql.NullInt64  `json:"goal_turn_limit"`
-	LoopRunID          string         `json:"loop_run_id"`
-	Generation         int64          `json:"generation"`
-	NodeID             string         `json:"node_id"`
-	ItemIndex          int64          `json:"item_index"`
-	ExpectedStatus     string         `json:"expected_status"`
-	ExpectedTaskRunID  sql.NullString `json:"expected_task_run_id"`
+	SuccessorExecutionID sql.NullString `json:"successor_execution_id"`
+	GoalTurnsUsed        sql.NullInt64  `json:"goal_turns_used"`
+	GoalTurnLimit        sql.NullInt64  `json:"goal_turn_limit"`
+	LoopRunID            string         `json:"loop_run_id"`
+	Generation           int64          `json:"generation"`
+	NodeID               string         `json:"node_id"`
+	ItemIndex            int64          `json:"item_index"`
+	ExpectedStatus       string         `json:"expected_status"`
+	ExpectedExecutionID  sql.NullString `json:"expected_execution_id"`
 }
 
 func (q *Queries) UpdateGoalOutputForReentry(ctx context.Context, arg UpdateGoalOutputForReentryParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateGoalOutputForReentry,
-		arg.SuccessorTaskRunID,
+		arg.SuccessorExecutionID,
 		arg.GoalTurnsUsed,
 		arg.GoalTurnLimit,
 		arg.LoopRunID,
@@ -1048,7 +1048,7 @@ func (q *Queries) UpdateGoalOutputForReentry(ctx context.Context, arg UpdateGoal
 		arg.NodeID,
 		arg.ItemIndex,
 		arg.ExpectedStatus,
-		arg.ExpectedTaskRunID,
+		arg.ExpectedExecutionID,
 	)
 	if err != nil {
 		return 0, err
@@ -1058,7 +1058,7 @@ func (q *Queries) UpdateGoalOutputForReentry(ctx context.Context, arg UpdateGoal
 
 const updateGoalPromptOwnerForReentry = `-- name: UpdateGoalPromptOwnerForReentry :execrows
 UPDATE session_input_queue
-SET task_run_id = ?1, owner_epoch = ?2,
+SET execution_id = ?1, owner_epoch = ?2,
     fence_kind = CASE
       WHEN ?3 = 1 AND fence_kind = 'control-fenced' THEN NULL ELSE fence_kind END,
     fence_disposition = CASE
@@ -1070,24 +1070,24 @@ SET task_run_id = ?1, owner_epoch = ?2,
     updated_at = CAST(?4 AS TEXT)
 WHERE id = ?5 AND loop_run_id = ?6
   AND prompt_id = ?7 AND owner_kind = 'goal'
-  AND owner_epoch = ?8 AND task_run_id = ?9
+  AND owner_epoch = ?8 AND execution_id = ?9
 `
 
 type UpdateGoalPromptOwnerForReentryParams struct {
-	SuccessorTaskRunID string         `json:"successor_task_run_id"`
-	NextOwnerEpoch     sql.NullInt64  `json:"next_owner_epoch"`
-	ClearControlFence  any            `json:"clear_control_fence"`
-	UpdatedAt          string         `json:"updated_at"`
-	ID                 string         `json:"id"`
-	LoopRunID          sql.NullString `json:"loop_run_id"`
-	PromptID           sql.NullString `json:"prompt_id"`
-	ExpectedOwnerEpoch sql.NullInt64  `json:"expected_owner_epoch"`
-	ExpectedTaskRunID  string         `json:"expected_task_run_id"`
+	SuccessorExecutionID string         `json:"successor_execution_id"`
+	NextOwnerEpoch       sql.NullInt64  `json:"next_owner_epoch"`
+	ClearControlFence    any            `json:"clear_control_fence"`
+	UpdatedAt            string         `json:"updated_at"`
+	ID                   string         `json:"id"`
+	LoopRunID            sql.NullString `json:"loop_run_id"`
+	PromptID             sql.NullString `json:"prompt_id"`
+	ExpectedOwnerEpoch   sql.NullInt64  `json:"expected_owner_epoch"`
+	ExpectedExecutionID  string         `json:"expected_execution_id"`
 }
 
 func (q *Queries) UpdateGoalPromptOwnerForReentry(ctx context.Context, arg UpdateGoalPromptOwnerForReentryParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateGoalPromptOwnerForReentry,
-		arg.SuccessorTaskRunID,
+		arg.SuccessorExecutionID,
 		arg.NextOwnerEpoch,
 		arg.ClearControlFence,
 		arg.UpdatedAt,
@@ -1095,7 +1095,7 @@ func (q *Queries) UpdateGoalPromptOwnerForReentry(ctx context.Context, arg Updat
 		arg.LoopRunID,
 		arg.PromptID,
 		arg.ExpectedOwnerEpoch,
-		arg.ExpectedTaskRunID,
+		arg.ExpectedExecutionID,
 	)
 	if err != nil {
 		return 0, err

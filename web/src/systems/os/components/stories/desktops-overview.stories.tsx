@@ -30,13 +30,13 @@ const CONTROL: DesktopOverviewItem = {
   id: "control",
   name: "Main",
   switchShortcut: "⌃1",
-  tabs: [tab("t-main", W.auth, W.tasks, W.terminal), tab("t-dash", W.dash)],
+  tabs: [tab("t-main", W.auth, W.loops, W.terminal), tab("t-dash", W.dash)],
   movableTabCount: 2,
   activeTabId: "t-main",
   activeRoot: split(
     "main",
     "horizontal",
-    [leaf(W.auth), split("side", "vertical", [leaf(W.tasks), leaf(W.terminal)], [0.56, 0.44])],
+    [leaf(W.auth), split("side", "vertical", [leaf(W.loops), leaf(W.terminal)], [0.56, 0.44])],
     [0.55, 0.45]
   ),
 };

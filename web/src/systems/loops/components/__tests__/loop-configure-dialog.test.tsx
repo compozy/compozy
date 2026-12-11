@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMswFetch } from "@/test/msw-fetch";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { LoopConfigureDialog } from "../configure/loop-configure-dialog";
 import { handlers } from "../../mocks";
 import { worktreeHandlers } from "@/systems/workspace/mocks/worktree-handlers";
@@ -80,12 +81,26 @@ function rowSwitch(testId: string) {
 
 describe("LoopConfigureDialog", () => {
   beforeEach(() => {
+    resetProfileViews();
     putBodies = [];
     vi.stubGlobal("fetch", createMswFetch(captureHandlers));
   });
 
   afterEach(() => {
+    resetProfileViews();
     vi.unstubAllGlobals();
+  });
+
+  // The mounted configuration form owns draft isolation across profile switches.
+  it("Should discard a foreign profile's unsaved configuration", () => {
+    setProfileView({ kind: "profile", profile: "engineering" });
+    renderSheet({ config: null });
+    const input = screen.getByTestId("loop-configure-limit-input-iteration_cap");
+    fireEvent.change(input, { target: { value: "80" } });
+    expect(input).toHaveValue(80);
+    act(() => setProfileView({ kind: "profile", profile: "studio" }));
+    expect(screen.getByTestId("loop-configure-limit-input-iteration_cap")).toHaveValue(null);
+    expect(putBodies).toEqual([]);
   });
 
   // Invariant: the dialog's chrome opens at once and the settings arriving fills the SAME dialog.

@@ -1374,14 +1374,11 @@ func TestInstanceReportPromptReservation(t *testing.T) {
 				case "steer":
 					_, _, err = db.PromoteSessionInputToSteer(ctx, main, entry.ID, replacement)
 				case "task-cancel":
-					err = db.withTaskMutationTransactionForTest(
-						ctx,
-						"cancel task input",
-						func(tx *taskMutationTxStore) error {
-							_, err := tx.InvalidateForceRunInputs(ctx, main, now)
-							return err
-						},
-					)
+					var gen int64
+					gen, err = db.AdvanceSessionInputGeneration(ctx, main, now)
+					if err == nil {
+						_, err = db.CancelPendingSessionInputs(ctx, main, gen, now)
+					}
 				case "stop":
 					_, err = db.CancelPendingSessionInputs(ctx, main, entry.SessionGeneration+1, now)
 				}

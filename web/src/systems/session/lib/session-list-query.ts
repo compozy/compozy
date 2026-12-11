@@ -17,6 +17,21 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   // The project filter narrows the aggregate only; sorted so equal filters share a key.
   if (!workspaceId && filters.workspace_ids?.length) {
     normalized.workspace_ids = [...new Set(filters.workspace_ids)].sort();
+    if (filters.workspace_match === "is_not") normalized.workspace_match = "is_not";
+  }
+  // The Filter's facets are population filters applied before the page cut; values sort so
+  // equal filters share a key. `is` is the default match, so only `is_not` is sent.
+  if (filters.kind?.length) {
+    normalized.kind = [...new Set(filters.kind)].sort();
+    if (filters.kind_match === "is_not") normalized.kind_match = "is_not";
+  }
+  if (filters.agents?.length) {
+    normalized.agents = [...new Set(filters.agents)].sort();
+    if (filters.agents_match === "is_not") normalized.agents_match = "is_not";
+  }
+  if (filters.model?.length) {
+    normalized.model = [...new Set(filters.model)].sort();
+    if (filters.model_match === "is_not") normalized.model_match = "is_not";
   }
   // Server-side scoping: a worktree selection filters on the bound worktree id
   // rather than trimming a loaded page client-side.
@@ -27,7 +42,11 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (folder) normalized.folder = folder;
   if (filters.search_fields !== undefined) normalized.search_fields = filters.search_fields;
   if (filters.skip_total !== undefined) normalized.skip_total = filters.skip_total;
-  if (filters.include_ancestors) normalized.include_ancestors = true;
+  if (filters.include_ancestors) {
+    normalized.include_ancestors = true;
+    // `thread` reads every ancestor whatever its state; `matching` is the default.
+    if (filters.ancestor_scope === "thread") normalized.ancestor_scope = "thread";
+  }
   if (filters.include_health !== undefined) {
     normalized.include_health = filters.include_health;
   }
@@ -37,6 +56,8 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (filters.state !== undefined) normalized.state = filters.state;
   if (filters.type !== undefined) normalized.type = filters.type;
   if (agent) normalized.agent = agent;
+  if (filters.annotation_namespace) normalized.annotation_namespace = filters.annotation_namespace;
+  if (filters.annotation_key) normalized.annotation_key = filters.annotation_key;
   const parent = normalizedText(filters.parent);
   const root = normalizedText(filters.root);
   if (parent) normalized.parent = parent;

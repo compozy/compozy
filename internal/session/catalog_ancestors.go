@@ -22,11 +22,11 @@ func (m *Manager) decorateCatalogPage(
 ) error {
 	m.decorateMCPAuthorities(ctx, page.Sessions, nil)
 	if err := m.populateCatalogRelations(
-		ctx, filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches,
+		ctx, filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 	); err != nil {
 		return err
 	}
-	if filter.IncludeAncestors && filter.Sort != ListSortPinned {
+	if filter.IncludeAncestors && (filter.Sort != ListSortPinned || filter.AncestorScope == AncestorScopeThread) {
 		return m.addCatalogAncestors(ctx, filter, query, activeByID, activeMatches, page)
 	}
 	return nil
@@ -45,6 +45,12 @@ func (m *Manager) addCatalogAncestors(
 	for _, row := range page.Sessions {
 		seen[row.ID] = struct{}{}
 	}
+	if filter.ExcludeInstanceMain {
+		query.ExcludeIDs = filter.InstanceMainIDs
+		for _, id := range query.ExcludeIDs {
+			seen[id] = struct{}{}
+		}
+	}
 	ids := missingCatalogParentIDs(page.Sessions, seen)
 	if len(ids) == 0 {
 		return nil
@@ -53,18 +59,21 @@ func (m *Manager) addCatalogAncestors(
 	if !ok {
 		return errors.New("session: catalog ancestor reader is required")
 	}
-	if filter.ExcludeInstanceMain {
-		query.ExcludeIDs = filter.InstanceMainIDs
+	thread := filter.AncestorScope == AncestorScopeThread
+	if thread {
+		filter = filter.threadAncestorQuery()
+		repositoryKeys, defaultBranches := query.RepositoryKeys, query.DefaultBranches
+		query = sessionCatalogPageQuery(filter, nil, query.ExcludeIDs)
+		query.RepositoryKeys, query.DefaultBranches = repositoryKeys, defaultBranches
 	}
 	activeMatchesByID := make(map[string]*store.SessionInfo, len(activeMatches))
-	for index := range activeMatches {
-		row := &activeMatches[index]
-		activeMatchesByID[row.ID] = row
-	}
-	for range maxCatalogAncestorHops {
-		if len(ids) == 0 {
-			break
+	if !thread {
+		for index := range activeMatches {
+			row := &activeMatches[index]
+			activeMatchesByID[row.ID] = row
 		}
+	}
+	for hops := 0; len(ids) != 0 && (thread || hops < maxCatalogAncestorHops); hops++ {
 		durable, err := reader.SessionCatalogAncestors(ctx, query, ids)
 		if err != nil {
 			return fmt.Errorf("session: read catalog ancestors: %w", err)
@@ -74,14 +83,18 @@ func (m *Manager) addCatalogAncestors(
 			return live
 		})
 		for _, id := range ids {
-			if row := activeMatchesByID[id]; row != nil {
+			if thread {
+				if info := activeByID[id]; threadAncestorVisible(info, &filter) {
+					rows = append(rows, sessionCatalogInfoFromRuntime(info))
+				}
+			} else if row := activeMatchesByID[id]; row != nil {
 				rows = append(rows, *row)
 			}
 		}
 		frontier := projectSessionCatalogPage(rows, activeByID)
 		m.decorateMCPAuthorities(ctx, frontier, nil)
 		if err := m.populateCatalogRelations(
-			ctx, filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches,
+			ctx, filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 		); err != nil {
 			return err
 		}
@@ -94,6 +107,31 @@ func (m *Manager) addCatalogAncestors(
 		ids = missingCatalogParentIDs(frontier, seen)
 	}
 	return nil
+}
+
+func threadAncestorVisible(info *Info, scope *ListQuery) bool {
+	return catalogRelationVisible(info, *scope) && scope.MatchesWorkspaceFacet(info.WorkspaceID) &&
+		!isInternalVerificationSession(info)
+}
+
+func (query *ListQuery) threadAncestorQuery() ListQuery {
+	scope := ListQuery{
+		ReadScope:           query.ReadScope,
+		WorkspaceID:         query.WorkspaceID,
+		WorkspaceIDs:        query.CatalogWorkspaceIDs(),
+		AllWorkspaces:       query.AllWorkspaces,
+		Sort:                ListSortRecent,
+		ExcludeInstanceMain: query.ExcludeInstanceMain,
+		InstanceMainIDs:     query.InstanceMainIDs,
+	}
+	if query.Facets != nil && query.Facets.WorkspaceMatch == store.SessionFacetIsNot {
+		scope.Facets = &store.SessionListFacets{
+			WorkspaceScopeIDs: scope.WorkspaceIDs,
+			WorkspaceMatch:    query.Facets.WorkspaceMatch,
+		}
+		scope.WorkspaceIDs = query.WorkspaceIDs
+	}
+	return scope
 }
 
 func missingCatalogParentIDs(frontier []*Info, seen map[string]struct{}) []string {

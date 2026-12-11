@@ -23,6 +23,9 @@ func RefuseLegacyDatabaseAtPath(ctx context.Context, path string, stream Migrati
 	if err != nil {
 		return fmt.Errorf("store: stat sqlite database %q before migration refusal: %w", path, err)
 	}
+	if info.Size() == 0 {
+		return nil
+	}
 	if err := validateSQLiteDatabaseHeader(path, info.Size()); err != nil {
 		return err
 	}

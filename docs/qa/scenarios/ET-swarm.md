@@ -1,0 +1,175 @@
+---
+id: ET-swarm
+area: ET
+title: Run and recover a swarm from the transcript and CLI
+persona: Ada
+journey: J-extension-kit-lifecycle
+expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state.
+entry_points: /swarm in a session transcript, compozy tool invoke ext__swarm__status -o json, compozy extension disable and enable
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
+---
+
+1. In a Git-backed workspace, create a session on an agent whose tool list
+   omits the Swarm tools. Send `/swarm Migrate the billing pages to the new
+   table`. Verify that the first lead turn can call start, plan and add.
+2. Add `invoices` and `receipts` with separate working copies. Record the
+   session IDs, branch names and brief numbers. Verify that each member's
+   first prompt contains its assignment brief. Have `invoices` commit one
+   file. Have both members post progress and call done.
+3. Have `receipts` post a `blocked` message with `@invoices` before it reports
+   done. Inspect `blocked_on` with the status tool and check that there is no
+   new operator question.
+4. Verify the lead wakes to read the feed. Land the invoices branch in the
+   lead's checkout. Retire both members and finish via the lead, then inspect
+   status with the CLI. Expect `finished`, two finished assignments, zero
+   outstanding wakes, archived member sessions, and no kept working copies.
+   Verify the invoice file exists in the lead checkout and the invoices
+   working copy path is gone.
+5. Start another swarm. Stop its lead with normal session controls. Verify
+   the swarm pauses and holds a member mention. Prompt the lead and confirm
+   the swarm stays paused until an explicit resume. Archive the lead and
+   verify the swarm remains paused and its members stay available.
+6. Start a new swarm and note its roster, latest message and read cursors.
+   Disable Swarm and verify that the member sessions remain available and
+   the command disappears. Re-enable the extension, verify the same swarm
+   and feed, and send a fresh mention. Repeat the preservation check after
+   a daemon restart.
+7. Set `stall_minutes` to 1 with `ext__swarm__settings` before you create a
+   new swarm. Leave the lead and members standing by. Verify one lead notice
+   after one quiet interval, then verify `stalled: true` after another. Start a
+   member turn and verify the flag clears.
+
+8. In a fresh lead session, start a swarm with the right region empty. Verify
+   that Swarm opens automatically once. Close it, trigger a member question,
+   and verify the count appears without reopening the panel. Open Swarm, compare
+   the header and Overview counts with `status.counts.needs_operator`, and
+   answer the member in Overview. Verify the count clears.
+9. Inspect assignment groups and the receipts blocker from step 3 in Overview.
+   Pause and resume from the header. Verify the menu order and confirmation
+   copy. Set and remove a token limit from Limits. Finish with a summary, then
+   start another swarm in that lead session and select the finished swarm by
+   its title. Verify that the summary and assignments remain readable and that
+   live controls are absent.
+10. Open Messages while members post. Verify the day divider and message
+    numbers, then combine a member filter, a kind filter, and a search.
+    Inspect a citation outside the loaded window, load earlier messages to
+    the start, and return to the newest. At the start, verify that **Load earlier**
+    disappears when the earliest message arrives. Change filters and select a
+    range in quick succession and verify the feed and navigation reflect the
+    final selection without a reload. Navigate the position rail by pointer
+    and keyboard, including the unread tick and a preview tooltip. Mark the
+    feed read, reopen it, and verify the unread count only includes later
+    messages. Pause, send a message to a group, and verify the composer explains that
+    wakes are held. Resume and check delivery. Finish and check that the
+    composer disappears while the feed stays readable.
+11. In Members, verify the urgency sections and their shared filter legend.
+    Expand a member's helpers, then switch to Grid. Pin and inspect a live
+    avatar and a cell in Previous members with the keyboard. Open the brief,
+    check the worktree and usage details, and send a message to the member.
+    Confirm Stop turn and verify the member stands by and remains in the
+    roster. Change its runtime and verify the next turn uses the selection
+    and that Messages records the change. Retire the member, then verify
+    it appears under the folded Previous members group.
+
+12. In an open swarm, have one member complete two turns between reconciliation
+    checks and mention another member in each turn. In **Activity**, verify
+    that the lead is first, both turn spans are present, and the graph and
+    table count two mentions in that direction. Scrub between the mentions,
+    verify the count drops to one, and select the link to inspect the matching
+    messages below the graph. Switch to **Table** and verify the same selection
+    and message sheet. Close the sheet and return to **Live**.
+    Retire a member that exchanged mentions. Scrub to before retirement and
+    verify its lane and edges return. Scrub past retirement and check that it
+    leaves the active lanes and graph.
+13. Post two different-sized captures in one series and a single capture in a
+    second series. In **Progress**, verify oldest-to-newest order, compare the
+    two images with the pointer and arrow keys, and check the size notice.
+    Verify the single capture has no Compare control. Open **Full size**,
+    step to the earlier image, and follow its message number into **Messages**.
+    With history spanning several windows, open **Overview** and switch to
+    **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
+    and verify that adjacent windows remain accessible.
+14. With a child-create fixture, write a staged change in a new checkout and
+    fail session acceptance. Verify the checkout and change remain and the
+    host reports the path. After clearing the change, verify that the owner
+    can remove the abandoned checkout by ID and a different extension cannot.
+15. Open two panels for the same swarm and change a member's state. Verify
+    both update and that each keeps its own selection. With enough data to
+    exceed the panel budget, verify the panel and CLI read return a smaller
+    tree with a size notice. Open a reduced tab and verify it receives
+    priority for the available space. Drop a patch response and verify the
+    next successful update sends a full tree.
+16. Move a lead out of the original workspace or profile and verify the
+    swarm pauses with its roster intact. Verify the message explains the
+    absent lead. Archive a lead and verify `lead_archived`, with no member
+    or working copy removed. Unarchive it and resume the same swarm.
+    Confirm that a scoped deletion of the lead also preserves the roster
+    until the operator finishes the swarm explicitly.
+17. Interrupt a wake batch after its message commits. Verify each delivered
+    wake still has its receipt and the next reconciliation retries the abandoned
+    reservations with that same identity. Verify the lead is notified when
+    delivery remains lost. Post a new mention to retry a lost wake. Read a
+    message while its wake is queued, then post a second mention. Verify
+    that the queued wake or a successor still covers the unread mention.
+18. Start stopping a roster while a member is admitting its first turn.
+    Verify Stop includes that member. When a member is missing from the
+    catalog, verify Stop returns a warning. If one member fails to stop
+    during Finish, verify the remaining members stop and retire and that
+    the failed member remains visible as retiring until a retry succeeds.
+19. Post an image from a member's working copy while another member reads
+    the feed. Verify the read completes and that a rejected post leaves no
+    accessible capture. Open an older message that exceeds the read budget
+    and verify the returned sequence can be passed as `after`.
+20. Reconcile an orphan member with an owned checkout whose commits are
+    integrated. Verify guarded removal uses the parent's landing checkout.
+    Repeat with a shared or unmerged checkout and verify it is retained.
+21. Queue several refreshes for two open panels while a member works.
+    Verify the panels catch up without losing their own selection, and that
+    Status reports the persisted snapshot without changing the swarm.
+22. Start a swarm from a lead with earlier token usage. Verify the limit
+    counts usage from the moment each session joined. If one provider gives
+    no usage data, verify Status reports incomplete usage and the feed warns
+    once. Wakes pause when known usage reaches the limit. Finish the swarm,
+    use the lead session for unrelated work, and verify those later tokens
+    are excluded when rebuilding finished history.
+
+23. Finish one swarm, leave another open, and pause a third in a disposable
+    profile. Verify finished history survives with default settings. Set
+    `finished_retention_days` and advance the clock past the grace period.
+    Verify that disabling retention or increasing its duration after a
+    sweep finds a candidate preserves that history. Re-enable the original
+    period and let the grace period elapse. Verify only the finished swarm expires, its unshared captures are removed, and shared
+    captures stay readable. Page through the list and try adding a new
+    member when the lifetime cap has been reached.
+24. Simulate a failed integrity check in a disposable Swarm store. Verify
+    status, list, and the panel report read-only. Use Stop and confirm it
+    stops annotated members without trying to update the damaged store.
+25. Restart with a Swarm store owned by a non-default profile. Verify its
+    pending recovery runs before calling any tools in that profile, even
+    with the default profile's extension disabled. Verify a crash in one
+    profile leaves the other profile's panel stream open.
+26. Search for an old message using a phrase, then select older and newer
+    pages in the lead's history selector. Verify a large first feed item
+    remains selectable within the frame budget. When Finish is interrupted,
+    verify **Stop sessions** can still stop a member in retirement.
+27. Queue a wake for a stopped or Later session and resume the swarm.
+    Verify Resume completes without duplicating the queued wake. Verify a
+    different member's stable refusal still reaches the lead. Stop an
+    idle-released member as the operator and confirm another member's
+    mention leaves it stopped.
+28. Open a session-owned terminal from a member, record its process and
+    retire the member after landing its work. Verify the process stops
+    before the checkout is removed and the merged Swarm branch disappears.
+    Repeat with an unmerged checkout and verify the checkout and branch stay.
+
+S26 owns the integrated walk and evidence. E2E-002 in
+`web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,
+Resume, operator message, Stop turn and Retire parts of steps 9 to 11. It does
+not replace the live walk.

@@ -261,7 +261,7 @@ export const RunningMenuOpen: Story = {
     <div className="min-h-dvh bg-canvas p-6">
       <Eyebrow className="text-brand-strong">Node row menu — running</Eyebrow>
       <p className="mt-1 mb-4 text-small-body text-muted-foreground">
-        Nothing is parked, so no resume is offered; nothing was set aside, so no requeue.
+        Nothing is parked, so no resume is offered; nothing needs a decision, so no requeue.
       </p>
       <div className="max-w-md">
         <MenuCase caption="running" node={RUNNING} />

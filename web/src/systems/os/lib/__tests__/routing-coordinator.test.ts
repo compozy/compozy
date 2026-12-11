@@ -319,19 +319,19 @@ function createBridgedCoordinator(
       }
     },
   });
-  // Tasks' preload can be held open, so a filter can change while the coordinator's write loads.
+  // Vault' preload can be held open, so a filter can change while the coordinator's write loads.
   const tasksLoad: { held: Promise<void> | null } = { held: null };
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       createRoute({
         getParentRoute: () => rootRoute,
-        path: "/tasks",
+        path: "/vault",
         loader: () => tasksLoad.held ?? undefined,
       }),
       createRoute({ getParentRoute: () => rootRoute, path: "/settings" }),
       sessionRoute,
     ]),
-    history: createMemoryHistory({ initialEntries: ["/tasks"] }),
+    history: createMemoryHistory({ initialEntries: ["/vault"] }),
   });
   const store = createStore(initialWindows);
   const entries = new RoutingEntryLedger();
@@ -355,8 +355,8 @@ function createBridgedCoordinator(
     store,
     currentKey: () => router.history.location.state.__TSR_key ?? null,
     lastPushKey: () => pushed.at(-1) ?? null,
-    /** Holds every Tasks load until the returned release. */
-    holdTasks: () => {
+    /** Holds every Vault load until the returned release. */
+    holdVault: () => {
       let release: () => void = () => undefined;
       tasksLoad.held = new Promise<void>(resolve => {
         release = resolve;
@@ -405,15 +405,15 @@ describe("RoutingCoordinator", () => {
   it("Should hold a deep link until hydration then reconcile it without writing history", () => {
     const { coordinator, router, store } = createCoordinator();
 
-    coordinator.reportRouteMatch(route("/tasks/task-42"));
+    coordinator.reportRouteMatch(route("/vault/task-42"));
     expect(store.spies.openOrFocus).not.toHaveBeenCalled();
 
     coordinator.completeHydration();
 
     expect(store.spies.openOrFocus).toHaveBeenCalledWith({
-      app: "tasks",
+      app: "vault",
       instanceKey: undefined,
-      route: route("/tasks/task-42"),
+      route: route("/vault/task-42"),
     });
     expect(router.navigate).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
@@ -421,7 +421,7 @@ describe("RoutingCoordinator", () => {
 
   it("Should preserve initial route intent through workspace binding and consume it once", () => {
     const { coordinator, router, store } = createCoordinator();
-    const deepLink = route("/tasks/task-42", { panel: "activity" });
+    const deepLink = route("/vault/task-42", { panel: "activity" });
 
     coordinator.reportRouteMatch(deepLink);
     coordinator.beginWorkspaceSwitch();
@@ -429,7 +429,7 @@ describe("RoutingCoordinator", () => {
 
     expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
     expect(store.spies.openOrFocus).toHaveBeenCalledWith({
-      app: "tasks",
+      app: "vault",
       instanceKey: undefined,
       route: deepLink,
     });
@@ -444,22 +444,22 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should reconcile an existing route and focus through one semantic transition", () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
 
-    coordinator.reportRouteMatch(route("/tasks/task-42"));
+    coordinator.reportRouteMatch(route("/vault/task-42"));
 
     expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
     expect(store.spies.openOrFocus).toHaveBeenCalledWith({
-      app: "tasks",
+      app: "vault",
       instanceKey: undefined,
-      route: route("/tasks/task-42"),
+      route: route("/vault/task-42"),
     });
-    expect(store.getState().focusedId).toBe(tasks.id);
-    expect(store.getState().windows[tasks.id]?.route).toEqual(route("/tasks/task-42"));
+    expect(store.getState().focusedId).toBe(vault.id);
+    expect(store.getState().windows[vault.id]?.route).toEqual(route("/vault/task-42"));
     expect(store.spies.focusWindow).not.toHaveBeenCalled();
     expect(store.spies.navigateWindow).not.toHaveBeenCalled();
     expect(router.navigate).not.toHaveBeenCalled();
@@ -480,18 +480,18 @@ describe("RoutingCoordinator", () => {
     );
   });
 
-  it("[UT-042] Should reconcile a Tasks deep link through the most-recently-focused instance", () => {
-    const older = windowFixture("tasks", "/tasks", null, "w-tasks-older");
-    const mostRecent = windowFixture("tasks", "/tasks", null, "w-tasks-most-recent");
+  it("[UT-042] Should reconcile a Vault deep link through the most-recently-focused instance", () => {
+    const older = windowFixture("vault", "/vault", null, "w-vault-older");
+    const mostRecent = windowFixture("vault", "/vault", null, "w-vault-most-recent");
     const { coordinator, router, store } = createCoordinator([older, mostRecent]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
-    const deepLink = route("/tasks/task-42", { view: "board" });
+    const deepLink = route("/vault/task-42", { view: "board" });
 
     coordinator.reportRouteMatch(deepLink);
 
     expect(store.spies.openOrFocus).toHaveBeenCalledWith({
-      app: "tasks",
+      app: "vault",
       instanceKey: undefined,
       route: deepLink,
     });
@@ -503,39 +503,39 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should keep an accepted route intent authoritative until reconciliation completes", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     store.deferLifecycle();
 
-    coordinator.reportRouteMatch(route("/tasks/task-42"));
+    coordinator.reportRouteMatch(route("/vault/task-42"));
     coordinator.reportAuthoritativeState();
-    coordinator.reportRouteMatch(route("/tasks/task-42"));
+    coordinator.reportRouteMatch(route("/vault/task-42"));
 
     expect(router.replace).not.toHaveBeenCalled();
     expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
 
     store.settleLifecycle(true);
-    await vi.waitFor(() => expect(store.getState().focusedId).toBe(tasks.id));
+    await vi.waitFor(() => expect(store.getState().focusedId).toBe(vault.id));
 
     expect(router.replace).not.toHaveBeenCalled();
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
   it("Should preserve an unavailable route intent for authoritative recovery", () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     store.openOrFocus.mockReturnValueOnce({
-      windowId: tasks.id,
+      windowId: vault.id,
       accepted: false,
       completion: Promise.resolve(false),
     });
-    const deepLink = route("/tasks/task-42");
+    const deepLink = route("/vault/task-42");
 
     coordinator.reportRouteMatch(deepLink);
 
@@ -642,7 +642,7 @@ describe("RoutingCoordinator", () => {
 
   it("Should leave an empty desktop alone when the desktop URL lands while Home lives on another desktop", () => {
     const elsewhere = { ...windowFixture("dashboard", "/"), desktopId: "desktop:other" };
-    const focusedHere = windowFixture("tasks", "/tasks");
+    const focusedHere = windowFixture("vault", "/vault");
     const { coordinator, store } = createCoordinator([elsewhere, focusedHere]);
     coordinator.completeHydration();
 
@@ -656,8 +656,8 @@ describe("RoutingCoordinator", () => {
 
   it("Should still focus Home for the desktop URL when it lives on the active desktop", async () => {
     const home = windowFixture("dashboard", "/");
-    const tasks = windowFixture("tasks", "/tasks");
-    const { coordinator, store } = createCoordinator([home, tasks]);
+    const vault = windowFixture("vault", "/vault");
+    const { coordinator, store } = createCoordinator([home, vault]);
     coordinator.completeHydration();
 
     coordinator.reportRouteMatch(route("/"));
@@ -679,10 +679,10 @@ describe("RoutingCoordinator", () => {
 
   it("Should write one entry when a frame shows an open-or-focus before it settles [#1655]", async () => {
     const files = windowFixture("files", "/files/project-a");
-    const tasks = windowFixture("tasks", "/tasks");
-    const { coordinator, router, store, history } = createCoordinator([files, tasks]);
+    const vault = windowFixture("vault", "/vault");
+    const { coordinator, router, store, history } = createCoordinator([files, vault]);
     coordinator.completeHydration();
-    coordinator.reportRouteMatch(tasks.route, history.current());
+    coordinator.reportRouteMatch(vault.route, history.current());
     const tasksEntry = history.current();
     vi.mocked(router.replace).mockClear();
     store.deferLifecycle();
@@ -700,12 +700,12 @@ describe("RoutingCoordinator", () => {
     expect(router.navigate).toHaveBeenCalledWith(files.route);
     expect(router.replace).not.toHaveBeenCalled();
 
-    // One Back returns to Tasks.
+    // One Back returns to Vault.
     store.resumeLifecycle();
     coordinator.reportRouteMatch(files.route, history.current());
     expect(history.back()).toBe(tasksEntry);
-    coordinator.reportRouteMatch(tasks.route, tasksEntry);
-    await vi.waitFor(() => expect(store.getState().focusedId).toBe(tasks.id));
+    coordinator.reportRouteMatch(vault.route, tasksEntry);
+    await vi.waitFor(() => expect(store.getState().focusedId).toBe(vault.id));
   });
 
   it("Should write nothing when an open-or-focus names the focused, shown window the URL names [#1655]", async () => {
@@ -722,18 +722,18 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should hand the keyboard only to focus changes this client asked for [#1655]", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
     const agents = windowFixture("agents", "/agents");
-    const { coordinator, store, history } = createCoordinator([tasks, settings, agents]);
+    const { coordinator, store, history } = createCoordinator([vault, settings, agents]);
     coordinator.completeHydration();
     const originalRequest = coordinator.keyboardFocus.request;
     const request = vi.spyOn(coordinator.keyboardFocus, "request");
 
     // A pane's pointer or focus activation keeps the focus the click gave.
-    await coordinator.userFocus(tasks.id);
+    await coordinator.userFocus(vault.id);
     const tasksEntry = history.current();
-    coordinator.reportRouteMatch(tasks.route, tasksEntry);
+    coordinator.reportRouteMatch(vault.route, tasksEntry);
     // Another client or the CLI focuses Settings: the marker moves, the caret stays.
     store.setAuthoritativeFocus(settings.id);
     coordinator.reportAuthoritativeState();
@@ -765,8 +765,8 @@ describe("RoutingCoordinator", () => {
 
   it("Should hand the keyboard to the window an open recovered onto [#1655]", async () => {
     const files = windowFixture("files", "/files/project-a");
-    const tasks = windowFixture("tasks", "/tasks");
-    const { coordinator, store } = createCoordinator([files, tasks]);
+    const vault = windowFixture("vault", "/vault");
+    const { coordinator, store } = createCoordinator([files, vault]);
     coordinator.completeHydration();
     const request = vi.spyOn(coordinator.keyboardFocus, "request");
     // Another client opened Files first; the conflict retry focuses that window instead and the
@@ -793,8 +793,8 @@ describe("RoutingCoordinator", () => {
   it("Should not hand the keyboard to a window a foreign focus moved to during an open [#1655]", async () => {
     const files = windowFixture("files", "/files/project-a", "project-a");
     const other = windowFixture("files", "/files/project-b", "project-b");
-    const tasks = windowFixture("tasks", "/tasks");
-    const { coordinator, store } = createCoordinator([files, other, tasks]);
+    const vault = windowFixture("vault", "/vault");
+    const { coordinator, store } = createCoordinator([files, other, vault]);
     coordinator.completeHydration();
     const request = vi.spyOn(coordinator.keyboardFocus, "request");
     store.deferLifecycle();
@@ -812,12 +812,12 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should keep a navigation's first keyboard mark when the router reports it again [#1655]", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, store, history } = createCoordinator([tasks, settings]);
+    const { coordinator, store, history } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
-    await coordinator.userFocus(tasks.id);
-    coordinator.reportRouteMatch(tasks.route, history.current());
+    await coordinator.userFocus(vault.id);
+    coordinator.reportRouteMatch(vault.route, history.current());
     const originalRequest = coordinator.keyboardFocus.request;
     const request = vi.spyOn(coordinator.keyboardFocus, "request");
     const requested = createDeferred<void>();
@@ -968,48 +968,48 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should let a link route own the single focus transition and history write", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
 
-    await coordinator.userFocus(tasks.id, { viaLink: true });
+    await coordinator.userFocus(vault.id, { viaLink: true });
 
     expect(store.spies.focusWindow).not.toHaveBeenCalled();
     expect(store.getState().focusedId).toBe(settings.id);
 
-    coordinator.reportRouteMatch(route("/tasks/task-42"));
+    coordinator.reportRouteMatch(route("/vault/task-42"));
 
     expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
-    expect(store.getState().focusedId).toBe(tasks.id);
-    expect(store.getState().windows[tasks.id]?.route).toEqual(route("/tasks/task-42"));
+    expect(store.getState().focusedId).toBe(vault.id);
+    expect(store.getState().windows[vault.id]?.route).toEqual(route("/vault/task-42"));
     expect(router.navigate).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("Should activate a focused window when it is hidden in an inactive tab", async () => {
     const agents = { ...windowFixture("agents", "/agents"), tabActive: true, shown: true };
-    const tasks = { ...windowFixture("tasks", "/tasks"), tabActive: false, shown: false };
-    const { coordinator, router, store } = createCoordinator([agents, tasks]);
+    const vault = { ...windowFixture("vault", "/vault"), tabActive: false, shown: false };
+    const { coordinator, router, store } = createCoordinator([agents, vault]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
 
-    await expect(coordinator.userFocus(tasks.id)).resolves.toBe(true);
+    await expect(coordinator.userFocus(vault.id)).resolves.toBe(true);
 
     expect(store.spies.focusWindow).toHaveBeenCalledOnce();
-    expect(store.spies.focusWindow).toHaveBeenCalledWith(tasks.id, { replaceable: true });
+    expect(store.spies.focusWindow).toHaveBeenCalledWith(vault.id, { replaceable: true });
     expect(router.navigate).toHaveBeenCalledOnce();
-    expect(router.navigate).toHaveBeenCalledWith(tasks.route);
+    expect(router.navigate).toHaveBeenCalledWith(vault.route);
   });
 
   it("Should replace once when authoritative focus moves to a different route", () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.reportRouteMatch(settings.route);
     coordinator.completeHydration();
-    const authoritativeRoute = route("/tasks/task-42", {
+    const authoritativeRoute = route("/vault/task-42", {
       panel: "activity",
       filters: { owner: "me", state: "open" },
     });
@@ -1019,7 +1019,7 @@ describe("RoutingCoordinator", () => {
 
     expect(router.replace).not.toHaveBeenCalled();
 
-    store.setAuthoritativeFocus(tasks.id, authoritativeRoute);
+    store.setAuthoritativeFocus(vault.id, authoritativeRoute);
     store.setClientConnected(false);
     coordinator.reportAuthoritativeState();
 
@@ -1034,8 +1034,8 @@ describe("RoutingCoordinator", () => {
     expect(router.navigate).not.toHaveBeenCalled();
 
     store.setAuthoritativeFocus(
-      tasks.id,
-      route("/tasks/task-42", {
+      vault.id,
+      route("/vault/task-42", {
         filters: { state: "open", owner: "me" },
         panel: "activity",
       })
@@ -1046,13 +1046,13 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should keep a held decision route through hydration and authoritative focus", () => {
-    const tasks = windowFixture("tasks", "/tasks");
-    const { coordinator, router, store } = createCoordinator([tasks]);
+    const vault = windowFixture("vault", "/vault");
+    const { coordinator, router, store } = createCoordinator([vault]);
     const decision = route("/agents/general/sessions/sess-1", { workspaceSwitch: "confirm" });
 
     coordinator.holdRoute(decision);
     coordinator.completeHydration();
-    store.setAuthoritativeFocus(tasks.id, tasks.route);
+    store.setAuthoritativeFocus(vault.id, vault.route);
     coordinator.reportAuthoritativeState();
 
     expect(router.replace).not.toHaveBeenCalled();
@@ -1063,7 +1063,7 @@ describe("RoutingCoordinator", () => {
     coordinator.reportAuthoritativeState();
 
     expect(router.replace).toHaveBeenCalledOnce();
-    expect(router.replace).toHaveBeenCalledWith(tasks.route);
+    expect(router.replace).toHaveBeenCalledWith(vault.route);
   });
 
   it.each([
@@ -1072,9 +1072,9 @@ describe("RoutingCoordinator", () => {
       invoke: (coordinator: RoutingCoordinator, id: string) => coordinator.userClose(id),
     },
   ])("Should navigate after the authoritative $action confirmation", async ({ invoke }) => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
     store.deferLifecycle();
 
@@ -1086,7 +1086,7 @@ describe("RoutingCoordinator", () => {
     await pending;
 
     expect(router.navigate).toHaveBeenCalledOnce();
-    expect(router.navigate).toHaveBeenCalledWith(tasks.route);
+    expect(router.navigate).toHaveBeenCalledWith(vault.route);
   });
 
   it("Should keep history unchanged when a close command is rejected", async () => {
@@ -1117,20 +1117,20 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should defer focus history until the semantic command completes", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, settings]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     store.deferLifecycle();
 
-    const pending = coordinator.userFocus(tasks.id);
+    const pending = coordinator.userFocus(vault.id);
 
     expect(router.navigate).not.toHaveBeenCalled();
     store.settleLifecycle(true);
     await expect(pending).resolves.toBe(true);
     expect(router.navigate).toHaveBeenCalledOnce();
-    expect(router.navigate).toHaveBeenCalledWith(tasks.route);
+    expect(router.navigate).toHaveBeenCalledWith(vault.route);
   });
 
   /** Activations whose focus completes only when the test settles it, in dispatch order. */
@@ -1148,50 +1148,50 @@ describe("RoutingCoordinator", () => {
   it.each([
     // A pane activates on pointer-down and again on focus: the first is replaced, the daemon
     // answers the repeat unapplied because the window is already focused.
-    { burst: "A, A", ids: ["w-tasks", "w-tasks"], answers: [false, false] },
-    { burst: "A, A with the first refused", ids: ["w-tasks", "w-tasks"], answers: [false, true] },
+    { burst: "A, A", ids: ["w-vault", "w-vault"], answers: [false, false] },
+    { burst: "A, A with the first refused", ids: ["w-vault", "w-vault"], answers: [false, true] },
     // B is dropped before it is sent; the second A is a repeat at the daemon.
-    { burst: "A, B, A", ids: ["w-tasks", "w-settings", "w-tasks"], answers: [false, false, false] },
+    { burst: "A, B, A", ids: ["w-vault", "w-settings", "w-vault"], answers: [false, false, false] },
     // B was sent and replaced; the second A moves the daemon back.
     {
       burst: "A, B, A with B sent",
-      ids: ["w-tasks", "w-settings", "w-tasks"],
+      ids: ["w-vault", "w-settings", "w-vault"],
       answers: [false, false, true],
     },
   ])(
     "Should write one entry for a burst ($burst) that ends on its window [R9-01]",
     async ({ ids, answers }) => {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const settings = windowFixture("settings", "/settings/general");
       const agents = windowFixture("agents", "/agents");
-      const { coordinator, router, store } = createCoordinator([tasks, settings, agents]);
+      const { coordinator, router, store } = createCoordinator([vault, settings, agents]);
       coordinator.completeHydration();
       vi.mocked(router.replace).mockClear();
       const settles = deferFocusCompletions(store);
 
       const activations = ids.map(id => coordinator.userFocus(id));
-      // The stream reports the daemon focusing Tasks while the burst is still in flight.
-      store.setAuthoritativeFocus(tasks.id);
+      // The stream reports the daemon focusing Vault while the burst is still in flight.
+      store.setAuthoritativeFocus(vault.id);
       coordinator.reportAuthoritativeState();
       answers.forEach((applied, index) => settles[index]!(applied));
       await Promise.all(activations);
 
       expect(router.navigate).toHaveBeenCalledOnce();
-      expect(router.navigate).toHaveBeenCalledWith(tasks.route);
+      expect(router.navigate).toHaveBeenCalledWith(vault.route);
       expect(router.replace).not.toHaveBeenCalled();
       await expect(activations.at(-1)!).resolves.toBe(true);
     }
   );
 
   it("Should write nothing for a burst that leaves focus where it was [R9-01]", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const agents = windowFixture("agents", "/agents");
-    const { coordinator, router, store } = createCoordinator([tasks, agents]);
+    const { coordinator, router, store } = createCoordinator([vault, agents]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     const settles = deferFocusCompletions(store);
 
-    const activations = [coordinator.userFocus(tasks.id), coordinator.userFocus(tasks.id)];
+    const activations = [coordinator.userFocus(vault.id), coordinator.userFocus(vault.id)];
     for (const settle of settles) settle(false);
 
     await expect(Promise.all(activations)).resolves.toEqual([false, false]);
@@ -1202,33 +1202,33 @@ describe("RoutingCoordinator", () => {
 
   it("Should write nothing when an activation re-activates the focused, shown window", async () => {
     const agents = windowFixture("agents", "/agents");
-    const tasks = { ...windowFixture("tasks", "/tasks"), tabActive: true, shown: true };
-    const { coordinator, router, store } = createCoordinator([agents, tasks]);
+    const vault = { ...windowFixture("vault", "/vault"), tabActive: true, shown: true };
+    const { coordinator, router, store } = createCoordinator([agents, vault]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     const settles = deferFocusCompletions(store);
 
     // A session row or dock item for the window the operator is on.
-    const activation = coordinator.userActivateWindow(tasks.id);
+    const activation = coordinator.userActivateWindow(vault.id);
     // The daemon answers unapplied: the window is already focused.
     settles[0]!(false);
 
     await expect(activation).resolves.toBe(true);
-    expect(store.getState().focusedId).toBe(tasks.id);
+    expect(store.getState().focusedId).toBe(vault.id);
     expect(router.navigate).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("Should leave the entry of a workspace switch to the switch when an activation from the workspace it left settles", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const agents = windowFixture("agents", "/agents");
     const settings = windowFixture("settings", "/settings/general");
-    const { coordinator, router, store } = createCoordinator([tasks, agents, settings]);
+    const { coordinator, router, store } = createCoordinator([vault, agents, settings]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     const settles = deferFocusCompletions(store);
 
-    const activation = coordinator.userFocus(tasks.id);
+    const activation = coordinator.userFocus(vault.id);
     // The workspace switches while the focus is in flight; the target workspace focuses Agents.
     coordinator.beginWorkspaceSwitch();
     store.setAuthoritativeFocus(agents.id);
@@ -1244,15 +1244,15 @@ describe("RoutingCoordinator", () => {
   });
 
   it("Should push where another source moved this client during an activation, keeping the entry before it [R9-02]", async () => {
-    const tasks = windowFixture("tasks", "/tasks");
+    const vault = windowFixture("vault", "/vault");
     const settings = windowFixture("settings", "/settings/general");
     const agents = windowFixture("agents", "/agents");
-    const { coordinator, router, store } = createCoordinator([tasks, settings, agents]);
+    const { coordinator, router, store } = createCoordinator([vault, settings, agents]);
     coordinator.completeHydration();
     vi.mocked(router.replace).mockClear();
     const settles = deferFocusCompletions(store);
 
-    const activation = coordinator.userFocus(tasks.id);
+    const activation = coordinator.userFocus(vault.id);
     // A held view adopted mid-flight: another source focused Settings, and this focus then fails.
     store.setAuthoritativeFocus(settings.id);
     coordinator.reportAuthoritativeState();
@@ -1263,6 +1263,51 @@ describe("RoutingCoordinator", () => {
     expect(router.navigate).toHaveBeenCalledOnce();
     expect(router.navigate).toHaveBeenCalledWith(settings.route);
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  // Invariant: a replacement from another surface retargets only its computer-qualified source.
+  // Owner: OS window routing. Suite: routing coordinator.
+  it("Should use the open remote source window for a replacement", async () => {
+    const focused = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
+    const source = windowFixture("session", "/agents/coder/sessions/sess-a", "cmp_remote:sess-a");
+    const { coordinator, store } = createCoordinator([source, focused]);
+    coordinator.completeHydration();
+    const target = {
+      pathname: "/agents/coder/sessions/sess-b",
+      search: { computer: "cmp_remote", workspace: "@user" },
+    };
+
+    await expect(
+      coordinator.userOpenCreatedSession({
+        app: "session",
+        instanceKey: "cmp_remote:sess-b",
+        replaceSessionInstanceKey: "cmp_remote:sess-a",
+        route: target,
+      })
+    ).resolves.toBe(source.id);
+    expect(store.spies.retargetWindow).toHaveBeenCalledExactlyOnceWith(
+      source.id,
+      "cmp_remote:sess-b",
+      target
+    );
+    expect(store.spies.openOrFocus).not.toHaveBeenCalled();
+    expect(store.getState().windows[focused.id]?.instanceKey).toBe("sess-a");
+  });
+
+  it("Should open the replacement without reusing an unrelated session window", async () => {
+    const unrelated = windowFixture("session", "/agents/coder/sessions/unrelated", "unrelated");
+    const { coordinator, store } = createCoordinator([unrelated]);
+    coordinator.completeHydration();
+
+    await coordinator.userOpenCreatedSession({
+      app: "session",
+      instanceKey: "sess-b",
+      replaceSessionInstanceKey: "sess-a",
+      route: route("/agents/coder/sessions/sess-b"),
+    });
+    expect(store.spies.retargetWindow).not.toHaveBeenCalled();
+    expect(store.getState().windows[unrelated.id]?.instanceKey).toBe("unrelated");
+    expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
   });
 
   it("Should retarget the current window in place with one history write", async () => {
@@ -1474,9 +1519,9 @@ describe("RoutingCoordinator", () => {
     });
 
     it("Should select the new session in the focused Session window and keep it focused", async () => {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const focused = sessionWindow("sess-a");
-      const { coordinator, router, store } = createCoordinator([tasks, focused]);
+      const { coordinator, router, store } = createCoordinator([vault, focused]);
       coordinator.completeHydration();
       vi.mocked(router.replace).mockClear();
 
@@ -1501,8 +1546,8 @@ describe("RoutingCoordinator", () => {
       "Should bring a %s unfocused Session window forward with the new session",
       async (_label, shown) => {
         const session = sessionWindow("sess-a", { shown, tabActive: shown });
-        const tasks = windowFixture("tasks", "/tasks");
-        const { coordinator, router, store } = createCoordinator([session, tasks]);
+        const vault = windowFixture("vault", "/vault");
+        const { coordinator, router, store } = createCoordinator([session, vault]);
         coordinator.completeHydration();
         vi.mocked(router.replace).mockClear();
 
@@ -1522,13 +1567,13 @@ describe("RoutingCoordinator", () => {
       const older = sessionWindow("sess-a", { id: "w-session-older" });
       const empty = sessionWindow(null, { id: "w-session-empty" });
       const recent = sessionWindow("sess-b", { id: "w-session-recent" });
-      const tasks = windowFixture("tasks", "/tasks");
-      const withEmpty = createCoordinator([empty, older, recent, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const withEmpty = createCoordinator([empty, older, recent, vault]);
       withEmpty.coordinator.completeHydration();
 
       await expect(withEmpty.coordinator.userOpenCreatedSession(created)).resolves.toBe(empty.id);
 
-      const withoutEmpty = createCoordinator([recent, older, tasks]);
+      const withoutEmpty = createCoordinator([recent, older, vault]);
       withoutEmpty.coordinator.completeHydration();
 
       await expect(withoutEmpty.coordinator.userOpenCreatedSession(created)).resolves.toBe(
@@ -1592,10 +1637,10 @@ describe("RoutingCoordinator", () => {
     });
 
     it.each([
-      ["no Session window exists", [windowFixture("tasks", "/tasks")], {}],
+      ["no Session window exists", [windowFixture("vault", "/vault")], {}],
       [
         "the only Session window is on another desktop",
-        [sessionWindow("sess-a", { desktopId: "desktop:other" }), windowFixture("tasks", "/tasks")],
+        [sessionWindow("sess-a", { desktopId: "desktop:other" }), windowFixture("vault", "/vault")],
         {},
       ],
       ["the only Session window is pinned", [sessionWindow("sess-a", { pinned: true })], {}],
@@ -1635,11 +1680,11 @@ describe("RoutingCoordinator", () => {
         focused: "w-settings",
       },
       "focus the active window": {
-        run: coordinator => coordinator.userFocus("w-tasks"),
-        focused: "w-tasks",
+        run: coordinator => coordinator.userFocus("w-vault"),
+        focused: "w-vault",
       },
       "close the focused window": {
-        run: coordinator => coordinator.userClose("w-tasks"),
+        run: coordinator => coordinator.userClose("w-vault"),
         focused: "w-settings",
       },
     };
@@ -1653,8 +1698,8 @@ describe("RoutingCoordinator", () => {
       async (path, gesture) => {
         const session = sessionWindow("sess-a");
         const settings = windowFixture("settings", "/settings/general");
-        const tasks = { ...windowFixture("tasks", "/tasks"), tabActive: true, shown: true };
-        const { coordinator, router, store } = createCoordinator([session, settings, tasks]);
+        const vault = { ...windowFixture("vault", "/vault"), tabActive: true, shown: true };
+        const { coordinator, router, store } = createCoordinator([session, settings, vault]);
         coordinator.completeHydration();
         let settleRetarget: ((applied: boolean) => void) | undefined;
         store.retargetWindow.mockReturnValueOnce({
@@ -1691,8 +1736,8 @@ describe("RoutingCoordinator", () => {
 
     it("Should choose again when another client closes the host before the landing", async () => {
       const session = sessionWindow("sess-a");
-      const tasks = windowFixture("tasks", "/tasks");
-      const { coordinator, router, store } = createCoordinator([session, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store } = createCoordinator([session, vault]);
       coordinator.completeHydration();
       vi.mocked(router.replace).mockClear();
       store.retargetWindow.mockImplementationOnce(() => ({
@@ -1713,8 +1758,8 @@ describe("RoutingCoordinator", () => {
     // composer request, so a pointer press meanwhile is never overridden by a renewed one.
     it("Should not renew a cancelled composer request when a refused landing falls back", async () => {
       const session = sessionWindow("sess-a");
-      const tasks = windowFixture("tasks", "/tasks");
-      const { coordinator, store } = createCoordinator([session, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, store } = createCoordinator([session, vault]);
       coordinator.completeHydration();
       let refuse: ((applied: boolean) => void) | undefined;
       store.retargetWindow.mockImplementationOnce(() => ({
@@ -1736,8 +1781,8 @@ describe("RoutingCoordinator", () => {
 
     it("Should open the session the ordinary way when a surviving host refuses the landing", async () => {
       const session = sessionWindow("sess-a");
-      const tasks = windowFixture("tasks", "/tasks");
-      const { coordinator, router, store } = createCoordinator([session, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store } = createCoordinator([session, vault]);
       coordinator.completeHydration();
       vi.mocked(router.replace).mockClear();
       store.retargetWindow.mockImplementationOnce(() => ({
@@ -1768,8 +1813,8 @@ describe("RoutingCoordinator", () => {
 
     it("Should land a dialog-created session's route in the Session window without writing history", async () => {
       const session = sessionWindow("sess-a");
-      const tasks = windowFixture("tasks", "/tasks");
-      const { coordinator, router, store } = createCoordinator([session, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store } = createCoordinator([session, vault]);
       coordinator.completeHydration();
       vi.mocked(router.replace).mockClear();
 
@@ -1787,7 +1832,7 @@ describe("RoutingCoordinator", () => {
     });
 
     it("Should keep the created-session intent through a workspace switch", async () => {
-      const { coordinator, store } = createCoordinator([windowFixture("tasks", "/tasks")]);
+      const { coordinator, store } = createCoordinator([windowFixture("vault", "/vault")]);
       coordinator.completeHydration();
 
       coordinator.noteCreatedSession(created.instanceKey);
@@ -1808,13 +1853,13 @@ describe("RoutingCoordinator", () => {
       const { coordinator, store } = createCoordinator([session]);
       coordinator.completeHydration();
       store.setHydration("pending");
-      coordinator.reportRouteMatch(route("/tasks"));
+      coordinator.reportRouteMatch(route("/vault"));
 
       coordinator.noteCreatedSession(created.instanceKey);
       // The older route reconciles first, once commands become available.
       store.setHydration("live");
       coordinator.reportAuthoritativeState();
-      await vi.waitFor(() => expect(store.getState().focusedId).toBe("w-tasks"));
+      await vi.waitFor(() => expect(store.getState().focusedId).toBe("w-vault"));
       coordinator.reportRouteMatch(created.route);
       await vi.waitFor(() => expect(store.getState().focusedId).toBe(session.id));
 
@@ -1897,30 +1942,30 @@ describe("RoutingCoordinator", () => {
     );
 
     it("Should treat Back to an earlier pushed location as intent", async () => {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const settings = windowFixture("settings", "/settings/general");
       const marketplace = windowFixture("marketplace", "/marketplace/skills");
       const { coordinator, router, store, history } = createCoordinator([
-        tasks,
+        vault,
         settings,
         marketplace,
       ]);
       coordinator.completeHydration();
       coordinator.reportRouteMatch(marketplace.route, history.current());
-      await coordinator.userFocus(tasks.id);
+      await coordinator.userFocus(vault.id);
       const tasksEntry = history.current();
-      coordinator.reportRouteMatch(tasks.route, tasksEntry);
+      coordinator.reportRouteMatch(vault.route, tasksEntry);
       await coordinator.userFocus(settings.id);
       coordinator.reportRouteMatch(settings.route, history.current());
       store.spies.openOrFocus.mockClear();
 
-      // Back pops to the Tasks entry the coordinator pushed; the traversal is the operator's.
+      // Back pops to the Vault entry the coordinator pushed; the traversal is the operator's.
       expect(history.back()).toBe(tasksEntry);
-      coordinator.reportRouteMatch(tasks.route, tasksEntry);
-      await vi.waitFor(() => expect(store.getState().focusedId).toBe(tasks.id));
+      coordinator.reportRouteMatch(vault.route, tasksEntry);
+      await vi.waitFor(() => expect(store.getState().focusedId).toBe(vault.id));
 
       expect(store.spies.openOrFocus).toHaveBeenCalledWith(
-        expect.objectContaining({ app: "tasks", route: tasks.route })
+        expect.objectContaining({ app: "vault", route: vault.route })
       );
       expect(router.navigate).toHaveBeenCalledTimes(2);
     });
@@ -1945,38 +1990,38 @@ describe("RoutingCoordinator", () => {
 
     it("Should treat a deep link arriving after a write as intent", async () => {
       const { coordinator, router, store, a } = afterWriteOfB();
-      const deepLink = route("/tasks/task-42");
+      const deepLink = route("/vault/task-42");
 
       store.setAuthoritativeFocus(a.id);
       coordinator.reportRouteMatch(deepLink);
-      await vi.waitFor(() => expect(store.getState().focusedId).toBe("w-tasks"));
+      await vi.waitFor(() => expect(store.getState().focusedId).toBe("w-vault"));
       coordinator.reportAuthoritativeState();
 
       expect(store.spies.openOrFocus).toHaveBeenCalledWith(
-        expect.objectContaining({ app: "tasks", route: deepLink })
+        expect.objectContaining({ app: "vault", route: deepLink })
       );
       expect(router.replace).not.toHaveBeenCalled();
       expect(router.navigate).not.toHaveBeenCalled();
     });
 
     /**
-     * History holds an earlier Tasks entry and the URL shows Settings; authoritative focus then
-     * writes Tasks and Sessions with `replace`, and the router has reported neither.
+     * History holds an earlier Vault entry and the URL shows Settings; authoritative focus then
+     * writes Vault and Sessions with `replace`, and the router has reported neither.
      */
     async function afterUnreportedReplaces() {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const sessions = sessionA();
       const settings = windowFixture("settings", "/settings/general");
-      const harness = createCoordinator([tasks, sessions, settings]);
+      const harness = createCoordinator([vault, sessions, settings]);
       const { coordinator, router, store, history } = harness;
       coordinator.completeHydration();
       coordinator.reportRouteMatch(settings.route, history.current());
-      await coordinator.userFocus(tasks.id);
-      const earlierTasks = history.current();
-      coordinator.reportRouteMatch(tasks.route, earlierTasks);
+      await coordinator.userFocus(vault.id);
+      const earlierVault = history.current();
+      coordinator.reportRouteMatch(vault.route, earlierVault);
       await coordinator.userFocus(settings.id);
       coordinator.reportRouteMatch(settings.route, history.current());
-      store.setAuthoritativeFocus(tasks.id);
+      store.setAuthoritativeFocus(vault.id);
       coordinator.reportAuthoritativeState();
       store.setAuthoritativeFocus(sessions.id);
       coordinator.reportAuthoritativeState();
@@ -1985,40 +2030,40 @@ describe("RoutingCoordinator", () => {
           .mocked(router.replace)
           .mock.calls.slice(-2)
           .map(([written]) => written)
-      ).toEqual([tasks.route, sessions.route]);
+      ).toEqual([vault.route, sessions.route]);
       vi.mocked(router.navigate).mockClear();
       vi.mocked(router.replace).mockClear();
       store.spies.openOrFocus.mockClear();
-      return { ...harness, tasks, sessions, earlierTasks };
+      return { ...harness, vault, sessions, earlierVault };
     }
 
     it("Should treat Back to an earlier entry with a pending write's URL as intent [AS-F-17]", async () => {
-      const { coordinator, router, store, history, tasks, earlierTasks } =
+      const { coordinator, router, store, history, vault, earlierVault } =
         await afterUnreportedReplaces();
 
-      // Back lands on the earlier Tasks entry before the router reports either replace.
-      expect(history.back()).toBe(earlierTasks);
-      coordinator.reportRouteMatch(tasks.route, earlierTasks);
-      await vi.waitFor(() => expect(store.getState().focusedId).toBe(tasks.id));
+      // Back lands on the earlier Vault entry before the router reports either replace.
+      expect(history.back()).toBe(earlierVault);
+      coordinator.reportRouteMatch(vault.route, earlierVault);
+      await vi.waitFor(() => expect(store.getState().focusedId).toBe(vault.id));
       coordinator.reportAuthoritativeState();
 
       expect(store.spies.openOrFocus).toHaveBeenCalledWith(
-        expect.objectContaining({ app: "tasks", route: tasks.route })
+        expect.objectContaining({ app: "vault", route: vault.route })
       );
       expect(router.navigate).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
     });
 
     it("Should treat a link to a replaced pending write's URL as intent [AS-F-17]", async () => {
-      const { coordinator, router, store, history, tasks } = await afterUnreportedReplaces();
+      const { coordinator, router, store, history, vault } = await afterUnreportedReplaces();
 
       // A link creates its own entry, which the coordinator did not write.
-      coordinator.reportRouteMatch(tasks.route, history.link());
-      await vi.waitFor(() => expect(store.getState().focusedId).toBe(tasks.id));
+      coordinator.reportRouteMatch(vault.route, history.link());
+      await vi.waitFor(() => expect(store.getState().focusedId).toBe(vault.id));
       coordinator.reportAuthoritativeState();
 
       expect(store.spies.openOrFocus).toHaveBeenCalledWith(
-        expect.objectContaining({ app: "tasks", route: tasks.route })
+        expect.objectContaining({ app: "vault", route: vault.route })
       );
       expect(router.navigate).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
@@ -2031,11 +2076,11 @@ describe("RoutingCoordinator", () => {
         ...windowFixture("session", "/agents/general/sessions/sess-x", "sess-x"),
         shown: true,
       };
-      const tasks = windowFixture("tasks", "/tasks");
-      const harness = createCoordinator([unbound, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const harness = createCoordinator([unbound, vault]);
       const { coordinator, router, store, history } = harness;
       coordinator.completeHydration();
-      coordinator.reportRouteMatch(tasks.route, history.current());
+      coordinator.reportRouteMatch(vault.route, history.current());
       // All projects: the session window's stored route has no workspace binding yet.
       await coordinator.userActivateWindow(unbound.id);
       const written = history.current();
@@ -2045,7 +2090,7 @@ describe("RoutingCoordinator", () => {
       store.spies.focusWindow.mockClear();
       vi.mocked(router.navigate).mockClear();
       vi.mocked(router.replace).mockClear();
-      return { ...harness, unbound, tasks, written, bound, redirected };
+      return { ...harness, unbound, vault, written, bound, redirected };
     }
 
     it("Should adopt the canonical route after a repeated activation of the same window settles [AS-F-19]", async () => {
@@ -2069,14 +2114,14 @@ describe("RoutingCoordinator", () => {
     });
 
     it("Should adopt the canonical route after a refused competing activation [AS-F-19]", async () => {
-      const { coordinator, router, store, unbound, tasks, written, bound, redirected } =
+      const { coordinator, router, store, unbound, vault, written, bound, redirected } =
         await afterOwnActivationOfUnbound();
       store.spies.focusWindow.mockReturnValueOnce({
         accepted: false,
         completion: Promise.resolve(false),
       });
 
-      const competing = coordinator.userActivateWindow(tasks.id);
+      const competing = coordinator.userActivateWindow(vault.id);
       coordinator.reportRouteMatch(unbound.route, written);
       coordinator.reportRouteMatch(bound, redirected);
       await competing;
@@ -2090,19 +2135,19 @@ describe("RoutingCoordinator", () => {
     });
 
     it("Should drop the canonical route when the activation that settles moved focus [AS-F-19]", async () => {
-      const { coordinator, router, store, unbound, tasks, written, bound, redirected } =
+      const { coordinator, router, store, unbound, vault, written, bound, redirected } =
         await afterOwnActivationOfUnbound();
 
-      const competing = coordinator.userActivateWindow(tasks.id);
+      const competing = coordinator.userActivateWindow(vault.id);
       coordinator.reportRouteMatch(unbound.route, written);
       coordinator.reportRouteMatch(bound, redirected);
       await competing;
       coordinator.reportAuthoritativeState();
 
-      expect(store.getState().focusedId).toBe(tasks.id);
+      expect(store.getState().focusedId).toBe(vault.id);
       expect(store.spies.navigateWindow).not.toHaveBeenCalled();
       expect(store.getState().windows[unbound.id]?.route).toEqual(unbound.route);
-      expect(router.navigate).toHaveBeenCalledExactlyOnceWith(tasks.route);
+      expect(router.navigate).toHaveBeenCalledExactlyOnceWith(vault.route);
       expect(router.replace).not.toHaveBeenCalled();
     });
 
@@ -2202,19 +2247,19 @@ describe("RoutingCoordinator", () => {
       "Should keep B when A's redirect reports after B was chosen and a blocker %s [AS-F-17]",
       async (_label, blockerFn) => {
         const a = sessionA();
-        const tasks = windowFixture("tasks", "/tasks");
+        const vault = windowFixture("vault", "/vault");
         const { coordinator, router, store, currentKey, lastPushKey, disconnect } =
-          createBridgedCoordinator([a, tasks], blockerFn);
+          createBridgedCoordinator([a, vault], blockerFn);
         await router.load();
         coordinator.completeHydration();
-        coordinator.reportRouteMatch(tasks.route, currentKey());
+        coordinator.reportRouteMatch(vault.route, currentKey());
 
         // All projects: A's route has no workspace binding; its loader will add one.
         await coordinator.userActivateWindow(a.id);
         const writeOfA = lastPushKey();
         expect(router.history.location.pathname).toBe(a.route.pathname);
         store.deferLifecycle();
-        const toB = coordinator.userActivateWindow(tasks.id);
+        const toB = coordinator.userActivateWindow(vault.id);
         await router.load();
         const redirectOfA = currentKey();
         expect(redirectOfA).not.toBe(writeOfA);
@@ -2225,10 +2270,10 @@ describe("RoutingCoordinator", () => {
         coordinator.reportAuthoritativeState();
         await Promise.resolve();
 
-        expect(store.getState().focusedId).toBe(tasks.id);
+        expect(store.getState().focusedId).toBe(vault.id);
         expect(store.spies.openOrFocus).not.toHaveBeenCalled();
         expect(store.spies.navigateWindow).not.toHaveBeenCalled();
-        expect(router.history.location.pathname).toBe("/tasks");
+        expect(router.history.location.pathname).toBe("/vault");
         disconnect();
       }
     );
@@ -2236,7 +2281,7 @@ describe("RoutingCoordinator", () => {
     it.each(registeredBlockers)(
       "Should read one written entry reported twice as an echo when a blocker %s [E2E-040]",
       async (_label, blockerFn) => {
-        const a = windowFixture("tasks", "/tasks");
+        const a = windowFixture("vault", "/vault");
         const b = windowFixture("settings", "/settings");
         const { coordinator, router, store, currentKey, disconnect } = createBridgedCoordinator(
           [b, a],
@@ -2259,55 +2304,55 @@ describe("RoutingCoordinator", () => {
         expect(store.getState().focusedId).toBe(a.id);
         expect(store.spies.openOrFocus).not.toHaveBeenCalled();
         expect(store.spies.focusWindow).not.toHaveBeenCalled();
-        expect(router.history.location.pathname).toBe("/tasks");
+        expect(router.history.location.pathname).toBe("/vault");
         disconnect();
       }
     );
 
     it.each(registeredBlockers)(
-      "Should carry a Tasks filter made while Tasks still loads to its window unless a blocker holds it, when it %s [AS-F-17]",
+      "Should carry a Vault filter made while Vault still loads to its window unless a blocker holds it, when it %s [AS-F-17]",
       async (label, blockerFn) => {
         const settings = windowFixture("settings", "/settings");
-        const tasks = windowFixture("tasks", "/tasks");
-        const { coordinator, router, store, currentKey, holdTasks, disconnect } =
-          createBridgedCoordinator([settings, tasks], blockerFn);
+        const vault = windowFixture("vault", "/vault");
+        const { coordinator, router, store, currentKey, holdVault, disconnect } =
+          createBridgedCoordinator([settings, vault], blockerFn);
         await router.load();
         coordinator.completeHydration();
-        coordinator.reportRouteMatch(tasks.route, currentKey());
+        coordinator.reportRouteMatch(vault.route, currentKey());
         await coordinator.userActivateWindow(settings.id);
         await router.load();
         coordinator.reportRouteMatch(settings.route, currentKey());
-        // The coordinator writes Tasks; its preload stays outstanding.
-        const releaseTasks = holdTasks();
-        await coordinator.userActivateWindow(tasks.id);
-        expect(router.history.location.pathname).toBe("/tasks");
-        coordinator.reportRouteMatch(tasks.route, currentKey());
+        // The coordinator writes Vault; its preload stays outstanding.
+        const releaseVault = holdVault();
+        await coordinator.userActivateWindow(vault.id);
+        expect(router.history.location.pathname).toBe("/vault");
+        coordinator.reportRouteMatch(vault.route, currentKey());
         store.deferLifecycle();
         const toSettings = coordinator.userActivateWindow(settings.id);
 
-        // The Tasks filter, as `tasks-catalog-location.tsx` changes it: an app's replace.
-        const filtered = route("/tasks", { status: "ready" });
-        void router.navigate({ to: "/tasks", search: { status: "ready" }, replace: true });
+        // The Vault filter, as `vault-catalog-location.tsx` changes it: an app's replace.
+        const filtered = route("/vault", { q: "ready" });
+        void router.navigate({ to: "/vault", search: { q: "ready" }, replace: true });
         const letsThrough = label.startsWith("lets");
         if (letsThrough) {
-          await vi.waitFor(() => expect(router.history.location.search).toContain("status=ready"));
+          await vi.waitFor(() => expect(router.history.location.search).toContain("q=ready"));
           coordinator.reportRouteMatch(filtered, currentKey());
         } else {
           await Promise.resolve();
-          expect(router.history.location.search).not.toContain("status=ready");
+          expect(router.history.location.search).not.toContain("q=ready");
         }
-        releaseTasks();
+        releaseVault();
         store.settleLifecycle(true);
         await toSettings;
         coordinator.reportAuthoritativeState();
 
         if (letsThrough) {
           await vi.waitFor(() =>
-            expect(store.getState().windows[tasks.id]?.route).toEqual(filtered)
+            expect(store.getState().windows[vault.id]?.route).toEqual(filtered)
           );
         } else {
           await Promise.resolve();
-          expect(store.getState().windows[tasks.id]?.route).toEqual(tasks.route);
+          expect(store.getState().windows[vault.id]?.route).toEqual(vault.route);
           expect(store.getState().focusedId).toBe(settings.id);
         }
         disconnect();
@@ -2320,7 +2365,7 @@ describe("RoutingCoordinator", () => {
     // pass. Owning layer: the shell's answer to the guard over the real router and history.
     it("Should hold only a navigation that would replace a dirty editor in its own window [B-1]", async () => {
       const settings = windowFixture("settings", "/settings");
-      const editor = windowFixture("tasks", "/tasks");
+      const editor = windowFixture("vault", "/vault");
       const held: string[] = [];
       const bridged = createBridgedCoordinator([settings, editor], ({ nextLocation }) => {
         const replaces = routeReplacesWindowContent(bridged.store.getState(), editor.id, {
@@ -2342,14 +2387,14 @@ describe("RoutingCoordinator", () => {
       await router.navigate({ href: "/settings?section=general" });
       expect(router.history.location.search).toContain("section=general");
       // A location that would land in the editor's window with another route.
-      void router.navigate({ href: "/tasks?status=ready" });
+      void router.navigate({ href: "/vault?status=ready" });
       await Promise.resolve();
       expect(router.history.location.pathname).toBe("/settings");
       // Back to the editor's own route.
       await coordinator.userActivateWindow(editor.id);
-      expect(router.history.location.pathname).toBe("/tasks");
+      expect(router.history.location.pathname).toBe("/vault");
 
-      expect(held).toEqual(["/tasks?status=ready"]);
+      expect(held).toEqual(["/vault?status=ready"]);
       disconnect();
     });
 
@@ -2385,63 +2430,63 @@ describe("RoutingCoordinator", () => {
     );
 
     it("Should carry a same-path replace made during an owned load to its window when a competing activation moves focus [AS-F-17]", async () => {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const settings = windowFixture("settings", "/settings");
-      const { coordinator, store, history } = createCoordinator([tasks, settings]);
+      const { coordinator, store, history } = createCoordinator([vault, settings]);
       coordinator.completeHydration();
       coordinator.reportRouteMatch(settings.route, history.current());
-      // The coordinator's own write of Tasks; its preload has not finished.
-      await coordinator.userActivateWindow(tasks.id);
-      coordinator.reportRouteMatch(tasks.route, history.current());
+      // The coordinator's own write of Vault; its preload has not finished.
+      await coordinator.userActivateWindow(vault.id);
+      coordinator.reportRouteMatch(vault.route, history.current());
       store.spies.openOrFocus.mockClear();
       store.deferLifecycle();
       const toSettings = coordinator.userActivateWindow(settings.id);
 
-      // The operator changes a Tasks filter before the preload settled: an app's replace on the
+      // The operator changes a Vault filter before the preload settled: an app's replace on the
       // same path, unmarked, so it is intent and not the loader's continuation.
-      const filtered = route("/tasks", { status: "open" });
+      const filtered = route("/vault", { status: "open" });
       coordinator.reportRouteMatch(filtered, history.replace());
       store.settleLifecycle(true);
       await toSettings;
       coordinator.reportAuthoritativeState();
 
-      await vi.waitFor(() => expect(store.getState().windows[tasks.id]?.route).toEqual(filtered));
+      await vi.waitFor(() => expect(store.getState().windows[vault.id]?.route).toEqual(filtered));
       expect(store.spies.openOrFocus).toHaveBeenCalledWith(
-        expect.objectContaining({ app: "tasks", route: filtered })
+        expect.objectContaining({ app: "vault", route: filtered })
       );
     });
 
     it("Should still own the router's marked continuation of an owned load at the same path [AS-F-17]", async () => {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const settings = windowFixture("settings", "/settings");
-      const { coordinator, store, history } = createCoordinator([tasks, settings]);
+      const { coordinator, store, history } = createCoordinator([vault, settings]);
       coordinator.completeHydration();
       coordinator.reportRouteMatch(settings.route, history.current());
-      await coordinator.userActivateWindow(tasks.id);
-      coordinator.reportRouteMatch(tasks.route, history.current());
+      await coordinator.userActivateWindow(vault.id);
+      coordinator.reportRouteMatch(vault.route, history.current());
       store.spies.openOrFocus.mockClear();
       store.deferLifecycle();
       const toSettings = coordinator.userActivateWindow(settings.id);
 
-      // Tasks' loader canonicalizes its search while it is still loading.
-      coordinator.reportRouteMatch(route("/tasks", { mode: "list" }), history.redirect());
+      // Vault' loader canonicalizes its search while it is still loading.
+      coordinator.reportRouteMatch(route("/vault", { mode: "list" }), history.redirect());
       store.settleLifecycle(true);
       await toSettings;
       coordinator.reportAuthoritativeState();
       await Promise.resolve();
 
       expect(store.getState().focusedId).toBe(settings.id);
-      expect(store.getState().windows[tasks.id]?.route).toEqual(tasks.route);
+      expect(store.getState().windows[vault.id]?.route).toEqual(vault.route);
       expect(store.spies.openOrFocus).not.toHaveBeenCalled();
     });
 
     it("Should end on B when A's redirect reports after B was activated [AS-F-17]", async () => {
       const a = sessionA();
       const b = sessionB();
-      const tasks = windowFixture("tasks", "/tasks");
-      const { coordinator, router, store, history } = createCoordinator([a, b, tasks]);
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store, history } = createCoordinator([a, b, vault]);
       coordinator.completeHydration();
-      coordinator.reportRouteMatch(tasks.route, history.current());
+      coordinator.reportRouteMatch(vault.route, history.current());
 
       // All projects: A's loader redirects to add the workspace binding before B is activated.
       await coordinator.userActivateWindow(a.id);
@@ -2468,18 +2513,18 @@ describe("RoutingCoordinator", () => {
     });
 
     it("Should treat Back to a written entry as intent after a link and a replace followed it", async () => {
-      const tasks = windowFixture("tasks", "/tasks");
+      const vault = windowFixture("vault", "/vault");
       const settings = windowFixture("settings", "/settings/general");
       const sessions = sessionA();
       const { coordinator, router, store, history } = createCoordinator([
-        tasks,
+        vault,
         settings,
         sessions,
       ]);
       coordinator.completeHydration();
       coordinator.reportRouteMatch(sessions.route, history.current());
-      // Push A (Tasks), an operator link pushes B (Settings), then authority replaces B with C.
-      await coordinator.userFocus(tasks.id);
+      // Push A (Vault), an operator link pushes B (Settings), then authority replaces B with C.
+      await coordinator.userFocus(vault.id);
       const entryOfA = history.current();
       history.link();
       store.setAuthoritativeFocus(sessions.id);
@@ -2491,12 +2536,12 @@ describe("RoutingCoordinator", () => {
 
       // Back to A before any of those entries reports.
       expect(history.back()).toBe(entryOfA);
-      coordinator.reportRouteMatch(tasks.route, entryOfA);
-      await vi.waitFor(() => expect(store.getState().focusedId).toBe(tasks.id));
+      coordinator.reportRouteMatch(vault.route, entryOfA);
+      await vi.waitFor(() => expect(store.getState().focusedId).toBe(vault.id));
       coordinator.reportAuthoritativeState();
 
       expect(store.spies.openOrFocus).toHaveBeenCalledWith(
-        expect.objectContaining({ app: "tasks", route: tasks.route })
+        expect.objectContaining({ app: "vault", route: vault.route })
       );
       expect(router.navigate).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();

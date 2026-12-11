@@ -10,9 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 var _ looppkg.NodeRequeueStore = (*LoopRepo)(nil)
@@ -30,7 +28,7 @@ func (g *LoopRepo) RequeueNode(
 		return looppkg.NodeRequeueResult{}, err
 	}
 	var result looppkg.NodeRequeueResult
-	err := g.withTaskImmediateTransaction(ctx, "requeue Loop node", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "requeue Loop node", func(exec globalSQLExecutor) error {
 		prepared, err := prepareNodeRequeue(ctx, exec, mutation)
 		if err != nil {
 			return err
@@ -59,7 +57,7 @@ type preparedNodeRequeue struct {
 
 func prepareNodeRequeue(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 ) (preparedNodeRequeue, error) {
 	current, err := getLoopRunByIDWithExecutor(ctx, exec, mutation.RunID)
@@ -113,14 +111,11 @@ func prepareNodeRequeue(
 
 func applyNodeRequeue(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 	prepared *preparedNodeRequeue,
 ) error {
 	if err := clearNodeQuarantine(ctx, exec, mutation, prepared); err != nil {
-		return err
-	}
-	if err := clearQuarantinedNodeTaskAttention(ctx, exec, mutation); err != nil {
 		return err
 	}
 	if err := fenceRequeuedNodeAndDependents(
@@ -147,7 +142,7 @@ func applyNodeRequeue(
 
 func clearNodeQuarantine(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 	prepared *preparedNodeRequeue,
 ) error {
@@ -172,93 +167,9 @@ func clearNodeQuarantine(
 	return requireSingleRequeueMutation(updated, mutation.NodeID)
 }
 
-// clearQuarantinedNodeTaskAttention releases the exact needs-attention
-// continuation tasks persisted when the loop quarantined the node.
-func clearQuarantinedNodeTaskAttention(
-	ctx context.Context,
-	exec taskSQLExecutor,
-	mutation looppkg.NodeRequeueMutation,
-) (err error) {
-	rows, err := exec.QueryContext(
-		ctx,
-		`SELECT tasks.id
-		 FROM loop_generation_outputs AS outputs
-		 JOIN tasks ON tasks.id = (
-			'loop.' || outputs.loop_run_id || '.g' || outputs.generation ||
-			'.node.' || outputs.node_id || '.' || outputs.item_index
-		 )
-		 WHERE outputs.loop_run_id = ? AND outputs.node_id = ? AND outputs.status = 'quarantined'
-		   AND tasks.status = 'needs_attention' AND tasks.needs_attention_at IS NOT NULL
-		 ORDER BY outputs.generation, outputs.item_index`,
-		mutation.RunID,
-		mutation.NodeID,
-	)
-	if err != nil {
-		return fmt.Errorf("store: list quarantined cells for requeue: %w", err)
-	}
-	defer func() { err = joinRowsCloseError(rows, err, "quarantined requeue task rows") }()
-	taskIDs := make([]string, 0, 4)
-	for rows.Next() {
-		var taskID string
-		if err := rows.Scan(&taskID); err != nil {
-			return fmt.Errorf("store: scan quarantined cell for requeue: %w", err)
-		}
-		taskIDs = append(taskIDs, taskID)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("store: iterate quarantined cells for requeue: %w", err)
-	}
-	if len(taskIDs) == 0 {
-		return fmt.Errorf(
-			"%w: quarantined Loop node %q has no needs-attention continuation",
-			taskpkg.ErrInvalidStatusTransition,
-			mutation.NodeID,
-		)
-	}
-	clearedAt := store.FormatTimestamp(mutation.RequestedAt)
-	reason := diagnostics.RedactAndBound(mutation.Reason, 1024)
-	for _, taskID := range taskIDs {
-		record, err := (&TaskRepo{}).getTaskWithExecutor(ctx, exec, taskID)
-		if err != nil {
-			return err
-		}
-		if record.Status != taskpkg.TaskStatusNeedsAttention || record.NeedsAttention == nil {
-			return fmt.Errorf(
-				"%w: quarantined Loop task %q has status %q",
-				taskpkg.ErrInvalidStatusTransition,
-				taskID,
-				record.Status,
-			)
-		}
-		changed, err := sqlcgen.New(exec).ClearTaskNeedsAttention(
-			ctx,
-			sqlcgen.ClearTaskNeedsAttentionParams{UpdatedAt: clearedAt, ID: taskID},
-		)
-		if err != nil {
-			return fmt.Errorf("store: clear requeued node task attention %q: %w", taskID, err)
-		}
-		if err := requireSingleTaskAttentionMutation(changed, taskID); err != nil {
-			return err
-		}
-		if err := setTaskStatusWithEventContext(
-			ctx,
-			exec,
-			taskID,
-			taskpkg.TaskStatusNeedsAttention,
-			taskpkg.TaskStatusReady,
-			mutation.Actor,
-			mutation.RequestedAt,
-			taskStatusEventContext{reason: reason, loopRunID: string(mutation.RunID)},
-		); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func fenceRequeuedNodeAndDependents(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 	currentGeneration int,
 	continuationGeneration int,
@@ -305,7 +216,7 @@ func fenceRequeuedNodeAndDependents(
 
 func appendNodeRequeuedEvent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 	prepared *preparedNodeRequeue,
 ) error {
@@ -329,7 +240,7 @@ func appendNodeRequeuedEvent(
 
 func (g *LoopRepo) reserveNodeRequeue(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 	prepared *preparedNodeRequeue,
 ) (looppkg.NodeRequeueResult, error) {
@@ -363,7 +274,7 @@ func (g *LoopRepo) reserveNodeRequeue(
 			exec,
 			mutation,
 			prepared.nextGeneration,
-			coordinator,
+			&coordinator,
 		)
 		if err != nil {
 			return looppkg.NodeRequeueResult{}, err
@@ -396,7 +307,7 @@ type requeueNodeControl struct {
 
 func loadQuarantinedNodeControl(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 ) (requeueNodeControl, error) {
 	rows, err := sqlcgen.New(exec).ListLoopNodeControls(ctx, sqlcgen.ListLoopNodeControlsParams{

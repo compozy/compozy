@@ -38,6 +38,7 @@ func (s *sessionStartSpec) newStartingSession(
 		Workspace:                 s.workspace.RootDir, WorktreeID: s.worktreeID, CWD: s.cwd,
 		Type:    normalizeSessionType(s.sessionType),
 		Lineage: store.CloneSessionLineage(s.lineage), State: StateStarting,
+		stopActor: s.stopActor, stopSeq: s.stopSeq,
 		stopReason: s.stopReason, stopDetail: s.stopDetail, failure: store.CloneSessionFailure(s.failure),
 		ACPSessionID:        s.acpSessionID,
 		acceptedRoute:       store.CloneSessionAcceptedRoute(s.acceptedRoute),

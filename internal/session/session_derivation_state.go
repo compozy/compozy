@@ -89,6 +89,12 @@ func (s *Session) isDeriveCommitted() bool {
 	return s.deriveCommitted
 }
 
+func (s *Session) hasPendingReplacementReceipt() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.pendingDeriveReceipt != nil && s.pendingDeriveReceipt.Outcome.ReplaceSource
+}
+
 // takePendingDeriveReceipt returns the derive receipt once, for the child's commit.
 func (s *Session) takePendingDeriveReceipt() *store.SessionDerivationReceipt {
 	if s == nil {

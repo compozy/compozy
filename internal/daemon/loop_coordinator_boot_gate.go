@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 // loopCoordinatorBootGate keeps every coordinator activation source inert
@@ -29,7 +29,7 @@ func (g *loopCoordinatorBootGate) Activate() {
 func (g *loopCoordinatorBootGate) RunLoopCoordinatorBackstop(
 	ctx context.Context,
 	now time.Time,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (int, error) {
 	if !g.ready.Load() || (g.signIn != nil && g.signIn() != nil) {
 		return 0, nil

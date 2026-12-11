@@ -133,7 +133,7 @@ describe("AutomationRow", () => {
     expect(screen.getByTestId("automation-stat-summarize-failures")).toHaveTextContent("—");
   });
 
-  it("Should show Running now, Off and the config lock as exceptions only", () => {
+  it("Should show Running now, Off, Retired and the config lock as exceptions only", () => {
     renderRow(
       withEntity({
         ...automationStoryJobs[0],
@@ -143,9 +143,28 @@ describe("AutomationRow", () => {
     );
     expect(screen.getByTestId("automation-last-run-busy")).toHaveTextContent("Running now");
 
-    renderRow(view("dependency-review"));
-    const off = screen.getByTestId("automation-row-job-dependency-review");
+    renderRow(
+      withEntity({
+        ...automationStoryJobs[0],
+        id: "paused-digest",
+        name: "paused-digest",
+        enabled: false,
+        next_run: null,
+        scheduler: null,
+      })
+    );
+    const off = screen.getByTestId("automation-row-job-paused-digest");
     expect(within(off).getByTestId("automation-off-badge")).toHaveTextContent("Off");
+    expect(screen.getByTestId("automation-stat-paused-digest")).toHaveTextContent("—");
+
+    renderRow(view("dependency-review"));
+    const retired = screen.getByTestId("automation-row-job-dependency-review");
+    expect(within(retired).getByTestId("automation-retired-badge")).toHaveTextContent("Retired");
+    expect(within(retired).queryByTestId("automation-off-badge")).toBeNull();
+    expect(within(retired).queryByRole("switch")).toBeNull();
+    expect(screen.getByTestId("automation-sentence-dependency-review")).toHaveTextContent(
+      "Retired task target — no longer runs. Switch to an agent or Loop target."
+    );
     expect(screen.getByTestId("automation-stat-dependency-review")).toHaveTextContent("—");
 
     renderRow(view("release-checklist"));
@@ -187,6 +206,7 @@ describe("AutomationRow", () => {
 
   it.each([
     ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation id", "Delete automation…"]],
+    ["dependency-review", ["Inspect", "Copy automation id", "Delete automation…"]],
     ["summarize-failures", ["Edit", "Inspect", "Copy automation id", "Delete automation…"]],
     ["deploy-webhook", ["Edit", "Inspect", "Copy", "Delete automation…"]],
     ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation id"]],
@@ -264,6 +284,19 @@ describe("AutomationCard", () => {
     for (const id of ["morning-digest", "summarize-failures", "deploy-webhook"]) {
       render(<AutomationCard controls={controls()} view={view(id)} />);
     }
+    render(
+      <AutomationCard
+        controls={controls()}
+        view={withEntity({
+          ...automationStoryJobs[0],
+          id: "paused-digest",
+          name: "paused-digest",
+          enabled: false,
+          next_run: null,
+          scheduler: null,
+        })}
+      />
+    );
     render(<AutomationCard controls={controls()} view={view("dependency-review")} />);
     render(<AutomationCard controls={controls()} view={view("release-checklist")} />);
     expect(screen.getByTestId("automation-card-caption-morning-digest")).toHaveTextContent(
@@ -275,13 +308,17 @@ describe("AutomationCard", () => {
     expect(screen.getByTestId("automation-card-caption-deploy-webhook")).toHaveTextContent(
       "Webhook"
     );
-    expect(screen.getByTestId("automation-card-caption-dependency-review")).toHaveTextContent(
+    expect(screen.getByTestId("automation-card-caption-paused-digest")).toHaveTextContent(
       "Scheduled · Off"
+    );
+    expect(screen.getByTestId("automation-card-caption-dependency-review")).toHaveTextContent(
+      "Scheduled · Retired"
     );
     expect(screen.getByTestId("automation-card-caption-release-checklist")).toHaveTextContent(
       "Scheduled · From config"
     );
     expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
+    // Retired cards omit the switch; the five active/off cards keep theirs.
     expect(screen.getAllByRole("switch")).toHaveLength(5);
     expect(screen.getByTestId("automation-card-foot-morning-digest")).toHaveTextContent(
       /^Next run in 1[34]h$/
@@ -311,7 +348,7 @@ describe("AutomationCatalogShell", () => {
     const empty = screen.getByTestId("automations-list-empty");
     expect(empty).toHaveTextContent("No automations in");
     expect(empty).toHaveTextContent(
-      "An automation runs an agent, a Loop or a task on a schedule, or when something happens."
+      "An automation runs an agent or a Loop on a schedule, or when something happens."
     );
     expect(screen.getByRole("button", { name: "On a schedule" })).toBeVisible();
   });

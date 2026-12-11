@@ -67,10 +67,14 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 			readErr = stateErr
 			stale = found && state.BaselineStale
 		}
+		var orphaned bool
+		if componentReader, ok := reader.(componentClaimReader); ok && m.componentLifetimeID != "" && readErr == nil {
+			orphaned, readErr = componentReader.HasOrphanedComponentBlocks(ctx, m.componentLifetimeID)
+		}
 		if closeErr := cleanup(); readErr != nil || closeErr != nil {
 			return errors.Join(readErr, closeErr)
 		}
-		if !stale {
+		if !stale && !orphaned {
 			return nil
 		}
 	}

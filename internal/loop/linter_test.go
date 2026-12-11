@@ -859,8 +859,8 @@ func TestLinterShouldValidateWaitEventFilterReferences(t *testing.T) {
 		definition := singleNodeDefinition(dsl.Node{
 			ID: "wait_for_task", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
 			Params: dsl.NodeParams{"event": map[string]any{
-				"kind":   "task.status_changed",
-				"filter": `event.task_id == nodes.producer.output.task_id`,
+				"kind":   "loop.execution.completed",
+				"filter": `event.execution_id == nodes.producer.output.execution_id`,
 			}},
 		})
 		definition.Graph.Nodes = append(definition.Graph.Nodes, dsl.Node{
@@ -1904,7 +1904,7 @@ func TestLinterShouldRejectClosedEnumAndReservedSchemaViolations(t *testing.T) {
 		{
 			name: "Should accept watch-events closed enum",
 			def: singleNodeDefinition(watchEventsNodeForTest([]dsl.EventSubscription{{
-				Kind: "task.status_changed",
+				Kind: "loop.execution.completed",
 			}})),
 		},
 		{
@@ -1962,14 +1962,33 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 			name: "Should accept supported watch-events subscriptions",
 			def: singleNodeDefinition(watchEventsNodeForTest([]dsl.EventSubscription{
 				{
-					Kind:   "task.status_changed",
-					Filter: `event.task_id == inputs.items && event.payload.to_status in ["blocked", "completed"]`,
+					Kind:   "loop.execution.completed",
+					Filter: `event.execution_id == inputs.items && event.payload.kind in ["worker", "goal_segment"]`,
 				},
 				{
-					Kind:   "task.run.completed",
-					Filter: `event.task_id == inputs.items`,
+					Kind:   "loop.execution.failed",
+					Filter: `event.execution_id == inputs.items`,
 				},
 			})),
+		},
+		{
+			name: "Should reject retired watch-events subscription kinds with replacement guidance",
+			def: singleNodeDefinition(watchEventsNodeForTest([]dsl.EventSubscription{{
+				Kind: "task.run.completed",
+			}})),
+			wantCodes:     []string{loop.CodeWatchEventRetired},
+			messageCode:   loop.CodeWatchEventRetired,
+			messageSubstr: "loop.execution.completed",
+		},
+		{
+			name: "Should reject retired watch-events filter fields with replacement guidance",
+			def: singleNodeDefinition(watchEventsNodeForTest([]dsl.EventSubscription{{
+				Kind:   "loop.execution.completed",
+				Filter: `event.task_id == inputs.items`,
+			}})),
+			wantCodes:     []string{loop.CodeWatchFieldRetired},
+			messageCode:   loop.CodeWatchFieldRetired,
+			messageSubstr: "event.execution_id",
 		},
 		{
 			name: "Should accept event post-record only with a session constraint",
@@ -2015,7 +2034,7 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 			}})),
 			wantCodes:     []string{loop.CodeWatchEventsKindUnsupported},
 			messageCode:   loop.CodeWatchEventsKindUnsupported,
-			messageSubstr: "task.status_changed",
+			messageSubstr: "loop.execution.completed",
 		},
 		{
 			name: "Should reject automation post-fire kinds without durable anchors",
@@ -2028,11 +2047,11 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 		},
 
 		{
-			name: "Should reject coordinator pre-spawn because it is pre-state",
+			name: "Should reject coordinator pre-spawn because it is retired",
 			def: singleNodeDefinition(watchEventsNodeForTest([]dsl.EventSubscription{{
 				Kind: "coordinator.pre_spawn",
 			}})),
-			wantCodes: []string{loop.CodeWatchEventsKindUnsupported},
+			wantCodes: []string{loop.CodeWatchEventRetired},
 		},
 		{
 			name: "Should reject event pre-record because it is pre-state",
@@ -2044,7 +2063,7 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 		{
 			name: "Should reject invalid watch-events CEL filters",
 			def: singleNodeDefinition(watchEventsNodeForTest([]dsl.EventSubscription{{
-				Kind:   "task.status_changed",
+				Kind:   "loop.execution.completed",
 				Filter: "(((",
 			}})),
 			wantCodes: []string{loop.CodeWatchEventsFilterInvalid},
@@ -2052,7 +2071,7 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 		{
 			name: "Should reject watch blocks on watch-events nodes",
 			def: func() dsl.Definition {
-				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "task.status_changed"}})
+				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "loop.execution.completed"}})
 				node.WatchSpec = map[string]any{"kind": "legacy"}
 				return singleNodeDefinition(node)
 			}(),
@@ -2065,14 +2084,14 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 				Class:    dsl.NodeClassSource,
 				Kind:     string(dsl.SourceInput),
 				InputRef: "items",
-				Events:   []dsl.EventSubscription{{Kind: "task.status_changed"}},
+				Events:   []dsl.EventSubscription{{Kind: "loop.execution.completed"}},
 			}),
 			wantCodes: []string{loop.CodeWatchEventsShapeInvalid},
 		},
 		{
 			name: "Should reject produces shapes that contradict the fixed envelope",
 			def: func() dsl.Definition {
-				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "task.status_changed"}})
+				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "loop.execution.completed"}})
 				node.Produces = dsl.Schema{
 					"events": map[string]any{"type": "string"},
 				}
@@ -2083,7 +2102,7 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 		{
 			name: "Should reject cursor produces shapes that contradict the fixed envelope",
 			def: func() dsl.Definition {
-				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "task.status_changed"}})
+				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "loop.execution.completed"}})
 				node.Produces = dsl.Schema{
 					"events":  map[string]any{"type": "array"},
 					"cursors": "string",
@@ -2095,7 +2114,7 @@ func TestLinterShouldValidateWatchEventsSourceNodes(t *testing.T) {
 		{
 			name: "Should accept compatible watch-events produces shapes",
 			def: func() dsl.Definition {
-				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "task.status_changed"}})
+				node := watchEventsNodeForTest([]dsl.EventSubscription{{Kind: "loop.execution.completed"}})
 				node.Produces = dsl.Schema{
 					"events":  []any{map[string]any{"kind": "string"}},
 					"cursors": "map",

@@ -23,8 +23,8 @@ import { sessionDragComputerStore } from "../../lib/session-row-ref";
 import {
   computerFoldKey,
   resolveComputerSectionFold,
-  type SessionFoldSet,
   type SessionSubagentFolds,
+  type SessionThreadFoldSet,
 } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, WorkspaceFolderPayload } from "../../types";
@@ -32,6 +32,7 @@ import { SessionListComputerBody } from "./session-list-computer-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import { SessionListCreateMenu } from "./session-list-create-menu";
 import { SessionListGroupToggle } from "./session-list-group-toggle";
+import type { SessionListFilters } from "../../types";
 
 const SMALL_ACTION_CLASS = "h-6 shrink-0 px-2 text-badge";
 
@@ -43,7 +44,9 @@ export interface SessionListComputerSectionProps {
   localLens?: ProfileScopeParams;
   shelf?: SessionListShelf;
   showAutomation?: boolean;
-  collapsedThreads: SessionFoldSet;
+  /** The Filter's value facets, as `sessionListFacetParams` maps them. */
+  filterParams?: SessionListFilters;
+  collapsedThreads: SessionThreadFoldSet;
   subagentThreads: SessionSubagentFolds;
   currentSessionId?: string;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -162,6 +165,7 @@ export function SessionListComputerSection({
   localLens,
   shelf = "active",
   showAutomation = false,
+  filterParams,
   collapsedThreads,
   subagentThreads,
   currentSessionId,
@@ -191,6 +195,7 @@ export function SessionListComputerSection({
     search,
     shelf,
     showAutomation,
+    filterParams,
     worktreeId,
   });
   if (searchState.hidden) return null;

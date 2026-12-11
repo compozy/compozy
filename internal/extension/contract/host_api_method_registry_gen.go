@@ -5,7 +5,7 @@ package contract
 var hostAPIMethodSpecGroups = [][]HostAPIMethodSpec{
 	hostAPIMethodSpecsCore,
 	hostAPIMethodSpecsAutomation,
-	hostAPIMethodSpecsTasks,
+	hostAPIMethodSpecsLoops,
 	hostAPIMethodSpecsResources,
 	hostAPIMethodSpecsClarify,
 }

@@ -12,7 +12,11 @@ import (
 )
 
 // SessionSummary is the lightweight host-visible session listing shape.
+
 type SessionSummary struct {
+	Turn       *session.ExtensionSessionTurn     `json:"turn,omitempty"`
+	StoppedBy  string                            `json:"stopped_by,omitempty"`
+	StopSeq    int64                             `json:"stop_seq"`
 	ID         string                            `json:"id"`
 	Name       string                            `json:"name,omitempty"`
 	Agent      string                            `json:"agent"`
@@ -53,6 +57,29 @@ type SessionUsage struct {
 	TurnCount        int64    `json:"turn_count"`
 }
 
+type SessionsUsageSummaryParams struct {
+	WorkspaceID string                  `json:"workspace_id"`
+	Annotation  SessionAnnotationFilter `json:"annotation"`
+	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
+}
+
+// SessionUsageWindow selects completed usage receipts in [from, to).
+type SessionUsageWindow struct {
+	SessionID string `json:"session_id"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+}
+
+type SessionUsageRow struct {
+	SessionID string       `json:"session_id"`
+	Usage     SessionUsage `json:"usage"`
+}
+
+type SessionsUsageSummaryResult struct {
+	Sessions []SessionUsageRow `json:"sessions"`
+	Complete bool              `json:"complete"`
+}
+
 // SessionsVerdictResult is the completed verdict turn.
 type SessionsVerdictResult struct {
 	SessionID      string `json:"session_id"`
@@ -68,6 +95,8 @@ type SessionsVerdictResult struct {
 
 // SessionEvent is the host-visible session or observe event record.
 type SessionEvent struct {
+	Sequence  int64     `json:"sequence,omitempty"`
+	TurnID    string    `json:"turn_id,omitempty"`
 	Type      string    `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
 	Data      any       `json:"data,omitempty"`

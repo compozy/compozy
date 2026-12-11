@@ -1,0 +1,215 @@
+"use client";
+
+import type { ReactNode } from "react";
+
+import { cn } from "../../lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
+import {
+  LANE_AXIS_BREAK_PX,
+  formatLaneClock,
+  formatLaneIdle,
+  laneAxisCssAt,
+  placeOnLaneAxis,
+  type LaneAxisBreak,
+} from "./lane-chart-axis";
+import { laneChartShortTitle } from "./lane-chart-model";
+import { LaneChartSpanBar, type LaneChartInspection, type LaneChartSpan } from "./lane-chart-span";
+
+export type { LaneChartInspection, LaneChartSpan, LaneChartSpanTone } from "./lane-chart-span";
+
+export type LaneChartMarkTone = "neutral" | "attention" | "failed";
+
+export interface LaneChartLane {
+  id: string;
+  /** Full lane name. It shows in the tooltip, the detail line and to screen readers. */
+  title: string;
+  /** Short face name shown in the label column. Defaults to `title`. */
+  shortTitle?: string;
+  subtitle?: string;
+  /** Compact identity, such as an avatar. It is the only label below 22rem of chart width. */
+  leading?: ReactNode;
+}
+
+export interface LaneChartMark {
+  id: string;
+  lane: string;
+  /** ISO 8601 time. */
+  at: string;
+  label: string;
+  tone?: LaneChartMarkTone;
+}
+
+const MARK_DOT_CLASS: Record<LaneChartMarkTone, string> = {
+  neutral: "bg-subtle",
+  attention: "bg-attn",
+  failed: "bg-destructive",
+};
+
+export interface LaneChartLaneRowProps {
+  lane: LaneChartLane;
+  spans: readonly LaneChartSpan[];
+  marks: readonly LaneChartMark[];
+  breaks: readonly LaneAxisBreak[];
+  fromMs: number;
+  toMs: number;
+  cursorMs: number;
+  inspectedId: string | null;
+  onInspect: (item: LaneChartInspection) => void;
+}
+
+/**
+ * Identity and short name of a lane in one focusable trigger. The tooltip shows the full name;
+ * below 22rem of chart width only the identity shows.
+ */
+function LaneLabel({ lane }: { lane: LaneChartLane }) {
+  const shown = laneChartShortTitle(lane);
+  const full = lane.subtitle ? `${lane.title} · ${lane.subtitle}` : lane.title;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={shown === lane.title ? full : `${shown}, ${full}`}
+            className="flex min-w-0 cursor-default items-center gap-2 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+            data-slot="lane-chart-lane-label"
+            type="button"
+          />
+        }
+      >
+        {lane.leading ? <span className="shrink-0">{lane.leading}</span> : null}
+        <span
+          className={cn(
+            "min-w-0 flex-1 flex-col",
+            lane.leading ? "hidden @min-[22rem]/lane-chart:flex" : "flex"
+          )}
+        >
+          <span className="truncate text-meta font-medium text-fg">{shown}</span>
+          {lane.subtitle ? (
+            <span className="truncate text-micro text-subtle">{lane.subtitle}</span>
+          ) : null}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64 whitespace-normal">{full}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** One lane: label column, collapsed gaps, spans and marks up to the cursor, and the playhead. */
+export function LaneChartLaneRow({
+  lane,
+  spans,
+  marks,
+  breaks,
+  fromMs,
+  toMs,
+  cursorMs,
+  inspectedId,
+  onInspect,
+}: LaneChartLaneRowProps) {
+  const place = (t: number) => placeOnLaneAxis(t, fromMs, toMs, breaks);
+  const at = (t: number) => laneAxisCssAt(place(t), breaks.length);
+
+  return (
+    <li
+      className="grid h-[46px] grid-cols-[40px_minmax(0,1fr)] items-center gap-2.5 @min-[22rem]/lane-chart:grid-cols-[118px_minmax(0,1fr)]"
+      data-lane-id={lane.id}
+      data-slot="lane-chart-lane"
+    >
+      <LaneLabel lane={lane} />
+
+      <div className="relative h-8">
+        <span className="sr-only">
+          {lane.title}: {spans.length} spans, {marks.length} marks
+        </span>
+
+        {breaks.map(gap => (
+          <Tooltip key={`gap-${gap.start}`}>
+            <TooltipTrigger
+              render={
+                <button
+                  className="absolute inset-y-0 z-10 flex cursor-default items-center justify-center border-x border-dashed border-line-strong bg-sunken text-micro text-faint"
+                  data-slot="lane-chart-break"
+                  style={{ left: at(gap.start), width: LANE_AXIS_BREAK_PX }}
+                  type="button"
+                />
+              }
+            >
+              //
+            </TooltipTrigger>
+            <TooltipContent>Collapsed gap: {formatLaneIdle(gap.end - gap.start)}</TooltipContent>
+          </Tooltip>
+        ))}
+
+        {spans.map(span => {
+          const fromSpan = Date.parse(span.from);
+          if (fromSpan > cursorMs) return null;
+          const open = span.open === true;
+          const toSpan = open ? cursorMs : Math.min(Date.parse(span.to), cursorMs);
+          if (!open && toSpan <= fromSpan) return null;
+          return (
+            <LaneChartSpanBar
+              a={place(fromSpan)}
+              b={place(Math.max(fromSpan, toSpan))}
+              fromMs={fromSpan}
+              inspected={inspectedId === span.id}
+              key={span.id}
+              laneTitle={lane.title}
+              onInspect={onInspect}
+              span={span}
+              toMs={toSpan}
+              totalBreaks={breaks.length}
+            />
+          );
+        })}
+
+        {marks.map(mark => {
+          const atMs = Date.parse(mark.at);
+          if (atMs > cursorMs) return null;
+          const selected = inspectedId === mark.id;
+          return (
+            <Tooltip key={mark.id}>
+              <TooltipTrigger
+                render={
+                  <button
+                    aria-label={mark.label}
+                    aria-pressed={selected}
+                    className="absolute bottom-0 z-20 -translate-x-1/2 translate-y-1/2 rounded-pill p-1 outline-none focus-visible:shadow-focus-ring"
+                    data-slot="lane-chart-mark"
+                    onClick={() =>
+                      onInspect({
+                        id: mark.id,
+                        laneTitle: lane.title,
+                        label: mark.label,
+                        detail: `Logged at ${formatLaneClock(atMs)}`,
+                      })
+                    }
+                    style={{ left: at(atMs) }}
+                    type="button"
+                  />
+                }
+              >
+                <span
+                  className={cn(
+                    "block size-2 rounded-pill ring-2 ring-canvas",
+                    MARK_DOT_CLASS[mark.tone ?? "neutral"],
+                    selected && "scale-125"
+                  )}
+                />
+              </TooltipTrigger>
+              <TooltipContent>
+                {mark.label} · {formatLaneClock(atMs)}
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
+
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-y-0.5 z-20 w-px bg-fg-strong"
+          data-slot="lane-chart-playhead"
+          style={{ left: at(cursorMs) }}
+        />
+      </div>
+    </li>
+  );
+}

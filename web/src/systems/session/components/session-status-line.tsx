@@ -1,9 +1,11 @@
+import { ArrowRight, TriangleAlert } from "@compozy/ui/icons";
 import type * as React from "react";
 
-import { cn } from "@compozy/ui";
+import { Button, cn, StateGlyph } from "@compozy/ui";
 
 import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
-import { sessionBadgeWordClass } from "../lib/session-badge-classes";
+import { SESSION_TONE_WORD_CLASS, sessionBadgeWordClass } from "../lib/session-badge-classes";
+import type { SessionMoveStatusPhase } from "../lib/session-move-view";
 import type { SessionOriginView } from "../lib/session-origin";
 import { sessionWaitingOn } from "../lib/session-pull-request";
 import { SessionBadgeGlyph } from "./session-badge-mark";
@@ -17,14 +19,85 @@ export interface SessionStatusLineProps extends Omit<React.ComponentProps<"span"
   /** A continued or forked session's origin, rendered as a pill after the state. */
   origin?: SessionOriginView | null;
   onOpenOriginSource?: (sessionId: string) => void;
+  /** A move to another computer that has not finished yet (`_uiux.md` S3). */
+  move?: SessionStatusMove | null;
+  /** The computer an archived moved copy points to: "Moved to {name}" replaces "Archived". */
+  movedTo?: string | null;
+}
+
+/** A move to another computer that has not finished (`sessionMoveStatusPhase`). */
+export interface SessionStatusMove {
+  phase: SessionMoveStatusPhase;
+  targetName: string;
+  /** Cancel (`after-turn`) or Review (`review`). */
+  onAction?: () => void;
+}
+
+const MOVE_WORDS: Record<SessionStatusMove["phase"], (target: string) => string> = {
+  "after-turn": target => `Moves to ${target} after this turn`,
+  review: target => `Move to ${target} needs your review`,
+  moving: target => `Moving to ${target}…`,
+  waiting: target => `Waiting for ${target} to start the session`,
+};
+
+const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
+  "after-turn": "Cancel",
+  review: "Review",
+};
+
+function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
+  const action = MOVE_ACTION[move.phase];
+  const isReview = move.phase === "review";
+  const hasAction = action !== undefined && move.onAction !== undefined;
+  return (
+    <span
+      className={cn(
+        "inline-flex h-pill-sm min-w-0 items-center gap-1.5 rounded-pill ps-2 text-eyebrow leading-none",
+        hasAction ? "pe-0.5" : "pe-2",
+        isReview ? "bg-attn-tint text-attn" : "bg-info-tint text-fg-2"
+      )}
+      data-testid="session-status-move"
+    >
+      {isReview ? (
+        <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-attn" />
+      ) : (
+        <StateGlyph size="sm" state={move.phase === "moving" ? "running" : "queued"} />
+      )}
+      <span
+        className={cn(
+          "truncate font-medium",
+          isReview ? SESSION_TONE_WORD_CLASS.attn : "text-fg-2"
+        )}
+      >
+        {MOVE_WORDS[move.phase](move.targetName)}
+      </span>
+      {hasAction ? (
+        <Button
+          className={cn(
+            "h-pill-xs rounded-pill px-2 text-eyebrow font-medium leading-none",
+            isReview
+              ? "bg-attn/15 text-attn hover:bg-attn/25"
+              : "bg-surface-2 text-fg hover:bg-selected"
+          )}
+          onClick={move.onAction}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {action}
+        </Button>
+      ) : null}
+    </span>
+  );
 }
 
 /**
  * Session lineage and lifecycle for window chrome: the state word (document
  * windows move it to the leading mark, `showState={false}`, keeping it for
- * assistive tech), the Continue/Fork origin pill and the archived word. Agent,
- * provider and time live in the session list; the topbar status zone spends its
- * width on the PR chip instead (`_uiux.md` S1).
+ * assistive tech), the Continue/Fork origin pill, a move to another computer that
+ * has not finished, and the archived word. Agent, provider and time live in the
+ * session list; the topbar status zone spends its width on the PR chip instead
+ * (`_uiux.md` S1).
  */
 export function SessionStatusLine({
   className,
@@ -32,12 +105,16 @@ export function SessionStatusLine({
   showState = true,
   origin = null,
   onOpenOriginSource,
+  move = null,
+  movedTo = null,
   ...props
 }: SessionStatusLineProps) {
   const badge = sessionBadgeOf(session);
   const waitingOn = sessionWaitingOn(session);
   const signal = sessionBadgeSignal(badge, waitingOn);
-  const archived = session.archived_at !== null;
+  const archived = session.archived_at !== null && !movedTo;
+  // A moved copy is sealed: it has no runtime, so "Moved to {name}" is its whole state (S8).
+  const hasRuntime = !movedTo;
 
   return (
     <span
@@ -48,7 +125,7 @@ export function SessionStatusLine({
       )}
       {...props}
     >
-      {showState ? (
+      {hasRuntime && showState ? (
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <SessionBadgeGlyph badge={badge} data-testid="agent-status-dot" waitingOn={waitingOn} />
           <span
@@ -59,10 +136,21 @@ export function SessionStatusLine({
             {signal.displayLabel}
           </span>
         </span>
-      ) : (
+      ) : null}
+      {hasRuntime && !showState ? (
         <span className="sr-only">Session status: {signal.displayLabel}</span>
-      )}
+      ) : null}
       {origin ? <SessionOriginPill onOpenSource={onOpenOriginSource} origin={origin} /> : null}
+      {move ? <SessionStatusMoveWord move={move} /> : null}
+      {movedTo ? (
+        <span
+          className="inline-flex min-w-0 items-center gap-1 text-eyebrow text-subtle"
+          data-testid="session-status-moved"
+        >
+          <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
+          <span className="truncate">Moved to {movedTo}</span>
+        </span>
+      ) : null}
       {archived ? (
         <span data-testid="session-status-archived" className="text-eyebrow text-subtle">
           Archived

@@ -1,0 +1,257 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+const (
+	maxWakeAttempts = 3
+	wakeHostTimeout = 5 * time.Second
+)
+
+const (
+	wakeRefusalStopped    = "stopped"
+	hostResourceSession   = "session"
+	extensionWakeOrigin   = "extension"
+	wakeInvocationExpired = "invocation_expired"
+	sessionInLater        = "session_in_later"
+)
+
+func deliverWake(ctx context.Context, c call, id int64, from string) error {
+	w, err := loadWake(ctx, c.db, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil || w.state != from {
+		return err
+	}
+	for {
+		claimed, err := claimWake(ctx, c.db, &w)
+		if err != nil || !claimed {
+			return err
+		}
+		retry, err := sendClaimedWake(ctx, c, w)
+		if err != nil || !retry {
+			return err
+		}
+		w.state = promptPending
+	}
+}
+
+func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
+	result, lookupErr := sendWake(ctx, c, w)
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
+	defer cancel()
+	updated, err := settleWake(settleCtx, c.db, w, result)
+	if err != nil {
+		return false, errors.Join(err, lookupErr)
+	}
+	var handled bool
+	if updated && (result.state == promptPending || result.state == promptAdmitted) {
+		w.state = result.state
+		handled, err = withdrawReadWake(settleCtx, c, w, result.queueID)
+	}
+	return updated && !handled && result.state == promptPending && result.reason == "", errors.Join(err, lookupErr)
+}
+
+func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
+	if w.refuseHumanStop && w.operatorStopped {
+		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, nil
+	}
+	if c.invocation == "" && w.origin != extensionWakeOrigin {
+		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
+	}
+	params := contracts.SessionsPromptParams{
+		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
+		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue,
+		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
+			w.swarmID, w.firstUnread, w.author),
+	}
+	if w.refuseHumanStop {
+		params.RefuseIfStoppedBy = []string{stopActorHuman}
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
+	result, err := c.host.PromptSession(requestCtx, params)
+	cancel()
+	if err == nil {
+		return wakeSettlement{state: promptAdmitted, disposition: string(result.Disposition),
+			turnID: admittedTurnID(result), queueID: result.QueueEntryID}, nil
+	}
+	code, _ := hostError(err)
+	if result, terminal := rejectedWake(err, code); terminal {
+		return result, nil
+	}
+	return recoverWakeAttempt(ctx, c, w, code == "invocation_not_found")
+}
+
+// admittedTurnID returns the turn that the prompt itself started. For a queued or Later
+// admission the host reports the turn that the prompt waits behind, so no turn is recorded.
+func admittedTurnID(result contracts.SessionPromptResult) string {
+	switch result.Disposition {
+	case contracts.DispositionQueued, contracts.DispositionLater:
+		return ""
+	default:
+		return result.TurnID
+	}
+}
+
+func rejectedWake(err error, code string) (wakeSettlement, bool) {
+	switch code {
+	case "message_hop_limit", "message_rate_limited", "session_not_active",
+		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
+		return wakeSettlement{state: wakeRefused, reason: code}, true
+	case sessionInLater:
+		return wakeSettlement{state: wakeHeld, reason: code}, true
+	case "session_stopped":
+		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, true
+	}
+	if isMissingWakeSession(err) {
+		return wakeSettlement{state: wakeCanceled, reason: stateRetired}, true
+	}
+	return wakeSettlement{}, false
+}
+
+func isMissingWakeSession(err error) bool {
+	if code, _ := hostError(err); code == "session_archived" {
+		return true
+	}
+	rpc, ok := errors.AsType[*sdk.RPCError](err)
+	if !ok || rpc.Code != sdk.HostAPINotFoundCode {
+		return false
+	}
+	var info struct {
+		Resource string `json:"resource"`
+	}
+	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == hostResourceSession
+}
+
+func recoverWakeAttempt(ctx context.Context, c call, w wake, invocationExpired bool) (wakeSettlement, error) {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
+	defer cancel()
+	status, err := promptStatus(checkCtx, c, w)
+	if isMissingWakeSession(err) {
+		return wakeSettlement{state: wakeCanceled, reason: stateRetired}, nil
+	}
+	if err != nil {
+		return wakeSettlement{state: promptSending, reason: wakeUncertain}, err
+	}
+	if status.State != promptStateUnknown {
+		return admissionSettlement(status), nil
+	}
+	if invocationExpired {
+		return wakeSettlement{state: promptPending, reason: wakeInvocationExpired}, nil
+	}
+	if w.attempt >= maxWakeAttempts || ctx.Err() != nil {
+		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
+	}
+	return wakeSettlement{state: promptPending}, nil
+}
+
+func promptStatus(ctx context.Context, c call, w wake) (contracts.SessionPromptStatusResult, error) {
+	status, err := c.host.SessionPromptStatus(ctx, contracts.SessionPromptStatusParams{
+		WorkspaceID: c.workspace, SessionID: w.sessionID, IdempotencyKey: w.key,
+	})
+	if err != nil {
+		return status, err
+	}
+	switch status.State {
+	case promptStateUnknown,
+		promptStateQueued,
+		turnStateRunning,
+		promptStateCompleted,
+		promptStateFailed,
+		promptStateCanceled:
+		return status, nil
+	default:
+		return status, fmt.Errorf("unexpected swarm prompt status %q", status.State)
+	}
+}
+
+func admissionSettlement(status contracts.SessionPromptStatusResult) wakeSettlement {
+	disposition := "started"
+	if status.State == promptStateQueued || status.QueueEntryID != "" {
+		disposition = promptStateQueued
+	}
+	return wakeSettlement{state: promptAdmitted, disposition: disposition,
+		turnID: status.TurnID, queueID: status.QueueEntryID}
+}
+
+// refreshWakeStatuses also serves session-change handling once the provider subscribes to those notices.
+func refreshWakeStatuses(ctx context.Context, c call, swarmID, sessionID string) error {
+	if c.db.readOnly || c.host == nil {
+		return nil
+	}
+	rows, err := wakesToCheck(ctx, c.db, swarmID, sessionID)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, w := range rows {
+		result = errors.Join(result, refreshWakeStatus(ctx, c, w))
+	}
+	return result
+}
+
+func refreshWakeStatus(ctx context.Context, c call, w wake) error {
+	checkCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
+	status, err := promptStatus(checkCtx, c, w)
+	cancel()
+	var result wakeSettlement
+	switch {
+	case isMissingWakeSession(err):
+		result = wakeSettlement{state: wakeCanceled, reason: stateRetired}
+	case err != nil:
+		return err
+	case terminalWakeStatus(status.State):
+		if status.State == promptStateCanceled && w.lastError == pauseCancelPending {
+			// Pause owns this cancellation and may still need to return the wake to held.
+			return nil
+		}
+		result = admissionSettlement(status)
+		result.state = wakeConsumed
+		if status.State == promptStateCompleted || status.State == promptStateFailed ||
+			status.State == promptStateCanceled && w.lastError == readCancelPending {
+			result.replayAfter = w.firstUnread
+		}
+	case status.State == promptStateUnknown:
+		if w.state != promptSending || w.lastError != wakeUncertain {
+			return nil
+		}
+		result = wakeSettlement{state: wakeLost, reason: wakeLost}
+	case w.state == promptSending:
+		result = admissionSettlement(status)
+	case status.State == promptStateQueued || status.State == turnStateRunning:
+		queueID := status.QueueEntryID
+		if status.State == turnStateRunning {
+			queueID = ""
+		}
+		_, err := withdrawReadWake(ctx, c, w, queueID)
+		return err
+	default:
+		return nil
+	}
+	updated, err := settleWake(ctx, c.db, w, result)
+	if err != nil || !updated || result.state != promptAdmitted {
+		return err
+	}
+	w.state = result.state
+	_, err = withdrawReadWake(ctx, c, w, result.queueID)
+	return err
+}
+
+func terminalWakeStatus(state contracts.PromptAdmissionState) bool {
+	switch state {
+	case promptStateCompleted, promptStateFailed, promptStateCanceled:
+		return true
+	default:
+		return false
+	}
+}

@@ -18,6 +18,9 @@ overlaps:
 
 Introduced for issue #344. The display name is the only mutable datum; session id, transcript, runtime, archive state, lineage, and workspace ownership remain authoritative.
 
+After an agent switch, rename the predecessor by ID. Confirm `session_replaced` names the successor.
+Delete the successor. Confirm the predecessor returns with its original name and can be renamed again.
+
 Storage stress regression (#1369): the `SQLite real daemon thirty-session exercise`
 CI job verifies HTTP renames during concurrent transcript and catalog traffic,
 then checks CLI/UDS state after a clean restart. Core checkpoint maintenance owns

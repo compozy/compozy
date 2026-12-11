@@ -19,6 +19,20 @@ const extensionMCPServerOutputSchema = `{
  },"additionalProperties":false
 }`
 
+const extensionComponentCommonProperties = `"id":{"type":"string"},"openui_name":{"type":"string"},
+	"live":{"type":"boolean"},"status":{"type":"string","enum":["ok","extension_inactive","name_conflict"]}`
+
+const extensionComponentCompactOutputSchema = `{"type":"object",
+	"required":["id","openui_name","live","status"],
+	"properties":{` + extensionComponentCommonProperties + `},"additionalProperties":false}`
+
+const extensionComponentFullOutputSchema = `{"type":"object",
+	"required":["id","openui_name","live","status","title","description","tools","args"],
+	"properties":{` + extensionComponentCommonProperties + `,
+		"title":{"type":"string"},"description":{"type":"string"},
+		"tools":{"type":"array","items":{"type":"string"}},"args":{"type":"array","items":{"type":"string"}}
+	},"additionalProperties":false}`
+
 const extensionPayloadOutputSchema = `{
 	"type":"object",
 	"required":[
@@ -40,6 +54,7 @@ const extensionPayloadOutputSchema = `{
 		"digest_matched":{"type":"boolean"},
 		"daemon_running":{"type":"boolean"},
  "mcp_servers":{"type":"array","items":` + extensionMCPServerOutputSchema + `},
+		"transcript_components":{"type":"array","items":` + extensionComponentFullOutputSchema + `},
 		"diagnostics":{"type":"array","items":` + extensionDiagnosticOutputSchema + `}
 	},
 	"additionalProperties":true

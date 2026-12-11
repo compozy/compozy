@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -27,31 +26,62 @@ func (m *Manager) stopAndParkLaterFamily(
 	req LaterRequest,
 ) (*Info, error) {
 	released := make(map[string]struct{})
-	// The extra pass lets the walk after the last release settle the tree.
-	for pass := 0; pass <= maxLaterFamilyPasses; pass++ {
-		pending, err := m.unreleasedLaterMembers(ctx, workspaceID, rootID, released)
+	for range maxLaterFamilyPasses + 1 {
+		members, err := m.laterFamily(ctx, workspaceID, rootID, false)
 		if err != nil {
 			return nil, err
 		}
-		if len(pending) > 0 && pass == maxLaterFamilyPasses {
-			break
-		}
-		if len(pending) > 0 {
-			if err := m.releaseLaterFamily(ctx, pending); err != nil {
+		info, settled, err := m.releaseAndParkLaterFamily(ctx, laterStore, workspaceID, rootID, members, released, req)
+		if errors.Is(err, errAdmittedSpawnsPending) {
+			if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
 				return nil, err
 			}
-			for _, member := range pending {
-				released[member.ID] = struct{}{}
-			}
-			m.waitForAdmittedSpawns()
 			continue
 		}
-		info, settled, err := m.parkSettledLaterFamily(ctx, laterStore, workspaceID, rootID, released, req)
 		if err != nil || settled {
 			return info, err
 		}
 	}
 	return nil, fmt.Errorf("%w: %s: the session tree kept growing", ErrSessionLaterStopFailed, rootID)
+}
+
+func (m *Manager) releaseAndParkLaterFamily(
+	ctx context.Context, laterStore store.SessionLaterStore, workspaceID, rootID string,
+	members []*Info, released map[string]struct{}, req LaterRequest,
+) (*Info, bool, error) {
+	ids := make([]string, 0, len(members))
+	for _, member := range members {
+		ids = append(ids, member.ID)
+	}
+	ctx, unlock, err := m.lockConversationOperations(ctx, ids)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+	if err := m.checkLaterRoot(ctx, workspaceID, rootID); err != nil {
+		return nil, false, err
+	}
+	pending, err := m.unreleasedLaterMembers(ctx, workspaceID, rootID, released)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, member := range pending {
+		if !ownsConversationOperation(ctx, member.ID) {
+			return nil, false, nil
+		}
+	}
+	if len(pending) > 0 {
+		if err := m.releaseLaterFamily(ctx, pending); err != nil {
+			return nil, false, err
+		}
+		for _, member := range pending {
+			released[member.ID] = struct{}{}
+		}
+		if err := m.checkAdmittedSpawns(ctx); err != nil {
+			return nil, false, err
+		}
+	}
+	return m.parkSettledLaterFamily(ctx, laterStore, workspaceID, rootID, released, req)
 }
 
 // parkSettledLaterFamily parks the tree when the walk under lifecycleMu finds
@@ -64,6 +94,8 @@ func (m *Manager) parkSettledLaterFamily(
 	released map[string]struct{},
 	req LaterRequest,
 ) (*Info, bool, error) {
+	m.laterOpMu.Lock()
+	defer m.laterOpMu.Unlock()
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	members, err := m.laterFamily(ctx, workspaceID, rootID, false)
@@ -71,7 +103,7 @@ func (m *Manager) parkSettledLaterFamily(
 		return nil, false, err
 	}
 	for _, member := range members {
-		if _, done := released[member.ID]; !done {
+		if _, done := released[member.ID]; !done || !ownsConversationOperation(ctx, member.ID) {
 			return nil, false, nil
 		}
 		if member.State != StateStopped {
@@ -101,13 +133,6 @@ func (m *Manager) unreleasedLaterMembers(
 		}
 	}
 	return pending, nil
-}
-
-// waitForAdmittedSpawns returns once every spawn admitted so far has created its
-// child: Spawn holds spawnMu from admission to child creation.
-func (m *Manager) waitForAdmittedSpawns() {
-	m.spawnMu.Lock()
-	defer m.spawnMu.Unlock()
 }
 
 // parkLaterFamily parks descendants first, so a parked root always implies a
@@ -184,45 +209,31 @@ func (m *Manager) laterFamily(
 	if err != nil {
 		return nil, err
 	}
+	if root.WorkspaceID != workspaceID {
+		return nil, ErrSessionNotFound
+	}
+	treeStore, err := m.sessionTreeStore()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := projectedSessionDescendants(ctx, treeStore, workspaceID, rootID)
+	if err != nil {
+		return nil, err
+	}
 	members := []*Info{root}
-	visited := map[string]struct{}{rootID: {}}
-	queue := []string{rootID}
-	for len(queue) > 0 {
-		parentID := queue[0]
-		queue = queue[1:]
-		rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
-			ReadScope:       store.ReadScope{AllProfiles: true},
-			WorkspaceID:     workspaceID,
-			ParentSessionID: parentID,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("session: list children of %q: %w", parentID, err)
+	inFamily := map[string]bool{rootID: true}
+	for i := range rows {
+		child := &rows[i]
+		if !inFamily[sessionTreeParent(child)] || child.ArchivedAt != nil ||
+			isSideLineage(child.Lineage) || (child.Lineage != nil && IsInternalSpawnRole(child.Lineage.SpawnRole)) {
+			continue
 		}
-		for i := range rows {
-			child := &rows[i]
-			id := strings.TrimSpace(child.ID)
-			if _, seen := visited[id]; seen || !laterFamilyChild(child, parentID) {
-				continue
-			}
-			visited[id] = struct{}{}
-			queue = append(queue, id)
-			if parkedOnly && child.LaterState() == nil {
-				continue
-			}
+		inFamily[child.ID] = true
+		if !parkedOnly || child.LaterState() != nil {
 			members = append(members, m.laterMemberInfo(ctx, child))
 		}
 	}
 	return members, nil
-}
-
-func laterFamilyChild(child *store.SessionInfo, parentID string) bool {
-	if child.ArchivedAt != nil || child.Lineage == nil || isSideLineage(child.Lineage) {
-		return false
-	}
-	if store.HierarchyParentSessionID(child.Lineage) != parentID {
-		return false
-	}
-	return !IsInternalSpawnRole(child.Lineage.SpawnRole)
 }
 
 func (m *Manager) laterMemberInfo(ctx context.Context, row *store.SessionInfo) *Info {

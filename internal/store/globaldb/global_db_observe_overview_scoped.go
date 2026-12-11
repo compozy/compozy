@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,65 +141,113 @@ func (g *ObserveRepo) queryTokenUsageCosts(
 	return groups, rows.Err()
 }
 
-func (g *ObserveRepo) queryTaskRunOutcomeDays(
+func (g *ObserveRepo) queryLoopExecutionOutcomeDays(
 	ctx context.Context,
 	query store.OverviewSinceQuery,
 ) (days []store.TaskRunOutcomeDay, err error) {
 	statement, args := store.BuildAndQuery(
-		`SELECT CAST(date(r.ended_at, 'localtime') AS TEXT),
-			CAST(SUM(CASE WHEN r.status = 'completed' THEN 1 ELSE 0 END) AS INTEGER),
-			CAST(SUM(CASE WHEN r.status = 'failed' THEN 1 ELSE 0 END) AS INTEGER),
-			CAST(SUM(CASE WHEN r.status = 'canceled' THEN 1 ELSE 0 END) AS INTEGER)
-		FROM task_runs r JOIN tasks t ON t.id = r.task_id
-		WHERE r.ended_at IS NOT NULL AND r.ended_at >= ?
-			AND r.status IN ('completed', 'failed', 'canceled') AND r.run_kind = 'worker'`,
-		` GROUP BY date(r.ended_at, 'localtime') ORDER BY 1`,
-		store.ReadScopeClause("t.profile_id", query.ReadScope),
-		store.StringClause("r.workspace_id", strings.TrimSpace(query.WorkspaceID)),
-		store.ActiveWorkspaceClause("r.workspace_id", query.WorkspaceID),
+		`SELECT CAST(date(e.ended_at, 'localtime') AS TEXT),
+			CAST(SUM(CASE WHEN e.status = 'completed' THEN 1 ELSE 0 END) AS INTEGER),
+			CAST(SUM(CASE WHEN e.status = 'failed' THEN 1 ELSE 0 END) AS INTEGER),
+			CAST(SUM(CASE WHEN e.status = 'canceled' THEN 1 ELSE 0 END) AS INTEGER)
+		FROM loop_executions e
+		WHERE e.ended_at IS NOT NULL AND e.ended_at >= ?
+			AND e.status IN ('completed', 'failed', 'canceled')
+			AND e.kind IN ('worker', 'goal_segment')`,
+		` GROUP BY date(e.ended_at, 'localtime') ORDER BY 1`,
+		store.ReadScopeClause("e.profile_id", query.ReadScope),
+		store.StringClause("e.workspace_id", strings.TrimSpace(query.WorkspaceID)),
+		store.ActiveWorkspaceClause("e.workspace_id", query.WorkspaceID),
 	)
 	args = append([]any{store.FormatTimestamp(query.Since)}, args...)
 	rows, err := g.readDB.QueryContext(ctx, statement, args...)
 	if err != nil {
-		return nil, fmt.Errorf("store: query task run outcomes by day: %w", err)
+		return nil, fmt.Errorf("store: query loop execution outcomes by day: %w", err)
 	}
-	defer func() { err = joinRowsCloseError(rows, err, "task run outcomes") }()
+	defer func() { err = joinRowsCloseError(rows, err, "loop execution outcomes") }()
 	for rows.Next() {
 		var day store.TaskRunOutcomeDay
 		if scanErr := rows.Scan(&day.Day, &day.Completed, &day.Failed, &day.Canceled); scanErr != nil {
-			return nil, fmt.Errorf("store: scan task run outcomes: %w", scanErr)
+			return nil, fmt.Errorf("store: scan loop execution outcomes: %w", scanErr)
 		}
 		days = append(days, day)
 	}
 	return days, rows.Err()
 }
 
-func (g *ObserveRepo) queryTaskClosedDays(
+func (g *ObserveRepo) queryFinishedSessionSummary(
 	ctx context.Context,
-	query store.OverviewSinceQuery,
-) (days []store.TaskClosedDay, err error) {
-	statement, args := store.BuildAndQuery(
-		`SELECT CAST(date(closed_at, 'localtime') AS TEXT), COUNT(1)
-		FROM tasks WHERE closed_at IS NOT NULL AND closed_at >= ? AND status = 'completed'`,
-		` GROUP BY date(closed_at, 'localtime') ORDER BY 1`,
-		store.ReadScopeClause("profile_id", query.ReadScope),
-		store.StringClause("workspace_id", strings.TrimSpace(query.WorkspaceID)),
-		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
-	)
-	args = append([]any{store.FormatTimestamp(query.Since)}, args...)
-	rows, err := g.readDB.QueryContext(ctx, statement, args...)
+	query FinishedSessionSummaryQuery,
+	loc *time.Location,
+) (summary FinishedSessionSummary, err error) {
+	readScope := store.ReadScope{
+		ProfileID:   query.ReadScope.ProfileID,
+		AllProfiles: query.ReadScope.AllProfiles,
+	}
+	where, args := store.BuildClauses(store.ReadScopeClause("sessions.profile_id", readScope))
+	workspaceID := normalizeExecutionWorkspaceSelector(query.WorkspaceID)
+	switch {
+	case len(query.WorkspaceIDs) > 0:
+		placeholders, wsArgs := sqlInPlaceholders(uniqueWorkspaceScopeIDs(query.WorkspaceIDs))
+		where = append(where, "sessions.workspace_id IN ("+placeholders+")")
+		args = append(args, wsArgs...)
+	case !query.AllWorkspaces:
+		where = append(where, "sessions.workspace_id = ?")
+		args = append(args, workspaceID)
+	default:
+		wsWhere, wsArgs := store.BuildClauses(store.ActiveWorkspaceClause("sessions.workspace_id", ""))
+		where = append(where, wsWhere...)
+		args = append(args, wsArgs...)
+	}
+	extra := ""
+	if len(where) > 0 {
+		extra = " AND " + strings.Join(where, " AND ")
+	}
+	// #nosec G202 -- predicates are fixed templates or '?' placeholders with bound args.
+	statement := `SELECT CAST(sessions.updated_at AS TEXT)
+		FROM sessions
+		WHERE sessions.state = 'stopped'
+			AND sessions.updated_at >= ?
+			AND sessions.session_type <> 'triage'
+			AND LOWER(TRIM(COALESCE(sessions.spawn_role, ''))) NOT IN ('auto-title', 'verification')
+			AND NOT (` + sessionCatalogVerdictOnlyExpression + `)` + extra + `
+		ORDER BY sessions.updated_at ASC`
+	queryArgs := make([]any, 0, len(args)+1)
+	queryArgs = append(queryArgs, store.FormatTimestamp(query.EndedSince))
+	queryArgs = append(queryArgs, args...)
+	rows, err := g.readDB.QueryContext(ctx, statement, queryArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("store: query tasks closed by day: %w", err)
+		return FinishedSessionSummary{}, fmt.Errorf("store: query finished sessions by day: %w", err)
 	}
-	defer func() { err = joinRowsCloseError(rows, err, "tasks closed by day") }()
+	defer func() { err = joinRowsCloseError(rows, err, "finished sessions by day") }()
+	counts := make(map[string]int64)
 	for rows.Next() {
-		var day store.TaskClosedDay
-		if scanErr := rows.Scan(&day.Day, &day.Closed); scanErr != nil {
-			return nil, fmt.Errorf("store: scan tasks closed by day: %w", scanErr)
+		var updatedAtRaw string
+		if scanErr := rows.Scan(&updatedAtRaw); scanErr != nil {
+			return FinishedSessionSummary{}, fmt.Errorf("store: scan finished session timestamp: %w", scanErr)
 		}
-		days = append(days, day)
+		updatedAt, parseErr := parseSummaryTimestamp(updatedAtRaw)
+		if parseErr != nil {
+			return FinishedSessionSummary{}, fmt.Errorf("store: parse finished session updated_at: %w", parseErr)
+		}
+		counts[updatedAt.In(loc).Format("2006-01-02")]++
 	}
-	return days, rows.Err()
+	if err := rows.Err(); err != nil {
+		return FinishedSessionSummary{}, err
+	}
+	if len(counts) == 0 {
+		return FinishedSessionSummary{}, nil
+	}
+	keys := make([]string, 0, len(counts))
+	for dateKey := range counts {
+		keys = append(keys, dateKey)
+	}
+	slices.Sort(keys)
+	summary.Days = make([]FinishedSessionDay, 0, len(keys))
+	for _, dateKey := range keys {
+		summary.Days = append(summary.Days, FinishedSessionDay{Date: dateKey, Finished: counts[dateKey]})
+	}
+	return summary, nil
 }
 
 func (g *ObserveRepo) queryEventHourWeekdays(
@@ -306,4 +355,18 @@ func (g *ObserveRepo) queryLongestUserSession(
 	sample.AgentName = strings.TrimSpace(sample.AgentName)
 	sample.StartedAt = parsed
 	return &sample, nil
+}
+
+func uniqueWorkspaceScopeIDs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := normalizeExecutionWorkspaceSelector(value)
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		unique = append(unique, trimmed)
+	}
+	return unique
 }

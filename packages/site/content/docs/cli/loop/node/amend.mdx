@@ -1,11 +1,11 @@
 ---
 title: "compozy loop node amend"
-description: "Amend one parked Loop node output"
+description: "Amend a Loop node output or quarantined watch subscription"
 ---
 
 ## compozy loop node amend
 
-Amend one parked Loop node output
+Amend a Loop node output or quarantined watch subscription
 
 ```
 compozy loop node amend [flags]
@@ -14,13 +14,18 @@ compozy loop node amend [flags]
 ### Options
 
 ```
-  -h, --help               help for amend
-      --item int           Fan-out item index
-      --node string        Loop node ID
-      --payload string     JSON replacement output
-      --reason string      Operator reason
-      --run-id string      Loop run ID
-      --workspace string   Override workspace (ID, name, or path)
+      --event stringArray    Replacement watch event kind (repeatable)
+      --filter stringArray   Replacement CEL event filter (repeatable)
+  -h, --help                 help for amend
+      --item int             Fan-out item index (requires --node and --payload)
+      --limit int            Maximum quarantined nodes to amend in bulk mode
+      --node string          Loop node ID
+      --note string          Operator note for bulk watch amendment
+      --payload string       JSON replacement output (requires --node)
+      --reason string        Quarantine reason (bulk) or operator reason (with --node)
+      --run-id string        Loop run ID
+      --wait string          Replacement wait event kind
+      --workspace string     Override workspace (ID, name, or path)
 ```
 
 ### Options inherited from parent commands

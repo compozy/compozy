@@ -3,7 +3,7 @@ import { Home } from "@compozy/ui/icons";
 
 import { CatalogEmptyState } from "@/components/catalog-empty-state";
 import { useSessionCreateActions } from "@/systems/session";
-import { Button } from "@compozy/ui";
+import { Button, buttonVariants } from "@compozy/ui";
 
 export interface HomeFirstRunProps {
   workspaceName?: string | null;
@@ -11,8 +11,8 @@ export interface HomeFirstRunProps {
 
 /**
  * Zero-inventory Home. Replaces the seven zero-filled zones when the overview
- * reports no work at all, offering the three starts that actually exist:
- * a session (dialog), a task (/tasks/new), and the marketplace.
+ * reports no work at all, offering the three live starts:
+ * a session (dialog), a Loop (/loops), and an Always-on agent (/agents).
  */
 export function HomeFirstRun({ workspaceName }: HomeFirstRunProps) {
   const sessionCreate = useSessionCreateActions();
@@ -29,27 +29,25 @@ export function HomeFirstRun({ workspaceName }: HomeFirstRunProps) {
           >
             Start a session
           </Button>
-          <Button
-            nativeButton={false}
-            render={<Link to="/tasks/new" />}
-            variant="ghost"
-            data-testid="home-first-run-task"
+          <Link
+            className={buttonVariants({ variant: "ghost" })}
+            data-testid="home-first-run-loop"
+            to="/loops"
           >
-            Create a task
-          </Button>
-          <Button
-            nativeButton={false}
-            render={<Link to="/marketplace" />}
-            variant="ghost"
-            data-testid="home-first-run-marketplace"
+            Run a Loop
+          </Link>
+          <Link
+            className={buttonVariants({ variant: "ghost" })}
+            data-testid="home-first-run-always-on"
+            to="/agents"
           >
-            Browse the marketplace
-          </Button>
+            Set up an Always-on agent
+          </Link>
         </>
       }
       data-testid="home-first-run"
-      support="Start a session with an agent, or set up a task that runs on its own."
       icon={Home}
+      support="Start a session with an agent, run a Loop, or set up an Always-on agent that checks in on its own."
       title={workspaceName ? `No agent work yet in ${workspaceName}` : "No agent work yet"}
     />
   );

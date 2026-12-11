@@ -88,7 +88,7 @@ export function parseAutomationEnabled(value: unknown): boolean | undefined {
 }
 
 export function parseAutomationTarget(value: unknown): AutomationListTarget | undefined {
-  return value === "agent" || value === "loop" || value === "task" ? value : undefined;
+  return value === "agent" || value === "loop" ? value : undefined;
 }
 
 function parseCreate(value: unknown): AutomationsRouteSearch["create"] {

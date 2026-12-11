@@ -1,0 +1,417 @@
+//go:build integration && !windows
+
+package daemon
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/extensions/swarm"
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/windowmanager"
+)
+
+const swarmIntegrationBrief = "Check invoices against the billing contract."
+
+func TestDaemonSwarmStartAddAndRestore(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should start and prompt an annotated child and preserve the feed across removal and restore",
+		func(t *testing.T) {
+			t.Parallel()
+			driver := acpmock.RequireDriver(t)
+			h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+				ConfigSeed: e2etest.ConfigSeedOptions{
+					DefaultProvider: acpmock.ProviderName,
+					PermissionMode:  config.PermissionModeApproveAll,
+					Providers: map[string]config.ProviderConfig{
+						acpmock.ProviderName: acpmock.ProviderConfig(driver),
+					},
+				},
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			configureSwarmFixture(t, ctx, h, driver)
+			lead, err := h.CreateSession(ctx, contract.CreateSessionRequest{
+				AgentName: "swarm-member", Name: "Lead", WorkspacePath: h.WorkspaceRoot,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertSwarmCommand(t, ctx, h, lead.ID)
+			if _, err := h.PromptSession(ctx, lead.ID, "/swarm:swarm Audit the billing workspace"); err != nil {
+				t.Fatal(err)
+			}
+			swarmID, memberID := assertSwarmFeed(t, ctx, h, lead.ID)
+			child, err := h.GetSession(ctx, memberID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := contract.SessionAnnotationPayload{
+				Namespace: swarm.Name,
+				Key:       swarmID,
+				Kind:      "member",
+				Name:      "api",
+				Fold:      true,
+			}
+			if child.Annotation == nil || *child.Annotation != want ||
+				child.Lineage == nil || child.Lineage.ParentSessionID != lead.ID {
+				t.Fatalf("member = %#v, want child of %s annotated as %#v", child, lead.ID, want)
+			}
+			testutil.Eventually(t, "member brief and scripted reply", 40*time.Second, func() bool {
+				page, err := h.SessionTranscript(ctx, memberID)
+				return err == nil && transcriptHasText(page.Entries, "user", swarmIntegrationBrief) &&
+					transcriptHasText(page.Entries, "assistant", "Billing brief received.")
+			})
+			assertSwarmPanel(t, ctx, h, lead.ID, swarmID)
+			runSwarmCLI(t, ctx, h, "extension", "remove", swarm.Name, "--permanent")
+			runSwarmCLI(t, ctx, h, "extension", "restore", swarm.Name)
+			assertSwarmCommand(t, ctx, h, lead.ID)
+			restoredSwarm, restoredMember := assertSwarmFeed(t, ctx, h, lead.ID)
+			if restoredSwarm != swarmID || restoredMember != memberID {
+				t.Fatal("restoring Swarm replaced its durable identities")
+			}
+		},
+	)
+}
+
+// The end-to-end fixture exercises manifest activation, the fixed source input, and both tree validators.
+func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead, swarmID string) {
+	t.Helper()
+	const panelID = "ext.swarm.swarm"
+	root := "/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions/" + url.PathEscape(lead) + "/panels"
+	var panels sessionpanel.PanelListResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, root, nil, &panels); err != nil {
+		t.Fatal(err)
+	}
+	if len(panels.Panels) != 1 || panels.Panels[0].ID != panelID || panels.Panels[0].Icon != "network" {
+		t.Fatalf("Swarm panel projection = %+v", panels)
+	}
+
+	var read sessionpanel.PanelReadResponse
+	path := root + "/" + panelID
+	if err := h.HTTPJSON(ctx, http.MethodGet, path+"?tab=overview", nil, &read); err != nil {
+		t.Fatal(err)
+	}
+	partition := string(windowmanager.GlobalDesktopWorkspaceID)
+	client := registerViewProgramClientInWorkspace(ctx, t, h, partition, "swarm-panel-test")
+	var open sessionpanel.PanelOpenResponse
+	request := sessionpanel.PanelOpenRequest{
+		AttachmentToken: client.AttachmentToken, ProtocolVersion: 1, Capabilities: []string{"resync"},
+	}
+	doViewProgramJSON(t, ctx, h, http.MethodPost, path+"/open", request, "", http.StatusCreated, &open, partition)
+	defer closeViewProgram(t, ctx, h, open.ViewSession, client.AttachmentToken)
+	if read.Tree == nil || read.Tree.Header == nil || open.FirstFrame.Payload == nil ||
+		open.FirstFrame.Payload.Panel == nil || open.FirstFrame.Payload.Panel.Header == nil {
+		t.Fatalf("missing tree in read = %+v or open = %+v", read, open)
+	}
+	fromSource, fromProgram := read.Tree.Header, open.FirstFrame.Payload.Panel.Header
+	if fromSource.ID != swarmID || fromProgram.ID != swarmID || fromSource.Title != fromProgram.Title ||
+		len(fromProgram.Menu) != 1 || fromProgram.Menu[0].Tool != "ext__swarm__stop" ||
+		fromProgram.Menu[0].Confirm == nil {
+		t.Fatalf("Swarm panel headers: source = %+v; program = %+v", fromSource, fromProgram)
+	}
+}
+
+func configureSwarmFixture(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, driver string, extra ...acpmock.TurnFixture,
+) {
+	t.Helper()
+	configureSwarmCheckoutFixture(t, ctx, h, driver, "shared", extra...)
+}
+
+func configureSwarmCheckoutFixture(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, driver, checkout string, extra ...acpmock.TurnFixture,
+) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "swarm-fixture.json")
+	writeSessionOriginFixture(t, path, acpmock.Fixture{
+		Version: acpmock.FixtureVersion,
+		Agents: []acpmock.AgentFixture{{
+			Name: "swarm-member", Provider: acpmock.ProviderName,
+			Turns: append([]acpmock.TurnFixture{
+				{
+					Name: "lead", Match: acpmock.TurnMatch{UserTextContains: "Audit the billing workspace"},
+					Steps: []acpmock.Step{
+						{
+							Kind:       acpmock.StepKindNativeToolCall,
+							ToolID:     "ext__swarm__start",
+							ToolCallID: "start",
+							RawInput: json.RawMessage(
+								`{"objective":"Audit the billing workspace","request_id":"start"}`,
+							),
+						},
+						{
+							Kind:       acpmock.StepKindNativeToolCall,
+							ToolID:     "ext__swarm__add",
+							ToolCallID: "add",
+							RawInput: json.RawMessage(
+								`{"name":"api","assignment":"Check invoices","workspace":"` + checkout + `",
+								"brief":"` + swarmIntegrationBrief + `","request_id":"add"}`,
+							),
+						},
+						{Kind: acpmock.StepKindAssistant, Text: "Lead finished provisioning."},
+					},
+				},
+				{
+					Name: "member", Match: acpmock.TurnMatch{UserTextContains: swarmIntegrationBrief},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Billing brief received."}},
+				},
+			}, extra...),
+		}},
+	})
+	configureExtensionAgentFixture(t, ctx, h, extensionAgentFixtureConfig{
+		DriverPath: driver, FixturePath: path, FixtureAgentName: "swarm-member", ExtensionAgentName: "swarm-member",
+		DiagnosticsPath: filepath.Join(h.HomePaths.LogsDir, "swarm-fixture.jsonl"),
+	})
+}
+
+func TestDaemonSwarmRetire(t *testing.T) {
+	t.Parallel()
+	t.Run("Should stop and archive a member and remove its landed checkout [IT-011]", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+		driver := acpmock.RequireDriver(t)
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			Workspace: e2etest.WorkspaceSeedOptions{Root: initWorktreeE2ERepository(t)},
+			ConfigSeed: e2etest.ConfigSeedOptions{
+				DefaultProvider: acpmock.ProviderName,
+				PermissionMode:  config.PermissionModeApproveAll,
+				Providers: map[string]config.ProviderConfig{
+					acpmock.ProviderName: acpmock.ProviderConfig(driver),
+				},
+			},
+		})
+		configureSwarmCheckoutFixture(t, ctx, h, driver, "own")
+		lead, member := startIntegrationSwarm(t, ctx, h)
+		child, err := h.GetSession(ctx, member)
+		if err != nil || child.WorktreeID == "" {
+			t.Fatalf("member checkout = %#v, %v", child, err)
+		}
+		db := openSwarmIntegrationDB(t, h)
+		var path, branch string
+		if err := db.QueryRowContext(ctx, "SELECT worktree_path, branch FROM members WHERE session_id = ?", member).
+			Scan(&path, &branch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("member checkout was not created: %v", err)
+		}
+		if branch == "" ||
+			strings.TrimSpace(runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch)) == "" {
+			t.Fatalf("expected a local branch for the new member: %q", branch)
+		}
+		pid := startSwarmMemberProcess(ctx, t, h, member)
+		owned := waitForSwarmMemberProcess(ctx, t, h, member, pid)
+		var result struct {
+			State    string `json:"state"`
+			Worktree struct {
+				Removed bool `json:"removed"`
+			} `json:"worktree"`
+		}
+		invokeSwarmControl(t, ctx, h, lead, "retire", `{"name":"api"}`, &result)
+		if result.State != "retired" || !result.Worktree.Removed {
+			t.Fatalf("retire result = %#v", result)
+		}
+		assertArchivedSwarmMember(t, ctx, h, member)
+		observed, err := procutil.InspectProcess(owned.PID)
+		if !errors.Is(err, procutil.ErrProcessIdentityGone) &&
+			(err != nil || (!observed.Zombie && observed.StartedAt.Equal(owned.StartedAt))) {
+			t.Fatalf("retired member still owns a live process: %+v, %v", observed, err)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("retired member checkout at %s still present or cannot be read: %v", path, err)
+		}
+		if remaining := runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch); remaining != "" {
+			t.Fatalf("landed Swarm branch is still present: %s", remaining)
+		}
+	})
+}
+
+// Model the long-lived process a member leaves behind. Use the same scope
+// markers the daemon passes to a provider process, then assert the real
+// scanner observes exactly this PID before trying to retire the member.
+func startSwarmMemberProcess(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, member string) int {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, "sleep", "180")
+	cmd.Env = append(os.Environ(), "COMPOZY_HOME="+h.HomePaths.HomeDir, "COMPOZY_SESSION_ID="+member,
+		"COMPOZY_PROFILE_ID="+store.DefaultProfileID, "COMPOZY_WORKSPACE_ID="+h.WorkspaceID)
+	procutil.ConfigureCommandProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("stop Swarm member process fixture: %v", err)
+		}
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Errorf("wait for Swarm member process fixture: %v", err)
+			}
+		}
+	})
+	return cmd.Process.Pid
+}
+
+func waitForSwarmMemberProcess(
+	ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, member string, pid int,
+) contract.SessionProcessPayload {
+	t.Helper()
+	var owned contract.SessionProcessPayload
+	path := swarmSessionPath(h, member) + "/processes"
+	testutil.Eventually(t, "member process is attributed to the Swarm session", 20*time.Second, func() bool {
+		var listed contract.SessionProcessesResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &listed); err != nil {
+			return false
+		}
+		for _, item := range listed.Items {
+			if item.PID == pid {
+				owned = item
+				return true
+			}
+		}
+		return false
+	})
+	return owned
+}
+
+func startIntegrationSwarm(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness) (string, string) {
+	t.Helper()
+	lead, err := h.CreateSession(ctx, contract.CreateSessionRequest{
+		AgentName: "swarm-member", Name: "Lead", WorkspacePath: h.WorkspaceRoot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendSwarmFixturePrompt(t, ctx, h, lead.ID, "/swarm:swarm Audit the billing workspace")
+	_, member := assertSwarmFeed(t, ctx, h, lead.ID)
+	waitSwarmReply(t, ctx, h, member, "Billing brief received.")
+	waitSwarmIdle(t, ctx, h, member)
+	return lead.ID, member
+}
+
+func invokeSwarmControl(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead, tool, input string, result any,
+) {
+	t.Helper()
+	stdout, stderr, err := h.CLI.RunInDir(ctx, h.WorkspaceRoot, "tool", "invoke", "ext__swarm__"+tool,
+		"--workspace", h.WorkspaceRoot, "--session", lead, "--input", input, "-o", "json")
+	if err != nil {
+		t.Fatalf("swarm %s: %v, stdout=%s, stderr=%s", tool, err, stdout, stderr)
+	}
+	var envelope struct {
+		Status string `json:"status"`
+		Result struct {
+			Structured json.RawMessage `json:"structured"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil || envelope.Status != "completed" {
+		t.Fatalf("swarm %s returned %s, decode error = %v", tool, stdout, err)
+	}
+	if err := json.Unmarshal(envelope.Result.Structured, result); err != nil {
+		t.Fatalf("swarm %s result = %s, decode error = %v", tool, envelope.Result.Structured, err)
+	}
+}
+
+func assertArchivedSwarmMember(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member string) {
+	t.Helper()
+	item, err := h.GetSession(ctx, member)
+	if err != nil || item.ArchivedAt == nil || item.State != session.StateStopped {
+		t.Fatalf("retired member = %#v, %v", item, err)
+	}
+	var catalog contract.SessionCatalogResponse
+	path := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID)
+	if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(catalog.Sessions, func(item contract.SessionPayload) bool { return item.ID == member }) {
+		t.Fatalf("archived member %s is in the active catalog", member)
+	}
+}
+
+func assertSwarmCommand(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, sessionID string) {
+	t.Helper()
+	path := "/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions/" + url.PathEscape(sessionID) + "/commands"
+	var catalog contract.SessionCommandsResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(catalog.Commands, func(item contract.SessionCommandPayload) bool {
+		return item.Available && (item.CanonicalToken == "/swarm" || item.CanonicalToken == "/swarm:swarm")
+	}) {
+		t.Fatalf("no available bundled swarm command in %v", catalog.Commands)
+	}
+}
+
+func assertSwarmFeed(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead string) (string, string) {
+	t.Helper()
+	db := openSwarmIntegrationDB(t, h)
+	var swarmID, memberID, brief string
+	err := db.QueryRowContext(ctx, `SELECT s.id, m.session_id, b.text FROM swarms s
+		JOIN members m ON m.swarm_id=s.id AND m.name='api'
+		JOIN messages b ON b.swarm_id=s.id AND b.seq=m.brief_seq AND b.kind='brief'
+		WHERE s.lead_session_id=? AND s.state='open' AND m.state='live'`, lead).Scan(&swarmID, &memberID, &brief)
+	if err != nil || brief != swarmIntegrationBrief {
+		t.Fatalf("read original brief %q: %v", brief, err)
+	}
+	return swarmID, memberID
+}
+
+func openSwarmIntegrationDB(t *testing.T, h *e2etest.RuntimeHarness) *sql.DB {
+	t.Helper()
+	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, store.DefaultProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filename := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "swarm.db")), RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", filename.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func runSwarmCLI(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, args ...string) {
+	t.Helper()
+	if stdout, stderr, err := h.CLI.Run(ctx, args...); err != nil {
+		t.Fatalf("CLI %v = %v, stdout=%s, stderr=%s", args, err, stdout, stderr)
+	}
+}
+
+func transcriptHasText(entries []transcript.Entry, role, want string) bool {
+	for _, entry := range entries {
+		if entry.Message.Role == role &&
+			slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
+				return strings.Contains(part.Text, want)
+			}) {
+			return true
+		}
+	}
+	return false
+}

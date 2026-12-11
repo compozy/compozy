@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -29,13 +30,13 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		cases := []struct {
 			name      string
 			eventType string
-			emit      func(*daemonExtensionService, taskpkg.ActorContext) error
+			emit      func(*daemonExtensionService, actorpkg.Context) error
 			want      map[string]any
 		}{
 			{
 				name:      "Should emit the secrets-updated projection",
 				eventType: eventspkg.ExtensionSecretsUpdated,
-				emit: func(service *daemonExtensionService, actor taskpkg.ActorContext) error {
+				emit: func(service *daemonExtensionService, actor actorpkg.Context) error {
 					return service.recordExtensionSecretsUpdatedEvent(
 						t.Context(),
 						actor,
@@ -50,7 +51,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			{
 				name:      "Should emit the secrets-failed projection",
 				eventType: eventspkg.ExtensionSecretsUpdateFailed,
-				emit: func(service *daemonExtensionService, actor taskpkg.ActorContext) error {
+				emit: func(service *daemonExtensionService, actor actorpkg.Context) error {
 					return service.recordExtensionSecretsFailedEvent(
 						t.Context(), actor, extensionpkg.InstanceKey{Name: "kit", WorkspaceID: "ws-1"},
 					)
@@ -60,7 +61,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			{
 				name:      "Should emit the enable-result projection",
 				eventType: eventspkg.ExtensionEnabled,
-				emit: func(service *daemonExtensionService, actor taskpkg.ActorContext) error {
+				emit: func(service *daemonExtensionService, actor actorpkg.Context) error {
 					return service.recordExtensionEnableEvents(
 						t.Context(),
 						actor,
@@ -83,7 +84,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 					eventWriter: writer,
 					now:         func() time.Time { return time.Date(2026, 8, 2, 16, 0, 0, 0, time.UTC) },
 				}
-				actor, err := taskpkg.DeriveHumanActorContext("operator-1", taskpkg.OriginKindCLI, "cli")
+				actor, err := actorpkg.DeriveHumanContext("operator-1", actorpkg.OriginKindCLI, "cli")
 				if err != nil {
 					t.Fatalf("DeriveHumanActorContext() error = %v", err)
 				}
@@ -118,7 +119,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		service, _ := newExtensionSecretsTestService(t, []string{"API_KEY"}, newExtensionSecretVaultFake())
 		writer := &extensionEventRecorder{}
 		service.eventWriter = writer
-		actor, err := taskpkg.DeriveHumanActorContext("operator-1", taskpkg.OriginKindHTTP, "http")
+		actor, err := actorpkg.DeriveHumanContext("operator-1", actorpkg.OriginKindHTTP, "http")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -158,7 +159,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 				},
 			},
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator-1", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator-1", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -174,8 +175,9 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{
 			{profileLens: cmdpalette.AggregateProfileLens(), workspace: "ws-a", extension: "notes"},
 			{profileLens: cmdpalette.AggregateProfileLens(), workspace: "ws-b", extension: "notes"},
+			{profileLens: cmdpalette.AggregateProfileLens(), extension: "notes"},
 		}) {
-			t.Fatalf("view invalidations = %#v, want notes in both workspaces", views.invalidations)
+			t.Fatalf("view invalidations = %#v, want notes in both workspaces and User scope", views.invalidations)
 		}
 	})
 
@@ -203,22 +205,31 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{
 			{profileLens: finance, workspace: "ws-a", extension: "notes"},
 			{profileLens: finance, workspace: "ws-b", extension: "notes"},
+			{profileLens: finance, extension: "notes"},
 		}) {
-			t.Fatalf("view invalidations = %#v, want finance in both workspaces", views.invalidations)
+			t.Fatalf("view invalidations = %#v, want finance in both workspaces and User scope", views.invalidations)
 		}
 	})
 
-	t.Run("Should invalidate workspace view sessions on extension crash", func(t *testing.T) {
+	t.Run("Should invalidate only the failed profile on a workspace extension crash", func(t *testing.T) {
 		t.Parallel()
 
+		profile := cmdpalette.ScopedProfileLens("01ARZ3NDEKTSV4RRFFQ69G5FAV", "work")
 		catalog := &recordingExtensionPaletteCatalog{}
 		views := &recordingExtensionViewSessions{}
 		sink := extensionPaletteLifecycleEventSink{notifier: &extensionPaletteNotifier{
+			profileName: func(_ context.Context, id string) (string, error) {
+				if id != string(profile.ID) {
+					t.Fatalf("profile resolution = %s", id)
+				}
+				return profile.Name, nil
+			},
 			catalog: func() cmdpalette.Registry { return catalog },
 			views:   func() cmdpalette.ViewSessionService { return views },
 		}}
 		if err := sink.RecordExtensionLifecycleEvent(t.Context(), extensionpkg.LifecycleEvent{
 			Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: "notes", WorkspaceID: "ws-a",
+			ProfileID: string(profile.ID),
 		}); err != nil {
 			t.Fatalf("RecordExtensionLifecycleEvent(crash) error = %v", err)
 		}
@@ -226,9 +237,44 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			t.Fatalf("notified workspaces = %#v, want ws-a", catalog.workspaces)
 		}
 		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{{
-			profileLens: cmdpalette.AggregateProfileLens(), workspace: "ws-a", extension: "notes",
+			profileLens: profile, workspace: "ws-a", extension: "notes",
 		}}) {
 			t.Fatalf("view invalidations = %#v, want notes in ws-a", views.invalidations)
+		}
+	})
+
+	t.Run("Should invalidate by ID before retrying failed crash profile name resolution", func(t *testing.T) {
+		t.Parallel()
+		lens := cmdpalette.ScopedProfileLens("01ARZ3NDEKTSV4RRFFQ69G5FAV", "work")
+		catalog := &recordingExtensionPaletteCatalog{}
+		views := &recordingExtensionViewSessions{}
+		attempts := 0
+		sink := extensionPaletteLifecycleEventSink{notifier: &extensionPaletteNotifier{
+			profileRetry: retry.Policy{MaxAttempts: 2, Delay: func(retry.DelayInput) time.Duration { return 0 }},
+			profileName: func(context.Context, string) (string, error) {
+				attempts++
+				if attempts == 1 {
+					return "", errors.New("temporary profile lookup failure")
+				}
+				if len(views.invalidations) != 1 || len(catalog.workspaces) != 0 {
+					t.Fatalf("retry ran before invalidating the view: %v, %v", views.invalidations, catalog.workspaces)
+				}
+				return lens.Name, nil
+			},
+			catalog: func() cmdpalette.Registry { return catalog },
+			views:   func() cmdpalette.ViewSessionService { return views },
+		}}
+		err := sink.RecordExtensionLifecycleEvent(t.Context(), extensionpkg.LifecycleEvent{
+			Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: "notes", WorkspaceID: "ws-a",
+			ProfileID: string(lens.ID),
+		})
+		if err != nil || attempts != 2 {
+			t.Fatalf("crash notification = %v after %d profile lookups", err, attempts)
+		}
+		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{{
+			profileLens: cmdpalette.ScopedProfileLens(lens.ID, ""), workspace: "ws-a", extension: "notes",
+		}}) || !reflect.DeepEqual(catalog.profileLenses, []cmdpalette.ProfileLens{lens}) {
+			t.Fatalf("invalidation or named catalog update = %v, %v", views.invalidations, catalog.profileLenses)
 		}
 	})
 }

@@ -16,7 +16,7 @@ import (
 
 func enqueueGoalStatusOutboxIfSessionOrigin(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	sourceRevision int64,
 	at time.Time,
@@ -56,7 +56,7 @@ func enqueueGoalStatusOutboxIfSessionOrigin(
 
 func enqueueGoalReseedOutboxIfSessionOrigin(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.BindingKey,
 	binding goal.SessionBinding,
 	at time.Time,
@@ -76,7 +76,7 @@ func enqueueGoalReseedOutboxIfSessionOrigin(
 
 func enqueueGoalProjectionOutboxIfSessionOrigin(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 	boundSessionID *string,
@@ -111,7 +111,7 @@ func enqueueGoalProjectionOutboxIfSessionOrigin(
 
 func enqueueGoalProjectionOutboxForSessionOrigin(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	originSessionID string,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
@@ -145,7 +145,7 @@ func enqueueGoalProjectionOutboxForSessionOrigin(
 
 func loadGoalSessionOrigin(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 ) (string, bool, error) {

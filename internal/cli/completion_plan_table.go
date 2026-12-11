@@ -65,6 +65,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session move":               singleArgSpec(kindSession),
 	"session reorder":            variadicArgSpec(kindSession),
 	"session move-to-profile":    {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
+	"session release-checkout":   singleArgSpec(kindSession),
 	"session search":             singleArgSpec(kindSession),
 	"session outline":            singleArgSpec(kindSession),
 	"session pr":                 singleArgSpec(kindSession),
@@ -79,6 +80,10 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session rewind":             singleArgSpec(kindSession),
 	"session runtime set":        singleArgSpec(kindSession),
 	"session runtime clear":      singleArgSpec(kindSession),
+	"session panel list":         singleArgSpec(kindSession),
+	"session panel read":         singleArgSpec(kindSession),
+	"session tool-grant list":    singleArgSpec(kindSession),
+	"session tool-grant revoke":  singleArgSpec(kindSession),
 	"session side open":          singleArgSpec(kindSession),
 	"session side list":          singleArgSpec(kindSession),
 	"session subagents":          singleArgSpec(kindSession),
@@ -178,33 +183,6 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"profile unarchive": singleArgSpec(kindProfile),
 	"profile delete":    singleArgSpec(kindProfile),
 
-	// Task commands (task runs and reviews are opted out below)
-	"task get":                  singleArgSpec(kindTask),
-	"task inspect":              singleArgSpec(kindTask),
-	"task update":               singleArgSpec(kindTask),
-	"task delete":               singleArgSpec(kindTask),
-	"task publish":              singleArgSpec(kindTask),
-	"task start":                singleArgSpec(kindTask),
-	"task approve":              singleArgSpec(kindTask),
-	"task reject":               singleArgSpec(kindTask),
-	"task cancel":               singleArgSpec(kindTask),
-	"task block":                singleArgSpec(kindTask),
-	"task unblock":              singleArgSpec(kindTask),
-	"task blocks":               singleArgSpec(kindTask),
-	"task recover":              singleArgSpec(kindTask),
-	"task pause":                singleArgSpec(kindTask),
-	"task resume":               singleArgSpec(kindTask),
-	"task fan-out":              singleArgSpec(kindTask),
-	"task child create":         singleArgSpec(kindTask),
-	"task dependency add":       singleArgSpec(kindTask),
-	"task dependency remove":    {args: []completionArgSpec{{kind: kindTask}, {kind: kindTask}}},
-	"task profile inspect":      singleArgSpec(kindTask),
-	"task profile update":       singleArgSpec(kindTask),
-	"task profile set-worktree": singleArgSpec(kindTask),
-	"task profile delete":       singleArgSpec(kindTask),
-	"task run list":             singleArgSpec(kindTask),
-	"task run enqueue":          singleArgSpec(kindTask),
-
 	// Automation job commands
 	"automation jobs get":     singleArgSpec(kindAutomation),
 	"automation jobs update":  singleArgSpec(kindAutomation),
@@ -234,6 +212,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension provenance":    singleArgSpec(kindExtension),
 	"extension inventory":     singleArgSpec(kindExtension),
 	"extension commands":      singleArgSpec(kindExtension),
+	"extension components":    singleArgSpec(kindExtension),
 	"extension reload":        {args: []completionArgSpec{{kind: kindExtension}, {file: true}}},
 	"extension logs":          singleArgSpec(kindExtension),
 	"extension exec":          singleArgSpec(kindExtension),
@@ -242,6 +221,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension secrets list":  singleArgSpec(kindExtension),
 	"extension secrets unset": singleArgSpec(kindExtension),
 	"extension setup":         singleArgSpec(kindExtension),
+
+	"extension component render": singleArgSpec(kindExtensionComponent),
 
 	// Computer commands
 	"computer status":  singleArgSpec(kindComputer),
@@ -273,6 +254,10 @@ var completionCommandFileOptOut = map[string]struct{}{
 }
 
 var completionCommandOptOut = map[string]struct{}{
+	"session move-to-computer cancel":  {}, // move ID
+	"session move-to-computer confirm": {}, // move ID
+	"session move-to-computer dismiss": {}, // move request ID
+	"session move-to-computer status":  {}, // move ID
 	// New values / user-authored strings
 	"agent create":            {}, // new agent name
 	"agent draft":             {}, // natural-language goal
@@ -345,6 +330,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"hooks info":                           {}, // hook name
 	"loop approve":                         {}, // loop run ID (run-scoped, not listable)
 	"loop events":                          {}, // loop run ID (run-scoped, not listable)
+	"loop execution result":                {}, // loop execution ID (not globally listable)
+	"loop execution show":                  {}, // loop execution ID (not globally listable)
 	"loop why":                             {}, // loop run ID (run-scoped, not listable)
 	"marketplace categories":               {}, // category query
 	"marketplace info":                     {}, // marketplace entry ID
@@ -383,22 +370,6 @@ var completionCommandOptOut = map[string]struct{}{
 	"skill unexpose":                       {}, // skill name
 	"skill view":                           {}, // skill name
 	"skill where":                          {}, // skill name
-	"task complete":                        {}, // task run ID (not globally listable)
-	"task fail":                            {}, // task run ID (not globally listable)
-	"task heartbeat":                       {}, // task run ID (not globally listable)
-	"task release":                         {}, // task run ID (not globally listable)
-	"task retry":                           {}, // task run ID (not globally listable)
-	"task review request":                  {}, // task run ID (not globally listable)
-	"task review show":                     {}, // task review ID
-	"task review submit":                   {}, // task review ID
-	"task run attach-session":              {}, // task run ID (not globally listable)
-	"task run cancel":                      {}, // task run ID (not globally listable)
-	"task run complete":                    {}, // task run ID (not globally listable)
-	"task run fail":                        {}, // task run ID (not globally listable)
-	"task run recover":                     {}, // task run ID (not globally listable)
-	"task run result":                      {}, // task run ID (not globally listable)
-	"task run show":                        {}, // task run ID (not globally listable)
-	"task run start":                       {}, // task run ID (not globally listable)
 	"terminal attach":                      {}, // terminal ID
 	"terminal exec":                        {}, // executable command and args
 	"terminal get":                         {}, // terminal ID

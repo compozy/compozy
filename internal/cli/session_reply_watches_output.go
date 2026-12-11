@@ -6,6 +6,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+const cliMessageHeader = "MESSAGE"
+
 func sessionReplyWatchesHuman(watches []contract.ReplyWatchPayload) string {
 	if len(watches) == 0 {
 		return ""
@@ -19,7 +21,7 @@ func sessionReplyWatchesHuman(watches []contract.ReplyWatchPayload) string {
 	}
 	return renderHumanTable(
 		"Waiting for replies",
-		[]string{"WATCH", "TARGET", "MESSAGE", cliStateHeader, "SINCE"},
+		[]string{"WATCH", "TARGET", cliMessageHeader, cliStateHeader, "SINCE"},
 		rows,
 	)
 }

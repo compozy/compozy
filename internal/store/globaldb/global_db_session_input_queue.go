@@ -295,6 +295,9 @@ func insertSessionInputQueueEntry(
 	req store.SessionInputQueueInsert,
 ) (store.SessionInputQueueEntry, error) {
 	normalized := req.Normalize()
+	if err := guardSessionReplacement(ctx, sqlcgen.New(exec), normalized.SessionID, false); err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
 	nowRaw := store.FormatTimestamp(normalized.Now)
 	var runGeneration sql.NullInt64
 	if normalized.RunGeneration != nil {
@@ -355,7 +358,7 @@ func insertSessionInputQueueEntry(
 		RuntimeSpeed:           normalized.Runtime.Speed,
 		RuntimeAcpOptionsJson:  runtimeOptionsJSON,
 		SessionGeneration:      normalized.SessionGeneration,
-		TaskRunID:              normalized.TaskRunID,
+		ExecutionID:            normalized.TaskRunID,
 		RunGeneration:          runGeneration,
 		EnqueuedAt:             nowRaw,
 		UpdatedAt:              nowRaw,

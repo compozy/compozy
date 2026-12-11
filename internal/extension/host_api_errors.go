@@ -14,6 +14,9 @@ import (
 
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -29,6 +32,12 @@ func decodeJSONValue(raw string) any {
 		return decoded
 	}
 	return trimmed
+}
+
+func hostAPICodedError(code int, message, reason string, err error) error {
+	return hostAPIStatusRPCError(code, message, map[string]string{
+		hostAPIErrorCodeKey: reason, extensionStateError: err.Error(),
+	})
 }
 
 func invalidParamsRPCError(err error) error {
@@ -72,7 +81,28 @@ func methodNotFoundRPCError(method string) error {
 	)
 }
 
+func hostAPIRetiredRPCError(retiredErr *ErrHostAPIRetiredError) error {
+	if retiredErr == nil {
+		return subprocess.NewRPCError(HostAPIRetiredCode, ErrCodeHostAPIRetired, map[string]string{
+			"code": ErrCodeHostAPIRetired,
+		})
+	}
+	data := map[string]string{
+		"code":              ErrCodeHostAPIRetired,
+		hostAPIMethodKey:    strings.TrimSpace(retiredErr.Method),
+		"removed_in":        retired.RemovalVersion,
+		extensionStateError: retiredErr.Error(),
+	}
+	if replacement := strings.TrimSpace(retiredErr.Replacement); replacement != "" {
+		data["replacement"] = replacement
+	}
+	return subprocess.NewRPCError(HostAPIRetiredCode, retiredErr.Error(), data)
+}
+
 func rpcCapabilityDenied(err error) error {
+	if retiredErr, ok := errors.AsType[*ErrHostAPIRetiredError](err); ok {
+		return hostAPIRetiredRPCError(retiredErr)
+	}
 	denied, ok := errors.AsType[*ErrCapabilityDenied](err)
 	if !ok {
 		return err
@@ -94,6 +124,9 @@ func normalizeHostAPIRPCError(method string, err error) error {
 	}
 
 	normalized := err
+	if strings.HasPrefix(method, "sessions/") {
+		normalized = sessionHostAPIError(err)
+	}
 	if isResourceHostAPIMethod(method) {
 		if rpcErr, ok := errors.AsType[*subprocess.RPCError](err); ok {
 			if rpcErr.Code == HostAPIRateLimitedCode {
@@ -120,6 +153,25 @@ func normalizeHostAPIRPCError(method string, err error) error {
 		}
 	}
 	return sanitizeHostAPIError(normalized)
+}
+
+func sessionHostAPIError(err error) error {
+	var code string
+	switch {
+	case errors.Is(err, session.ErrSessionArchived):
+		code = "session_archived"
+	case errors.Is(err, session.ErrSessionInLater):
+		code = "session_in_later"
+	case errors.Is(err, session.ErrSessionNotActive):
+		code = "session_not_active"
+	case errors.Is(err, session.ErrSessionArchiveRequiresStopped):
+		code = "session_archive_requires_stopped"
+	case errors.Is(err, store.ErrSessionPromptIdempotencyConflict):
+		code = "session_prompt_idempotency_conflict"
+	default:
+		return err
+	}
+	return hostAPICodedError(HostAPIInvalidParamsCode, "Session request refused", code, err)
 }
 
 func sanitizeHostAPIError(err error) error {

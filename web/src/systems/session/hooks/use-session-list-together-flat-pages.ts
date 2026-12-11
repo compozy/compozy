@@ -6,8 +6,9 @@ import type { DataScope } from "@/systems/workspace";
 
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListSortParam } from "../lib/session-list-preferences";
-import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
+import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
 import {
   selectNextTogetherComputer,
   type TogetherFlatPageEntry,
@@ -34,17 +35,18 @@ function togetherComputerFilters(
   localLens: ReturnType<typeof useProfileReadScope>["params"]
 ): { filters: SessionListFilters; emptyRemoteMatch: boolean } {
   if (!source.isLocal) {
+    const remoteFilters = computerReadFilters(baseFilters, false);
     if (scope?.kind === "project") {
       const matched = source.matchedWorkspaceIds ?? [];
       if (matched.length === 0) {
         return {
-          filters: { ...baseFilters, all_workspaces: true, all_profiles: true },
+          filters: { ...remoteFilters, all_workspaces: true, all_profiles: true },
           emptyRemoteMatch: true,
         };
       }
       return {
         filters: {
-          ...baseFilters,
+          ...remoteFilters,
           all_workspaces: true,
           workspace_ids: [...matched],
           all_profiles: true,
@@ -55,7 +57,7 @@ function togetherComputerFilters(
     return {
       filters: sessionCatalogScopedFilters(
         scope?.kind === "user" ? scope : { kind: "all" },
-        baseFilters,
+        remoteFilters,
         { all_profiles: true }
       ),
       emptyRemoteMatch: false,
@@ -134,12 +136,13 @@ function togetherFlatPages(
 
   const entries: TogetherFlatPageEntry[] = buckets.map(bucket => {
     if (bucket.source.read === "offline" && !bucket.skip && scope !== null) {
-      const offlineRows = readCachedOfflineRowsForComputer(
+      // Cached ancestors hold a search match in its thread: no detail read reaches the computer.
+      const offline = readCachedOfflineThreadsForComputer(
         queryClient,
         bucket.source.key,
         bucket.filters
       );
-      return { source: bucket.source, sessions: offlineRows, hasMore: false, nextCursor: null };
+      return { source: bucket.source, ...offline, hasMore: false, nextCursor: null };
     }
     return {
       source: bucket.source,

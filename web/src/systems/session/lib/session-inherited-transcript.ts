@@ -33,7 +33,17 @@ export interface SessionInheritedView {
   agentLine: string | null;
   /** The agent holds a native copy of the source, not the replayed carry. */
   nativeClone: boolean;
+  /**
+   * A moved copy over the transcript budget: `{n} earlier items were not copied.` (`_uiux.md` S7).
+   * Its rows come from the copy itself, so the block always loads.
+   */
+  notCopiedLine?: string | null;
+  /** The copy holds no entry: every earlier item was left out, so the rows read empty. */
+  nothingCopied?: boolean;
+  replacement?: boolean;
 }
+
+type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
 
 function messages(count: number): string {
   return count === 1 ? "1 message" : `${count.toLocaleString()} messages`;
@@ -43,16 +53,17 @@ function nonNegative(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function isNativeClone(derivation: NonNullable<SessionPayload["derivation"]>): boolean {
+function isNativeClone(derivation: SessionDerivation): boolean {
   return derivation.seed === "native_fork" && derivation.native_state !== "failed";
 }
 
-function agentLine(derivation: NonNullable<SessionPayload["derivation"]>): string | null {
+function agentLine(derivation: SessionDerivation): string | null {
   if (isNativeClone(derivation))
     return "The agent continues from its own copy of this conversation.";
   const received = nonNegative(derivation.replay_message_count);
   if (received === null) return null;
   const total = received + (nonNegative(derivation.replay_omitted_count) ?? 0);
+  if (total === 0) return null;
   if (received < total) {
     return `The agent gets the last ${received.toLocaleString()} of ${messages(total)}.`;
   }
@@ -61,8 +72,41 @@ function agentLine(derivation: NonNullable<SessionPayload["derivation"]>): strin
     : `The agent gets all ${messages(received)}.`;
 }
 
+function items(count: number): string {
+  return count === 1 ? "1 earlier item was" : `${count.toLocaleString()} earlier items were`;
+}
+
 /**
- * The inherited block of a continued or forked child, or `null` for every other
+ * The earlier conversation of a moved copy: target registration writes `derivation.kind = "move"`
+ * and the transcript the move copied into this session. Only `copy_omitted_count` counts what the
+ * copy left out to stay within the transcript budget. The replay counts describe what the agent
+ * received, so they never feed the "not copied" line.
+ */
+function movedInheritedView(
+  session: SessionPayload,
+  derivation: SessionDerivation,
+  workspaceId: string
+): SessionInheritedView | null {
+  const count = nonNegative(derivation.inherited_message_count);
+  const omitted = nonNegative(derivation.copy_omitted_count) ?? 0;
+  // A really empty conversation shows nothing. A copy that fit no entry still says what it left out.
+  if (count === 0 && omitted === 0) return null;
+  return {
+    sessionId: session.id,
+    workspaceId,
+    label:
+      count === null || count === 0
+        ? "Earlier conversation"
+        : `Earlier conversation · ${messages(count)}`,
+    agentLine: agentLine(derivation),
+    nativeClone: false,
+    notCopiedLine: omitted > 0 ? `${items(omitted)} not copied.` : null,
+    nothingCopied: count === 0,
+  };
+}
+
+/**
+ * The inherited block of a continued, forked or moved session, or `null` for every other
  * session and for a derive that carried nothing (a fork cut before any message).
  * A derive recorded before the count existed still shows the block, uncounted.
  */
@@ -71,13 +115,19 @@ export function sessionInheritedView(
   workspaceId: string
 ): SessionInheritedView | null {
   const derivation = session.derivation;
+  if (derivation?.kind === "move") return movedInheritedView(session, derivation, workspaceId);
   if (sessionOriginKind(session) === null || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
-  if (count === 0) return null;
+  const replacement = derivation.replace_source === true;
+  if (count === 0 && !replacement) return null;
   return {
     sessionId: session.id,
     workspaceId,
-    label: count === null ? "Earlier conversation" : `Earlier conversation · ${messages(count)}`,
+    label:
+      replacement || count === null
+        ? "Earlier conversation"
+        : `Earlier conversation · ${messages(count)}`,
+    ...(replacement ? { replacement: true } : {}),
     agentLine: agentLine(derivation),
     nativeClone: isNativeClone(derivation),
   };

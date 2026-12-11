@@ -51,7 +51,6 @@ describe("automation list filters", () => {
     expect("options" in does ? does.options?.map(option => option.label) : []).toEqual([
       "Ask an agent",
       "Start a Loop",
-      "Create a task",
     ]);
   });
 

@@ -346,17 +346,23 @@ jobs:
         with:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
-          install-golangci-lint: "true"
+          install-vxc: "true"
           save-cache: ${{ env.SAVE_CACHE }}
 
-      - name: Restore golangci-lint cache
+      # vxlint never evicts typed entries, so the cache starts cold each ISO
+      # week instead of growing across main saves.
+      - name: Resolve vxc cache week
+        id: vxc-cache
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vxc cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.cache/compozy-dev/golangci-lint
-          key: ${{ runner.os }}-golangci-v2.15.0-${{ hashFiles('**/go.sum', '**/go.mod', '.golangci.yml') }}-${{ github.run_id }}
+          path: ~/.cache/vxc
+          key: ${{ runner.os }}-vxc-0.4.0-${{ steps.vxc-cache.outputs.week }}-${{ hashFiles('**/go.sum', '**/go.mod', 'vxc.yml') }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-golangci-v2.15.0-${{ hashFiles('**/go.sum', '**/go.mod', '.golangci.yml') }}-
-            ${{ runner.os }}-golangci-v2.15.0-
+            ${{ runner.os }}-vxc-0.4.0-${{ steps.vxc-cache.outputs.week }}-${{ hashFiles('**/go.sum', '**/go.mod', 'vxc.yml') }}-
+            ${{ runner.os }}-vxc-0.4.0-${{ steps.vxc-cache.outputs.week }}-
 
       - name: Run Go static verification
         run: |
@@ -367,13 +373,13 @@ jobs:
       - name: Prepare contract test receipts
         run: mkdir -p /tmp/gotest-json
 
-      - name: Verify boundary, integration selection and census contracts
+      - name: Verify boundary, integration selection, census and lint tooling contracts
         env:
           CGO_ENABLED: "1"
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5
           --jsonfile /tmp/gotest-json/gotest-mage.json --packages ./magefiles -- -race -tags=mage
-          -run '^Test(DependencyClosureBoundaries|Integration|GlobalDBIntegration|GoTest|LoadGoTestCensus|Census|Partition|MissingPackage|Flake|Perf)'
+          -run '^Test(DependencyClosureBoundaries|Integration|GlobalDBIntegration|GoTest|LoadGoTestCensus|Census|Partition|MissingPackage|Flake|Perf|GoLint|VXLint|ReportsVersion|GoWorkspaceVersion)'
           -count=1 -timeout=5m
 
       - uses: ./.github/actions/report-flakes
@@ -381,12 +387,12 @@ jobs:
         with:
           job: go-static
 
-      - name: Save golangci-lint cache
+      - name: Save vxc cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
-          path: ~/.cache/compozy-dev/golangci-lint
-          key: ${{ runner.os }}-golangci-v2.15.0-${{ hashFiles('**/go.sum', '**/go.mod', '.golangci.yml') }}-${{ github.run_id }}
+          path: ~/.cache/vxc
+          key: ${{ runner.os }}-vxc-0.4.0-${{ steps.vxc-cache.outputs.week }}-${{ hashFiles('**/go.sum', '**/go.mod', 'vxc.yml') }}-${{ github.run_id }}
 
   go-test:
     name: Go (race test shard ${{ matrix.shard_label }})
@@ -641,8 +647,12 @@ jobs:
         env:
           CGO_ENABLED: 0
 
-      - name: Verify Windows managed stdout lifetime
-        run: gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-3.json --packages "./internal/subprocess" -- -run '^TestProcessStdoutLifetime$' -count=1
+      - uses: ./.github/actions/setup-node
+
+      - name: Verify Windows managed stdout lifetime and batch launch quoting
+        run: >-
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-3.json
+          --packages "./internal/subprocess" -- -run '^(TestProcessStdoutLifetime$|TestWindowsBatchLaunch)' -count=1
         env:
           CGO_ENABLED: 0
 

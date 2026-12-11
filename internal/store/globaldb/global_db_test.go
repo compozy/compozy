@@ -28,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/remotehost"
 	speedpkg "github.com/compozy/compozy/internal/speed"
@@ -36,7 +37,6 @@ import (
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
@@ -153,9 +153,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 		})
 		at := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 		stamp := store.FormatTimestamp(at)
-		old := &GlobalDB{db: prefix, readDB: prefix, path: path, now: func() time.Time { return at }}
-		old.initializeRepositories(openConfig{})
-		sessionID := registerInputQueueSession(t, old)
+		sessionID := registerInputQueueMigrationPrefixSession(t, prefix, at)
 		const workspaceID = "ws-input-queue-workspace"
 		for _, entry := range []struct {
 			id    string
@@ -477,7 +475,8 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"extension_dev_links",
 			"config_apply_records",
 			"scheduler_pause",
-			"task_run_terminal_commands",
+			"loop_executions",
+			"loop_execution_terminal_commands",
 			"worktrees",
 			"worktree_status",
 			"worktree_forge_status_legacy",
@@ -520,7 +519,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			[]string{"format", "ingest_diagnostics_json"},
 		)
 		assertTableHasColumns(t, globalDB.db, "extension_env_bindings", []string{"mcp_server", "header_name"})
-		for _, table := range []string{"sessions", "task_runs", "loop_runs"} {
+		for _, table := range []string{"sessions", "loop_executions", "loop_runs"} {
 			assertTableExcludesColumns(t, globalDB.db, table, []string{
 				"network_spec_json",
 				"network_mode",
@@ -529,7 +528,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			})
 		}
 		assertTableExcludesColumns(t, globalDB.db, "sessions", []string{"channel"})
-		assertTableExcludesColumns(t, globalDB.db, "task_runs", []string{"coordination_channel_id"})
+		assertTableExcludesColumns(t, globalDB.db, "loop_executions", []string{"coordination_channel_id"})
 		assertTableHasColumns(t, globalDB.telemetry.DB(), "event_summaries", []string{
 			"provider",
 			"outcome",
@@ -573,10 +572,10 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"idx_config_apply_records_actor",
 			"idx_config_apply_records_status",
 		)
-		assertTableColumns(t, globalDB.db, "task_run_terminal_commands", []string{
+		assertTableColumns(t, globalDB.db, "loop_execution_terminal_commands", []string{
 			"command_id",
-			"run_id",
-			"task_id",
+			"execution_id",
+			"loop_run_id",
 			"workspace_id",
 			"kind",
 			"phase",
@@ -593,8 +592,8 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 		assertIndexesPresent(
 			t,
 			globalDB.db,
-			"task_run_terminal_commands",
-			"idx_task_run_terminal_commands_phase",
+			"loop_execution_terminal_commands",
+			"idx_loop_execution_terminal_commands_phase",
 		)
 		var terminalGuardCount int
 		if err := globalDB.db.QueryRowContext(
@@ -602,9 +601,9 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			`SELECT COUNT(*) FROM sqlite_master
 			 WHERE type = 'trigger'
 			   AND name IN (
-				   'trg_task_runs_terminal_command_guard',
-				   'trg_task_runs_terminal_command_delete_guard',
-				   'trg_tasks_terminal_command_delete_guard'
+				   'trg_loop_executions_terminal_command_guard',
+				   'trg_loop_executions_terminal_command_delete_guard',
+				   'trg_loop_runs_terminal_command_delete_guard'
 			   )`,
 		).Scan(&terminalGuardCount); err != nil {
 			t.Fatalf("query terminal command guard trigger error = %v", err)
@@ -681,6 +680,64 @@ func isRepositoryField(field reflect.StructField) bool {
 }
 
 func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
+	t.Run("Should preserve the extension profile fence and disabled exceptions on upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00248_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const otherProfile = "01K00000000000000000000091"
+		for _, statement := range []string{
+			`INSERT INTO profiles (id, name, color, icon, state, created_at)
+				VALUES ('` + otherProfile + `', 'Swarm', '#8E8EB5', 'circle', 'active', '2026-12-10T00:00:00Z')`,
+			`INSERT INTO extensions (name, version, source, manifest_path, installed_at, checksum)
+				VALUES ('swarm', '0.8.5', 'bundled', '/ext/swarm/extension.json', '2026-12-10T00:00:00Z', 'test')`,
+			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled, lifecycle_token)
+				VALUES ('swarm', '` + otherProfile + `', 1, 'profile-token'), ('swarm', '` + store.DefaultProfileID + `', 0, '')`,
+		} {
+			if _, err := prior.ExecContext(ctx, statement); err != nil {
+				t.Fatal(errors.Join(err, prior.Close()))
+			}
+		}
+		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(errors.Join(err, prior.Close()))
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, target.DB())
+		if err := errors.Join(bindErr, target.Close(ctx), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		var token string
+		err = upgraded.db.QueryRowContext(ctx, `SELECT lifecycle_token FROM extension_profile_lifecycle
+			WHERE extension_name = 'swarm' AND profile_id = ?`, otherProfile).Scan(&token)
+		if err != nil || token != "profile-token" {
+			t.Fatalf("migrated lifecycle token = %q, %v", token, err)
+		}
+		var count, disabled int
+		err = upgraded.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE profile_id = ? AND enabled = 0)
+			FROM extension_profile_enablement WHERE extension_name = 'swarm'`, store.DefaultProfileID).
+			Scan(&count, &disabled)
+		if err != nil || count != 1 || disabled != 1 {
+			t.Fatalf("enablement after upgrade = %d exceptions, %d default disables, %v", count, disabled, err)
+		}
+		status, err := store.Status(ctx, upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
 	t.Run(
 		"Should preserve each device's latest connection when upgrading the remote host database",
 		func(t *testing.T) {
@@ -1488,7 +1545,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		const historyQuery = `SELECT json_array(
+		const beforeHistoryQuery = `SELECT json_array(
 			(SELECT json_array(text, status) FROM session_input_queue WHERE id='retained-input'),
 			(SELECT json_array(actor_id, queue_generation, projected_at) FROM session_input_clear_traces WHERE entry_id='retained-input'),
 			(SELECT json_array(session_id, result, reason) FROM agent_heartbeat_wake_events WHERE id='retained-event'),
@@ -1498,8 +1555,12 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			(SELECT json_array(reason, cleared_at) FROM task_blocks WHERE id='retained-block'),
 			(SELECT summary_json FROM task_designation_rollups WHERE designation_group_id='retained-group'),
 			(SELECT json_array(result, status, delivery, wake_message_id) FROM session_subagents WHERE id='retained-subagent'))`
+		afterHistoryQuery := strings.NewReplacer(
+			"FROM task_blocks", "FROM archived_task_blocks",
+			"FROM task_designation_rollups", "FROM archived_task_designation_rollups",
+		).Replace(beforeHistoryQuery)
 		var before string
-		if err := prior.QueryRowContext(ctx, historyQuery).Scan(&before); err != nil {
+		if err := prior.QueryRowContext(ctx, beforeHistoryQuery).Scan(&before); err != nil {
 			t.Fatal(err)
 		}
 		if err := prior.Close(); err != nil {
@@ -1511,7 +1572,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			var after string
-			if err := upgraded.db.QueryRowContext(ctx, historyQuery).Scan(&after); err != nil {
+			if err := upgraded.db.QueryRowContext(ctx, afterHistoryQuery).Scan(&after); err != nil {
 				t.Fatal(err)
 			}
 			if after != before {
@@ -1829,8 +1890,8 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			var metadata, result string
-			if err := upgraded.db.QueryRowContext(ctx, `SELECT t.metadata_json, r.result_json FROM tasks t
-    JOIN task_runs r ON r.task_id = t.id WHERE r.id = 'history-run'`).Scan(&metadata, &result); err != nil {
+			if err := upgraded.db.QueryRowContext(ctx, `SELECT t.metadata_json, r.result_json FROM archived_tasks t
+    JOIN archived_task_runs r ON r.task_id = t.id WHERE r.id = 'history-run'`).Scan(&metadata, &result); err != nil {
 				t.Fatal(err)
 			}
 			if metadata != `{"keep":true}` || result != `{"value":{"answer":42}}` {
@@ -1997,12 +2058,33 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				{`SELECT body FROM agent_soul_snapshots WHERE id='retained-soul'`, "Keep persona"},
 				{`SELECT body FROM agent_heartbeat_snapshots WHERE id='retained-heartbeat'`, "Keep wake policy"},
 				{`SELECT health FROM session_health WHERE session_id='retained-session'`, "healthy"},
-				{`SELECT title || ':' || created_by_kind || ':' || origin_kind || ':' || COALESCE(owner_kind,'') FROM tasks WHERE id='retained-task'`, "Keep task:daemon:daemon:"},
-				{`SELECT actor_kind || ':' || actor_id || ':' || is_read || ':' || archived || ':' || dismissed FROM task_triage_state WHERE task_id='retained-task'`, "daemon:shared-actor:1:0:1"},
-				{`SELECT CAST(COUNT(*) AS TEXT) FROM task_triage_state WHERE task_id='retained-task'`, "1"},
-				{`SELECT origin_kind || ':' || run_kind FROM task_runs WHERE id='retained-run'`, "daemon:worker"},
-				{`SELECT CAST(last_sequence AS TEXT) FROM notification_cursors WHERE subject_id='retained-task'`, "12"},
-				{`SELECT summary_json FROM task_designation_rollups WHERE designation_group_id='retained-group'`, `{"completed":1}`},
+				{
+					`SELECT title || ':' || created_by_kind || ':' || origin_kind || ':' || COALESCE(owner_kind,'') ` +
+						`FROM archived_tasks WHERE id='retained-task'`,
+					"Keep task:daemon:daemon:",
+				},
+				{
+					`SELECT actor_kind || ':' || actor_id || ':' || is_read || ':' || archived || ':' || dismissed ` +
+						`FROM archived_task_triage_state WHERE task_id='retained-task'`,
+					"daemon:shared-actor:1:0:1",
+				},
+				{
+					`SELECT CAST(COUNT(*) AS TEXT) FROM archived_task_triage_state WHERE task_id='retained-task'`,
+					"1",
+				},
+				{
+					`SELECT origin_kind || ':' || run_kind FROM archived_task_runs WHERE id='retained-run'`,
+					"daemon:worker",
+				},
+				{
+					`SELECT CAST(last_sequence AS TEXT) FROM notification_cursors WHERE subject_id='retained-task'`,
+					"12",
+				},
+				{
+					`SELECT summary_json FROM archived_task_designation_rollups ` +
+						`WHERE designation_group_id='retained-group'`,
+					`{"completed":1}`,
+				},
 				{`SELECT version || ':' || checksum FROM extensions WHERE name='retained-gateway'`, "1.0.0:checksum"},
 			} {
 				var got string
@@ -2014,8 +2096,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				}
 			}
 			var wakeCount, retiredTables, retiredResources, retiredCredentials int
-			if err := upgraded.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs WHERE id='retired-wake'`).
-				Scan(&wakeCount); err != nil {
+			if err := upgraded.db.QueryRowContext(
+				ctx,
+				`SELECT COUNT(*) FROM archived_task_runs WHERE id='retired-wake'`,
+			).Scan(&wakeCount); err != nil {
 				t.Fatal(err)
 			}
 			if err := upgraded.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND
@@ -2047,7 +2131,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			assertTableExcludesColumns(
 				t,
 				upgraded.db,
-				"task_runs",
+				"archived_task_runs",
 				[]string{"network_mode", "network_wake_id", "claimed_peer_id"},
 			)
 			var violations int
@@ -2096,7 +2180,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				upgraded, err := OpenGlobalDB(ctx, path)
+				upgraded, err := openGlobalMigrationUpgrade(t, path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -2155,7 +2239,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err := prior.Close(); err != nil {
 			t.Fatal(err)
 		}
-		upgraded, err := OpenGlobalDB(ctx, path)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2217,7 +2301,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err := prior.Close(); err != nil {
 				t.Fatal(err)
 			}
-			upgraded, err := OpenGlobalDB(ctx, path)
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2292,6 +2376,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		})
 		ctx := globalMigrationTestContext(t)
+		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
+			id, root_dir, name, created_at, updated_at
+		) VALUES ('ws-loop-environment', '/ws-loop-environment', 'Loop Env', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`); err != nil {
+			t.Fatalf("seed prior workspace error = %v", err)
+		}
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_config (
 			workspace_id, loop_name, human_gate_enabled, enabled_checks_json, iteration_cap
 		) VALUES ('ws-loop-environment', 'delivery', 0, '{}', 7)`); err != nil {
@@ -2302,7 +2391,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		prefixClosed = true
 
-		upgraded, err := OpenGlobalDB(ctx, path)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatalf("OpenGlobalDB(upgrade) error = %v", err)
 		}
@@ -2314,7 +2403,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				}
 			}
 		})
-		preserved, err := upgraded.GetLoopConfig(ctx, "ws-loop-environment", "", "delivery")
+		preserved, err := upgraded.GetLoopConfig(ctx, "ws-loop-environment", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("GetLoopConfig(preserved) error = %v", err)
 		}
@@ -2322,9 +2411,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatalf("preserved loop config = %#v, want iteration cap 7 and no environment", preserved)
 		}
 		environment := dsl.EnvironmentSpec{Mode: dsl.EnvironmentPerRun}
-		if err := upgraded.UpsertLoopConfig(ctx, "ws-loop-environment", "", "delivery", looppkg.LoopConfig{
-			Environment: &environment,
-		}); err != nil {
+		if err := upgraded.UpsertLoopConfig(
+			ctx, "ws-loop-environment", store.DefaultProfileID, "delivery", looppkg.LoopConfig{
+				Environment: &environment,
+			},
+		); err != nil {
 			t.Fatalf("UpsertLoopConfig(environment) error = %v", err)
 		}
 		if err := upgraded.Close(ctx); err != nil {
@@ -2341,7 +2432,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				t.Errorf("Close(reopened cleanup) error = %v", closeErr)
 			}
 		})
-		stored, err := reopened.GetLoopConfig(ctx, "ws-loop-environment", "", "delivery")
+		stored, err := reopened.GetLoopConfig(ctx, "ws-loop-environment", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("GetLoopConfig(reopened) error = %v", err)
 		}
@@ -3085,6 +3176,7 @@ func assertPhase0RebuiltGuards(ctx context.Context, t *testing.T, db *sql.DB) {
 	)`, phase0FixtureTime, phase0FixtureTime, phase0FixtureTime); err != nil {
 		t.Fatalf("insert phase0 terminal command error = %v", err)
 	}
+	const phase0TerminalCommandGuardMessage = "task run terminal command in progress"
 	for _, testCase := range []struct {
 		name  string
 		query string
@@ -3093,8 +3185,8 @@ func assertPhase0RebuiltGuards(ctx context.Context, t *testing.T, db *sql.DB) {
 		{name: "terminal command delete guard", query: `DELETE FROM task_runs WHERE id = 'home-run'`},
 	} {
 		if _, err := db.ExecContext(ctx, testCase.query); err == nil ||
-			!strings.Contains(err.Error(), terminalRunCommandGuardMessage) {
-			t.Fatalf("%s error = %v, want %q", testCase.name, err, terminalRunCommandGuardMessage)
+			!strings.Contains(err.Error(), phase0TerminalCommandGuardMessage) {
+			t.Fatalf("%s error = %v, want %q", testCase.name, err, phase0TerminalCommandGuardMessage)
 		}
 	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM task_run_terminal_commands
@@ -3146,11 +3238,12 @@ func assertNoForeignKeyViolations(ctx context.Context, t *testing.T, db *sql.DB)
 
 func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing.T) {
 	t.Parallel()
-	t.Run("Should preserve task runs and terminal-command guards across migration reopen", func(t *testing.T) {
+	t.Run("Should preserve loop executions and terminal-command guards across migration reopen", func(t *testing.T) {
 		t.Parallel()
 
-		// Invariant: migration 00042 is append-only over the prior head, preserves
-		// task-run rows, and keeps the terminal-command guard effective after reopen.
+		// Invariant: upgrading from pre-00042 preserves workspace state, keeps
+		// loop_execution_terminal_commands rows across reopen, and enforces the
+		// terminal-command guards on loop_executions, loop_runs, and workspace deletion.
 		// Owning layer: GlobalDB migration stream. Canonical suite: global_db_test.go.
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefixDB, err := openGlobalMigrationPrefixDatabase(
@@ -3162,34 +3255,13 @@ func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing
 			t.Fatalf("open prior global migration prefix error = %v", err)
 		}
 		ctx := globalMigrationTestContext(t)
-		statements := []string{
-			`INSERT INTO workspaces (
+		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
 			id, root_dir, add_dirs, name, created_at, updated_at
 		) VALUES (
 			'workspace-terminal-migration', '/tmp/workspace-terminal-migration', '[]',
 			'workspace-terminal-migration', '2026-08-02T11:59:00Z', '2026-08-02T11:59:00Z'
-		)`,
-			`INSERT INTO tasks (
-			id, scope, workspace_id, title, status, created_by_kind, created_by_ref,
-			origin_kind, origin_ref, created_at, updated_at
-		) VALUES (
-			'task-terminal-migration', 'workspace', 'workspace-terminal-migration',
-			'Terminal migration', 'ready',
-			'daemon', 'migration', 'daemon', 'migration',
-			'2026-08-02T12:00:00Z', '2026-08-02T12:00:00Z'
-		)`,
-			`INSERT INTO task_runs (
-			id, task_id, workspace_id, status, attempt, origin_kind, origin_ref, queued_at
-		) VALUES (
-			'run-terminal-migration', 'task-terminal-migration', 'workspace-terminal-migration',
-			'queued', 1,
-			'daemon', 'migration', '2026-08-02T12:01:00Z'
-		)`,
-		}
-		for _, statement := range statements {
-			if _, err := prefixDB.ExecContext(ctx, statement); err != nil {
-				t.Fatalf("seed prior terminal migration fixture error = %v", err)
-			}
+		)`); err != nil {
+			t.Fatalf("seed prior terminal migration workspace error = %v", err)
 		}
 		if err := prefixDB.Close(); err != nil {
 			t.Fatalf("Close(prior prefix) error = %v", err)
@@ -3197,18 +3269,42 @@ func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing
 
 		first, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
-			t.Fatalf("OpenGlobalDB(first migration 00042) error = %v", err)
+			t.Fatalf("OpenGlobalDB(first migration upgrade) error = %v", err)
 		}
 		ctx = globalMigrationTestContext(t)
+		if _, err := first.db.ExecContext(ctx, `INSERT INTO loop_runs (
+			id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json
+		) VALUES (
+			'loop-terminal-migration', ?, 'workspace-terminal-migration',
+			'terminal-migration', 'running', '2026-08-02T12:00:00Z', '{}'
+		)`, store.DefaultProfileID); err != nil {
+			t.Fatalf("insert loop run after upgrade error = %v", err)
+		}
+		gen := int64(1)
+		itemIdx := int64(0)
+		nodeID := "worker"
+		seedLoopExecutionForTest(ctx, t, first, &execution.Execution{
+			ID:          "exec-terminal-migration",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: "workspace-terminal-migration",
+			LoopRunID:   "loop-terminal-migration",
+			Kind:        execution.KindWorker,
+			Generation:  &gen,
+			NodeID:      &nodeID,
+			ItemIndex:   &itemIdx,
+			Attempt:     1,
+			Status:      execution.StatusQueued,
+			QueuedAt:    time.Date(2026, 8, 2, 12, 1, 0, 0, time.UTC),
+		})
 		commandAt := "2026-08-02T12:02:00Z"
-		if _, err := first.db.ExecContext(ctx, `INSERT INTO task_run_terminal_commands (
-		command_id, run_id, task_id, workspace_id, kind, phase,
-		source_status, source_session_id, source_claim_token_hash,
-		intent_json, actor_json, command_at, admitted_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := first.db.ExecContext(ctx, `INSERT INTO loop_execution_terminal_commands (
+			command_id, execution_id, loop_run_id, workspace_id, kind, phase,
+			source_status, source_session_id, source_claim_token_hash,
+			intent_json, actor_json, command_at, admitted_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			"terminal-command-migration",
-			"run-terminal-migration",
-			"task-terminal-migration",
+			"exec-terminal-migration",
+			"loop-terminal-migration",
 			"workspace-terminal-migration",
 			"needs_attention",
 			"admitted",
@@ -3225,34 +3321,34 @@ func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing
 			t.Fatalf("insert migrated terminal command error = %v", err)
 		}
 		if err := first.Close(ctx); err != nil {
-			t.Fatalf("Close(first migration 00042) error = %v", err)
+			t.Fatalf("Close(first migration upgrade) error = %v", err)
 		}
 
 		second, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
-			t.Fatalf("OpenGlobalDB(reopen migration 00042) error = %v", err)
+			t.Fatalf("OpenGlobalDB(reopen migration upgrade) error = %v", err)
 		}
 		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := second.Close(testutil.Context(t)); err != nil {
-				t.Errorf("Close(reopened migration 00042) error = %v", err)
+				t.Errorf("Close(reopened migration upgrade) error = %v", err)
 			}
 		})
-		run, err := second.GetTaskRun(ctx, "run-terminal-migration")
+		exec, err := second.GetExecution(ctx, "exec-terminal-migration")
 		if err != nil {
-			t.Fatalf("GetTaskRun(after migration reopen) error = %v", err)
+			t.Fatalf("GetExecution(after migration reopen) error = %v", err)
 		}
-		if run.Status != taskpkg.TaskRunStatusQueued {
-			t.Fatalf("migrated run status = %q, want queued", run.Status)
+		if exec.Status != execution.StatusQueued {
+			t.Fatalf("migrated execution status = %q, want queued", exec.Status)
 		}
-		if run.WorkspaceID != "workspace-terminal-migration" {
-			t.Fatalf("migrated run workspace = %q, want workspace-terminal-migration", run.WorkspaceID)
+		if exec.WorkspaceID != "workspace-terminal-migration" {
+			t.Fatalf("migrated execution workspace = %q, want workspace-terminal-migration", exec.WorkspaceID)
 		}
 		var commandCount int
 		if err := second.db.QueryRowContext(
 			ctx,
-			`SELECT COUNT(*) FROM task_run_terminal_commands WHERE run_id = ?`,
-			run.ID,
+			`SELECT COUNT(*) FROM loop_execution_terminal_commands WHERE execution_id = ?`,
+			exec.ID,
 		).Scan(&commandCount); err != nil {
 			t.Fatalf("count terminal commands after reopen error = %v", err)
 		}
@@ -3261,33 +3357,33 @@ func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing
 		}
 		if _, err := second.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET status = 'claimed' WHERE id = ?`,
-			run.ID,
-		); err == nil || !strings.Contains(err.Error(), terminalRunCommandGuardMessage) {
-			t.Fatalf("guarded task-run update error = %v, want terminal command guard", err)
+			`UPDATE loop_executions SET status = 'claimed' WHERE id = ?`,
+			exec.ID,
+		); err == nil || !strings.Contains(err.Error(), terminalCommandGuardMessage) {
+			t.Fatalf("guarded loop-execution update error = %v, want terminal command guard", err)
 		}
 		if _, err := second.db.ExecContext(
 			ctx,
-			`DELETE FROM task_runs WHERE id = ?`,
-			run.ID,
-		); err == nil || !strings.Contains(err.Error(), terminalRunCommandGuardMessage) {
-			t.Fatalf("guarded task-run delete error = %v, want terminal command guard", err)
+			`DELETE FROM loop_executions WHERE id = ?`,
+			exec.ID,
+		); err == nil || !strings.Contains(err.Error(), terminalCommandGuardMessage) {
+			t.Fatalf("guarded loop-execution delete error = %v, want terminal command guard", err)
 		}
 		if _, err := second.db.ExecContext(
 			ctx,
-			`DELETE FROM tasks WHERE id = ?`,
-			"task-terminal-migration",
-		); err == nil || !strings.Contains(err.Error(), terminalRunCommandGuardMessage) {
-			t.Fatalf("guarded task delete error = %v, want terminal command guard", err)
+			`DELETE FROM loop_runs WHERE id = ?`,
+			"loop-terminal-migration",
+		); err == nil || !strings.Contains(err.Error(), terminalCommandGuardMessage) {
+			t.Fatalf("guarded loop-run delete error = %v, want terminal command guard", err)
 		}
 		if err := second.DeleteWorkspace(ctx, "workspace-terminal-migration"); !errors.Is(
 			err,
-			taskpkg.ErrTerminalRunCommandInProgress,
+			execution.ErrTerminalCommandInProgress,
 		) {
 			t.Fatalf(
 				"DeleteWorkspace(guarded) error = %v, want %v",
 				err,
-				taskpkg.ErrTerminalRunCommandInProgress,
+				execution.ErrTerminalCommandInProgress,
 			)
 		}
 	})
@@ -3627,7 +3723,7 @@ func assertPostCutHistoricalGlobalSchemaFixture(t *testing.T, globalDB *GlobalDB
 	t.Helper()
 
 	ctx := testutil.Context(t)
-	for _, table := range []string{"sessions", "task_runs"} {
+	for _, table := range []string{"sessions", "archived_task_runs"} {
 		assertRetainedOwnerWithoutNetwork(t, globalDB.db, table)
 	}
 	var loopRunCount int
@@ -3662,7 +3758,7 @@ func assertPostCutHistoricalGlobalSchemaFixture(t *testing.T, globalDB *GlobalDB
 	var loopRunID sql.NullString
 	if err := globalDB.db.QueryRowContext(
 		ctx,
-		`SELECT loop_run_id FROM task_runs WHERE id = 'run-precut'`,
+		`SELECT loop_run_id FROM archived_task_runs WHERE id = 'run-precut'`,
 	).Scan(&loopRunID); err != nil {
 		t.Fatalf("read task run loop link after lineage cut error = %v", err)
 	}
@@ -3673,7 +3769,7 @@ func assertPostCutHistoricalGlobalSchemaFixture(t *testing.T, globalDB *GlobalDB
 		var count int
 		if err := globalDB.db.QueryRowContext(
 			ctx,
-			`SELECT COUNT(*) FROM task_runs WHERE id = ?`,
+			`SELECT COUNT(*) FROM archived_task_runs WHERE id = ?`,
 			orphanID,
 		).Scan(&count); err != nil {
 			t.Fatalf("count obsolete loop task run %q error = %v", orphanID, err)
@@ -3715,8 +3811,8 @@ func assertPostCutHistoricalGlobalSchemaFixture(t *testing.T, globalDB *GlobalDB
 		t.Fatalf("preserved loop configuration = %q, want configured checks", loopConfig)
 	}
 	assertTableExcludesColumns(t, globalDB.db, "sessions", []string{"channel"})
-	assertTableExcludesColumns(t, globalDB.db, "tasks", []string{"network_channel"})
-	assertTableExcludesColumns(t, globalDB.db, "task_runs", []string{"coordination_channel_id"})
+	assertTableExcludesColumns(t, globalDB.db, "archived_tasks", []string{"network_channel"})
+	assertTableExcludesColumns(t, globalDB.db, "archived_task_runs", []string{"coordination_channel_id"})
 	sessions, err := globalDB.ListSessions(ctx, store.SessionListQuery{
 		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
 		ID:        "sess-precut",
@@ -3728,12 +3824,15 @@ func assertPostCutHistoricalGlobalSchemaFixture(t *testing.T, globalDB *GlobalDB
 	if len(sessions) != 1 || sessions[0].ID != "sess-precut" {
 		t.Fatalf("ListSessions(pre-cut history) = %#v, want retained historical session", sessions)
 	}
-	taskRun, err := globalDB.GetTaskRun(ctx, "run-precut")
-	if err != nil {
-		t.Fatalf("GetTaskRun(pre-cut history) error = %v", err)
+	var archivedRunID string
+	if err := globalDB.db.QueryRowContext(
+		ctx,
+		`SELECT id FROM archived_task_runs WHERE id = 'run-precut'`,
+	).Scan(&archivedRunID); err != nil {
+		t.Fatalf("read archived_task_runs(pre-cut history) error = %v", err)
 	}
-	if taskRun.ID != "run-precut" {
-		t.Fatalf("GetTaskRun(pre-cut history) = %#v, want retained historical run", taskRun)
+	if archivedRunID != "run-precut" {
+		t.Fatalf("archived_task_runs id = %q, want retained historical run", archivedRunID)
 	}
 	if _, err := globalDB.GetLoopRun(
 		ctx,
@@ -3755,7 +3854,7 @@ func assertRetainedOwnerWithoutNetwork(t *testing.T, db *sql.DB, table string) {
 		table,
 		[]string{"network_spec_json", "network_mode", "network_channel", "network_source"},
 	)
-	if table != "sessions" && table != "task_runs" {
+	if table != "sessions" && table != "archived_task_runs" {
 		t.Fatalf("unsupported owner table %q", table)
 	}
 	var count int
@@ -4019,6 +4118,7 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"permissions_json",
 		"checksum",
 		"lifecycle_token",
+		"installation_token",
 		"registry_slug",
 		"registry_name",
 		"remote_version",
@@ -4028,6 +4128,12 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"extension_name",
 		"profile_id",
 		"enabled",
+		"lifecycle_token",
+	})
+	assertTableColumns(t, globalDB.db, "extension_profile_lifecycle", []string{
+		"extension_name",
+		"profile_id",
+		"lifecycle_token",
 	})
 	assertTableColumns(t, globalDB.db, "extension_dev_links", []string{
 		"extension_name",
@@ -4159,6 +4265,11 @@ func TestRepositoryCheckReady(t *testing.T) {
 }
 
 func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
+	t.Run("Should atomically store and filter workspace-scoped annotations", func(t *testing.T) {
+		t.Parallel()
+		testSessionAnnotationStore(t)
+	})
+
 	t.Run("Should retain Global sessions without exposing them in project listings", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -4371,6 +4482,91 @@ func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
 	})
 }
 
+// UT-023: the annotation writer and both durable catalog reads share the same identity rules.
+func testSessionAnnotationStore(t *testing.T) {
+	t.Helper()
+	ctx, db := t.Context(), openTestGlobalDB(t)
+	alpha := registerWorkspaceForGlobalTests(t, db, "annotation-alpha", t.TempDir())
+	beta := registerWorkspaceForGlobalTests(t, db, "annotation-beta", t.TempDir())
+	at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	annotation := store.SessionAnnotation{Namespace: "team", Key: " group ", Kind: "member", Name: "worker", Fold: true}
+	for _, row := range []struct {
+		id, workspace string
+		annotation    *store.SessionAnnotation
+	}{
+		{id: "owner", workspace: alpha, annotation: &annotation},
+		{id: "candidate", workspace: alpha},
+		{id: "plain", workspace: alpha},
+		{id: "other-workspace", workspace: beta, annotation: &annotation},
+	} {
+		info := sessionInfoForWorkspaceStateIndexTest(row.id, row.workspace, "stopped", at)
+		info.Annotation = row.annotation
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := store.SessionAnnotationUpdate{
+		SessionID: "candidate", WorkspaceID: alpha, ProfileID: store.DefaultProfileID, Namespace: "team",
+		Annotation: &store.SessionAnnotation{Namespace: "team"},
+	}
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationInvalid) {
+		t.Fatalf("partial annotation error = %v", err)
+	}
+	update.Annotation = &annotation
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+		t.Fatalf("duplicate annotation error = %v", err)
+	}
+	lens := store.ReadScope{ProfileID: store.DefaultProfileID}
+	rows, err := db.ListSessions(ctx, SessionListQuery{ReadScope: lens, WorkspaceID: alpha})
+	if err != nil || len(rows) != 3 || slices.ContainsFunc(rows, func(row store.SessionInfo) bool {
+		return (row.ID == "owner") != (row.Annotation != nil)
+	}) {
+		t.Fatalf("workspace annotations after refused writes = %+v, %v", rows, err)
+	}
+	filter := &store.SessionAnnotationFilter{Namespace: annotation.Namespace, Key: annotation.Key}
+	page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+		ReadScope: lens, WorkspaceID: alpha, AnnotationFilter: filter, Limit: 1, Sort: sessionCatalogSortRecent,
+	})
+	if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != "owner" ||
+		page.Sessions[0].Annotation == nil || *page.Sessions[0].Annotation != annotation {
+		t.Fatalf("annotation catalog page = %+v, %v", page, err)
+	}
+	rows, err = db.ListSessions(ctx, SessionListQuery{ReadScope: lens, WorkspaceID: beta, AnnotationFilter: filter})
+	if err != nil || len(rows) != 1 || rows[0].ID != "other-workspace" {
+		t.Fatalf("annotation lookup in other workspace = %+v, %v", rows, err)
+	}
+	assertSessionAnnotationCAS(t, db, alpha, &annotation)
+}
+
+func assertSessionAnnotationCAS(t *testing.T, db *GlobalDB, workspace string, annotation *store.SessionAnnotation) {
+	t.Helper()
+	ctx := t.Context()
+	update := store.SessionAnnotationUpdate{
+		SessionID: "owner", WorkspaceID: workspace, ProfileID: store.DefaultProfileID,
+		Namespace: "another-extension", ExpectedKey: annotation.Key,
+	}
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+		t.Fatalf("foreign clear error = %v", err)
+	}
+	update.Namespace = annotation.Namespace
+	update.ExpectedKey = ""
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+		t.Fatalf("stale clear error = %v", err)
+	}
+	update.ExpectedKey = annotation.Key
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	update.SessionID, update.ExpectedKey, update.Annotation = "candidate", "", annotation
+	if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := db.SessionAnnotationsByIDs(ctx, []string{"owner", "candidate"})
+	if err != nil || len(entries) != 1 || entries["candidate"].Annotation != *annotation {
+		t.Fatalf("annotations after clear and reassign = %+v, %v", entries, err)
+	}
+}
+
 func TestGlobalDBRegisterSessionUpsertsProvider(t *testing.T) {
 	t.Parallel()
 
@@ -4541,168 +4737,6 @@ func TestGlobalDBRegisterSessionDefaultsTypeToUser(t *testing.T) {
 	}
 	if got, want := sessions[0].SessionType, defaultSessionType; got != want {
 		t.Fatalf("sessions[0].SessionType = %q, want %q", got, want)
-	}
-}
-
-func TestGlobalDBTaskEventSequenceReads(t *testing.T) {
-	t.Parallel()
-
-	globalDB := openTestGlobalDB(t)
-	ctx := testutil.Context(t)
-	createdAt := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
-	actor := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindHuman, Ref: "user-1"}
-	origin := taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "compozy task test"}
-
-	if err := globalDB.CreateTask(ctx, taskpkg.Task{
-		ID:             "task-seq",
-		Scope:          taskpkg.ScopeGlobal,
-		Title:          "Sequence task",
-		Priority:       taskpkg.DefaultPriority,
-		MaxAttempts:    taskpkg.DefaultTaskMaxAttempts,
-		Status:         taskpkg.TaskStatusReady,
-		ApprovalPolicy: taskpkg.ApprovalPolicyNone,
-		ApprovalState:  taskpkg.ApprovalStateNotRequired,
-		CreatedBy:      actor,
-		Origin:         origin,
-		CreatedAt:      createdAt,
-		ProfileID:      store.DefaultProfileID,
-		UpdatedAt:      createdAt,
-	}); err != nil {
-		t.Fatalf("CreateTask() error = %v", err)
-	}
-	if err := globalDB.CreateTaskRun(ctx, taskpkg.Run{
-		ID:        "run-seq",
-		TaskID:    "task-seq",
-		Status:    taskpkg.TaskRunStatusRunning,
-		Attempt:   1,
-		Origin:    origin,
-		QueuedAt:  createdAt,
-		ProfileID: store.DefaultProfileID,
-		StartedAt: createdAt.Add(time.Minute),
-	}); err != nil {
-		t.Fatalf("CreateTaskRun() error = %v", err)
-	}
-	emptyTask, err := globalDB.GetTask(ctx, "task-seq")
-	if err != nil {
-		t.Fatalf("GetTask(empty) error = %v", err)
-	}
-	if emptyTask.LatestEventSeq != 0 {
-		t.Fatalf("LatestEventSeq before events = %d, want 0", emptyTask.LatestEventSeq)
-	}
-
-	for _, event := range []taskpkg.Event{
-		{
-			ID:        "evt-1",
-			TaskID:    "task-seq",
-			EventType: "task.created",
-			Actor:     actor,
-			Origin:    origin,
-			Timestamp: createdAt,
-		},
-		{
-			ID:        "evt-2",
-			TaskID:    "task-seq",
-			RunID:     "run-seq",
-			EventType: "task.run_started",
-			Actor:     actor,
-			Origin:    origin,
-			Timestamp: createdAt,
-		},
-		{
-			ID:        "evt-3",
-			TaskID:    "task-seq",
-			EventType: "task.updated",
-			Actor:     actor,
-			Origin:    origin,
-			Timestamp: createdAt,
-		},
-	} {
-		if err := globalDB.CreateTaskEvent(ctx, event); err != nil {
-			t.Fatalf("CreateTaskEvent(%q) error = %v", event.ID, err)
-		}
-	}
-
-	record, err := globalDB.GetTaskEventRecord(ctx, "evt-2")
-	if err != nil {
-		t.Fatalf("GetTaskEventRecord() error = %v", err)
-	}
-	if got, want := record.Sequence, int64(2); got != want {
-		t.Fatalf("record.Sequence = %d, want %d", got, want)
-	}
-	if got, want := record.Event.RunID, "run-seq"; got != want {
-		t.Fatalf("record.Event.RunID = %q, want %q", got, want)
-	}
-
-	records, err := globalDB.ListTaskEventRecords(ctx, taskpkg.EventRecordQuery{
-		TaskID:        "task-seq",
-		AfterSequence: 1,
-		Limit:         2,
-	})
-	if err != nil {
-		t.Fatalf("ListTaskEventRecords() error = %v", err)
-	}
-	if got, want := len(records), 2; got != want {
-		t.Fatalf("len(records) = %d, want %d", got, want)
-	}
-	if got, want := []string{
-		records[0].Event.ID,
-		records[1].Event.ID,
-	}, []string{
-		"evt-2",
-		"evt-3",
-	}; !testutil.EqualStringSlices(
-		got,
-		want,
-	) {
-		t.Fatalf("record ids = %#v, want %#v", got, want)
-	}
-	if got, want := []int64{
-		records[0].Sequence,
-		records[1].Sequence,
-	}, []int64{
-		2,
-		3,
-	}; got[0] != want[0] ||
-		got[1] != want[1] {
-		t.Fatalf("record sequences = %#v, want %#v", got, want)
-	}
-
-	taskRecord, err := globalDB.GetTask(ctx, "task-seq")
-	if err != nil {
-		t.Fatalf("GetTask(after events) error = %v", err)
-	}
-	if taskRecord.LatestEventSeq != 3 {
-		t.Fatalf("LatestEventSeq after events = %d, want 3", taskRecord.LatestEventSeq)
-	}
-	summaries, err := globalDB.ListTasks(ctx, taskpkg.Query{})
-	if err != nil {
-		t.Fatalf("ListTasks() error = %v", err)
-	}
-	if len(summaries) != 1 || summaries[0].LatestEventSeq != 3 {
-		t.Fatalf("ListTasks() = %#v, want latest_event_seq=3", summaries)
-	}
-	descRecords, err := globalDB.ListTaskEventRecords(ctx, taskpkg.EventRecordQuery{
-		TaskID:     "task-seq",
-		Limit:      2,
-		Descending: true,
-	})
-	if err != nil {
-		t.Fatalf("ListTaskEventRecords(descending) error = %v", err)
-	}
-	if len(descRecords) != 2 {
-		t.Fatalf("len(descRecords) = %d, want 2", len(descRecords))
-	}
-	if got, want := []string{
-		descRecords[0].Event.ID,
-		descRecords[1].Event.ID,
-	}, []string{
-		"evt-3",
-		"evt-2",
-	}; !testutil.EqualStringSlices(
-		got,
-		want,
-	) {
-		t.Fatalf("descending record ids = %#v, want %#v", got, want)
 	}
 }
 
@@ -5070,7 +5104,7 @@ func TestGlobalDBWorkspaceArchive(t *testing.T) {
 		if insertErr != nil || closeErr != nil {
 			t.Fatalf("seed: %v; close: %v", insertErr, closeErr)
 		}
-		upgraded, err := OpenGlobalDB(ctx, path)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -6032,6 +6066,14 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"failure_seen_at",
 				"pinned_at",
 				"pin_position",
+				"annotation_namespace",
+				"annotation_key",
+				"annotation_kind",
+				"annotation_name",
+				"annotation_fold",
+				"annotation_intent",
+				"stop_actor",
+				"stop_seq",
 			},
 		)
 	})
@@ -7043,6 +7085,7 @@ func openGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 	globalDB, err := OpenGlobalDB(
 		testutil.Context(t),
 		path,
+		defaultTestDaemonUpgradeAuthority(path),
 		WithSessionEventMetadataOpener(sessiondb.NewEventMetadataOpener(sessionsDir)),
 	)
 	if err != nil {
@@ -8402,6 +8445,7 @@ func TestGlobalDBGoalWaitMigration(t *testing.T) {
 				t.Fatal(err)
 			}
 			const retained = "SELECT json_array(" + retainedColumns + ") FROM loop_goal_checkpoints WHERE loop_run_id='wait-upgrade'"
+			afterRetained := strings.Replace(retained, "task_run_id", "execution_id", 1)
 			var before string
 			if err := prior.QueryRowContext(ctx, retained).Scan(&before); err != nil {
 				t.Fatal(err)
@@ -8424,7 +8468,7 @@ func TestGlobalDBGoalWaitMigration(t *testing.T) {
 				if pending {
 					t.Fatal("pending compaction = true, want the false default")
 				}
-				if err := upgraded.db.QueryRowContext(ctx, retained).Scan(&after); err != nil {
+				if err := upgraded.db.QueryRowContext(ctx, afterRetained).Scan(&after); err != nil {
 					t.Fatal(err)
 				}
 				if err := upgraded.db.QueryRowContext(ctx, `SELECT wait_started_at FROM loop_goal_checkpoints WHERE loop_run_id='wait-upgrade'`).

@@ -4,38 +4,6 @@ package contracts
 
 import "time"
 
-type AgentSpawnedPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type AgentSpawnedPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	Command         string    `json:"command,omitempty"`
-	Args            []string  `json:"args,omitempty"`
-	Cwd             string    `json:"cwd,omitempty"`
-	PID             int       `json:"pid,omitempty"`
-	Provider        string    `json:"provider,omitempty"`
-	Model           string    `json:"model,omitempty"`
-	Error           string    `json:"error,omitempty"`
-}
-
 type AgentStartPatch struct {
 	Deny       bool     `json:"deny,omitempty"`
 	DenyReason string   `json:"deny_reason,omitempty"`
@@ -76,9 +44,29 @@ type AgentStoppedPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
-type ApprovalPolicy string
-
-type ApprovalState string
+type AnnotatedSessionSummary struct {
+	Turn               *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy          string                   `json:"stopped_by,omitempty"`
+	StopSeq            int64                    `json:"stop_seq"`
+	ID                 string                   `json:"id"`
+	Name               string                   `json:"name,omitempty"`
+	Agent              string                   `json:"agent"`
+	Runtime            SessionRuntimePayload    `json:"runtime"`
+	Workspace          string                   `json:"workspace,omitempty"`
+	State              State                    `json:"state"`
+	ArchivedAt         *time.Time               `json:"archived_at"`
+	CreatedAt          time.Time                `json:"created_at"`
+	Annotation         SessionAnnotationPayload `json:"annotation"`
+	Activity           string                   `json:"activity"`
+	Archived           bool                     `json:"archived"`
+	Later              bool                     `json:"later,omitempty"`
+	Released           bool                     `json:"released"`
+	Pending            SessionAnnotationPending `json:"pending"`
+	CreatedByExtension bool                     `json:"created_by_extension,omitempty"`
+	ParentSessionID    string                   `json:"parent_session_id,omitempty"`
+	WorktreeID         string                   `json:"worktree_id,omitempty"`
+	LastProviderError  string                   `json:"last_provider_error,omitempty"`
+}
 
 type ArtifactRef struct {
 	URI      string `json:"uri"`
@@ -86,6 +74,17 @@ type ArtifactRef struct {
 	MIMEType string `json:"mime_type,omitempty"`
 	Bytes    int64  `json:"bytes,omitempty"`
 	SHA256   string `json:"sha256,omitempty"`
+}
+
+type AssetsRegisterParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	Path        string `json:"path"`
+	ThumbPath   string `json:"thumb_path,omitempty"`
+}
+
+type AssetsRegisterResult struct {
+	Asset      string `json:"asset"`
+	ThumbAsset string `json:"thumb_asset,omitempty"`
 }
 
 type AuthoredContextActorPayload struct {
@@ -212,4 +211,9 @@ type AutomationJobsParams struct {
 	Query       string `json:"q,omitempty"`
 	Cursor      string `json:"cursor,omitempty"`
 	Limit       int    `json:"limit,omitempty"`
+}
+
+type AutomationJobsResult struct {
+	Jobs []Job                    `json:"jobs"`
+	Page CountedCursorPagePayload `json:"page"`
 }

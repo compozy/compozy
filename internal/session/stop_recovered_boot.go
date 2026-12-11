@@ -13,38 +13,47 @@ func (m *Manager) RecoverPendingStops(ctx context.Context) error {
 	if err := m.ReconcileInactiveSessions(ctx); err != nil {
 		return err
 	}
+	if err := m.SweepReplacementStops(ctx, m.now()); err != nil {
+		return err
+	}
 	infos, err := m.ListAll(ctx)
 	if err != nil {
 		return err
 	}
 	for _, info := range infos {
-		if !m.hasPendingStopSettlement(info.ID) && info.State != StateStopping {
+		if info.ReplacedBySessionID != "" {
 			continue
 		}
-		if _, active := m.Get(info.ID); active {
-			continue
+		if err := m.recoverPendingSessionStop(ctx, info); err != nil {
+			return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
 		}
-		cause := CauseProcessExited
-		if info.StopReason == store.StopShutdown {
-			cause = CauseShutdown
+	}
+	return nil
+}
+
+func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) error {
+	if !m.hasPendingStopSettlement(info.ID) && info.State != StateStopping {
+		return nil
+	}
+	if _, active := m.Get(info.ID); active {
+		return nil
+	}
+	cause := CauseProcessExited
+	if info.StopReason == store.StopShutdown {
+		cause = CauseShutdown
+	}
+	if info.StopReason == store.StopUserCanceled || info.StopReason == store.StopMaxIterations ||
+		info.StopReason == store.StopLoopDetected || info.StopReason == store.StopBudgetExceeded {
+		cause = CauseUserRequested
+	}
+	if info.StopReason == store.StopError && info.StopDetail == resumeStopDetailStartIncomplete {
+		cause = CauseFailed
+	}
+	if err := m.StopWithCause(WithDaemonStopActor(ctx), info.ID, cause, info.StopDetail); err != nil {
+		if pendingErr := m.classifyRecoveredStopError(ctx, info.ID, err); pendingErr != nil {
+			return pendingErr
 		}
-		if info.StopReason == store.StopUserCanceled || info.StopReason == store.StopMaxIterations ||
-			info.StopReason == store.StopLoopDetected || info.StopReason == store.StopBudgetExceeded {
-			cause = CauseUserRequested
-		}
-		if info.StopReason == store.StopError && info.StopDetail == resumeStopDetailStartIncomplete {
-			cause = CauseFailed
-		}
-		if err := m.StopWithCause(ctx, info.ID, cause, info.StopDetail); err != nil {
-			if m.hasPendingStopSettlement(info.ID) || ctx.Err() != nil || errors.Is(err, ErrRecoveryPersistence) {
-				return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
-			}
-			outcome, stopErr := m.AwaitStopped(ctx, info.ID)
-			if !outcome.Verified && !errors.Is(err, ErrStopVerificationFailed) {
-				return errors.Join(err, stopErr)
-			}
-			m.logger.Warn("session: recovered stop incomplete", "session_id", info.ID, "error", err)
-		}
+		m.logger.Warn("session: recovered stop incomplete", "session_id", info.ID, "error", err)
 	}
 	return nil
 }
@@ -64,4 +73,19 @@ func (m *Manager) RecoverStaleInputDispatches(ctx context.Context) (int, error) 
 		return failed, fmt.Errorf("session: recover stale input dispatches: %w", err)
 	}
 	return failed, m.publishIndeterminateReportNotes(ctx)
+}
+
+func (m *Manager) classifyRecoveredStopError(ctx context.Context, id string, err error) error {
+	if m.hasPendingStopSettlement(id) || ctx.Err() != nil || errors.Is(err, ErrRecoveryPersistence) {
+		return err
+	}
+	if errors.Is(err, ErrStopVerificationFailed) {
+		// The stop path already persisted a stopping session for later verification.
+		return nil
+	}
+	outcome, stopErr := m.AwaitStopped(ctx, id)
+	if outcome.Verified {
+		return nil
+	}
+	return errors.Join(err, stopErr)
 }

@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   alwaysOnMain: false,
   forkMutation: { isPending: false, mutate: vi.fn() },
   selectSession: vi.fn(),
+  openOrigin: vi.fn(),
   sessionThreadProps: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -73,14 +74,22 @@ vi.mock("../use-session-window-controller", async () => {
     await import("@/systems/session/hooks/use-session-inspector-state");
   const { deriveSessionContext } = await import("@/systems/session/lib/session-context");
   const { sessionContextFixture } = await import("@/systems/session/mocks/context-fixtures");
+  const { sessionSuccessorId } = await import("@/systems/session/lib/session-superseded");
   return {
-    useSessionWindowController: ({ sessionId }: { sessionId: string }) => ({
+    useSessionWindowController: ({
+      sessionId,
+      session,
+    }: {
+      sessionId: string;
+      session: SessionPayload;
+    }) => ({
       alwaysOnMain: mocks.alwaysOnMain,
       alwaysOnMainKnown: true,
       clearDialog: { open: false },
       commandCatalog: [],
       commandCatalogStatus: "ready",
       controls: mocks.controls,
+      successorId: sessionSuccessorId(session, []),
       // The production per-session inspector preference the composer's context control toggles.
       inspector: useSessionInspectorState(sessionId),
       review: { open: false },
@@ -90,6 +99,8 @@ vi.mock("../use-session-window-controller", async () => {
       inspectorUsage: null,
       refreshCommandCatalog: vi.fn(),
       promptRuntimeSnapshot: null,
+      remoteOfflineComputerName: null,
+      remoteEntitlementPausedComputerName: null,
       sidebar: {
         collapsedThreadIds: [],
         subagentThreadIds: [],
@@ -116,7 +127,7 @@ vi.mock("../use-session-window-derive", () => ({
     openInNewWindow: vi.fn(),
     origin: null,
     originContext: null,
-    onOpenOriginSource: vi.fn(),
+    onOpenOriginSource: mocks.openOrigin,
   }),
 }));
 
@@ -165,7 +176,7 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 
 import { SessionWindowContent } from "../session-window-content";
 import { sessionInspectorFocusStore } from "@/systems/session/hooks/use-session-inspector-focus";
-import { sessionInspectorStore } from "@/systems/session/hooks/use-session-inspector-state";
+import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
 const deadSession: SessionPayload = {
@@ -270,6 +281,7 @@ function renderUnverifiedStop() {
 describe("SessionWindowContent", () => {
   beforeEach(() => {
     mocks.cancelPrompt.mockReset();
+    mocks.controls.canPrompt = false;
     mocks.controls.canRetryStop = true;
     mocks.controls.handleCancelPrompt = mocks.cancelPrompt;
     mocks.controls.handleStop.mockReset();
@@ -279,6 +291,7 @@ describe("SessionWindowContent", () => {
     mocks.alwaysOnMain = false;
     mocks.forkMutation.isPending = false;
     mocks.forkMutation.mutate.mockReset();
+    mocks.openOrigin.mockReset();
     mocks.selectSession.mockReset();
     mocks.sessionThreadProps.mockReset();
     mocks.toastError.mockReset();
@@ -461,6 +474,28 @@ describe("SessionWindowContent", () => {
     expect(screen.queryByTestId("session-rail-layout")).toBeNull();
   });
 
+  // Invariant: history is read-only while its successor exists and becomes writable on restore.
+  // Owner: session-window composition. Suite: SessionWindowContent.
+  it("Should offer the current session and remove the read-only state after restoration", async () => {
+    mocks.controls.canPrompt = true;
+    const replaced = { ...quietSession, replaced_by_session_id: "sess-successor" };
+    const { rerender } = render(renderContent(replaced));
+    const openCurrent = await screen.findByRole("button", { name: "Open the current one" });
+    expect(mocks.sessionThreadProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ readOnly: true, canPrompt: false })
+    );
+    fireEvent.click(openCurrent);
+    expect(mocks.openOrigin).toHaveBeenCalledWith("sess-successor");
+
+    rerender(renderContent(quietSession));
+    await waitFor(() =>
+      expect(mocks.sessionThreadProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ readOnly: false, canPrompt: true })
+      )
+    );
+    expect(screen.queryByRole("button", { name: "Open the current one" })).not.toBeInTheDocument();
+  });
+
   it("Should drop the message trail and context meter only for an always-on main (#1303)", async () => {
     const { unmount } = render(renderContent(quietSession));
     await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
@@ -483,7 +518,7 @@ describe("SessionWindowContent", () => {
   it("Should open and close the Context rail from the composer's context control (#1487)", async () => {
     const session = { ...quietSession, id: "sess-context-toggle" } satisfies SessionPayload;
     // The per-session preference is a module store: start closed even on a retried attempt.
-    sessionInspectorStore.trigger.inspectorClosed({ sessionId: session.id });
+    sessionRightRegionStore.trigger.closed({ sessionId: session.id });
     render(renderContent(session));
 
     const control = await screen.findByTestId("composer-context-button");
@@ -497,6 +532,32 @@ describe("SessionWindowContent", () => {
     fireEvent.click(control);
     await waitFor(() => expect(control).toHaveAttribute("aria-pressed", "false"));
     expect(screen.queryByTestId("session-context-rail")).toBeNull();
+  });
+
+  // UT-041 (US-019.EC-3). Invariant: Escape closes the extension panel only while focus is inside
+  // it; Escape in the session pane (the composer) leaves the panel open.
+  it("Should close the extension panel on Escape only when focus is inside it", async () => {
+    const session = { ...quietSession, id: "sess-panel-escape" } satisfies SessionPayload;
+    sessionRightRegionStore.trigger.opened({
+      sessionId: session.id,
+      kind: "extension",
+      panel: "ext.swarm.swarm",
+    });
+    render(renderContent(session));
+
+    const slot = await screen.findByTestId("session-extension-panel-slot");
+    expect(slot).toHaveAttribute("data-panel", "ext.swarm.swarm");
+
+    fireEvent.keyDown(await screen.findByTestId("composer-context-button"), { key: "Escape" });
+    expect(sessionRightRegion(session.id).kind).toBe("extension");
+    expect(screen.getByTestId("session-extension-panel-slot")).toBeInTheDocument();
+
+    fireEvent.keyDown(slot, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("session-extension-panel-slot")).toBeNull());
+    expect(sessionRightRegion(session.id)).toMatchObject({
+      kind: "none",
+      panel: "ext.swarm.swarm",
+    });
   });
 
   it("Should restart a dead session as a recovery child in its workspace and select it", async () => {

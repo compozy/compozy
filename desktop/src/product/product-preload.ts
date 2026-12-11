@@ -7,6 +7,7 @@ import {
   validProductEventPayload,
   validProductParams,
   validProductResponse,
+  type AttentionBadgeParams,
   type GlobalShortcutBinding,
   type GlobalShortcutRegistration,
   type OpenWithParams,
@@ -61,6 +62,13 @@ contextBridge.exposeInMainWorld("compozyShell", {
   theme: {
     async set(preference: ThemePreference): Promise<void> {
       await invoke("theme.set", { preference });
+    },
+  },
+  attention: {
+    /** Shows the open attention count on the app icon where the platform supports it; `0` hides it. */
+    async setBadgeCount(count: number): Promise<void> {
+      const params: AttentionBadgeParams = { count };
+      await invoke("attention.set_badge", params);
     },
   },
   dialogs: {

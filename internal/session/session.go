@@ -54,6 +54,13 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ComputerMove             *store.SessionMove        `json:"-"`
+	ComputerMoveRequest      *store.SessionMoveRequest `json:"-"`
+	ActiveTurnID             string
+	DeletedTurn              *ExtensionSessionTurn
+	Annotation               *store.SessionAnnotation
+	Annotated                *store.SessionBoardCounts
+	ReplacedBySessionID      string
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -100,6 +107,8 @@ type Info struct {
 	State                  State
 	Prompting              bool
 	PendingPermission      bool
+	StopActor              string
+	StopSeq                int64
 	StopReason             store.StopReason
 	StopCause              StopCause
 	StopEscalated          bool
@@ -196,6 +205,8 @@ type Session struct {
 	runtimeApplySlot           chan struct{}
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
+	replacementReserved        bool
+	replacedBySessionID        string
 
 	ID                string
 	ProfileID         string
@@ -245,6 +256,9 @@ type Session struct {
 	daemonShutdownExit     bool
 	stopEscalated          bool
 	stopVerificationFailed bool
+	stopActor              string
+	stopSeq                int64
+	pendingStopActor       string
 	stopReason             store.StopReason
 	stopDetail             string
 	failure                *store.SessionFailure
@@ -351,6 +365,12 @@ func (s *Session) addProviderSecretRedactions(cleanups []func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.providerRedactions = append(s.providerRedactions, cleanups...)
+}
+
+func (s *Session) hasProviderSecretRedactions() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.providerRedactions) != 0
 }
 
 func (s *Session) clearProviderSecretRedactions() {

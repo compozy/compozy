@@ -68,7 +68,7 @@ func (h *BaseHandlers) CreateWorktree(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, contract.WorktreeResponse{
-		Worktree: WorktreePayloadFromInspection(worktree.Inspection{
+		Worktree: WorktreePayloadFromInspection(&worktree.Inspection{
 			Worktree: *item, AgentActivity: worktree.AgentActivityIdle,
 		}),
 	})
@@ -104,7 +104,7 @@ func (h *BaseHandlers) AdoptWorktree(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, contract.WorktreeResponse{
-		Worktree: WorktreePayloadFromInspection(worktree.Inspection{
+		Worktree: WorktreePayloadFromInspection(&worktree.Inspection{
 			Worktree: *item, AgentActivity: worktree.AgentActivityIdle,
 		}),
 	})
@@ -137,7 +137,7 @@ func (h *BaseHandlers) InspectWorktree(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
-	c.JSON(http.StatusOK, WorktreeInspectionPayload(*inspection))
+	c.JSON(http.StatusOK, WorktreeInspectionPayload(inspection))
 }
 
 func (h *BaseHandlers) GetWorktreeStatus(c *gin.Context) {

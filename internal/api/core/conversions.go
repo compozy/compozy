@@ -23,60 +23,67 @@ func SessionPayloadFromInfo(info *session.Info) contract.SessionPayload {
 }
 
 func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.SessionPayload {
+	if info == nil {
+		return contract.SessionPayload{Scope: workspaceScopeValue}
+	}
 	scope := workspaceScopeValue
-	if info != nil && info.WorkspaceID == "" {
+	if info.WorkspaceID == "" {
 		scope = userScopeValue
 	}
-	payload := contract.SessionPayload{
-		Scope: scope}
-	if info == nil {
-		return payload
-	}
-
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
-	payload = contract.SessionPayload{
-		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
-		EffectivePermissions:     info.EffectivePermissions,
-		PermissionModeDegraded:   info.PermissionModeDegraded,
-		Scope:                    scope,
-		InstanceID:               info.InstanceID,
-		Supervision:              session.CloneSupervisionState(info.Supervision),
-		BusyInput:                info.BusyInput,
-		ID:                       info.ID,
-		ProfileID:                strings.TrimSpace(info.ProfileID),
-		Name:                     info.Name,
-		AgentName:                info.AgentName,
-		Runtime:                  sessionRuntimePayloadFromInfo(info),
-		WorkspaceID:              ref.WorkspaceID,
-		WorkspacePath:            ref.WorkspacePath,
-		WorktreeID:               strings.TrimSpace(info.WorktreeID),
-		Type:                     info.Type,
-		State:                    info.State,
-		Badge:                    session.BadgeForInfo(info),
-		BoardColumn:              session.BoardColumnFor(session.BadgeForInfo(info), ""),
-		WaitingOn:                sessionPayloadWaitingOn(info, session.BadgeForInfo(info)),
-		Attachable:               session.AttachableForInfo(info, now),
-		AttachedTo:               strings.TrimSpace(info.AttachedTo),
-		AttachExpiresAt:          cloneTimePtr(info.AttachExpiresAt),
-		TranscriptEpoch:          info.TranscriptEpoch,
-		AttentionChangedAt:       cloneTimePtr(info.AttentionChangedAt),
-		PendingInteractions:      PendingInteractionPayloadsFromStore(info.PendingInteractions),
-		ArchivedAt:               cloneTimePtr(info.ArchivedAt),
-		PinnedAt:                 cloneTimePtr(info.PinnedAt),
-		Later:                    sessionLaterPayload(info.Later),
-		ReturnedFromLaterAt:      cloneTimePtr(info.LaterReturnedAt),
-		StopReason:               info.StopReason,
-		StopCause:                sessionStopCause(info),
-		Verified:                 new(info.State == session.StateStopped),
-		Escalated:                new(info.StopEscalated),
-		Attention:                sessionAttention(info),
-		AttentionDismissible:     session.AttentionDismissible(info),
-		StopDetail:               info.StopDetail,
-		Failure:                  SessionFailurePayloadFromStore(info.Failure),
-		AvailableCommands:        availableCommandPayloads(info.AdvertisedCommands),
-		Lineage:                  contract.SessionLineagePayloadFromStore(info.Lineage),
-		CreatedAt:                info.CreatedAt,
-		UpdatedAt:                info.UpdatedAt,
+	badge := session.BadgeForInfo(info)
+	payload := contract.SessionPayload{
+		ComputerMove:              computerMovePayload(info.ComputerMove),
+		ComputerMoveRequest:       computerMoveRequestPayload(info.ComputerMoveRequest),
+		SupportsSourceReplacement: true,
+		ReplacedBySessionID:       info.ReplacedBySessionID,
+		EffectiveWorkspaceAccess:  info.EffectiveWorkspaceAccess,
+		EffectivePermissions:      info.EffectivePermissions,
+		PermissionModeDegraded:    info.PermissionModeDegraded,
+		Scope:                     scope,
+		InstanceID:                info.InstanceID,
+		Supervision:               session.CloneSupervisionState(info.Supervision),
+		BusyInput:                 info.BusyInput,
+		ID:                        info.ID,
+		ProfileID:                 strings.TrimSpace(info.ProfileID),
+		Name:                      info.Name,
+		AgentName:                 info.AgentName,
+		Runtime:                   sessionRuntimePayloadFromInfo(info),
+		WorkspaceID:               ref.WorkspaceID,
+		WorkspacePath:             ref.WorkspacePath,
+		WorktreeID:                strings.TrimSpace(info.WorktreeID),
+		Type:                      info.Type,
+		State:                     info.State,
+		Badge:                     badge,
+		BoardColumn:               session.BoardColumnFor(badge, ""),
+		WaitingOn:                 sessionPayloadWaitingOn(info, badge),
+		Attachable:                session.AttachableForInfo(info, now),
+		AttachedTo:                strings.TrimSpace(info.AttachedTo),
+		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
+		TranscriptEpoch:           info.TranscriptEpoch,
+		AttentionChangedAt:        cloneTimePtr(info.AttentionChangedAt),
+		PendingInteractions:       PendingInteractionPayloadsFromStore(info.PendingInteractions),
+		ArchivedAt:                cloneTimePtr(info.ArchivedAt),
+		PinnedAt:                  cloneTimePtr(info.PinnedAt),
+		Later:                     sessionLaterPayload(info.Later),
+		ReturnedFromLaterAt:       cloneTimePtr(info.LaterReturnedAt),
+		StoppedBy:                 info.StopActor,
+		StopSeq:                   new(info.StopSeq),
+		StopReason:                info.StopReason,
+		StopCause:                 sessionStopCause(info),
+		Verified:                  new(info.State == session.StateStopped),
+		Escalated:                 new(info.StopEscalated),
+		Attention:                 sessionAttention(info),
+		AttentionDismissible:      session.AttentionDismissible(info),
+		StopDetail:                info.StopDetail,
+		Failure:                   SessionFailurePayloadFromStore(info.Failure),
+		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),
+		Lineage:                   contract.SessionLineagePayloadFromStore(info.Lineage),
+		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
+		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
+		Children:                  sessionChildrenPayload(info.Children),
+		CreatedAt:                 info.CreatedAt,
+		UpdatedAt:                 info.UpdatedAt,
 	}
 	populateSessionRuntimePayload(&payload, info)
 	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
@@ -85,21 +92,24 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 	payload.Derivation = sessionDerivationPayload(info.Derivation)
 	payload.ParentTitle = info.ParentTitle
 	payload.TreeParentSessionID = info.TreeParentSessionID
-	if info.Children != nil {
-		counts := info.Children
-		payload.Children = &contract.SessionChildrenPayload{
-			Total:    counts.Total(),
-			NeedsYou: counts.NeedsYou,
-			Working:  counts.Working,
-			Waiting:  counts.Waiting,
-			InReview: counts.InReview,
-			Done:     counts.Done,
-		}
-	}
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
 	}
 	return payload
+}
+
+func sessionChildrenPayload(counts *store.SessionBoardCounts) *contract.SessionChildrenPayload {
+	if counts == nil {
+		return nil
+	}
+	return &contract.SessionChildrenPayload{
+		Total:    counts.Total(),
+		NeedsYou: counts.NeedsYou,
+		Working:  counts.Working,
+		Waiting:  counts.Waiting,
+		InReview: counts.InReview,
+		Done:     counts.Done,
+	}
 }
 
 func populateSessionRuntimePayload(payload *contract.SessionPayload, info *session.Info) {
@@ -143,6 +153,8 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		WorktreeID:               strings.TrimSpace(info.WorktreeID),
 		Type:                     session.Type(strings.TrimSpace(info.SessionType)),
 		State:                    state,
+		StopActor:                info.StopActor,
+		StopSeq:                  info.StopSeq,
 		StopReason:               info.StopReason,
 		StopDetail:               strings.TrimSpace(info.StopDetail),
 		StopEscalated:            info.StopEscalated,
@@ -150,6 +162,7 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		Failure:                  store.CloneSessionFailure(info.Failure),
 		ACPSessionID:             stringPointerValue(info.ACPSessionID),
 		Lineage:                  store.NormalizeSessionLineage(info.ID, info.Lineage),
+		Annotation:               info.Annotation,
 		Liveness:                 store.CloneSessionLivenessMeta(info.Liveness),
 		SoulSnapshotID:           strings.TrimSpace(info.SoulSnapshotID),
 		SoulDigest:               strings.TrimSpace(info.SoulDigest),

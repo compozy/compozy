@@ -13,7 +13,7 @@ const reviewRejectedRouteOutputRefPrefix = "review_rejected_route:"
 
 func requestDecisionPayload(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	stored *storedRequest,
 	decision string,
 	payload json.RawMessage,
@@ -44,7 +44,7 @@ func requestDecisionPayload(
 
 func claimRequestDecision(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.WaitResumeMutation,
 	wait looppkg.NodeWait,
 	requestKind string,
@@ -88,7 +88,7 @@ func claimRequestDecision(
 		}
 	}
 	result, err = exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = ?,
-		output_ref = ?, task_run_id = NULL, next_attempt_at = NULL, first_scheduled_at = NULL,
+		output_ref = ?, execution_id = NULL, next_attempt_at = NULL, first_scheduled_at = NULL,
 		epoch = epoch + 1 WHERE loop_run_id = ? AND generation = ? AND node_id = ?
 		AND item_index = ? AND status = 'waiting' AND epoch = ?`, status, outputRef,
 		mutation.RunID, mutation.Generation, mutation.NodeID, mutation.ItemIndex, wait.IssuedEpoch)

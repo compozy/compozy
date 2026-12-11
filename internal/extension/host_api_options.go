@@ -5,6 +5,7 @@ import (
 
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 
@@ -32,10 +33,10 @@ func WithHostAPIAutomationManager(manager HostAPIAutomationManager) HostAPIOptio
 	}
 }
 
-// WithHostAPITaskManager injects the task manager used for task Host API methods.
-func WithHostAPITaskManager(manager hostAPITaskManager) HostAPIOption {
+// WithHostAPILoopExecutions injects the scoped execution reader.
+func WithHostAPILoopExecutions(reader execution.Reader) HostAPIOption {
 	return func(handler *HostAPIHandler) {
-		handler.tasks = manager
+		handler.loopExecutions = reader
 	}
 }
 
@@ -43,13 +44,6 @@ func WithHostAPITaskManager(manager hostAPITaskManager) HostAPIOption {
 func WithHostAPILoopRunReader(reader hostAPILoopRunReader) HostAPIOption {
 	return func(handler *HostAPIHandler) {
 		handler.loopRuns = reader
-	}
-}
-
-// WithHostAPITaskCatalogFilterMapper injects the API-owned task catalog filter semantics.
-func WithHostAPITaskCatalogFilterMapper(mapper HostAPITaskCatalogFilterMapper) HostAPIOption {
-	return func(handler *HostAPIHandler) {
-		handler.taskFilters = mapper
 	}
 }
 
@@ -150,6 +144,26 @@ func WithHostAPIRateLimit(limit int, burst int) HostAPIOption {
 	}
 }
 
+// WithHostAPIBucketMaintenance overrides the idle lifetime and sweep cadence.
+func WithHostAPIBucketMaintenance(idle, sweep time.Duration) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		handler.rateMaintenance = hostAPIRateMaintenance{idle: idle, sweep: sweep}.resolved()
+	}
+}
+
+// WithHostAPIWorkspaceRateScopes gives named extensions a separate Host API budget
+// for each registered workspace and profile they serve.
+func WithHostAPIWorkspaceRateScopes(names ...string) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		if handler.workspaceRateScopes == nil {
+			handler.workspaceRateScopes = make(map[string]struct{}, len(names))
+		}
+		for _, name := range names {
+			handler.workspaceRateScopes[name] = struct{}{}
+		}
+	}
+}
+
 // WithHostAPINow overrides the handler clock, mainly for tests.
 func WithHostAPINow(now func() time.Time) HostAPIOption {
 	return func(handler *HostAPIHandler) {
@@ -189,6 +203,8 @@ func NewHostAPIHandler(
 		defaultViewHostAPIBurst,
 		handler.now,
 	)
+	handler.limiter.maintenance = handler.rateMaintenance.resolved()
+	handler.viewLimiter.maintenance = handler.rateMaintenance.resolved()
 	handler.methods = hostAPIMethodHandlers(handler)
 
 	return handler
@@ -215,6 +231,9 @@ func newHostAPIHandlerDefaults(
 func normalizeHostAPIHandlerDefaults(handler *HostAPIHandler) {
 	if handler == nil {
 		return
+	}
+	if handler.archiveCleanupTimeout <= 0 {
+		handler.archiveCleanupTimeout = 2 * time.Minute
 	}
 	if handler.now == nil {
 		handler.now = func() time.Time {

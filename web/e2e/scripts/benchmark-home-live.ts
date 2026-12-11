@@ -1,7 +1,7 @@
 /**
  * Run from the repository root: bun web/e2e/scripts/benchmark-home-live.ts
  *
- * Measures actual QueryClient reads/cancellations for 100 task lifecycle events
+ * Measures actual QueryClient reads/cancellations for 100 lifecycle events
  * while three active aggregate reads are pending. The deferred query functions
  * represent the I/O boundary. No browser/daemon, production credentials or network.
  * Compare the same harness on baseline and changed source; timings are synthetic
@@ -53,7 +53,7 @@ for (let sample = 0; sample < 5; sample++) {
       lifecycle: true,
       minimumIntervalMs: 60000,
       invalidateOverview: invalidate,
-      invalidateTaskAggregates: invalidate,
+      invalidateWorkAggregates: invalidate,
     });
   }
   revision = 100;

@@ -7,17 +7,18 @@ import (
 	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // loopSeedCounts reports what one loop-run seeding pass persisted.
 type loopSeedCounts struct {
 	runs        int
+	executions  int
 	generations int
 	events      int
 	goalTurns   int
@@ -59,6 +60,11 @@ func seedLoopRuns(
 	if err := db.ImportRunHistoryBatch(ctx, commands); err != nil {
 		return loopSeedCounts{}, fmt.Errorf("demo seed: import Loop run batch: %w", err)
 	}
+	executions, err := seedLoopExecutions(ctx, db, state)
+	if err != nil {
+		return loopSeedCounts{}, err
+	}
+	counts.executions = executions
 	return counts, nil
 }
 
@@ -150,7 +156,7 @@ func incidentGoalTurns(story loopRunStory) []looppkg.RunHistoryGoalTurn {
 			Warnings: json.RawMessage(
 				`[]`,
 			), PromptRef: "demo://goal/incident-postmortem/turn-1",
-			TokensUsed: 12780, ActorKind: string(task.ActorKindAgentSession), ActorID: sessionIncidentReviewID,
+			TokensUsed: 12780, ActorKind: string(actor.KindAgentSession), ActorID: sessionIncidentReviewID,
 			StartedAt: firstStarted, EndedAt: firstStarted.Add(75 * time.Second),
 		},
 		{
@@ -167,7 +173,7 @@ func incidentGoalTurns(story loopRunStory) []looppkg.RunHistoryGoalTurn {
 			),
 			Warnings: json.RawMessage(`[]`), EvidenceRef: "demo://evidence/authorization-dip",
 			PromptRef: "demo://goal/incident-postmortem/turn-2", TokensUsed: 15860,
-			ActorKind: string(task.ActorKindAgentSession), ActorID: sessionIncidentReviewID,
+			ActorKind: string(actor.KindAgentSession), ActorID: sessionIncidentReviewID,
 			StartedAt: secondStarted, EndedAt: secondStarted.Add(35 * time.Second),
 		},
 	}
@@ -206,8 +212,8 @@ func historicalLoopRun(story loopRunStory, workspaceID string, pinned loopSnapsh
 		LoopName:    story.LoopName, Status: looppkg.Status(story.Status),
 		Generation: story.Generation, ReattemptStrategy: looppkg.ReattemptFailedOnly,
 		CreatedAt: story.CreatedAt, StartedAt: story.CreatedAt, LastProgressAt: story.LastProgressAt,
-		StartedBy:         task.ActorIdentity{Kind: task.ActorKindHuman, Ref: operatorRef},
-		StartedOrigin:     task.Origin{Kind: task.OriginKindWeb, Ref: originWebRef},
+		StartedBy:         actor.Identity{Kind: actor.KindHuman, Ref: operatorRef},
+		StartedOrigin:     actor.Origin{Kind: actor.OriginKindWeb, Ref: originWebRef},
 		DefinitionVersion: pinned.version, DefinitionDigest: pinned.digest,
 		DefinitionSnapshot: pinned.raw,
 		ActiveGateID:       looppkg.NodeID(story.ActiveGateID),
@@ -370,4 +376,14 @@ func runHistoryEvents(story loopRunStory) ([]looppkg.RunHistoryEvent, error) {
 
 func normalizeEventTime(at time.Time) time.Time {
 	return at.UTC()
+}
+
+func operatorActor(workspaceID string) actor.Context {
+	return actor.Context{
+		Actor:     actor.Identity{Kind: actor.KindHuman, Ref: operatorRef},
+		Origin:    actor.Origin{Kind: actor.OriginKindWeb, Ref: originWebRef},
+		Authority: actor.Authority{Read: true, Write: true, CreateWorkspace: true},
+		Scope:     actor.CallerScope{WorkspaceID: workspaceID, Operator: true},
+		ReadScope: actor.ReadScope{ProfileID: store.DefaultProfileID},
+	}
 }

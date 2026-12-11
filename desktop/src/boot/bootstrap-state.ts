@@ -43,8 +43,45 @@ function configFailureMessage(event: BootstrapEvent): string {
 
 /** The bootstrap gave up waiting for another process's runtime update, restart or start. */
 const MUTATION_BUSY = "mutation-in-progress";
+const DATA_SAFE = "Your data is safe and unchanged.";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"] as const;
+  let value = bytes / 1024;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  const rounded =
+    value >= 100 ? Math.round(value).toString() : value.toFixed(1).replace(/\.0$/u, "");
+  return `${rounded} ${units[index]}`;
+}
+
+function upgradeFailureMessage(event: BootstrapEvent): string {
+  const upgrade = event.upgrade;
+  if (!upgrade) return event.message;
+  switch (upgrade.code) {
+    case "database_upgrade_disk_space": {
+      const location = upgrade.path?.trim();
+      if (upgrade.required_bytes !== undefined && upgrade.required_bytes > 0) {
+        const needed = formatBytes(upgrade.required_bytes);
+        return location
+          ? `CompozyOS needs ${needed} free in ${location} to finish updating. ${DATA_SAFE} Free up space, then try again.`
+          : `CompozyOS needs ${needed} free to finish updating. ${DATA_SAFE} Free up space, then try again.`;
+      }
+      return `CompozyOS needs more free disk space to finish updating. ${DATA_SAFE} Free up space, then try again.`;
+    }
+    case "database_in_use":
+      return `${DATA_SAFE} Close other CompozyOS apps and terminal commands, then try again.`;
+    default:
+      return `${DATA_SAFE} Save a report and send it to the CompozyOS team.`;
+  }
+}
 
 function failureCode(event: BootstrapEvent): string {
+  if (event.upgrade?.code) return event.upgrade.code;
   if (event.config) return "config_invalid";
   if (event.classification === MUTATION_BUSY) return "update_lock_held";
   // The CLI reports a stalled data upgrade as a start failure and again as the provision failure.
@@ -81,6 +118,7 @@ function versions(
 }
 
 function failureMessage(event: BootstrapEvent): string {
+  if (event.upgrade) return upgradeFailureMessage(event);
   if (event.config) return configFailureMessage(event);
   if (event.classification === MUTATION_BUSY) {
     return "Another CompozyOS update or restart is still running. Wait for it to finish, then try again.";
@@ -91,11 +129,16 @@ function failureMessage(event: BootstrapEvent): string {
 /** What the runtime or the bootstrap is waiting on, when the event says. */
 function bootProgress(event: BootstrapEvent): Pick<ShellSnapshot, "boot"> {
   const waiting = event.wait?.reason === "runtime_mutation" ? event.wait : undefined;
+  const retryReason =
+    event.status === "retrying" && event.upgrade?.code === "database_in_use"
+      ? ("database_in_use" as const)
+      : undefined;
   const boot: BootProgress = {
     ...(event.readiness ? { readiness: event.readiness.phase } : {}),
     ...(event.readiness?.step ? { step: event.readiness.step } : {}),
     ...(waiting ? { wait: "runtime_mutation" as const } : {}),
     ...(waiting?.owner_pid === undefined ? {} : { owner_pid: waiting.owner_pid }),
+    ...(retryReason ? { retry_reason: retryReason } : {}),
   };
   return Object.keys(boot).length > 0 ? { boot } : {};
 }
@@ -121,9 +164,16 @@ export function bootstrapSnapshot(
     const skew = skewSnapshot(event);
     if (skew) return skew;
     // A terminal failure omits the attempt; the window keeps the one the start reached. A config
-    // failure or a wait on another process is not a start attempt, so it carries none.
+    // failure, a wait on another process, or a non-retryable upgrade failure carries no attempt.
     const reached = event.attempt ?? previous?.attempt;
-    const attempt = event.config || event.classification === MUTATION_BUSY ? undefined : reached;
+    const nonRetryableUpgrade =
+      event.upgrade !== undefined && event.upgrade.code !== "database_in_use";
+    const attempt =
+      event.config || event.classification === MUTATION_BUSY || nonRetryableUpgrade
+        ? undefined
+        : reached;
+    const upgradePath = event.upgrade?.path?.trim();
+    const upgradeStep = event.upgrade?.step?.trim();
     return {
       state: "error",
       ...(attempt === undefined ? {} : { attempt }),
@@ -135,6 +185,11 @@ export function bootstrapSnapshot(
           "The CompozyOS runtime could not start."
         ),
         log_path: logPath,
+        ...(event.upgrade?.required_bytes === undefined
+          ? {}
+          : { required_bytes: event.upgrade.required_bytes }),
+        ...(upgradePath ? { path: upgradePath } : {}),
+        ...(upgradeStep ? { step: upgradeStep } : {}),
       },
     };
   }
@@ -143,6 +198,12 @@ export function bootstrapSnapshot(
       return { state: "resolving" };
     case "attach":
       return { state: "attaching", ...versions(event, previous), ...bootProgress(event) };
+    case "upgrade":
+      return {
+        state: "provisioning",
+        stage: "migrate",
+        ...versions(event, previous),
+      };
     case "provision":
       if (event.stage === "migrate") {
         return {

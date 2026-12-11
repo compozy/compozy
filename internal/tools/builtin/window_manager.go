@@ -181,7 +181,7 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		outputSchema: windowManagerCommandOutputSchema,
 		risk:         toolspkg.RiskMutating,
 		capability:   windowManagerWriteCapability,
-		tags:         []string{windowManagerTag, windowManagerWindowsTag, "move", windowManagerTileTag},
+		tags:         []string{windowManagerTag, windowManagerWindowsTag, moveToolVerb, windowManagerTileTag},
 	},
 	{
 		id: toolspkg.ToolIDWindowResize, nativeName: "window_resize", title: "Window Resize",

@@ -6,8 +6,11 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import type { OperationResponse } from "@/lib/api-contract";
+
 import {
   closeAppWindow,
+  focusUserScope,
   openAppWindow,
   sessionWindow,
   switchWorkspace,
@@ -19,6 +22,7 @@ import {
   waitForSeedSessionActive,
 } from "../fixtures/runtime";
 import {
+  profilesOperatorSelectors,
   SESSION_CREATE_FIRST_MESSAGE,
   sessionLifecycleSelectors,
   sessionWindowSelectors,
@@ -67,6 +71,7 @@ interface SessionPayload {
       provider: string;
       reasoning_effort?: string | null;
     } | null;
+    selected?: { model?: string; provider: string } | null;
     status: string;
   };
   state: string;
@@ -613,6 +618,66 @@ test("operator persists an advertised model and non-empty reasoning effort on th
       model: catalogModel,
       reasoning_effort: "high",
     });
+});
+
+test("operator reopens a User session with the model saved in its owner profile", async ({
+  appPage,
+  runtime,
+}) => {
+  await ensureProjectWorkspace(appPage, runtime);
+  const profile = "runtime-selection";
+  await runtime.requestJSON("/api/profiles", {
+    method: "POST",
+    body: JSON.stringify({ name: profile, color: "#4ea7fc", icon: "briefcase" }),
+  });
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  const profiles = profilesOperatorSelectors(appPage);
+  await profiles.switcher.click();
+  await profiles.switcherOption(profile).click();
+  await expect(profiles.switcher).toHaveAccessibleName(`Profile: ${profile}`);
+  await focusUserScope(appPage);
+
+  const { session } = await runtime.requestJSON<OperationResponse<"createSession", 201>>(
+    `/api/sessions?profile=${profile}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ agent_name: browserLifecycleAgent, workspace: "@user" }),
+    }
+  );
+  expect(session).toMatchObject({ profile_name: profile, scope: "user" });
+  expect(session).not.toHaveProperty("workspace_id");
+
+  const sessionPath = browserLifecycleSessionPath(session.id);
+  const scopedCatalogs = Promise.all(
+    ["/api/providers", "/api/model-catalog/models"].map(path =>
+      appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === path && url.searchParams.get("profile") === profile;
+      })
+    )
+  );
+  await appPage.goto(runtime.url(sessionPath));
+  const win = sessionWindow(appPage, session.id);
+  const runtimeTrigger = win.getByTestId("session-prompt-runtime-select");
+  await expect(runtimeTrigger).toBeEnabled();
+  for (const response of await scopedCatalogs) expect(response.ok()).toBe(true);
+  await runtimeTrigger.click();
+  await appPage
+    .locator(`[data-provider="${mockAgentProvider}"][data-model="${catalogModel}"]`)
+    .click();
+  await appPage.keyboard.press("Escape");
+  await expect
+    .poll(async () => {
+      const saved = await runtime.requestJSON<OperationResponse<"getSession", 200>>(
+        `${sessionAPIPath("@user", session.id)}?profile=${profile}`
+      );
+      return saved.session.runtime.selected;
+    })
+    .toMatchObject({ model: catalogModel, provider: mockAgentProvider });
+
+  await closeAppWindow(appPage, win);
+  await appPage.goto(runtime.url(sessionPath));
+  await expect(runtimeTrigger).toContainText(catalogModelLabel);
 });
 
 const openCodeJourneyAgent = "opencode-journey";

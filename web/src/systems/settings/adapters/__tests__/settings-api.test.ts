@@ -18,6 +18,7 @@ import {
   getSettingsRoles,
   getSettingsSkills,
   listSettingsApplyRecords,
+  listHookCatalog,
   listSettingsHooks,
   listSettingsMCPServers,
   listSettingsProviders,
@@ -469,7 +470,7 @@ describe("roles section", () => {
 
     const result = await getRolesStatus();
 
-    expect(result.roles).toHaveLength(2);
+    expect(result.roles).toHaveLength(1);
     await expectFetchRequest({ path: "/api/roles" });
   });
 
@@ -479,7 +480,7 @@ describe("roles section", () => {
     const result = await getSettingsRoles();
 
     expect(result.section).toBe("roles");
-    expect(result.config.coordinator.ttl).toBe("2h");
+    expect(result.config.auto_title.enabled).toBe(true);
     await expectFetchRequest({ path: "/api/settings/roles" });
   });
 
@@ -615,6 +616,29 @@ describe("collection endpoints", () => {
     mockJsonResponse(hooks);
     await listSettingsHooks();
     await expectFetchRequest({ path: "/api/settings/hooks" });
+  });
+
+  it("lists the resolved hook catalog including retired hooks", async () => {
+    mockJsonResponse({
+      hooks: [
+        {
+          name: "notify-on-finish",
+          event: "task.run.completed",
+          mode: "async",
+          source: "config",
+          order: 0,
+          priority: 100,
+          required: false,
+          matcher: {},
+          retired: true,
+          retirement_replacement: "loop.execution.completed",
+        },
+      ],
+    });
+    const result = await listHookCatalog({ workspace: " ws_alpha " });
+    expect(result.hooks[0]?.retired).toBe(true);
+    expect(result.hooks[0]?.retirement_replacement).toBe("loop.execution.completed");
+    await expectFetchRequest({ path: "/api/hooks/catalog?workspace=ws_alpha" });
   });
 
   it("serializes the selected profile for hook list, put, and delete", async () => {

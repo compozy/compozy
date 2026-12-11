@@ -30,8 +30,9 @@ type DaemonClient interface {
 	ObserveOverview(ctx context.Context, query ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	Doctor(ctx context.Context, query DoctorQuery) (DoctorRecord, error)
 	DaemonStatus(ctx context.Context) (DaemonStatus, error)
-	Drain(ctx context.Context) (DrainStatusRecord, error)
-	Undrain(ctx context.Context) (DrainStatusRecord, error)
+	GetDrainStatus(ctx context.Context) (DrainStatusRecord, error)
+	Drain(ctx context.Context, owner string) (DrainStatusRecord, error)
+	Undrain(ctx context.Context, owner string) (DrainStatusRecord, error)
 	TriggerSettingsRestart(ctx context.Context) (SettingsRestartActionRecord, error)
 	GetSettingsRestartStatus(ctx context.Context, operationID string) (SettingsRestartStatusRecord, error)
 	CreateSupportBundle(ctx context.Context, request CreateSupportBundleRequest) (SupportBundleOperationRecord, error)
@@ -156,107 +157,10 @@ type DaemonClient interface {
 	ListLogs(ctx context.Context, query LogsListQuery) ([]LogEventRecord, error)
 	StreamLogs(ctx context.Context, query LogsListQuery, lastEventID string, handler SSEHandler) error
 	automationClientAPI
-	ListTasks(ctx context.Context, query TaskListQuery) (TaskListRecord, error)
-	CreateTask(ctx context.Context, request CreateTaskRequest) (TaskRecord, error)
-	CreateTaskAsAgent(
-		ctx context.Context,
-		request CreateTaskRequest,
-		credentials agentidentity.Credentials,
-	) (TaskRecord, error)
-	GetTask(ctx context.Context, id string) (TaskDetailRecord, error)
-	InspectTask(ctx context.Context, id string) (TaskInspectRecord, error)
-	InspectRun(ctx context.Context, id string) (TaskInspectRecord, error)
-	UpdateTask(ctx context.Context, id string, request UpdateTaskRequest) (TaskRecord, error)
-	BlockTask(ctx context.Context, id string, request CreateTaskBlockRequest) (TaskBlockRecord, error)
-	BlockTaskAsAgent(
-		ctx context.Context,
-		id string,
-		request CreateTaskBlockRequest,
-		credentials agentidentity.Credentials,
-	) (TaskBlockRecord, error)
-	ListTaskBlocks(ctx context.Context, id string, includeCleared bool) ([]TaskBlockRecord, error)
-	ClearTaskBlock(
-		ctx context.Context,
-		id string,
-		blockID string,
-		request ClearTaskBlockRequest,
-	) (TaskBlockRecord, error)
-	ClearTaskBlockAsAgent(
-		ctx context.Context,
-		id string,
-		blockID string,
-		request ClearTaskBlockRequest,
-		credentials agentidentity.Credentials,
-	) (TaskBlockRecord, error)
-	RecoverTask(ctx context.Context, id string, request RecoverTaskRequest) (TaskRecord, error)
-	DeleteTask(ctx context.Context, id string) error
-	GetTaskExecutionProfile(ctx context.Context, id string) (TaskExecutionProfileRecord, error)
-	SetTaskExecutionProfile(
-		ctx context.Context,
-		id string,
-		request *TaskExecutionProfileRequest,
-	) (TaskExecutionProfileRecord, error)
-	SetTaskWorktreePolicy(
-		ctx context.Context,
-		id string,
-		request *TaskWorktreePolicyRequest,
-	) (TaskExecutionProfileRecord, error)
-	DeleteTaskExecutionProfile(ctx context.Context, id string) error
-	RequestTaskRunReview(
-		ctx context.Context,
-		runID string,
-		request *TaskRunReviewRequest,
-	) (TaskRunReviewRequestRecord, error)
-	RequestTaskRunReviewAsAgent(
-		ctx context.Context,
-		runID string,
-		request *TaskRunReviewRequest,
-		credentials agentidentity.Credentials,
-	) (TaskRunReviewRequestRecord, error)
-	ListTaskRunReviews(ctx context.Context, query TaskRunReviewListQuery) ([]TaskRunReviewRecord, error)
-	GetTaskRunReview(ctx context.Context, reviewID string) (TaskRunReviewRecord, error)
-	SubmitTaskRunReviewVerdict(
-		ctx context.Context,
-		reviewID string,
-		request *TaskRunReviewVerdictRequest,
-	) (TaskRunReviewVerdictRecord, error)
-	SubmitTaskRunReviewVerdictAsAgent(
-		ctx context.Context,
-		reviewID string,
-		request *TaskRunReviewVerdictRequest,
-		credentials agentidentity.Credentials,
-	) (TaskRunReviewVerdictRecord, error)
-	PublishTask(ctx context.Context, id string, request TaskExecutionRequest) (TaskExecutionRecord, error)
-	StartTask(ctx context.Context, id string, request TaskExecutionRequest) (TaskExecutionRecord, error)
-	ApproveTask(ctx context.Context, id string, request TaskExecutionRequest) (TaskExecutionRecord, error)
-	RejectTask(ctx context.Context, id string) (TaskRecord, error)
-	CancelTask(ctx context.Context, id string, request CancelTaskRequest) (TaskRecord, error)
-	PauseTask(ctx context.Context, id string, request PauseTaskRequest) (TaskRecord, error)
-	ResumeTask(ctx context.Context, id string, request ResumeTaskRequest) (TaskRecord, error)
-	CreateChildTask(ctx context.Context, id string, request CreateTaskChildRequest) (TaskRecord, error)
-	AddTaskDependency(ctx context.Context, id string, request AddTaskDependencyRequest) (TaskDetailRecord, error)
-	RemoveTaskDependency(ctx context.Context, id string, dependsOnID string) (TaskDetailRecord, error)
-	EnqueueTaskRun(ctx context.Context, id string, request EnqueueTaskRunRequest) (TaskRunRecord, error)
-	FanOutTaskRuns(ctx context.Context, id string, request FanOutTaskRunsRequest) (FanOutTaskRunsRecord, error)
-	ListTaskRuns(ctx context.Context, id string, query TaskRunListQuery) ([]TaskRunRecord, error)
-	GetTaskRun(ctx context.Context, id string) (TaskRunDetailRecord, error)
-	ReadTaskRunResult(ctx context.Context, id string, offset int64, limit int64) (TaskRunResultPageRecord, error)
-	StartTaskRun(ctx context.Context, id string, request StartTaskRunRequest) (TaskRunRecord, error)
-	AttachTaskRunSession(ctx context.Context, id string, request AttachTaskRunSessionRequest) (TaskRunRecord, error)
-	CompleteTaskRun(ctx context.Context, id string, request CompleteTaskRunRequest) (TaskRunRecord, error)
-	FailTaskRun(ctx context.Context, id string, request FailTaskRunRequest) (TaskRunRecord, error)
-	CancelTaskRun(ctx context.Context, id string, request CancelTaskRunRequest) (TaskRunRecord, error)
-	ForceReleaseTaskRun(ctx context.Context, id string, request ForceReleaseTaskRunRequest) (TaskRunRecord, error)
-	ForceFailTaskRun(ctx context.Context, id string, request ForceFailTaskRunRequest) (TaskRunRecord, error)
-	RetryTaskRun(ctx context.Context, id string, request RetryTaskRunRequest) (RetryTaskRunRecord, error)
-	RecoverTaskRun(ctx context.Context, id string, request RecoverTaskRunRequest) (RetryTaskRunRecord, error)
-	BulkForceReleaseTaskRuns(ctx context.Context, request BulkForceTaskRunRequest) (BulkForceTaskRunRecord, error)
-	BulkForceFailTaskRuns(ctx context.Context, request BulkForceTaskRunRequest) (BulkForceTaskRunRecord, error)
 	SchedulerStatus(ctx context.Context) (SchedulerStatusRecord, error)
 	PauseScheduler(ctx context.Context, request SchedulerPauseRequest) (SchedulerStatusRecord, error)
 	ResumeScheduler(ctx context.Context, request SchedulerResumeRequest) (SchedulerStatusRecord, error)
 	DrainScheduler(ctx context.Context, request SchedulerDrainRequest) (SchedulerDrainRecord, error)
-	SchedulerBacklog(ctx context.Context, query SchedulerBacklogQuery) (SchedulerBacklogRecord, error)
 	AgentMe(ctx context.Context, credentials agentidentity.Credentials) (AgentMeRecord, error)
 	AgentContext(ctx context.Context, credentials agentidentity.Credentials) (AgentContextRecord, error)
 	AgentNotify(
@@ -269,33 +173,4 @@ type DaemonClient interface {
 		request AgentSpawnRequest,
 		credentials agentidentity.Credentials,
 	) (AgentSpawnRecord, error)
-	AgentTaskClaimNext(
-		ctx context.Context,
-		request AgentTaskClaimNextRequest,
-		credentials agentidentity.Credentials,
-	) (AgentTaskNextRecord, error)
-	AgentTaskHeartbeat(
-		ctx context.Context,
-		runID string,
-		request AgentTaskHeartbeatRequest,
-		credentials agentidentity.Credentials,
-	) (AgentTaskLeaseRecord, error)
-	AgentTaskComplete(
-		ctx context.Context,
-		runID string,
-		request AgentTaskCompleteRequest,
-		credentials agentidentity.Credentials,
-	) (AgentTaskLeaseRecord, error)
-	AgentTaskFail(
-		ctx context.Context,
-		runID string,
-		request AgentTaskFailRequest,
-		credentials agentidentity.Credentials,
-	) (AgentTaskLeaseRecord, error)
-	AgentTaskRelease(
-		ctx context.Context,
-		runID string,
-		request AgentTaskReleaseRequest,
-		credentials agentidentity.Credentials,
-	) (AgentTaskLeaseRecord, error)
 }

@@ -4,6 +4,7 @@ import type { RuntimeSpeed } from "@/lib/api-contract";
 
 import { runtimeModelKey } from "./model-key";
 import {
+  activeRowIndex,
   buildRuntimeListModel,
   type RailFilter,
   type RuntimeListModel,
@@ -224,12 +225,7 @@ export function useRuntimeSelector({
   // is unchanged, so this index (and the live `aria-activedescendant`) tracks the
   // same (provider, model) target to its new position instead of pointing at
   // whatever model happens to land on the old index.
-  let highlightIndex = -1;
-  if (activeRow) {
-    const exact = listModel.flatRows.findIndex(row => row.cursor === activeRow.cursor);
-    highlightIndex =
-      exact >= 0 ? exact : listModel.flatRows.findIndex(row => row.key === activeRow.key);
-  }
+  const highlightIndex = activeRowIndex(listModel.flatRows, activeRow);
 
   const openPopup = () => {
     popupStore.trigger.popupOpened();

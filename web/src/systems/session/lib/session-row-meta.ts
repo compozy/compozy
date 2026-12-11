@@ -7,6 +7,7 @@ import { sessionLaterDetails, sessionLaterSpoken } from "./session-later";
 import { maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
+import { sessionMovedTargetName } from "./session-move-state";
 import { SUBAGENT_OF_DELETED_SESSION } from "./session-subagent-summary";
 
 export interface RowMeta {
@@ -33,6 +34,7 @@ export function rowMeta({
   runtime,
   signal,
   orphanedSubagent,
+  archiveShelf = false,
 }: {
   /** What the row calls the agent; `agent_name` stays its id. */
   agentLabel?: string;
@@ -40,6 +42,8 @@ export function rowMeta({
   runtime: { label: string; next?: { label: string } } | null;
   signal: ReturnType<typeof sessionBadgeSignal>;
   orphanedSubagent: boolean;
+  /** In the Archived list only a row that is not archived carries a note about it. */
+  archiveShelf?: boolean;
 }): RowMeta {
   const attention: string[] = [];
   // The mark carries the state; the word speaks up whenever the glyph is shared.
@@ -50,7 +54,12 @@ export function rowMeta({
   if (masked !== null) attention.push(masked);
   const notes: string[] = [];
   if (orphanedSubagent) notes.push(SUBAGENT_OF_DELETED_SESSION);
-  if (session.archived_at !== null) notes.push("Archived");
+  // A moved copy reads where it went, like the status line (session-machine-handoff S8).
+  const movedTo = sessionMovedTargetName(session.computer_move);
+  if (movedTo !== null) notes.push(`Moved to ${movedTo}`);
+  else if (archiveShelf) {
+    if (session.archived_at === null) notes.push("Not archived");
+  } else if (session.archived_at !== null) notes.push("Archived");
   const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime);
   const spoken = [
     runtime?.next ? `${runtime.label}, next message: ${runtime.next.label}` : runtime?.label,

@@ -8,8 +8,8 @@ import (
 
 // DaemonDrainController owns daemon-global admission and quiesce truth.
 type DaemonDrainController interface {
-	Drain(ctx context.Context) error
-	Undrain(ctx context.Context) error
+	DrainFor(ctx context.Context, owner string) error
+	UndrainFor(ctx context.Context, owner string) error
 	DrainState() contract.DrainState
 	DrainStatus(ctx context.Context) (contract.DrainStatusResponse, error)
 }

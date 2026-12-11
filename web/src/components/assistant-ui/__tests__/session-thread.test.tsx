@@ -29,13 +29,13 @@ import {
 import {
   $getRoot,
   $getSelection,
+  $isElementNode,
   $isRangeSelection,
   $isTextNode,
   $setSelection,
   getNearestEditorFromDOMNode,
   CONTROLLED_TEXT_INSERTION_COMMAND,
   UNDO_COMMAND,
-  type ElementNode,
 } from "lexical";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { OverlayContainerContext, toast } from "@compozy/ui";
@@ -1303,6 +1303,151 @@ describe("SessionThread transcript states", () => {
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
     });
 
+    // Invariant: a replacement displays both prior ranges in chronological order.
+    // Owner: inherited thread reads and rendering. Suite: inherited conversation.
+    it.each([
+      { label: "replacement", kind: "continue", replaceSource: true },
+      { label: "plain Continue", kind: "continue", replaceSource: false },
+      { label: "Fork", kind: "fork", replaceSource: false },
+    ] as const)(
+      "Should page the $label predecessor after the newer range and retry a transient failure",
+      async ({ kind, replaceSource }) => {
+        const user = userEvent.setup();
+        const { child, origin } = inheritedChild({ replace_source: true });
+        const parentId = origin.origin.parentSessionId;
+        const parent = {
+          ...inheritedChild({
+            kind,
+            replace_source: replaceSource,
+            source_session_id: "first-agent-session",
+          }).child,
+          id: parentId,
+          lineage: { ...child.lineage!, kind, parent_session_id: "first-agent-session" },
+        };
+        const base = createFetchMock();
+        let detailReads = 0;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const pathname = getPathname(input);
+            if (pathname.endsWith(`/sessions/${parentId}/transcript/inherited`)) {
+              return jsonResponse(
+                inheritedPage([inheritedEntry(10, "user", "Original request")], null)
+              );
+            }
+            if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+              const url = new URL(
+                typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+                "http://localhost"
+              );
+              return url.searchParams.has("before_sequence")
+                ? jsonResponse(
+                    inheritedPage([inheritedEntry(6, "user", "Earlier follow-up")], null)
+                  )
+                : jsonResponse(
+                    inheritedPage([inheritedEntry(10, "user", "Follow-up request")], 10)
+                  );
+            }
+            if (pathname.endsWith(`/sessions/${parentId}`)) {
+              detailReads++;
+              return detailReads === 1
+                ? jsonResponse({ error: "Temporary read error" }, { status: 503 })
+                : jsonResponse({ session: parent });
+            }
+            if (pathname.endsWith("/sessions/first-agent-session")) {
+              return jsonResponse({
+                session: { ...parent, id: "first-agent-session", derivation: null },
+              });
+            }
+            return base(input, init);
+          })
+        );
+        renderThreadState({ status: "success", origin });
+
+        await user.click(await screen.findByTestId("session-inherited-toggle"));
+        const older = await screen.findByTestId("session-inherited-load-older");
+        expect(detailReads).toBe(0);
+        expect(screen.queryByText("Original request")).not.toBeInTheDocument();
+        await user.click(older);
+        expect(
+          await screen.findByText("Couldn't load the earlier conversation.")
+        ).toBeInTheDocument();
+        expect(screen.queryByTestId("session-inherited-unavailable")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Try again" }));
+        const original = await screen.findByText("Original request");
+        const earlierFollowUp = screen.getByText("Earlier follow-up");
+        expect(
+          original.compareDocumentPosition(earlierFollowUp) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+          screen.getByTestId("session-inherited-messages-first-agent-session")
+        ).toContainElement(original);
+        const followup = await screen.findByText("Follow-up request");
+        expect(
+          original.compareDocumentPosition(followup) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+      }
+    );
+
+    // Invariant: an empty intermediate range cannot hide earlier available history.
+    // Owner: inherited thread reads and rendering. Suite: inherited conversation.
+    it("Should show earlier history across an empty inherited range", async () => {
+      const user = userEvent.setup();
+      const { child, origin } = inheritedChild({ replace_source: true });
+      const emptyId = origin.origin.parentSessionId;
+      const earlierId = "earlier-agent-session";
+      const firstId = "first-agent-session";
+      const base = createFetchMock();
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+          return jsonResponse(inheritedPage([inheritedEntry(10, "user", "Latest request")], null));
+        }
+        if (pathname.endsWith(`/sessions/${earlierId}/transcript/inherited`)) {
+          return jsonResponse(
+            inheritedPage([inheritedEntry(10, "user", "Original request")], null)
+          );
+        }
+        if (pathname.endsWith(`/sessions/${emptyId}`)) {
+          return jsonResponse({
+            session: {
+              ...inheritedChild({
+                inherited_message_count: 0,
+                source_session_id: earlierId,
+              }).child,
+              id: emptyId,
+            },
+          });
+        }
+        if (pathname.endsWith(`/sessions/${earlierId}`)) {
+          return jsonResponse({
+            session: {
+              ...inheritedChild({ source_session_id: firstId }).child,
+              id: earlierId,
+            },
+          });
+        }
+        if (pathname.endsWith(`/sessions/${firstId}`)) {
+          return jsonResponse({ session: { ...child, id: firstId, derivation: null } });
+        }
+        return base(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      renderThreadState({ status: "success", origin });
+
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const original = await screen.findByText("Original request");
+      const latest = await screen.findByText("Latest request");
+      expect(
+        original.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        inheritedCalls(fetchMock).some(url =>
+          url.pathname.endsWith(`/sessions/${emptyId}/transcript/inherited`)
+        )
+      ).toBe(false);
+    });
+
     it("Should stop paging and say the source is gone when an older page finds it unavailable", async () => {
       const user = userEvent.setup();
       const { child, origin } = inheritedChild();
@@ -1353,6 +1498,114 @@ describe("SessionThread transcript states", () => {
         "The source conversation is no longer available. The agent's carried context is unaffected."
       );
       expect(screen.getAllByTestId("session-origin-divider")).toHaveLength(1);
+    });
+
+    // A copy that target registration created: lineage `move` with no local parent and a `move`
+    // derivation (C1). The replay budget and the copy budget are counted apart.
+    function movedCopy(
+      derivation: Partial<NonNullable<SessionPayload["derivation"]>> = {}
+    ): SessionPayload {
+      const base = continuedSessionFixture();
+      return {
+        ...base,
+        id: "sess_moved_copy",
+        lineage: {
+          ...base.lineage!,
+          kind: "move",
+          parent_session_id: "",
+          root_session_id: "",
+          origin_agent_name: "",
+        },
+        derivation: {
+          kind: "move",
+          source_session_id: "sess_on_source_computer",
+          seed: "replay",
+          first_prompt: "",
+          inherited_message_count: 3,
+          replay_message_count: 2,
+          replay_omitted_count: 1,
+          ...derivation,
+        },
+      };
+    }
+
+    it("Should show a moved copy's earlier conversation from its move derivation", async () => {
+      const user = userEvent.setup();
+      const moved = movedCopy();
+      const inherited = sessionInheritedView(moved, fixtureWorkspaceId());
+      const fetchMock = stubInheritedFetch(moved.id, () =>
+        jsonResponse(
+          inheritedPage([inheritedEntry(10, "user", "Run the release checklist.")], null)
+        )
+      );
+      renderThreadState({ status: "success", origin: { origin: null, inherited } });
+
+      const toggle = await screen.findByTestId("session-inherited-toggle");
+      expect(toggle).toHaveTextContent("Earlier conversation · 3 messages");
+      expect(screen.queryByTestId("session-origin-divider")).not.toBeInTheDocument();
+      await user.click(toggle);
+      const panel = await screen.findByTestId("session-inherited-panel");
+      expect(await within(panel).findByText("Run the release checklist.")).toBeInTheDocument();
+      // The moved copy reads its copied transcript from itself.
+      expect(inheritedCalls(fetchMock)[0]?.pathname).toContain(`/sessions/${moved.id}/`);
+      expect(within(panel).getByTestId("session-inherited-agent-line")).toHaveTextContent(
+        "The agent gets the last 2 of 3 messages."
+      );
+      // The replay budget cut a message and the copy budget cut none: nothing reads as lost.
+      expect(within(panel).queryByTestId("session-inherited-not-copied")).not.toBeInTheDocument();
+    });
+
+    it("Should say how many items the copy left out from the copy count only", async () => {
+      const user = userEvent.setup();
+      const moved = movedCopy({ copy_omitted_count: 4, replay_omitted_count: 0 });
+      stubInheritedFetch(moved.id, () => jsonResponse(inheritedPage([], null)));
+      renderThreadState({
+        status: "success",
+        origin: { origin: null, inherited: sessionInheritedView(moved, fixtureWorkspaceId()) },
+      });
+
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      expect(await screen.findByTestId("session-inherited-not-copied")).toHaveTextContent(
+        "4 earlier items were not copied."
+      );
+    });
+
+    // W14: the copy budget fit no entry. The block still says what was left out, and reads no
+    // rows that would pose as an unavailable source.
+    it("Should say what the copy left out when it copied no entry", async () => {
+      const user = userEvent.setup();
+      const moved = movedCopy({
+        inherited_message_count: 0,
+        copy_omitted_count: 1,
+        replay_message_count: 0,
+        replay_omitted_count: 0,
+      });
+      const fetchMock = stubInheritedFetch(moved.id, () => jsonResponse(inheritedPage([], null)));
+      renderThreadState({
+        status: "success",
+        origin: { origin: null, inherited: sessionInheritedView(moved, fixtureWorkspaceId()) },
+      });
+
+      const toggle = await screen.findByTestId("session-inherited-toggle");
+      expect(toggle).toHaveTextContent("Earlier conversation");
+      await user.click(toggle);
+      const panel = await screen.findByTestId("session-inherited-panel");
+      expect(within(panel).getByTestId("session-inherited-not-copied")).toHaveTextContent(
+        "1 earlier item was not copied."
+      );
+      expect(within(panel).queryByTestId("session-inherited-unavailable")).not.toBeInTheDocument();
+      expect(within(panel).queryByTestId("session-inherited-agent-line")).not.toBeInTheDocument();
+      expect(inheritedCalls(fetchMock)).toHaveLength(0);
+    });
+
+    it("Should omit a moved copy's block when the conversation was empty", () => {
+      const moved = movedCopy({
+        inherited_message_count: 0,
+        copy_omitted_count: 0,
+        replay_message_count: 0,
+        replay_omitted_count: 0,
+      });
+      expect(sessionInheritedView(moved, fixtureWorkspaceId())).toBeNull();
     });
 
     it("Should omit the block when the derive carried nothing", async () => {
@@ -9271,7 +9524,8 @@ describe("SessionThread composer mentions", () => {
     await act(async () => {
       editor.update(
         () => {
-          const paragraph = $getRoot().getFirstChildOrThrow<ElementNode>();
+          const paragraph = $getRoot().getFirstChildOrThrow();
+          if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
           const boundary = paragraph.getLastChild();
           if ($isTextNode(boundary) && boundary.getTextContent() === " ") boundary.remove();
           paragraph.selectEnd();
@@ -9348,7 +9602,8 @@ describe("SessionThread composer mentions", () => {
 
     // One text edit: one walk serves both detectors and the picker follows it.
     const edited = await commit("test-edit", () => {
-      const paragraph = $getRoot().getFirstChildOrThrow<ElementNode>();
+      const paragraph = $getRoot().getFirstChildOrThrow();
+      if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
       const text = paragraph.getLastChild();
       if ($isTextNode(text)) text.setTextContent("@Over");
       paragraph.selectEnd();
@@ -9365,7 +9620,9 @@ describe("SessionThread composer mentions", () => {
 
     // A selection-only move re-detects with one walk: the picker searches "O".
     const moved = await commit("test-move", () => {
-      const text = $getRoot().getFirstChildOrThrow<ElementNode>().getFirstChild();
+      const paragraph = $getRoot().getFirstChildOrThrow();
+      if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
+      const text = paragraph.getFirstChild();
       if ($isTextNode(text)) text.select(2, 2);
     });
     expect(moved).toBe(1);

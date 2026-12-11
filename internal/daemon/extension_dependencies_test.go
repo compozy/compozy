@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
@@ -24,7 +25,6 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -142,9 +142,9 @@ func (f *dependencyFixture) rootRequest(
 	}
 }
 
-func dependencyOperator(t *testing.T) taskpkg.ActorContext {
+func dependencyOperator(t *testing.T) actorpkg.Context {
 	t.Helper()
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "extension dependencies")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "extension dependencies")
 	if err != nil {
 		t.Fatal(err)
 	}

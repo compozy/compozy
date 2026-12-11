@@ -25,6 +25,8 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/monitor"
 
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -37,11 +39,12 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/jonboulle/clockwork"
 )
 
@@ -95,7 +98,6 @@ type Registry interface {
 	daemonWorkspaceRegistry
 	daemonAttentionWorkspaceMuteRegistry
 	store.SkillExposureRepository
-	core.TaskDesignationStore
 	store.OnboardingStore
 	looppkg.ReconciliationStore
 	VerifyDefaultProfile(context.Context) error
@@ -175,9 +177,11 @@ type extensionManagerDeps struct {
 	HomePaths         compozyconfig.HomePaths
 	Extensions        compozyconfig.ExtensionsConfig
 	Sessions          SessionManager
+	Annotations       hostAPISessionAnnotationStore
+	Worktrees         *worktree.Service
 	Clarify           toolspkg.ClarifyBroker
 	Automation        func() extensionpkg.HostAPIAutomationManager
-	Tasks             taskpkg.Manager
+	LoopExecutions    execution.Reader
 	ModelCatalog      core.ModelCatalogService
 	Observer          Observer
 	SkillsRegistry    *skills.Registry
@@ -194,8 +198,11 @@ type extensionManagerDeps struct {
 	HeartbeatStatus   core.HeartbeatStatusService
 	HeartbeatWake     core.HeartbeatWakeService
 	SessionHealth     core.SessionHealthReader
+	SessionProcesses  core.SessionProcessService
+	ArchiveCaptures   extensionpkg.HostAPIArchiveCaptureStore
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
+	PanelBadge        extensionpkg.PanelBadgeWriter
 	ViewPatches       extensionpkg.ViewPatchPublisher
 	LoopRuns          extensionLoopRunReader
 	ProcessRegistry   *toolruntime.Registry
@@ -215,10 +222,15 @@ type extensionLoopRunReader interface {
 type Daemon struct {
 	mu sync.Mutex
 
+	sessionMonitorOptions []monitor.Option
+	observeTerminal       func(terminal.Manager)
+
 	accountOptions       []account.Option
+	remoteAuthNow        func() time.Time
 	remoteHostClock      clockwork.Clock
 	automationClock      clockwork.Clock
 	computersOptions     []computers.Option
+	worktreeOptions      []worktree.Option
 	wrapRemoteTunnel     func(http.Handler) http.Handler
 	sshSetupOptions      sshsetup.Options
 	installCloudflared   func(context.Context, string) (string, error)

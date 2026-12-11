@@ -3,11 +3,24 @@ package daemon
 import (
 	"context"
 
-	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/extensions/swarm"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
+
+type hostAPISessionAnnotationStore interface {
+	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
+	CompareAndSetSessionAnnotation(context.Context, store.SessionAnnotationUpdate) error
+}
+
+type hostAPIChildSessionManager interface {
+	ListPage(context.Context, session.ListQuery) (session.ListPage, error)
+	ValidateChildRuntime(context.Context, *session.CreateOpts) error
+	HasInstanceCeiling(context.Context, string, string) (bool, error)
+	PublishSessionCatalogChanged(context.Context, string)
+}
 
 func buildHostAPIOptions(
 	deps *extensionManagerDeps,
@@ -16,11 +29,11 @@ func buildHostAPIOptions(
 ) []extensionpkg.HostAPIOption {
 	opts := []extensionpkg.HostAPIOption{
 		extensionpkg.WithHostAPIAutomationGetter(deps.Automation),
-		extensionpkg.WithHostAPITaskManager(deps.Tasks),
-		extensionpkg.WithHostAPITaskCatalogFilterMapper(core.ApplyTaskLoopCatalogFilters),
+		extensionpkg.WithHostAPILoopExecutions(deps.LoopExecutions),
 		extensionpkg.WithHostAPIModelCatalogService(deps.ModelCatalog),
 		extensionpkg.WithHostAPICapabilityChecker(capChecker),
 		extensionpkg.WithHostAPIWorkspaceResolver(deps.WorkspaceResolver),
+		extensionpkg.WithHostAPIWorkspaceRateScopes(swarm.Name),
 		extensionpkg.WithHostAPIProfileReader(deps.Profiles),
 		extensionpkg.WithHostAPIResourceStore(resourceStore),
 		extensionpkg.WithHostAPIResourceCodecRegistry(deps.ResourceCodecs),
@@ -31,9 +44,20 @@ func buildHostAPIOptions(
 		extensionpkg.WithHostAPIHeartbeatStatus(deps.HeartbeatStatus),
 		extensionpkg.WithHostAPIHeartbeatWake(deps.HeartbeatWake),
 		extensionpkg.WithHostAPISessionHealth(deps.SessionHealth),
+		extensionpkg.WithHostAPIArchiveProcesses(deps.SessionProcesses),
+		extensionpkg.WithHostAPIArchiveCaptureStore(deps.ArchiveCaptures),
 		extensionpkg.WithHostAPIHeartbeatWakeEvents(deps.WakeEvents),
 		extensionpkg.WithHostAPIClarify(deps.Clarify),
 		extensionpkg.WithHostAPIViewService(deps.CmdPalette),
+		extensionpkg.WithHostAPIPanelBadges(deps.PanelBadge),
+		extensionpkg.WithHostAPIAssets(deps.HomePaths, deps.Registry),
+	}
+	if manager, ok := deps.Sessions.(hostAPIChildSessionManager); ok && deps.Annotations != nil {
+		if deps.Worktrees != nil {
+			opts = append(opts, extensionpkg.WithHostAPISessionChildren(deps.Annotations, manager, deps.Worktrees))
+		} else {
+			opts = append(opts, extensionpkg.WithHostAPISessionChildren(deps.Annotations, manager, nil))
+		}
 	}
 	if deps.ViewPatches != nil {
 		opts = append(opts, extensionpkg.WithHostAPIViewPatchPublisher(deps.ViewPatches))
@@ -48,6 +72,9 @@ func buildHostAPIOptions(
 				return gate.apply(ctx, create, agentName, nil)
 			},
 		))
+	}
+	if deps.Worktrees != nil {
+		opts = append(opts, extensionpkg.WithHostAPIWorktrees(deps.Worktrees, deps.Annotations))
 	}
 	return opts
 }

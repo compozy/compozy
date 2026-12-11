@@ -164,6 +164,11 @@ func applySkillExtensionOrigin(record resources.Record[SkillResourceSpec], skill
 		return
 	}
 	source := record.Source.Normalize()
+	owner := record.Owner.Normalize()
+	// Only the daemon's installed-resource publisher may establish grant authority.
+	if source.Kind == "daemon" && source.ID == ManagedSkillResourceSourceID && owner.Kind == "extension" {
+		skill.ExtensionPublisher = owner.ID
+	}
 	if source.Kind == resources.ResourceSourceKind("extension") &&
 		strings.TrimSpace(skill.InstalledFromExtension) == "" {
 		skill.InstalledFromExtension = strings.TrimSpace(source.ID)

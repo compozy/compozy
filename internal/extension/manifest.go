@@ -7,6 +7,7 @@ import (
 
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/resources"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -66,6 +67,9 @@ const (
 
 type manifestCommandSpec = toolspkg.ExtensionCommandSpec
 type manifestCommandGroupSpec = extensioncontract.ExtensionCommandGroupSpec
+type TranscriptConfig = extensioncontract.TranscriptConfig
+type TranscriptComponent = extensioncontract.TranscriptComponent
+
 type CmdPaletteConfig = extensioncontract.CmdPaletteConfig
 type CmdPaletteCommand = extensioncontract.CmdPaletteCommand
 type CmdPaletteArgument = extensioncontract.CmdPaletteArgument
@@ -120,17 +124,19 @@ type Manifest struct {
 
 // ResourcesConfig declares static assets packaged with an extension.
 type ResourcesConfig struct {
-	Skills        []ManifestResourcePath     `toml:"skills,omitempty"         json:"skills,omitempty"`
-	Loops         []ManifestResourcePath     `toml:"loops,omitempty"          json:"loops,omitempty"`
-	Agents        []ManifestResourcePath     `toml:"agents,omitempty"         json:"agents,omitempty"`
-	Automation    []ManifestResourcePath     `toml:"automation,omitempty"     json:"automation,omitempty"`
-	Layouts       []ManifestResourcePath     `toml:"layouts,omitempty"        json:"layouts,omitempty"`
-	Hooks         []HookConfig               `toml:"hooks,omitempty"          json:"hooks,omitempty"`
-	Tools         map[string]ToolConfig      `toml:"tools,omitempty"          json:"tools,omitempty"`
-	CommandGroups []manifestCommandGroupSpec `toml:"command_groups,omitempty" json:"command_groups,omitempty"`
-	CmdPalette    CmdPaletteConfig           `toml:"cmd_palette,omitempty"    json:"cmd_palette,omitzero"`
-	MCPServers    map[string]MCPServerConfig `toml:"mcp_servers,omitempty"    json:"mcp_servers,omitempty"`
-	Publish       ResourceGrantRequest       `toml:"publish,omitempty"        json:"publish"`
+	Skills        []ManifestResourcePath                   `toml:"skills,omitempty"         json:"skills,omitempty"`
+	Loops         []ManifestResourcePath                   `toml:"loops,omitempty"          json:"loops,omitempty"`
+	Agents        []ManifestResourcePath                   `toml:"agents,omitempty"         json:"agents,omitempty"`
+	Automation    []ManifestResourcePath                   `toml:"automation,omitempty"     json:"automation,omitempty"`
+	Layouts       []ManifestResourcePath                   `toml:"layouts,omitempty"        json:"layouts,omitempty"`
+	Hooks         []HookConfig                             `toml:"hooks,omitempty"          json:"hooks,omitempty"`
+	Tools         map[string]ToolConfig                    `toml:"tools,omitempty"          json:"tools,omitempty"`
+	CommandGroups []manifestCommandGroupSpec               `toml:"command_groups,omitempty" json:"command_groups,omitempty"`
+	SessionPanels []extensionprotocol.SessionPanelManifest `toml:"session_panels,omitempty" json:"session_panels,omitempty"`
+	CmdPalette    CmdPaletteConfig                         `toml:"cmd_palette,omitempty"    json:"cmd_palette,omitzero"`
+	MCPServers    map[string]MCPServerConfig               `toml:"mcp_servers,omitempty"    json:"mcp_servers,omitempty"`
+	Publish       ResourceGrantRequest                     `toml:"publish,omitempty"        json:"publish"`
+	Transcript    *TranscriptConfig                        `toml:"transcript,omitempty"     json:"transcript,omitempty"`
 }
 
 // ResourceGrantRequest declares the resource families and scope ceiling an extension requests.
@@ -240,6 +246,7 @@ type ToolConfig struct {
 	Handler              string            `toml:"handler,omitempty"               json:"handler,omitempty"`
 	Backend              ToolBackendConfig `toml:"backend,omitempty"               json:"backend"`
 	InputSchema          json.RawMessage   `toml:"input_schema,omitempty"          json:"input_schema,omitempty"`
+	ResultComponent      string            `toml:"result_component,omitempty"      json:"result_component,omitempty"`
 	OutputSchema         json.RawMessage   `toml:"output_schema,omitempty"         json:"output_schema,omitempty"`
 	Risk                 string            `toml:"risk,omitempty"                  json:"risk,omitempty"`
 	ReadOnly             bool              `toml:"read_only,omitempty"             json:"read_only,omitzero"`

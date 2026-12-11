@@ -1,0 +1,67 @@
+# Swarm
+
+In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <objective>`. The session becomes the lead. The bundled Swarm skill tells the lead how to divide the objective and brief its members.
+
+- `ext__swarm__start` accepts the objective and a request ID. A session that already leads an open swarm gets that swarm back.
+- `ext__swarm__plan` updates the title, objective line, and assignment groups.
+- `ext__swarm__add` creates an annotated child session, records the brief, and admits its first prompt. Choose `workspace: "own"` to work from the caller's current commit in a separate working copy, or `"shared"` to use the caller's checkout. Omit `runtime` to inherit the caller's runtime. Retry an interrupted call from the same session with its original request ID. The result includes `next` guidance (distinct for fresh adds vs live replays, and reminding helper parents that helper reports also wake the lead and need `@<parent>`).
+- `ext__swarm__status` reads the roster, usage, and limits. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
+- `ext__swarm__list` lists swarms in the current workspace and profile, newest first. It returns 50 by default. Pass `cursor: next_cursor` to continue.
+- `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
+  Supply `swarm_id` to select an earlier swarm of that session. A finished swarm's tree is read-only.
+  Activity shows stored turn spans and mention counts. Progress groups captures
+  by series and links each capture to its numbered message.
+- `ext__swarm__settings` gets or sets operator defaults for future swarms and the workspace/profile retention period for finished swarms.
+- `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. Call it again if the result still reports `held_wakes`. `ext__swarm__stop` also ends running member turns.
+- `ext__swarm__stop_member` stops one member's running turn. `ext__swarm__set_runtime` saves the member's runtime selection.
+- `ext__swarm__retire` stops and archives a member and its helpers and terminates their remaining session-owned processes. It removes a clean `own` working copy only when its HEAD is merged into the landing checkout (a cherry-pick or squash keeps the working copy) and does not retry removal on repeat calls. Check the returned reason, path, and `next` guidance when it keeps a working copy, then use `compozy__worktree_remove` (with the worktree ID as `ref`) or `compozy worktree remove <ref>`.
+- `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm.
+
+- `ext__swarm__post` records a numbered message and wakes addressed members. Use `blocked` with an explicit mention to record who the member is waiting on.
+- `ext__swarm__read` reads the numbered feed. A page can stop before its requested count. If an oversized entry reports `truncated: true`, use its number as `after` to continue. Check `more` for additional messages. A participant can advance its cursor through the last returned message. An outside session in the same workspace and profile can supply `swarm_id` to read the feed without advancing anyone's cursor. This access also applies to status.
+- `ext__swarm__done` records a finished assignment, alerts the lead, and returns `next` guidance to end the turn. Land the member's work before retiring its working copy.
+
+The provider checks live sessions at startup and every 30 seconds. An operator
+stop pauses the lead's swarm even if the lead was prompted again before that
+check. Resume explicitly. Archiving a lead pauses with `lead_archived`. Restore
+it before resuming. If the lead leaves the catalog, the swarm stays paused
+with its roster and feed intact until recovery or explicit finish. Archived
+members stay retired in the roster after unarchive.
+
+Disabling and enabling Swarm runs the same recovery as a provider restart.
+The feed and cursors persist. Swarm reconciles admitted wakes against daemon
+receipts, retries safe abandoned reservations, and tells the lead about lost wakes. A new mention can wake the
+member. An open swarm with two quiet intervals shows `stalled: true` in
+status. The lead gets one notice after the first interval.
+
+The soft spend limit is unset by default. Usage measures tokens reported since
+each participant joined. When known usage reaches `spend_tokens`, the swarm pauses with cause `spend_limit`.
+Raise the limit above current usage or set it to `null` before resuming. Finished
+history remains marked incomplete when provider receipts or membership dates
+are missing.
+
+For operator examples and the limits of each setting, see the Swarm guide.
+
+Finished swarms are kept indefinitely by default. Set a positive
+`finished_retention_days` to enable cleanup after that many days. Retention skips open
+and paused swarms. Set the period to zero to stop future cleanup. Each swarm can reserve at most 256 member names over its
+lifetime, including retired members. If status, list, or the panel reports
+`read_only`, use Stop to stop members by their session annotations. Follow
+the Swarm database recovery instructions before changing any data files.
+
+## Attach evidence
+
+Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
+`ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
+keeps a copy and a thumbnail with the message, so removing the working copy
+does not remove the capture. Use the same series name for successive captures
+of the same screen.
+
+Use up to eight captures, 500 bytes per caption and 64 bytes per series name.
+This release preserves larger legacy values and returns a warning. These
+limits are scheduled to take effect in v0.9.0.
+
+Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
+up to 1 GiB of captures and thumbnails. If the tool returns
+`capture_rejected`, see `details.reason` for the cause. Fix the capture or
+remove it from the request and post the message again.

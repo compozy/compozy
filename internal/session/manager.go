@@ -116,6 +116,8 @@ func NewManager(opts ...Option) (*Manager, error) {
 		authRecoveryDelays:          compozyconfig.DefaultSessionAuthRecoveryConfig().Delays(),
 		authRecoveryWindow:          compozyconfig.DefaultSessionAuthRecoveryConfig().Window,
 		soulRefreshTimeout:          defaultLifecycleTimeout,
+		replacementStopInitialDelay: replacementStopRetryInitial,
+		replacementStopMaximumDelay: replacementStopRetryMaximum,
 	}
 
 	for _, opt := range opts {
@@ -127,18 +129,24 @@ func NewManager(opts ...Option) (*Manager, error) {
 	if err := manager.applyRuntimeDefaults(); err != nil {
 		return nil, err
 	}
-	manager.windowReconciliationCtx, manager.windowReconciliationCancel = context.WithCancel(manager.lifecycleCtx)
-	manager.attentionReconciliation.ctx, manager.attentionReconciliation.cancel = context.WithCancel(
-		manager.lifecycleCtx,
-	)
-	if err := manager.initializeRuntime(); err != nil {
-		manager.stopAttentionReconciliation()
-		manager.stopDeletedSessionWindowReconciliation()
-		manager.waitForDeletedSessionWindowReconciliation()
+	if err := manager.startRuntime(manager.lifecycleCtx); err != nil {
 		return nil, err
 	}
 
 	return manager, nil
+}
+
+func (m *Manager) startRuntime(ctx context.Context) error {
+	m.windowReconciliationCtx, m.windowReconciliationCancel = context.WithCancel(ctx)
+	m.attentionReconciliation.ctx, m.attentionReconciliation.cancel = context.WithCancel(ctx)
+	if err := m.initializeRuntime(); err != nil {
+		m.stopAttentionReconciliation()
+		m.stopDeletedSessionWindowReconciliation()
+		m.waitForDeletedSessionWindowReconciliation()
+		return err
+	}
+
+	return nil
 }
 
 func (m *Manager) initializeRuntime() error {
@@ -288,6 +296,19 @@ func (m *Manager) currentTurnEndNotifier() TurnEndNotifier {
 
 // List returns active in-memory sessions in stable order.
 func (m *Manager) List() []*Info {
+	ctx := m.fallbackLifecycleContext()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	visible, err := m.projectSessionMoves(ctx, m.activeSessionInfos(), true)
+	if err != nil {
+		m.logger.Warn("session: read active session move visibility", "error", err)
+		return nil
+	}
+	return visible
+}
+
+func (m *Manager) activeSessionInfos() []*Info {
 	sessions := m.activeSessions()
 
 	infos := make([]*Info, 0, len(sessions))

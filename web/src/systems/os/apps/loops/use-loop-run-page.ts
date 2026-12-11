@@ -245,7 +245,8 @@ function useRunDefinition(workspaceId: string, runId: string, liveDataEnabled: b
   const loopQuery = useLoop(
     workspaceId,
     loopName,
-    queryEnabled && loopName !== "" && !executedDefinition
+    queryEnabled && loopName !== "" && !executedDefinition,
+    run ? { profile: run.profile_name } : undefined
   );
   const definition = executedDefinition ?? loopQuery.data?.definition;
 

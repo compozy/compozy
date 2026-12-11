@@ -100,9 +100,14 @@ describe("takeUntoldLayoutUpgrades", () => {
 
   it("Should offer each occurrence once, also to a fresh page after a reload", () => {
     const first = layoutUpgrade("occ-1");
-    const task: OsAttentionRow = { kind: "task", id: "task-1", title: "Task", reason: "" };
+    const loopNode: OsAttentionRow = {
+      kind: "loop-node",
+      id: "node-1",
+      title: "Loop step",
+      state: "waiting",
+    };
 
-    expect(takeUntoldLayoutUpgrades([task, first], new Set())).toEqual([first]);
+    expect(takeUntoldLayoutUpgrades([loopNode, first], new Set())).toEqual([first]);
     expect(takeUntoldLayoutUpgrades([first], new Set())).toEqual([]);
 
     const second = layoutUpgrade("occ-2");

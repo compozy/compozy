@@ -11,8 +11,8 @@ interface Deferred {
 
 const deferreds = new Map<string, Deferred>();
 const mutationCalls = new Map<string, number>();
-const approveExecutorVersions: number[] = [];
-let latestApproveExecutorVersion = 0;
+const requeueExecutorVersions: number[] = [];
+let latestRequeueExecutorVersion = 0;
 
 function makeDeferred(id: string): Promise<void> {
   let resolve!: () => void;
@@ -25,37 +25,35 @@ function makeDeferred(id: string): Promise<void> {
   return promise;
 }
 
-function mutationStub() {
-  return {
-    mutateAsync: (vars: { id?: string; runId?: string }) => {
-      const id = vars.id ?? vars.runId ?? "";
-      mutationCalls.set(id, (mutationCalls.get(id) ?? 0) + 1);
-      return makeDeferred(id);
-    },
-  };
-}
-
-function approveMutationStub() {
-  const version = latestApproveExecutorVersion + 1;
-  latestApproveExecutorVersion = version;
-  const execute = (vars: { id?: string; runId?: string }) => {
-    approveExecutorVersions.push(version);
-    const id = vars.id ?? vars.runId ?? "";
-    mutationCalls.set(id, (mutationCalls.get(id) ?? 0) + 1);
-    return makeDeferred(id);
+function requeueMutationStub() {
+  const version = latestRequeueExecutorVersion + 1;
+  latestRequeueExecutorVersion = version;
+  const execute = (vars: { workspaceId: string; runId: string; nodeId: string }) => {
+    requeueExecutorVersions.push(version);
+    const key = `${vars.runId}:${vars.nodeId}`;
+    mutationCalls.set(key, (mutationCalls.get(key) ?? 0) + 1);
+    return makeDeferred(key);
   };
   return { mutateAsync: execute };
 }
 
-vi.mock("@/systems/tasks/hooks/task-actions-public-api", () => ({
-  useApproveTask: () => approveMutationStub(),
-  useRejectTask: () => mutationStub(),
-  useRetryTaskRun: () => mutationStub(),
-}));
+vi.mock("@/systems/loops/hooks/use-loop-node-actions", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/loops/hooks/use-loop-node-actions")>();
+  return {
+    ...actual,
+    useRequeueLoopNode: () => requeueMutationStub(),
+  };
+});
 
-vi.mock("@/systems/notifications/adapters/attention-api", () => ({
-  acknowledgeAttentionNotifications: vi.fn(() => makeDeferred("acknowledgement")),
-}));
+vi.mock("@/systems/notifications/adapters/attention-api", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/notifications/adapters/attention-api")>();
+  return {
+    ...actual,
+    acknowledgeAttentionNotifications: vi.fn(() => makeDeferred("acknowledgement")),
+  };
+});
 import { acknowledgeAttentionNotifications } from "@/systems/notifications/adapters/attention-api";
 import { toast } from "@compozy/ui";
 
@@ -77,67 +75,81 @@ describe("useHomeAttentionActions", () => {
   beforeEach(() => {
     deferreds.clear();
     mutationCalls.clear();
-    approveExecutorVersions.length = 0;
-    latestApproveExecutorVersion = 0;
+    requeueExecutorVersions.length = 0;
+    latestRequeueExecutorVersion = 0;
     vi.mocked(toast.error).mockClear();
+    vi.mocked(acknowledgeAttentionNotifications).mockClear();
   });
 
-  it("Should keep each concurrent row pending until its own request settles, in reverse order", async () => {
+  it("Should keep each concurrent Loop retry pending until its own request settles, in reverse order", async () => {
     const { result } = renderHook(() => useHomeAttentionActions(), { wrapper: wrapper() });
 
     act(() => {
-      result.current.onApprove("task-a");
-      result.current.onReject("task-b");
+      result.current.onRetryNode("node-a", {
+        workspaceId: "ws-a",
+        runId: "lr-1",
+        nodeId: "build",
+        itemIndex: 0,
+      });
+      result.current.onRetryNode("node-b", {
+        workspaceId: "ws-a",
+        runId: "lr-2",
+        nodeId: "deploy",
+        itemIndex: 0,
+      });
     });
     await waitFor(() => {
-      expect(result.current.pendingIds.has("task-a")).toBe(true);
-      expect(result.current.pendingIds.has("task-b")).toBe(true);
+      expect(result.current.pendingIds.has("node-a")).toBe(true);
+      expect(result.current.pendingIds.has("node-b")).toBe(true);
     });
 
-    // Settle the second decision first: only its id clears; the first stays pending.
-    deferreds.get("task-b")?.resolve();
+    deferreds.get("lr-2:deploy")?.resolve();
     await waitFor(() => {
-      expect(result.current.pendingIds.has("task-b")).toBe(false);
+      expect(result.current.pendingIds.has("node-b")).toBe(false);
     });
-    expect(result.current.pendingIds.has("task-a")).toBe(true);
-    expect(result.current.resolvedById).toEqual({ "task-b": "rejected" });
+    expect(result.current.pendingIds.has("node-a")).toBe(true);
+    expect(result.current.resolvedById).toEqual({ "node-b": "requeued" });
 
-    deferreds.get("task-a")?.resolve();
+    deferreds.get("lr-1:build")?.resolve();
     await waitFor(() => {
-      expect(result.current.pendingIds.has("task-a")).toBe(false);
+      expect(result.current.pendingIds.has("node-a")).toBe(false);
     });
     expect(result.current.pendingIds.size).toBe(0);
+    expect(result.current.resolvedById).toEqual({
+      "node-a": "requeued",
+      "node-b": "requeued",
+    });
   });
 
   it("Should reject stale settlements and execute one same-tick request per row", () => {
-    const approve = vi.fn(() => new Promise<never>(() => undefined));
+    const retry = vi.fn(() => new Promise<never>(() => undefined));
     const store = createHomeAttentionActionsLogic().createStore();
-    const refreshOverview = vi.fn().mockResolvedValue(undefined);
-    store.trigger.approveRequested({
-      id: "task-a",
-      execute: approve,
-      refreshOverview,
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    store.trigger.retryRequested({
+      id: "node-a",
+      execute: retry,
+      refresh,
     });
-    const firstRequest = store.getSnapshot().context.operations["task-a"];
+    const firstRequest = store.getSnapshot().context.operations["node-a"];
     if (!firstRequest) throw new Error("expected first request");
-    store.trigger.approveRequested({
-      id: "task-a",
-      execute: approve,
-      refreshOverview,
+    store.trigger.retryRequested({
+      id: "node-a",
+      execute: retry,
+      refresh,
     });
 
-    expect(approve).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
     expect(store.getSnapshot().context.nextRequestId).toBe(1);
 
     const [snapshot] = store.transition(store.getSnapshot(), {
       type: "rowResolved",
-      id: "task-a",
-      kind: "approved",
-      refreshOverview,
+      id: "node-a",
+      kind: "requeued",
+      refresh,
       requestId: firstRequest.requestId - 1,
     });
 
-    expect(snapshot.context.operations["task-a"]).toMatchObject({
+    expect(snapshot.context.operations["node-a"]).toMatchObject({
       requestId: 1,
       status: "pending",
     });
@@ -148,70 +160,87 @@ describe("useHomeAttentionActions", () => {
       wrapper: wrapper(),
     });
     rerender();
-    act(() => result.current.onApprove("task-current"));
+    act(() =>
+      result.current.onRetryNode("node-current", {
+        workspaceId: "ws-a",
+        runId: "lr-1",
+        nodeId: "build",
+        itemIndex: 0,
+      })
+    );
 
-    expect(approveExecutorVersions).toEqual([2]);
+    expect(requeueExecutorVersions).toEqual([2]);
   });
 
   it("Should execute one mutation for duplicate same-tick hook intents", () => {
     const { result } = renderHook(() => useHomeAttentionActions(), { wrapper: wrapper() });
+    const target = { workspaceId: "ws-a", runId: "lr-1", nodeId: "build", itemIndex: 0 };
 
     act(() => {
-      result.current.onApprove("task-a");
-      result.current.onApprove("task-a");
+      result.current.onRetryNode("node-a", target);
+      result.current.onRetryNode("node-a", target);
     });
 
-    expect(mutationCalls.get("task-a")).toBe(1);
+    expect(mutationCalls.get("lr-1:build")).toBe(1);
   });
 
-  it("Should report an approval failure without resolving the row and clear only its pending id", async () => {
+  it("Should report a retry failure without resolving the row and clear only its pending id", async () => {
     const { result } = renderHook(() => useHomeAttentionActions(), { wrapper: wrapper() });
 
     act(() => {
-      result.current.onApprove("task-a");
+      result.current.onRetryNode("node-a", {
+        workspaceId: "ws-a",
+        runId: "lr-1",
+        nodeId: "build",
+        itemIndex: 0,
+      });
     });
     await waitFor(() => {
-      expect(result.current.pendingIds.has("task-a")).toBe(true);
+      expect(result.current.pendingIds.has("node-a")).toBe(true);
     });
 
-    const deferred = deferreds.get("task-a");
-    if (!deferred) throw new Error("expected the approval mutation to be pending");
-    const failure = new Error("Approval unavailable");
-    deferred.reject(failure);
+    const deferred = deferreds.get("lr-1:build");
+    if (!deferred) throw new Error("expected the retry mutation to be pending");
+    deferred.reject(new Error("Amend watch event before retrying"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Approval unavailable");
-      expect(result.current.pendingIds.has("task-a")).toBe(false);
+      expect(toast.error).toHaveBeenCalledWith("Amend watch event before retrying");
+      expect(result.current.pendingIds.has("node-a")).toBe(false);
     });
     expect(result.current.resolvedById).toEqual({});
   });
 
-  it("Should report an accepted approval failure after the owning component unmounts", async () => {
+  it("Should report an accepted retry failure after the owning component unmounts", async () => {
     const { result, unmount } = renderHook(() => useHomeAttentionActions(), { wrapper: wrapper() });
 
-    act(() => result.current.onApprove("task-unmounted"));
-    const deferred = deferreds.get("task-unmounted");
-    if (!deferred) throw new Error("expected the approval mutation to be pending");
+    act(() =>
+      result.current.onRetryNode("node-unmounted", {
+        workspaceId: "ws-a",
+        runId: "lr-1",
+        nodeId: "build",
+        itemIndex: 0,
+      })
+    );
+    const deferred = deferreds.get("lr-1:build");
+    if (!deferred) throw new Error("expected the retry mutation to be pending");
 
     unmount();
-    deferred.reject(new Error("Approval failed after leaving Home"));
+    deferred.reject(new Error("Retry failed after leaving Home"));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("Approval failed after leaving Home");
+      expect(toast.error).toHaveBeenCalledWith("Retry failed after leaving Home");
     });
   });
 
-  // Invariant: acknowledgement captures Home's scope and preserves source operations on failure.
-  // Owner: Home mutation hook. Canonical suite: Home attention actions.
   it("Should preserve the clicked snapshot and scope through a switch and report failure", async () => {
     const scope = {
-      workspace: "ws-a",
       profile: "default",
       receipt_profile: "default",
-      surface: "home" as const,
+      surface: "bell" as const,
     };
     const { result, rerender } = renderHook(
-      ({ snapshot, scope }) => useHomeAttentionActions({ snapshot, scope }),
+      ({ snapshot, scope: currentScope }) =>
+        useHomeAttentionActions({ snapshot, scope: currentScope }),
       {
         wrapper: wrapper(),
         initialProps: { snapshot: "snapshot-a", scope },
@@ -219,7 +248,7 @@ describe("useHomeAttentionActions", () => {
     );
     act(() => result.current.onAcknowledge("occurrence-a"));
     await waitFor(() => expect(result.current.acknowledgementPending).toBe(true));
-    rerender({ snapshot: "snapshot-b", scope: { ...scope, workspace: "ws-b" } });
+    rerender({ snapshot: "snapshot-b", scope: { ...scope, profile: "work" } });
     expect(acknowledgeAttentionNotifications).toHaveBeenCalledWith(scope, {
       snapshot: "snapshot-a",
       id: "occurrence-a",

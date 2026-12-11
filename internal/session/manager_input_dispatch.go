@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
@@ -74,47 +75,19 @@ const (
 	queuedInputReselectMaxDelay = 30 * time.Second
 )
 
-func (m *Manager) startNextQueuedInputPrompt(sessionID string) {
-	if m.selectNextQueuedInputPrompt(sessionID) {
-		m.scheduleQueuedInputReselect(sessionID)
-	}
-}
-
-// scheduleQueuedInputReselect re-kicks a queue whose selection stopped at its bound. It keeps retrying with
-// bounded backoff while selection still hits the bound (entries pending, session idle) and stops once a
-// pass dispatches, finds nothing to start, or the manager shuts down. Any turn end or enqueue also kicks.
-func (m *Manager) scheduleQueuedInputReselect(sessionID string) {
-	m.startTrackedPromptTask(func() {
-		ctx := m.fallbackLifecycleContext()
-		for delay := queuedInputReselectDelay; ; delay = min(2*delay, queuedInputReselectMaxDelay) {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
-			if !m.selectNextQueuedInputPrompt(sessionID) {
-				return
-			}
-		}
-	})
-}
-
-// selectNextQueuedInputPrompt reports whether selection stopped at its bound with the queue still
-// changing under it.
-func (m *Manager) selectNextQueuedInputPrompt(sessionID string) bool {
-	for attempt := 1; attempt <= maxQueuedInputSelectAttempts; attempt++ {
-		if !m.tryStartNextQueuedInputPrompt(sessionID, attempt) {
-			return false
-		}
-	}
-	return true
-}
-
 // tryStartNextQueuedInputPrompt reports whether selection must retry because
 // the claimed entry differed from the peeked one.
-func (m *Manager) tryStartNextQueuedInputPrompt(sessionID string, attempt int) bool {
+func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID string, attempt int) bool {
+	ctx, releaseMove, gateErr := m.guardMove(ctx, sessionID, moveQueuedTurn)
+	if gateErr != nil {
+		if !errors.Is(gateErr, ErrPromptInProgress) {
+			return false
+		}
+		// Retry a writer blocked by move admission only when a queued turn exists.
+		_, _, _, pending := m.peekNextQueuedInputPrompt(sessionID)
+		return pending
+	}
+	defer releaseMove()
 	target, session, selected, ok := m.peekNextQueuedInputPrompt(sessionID)
 	if !ok {
 		return false
@@ -134,11 +107,15 @@ func (m *Manager) tryStartNextQueuedInputPrompt(sessionID string, attempt int) b
 		m.startManagedInputPrompt(session, managedInputFromQueueEntry(&selected))
 		return false
 	}
-	dispatchCtx, unlock := m.lockSubagentInputDispatch(m.fallbackLifecycleContext(), &selected)
+	defer m.trackPromptAdmission(target)()
+	claimCtx := ctx
+	if err := admission.CheckRuntime(claimCtx, m.workAdmission); err != nil {
+		return false
+	}
+	dispatchCtx, unlock := m.lockSubagentInputDispatch(claimCtx, &selected)
 	defer unlock()
 	var entry store.SessionInputQueueEntry
 	var claimed bool
-	claimCtx := m.fallbackLifecycleContext()
 	claim := func(ctx context.Context) error {
 		var err error
 		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID)

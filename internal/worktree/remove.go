@@ -40,8 +40,11 @@ type HookPreRemovePayload struct {
 // unpushed commits; keepBranch removes only the checkout, so its branch keeps any
 // unpushed commits and is never reclaimed. Only force deletes uncommitted files.
 type removalMode struct {
-	force      bool
-	keepBranch bool
+	force           bool
+	keepBranch      bool
+	guarded         bool
+	landedIn        string
+	extensionTarget *Worktree
 }
 
 func (s *Service) Remove(
@@ -67,7 +70,7 @@ func (s *Service) remove(
 	id string,
 	mode removalMode,
 ) (*RemovalRefusal, error) {
-	item, err := s.Resolve(ctx, workspaceID, id)
+	item, err := s.resolveRemovalTarget(ctx, workspaceID, id, mode)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: read removal target: %w", err)
 	}
@@ -87,7 +90,7 @@ func (s *Service) remove(
 	}
 	defer releaseUsage()
 
-	item, err = s.Resolve(ctx, workspaceID, item.ID)
+	item, err = s.resolveRemovalTarget(ctx, workspaceID, item.ID, mode)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: reread removal target: %w", err)
 	}
@@ -98,12 +101,15 @@ func (s *Service) remove(
 		return nil, ErrNotReady
 	}
 	if item.State == StateMissing {
+		if err := s.checkGuardedRemoval(ctx, *item, mode); err != nil {
+			return nil, err
+		}
 		return nil, s.removeMissing(ctx, *item)
 	}
 	if _, err := s.capability.Check(ctx); err != nil {
 		return nil, err
 	}
-	swapped, err := s.store.FenceRemoval(ctx, workspaceID, item.ID, mode.keepBranch, s.now().UTC())
+	swapped, err := s.fenceRemoval(ctx, *item, mode)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: fence removal: %w", err)
 	}
@@ -201,38 +207,6 @@ func (s *Service) removeFenced(ctx context.Context, item Worktree, mode removalM
 	return removalRefusal, err
 }
 
-func (s *Service) readFencedRemovalTarget(ctx context.Context, item Worktree) (Worktree, error) {
-	current, err := s.Resolve(ctx, item.WorkspaceID, item.ID)
-	if err != nil {
-		return Worktree{}, err
-	}
-	if current.State != StateRemoving {
-		return Worktree{}, ErrNotReady
-	}
-	return *current, nil
-}
-
-func (s *Service) requireFencedRemovalTarget(
-	ctx context.Context,
-	item Worktree,
-	final bool,
-) (Worktree, error) {
-	current, err := s.readFencedRemovalTarget(ctx, item)
-	if err == nil {
-		return current, nil
-	}
-	if final {
-		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotReady) {
-			return Worktree{}, ErrNotReady
-		}
-		return Worktree{}, fmt.Errorf("worktree: final removal target read: %w", err)
-	}
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotReady) {
-		return Worktree{}, err
-	}
-	return Worktree{}, fmt.Errorf("worktree: reread fenced removal target: %w", err)
-}
-
 func (s *Service) runFencedRemoval(
 	ctx context.Context,
 	workspaceRoot string,
@@ -308,6 +282,11 @@ func (s *Service) evaluateFencedRemoval(
 	if err != nil {
 		return false, RemovalRisk{}, nil, err
 	}
+	if presence == checkoutOrphaned {
+		if err := s.checkGuardedRemoval(ctx, item, mode); err != nil {
+			return false, RemovalRisk{}, nil, err
+		}
+	}
 	switch presence {
 	case checkoutAbsent:
 		if err := s.requireNoActiveSession(ctx, item); err != nil {
@@ -337,14 +316,14 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err := s.requireNoActiveSession(ctx, item); err != nil {
 		return RemovalRisk{}, nil, err
 	}
-	if mode.keepBranch {
+	if mode.keepBranch || mode.guarded {
 		if err := s.requireNoBoundSession(ctx, item); err != nil {
 			return RemovalRisk{}, nil, err
 		}
 	}
 	risk, err := s.removalRisk(ctx, item)
 	if err != nil {
-		return RemovalRisk{}, nil, fmt.Errorf("%w: %v", ErrSafetyCheckFailed, err)
+		return RemovalRisk{}, nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	classified := risk
 	if mode.keepBranch {
@@ -352,6 +331,9 @@ func (s *Service) authoritativeRemovalEvaluation(
 		classified.UnpushedCommits = 0
 	}
 	refusalResult, err := classifyRemovalRisk(classified, mode.force)
+	if err == nil && refusalResult == nil {
+		err = s.checkLandedRemoval(ctx, item, mode)
+	}
 	return risk, refusalResult, err
 }
 
@@ -406,7 +388,9 @@ func (s *Service) finishRemoval(
 	item Worktree,
 	mode removalMode,
 ) error {
-	if !mode.keepBranch {
+	if mode.guarded && item.CreatedBranch && item.ExtensionOwner != "" && mode.landedIn != "" {
+		s.reclaimLandedExtensionBranch(ctx, workspace, item, mode.landedIn)
+	} else if !mode.keepBranch {
 		s.reclaimRemovedBranch(ctx, workspace, item)
 	}
 	if err := s.store.SetState(ctx, item.WorkspaceID, item.ID, StateRemoved, s.now().UTC()); err != nil {

@@ -1,9 +1,17 @@
 package daemon
 
 import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/compozy/compozy/internal/profile"
+
+	"github.com/compozy/compozy/extensions/swarm"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (d *Daemon) applyExtensionManagerFactoryDefault() {
@@ -39,6 +47,7 @@ func (d *Daemon) applyExtensionManagerFactoryDefault() {
 				deps.SourceSessions,
 			)...,
 		)
+		registerExtensionSessionChanges(deps.Sessions, manager)
 		return newExtensionRuntimeWithMCPHostAPI(manager, hostAPIFacade)
 	}
 }
@@ -72,7 +81,49 @@ func buildExtensionManagerOptions(
 		opts = append(opts, extensionpkg.WithInputRowReader(deps.InputRows))
 	}
 	if deps.Profiles != nil {
-		opts = append(opts, extensionpkg.WithProfileNameResolver(deps.Profiles))
+		opts = append(
+			opts,
+			extensionpkg.WithProfileNameResolver(deps.Profiles),
+			extensionpkg.WithStartupProfileRuntimes(
+				func(ctx context.Context) ([]extensionpkg.InstanceKey, map[extensionpkg.InstanceKey]error, error) {
+					profiles, failures, err := swarm.ProfilesWithStoredSwarms(
+						ctx,
+						deps.HomePaths,
+						store.DefaultProfileID,
+					)
+					keys := make([]extensionpkg.InstanceKey, 0, len(profiles))
+					indexed := make(map[extensionpkg.InstanceKey]error, len(failures))
+					for profileID, failure := range failures {
+						_, lookupErr := deps.Profiles.ProfileName(ctx, profileID)
+						if !errors.Is(lookupErr, profile.ErrNotFound) && !errors.Is(lookupErr, profile.ErrArchived) {
+							indexed[extensionpkg.ProfileInstanceKey(swarm.Name, profileID, "")] = errors.Join(
+								failure,
+								lookupErr,
+							)
+						}
+					}
+					for _, profileID := range profiles {
+						key := extensionpkg.ProfileInstanceKey(swarm.Name, profileID, "")
+						_, lookupErr := deps.Profiles.ProfileName(ctx, profileID)
+						switch {
+						case lookupErr == nil:
+							keys = append(keys, key)
+						case errors.Is(lookupErr, profile.ErrNotFound), errors.Is(lookupErr, profile.ErrArchived):
+							// Deleted and archived profiles do not own startup work.
+						default:
+							indexed[key] = errors.Join(
+								indexed[key],
+								fmt.Errorf("resolve startup profile: %w", lookupErr),
+							)
+						}
+					}
+					if err != nil {
+						indexed[extensionpkg.GlobalInstanceKey(swarm.Name)] = err
+					}
+					return keys, indexed, nil
+				},
+			),
+		)
 	}
 	for method, handler := range hostAPI.MethodHandlers() {
 		opts = append(opts, extensionpkg.WithHostMethodHandler(method, handler))

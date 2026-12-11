@@ -19,12 +19,17 @@ type hostAPIPromptSubmission struct {
 }
 
 type hostAPIPromptRequest struct {
-	Message        string
-	MessageID      string
-	IdempotencyKey string
-	Mode           session.BusyInputMode
-	ExpectedTurnID string
-	Runtime        *session.RuntimeSelection
+	Origin            *acp.PromptOriginMeta
+	AdmissionOnly     bool
+	RefuseIfStoppedBy []string
+	WhenBusyQueue     bool
+	DeliveryContext   context.Context
+	Message           string
+	MessageID         string
+	IdempotencyKey    string
+	Mode              session.BusyInputMode
+	ExpectedTurnID    string
+	Runtime           *session.RuntimeSelection
 }
 
 func (h *HostAPIHandler) submitPrompt(
@@ -34,6 +39,14 @@ func (h *HostAPIHandler) submitPrompt(
 ) (hostAPIPromptSubmission, error) {
 	if h.sessions == nil {
 		return hostAPIPromptSubmission{}, errors.New("extension: session manager is not configured")
+	}
+
+	if request.AdmissionOnly {
+		deliveryCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		request.DeliveryContext = deliveryCtx
+		admission, err := h.submitRuntimePrompt(context.WithoutCancel(ctx), sessionID, request)
+		return hostAPIPromptSubmission{Admission: admission}, err
 	}
 
 	lastSequence, err := h.latestSessionSequence(ctx, sessionID)
@@ -82,12 +95,16 @@ func (h *HostAPIHandler) submitRuntimePrompt(
 		)
 	}
 	result, err := prompter.SendPrompt(ctx, sessionID, session.SendPromptOpts{
-		Message:        request.Message,
-		MessageID:      request.MessageID,
-		IdempotencyKey: request.IdempotencyKey,
-		Mode:           request.Mode,
-		ExpectedTurnID: request.ExpectedTurnID,
-		Runtime:        request.Runtime,
+		Origin:            request.Origin,
+		RefuseIfStoppedBy: request.RefuseIfStoppedBy,
+		WhenBusyQueue:     request.WhenBusyQueue,
+		DeliveryContext:   request.DeliveryContext,
+		Message:           request.Message,
+		MessageID:         request.MessageID,
+		IdempotencyKey:    request.IdempotencyKey,
+		Mode:              request.Mode,
+		ExpectedTurnID:    request.ExpectedTurnID,
+		Runtime:           request.Runtime,
 	})
 	if err != nil {
 		return session.SendPromptResult{}, err

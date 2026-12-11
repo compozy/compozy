@@ -17,13 +17,17 @@ func TestDeriveConsentAreas(t *testing.T) {
 	t.Run("Should derive unique consent areas from permissions", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := DeriveConsentAreas([]string{"logs/list", "sessions/create", "logs/list"})
+		got, err := DeriveConsentAreas([]string{
+			"logs/list", "sessions/create", "logs/list", "assets/register", "panels/badge", "view/patch",
+		})
 		if err != nil {
 			t.Fatalf("DeriveConsentAreas() error = %v", err)
 		}
 		want := []ConsentArea{
 			{Area: "logs", Access: "read"},
+			{Area: "panels", Access: "write"},
 			{Area: "sessions", Access: "write"},
+			{Area: "view", Access: "write"},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("DeriveConsentAreas() = %#v, want %#v", got, want)

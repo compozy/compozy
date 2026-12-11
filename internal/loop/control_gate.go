@@ -10,7 +10,6 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/dsl/refs"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -31,7 +30,7 @@ func evaluateGateNode(
 	outputs *[]GenerationOutput,
 	evaluations *gateEvaluationCollector,
 	clock func() time.Time,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	if err := requireGateEvaluator(evaluator, node.ID); err != nil {
 		return GenerationOutput{}, nil, err
 	}
@@ -114,7 +113,7 @@ func applyGateVerdictRoute(
 	outputs *[]GenerationOutput,
 	evaluations *gateEvaluationCollector,
 	verdict gate.Verdict,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	updated, terminal, err := gateOutputFromVerdict(output, node.ID, verdict)
 	if err != nil || verdict.Route.Target == "" {
 		return updated, terminal, err
@@ -245,7 +244,7 @@ func loadGateDecisions(
 	return decisions.ListLoopGateDecisions(ctx, run.WorkspaceID, run.ID, generation, gateID)
 }
 
-func approveGateOutput(output GenerationOutput) (GenerationOutput, *task.CoordinatorTerminal, error) {
+func approveGateOutput(output GenerationOutput) (GenerationOutput, *CoordinatorTerminal, error) {
 	ref, err := gateApprovedOutputRef()
 	if err != nil {
 		return GenerationOutput{}, nil, err
@@ -259,7 +258,7 @@ func gateOutputFromVerdict(
 	output GenerationOutput,
 	nodeID dsl.NodeID,
 	verdict gate.Verdict,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	ref, err := gateVerdictOutputRef(verdict)
 	if err != nil {
 		return GenerationOutput{}, nil, err
@@ -366,7 +365,7 @@ func gateVerdictOutputRef(verdict gate.Verdict) (string, error) {
 	return string(data), nil
 }
 
-func gateRouteTerminal(gateID dsl.NodeID, route gate.RouteDecision, details string) *task.CoordinatorTerminal {
+func gateRouteTerminal(gateID dsl.NodeID, route gate.RouteDecision, details string) *CoordinatorTerminal {
 	status := strings.TrimSpace(route.TerminalStatus)
 	if status == "" {
 		// Keep the fallback identical to gate routing: escalate parks, halt fails.
@@ -379,7 +378,7 @@ func gateRouteTerminal(gateID dsl.NodeID, route gate.RouteDecision, details stri
 	if reasonCode == "" {
 		reasonCode = "gate_" + string(route.Action)
 	}
-	return &task.CoordinatorTerminal{
+	return &CoordinatorTerminal{
 		Status:     status,
 		Cause:      string(TransitionCauseGateRejected),
 		ReasonCode: reasonCode,

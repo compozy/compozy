@@ -3,13 +3,15 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -195,6 +197,15 @@ func (n *daemonNativeTools) extensionLogs(
 	logs, err := n.extensionService().ExtensionLogs(
 		ctx, name, input.After, input.StreamEpoch, actor,
 	)
+	if errors.Is(err, extensionpkg.ErrExtensionNotDevLinked) {
+		const message = "No extension log stream is available in this workspace. " +
+			"Global and bundled logs require operator scope."
+		failure := toolspkg.NewToolError("extension_logs_scope_unavailable", req.ToolID, message,
+			fmt.Errorf("%w: %w", toolspkg.ErrToolConflict, err))
+		failure.HTTPStatus = http.StatusConflict
+		failure.PublicMessage = message
+		return toolspkg.ToolResult{}, failure
+	}
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
 	}
@@ -204,57 +215,57 @@ func (n *daemonNativeTools) extensionLogs(
 func nativeExtensionScopedActorContext(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
-) (taskpkg.ActorContext, error) {
+) (actorpkg.Context, error) {
 	workspaceID := strings.TrimSpace(scope.WorkspaceID)
 	if reqWorkspace := strings.TrimSpace(req.WorkspaceID); reqWorkspace != "" && reqWorkspace != workspaceID {
-		return taskpkg.ActorContext{}, extensionpkg.ErrExtensionWorkspaceDenied
+		return actorpkg.Context{}, extensionpkg.ErrExtensionWorkspaceDenied
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	if scopeSessionID := strings.TrimSpace(scope.SessionID); sessionID == "" {
 		sessionID = scopeSessionID
 	} else if scopeSessionID != "" && scopeSessionID != sessionID {
-		return taskpkg.ActorContext{}, extensionpkg.ErrExtensionWorkspaceDenied
+		return actorpkg.Context{}, extensionpkg.ErrExtensionWorkspaceDenied
 	}
 	if sessionID != "" {
 		if workspaceID == "" {
-			return taskpkg.ActorContext{}, extensionpkg.ErrExtensionWorkspaceDenied
+			return actorpkg.Context{}, extensionpkg.ErrExtensionWorkspaceDenied
 		}
 		if strings.TrimSpace(scope.ProfileID) == "" {
-			return taskpkg.ActorContext{}, errors.New("daemon: extension actor profile is required")
+			return actorpkg.Context{}, errors.New("daemon: extension actor profile is required")
 		}
-		actor, err := taskpkg.DeriveAgentSessionActorContextForOrigin(
+		actor, err := actorpkg.DeriveAgentSessionContextForOrigin(
 			sessionID,
 			workspaceID,
-			taskpkg.OriginKindAgentSession,
+			actorpkg.OriginKindAgentSession,
 			strings.TrimSpace(string(req.ToolID)),
 		)
 		if err != nil {
-			return taskpkg.ActorContext{}, err
+			return actorpkg.Context{}, err
 		}
 		actor.ReadScope = store.ReadScope{ProfileID: strings.TrimSpace(scope.ProfileID)}
 		return actor, actor.Validate()
 	}
 	if scope.Operator {
-		actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+		actor, err := actorpkg.DeriveHumanContextForWorkspace(
 			"native-tools",
 			workspaceID,
-			taskpkg.OriginKindCLI,
+			actorpkg.OriginKindCLI,
 			strings.TrimSpace(string(req.ToolID)),
 		)
 		if err != nil {
-			return taskpkg.ActorContext{}, err
+			return actorpkg.Context{}, err
 		}
 		actor.ReadScope = store.ReadScope{ProfileID: strings.TrimSpace(scope.ProfileID)}
 		return actor, actor.Validate()
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("native-tools", strings.TrimSpace(string(req.ToolID)))
+	actor, err := actorpkg.DeriveDaemonContext("native-tools", strings.TrimSpace(string(req.ToolID)))
 	if err != nil {
-		return taskpkg.ActorContext{}, err
+		return actorpkg.Context{}, err
 	}
 	actor.Scope.WorkspaceID = workspaceID
 	actor.ReadScope = store.ReadScope{ProfileID: strings.TrimSpace(scope.ProfileID)}
 	if err := actor.Validate(); err != nil {
-		return taskpkg.ActorContext{}, errors.Join(err, extensionpkg.ErrExtensionWorkspaceDenied)
+		return actorpkg.Context{}, errors.Join(err, extensionpkg.ErrExtensionWorkspaceDenied)
 	}
 	return actor, nil
 }

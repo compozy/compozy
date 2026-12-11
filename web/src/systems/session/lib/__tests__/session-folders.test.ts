@@ -9,6 +9,10 @@
 // their order, then placed root projects, then never-placed ones as served.
 // Projects with no sessions in view — and folders holding only those — show only
 // while the operator shows empty projects (#1085).
+// Annotated child sessions (US-018) fold under their parent by default with one predicate that
+// rows, the visible order and the cycle share; a stored choice wins and a search reveals them.
+// The same predicate folds archive threads by default, opens a context row's thread while a Filter
+// facet applies unless it was folded by hand, and folds subagents with their thread there.
 // Owning layer: unit (systems/session/lib)
 import { QueryClient } from "@tanstack/react-query";
 import { createDeferred } from "@/test/event-recorder";
@@ -37,7 +41,12 @@ import {
 } from "../session-folders";
 import { sessionListPairKey } from "../session-list-group-rows";
 import { withSessionComputer, sessionDragComputerStore, sessionRowKey } from "../session-row-ref";
-import { buildSessionListThreads } from "../session-list-threads";
+import {
+  buildSessionListThreads,
+  threadCollapsed,
+  threadVisibleOrder,
+} from "../session-list-threads";
+import { sessionThreadFolds } from "../session-sidebar-scope";
 import {
   sessionListVisibleOrder,
   type SessionListOrderSource,
@@ -87,6 +96,11 @@ function session(id: string, folderId?: string, parentId?: string): SessionPaylo
         }
       : {}),
   } as SessionPayload;
+}
+
+function subagent(id: string, parentId: string): SessionPayload {
+  const base = session(id, undefined, parentId);
+  return { ...base, lineage: { ...base.lineage!, spawn_role: "subagent" } };
 }
 
 function folder(id: string, name = id): SessionFolderPayload {
@@ -489,6 +503,199 @@ describe("visibleSessionOrder", () => {
   });
 });
 
+describe("annotated child fold [UT-042]", () => {
+  const order = (sessions: readonly SessionPayload[]) => sessions.map(item => item.id);
+  const annotated = (row: SessionPayload, title: string, fold: boolean): SessionPayload => ({
+    ...row,
+    name: title,
+    annotation: {
+      namespace: "swarm",
+      key: "sw_1",
+      kind: fold ? "member" : "lead",
+      name: row.id,
+      fold,
+    },
+  });
+  const lead = annotated(session("lead"), "Billing migration", false);
+  const api = annotated(session("api", undefined, "lead"), "Invoice API", true);
+  const schema = annotated(session("schema", undefined, "lead"), "Ledger schema", true);
+  const backfill = annotated(session("backfill", undefined, "schema"), "Backfill helper", true);
+  const swarm = [lead, api, schema, backfill];
+  const folds = (input: { open?: string[]; collapsed?: string[]; filtering?: boolean } = {}) =>
+    sessionThreadFolds({
+      collapsedThreadIds: input.collapsed ?? [],
+      openThreadIds: input.open ?? [],
+      subagentThreadIds: [],
+      foldAll: null,
+      filtering: input.filtering ?? false,
+    }).collapsedThreads;
+
+  it("Should fold annotated members under their parent until the operator opens the branch", () => {
+    const threads = buildSessionListThreads(swarm, "");
+
+    expect(threadCollapsed(threads[0]!, folds())).toBe(true);
+    expect(threadVisibleOrder(threads, folds())).toEqual(["lead"]);
+    // The stored open wins; the helper stays folded under its member until that opens too.
+    expect(threadCollapsed(threads[0]!, folds({ open: ["lead"] }))).toBe(false);
+    expect(threadVisibleOrder(threads, folds({ open: ["lead"] }))).toEqual([
+      "lead",
+      "api",
+      "schema",
+    ]);
+    expect(threadVisibleOrder(threads, folds({ open: ["lead", "schema"] }))).toEqual([
+      "lead",
+      "api",
+      "schema",
+      "backfill",
+    ]);
+    // A fold after an open is a stored choice too.
+    expect(threadVisibleOrder(threads, folds({ collapsed: ["lead"] }))).toEqual(["lead"]);
+  });
+
+  it("Should show a matching folded member with its parent while a search is active", () => {
+    const threads = buildSessionListThreads(swarm, "backfill");
+
+    expect(threads[0]?.revealed).toBe(true);
+    expect(threadVisibleOrder(threads, folds({ filtering: true }))).toEqual([
+      "lead",
+      "schema",
+      "backfill",
+    ]);
+    // A server search (`q`) serves only matches and their ancestors: the list and the closed-rail
+    // cycle build unfiltered threads, and the fold set's search flag reveals the served rows.
+    const served = buildSessionListThreads([lead, schema, backfill], "");
+    expect(served[0]?.revealed).toBeUndefined();
+    expect(threadVisibleOrder(served, folds({ filtering: true }))).toEqual([
+      "lead",
+      "schema",
+      "backfill",
+    ]);
+    expect(
+      order(
+        visibleSessionOrder([lead, schema, backfill], {
+          collapsedThreadIds: folds({ filtering: true }),
+          filtering: true,
+        })
+      )
+    ).toEqual(["lead", "schema", "backfill"]);
+    // The parent's own match reveals nothing: its members keep their default fold.
+    expect(threadVisibleOrder(buildSessionListThreads(swarm, "billing"), folds())).toEqual([
+      "lead",
+    ]);
+  });
+
+  it("Should keep children without an annotation unfolded as before", () => {
+    const plain = [session("root"), session("child", undefined, "root")];
+    const threads = buildSessionListThreads(plain, "");
+
+    expect(threads[0]?.foldsByDefault).toBe(false);
+    expect(threadVisibleOrder(threads, folds())).toEqual(["root", "child"]);
+    expect(threadVisibleOrder(threads, folds({ collapsed: ["root"] }))).toEqual(["root"]);
+  });
+});
+
+describe("archive and Filter thread folds", () => {
+  const folds = (input: {
+    archive?: boolean;
+    contextOpen?: boolean;
+    collapsed?: string[];
+    current?: string;
+  }) =>
+    sessionThreadFolds({
+      collapsedThreadIds: input.collapsed ?? [],
+      openThreadIds: [],
+      subagentThreadIds: [],
+      foldAll: null,
+      filtering: false,
+      archive: input.archive,
+      contextOpen: input.contextOpen,
+      currentRowKey: input.current,
+    }).collapsedThreads;
+
+  it("Should fold archive threads, but never their subagents, until the operator opens one", () => {
+    const threads = buildSessionListThreads(
+      [session("root"), session("child", undefined, "root"), subagent("sub", "root")],
+      ""
+    );
+
+    expect(threadCollapsed(threads[0]!, folds({}))).toBe(false);
+    expect(threadVisibleOrder(threads, folds({}))).toEqual(["root", "child", "sub"]);
+    expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
+    // The archive lists a subagent only under a parent whose own list hides archived rows.
+    expect(threadVisibleOrder(threads, folds({ archive: true }))).toEqual(["root", "sub"]);
+    expect(threadVisibleOrder(threads, folds({ contextOpen: true, collapsed: ["root"] }))).toEqual([
+      "root",
+    ]);
+  });
+
+  it("Should open a context row's thread while a Filter applies, unless folded by hand", () => {
+    const context = { ...session("parent"), listContext: true as const };
+    const threads = buildSessionListThreads([context, session("match", undefined, "parent")], "");
+
+    expect(threadCollapsed(threads[0]!, folds({ archive: true, contextOpen: true }))).toBe(false);
+    expect(
+      threadCollapsed(
+        threads[0]!,
+        folds({ archive: true, contextOpen: true, collapsed: ["parent"] })
+      )
+    ).toBe(true);
+    // Without a Filter the archive rule decides, context row or not.
+    expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
+  });
+
+  it("Should open a nested context branch to its match while a Filter applies", () => {
+    const helper = {
+      ...session("helper", undefined, "member"),
+      annotation: { namespace: "swarm", key: "sw_1", kind: "helper", name: "helper", fold: true },
+    } as SessionPayload;
+    const threads = buildSessionListThreads(
+      [
+        { ...session("root"), listContext: true as const },
+        { ...session("member", undefined, "root"), listContext: true as const },
+        helper,
+      ],
+      ""
+    );
+
+    expect(threadVisibleOrder(threads, folds({ contextOpen: true }))).toEqual([
+      "root",
+      "member",
+      "helper",
+    ]);
+    // A fold by hand still closes the nested branch.
+    expect(
+      threadVisibleOrder(threads, folds({ contextOpen: true, collapsed: ["member"] }))
+    ).toEqual(["root", "member"]);
+  });
+
+  it("Should keep the subagent on screen in a folded thread's visible order", () => {
+    const plain = buildSessionListThreads(
+      [session("root"), session("child", undefined, "root"), subagent("sub", "root")],
+      ""
+    );
+    const lead = {
+      ...session("lead"),
+      annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+    } as SessionPayload;
+    const member = {
+      ...session("member", undefined, "lead"),
+      annotation: { namespace: "swarm", key: "sw_1", kind: "member", name: "member", fold: true },
+    } as SessionPayload;
+    const annotated = buildSessionListThreads(
+      [lead, member, subagent("helper", "lead"), subagent("viewed", "lead")],
+      ""
+    );
+
+    expect(
+      threadVisibleOrder(plain, folds({ contextOpen: true, collapsed: ["root"], current: "sub" }))
+    ).toEqual(["root", "sub"]);
+    expect(threadVisibleOrder(annotated, folds({ contextOpen: true, current: "viewed" }))).toEqual([
+      "lead",
+      "viewed",
+    ]);
+  });
+});
+
 describe("applySessionsMovedFirst", () => {
   const order = (sessions: readonly SessionPayload[]) =>
     sessions.map(entry => [entry.id, entry.folder_id ?? null]);
@@ -522,11 +729,6 @@ describe("applySessionsMovedFirst", () => {
 });
 
 describe("sessionBulkMove", () => {
-  const subagent = (id: string, parentId: string): SessionPayload => {
-    const base = session(id, undefined, parentId);
-    return { ...base, lineage: { ...base.lineage!, spawn_role: "subagent" } };
-  };
-
   it("Should move selected thread roots in on-screen order, hidden ones last in catalog order", () => {
     const catalog = [
       session("r1"),

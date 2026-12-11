@@ -25,12 +25,15 @@ type Scenario =
   | "free-upgrade"
   | "sign-in-first-run"
   | "sign-in-sign-out"
-  | "account-delete-pro";
+  | "remote-link-signed-out"
+  | "account-delete-pro"
+  | "session-move";
 
 const CONTROLLER_ONLY_SCENARIOS: ReadonlySet<Scenario> = new Set([
   "browser-purchase",
   "sign-in-first-run",
   "sign-in-sign-out",
+  "remote-link-signed-out",
   "account-delete-pro",
   "gateway-upgrade",
 ]);
@@ -50,7 +53,7 @@ interface Computer {
   container?: string;
 }
 
-interface RemoteComputersLab {
+export interface RemoteComputersLab {
   scenario: Scenario;
   cloud_url: string;
   controller: Daemon;
@@ -66,6 +69,11 @@ interface RemoteComputersLab {
   edge_port?: number;
   hosted_url?: string;
   stripe_url?: string;
+  source_computer?: string;
+  source_worktree?: string;
+  target_project?: string;
+  /** Session move fixture barriers: a gated step continues once the test creates its file. */
+  barrier_dir?: string;
 }
 
 export const test = base.extend<{ scenario: Scenario; lab: RemoteComputersLab }>({
@@ -212,15 +220,22 @@ export async function cliOnboardingComplete(lab: RemoteComputersLab): Promise<vo
   });
 }
 
+/**
+ * Sends a prompt through the CLI. The command returns only when the turn it starts ends, so a
+ * caller that must act during the turn starts it without awaiting and joins it later. `queue`
+ * queues the prompt behind a running turn. `timeout` bounds the whole turn.
+ */
 export async function cliSessionPrompt(
   lab: RemoteComputersLab,
   sessionId: string,
-  message: string
+  message: string,
+  options: { queue?: boolean; timeout?: number } = {}
 ): Promise<void> {
   const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
   if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for CLI session prompts.");
   const device = lab.controller;
-  await execFileAsync(binary, ["session", "prompt", sessionId, message], {
+  const args = ["session", "prompt", sessionId, message, ...(options.queue ? ["--queue"] : [])];
+  await execFileAsync(binary, args, {
     cwd: device.operator_home,
     env: {
       ...process.env,
@@ -232,6 +247,6 @@ export async function cliSessionPrompt(
       COMPOZY_PROFILE: "",
       COMPOZY_WORKSPACE: "",
     },
-    timeout: 15_000,
+    timeout: options.timeout ?? 15_000,
   });
 }

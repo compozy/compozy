@@ -12,15 +12,16 @@ import (
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
 
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -62,7 +63,7 @@ const (
 
 const (
 	// HostAPIRateLimitedCode is the protocol code for per-extension backpressure.
-	HostAPIRateLimitedCode = -32002
+	HostAPIRateLimitedCode = extensioncontract.HostAPIRateLimitedCode
 	// HostAPIUnavailableCode reports a temporarily unavailable Host API resource.
 	HostAPIUnavailableCode = -32005
 	// HostAPINotFoundCode reports a missing Host API resource.
@@ -75,6 +76,8 @@ const (
 	HostAPIInvalidParamsCode = -32602
 	// HostAPIMethodNotFoundCode is the JSON-RPC method-not-found code for unknown Host API methods.
 	HostAPIMethodNotFoundCode = -32601
+	// HostAPIRetiredCode is the RPC error code returned when an extension calls a retired Host API method.
+	HostAPIRetiredCode = 410
 
 	defaultHostAPIRateLimit     = 10
 	defaultHostAPIBurst         = 20
@@ -94,47 +97,51 @@ const hostAPIResourceSessionContextKey hostAPIContextKey = "extension.host_api.r
 // HostAPIOption customizes a HostAPIHandler.
 type HostAPIOption func(*HostAPIHandler)
 
-// HostAPITaskCatalogFilterMapper applies API-owned task catalog filter semantics.
-type HostAPITaskCatalogFilterMapper func(
-	query *taskpkg.CatalogQuery,
-	includeLoop bool,
-	loopRunID string,
-)
-
 // HostAPIHandler handles extension -> Compozy Host API JSON-RPC requests.
 type HostAPIHandler struct {
-	sessions         hostAPISessionManager
-	automation       HostAPIAutomationManager
-	tasks            hostAPITaskManager
-	taskFilters      HostAPITaskCatalogFilterMapper
-	observer         hostAPIObserver
-	skills           hostAPISkillsRegistry
-	modelCatalog     hostAPIModelCatalogService
-	loopRuns         hostAPILoopRunReader
-	workspaces       workspacepkg.RuntimeResolver
-	profiles         hostAPIProfileReader
-	resourceStore    resources.RawStore
-	resourceCodecs   *resources.CodecRegistry
-	soulAuthoring    hostAPISoulAuthoringService
-	soulRefresher    hostAPISoulRefresher
-	heartbeatAuthor  hostAPIHeartbeatAuthoringService
-	heartbeatStatus  hostAPIHeartbeatStatusService
-	heartbeatWake    hostAPIHeartbeatWakeService
-	views            cmdpalette.ViewService
-	viewPatches      ViewPatchPublisher
-	sessionHealth    hostAPISessionHealthReader
-	wakeEvents       hostAPIHeartbeatWakeEventReader
-	capChecker       *CapabilityChecker
-	limiter          *hostAPIRateLimiter
-	viewLimiter      *hostAPIRateLimiter
-	automationGetter func() HostAPIAutomationManager
-	resourceTrigger  func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
-	now              func() time.Time
-	rateLimit        int
-	rateBurst        int
-	clarify          *hostAPIClarifyRuntime
-	verdictMu        sync.Mutex
-	verdictActive    map[string]int
+	sessions              hostAPISessionManager
+	children              hostAPISessionChildren
+	childCreateMu         [32]sync.Mutex
+	automation            HostAPIAutomationManager
+	loopExecutions        execution.Reader
+	observer              hostAPIObserver
+	skills                hostAPISkillsRegistry
+	modelCatalog          hostAPIModelCatalogService
+	loopRuns              hostAPILoopRunReader
+	workspaces            workspacepkg.RuntimeResolver
+	managedWorktrees      hostAPIWorktreeService
+	worktreeSessions      hostAPIWorktreeSessionReader
+	profiles              hostAPIProfileReader
+	resourceStore         resources.RawStore
+	resourceCodecs        *resources.CodecRegistry
+	soulAuthoring         hostAPISoulAuthoringService
+	soulRefresher         hostAPISoulRefresher
+	heartbeatAuthor       hostAPIHeartbeatAuthoringService
+	heartbeatStatus       hostAPIHeartbeatStatusService
+	heartbeatWake         hostAPIHeartbeatWakeService
+	views                 cmdpalette.ViewService
+	panelBadge            PanelBadgeWriter
+	assets                hostAPIAssetStorage
+	viewPatches           ViewPatchPublisher
+	sessionHealth         hostAPISessionHealthReader
+	wakeEvents            hostAPIHeartbeatWakeEventReader
+	capChecker            *CapabilityChecker
+	limiter               *hostAPIRateLimiter
+	viewLimiter           *hostAPIRateLimiter
+	automationGetter      func() HostAPIAutomationManager
+	resourceTrigger       func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
+	now                   func() time.Time
+	rateLimit             int
+	rateBurst             int
+	workspaceRateScopes   map[string]struct{}
+	clarifyBroker         toolspkg.ClarifyBroker
+	toolInvocations       hostAPIToolInvocations
+	archiveProcesses      hostAPIArchiveProcesses
+	archiveCaptureStore   HostAPIArchiveCaptureStore
+	archiveCleanupTimeout time.Duration
+	rateMaintenance       hostAPIRateMaintenance
+	verdictMu             sync.Mutex
+	verdictActive         map[string]int
 	// verdictPolicy validates and narrows the requested verdict runtime against
 	// the agent/workspace policy. Nil keeps the host's historical behavior.
 	verdictPolicy func(context.Context, *session.CreateOpts, string) error
@@ -206,12 +213,6 @@ type hostAPIObserver interface {
 	QueryTokenStats(ctx context.Context, query store.TokenStatsQuery) ([]store.TokenStats, error)
 	Health(ctx context.Context) (observepkg.Health, error)
 	QueryEvents(ctx context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error)
-	QueryTaskDashboard(ctx context.Context, query observepkg.TaskDashboardQuery) (observepkg.TaskDashboardView, error)
-	QueryTaskInbox(
-		ctx context.Context,
-		query observepkg.TaskInboxQuery,
-		actor taskpkg.ActorIdentity,
-	) (observepkg.TaskInboxView, error)
 }
 
 // HostAPIAutomationManager is the automation surface exposed to the extension Host API.
@@ -243,80 +244,6 @@ type HostAPIAutomationManager interface {
 		ctx context.Context,
 		request automationpkg.ExtensionTriggerRequest,
 	) (automationpkg.TriggerResult, error)
-}
-
-type hostAPITaskManager interface {
-	ListTaskCatalog(
-		ctx context.Context,
-		query taskpkg.CatalogQuery,
-		actor taskpkg.ActorContext,
-	) (taskpkg.CatalogPage, error)
-	GetTask(ctx context.Context, id string, actor taskpkg.ActorContext) (*taskpkg.View, error)
-	Timeline(
-		ctx context.Context,
-		taskID string,
-		query taskpkg.TimelineQuery,
-		actor taskpkg.ActorContext,
-	) ([]taskpkg.TimelineItem, error)
-	Tree(ctx context.Context, taskID string, actor taskpkg.ActorContext) (*taskpkg.TreeView, error)
-	RunDetail(ctx context.Context, runID string, actor taskpkg.ActorContext) (*taskpkg.RunDetailView, error)
-	ReadTaskRunResult(
-		ctx context.Context,
-		runID string,
-		offset int64,
-		limit int64,
-		actor taskpkg.ActorContext,
-	) (taskpkg.RunResultPage, error)
-	ListTaskRuns(
-		ctx context.Context,
-		taskID string,
-		query taskpkg.RunQuery,
-		actor taskpkg.ActorContext,
-	) ([]taskpkg.Run, error)
-	CreateTask(ctx context.Context, spec taskpkg.CreateTask, actor taskpkg.ActorContext) (*taskpkg.Task, error)
-	UpdateTask(
-		ctx context.Context,
-		id string,
-		patch taskpkg.Patch,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Task, error)
-	CancelTask(
-		ctx context.Context,
-		id string,
-		req taskpkg.CancelTask,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Task, error)
-	EnqueueRun(ctx context.Context, spec taskpkg.EnqueueRun, actor taskpkg.ActorContext) (*taskpkg.Run, error)
-	StartRun(
-		ctx context.Context,
-		runID string,
-		req taskpkg.StartRun,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	AttachRunSession(
-		ctx context.Context,
-		runID string,
-		sessionID string,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	CompleteRun(
-		ctx context.Context,
-		runID string,
-		result taskpkg.RunResult,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	FailRun(
-		ctx context.Context,
-		runID string,
-		failure taskpkg.RunFailure,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	CancelRun(
-		ctx context.Context,
-		runID string,
-		req taskpkg.CancelRun,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
 }
 
 type hostAPISkillsRegistry interface {

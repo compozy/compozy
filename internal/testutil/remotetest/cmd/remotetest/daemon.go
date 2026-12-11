@@ -21,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 	"github.com/compozy/compozy/internal/version"
+	"github.com/zalando/go-keyring"
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 	releaseEnv        = "COMPOZY_TEST_SSH_RELEASE"
 	trustEnv          = "COMPOZY_TEST_SSH_TRUST_ROOT"
 	signInRequiredEnv = "COMPOZY_TEST_SIGN_IN_REQUIRED"
+	moveLoopbackEnv   = "COMPOZY_TEST_MOVE_LOOPBACK"
 )
 
 type daemonInstance struct {
@@ -136,7 +138,12 @@ func waitForDaemon(f *fixture, d daemonInstance, cmd *exec.Cmd, done <-chan erro
 	})
 }
 
+const demoKeyringEnv = "COMPOZY_DEMO_MEMORY_KEYRING"
+
 func runDaemon(ctx context.Context) error {
+	if os.Getenv(demoKeyringEnv) == "1" {
+		keyring.MockInit()
+	}
 	defer version.OverrideVersionForTesting(remotetest.SSHFixtureVersion)()
 	options := []daemon.Option{daemon.WithCompozyExecutableResolver(func() (string, error) {
 		return exec.LookPath(os.Getenv(daemonBinaryEnv))
@@ -155,6 +162,10 @@ func runDaemon(ctx context.Context) error {
 		}
 		defer transport.CloseIdleConnections()
 		options = append(options, daemon.WithHostedRouteTransport(transport))
+	}
+	if os.Getenv(moveLoopbackEnv) == "1" {
+		// The session move lab serves its Git origin over loopback HTTP.
+		options = append(options, daemon.WithMoveLoopbackHTTP())
 	}
 	if os.Getenv(signInRequiredEnv) == "1" {
 		options = append(options, daemon.WithAccountOptions(account.WithSignInRequired(true)))

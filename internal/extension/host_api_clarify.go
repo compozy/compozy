@@ -2,15 +2,13 @@ package extensionpkg
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
-	"sync"
-
-	"uuid"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
@@ -19,79 +17,11 @@ import (
 
 const hostAPIClarifyAskPath = "clarify/ask"
 
-type hostAPIClarifyRuntime struct {
-	broker      toolspkg.ClarifyBroker
-	mu          sync.Mutex
-	invocations map[string]hostAPIClarifyInvocation
-	newID       func() string
-}
-
-type hostAPIClarifyInvocation struct {
-	extensionName string
-	sessionID     string
-	callContext   context.Context
-}
-
-// WithHostAPIClarify injects the shared broker and active-call correlation runtime.
+// WithHostAPIClarify injects the shared clarification broker.
 func WithHostAPIClarify(broker toolspkg.ClarifyBroker) HostAPIOption {
 	return func(handler *HostAPIHandler) {
-		if broker == nil {
-			return
-		}
-		handler.clarify = &hostAPIClarifyRuntime{
-			broker:      broker,
-			invocations: make(map[string]hostAPIClarifyInvocation),
-			newID:       func() string { return uuid.NewV4().String() },
-		}
+		handler.clarifyBroker = broker
 	}
-}
-
-// BeginExtensionToolCall binds one opaque invocation ID to the active extension session.
-func (h *HostAPIHandler) BeginExtensionToolCall(
-	ctx context.Context,
-	extensionName string,
-	sessionID string,
-) (string, func(), error) {
-	if h == nil || h.clarify == nil {
-		return "", func() {}, nil
-	}
-	if ctx == nil {
-		return "", nil, errors.New("extension: tool call context is required")
-	}
-	if err := ctx.Err(); err != nil {
-		return "", nil, err
-	}
-	extensionName = strings.TrimSpace(extensionName)
-	sessionID = strings.TrimSpace(sessionID)
-	if extensionName == "" || sessionID == "" {
-		return "", func() {}, nil
-	}
-
-	runtime := h.clarify
-	invocationID := strings.TrimSpace(runtime.newID())
-	if invocationID == "" {
-		return "", nil, errors.New("extension: clarification invocation ID is required")
-	}
-	callContext, cancelCall := context.WithCancel(ctx)
-	runtime.mu.Lock()
-	if _, exists := runtime.invocations[invocationID]; exists {
-		runtime.mu.Unlock()
-		cancelCall()
-		return "", nil, fmt.Errorf("extension: duplicate clarification invocation ID %q", invocationID)
-	}
-	runtime.invocations[invocationID] = hostAPIClarifyInvocation{
-		extensionName: extensionName,
-		sessionID:     sessionID,
-		callContext:   callContext,
-	}
-	runtime.mu.Unlock()
-
-	return invocationID, sync.OnceFunc(func() {
-		runtime.mu.Lock()
-		delete(runtime.invocations, invocationID)
-		runtime.mu.Unlock()
-		cancelCall()
-	}), nil
 }
 
 func registerHostAPIClarifyMethodHandler(
@@ -105,7 +35,7 @@ func (h *HostAPIHandler) handleClarifyAsk(
 	ctx context.Context,
 	raw json.RawMessage,
 ) (any, error) {
-	if h.clarify == nil || h.clarify.broker == nil {
+	if h.clarifyBroker == nil {
 		return nil, unavailableRPCError(errors.New("extension: clarification broker is not configured"))
 	}
 	if h.sessions == nil {
@@ -116,25 +46,26 @@ func (h *HostAPIHandler) handleClarifyAsk(
 	if err := decodeStrictClarifyParams(raw, &params); err != nil {
 		return nil, err
 	}
-	invocation, ok := h.clarifyInvocation(ctx, params.InvocationID)
-	if !ok {
+	invocation, ok := h.activeToolInvocation(ctx, params.InvocationID)
+	sessionID := cmp.Or(invocation.sessionID, invocation.subjectSessionID)
+	if !ok || sessionID == "" {
 		return nil, notFoundRPCError(
 			"tool invocation",
 			params.InvocationID,
 			errors.New("extension: active tool invocation not found"),
 		)
 	}
-	info, err := h.sessions.Status(ctx, invocation.sessionID)
+	info, err := h.sessions.Status(ctx, sessionID)
 	if err != nil {
 		if errors.Is(err, session.ErrSessionNotFound) {
-			return nil, notFoundRPCError("session", invocation.sessionID, err)
+			return nil, notFoundRPCError("session", sessionID, err)
 		}
 		return nil, unavailableRPCError(err)
 	}
 	if info == nil || info.State != session.StateActive {
 		return nil, unavailableRPCError(fmt.Errorf(
 			"extension: session %q is not active",
-			invocation.sessionID,
+			sessionID,
 		))
 	}
 	question, err := (toolspkg.ClarifyQuestion{
@@ -150,7 +81,7 @@ func (h *HostAPIHandler) handleClarifyAsk(
 		stopCallCancellation()
 		cancelAsk()
 	}()
-	answer, err := h.clarify.broker.Ask(askCtx, toolspkg.Scope{
+	answer, err := h.clarifyBroker.Ask(askCtx, toolspkg.Scope{
 		WorkspaceID: strings.TrimSpace(info.WorkspaceID),
 		SessionID:   strings.TrimSpace(info.ID),
 		AgentName:   strings.TrimSpace(info.AgentName),
@@ -159,27 +90,6 @@ func (h *HostAPIHandler) handleClarifyAsk(
 		return nil, clarifyHostAPIRPCError(err)
 	}
 	return answer, nil
-}
-
-func (h *HostAPIHandler) clarifyInvocation(
-	ctx context.Context,
-	invocationID string,
-) (hostAPIClarifyInvocation, bool) {
-	if h == nil || h.clarify == nil || ctx == nil {
-		return hostAPIClarifyInvocation{}, false
-	}
-	invocationID = strings.TrimSpace(invocationID)
-	if invocationID == "" {
-		return hostAPIClarifyInvocation{}, false
-	}
-	extensionName := hostAPIExtensionNameFromContext(ctx)
-	h.clarify.mu.Lock()
-	invocation, ok := h.clarify.invocations[invocationID]
-	h.clarify.mu.Unlock()
-	if !ok || invocation.extensionName != extensionName {
-		return hostAPIClarifyInvocation{}, false
-	}
-	return invocation, true
 }
 
 func decodeStrictClarifyParams(raw json.RawMessage, target *extensioncontract.ClarifyAskParams) error {

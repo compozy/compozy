@@ -21,9 +21,9 @@ import { filesKeys } from "@/systems/files";
 
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
+import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
   requestSessionReviewChanges,
-  sessionReviewPanelStore,
   useSessionReviewPanelState,
 } from "../use-session-review-panel-state";
 import {
@@ -1428,7 +1428,7 @@ describe("useSessionCatalogStreams", () => {
     unmount();
   });
 
-  it("Should route each named attention event to its handler exactly once (UT-078, UT-083)", () => {
+  it("Should route each named attention event to its handler exactly once (UT-078, UT-083, #2141)", () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const sources: FakeCatalogEventSource[] = [];
@@ -1439,6 +1439,7 @@ describe("useSessionCatalogStreams", () => {
     };
     const onAttentionEdge = vi.fn();
     const onOperatorNotification = vi.fn();
+    const onMCPAuthGrantRejected = vi.fn();
     const alpha = { id: "ws_alpha" };
     const { unmount } = renderHook(
       () =>
@@ -1446,6 +1447,7 @@ describe("useSessionCatalogStreams", () => {
           eventSourceFactory: factory,
           onAttentionEdge,
           onOperatorNotification,
+          onMCPAuthGrantRejected,
         }),
       { wrapper: wrapper(queryClient) }
     );
@@ -1466,14 +1468,31 @@ describe("useSessionCatalogStreams", () => {
       body: "3 findings",
       at: "2026-07-13T12:05:00Z",
     };
+    // An ended MCP sign-in names no session.
+    const mcpAuth = {
+      occurrence_id: "mcp_occ_1",
+      profile_id: "00000000000000000000000000",
+      profile_name: "default",
+      workspace_id: "",
+      title: "linear sign-in ended",
+      body: "The provider ended this sign-in for manual (HTTP 400 invalid_grant). Sign in again.",
+      at: "2026-07-13T12:06:00Z",
+      mcp_auth: {
+        target: { server_name: "linear", owner: "manual", scope: "user" },
+        http_status: 400,
+        oauth_error: "invalid_grant",
+      },
+    };
 
     act(() => {
       sources[0]?.emit("session_attention_changed", edge);
       sources[0]?.emit("operator_notification", notification);
+      sources[0]?.emit("mcp_auth_grant_rejected", mcpAuth);
     });
 
     expect(onAttentionEdge).toHaveBeenCalledExactlyOnceWith(edge);
     expect(onOperatorNotification).toHaveBeenCalledExactlyOnceWith(notification);
+    expect(onMCPAuthGrantRejected).toHaveBeenCalledExactlyOnceWith(mcpAuth);
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists(alpha.id) }),
       { cancelRefetch: false }
@@ -1503,13 +1522,16 @@ describe("useSessionCatalogStreams", () => {
     act(() => {
       sources[0]?.emit("session_attention_changed", { session_id: "sess_alpha" });
       sources[0]?.emit("operator_notification", { notification_id: "ntf_2" });
+      sources[0]?.emit("mcp_auth_grant_rejected", { ...mcpAuth, mcp_auth: undefined });
     });
     expect(onAttentionEdge).toHaveBeenCalledTimes(2);
     expect(onOperatorNotification).toHaveBeenCalledTimes(2);
+    expect(onMCPAuthGrantRejected).toHaveBeenCalledOnce();
 
     unmount();
     expect(sources[0]?.listeners.get("session_attention_changed")?.size ?? 0).toBe(0);
     expect(sources[0]?.listeners.get("operator_notification")?.size ?? 0).toBe(0);
+    expect(sources[0]?.listeners.get("mcp_auth_grant_rejected")?.size ?? 0).toBe(0);
   });
 
   it("Should keep handler identity out of the connection lifetime (UT-078)", () => {
@@ -1674,7 +1696,7 @@ describe("useSessionCatalogStreams", () => {
     }
     vi.mocked(fetchSession).mockResolvedValue(sessionWithState("active"));
     requestSessionReviewChanges(SESSION_ID, { path: "a.ts" });
-    sessionReviewPanelStore.trigger.changesPreferenceChanged({
+    sessionRightRegionStore.trigger.reviewPreferenceChanged({
       sessionId: SESSION_ID,
       patch: { base: "origin/old" },
     });

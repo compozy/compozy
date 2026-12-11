@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -24,7 +25,6 @@ import (
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -55,7 +55,6 @@ func TestNewHonorsOptionsAndDefaults(t *testing.T) {
 		WithNow(now),
 		WithPollInterval(25*time.Millisecond),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithAgentLoader(customLoader),
@@ -107,7 +106,6 @@ func TestNewWithHomePathsRealignsDefaultConfig(t *testing.T) {
 		server, err := New(
 			WithHomePaths(homePaths),
 			WithSessionManager(&stubSessionManager{}),
-			WithTaskService(&stubTaskManager{}),
 			WithObserver(stubObserver{}),
 			WithWorkspaceResolver(stubWorkspaceService{}),
 		)
@@ -120,7 +118,7 @@ func TestNewWithHomePathsRealignsDefaultConfig(t *testing.T) {
 	})
 }
 
-func TestNewRequiresSessionManagerTaskServiceObserverAndWorkspaceResolver(t *testing.T) {
+func TestNewRequiresSessionManagerObserverAndWorkspaceResolver(t *testing.T) {
 	t.Parallel()
 
 	homePaths := newTestHomePaths(t)
@@ -128,20 +126,15 @@ func TestNewRequiresSessionManagerTaskServiceObserverAndWorkspaceResolver(t *tes
 	if _, err := New(WithHomePaths(homePaths), WithObserver(stubObserver{})); err == nil {
 		t.Fatal("New() without session manager error = nil, want non-nil")
 	}
-	if _, err := New(WithHomePaths(homePaths), WithSessionManager(&stubSessionManager{})); err == nil {
-		t.Fatal("New() without task service error = nil, want non-nil")
-	}
 	if _, err := New(
 		WithHomePaths(homePaths),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 	); err == nil {
 		t.Fatal("New() without observer error = nil, want non-nil")
 	}
 	if _, err := New(
 		WithHomePaths(homePaths),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 	); err == nil {
 		t.Fatal("New() without workspace resolver error = nil, want non-nil")
@@ -155,7 +148,6 @@ func TestNewRejectsResourceAuthWithoutResourceService(t *testing.T) {
 	_, err := New(
 		WithHomePaths(homePaths),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithResourceOperatorAuth(func(*gin.Context) {}),
@@ -182,7 +174,6 @@ func TestServerStartAndShutdownServeRequests(t *testing.T) {
 		WithSessionManager(&stubSessionManager{
 			ListAllFn: func(context.Context) ([]*session.Info, error) { return nil, nil },
 		}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{
 			HealthFn: func(context.Context) (observe.Health, error) { return observe.Health{Status: "ok"}, nil },
 		}),
@@ -277,7 +268,6 @@ func TestServerStartRejectsNilContextAndDuplicateStart(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 	)
@@ -567,7 +557,7 @@ func TestLoopbackServerAllowsSettingsAndExtensionMutations(t *testing.T) {
 		enablementName string
 	)
 	extensionService := &stubExtensionService{
-		InstallFn: func(_ context.Context, req contract.InstallExtensionRequest, _ taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+		InstallFn: func(_ context.Context, req contract.InstallExtensionRequest, _ actorpkg.Context) (contract.ExtensionPayload, error) {
 			installedReq = req
 			return contract.ExtensionPayload{Name: "demo", State: "registered"}, nil
 		},
@@ -575,7 +565,7 @@ func TestLoopbackServerAllowsSettingsAndExtensionMutations(t *testing.T) {
 			_ context.Context,
 			name string,
 			req contract.SetExtensionEnablementRequest,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionEnablementPayload, error) {
 			enablementName = name
 			enablementReq = req
@@ -590,7 +580,6 @@ func TestLoopbackServerAllowsSettingsAndExtensionMutations(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithSettingsService(settingsService),
@@ -765,7 +754,6 @@ func TestLoopbackServerRejectsMismatchedSettingsItemNames(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithSettingsService(&stubSettingsService{}),
@@ -857,11 +845,10 @@ func TestLoopbackServerMapsDuplicateExtensionInstallToConflict(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithExtensionService(&stubExtensionService{
-			InstallFn: func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+			InstallFn: func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error) {
 				return contract.ExtensionPayload{}, extensionpkg.ErrExtensionExists
 			},
 		}),
@@ -912,7 +899,7 @@ func TestNonLoopbackServerBlocksDaemonAPIRoutes(t *testing.T) {
 		StatusFn: func(_ context.Context, name string) (contract.ExtensionPayload, error) {
 			return contract.ExtensionPayload{Name: name, State: "registered"}, nil
 		},
-		InstallFn: func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+		InstallFn: func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error) {
 			t.Fatal("Install should not be called on non-loopback HTTP bind")
 			return contract.ExtensionPayload{}, nil
 		},
@@ -920,12 +907,12 @@ func TestNonLoopbackServerBlocksDaemonAPIRoutes(t *testing.T) {
 			context.Context,
 			string,
 			contract.EnableExtensionRequest,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionEnableResult, error) {
 			t.Fatal("Enable should not be called on non-loopback HTTP bind")
 			return contract.ExtensionEnableResult{}, nil
 		},
-		DisableFn: func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+		DisableFn: func(context.Context, string, actorpkg.Context) (contract.ExtensionPayload, error) {
 			t.Fatal("Disable should not be called on non-loopback HTTP bind")
 			return contract.ExtensionPayload{}, nil
 		},
@@ -938,7 +925,6 @@ func TestNonLoopbackServerBlocksDaemonAPIRoutes(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithSettingsService(settingsService),
@@ -1170,7 +1156,6 @@ func TestServerStartReportsListenFailure(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 	)
@@ -1191,7 +1176,6 @@ func TestServerStartReportsListenFailure(t *testing.T) {
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 	)
@@ -1325,7 +1309,6 @@ func newWindowManagerLifecycleServer(t *testing.T) *Server {
 		WithHost(cfg.HTTP.Host),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithWindowManagerProvider(apitestutil.SingleProfileWindowManagers{Manager: manager}),
@@ -1411,7 +1394,6 @@ func newLifecycleServer(t *testing.T, entered chan<- struct{}, release <-chan st
 		WithPort(cfg.HTTP.Port),
 		WithLogger(discardLogger()),
 		WithSessionManager(&stubSessionManager{}),
-		WithTaskService(&stubTaskManager{}),
 		WithObserver(stubObserver{}),
 		WithWorkspaceResolver(stubWorkspaceService{}),
 		WithEngine(engine),

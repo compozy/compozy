@@ -33,7 +33,7 @@ function win(id: string, app: OsWindow["app"]): OsWindow {
 }
 
 const WINDOWS: Record<string, OsWindow> = {
-  "w-tasks": win("w-tasks", "tasks"),
+  "w-dashboard": win("w-dashboard", "dashboard"),
   "w-agents": win("w-agents", "agents"),
   "w-loops": win("w-loops", "loops"),
 };
@@ -44,7 +44,7 @@ const ROOT: LayoutNode = {
   axis: "horizontal",
   weights: [0.6, 0.4],
   children: [
-    { id: "leaf:w-tasks", kind: "leaf", windowId: "w-tasks" },
+    { id: "leaf:w-dashboard", kind: "leaf", windowId: "w-dashboard" },
     {
       id: "split:right",
       kind: "split",

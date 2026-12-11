@@ -195,6 +195,15 @@ func resolveWriteTarget(
 type OverlayEditor struct {
 	content []byte
 	source  string
+	scope   WriteScope
+}
+
+func (e *OverlayEditor) guardSessionMoveScope(path []string) error {
+	if e.scope != "" && e.scope != WriteScopeUser && len(path) >= 2 &&
+		path[0] == sessionConfigKey && path[1] == sessionMoveConfigKey {
+		return errors.New("config: session.move must be set in user config")
+	}
+	return nil
 }
 
 // SetValue updates or creates one scalar or array value at the provided path.
@@ -206,6 +215,9 @@ func (e *OverlayEditor) SetValue(path []string, value any) error {
 		return err
 	}
 
+	if err := e.guardSessionMoveScope(cleanPath); err != nil {
+		return err
+	}
 	normalized, err := normalizeTOMLValue(value)
 	if err != nil {
 		return fmt.Errorf("config: set TOML value %q: %w", strings.Join(cleanPath, "."), err)
@@ -226,6 +238,16 @@ func (e *OverlayEditor) SetValue(path []string, value any) error {
 func (e *OverlayEditor) SetTable(path []string, values map[string]any) error {
 	cleanPath, err := normalizeMutationPath(path)
 	if err != nil {
+		return err
+	}
+	if len(cleanPath) == 1 && cleanPath[0] == "session" {
+		if _, setsMove := values["move"]; setsMove {
+			if err := e.guardSessionMoveScope([]string{"session", "move"}); err != nil {
+				return err
+			}
+		}
+	}
+	if err := e.guardSessionMoveScope(cleanPath); err != nil {
 		return err
 	}
 	updated, err := setTableInOverlayDocument(e.content, cleanPath, values)

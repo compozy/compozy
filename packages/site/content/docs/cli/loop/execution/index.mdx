@@ -1,0 +1,41 @@
+---
+title: "compozy loop execution"
+description: "Inspect a Loop execution"
+---
+
+## compozy loop execution
+
+Inspect a Loop execution
+
+### Options
+
+```
+  -h, --help   help for execution
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                          | Description                          |
+| ---------------------------------------------------------------- | ------------------------------------ |
+| [compozy loop execution result](/docs/cli/loop/execution/result) | Read or save a Loop execution result |
+| [compozy loop execution show](/docs/cli/loop/execution/show)     | Inspect one Loop execution           |

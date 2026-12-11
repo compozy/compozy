@@ -81,7 +81,7 @@ func seedDatabase(ctx context.Context, db *globaldb.GlobalDB, state *scenario) (
 	counts.EventSummaries = observability.eventSummaries
 	counts.TokenUsageDays = observability.tokenUsageDays
 	for _, story := range state.workspaces {
-		if err := writeSeedMarker(state.workspaceRoot(story), story.Key); err != nil {
+		if err := finishProjectFiles(ctx, state.workspaceRoot(story), story.Key); err != nil {
 			return Result{}, err
 		}
 	}
@@ -95,11 +95,6 @@ func seedDatabase(ctx context.Context, db *globaldb.GlobalDB, state *scenario) (
 func seedScenarioContent(ctx context.Context, db *globaldb.GlobalDB, state *scenario) (Counts, error) {
 	sessions := scenarioSessions(state.clock)
 	transcriptEvents, err := seedSessions(ctx, db, state, sessions)
-	if err != nil {
-		return Counts{}, err
-	}
-	tasks := scenarioTasks(state.clock)
-	taskRuns, err := seedTasks(ctx, db, state, tasks)
 	if err != nil {
 		return Counts{}, err
 	}
@@ -142,10 +137,10 @@ func seedScenarioContent(ctx context.Context, db *globaldb.GlobalDB, state *scen
 		Sessions: len(sessions) + board.sessions + alwaysOn.instances + len(automationSeeded.sessionIDs),
 		TranscriptEvents: transcriptEvents + board.transcriptEvents + alwaysOn.transcriptEvents +
 			automationSeeded.transcriptEvents,
-		Tasks: len(tasks), TaskRuns: taskRuns,
 		LoopDefinitions: loops,
-		LoopRuns:        loopCounts.runs, LoopGenerations: loopCounts.generations,
-		LoopRunEvents: loopCounts.events, GoalTurns: loopCounts.goalTurns,
+		LoopRuns:        loopCounts.runs, LoopExecutions: loopCounts.executions,
+		LoopGenerations: loopCounts.generations,
+		LoopRunEvents:   loopCounts.events, GoalTurns: loopCounts.goalTurns,
 		Worktrees:      worktrees,
 		AutomationJobs: automationJobCount(), AutomationRuns: automationRunCount(),
 		AutomationTriggers: automationTriggerCount(),
@@ -158,10 +153,6 @@ func buildResult(state *scenario, counts Counts) Result {
 	for _, story := range state.workspaces {
 		workspaceIDs = append(workspaceIDs, state.records[story.Key].ID)
 	}
-	taskIDs := make([]string, 0)
-	for _, story := range scenarioTasks(state.clock) {
-		taskIDs = append(taskIDs, story.ID)
-	}
 	return Result{
 		HomeDir:      state.paths.HomeDir,
 		DatabaseFile: state.paths.DatabaseFile,
@@ -169,7 +160,6 @@ func buildResult(state *scenario, counts Counts) Result {
 		WorkspaceIDs: workspaceIDs,
 		SessionIDs: append(append(append([]string(nil), scenarioSessionIDs...), boardSessionIDs(state.clock)...),
 			append(append(alwaysOnSessionIDs(state.clock), bundledSessionIDs()...), state.automationSessionIDs...)...),
-		TaskIDs:  taskIDs,
 		LoopName: loopLaunchReadiness, LoopNames: scenarioLoopNames(),
 		LoopRunID: loopApprovalRunID, LoopRunIDs: scenarioLoopRunIDs(),
 		AutomationJobID:  launchAutomationID,
@@ -184,7 +174,6 @@ func suggestedWebPaths() []string {
 		"/loop-runs",
 		fmt.Sprintf("/loop-runs/%s", loopApprovalRunID),
 		fmt.Sprintf("/loops/%s/editor", loopMarketRollout),
-		"/tasks?mode=dashboard",
 		fmt.Sprintf("/agents/%s/sessions/%s", agentProductLead, sessionLaunchDecisionID),
 	}
 }

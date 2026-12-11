@@ -14,6 +14,10 @@ type restartSessionManager interface {
 	ResumeInterruptedSessions(context.Context) error
 }
 
+type sessionPromptStateReader interface {
+	IsPrompting(string) bool
+}
+
 func recoverBootPendingStops(ctx context.Context, sessions SessionManager) error {
 	if recoverer, ok := sessions.(sessionPendingStopRecoverer); ok {
 		if err := recoverer.RecoverPendingStops(ctx); err != nil {

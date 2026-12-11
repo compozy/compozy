@@ -1,0 +1,600 @@
+package swarm
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+// The Swarm provider owns projections from its SQLite roster and the Host API catalog.
+func TestSwarmPanel(t *testing.T) {
+	t.Parallel()
+	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
+	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
+	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
+	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
+	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
+	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
+	t.Run("Should page the lead history selector", testPanelHistoryPages)
+	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
+	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
+	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
+	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
+	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
+	t.Run("Should keep the latest tab when selection handlers execute out of order", testPanelTabSequence)
+	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
+	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
+	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testPanelTabSequence(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	view := openActivityView(t, p, c)
+	selectTab := func(tab string, sequence int64) {
+		t.Helper()
+		err := p.panelEvent(t.Context(), sdk.PanelEvent{
+			ViewSession: "view", Seq: sequence, Args: []any{tab},
+			Name: panelEventTabSelect, Updates: &panelTestUpdates{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	selectTab(overviewTab, 2)
+	selectTab(messagesTab, 1)
+	if view.input.Tab != overviewTab {
+		t.Fatalf("delayed tab selection replaced the latest choice: %q", view.input.Tab)
+	}
+	selectTab(messagesTab, 3)
+	if view.input.Tab != messagesTab {
+		t.Fatalf("newer tab selection was ignored: %q", view.input.Tab)
+	}
+}
+
+func testPanelBoundedFeed(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(10) UNION ALL SELECT n+1 FROM history WHERE n < 2200)
+		INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+		SELECT ?, n, '2026-12-10T12:00:00Z', 'lead', 'lead', 'note', 'ordinary history' FROM history`, id)
+	applySQL(t, c.db, `UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 10`,
+		"unique indexed phrase "+strings.Repeat("世", 48*1024), id)
+	q := panelMessageQuery{search: "INDEXED phrase"}
+	got, err := readPanelMessages(t.Context(), c.db, id, q)
+	if err != nil || got.window.Total != 1 || len(got.items) != 1 || *got.items[0].Number != 10 ||
+		!strings.HasSuffix(got.items[0].Text, "…") {
+		t.Fatalf("bounded old search result = %v, items = %d, error = %v", got.window, len(got.items), err)
+	}
+	short, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
+	if err != nil || short.window.Total != 1 || len(short.items) != 1 || *short.items[0].Number != 10 {
+		t.Fatalf("short query missed an older item: %v, %v", short.window, err)
+	}
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2201, 'lead', 'lead', 'note', 'urgent uncertainty')`, id)
+	updated, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
+	if err != nil || updated.window.Total != 2 {
+		t.Fatalf("short query did not include the newly appended match: %v, %v", updated.window, err)
+	}
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2202, 'lead', 'lead', 'note', ?)`, id, "literal\x00boundary")
+	nul, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "l\x00b"})
+	if err != nil || nul.window.Total != 1 || len(nul.items) != 1 || *nul.items[0].Number != 2202 {
+		t.Fatalf("literal NUL search = %+v, %v", nul.window, err)
+	}
+	raw, err := json.Marshal(got.items)
+	if err != nil || len(raw) > panelFeedBytes {
+		t.Fatalf("feed items use %d bytes: %v", len(raw), err)
+	}
+}
+
+func testPanelHistoryPages(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n < ?)
+		INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state,
+			request_id, limit_live_members, helpers_enabled, stall_minutes)
+		SELECT 'sw-past-' || n, ?, ?, 'Past objective', 'Past title', 'finished', 'past-' || n, 8, 1, 5 FROM history`,
+		panelHistoryPageSize, c.workspace, c.caller.SessionID)
+	first, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 0)
+	if err != nil || len(first) != panelHistoryPageSize+1 || first[len(first)-1].ID != panelHistoryOlder {
+		t.Fatalf("first history page = %v, %v", first, err)
+	}
+	second, err := panelHistory(t.Context(), c.db, c.caller.SessionID, panelHistoryPageSize)
+	if err != nil || len(second) != 2 || second[0].ID != panelHistoryNewer ||
+		slices.ContainsFunc(first, func(item contracts.PanelFilter) bool { return item.ID == second[1].ID }) {
+		t.Fatalf("second history page = %v, %v", second, err)
+	}
+	empty, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 2*panelHistoryPageSize)
+	if err != nil || len(empty) != 1 || empty[0].ID != panelHistoryNewer {
+		t.Fatalf("an empty older page hid the return control: %v, %v", empty, err)
+	}
+}
+
+func testPanelBudget(t *testing.T) {
+	t.Parallel()
+	large := panel.Text(contracts.PanelBlock{Text: strings.Repeat("x", 80*1024)})
+	overview := panel.Text(contracts.PanelBlock{Text: "Current status"})
+	tree := panel.New(panel.Header(contracts.PanelBlock{ID: "swarm", Title: "Swarm"}), panel.Tabs(
+		panel.Tab(overviewTab, "Overview", overview),
+		panel.Tab(progressTab, "Progress", large),
+		panel.Tab(activityTab, "Activity", large),
+		panel.Tab(membersTab, "Members", large),
+		panel.Tab(messagesTab, "Messages", large),
+	))
+	for _, limit := range []int{panelLiveTreeBudget, panelReadTreeBudget} {
+		bounded, err := limitSwarmPanel(tree, limit, progressTab)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fits, err := panelFitsBudget(bounded, limit); !fits || err != nil {
+			t.Fatalf("reduced tree exceeds %d bytes: %v", limit, err)
+		}
+		if panelTabWasReduced(bounded, progressTab) || panelTabWasReduced(bounded, overviewTab) ||
+			!panelTabWasReduced(bounded, activityTab) {
+			t.Fatal("the reduced tree must prioritize the selected tab and keep the overview")
+		}
+	}
+}
+
+func testPanelSharedRefresh(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	updates := []*panelTestUpdates{{}, {}}
+	for index, sink := range updates {
+		_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+			ViewSession: string(rune('a' + index)), Session: sdk.PanelSessionContext{ID: lead.ID}, Updates: sink,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	requirePost(t, c, postInput{Text: "Shared refresh update", RequestID: "shared-refresh"})
+	reads, usageReads := 0, 0
+	host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		reads++
+		return contracts.SessionsAnnotatedListResult{
+			Sessions: []contracts.AnnotatedSessionSummary{lead},
+			Complete: true,
+		}, nil
+	}
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsUsageSummary {
+			usageReads++
+			return true, nil
+		}
+		return false, nil
+	}
+	for range 40 {
+		p.queuePanelRefresh(c.workspace)
+	}
+	p.runBackgroundBatch(t.Context(), host)
+	if reads != 1 || usageReads != 1 || updates[0].patchCalls != 1 || updates[1].patchCalls != 1 {
+		t.Fatalf("refresh read catalog %d times and usage %d times, updated %d and %d views",
+			reads, usageReads, updates[0].patchCalls, updates[1].patchCalls)
+	}
+	p.queuePanelRefresh(c.workspace)
+	p.runBackgroundBatch(t.Context(), host)
+	if usageReads != 1 {
+		t.Fatalf("unchanged turns caused %d usage reads", usageReads)
+	}
+}
+
+func testPanelPatchRecovery(t *testing.T) {
+	t.Parallel()
+	initial := panel.New(panel.Text(contracts.PanelBlock{Text: "initial"}))
+	next := panel.New(panel.Text(contracts.PanelBlock{Text: "updated"}))
+	view := swarmPanelView{tree: initial}
+	updates := &panelTestUpdates{patchErr: errInterrupted}
+	if err := view.patchTree(t.Context(), next, updates); !errors.Is(err, errInterrupted) {
+		t.Fatalf("ambiguous patch error = %v", err)
+	}
+	if !reflect.DeepEqual(view.tree, initial) {
+		t.Fatal("the failed patch committed the new local tree")
+	}
+	if err := view.patchTree(t.Context(), next, updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates.patchCalls != 1 || !reflect.DeepEqual(updates.reset, next) || !reflect.DeepEqual(view.tree, next) {
+		t.Fatalf("patch recovery sent %d incremental patches and reset %+v", updates.patchCalls, updates.reset)
+	}
+}
+
+func testPanelPatchBackpressure(t *testing.T) {
+	t.Parallel()
+	initial := panel.New(panel.Text(contracts.PanelBlock{Text: "initial"}))
+	next := panel.New(panel.Text(contracts.PanelBlock{Text: "filtered results"}))
+	view := swarmPanelView{tree: initial}
+	updates := &panelTestUpdates{patchOnce: sdk.NewRPCError(extensioncontract.HostAPIRateLimitedCode,
+		"Rate limited", details{"retry_after_ms": 1})}
+	if err := view.patchTree(t.Context(), next, updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates.patchCalls != 2 || !reflect.DeepEqual(updates.firstPatch, updates.patch) ||
+		!reflect.DeepEqual(view.tree, next) || view.needsReset {
+		t.Fatalf("foreground patch did not recover in order: calls=%d reset=%v", updates.patchCalls, view.needsReset)
+	}
+}
+
+func testPanelAttention(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id, assignment_title)
+		VALUES (?, 'schema', 'member', 'live', 'sess-schema', 'Plan schema'),
+			(?, 'web', 'member', 'live', 'sess-web', 'Update web'),
+			(?, 'bad', 'member', 'add_failed', NULL, 'Update docs')`, id, id, id)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "working")
+	api := snapshot(id, "sess-api", roleMember, "api", "idle")
+	api.Pending.Questions = 1
+	rows := []contracts.AnnotatedSessionSummary{
+		lead, api, snapshot(id, "sess-schema", roleMember, "schema", "working"),
+		snapshot(id, "sess-web", roleMember, "web", "idle"),
+	}
+	setReconcileCatalog(t, host, rows...)
+	badges := capturePanelBadges(host)
+	catalog, err := annotatedSessions(t.Context(), c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.refreshPanelBadges(t.Context(), c, catalog)
+
+	in := panelReadInput{SessionID: lead.ID}
+	c.sessionID, c.caller = lead.ID, sdk.ToolCaller{Kind: "daemon"}
+	source, err := panelRead(t.Context(), c, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+		ViewSession: "view", Session: sdk.PanelSessionContext{ID: lead.ID},
+	})
+	if err != nil || !reflect.DeepEqual(source.Tree, &open) {
+		t.Fatalf("open and read differ: open = %+v, read = %+v, error = %v", open, source.Tree, err)
+	}
+	requireReconciliation(t, p, c, time.Now())
+	status, err := status(t.Context(), c, statusInput{SwarmID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPanelAttention(t, open, status, badges[lead.ID])
+}
+
+func assertPanelAttention(t *testing.T, tree contracts.Panel, status statusResult, badge contracts.PanelsBadgeParams) {
+	t.Helper()
+	metrics := tree.Header.Metrics
+	index := slices.IndexFunc(metrics, func(metric contracts.PanelMetric) bool { return metric.Label == "Needs you" })
+	if index < 0 || string(metrics[index].Value) != "2" || status.Counts.NeedsOperator != 2 ||
+		badge.Count != 2 || badge.Tone != "attention" || !badge.OpenOnce {
+		t.Fatalf("metrics = %+v; status = %+v; badge = %+v", metrics, status.Counts, badge)
+	}
+	tab := tree.Tabs[0]
+	attention := tab.Blocks[0]
+	if tab.Badge == nil || *tab.Badge != 2 || attention.Type != "attention" ||
+		!slices.Equal(attention.Sessions, []string{"sess-api"}) ||
+		len(attention.Items) != 1 || attention.Items[0].ID != "add-bad" {
+		t.Fatalf("Overview = %+v; attention = %+v", tab, attention)
+	}
+}
+
+func testPanelHistory(t *testing.T) {
+	t.Parallel()
+	p, c, host := newTestSwarm(t)
+	old := startTestSwarm(t, p, c)
+	operator := c
+	operator.caller, operator.subject = sdk.ToolCaller{Kind: "human"}, c.caller.SessionID
+	in := panelReadInput{SessionID: c.caller.SessionID}
+	only, err := panelRead(t.Context(), operator, in)
+	if err != nil || len(only.Tree.Header.Filters) != 0 {
+		t.Fatalf("one swarm read = %+v, %v", only.Tree, err)
+	}
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Billing migrated."}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := p.start(t.Context(), c, startInput{RequestID: "new", Objective: "Reconcile receipts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := panelRead(t.Context(), operator, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPanelHistory(t, active.Tree.Header, current.SwarmID, old.SwarmID)
+	in.SwarmID = old.SwarmID
+	previous, err := panelRead(t.Context(), operator, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := previous.Tree.Header
+	if header.State.Word != "Finished" || header.Subtitle != "Billing migrated." ||
+		len(header.Actions) != 0 || len(header.Menu) != 0 ||
+		slices.ContainsFunc(header.Blocks, func(block contracts.PanelBlock) bool { return block.Submit != nil }) {
+		t.Fatalf("finished header = %+v", header)
+	}
+
+	in.SessionID = "unrelated-session"
+	_, err = panelRead(t.Context(), operator, in)
+	wantCode(t, err, "swarm_not_found")
+	badges := capturePanelBadges(host)
+	catalog, err := annotatedSessions(t.Context(), c, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.refreshPanelBadges(t.Context(), c, catalog)
+	if badges[operator.subject].OpenOnce {
+		t.Fatal("starting a later swarm requested another auto-open")
+	}
+}
+
+func assertPanelHistory(t *testing.T, header *contracts.PanelBlock, current, old string) {
+	t.Helper()
+	if len(header.Filters) != 2 || header.ID != current ||
+		header.Filters[0] != (contracts.PanelFilter{ID: current, Label: "Reconcile receipts"}) ||
+		header.Filters[1].ID != old {
+		t.Fatalf("selector = %+v for %s, want %s followed by %s", header.Filters, header.ID, current, old)
+	}
+	title, date, found := strings.Cut(header.Filters[1].Label, " · ")
+	if !found || title != "Migrate billing" {
+		t.Fatalf("previous swarm label = %q", header.Filters[1].Label)
+	}
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		t.Fatalf("previous swarm date = %q, %v", date, err)
+	}
+}
+
+func capturePanelBadges(host *testHost) map[string]contracts.PanelsBadgeParams {
+	badges := make(map[string]contracts.PanelsBadgeParams)
+	previous := host.onRequest
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method == sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge) {
+			badge := in.(contracts.PanelsBadgeParams)
+			badges[badge.SessionID] = badge
+			return true, nil
+		}
+		if previous != nil {
+			return previous(method, in, out)
+		}
+		return false, nil
+	}
+	return badges
+}
+
+func testPanelMessagesAndMembers(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'ui', 'member', 'live', 'sess-ui'), (?, 'db', 'member', 'live', 'sess-db')`, id, id)
+	applySQL(t, c.db, `WITH RECURSIVE previous(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM previous WHERE n<82)
+		INSERT INTO members (swarm_id, name, kind, state) SELECT ?, 'old-' || n, 'member', 'retired' FROM previous`, id)
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM history WHERE n<300)
+		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		SELECT ?, n, 'api', 'member', 'note', 'A message' FROM history`, id)
+	setReconcileCatalog(t, host,
+		snapshot(id, "sess-lead", roleLead, roleLead, "working"),
+		snapshot(id, "sess-api", roleMember, "api", "working"),
+		snapshot(id, "sess-ui", roleMember, "ui", "idle"),
+		snapshot(id, "sess-db", roleMember, "db", "idle"))
+
+	updates := &panelTestUpdates{}
+	tree, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+		ViewSession: "volume", Session: sdk.PanelSessionContext{ID: "sess-lead"}, Updates: updates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertVolumeRoster(t, tree)
+	feed := messagesBlock(tree)
+	if feed == nil || !feed.Rail || len(feed.Items) != 200 || !feed.Window.HasEarlier || feed.Window.Last != 300 {
+		t.Fatalf("latest feed = %+v", feed)
+	}
+
+	err = p.panelEvent(t.Context(), sdk.PanelEvent{
+		ViewSession: "volume", Args: []any{
+			map[string]any{"block": messagesFeed, "first": 1, "last": 50},
+		},
+		Name: "range", Updates: updates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updates.collection.Block != "" || updates.patchCalls != 1 {
+		t.Fatalf(
+			"range published collection %q and %d patches, want one patch",
+			updates.collection.Block,
+			updates.patchCalls,
+		)
+	}
+	assertMessageRangePatch(t, updates.patch)
+}
+
+func assertMessageRangePatch(t *testing.T, ops []contracts.PatchOp) {
+	t.Helper()
+	var result contracts.PanelBlock
+	for _, op := range ops {
+		var dest any
+		switch {
+		case strings.HasSuffix(op.Path, "/window"):
+			dest = &result.Window
+		case strings.HasSuffix(op.Path, "/items"):
+			dest = &result.Items
+		case strings.HasSuffix(op.Path, "/label"):
+			dest = &result.Label
+		default:
+			t.Fatalf("unexpected range patch path %q", op.Path)
+		}
+		if err := json.Unmarshal(op.Value, dest); err != nil {
+			t.Fatalf("decode %s: %v", op.Path, err)
+		}
+	}
+	wantWindow := contracts.PanelWindow{First: 1, Last: 50, Total: 300}
+	if result.Window == nil || *result.Window != wantWindow || result.Label != "Go to newest" {
+		t.Fatalf("range navigation = %+v, %q", result.Window, result.Label)
+	}
+	if len(result.Items) != 50 {
+		t.Fatalf("range returned %d items, want 50", len(result.Items))
+	}
+	for i, item := range result.Items {
+		if item.Number == nil || *item.Number != int64(i+1) {
+			t.Fatalf("range item %d = %+v", i, item)
+		}
+	}
+}
+
+func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
+	t.Helper()
+	index := slices.IndexFunc(tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == membersTab })
+	if index < 0 || len(tree.Tabs[index].Blocks) != 1 || !tree.Tabs[index].Blocks[0].Roster {
+		t.Fatalf("missing single roster block: %+v", tree.Tabs)
+	}
+	groups := tree.Tabs[index].Blocks[0].Groups
+	if len(groups) != 4 || groups[0].Title != "Lead" || groups[1].Title != "Working" ||
+		groups[2].Title != "Standing by" || groups[3].Title != "Previous members" ||
+		groups[3].Count != 82 || !groups[3].Collapsed {
+		t.Fatalf("roster groups = %+v", groups)
+	}
+	stopAction := func(action contracts.PanelAction) bool { return action.Tool == "ext__swarm__stop_member" }
+	if len(groups[1].Rows) != 1 ||
+		!slices.ContainsFunc(groups[1].Rows[0].Actions, func(action contracts.PanelAction) bool {
+			return stopAction(action) && action.Confirm != nil && string(action.Input["name"]) == `"api"`
+		}) {
+		t.Fatalf("working member actions = %+v", groups[1].Rows)
+	}
+	for _, row := range groups[2].Rows {
+		if slices.ContainsFunc(row.Actions, stopAction) {
+			t.Fatalf("standing by member has a stop action: %+v", row.Actions)
+		}
+	}
+}
+
+func testPanelRosterUrgency(t *testing.T) {
+	t.Parallel()
+	members := []memberSummary{
+		{Name: "lead", Kind: roleLead, Activity: "working"},
+		{Name: "review", Activity: "needs_operator"},
+		{Name: "docs", Activity: "failed"},
+		{Name: "api", Kind: roleMember, Activity: "working"},
+		{Name: "api-tests", Kind: roleHelper, AddedBy: "api", Activity: "working"},
+		{Name: "api-migration", Kind: roleHelper, AddedBy: "api", BlockedOn: []string{"docs"}},
+		{Name: "schema", Activity: "standing_by"},
+	}
+	catalog := make(map[string]contracts.AnnotatedSessionSummary, len(members))
+	for i := range members {
+		m := &members[i]
+		m.SessionID, m.State = "sess-"+m.Name, stateLive
+		catalog[m.SessionID] = snapshot("swarm", m.SessionID, m.Kind, m.Name, m.Activity)
+	}
+	roster := &panelRoster{Members: members, catalog: catalog}
+	groups := roster.tab().Blocks[0].Groups
+	var titles []string
+	for _, group := range groups {
+		titles = append(titles, group.Title)
+	}
+	if want := []string{
+		"Lead",
+		"Needs you",
+		"Failed",
+		"Working",
+		"Waiting",
+		"Standing by",
+	}; !slices.Equal(
+		titles,
+		want,
+	) {
+		t.Fatalf("group titles = %v, want %v", titles, want)
+	}
+	working, waiting := groups[3], groups[4]
+	if working.Count != 2 || len(working.Rows) != 1 || len(working.Rows[0].Children) != 1 ||
+		working.Rows[0].Children[0].ID != "api-tests" || waiting.Count != 1 ||
+		len(waiting.Rows) != 1 || waiting.Rows[0].ID != "api-migration" {
+		t.Fatalf("working = %+v, waiting = %+v", working, waiting)
+	}
+}
+
+func testPanelMessageFilters(t *testing.T) {
+	t.Parallel()
+	_, c, id, _ := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	post := requirePost(t, memberCall(c, "api"), postInput{
+		Text: "@operator Invoice needs review #1", Kind: kindBlocked, RequestID: "interesting",
+	})
+	operator := c
+	operator.caller, operator.subject = sdk.ToolCaller{Kind: "human"}, c.caller.SessionID
+	operator.invocation = "panel-invocation"
+	operatorPost := requirePost(t, operator, postInput{Text: "Invoice updated"})
+	replay := requirePost(t, operator, postInput{Text: "Invoice updated"})
+	if replay.Seq != operatorPost.Seq {
+		t.Fatalf("operator invocation replay = %+v, want %+v", replay, operatorPost)
+	}
+	requirePost(t, c, postInput{Text: "Invoice update acknowledged", RequestID: "different-author"})
+	requirePost(t, memberCall(c, "api"), postInput{Text: "Invoice moved", RequestID: "different-kind"})
+	query := panelMessageQuery{
+		filters: []string{"member:api", "kind:blocked", mentionsOperator},
+		search:  "invoice",
+	}
+	page, err := readPanelMessages(t.Context(), c.db, id, query)
+	if err != nil || page.window.Total != 1 || len(page.items) != 1 || page.unreadFrom == nil ||
+		*page.unreadFrom != int64(post.Seq) {
+		t.Fatalf("filtered panel = %+v, %v", page, err)
+	}
+	item := page.items[0]
+	if !slices.ContainsFunc(item.Spans, func(span contracts.PanelSpan) bool {
+		return span.Type == "mention" && span.Name == "operator"
+	}) || !slices.ContainsFunc(item.Spans, func(span contracts.PanelSpan) bool {
+		return span.Type == "cite" && span.Ref == "1"
+	}) {
+		t.Fatalf("message spans = %+v", item.Spans)
+	}
+	if err := markPanelRead(t.Context(), c.db, id, int64(post.Seq), false); err != nil {
+		t.Fatal(err)
+	}
+	page, err = readPanelMessages(t.Context(), c.db, id, query)
+	if err != nil || page.unreadFrom != nil || page.unread != 2 {
+		t.Fatalf("after mark read = %+v, %v", page, err)
+	}
+}
+
+type panelTestUpdates struct {
+	sdk.PanelSession
+	collection contracts.ViewCollection
+	patch      []contracts.PatchOp
+	patchCalls int
+	patchErr   error
+	patchOnce  error
+	firstPatch []contracts.PatchOp
+	reset      contracts.Panel
+}
+
+func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
+	u.collection = update
+	return nil
+}
+
+func (u *panelTestUpdates) Reset(tree contracts.Panel) error {
+	u.reset = tree
+	return nil
+}
+
+func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
+	u.patchCalls++
+	if u.patchOnce != nil {
+		err := u.patchOnce
+		u.patchOnce = nil
+		u.firstPatch = slices.Clone(ops)
+		return err
+	}
+	u.patch = append(u.patch, ops...)
+	return u.patchErr
+}

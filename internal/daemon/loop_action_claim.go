@@ -5,20 +5,19 @@ import (
 	"errors"
 	"time"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const loopActionClaimRetryInterval = time.Second
 
 func (r *loopActionRuntime) executeStartedRun(
 	ctx context.Context,
-	taskRecord taskpkg.Task,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	reason string,
 ) error {
 	for {
-		err := r.executeQueuedRunWithSlot(ctx, taskRecord, run, reason)
-		if !errors.Is(err, taskpkg.ErrWorkspaceActiveRunCapReached) {
+		err := r.executeQueuedRunWithSlot(ctx, exec, reason)
+		if !errors.Is(err, execution.ErrWorkspaceActiveRunCapReached) {
 			return err
 		}
 		timer := time.NewTimer(r.claimRetryInterval)
@@ -33,15 +32,14 @@ func (r *loopActionRuntime) executeStartedRun(
 
 func (r *loopActionRuntime) executeQueuedRunWithSlot(
 	ctx context.Context,
-	taskRecord taskpkg.Task,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	reason string,
 ) error {
 	if err := r.acquireSlot(ctx); err != nil {
 		return err
 	}
 	defer r.releaseSlot()
-	return r.executeQueuedRun(ctx, taskRecord, run, reason)
+	return r.executeQueuedRun(ctx, exec, reason)
 }
 
 func (r *loopActionRuntime) acquireSlot(ctx context.Context) error {
