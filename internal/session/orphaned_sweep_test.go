@@ -70,6 +70,16 @@ func (c *orphanSweepCatalog) markState(id string, state State) {
 	c.sessions[id] = row
 }
 
+// markStalled retains a stall on the row, as the reconciler does when it marks
+// a session whose directory is gone.
+func (c *orphanSweepCatalog) markStalled(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	row := c.sessions[id]
+	row.Liveness = &store.SessionLivenessMeta{StallState: store.SessionStallStateDetected}
+	c.sessions[id] = row
+}
+
 func (c *orphanSweepCatalog) has(id string) bool {
 	_, ok := c.get(id)
 	return ok
@@ -553,10 +563,22 @@ func TestDeleteReturnsWhenSubagentFinalizationLockIsCanceled(t *testing.T) {
 		t.Parallel()
 
 		catalog := newOrphanSweepCatalog()
-		h := newHarness(t, WithSessionCatalog(catalog))
+		ledger := &recordingEventLedger{}
+		h := newHarness(t, WithSessionCatalog(catalog), WithEventLedger(ledger))
 		service, db, _ := newSubagentTestService(t)
 		h.manager.SetSubagentService(service)
 		catalog.putOrphan(orphanSessionID)
+
+		// A completed result the export would write, so a canceled delete that
+		// exported anyway would leave an audit row behind.
+		result := "child finished the review"
+		childID := "sess-child-canceled"
+		db.mu.Lock()
+		db.rows["sub-canceled"] = store.SessionSubagent{
+			ID: "sub-canceled", WorkspaceID: h.workspaceID, ParentSessionID: orphanSessionID,
+			ChildSessionID: &childID, Status: store.SubagentStatusCompleted, Result: &result,
+		}
+		db.mu.Unlock()
 
 		held := service.lock(orphanSessionID)
 		t.Cleanup(held)
@@ -582,11 +604,10 @@ func TestDeleteReturnsWhenSubagentFinalizationLockIsCanceled(t *testing.T) {
 		if !catalog.has(orphanSessionID) {
 			t.Fatal("Delete() removed the catalog row after the lock wait was canceled")
 		}
-		db.mu.Lock()
-		rows := len(db.rows)
-		db.mu.Unlock()
-		if rows != 0 {
-			t.Fatalf("subagent rows = %d, want no export after the cancellation", rows)
+		for _, row := range ledger.fallbackRows() {
+			if row.Type == events.SessionSubagentsExported {
+				t.Fatalf("audit row = %+v, want no export after the cancellation", row)
+			}
 		}
 	})
 }
@@ -636,6 +657,33 @@ func TestGetSessionHealthReadsOrphanedCatalogRow(t *testing.T) {
 		}
 		if health.EligibleForWake || health.Attachable || health.ActivePrompt {
 			t.Fatalf("health = %#v, want a residual row that can never be woken or attached", health)
+		}
+	})
+
+	t.Run("Should ignore a retained stall when the directory is gone", func(t *testing.T) {
+		t.Parallel()
+
+		// The reconciler keeps the liveness fields of the row it marks, so an
+		// orphaned row can carry a stall it detected before its directory was
+		// gone. That stall describes a process that no longer runs.
+		catalog := newOrphanSweepCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		catalog.putOrphan(orphanSessionID)
+		catalog.markStalled(orphanSessionID)
+
+		health, err := h.manager.GetSessionHealth(t.Context(), orphanSessionID)
+		if err != nil {
+			t.Fatalf("GetSessionHealth() error = %v, want the orphaned row to stay readable", err)
+		}
+		if health.Health != heartbeat.SessionHealthUnknown {
+			t.Fatalf("health.Health = %q, want %q", health.Health, heartbeat.SessionHealthUnknown)
+		}
+		if health.IneligibilityReason != string(heartbeat.SessionHealthReasonUnknown) {
+			t.Fatalf("health.IneligibilityReason = %q, want %q", health.IneligibilityReason,
+				heartbeat.SessionHealthReasonUnknown)
+		}
+		if health.EligibleForWake {
+			t.Fatalf("health = %#v, want a residual row that can never be woken", health)
 		}
 	})
 
