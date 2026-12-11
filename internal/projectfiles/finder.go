@@ -2,7 +2,7 @@ package projectfiles
 
 import (
 	"bytes"
-	"cmp"
+	"container/heap"
 	"context"
 	"slices"
 	"strings"
@@ -85,65 +85,104 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 		return FindResult{}, err
 	}
 	initFuzzy()
-	result := FindResult{Results: []FindMatch{}, IndexTruncated: truncated}
+	result := FindResult{IndexTruncated: truncated}
 	pattern := []rune(strings.ToLower(query))
 	slab := util.MakeSlab(100*1024, 2048)
-	for _, entry := range entries {
+	// Score without backtracking. The scratch buffer only backs chars during this call.
+	var scratch []byte
+	var ranked findCandidates
+	for i := range entries {
 		if err := ctx.Err(); err != nil {
 			return FindResult{}, err
 		}
+		entry := &entries[i]
 		path := strings.TrimSuffix(entry.Path, "/")
 		if entry.Kind == workspacefiles.KindFile {
 			result.IndexedFiles++
 		}
-		chars := util.ToChars([]byte(path))
-		match, positions := algo.FuzzyMatchV2(false, true, true, &chars, pattern, true, slab)
-		if match.Score < 0 || positions == nil {
-			continue
+		scratch = append(scratch[:0], path...)
+		chars := util.ToChars(scratch)
+		match, _ := algo.FuzzyMatchV2(false, true, true, &chars, pattern, false, slab)
+		if match.Start >= 0 && match.Score >= 0 {
+			ranked = append(ranked, findCandidate{
+				path: path, score: match.Score, folder: entry.Kind == workspacefiles.KindFolder,
+			})
 		}
-		offsets := []int{}
-		for offset := range path {
-			offsets = append(offsets, offset)
-		}
-		offsets = append(offsets, len(path))
-		slices.Sort(*positions)
-		ranges := make([][2]int, 0, len(*positions))
-		for _, pos := range *positions {
-			start, end := offsets[pos], offsets[pos+1]
-			if len(ranges) > 0 && ranges[len(ranges)-1][1] == start {
-				ranges[len(ranges)-1][1] = end
-			} else {
-				ranges = append(ranges, [2]int{start, end})
-			}
-		}
-		kind := EntryKindFile
-		if entry.Kind == workspacefiles.KindFolder {
-			kind = EntryKindDirectory
-		}
-		result.Results = append(
-			result.Results,
-			FindMatch{Path: path, Kind: kind, Score: match.Score, MatchRanges: ranges},
-		)
 	}
-	slices.SortFunc(
-		result.Results,
-		func(a, b FindMatch) int { return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.Path, b.Path)) },
-	)
 	if limit <= 0 || limit > 50 {
 		limit = 50
 	}
-	ranked := result.Results
+	// A stale or unsafe path can drop out at resolution time. Heapify all scores
+	// so we can pull replacements in rank order without sorting every match.
+	heap.Init(&ranked)
 	result.Results = make([]FindMatch, 0, min(limit, len(ranked)))
-	for _, match := range ranked {
-		_, sensitive, err := resolvePath(root, match.Path)
+	for len(ranked) > 0 && len(result.Results) < limit {
+		if err := ctx.Err(); err != nil {
+			return FindResult{}, err
+		}
+		candidate := heap.Pop(&ranked).(findCandidate)
+		_, sensitive, err := resolvePath(root, candidate.path)
 		if err != nil {
 			continue
 		}
-		match.Sensitive = sensitive
-		result.Results = append(result.Results, match)
-		if len(result.Results) == limit {
-			break
+		chars := util.ToChars([]byte(candidate.path))
+		_, positions := algo.FuzzyMatchV2(false, true, true, &chars, pattern, true, slab)
+		if positions == nil {
+			continue
 		}
+		kind := EntryKindFile
+		if candidate.folder {
+			kind = EntryKindDirectory
+		}
+		result.Results = append(result.Results, FindMatch{
+			Path: candidate.path, Kind: kind, Score: candidate.score, Sensitive: sensitive,
+			MatchRanges: findMatchRanges(candidate.path, *positions),
+		})
 	}
 	return result, nil
+}
+
+type findCandidate struct {
+	path   string
+	score  int
+	folder bool
+}
+
+type findCandidates []findCandidate
+
+var _ heap.Interface = (*findCandidates)(nil)
+
+func (h findCandidates) Len() int { return len(h) }
+func (h findCandidates) Less(i, j int) bool {
+	if h[i].score != h[j].score {
+		return h[i].score > h[j].score
+	}
+	return h[i].path < h[j].path
+}
+func (h findCandidates) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *findCandidates) Push(x any)   { *h = append(*h, x.(findCandidate)) }
+func (h *findCandidates) Pop() any {
+	last := len(*h) - 1
+	item := (*h)[last]
+	*h = (*h)[:last]
+	return item
+}
+
+func findMatchRanges(path string, positions []int) [][2]int {
+	offsets := make([]int, 0, len(path)+1)
+	for offset := range path {
+		offsets = append(offsets, offset)
+	}
+	offsets = append(offsets, len(path))
+	slices.Sort(positions)
+	ranges := make([][2]int, 0, len(positions))
+	for _, pos := range positions {
+		start, end := offsets[pos], offsets[pos+1]
+		if len(ranges) > 0 && ranges[len(ranges)-1][1] == start {
+			ranges[len(ranges)-1][1] = end
+		} else {
+			ranges = append(ranges, [2]int{start, end})
+		}
+	}
+	return ranges
 }
