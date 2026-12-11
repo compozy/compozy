@@ -1,10 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
+import { releaseMessages, releaseActivity } from "../../mocks/swarm-activity";
+import { releaseMembers } from "../../mocks/swarm-members";
+import { releaseProgress, captureHandler } from "../../mocks/swarm-progress";
 import { fullFrame } from "../../mocks/panel-fixtures";
 import {
   releaseHeader,
@@ -18,7 +21,7 @@ import { SUPPORTED_PANEL_BLOCKS } from "../blocks/panel-block-registry";
 import { SessionPanelHost } from "../session-panel-host";
 import { SessionPanelLinksContext } from "../session-panel-links";
 
-const tabs = [releaseOverview];
+const tabs = [releaseOverview, releaseMessages, releaseMembers, releaseActivity, releaseProgress];
 const descriptor = {
   id: "ext.swarm.swarm",
   extension: "swarm",
@@ -90,13 +93,16 @@ const meta = {
     layout: "fullscreen",
     msw: {
       handlers: [
+        captureHandler,
         compozyApiMock.post(
           "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open",
           () => HttpResponse.json(openRelease())
         ),
         compozyApiMock.get("/api/sessions/{session_id}", ({ params }) => {
           const session = releaseSession(String(params.session_id));
-          return session ? HttpResponse.json({ session }) : new HttpResponse(null, { status: 404 });
+          return session
+            ? HttpResponse.json({ session })
+            : HttpResponse.json({ error: "Session not found" }, { status: 404 });
         }),
         http.post(
           "*/api/cmd-palette/view-sessions/:session/events",
@@ -126,3 +132,16 @@ type Story = StoryObj<typeof meta>;
 
 export const Overview: Story = {};
 export const NarrowOverview: Story = { args: { width: 360 } };
+
+export const Messages: Story = { args: { tab: "messages" } };
+export const Members: Story = { args: { tab: "members" } };
+export const Activity: Story = { args: { tab: "activity" } };
+export const Graph: Story = {
+  args: { tab: "activity" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByText("Graph"));
+    await expect(await canvas.findByRole("figure", { name: "Who mentioned whom" })).toBeVisible();
+  },
+};
+export const Progress: Story = { args: { tab: "progress" } };
