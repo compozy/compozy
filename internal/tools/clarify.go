@@ -154,9 +154,9 @@ func ClarifyAnswerFromResolution(question ClarifyQuestion, resolution string) (C
 	}
 	labels, text := value, ""
 	hasTextLine := false
-	if index := strings.Index(value, clarifyResolutionTextSeparator); index >= 0 {
-		labels = strings.TrimSpace(value[:index])
-		text = strings.TrimSpace(value[index+len(clarifyResolutionTextSeparator):])
+	if rendered, companion, found := strings.Cut(value, clarifyResolutionTextSeparator); found {
+		labels = strings.TrimSpace(rendered)
+		text = strings.TrimSpace(companion)
 		hasTextLine = true
 	}
 	indices := make([]int, 0, len(question.Choices))
