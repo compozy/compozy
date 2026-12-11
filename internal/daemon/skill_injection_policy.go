@@ -14,7 +14,7 @@ import (
 )
 
 // SkillInjectionFilter decides whether one resolved skill remains in prompt catalogs.
-type SkillInjectionFilter func(*skillspkg.Skill) bool
+type SkillInjectionFilter func(context.Context, *skillspkg.Skill) bool
 
 // HarnessContextResolverOption configures provider-native skill-root resolution.
 type HarnessContextResolverOption func(*HarnessContextResolver)
@@ -123,7 +123,7 @@ func (r *skillInjectionPolicyResolver) newProfile(
 	}
 }
 
-func (p *sessionSkillInjectionProfile) filter(skill *skillspkg.Skill) bool {
+func (p *sessionSkillInjectionProfile) filter(ctx context.Context, skill *skillspkg.Skill) bool {
 	if p == nil || skill == nil || len(p.nativeRoots) == 0 {
 		return true
 	}
@@ -135,7 +135,7 @@ func (p *sessionSkillInjectionProfile) filter(skill *skillspkg.Skill) bool {
 		logger = slog.Default()
 	}
 	logger.LogAttrs(
-		context.Background(), slog.LevelInfo, "skills.injection.suppressed",
+		ctx, slog.LevelInfo, "skills.injection.suppressed",
 		slog.String("session_id", p.sessionID),
 		slog.String("skill", strings.TrimSpace(skill.Meta.Name)),
 		slog.String("source", strings.TrimSpace(skill.Origin)),
