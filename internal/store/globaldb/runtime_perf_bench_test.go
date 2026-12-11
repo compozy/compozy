@@ -8,8 +8,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// Run this unchanged on both revisions to compare the public catalog read path.
-func BenchmarkRuntimeCatalogFacets(b *testing.B) {
+func runtimeCatalogFixture(b *testing.B) *GlobalDB {
+	b.Helper()
 	ctx := b.Context()
 	db, err := OpenGlobalDB(ctx, filepath.Join(b.TempDir(), GlobalDatabaseName))
 	if err != nil {
@@ -30,6 +30,47 @@ func BenchmarkRuntimeCatalogFacets(b *testing.B) {
  '2026-11-01T00:00:00Z','2026-11-01T00:00:00Z' FROM fixture`, store.DefaultProfileID); err != nil {
 		b.Fatal(err)
 	}
+	return db
+}
+
+// Exercise first-page totals and the same 50-row read without signal counts.
+func BenchmarkRuntimeCatalogPage(b *testing.B) {
+	db := runtimeCatalogFixture(b)
+	ctx := b.Context()
+	if _, err := db.db.ExecContext(ctx, `UPDATE sessions SET archived_at = created_at
+ WHERE state = 'stopped' AND rowid % 2 = 0`); err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		skipTotal bool
+	}{
+		{"Counted", false},
+		{"RowsOnly", true},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			query := store.SessionCatalogPageQuery{
+				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-perf", Archive: store.SessionArchiveInclude,
+				Limit: 50, Sort: "recent", SkipTotal: tc.skipTotal,
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				page, err := db.PageSessions(ctx, query)
+				if err != nil || len(page.Sessions) != query.Limit ||
+					page.Sessions[0].ID != "perf-session-2047" || page.Sessions[49].ID != "perf-session-1998" ||
+					(!tc.skipTotal && (page.Total != 2048 || page.Working != 0 || page.NeedsYou != 0)) {
+					b.Fatalf("page=%d total=%d working=%d needs-you=%d error=%v",
+						len(page.Sessions), page.Total, page.Working, page.NeedsYou, err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkRuntimeCatalogFacets(b *testing.B) {
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
 	if _, err := db.db.ExecContext(ctx, `WITH RECURSIVE history(i) AS (
  SELECT 0 UNION ALL SELECT i+1 FROM history WHERE i < 31)
  INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)

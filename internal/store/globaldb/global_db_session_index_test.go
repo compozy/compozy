@@ -2262,6 +2262,57 @@ func TestDeleteSessionRemovesDurableCatalogTruth(t *testing.T) {
 func TestPageSessionsStableKeyset(t *testing.T) {
 	t.Parallel()
 
+	// Both recency sorts must cut the same visible population before hydrating payloads.
+	t.Run("Should page tied archive rows past hidden move targets without changing signal totals", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "mixed-history", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"archived", "return", "working", "x-prepared", "z-preparing"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			info.UpdatedAt = at
+			if id == "working" {
+				info.State = "starting"
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE sessions SET archived_at = created_at WHERE id = 'archived';
+ UPDATE sessions SET later_returned_at = created_at WHERE id = 'return';
+ INSERT INTO session_moves(move_id, role, session_id, protocol, phase, phase_entered_at, created_at, updated_at)
+ SELECT 'move-' || id, 'target', id, 'fixture',
+ CASE id WHEN 'x-prepared' THEN 'prepared' WHEN 'z-preparing' THEN 'preparing' ELSE 'active' END,
+ created_at, created_at, updated_at FROM sessions WHERE id IN ('x-prepared','z-preparing','working')`); err != nil {
+			t.Fatal(err)
+		}
+		for _, sortKey := range []string{sessionCatalogSortRecent, sessionListSortActivity} {
+			query := store.SessionCatalogPageQuery{
+				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: workspace, Archive: store.SessionArchiveInclude, Limit: 2, Sort: sortKey,
+			}
+			for _, want := range [][]string{{"working", "return"}, {"archived"}} {
+				page, err := db.PageSessions(ctx, query)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids := sessionIDsForWorkspaceStateIndexTest(page.Sessions)
+				if !slices.Equal(ids, want) || page.Total != 3 || page.Working != 1 || page.NeedsYou != 1 {
+					t.Fatalf("%s got %v, counts %d/%d/%d, want %v and 3/1/1", sortKey, ids,
+						page.Total, page.Working, page.NeedsYou, want)
+				}
+				last := page.Sessions[len(page.Sessions)-1]
+				if (last.ArchivedAt != nil) != (last.ID == "archived") {
+					t.Fatalf("%s lost the archive status of %q", sortKey, last.ID)
+				}
+				query.After = &store.SessionCatalogPosition{
+					PrimaryAt: at, SecondaryAt: at, CreatedAt: at, ID: last.ID,
+				}
+			}
+		}
+	})
+
 	t.Run(
 		"Should page navigator bands before recent history and preserve latest-created selection",
 		func(t *testing.T) {
