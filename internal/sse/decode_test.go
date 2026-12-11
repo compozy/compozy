@@ -125,6 +125,20 @@ func TestDecodePreservesMultiLineData(t *testing.T) {
 		t.Fatalf("Decode() data = %q, want %q", got, want)
 	}
 
+	t.Run("Should preserve empty data lines without emitting comment-only frames", func(t *testing.T) {
+		t.Parallel()
+		body := "data:\ndata: value\ndata:\n\n: ping\n\ndata:\n\ndata:\ndata:"
+		var frames []Event
+		err := Decode(t.Context(), strings.NewReader(body), func(event Event) error {
+			frames = append(frames, event)
+			return nil
+		})
+		if err != nil || len(frames) != 3 || string(frames[0].Data) != "\nvalue\n" ||
+			frames[1].Data == nil || len(frames[1].Data) != 0 || string(frames[2].Data) != "\n" {
+			t.Fatalf("Decode() = %#v, %v", frames, err)
+		}
+	})
+
 	t.Run("Should keep earlier events intact across scanner refills and final EOF", func(t *testing.T) {
 		t.Parallel()
 		const prefix = "id: 1\r\nevent: item\r\ndata: first\r\ndata: second\r\n\r\n"

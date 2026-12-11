@@ -51,7 +51,7 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 
 	event := Event{}
 	emit := func() (bool, error) {
-		if event.ID == "" && event.Event == "" && len(event.Data) == 0 {
+		if event.ID == "" && event.Event == "" && event.Data == nil {
 			return false, nil
 		}
 		err := handler(event)
@@ -132,14 +132,19 @@ func decodeLine(line []byte, event *Event) (bool, error) {
 }
 
 func (e *Event) appendDataLine(line []byte) error {
+	// A present but empty data field still contributes a line to the frame.
+	if e.Data == nil && len(line) == 0 {
+		e.Data = json.RawMessage{}
+		return nil
+	}
 	extraBytes := len(line)
-	if len(e.Data) > 0 {
+	if e.Data != nil {
 		extraBytes++
 	}
 	if len(e.Data)+extraBytes > maxEventBytes {
 		return fmt.Errorf("sse: event exceeds %d bytes", maxEventBytes)
 	}
-	if len(e.Data) > 0 {
+	if e.Data != nil {
 		e.Data = append(e.Data, '\n')
 	}
 	e.Data = append(e.Data, line...)
