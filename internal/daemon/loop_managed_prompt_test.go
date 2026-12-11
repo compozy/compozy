@@ -258,8 +258,8 @@ func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 
 		if _, err := binder.AwaitActionPrompt(ctx, looppkg.ActionPromptTicket{
 			QueueEntryID: "goalq_projection", PromptID: request.PromptID,
-		}); err == nil {
-			t.Fatal("AwaitActionPrompt() error = nil, want the canceled context")
+		}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("AwaitActionPrompt() error = %v, want %v", err, context.Canceled)
 		}
 		if invalidations != 0 {
 			t.Fatalf("projection invalidations = %d, want 0", invalidations)
@@ -330,18 +330,19 @@ func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 			ExecutionID:  owner.ExecutionID,
 			SessionID:    binding.SessionID,
 		}
+		drainErr := errors.New("lease still live")
 		invalidations := 0
 		binder := &loopActionSessionBinder{
 			prompts: &stubGoalPromptStore{
 				run:        looppkg.Run{WorkspaceID: binding.WorkspaceID, ID: owner.LoopRunID},
 				checkpoint: checkpoint,
 			},
-			managedInputs:    &stubManagedInputs{waitErr: errors.New("lease still live")},
+			managedInputs:    &stubManagedInputs{waitErr: drainErr},
 			goalToolsChanged: func() { invalidations++ },
 		}
 
-		if err := binder.CancelActionPrompts(ctx, owner); err == nil {
-			t.Fatal("CancelActionPrompts() error = nil, want the drain failure")
+		if err := binder.CancelActionPrompts(ctx, owner); !errors.Is(err, drainErr) {
+			t.Fatalf("CancelActionPrompts() error = %v, want %v", err, drainErr)
 		}
 		if invalidations != 0 {
 			t.Fatalf("projection invalidations = %d, want 0", invalidations)

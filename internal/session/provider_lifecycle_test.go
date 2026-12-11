@@ -1020,15 +1020,13 @@ func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
 		t.Fatalf("claim made goal_report callable but reload decision = %v, %q", changed, reason)
 	}
 	// After the provider is rebound to that projection, later turns keep the same native set.
-	launcher.mu.Lock()
-	catalogDigest, native := launcher.catalog.Digest, launcher.catalog.NativeDigest
-	launcher.mu.Unlock()
-	active.mu.Lock()
-	active.activation.boundDigest = activationFingerprint(
-		catalogDigest, active.activation.runtimeMCP, active.activation.runtimeDigest,
-	)
-	active.activation.boundNativeDigest = native
-	active.mu.Unlock()
+	active.mu.RLock()
+	reboundMode, reboundDigest := active.activation.runtimeMCP, active.activation.runtimeDigest
+	active.mu.RUnlock()
+	h.manager.commitActivation(active, &sessionStartRuntime{
+		activationMode:   reboundMode,
+		activationDigest: reboundDigest,
+	})
 	if changed, reason := h.manager.needsActivationReload(t.Context(), active); changed {
 		t.Fatalf("stable native projection reloaded every turn: %q", reason)
 	}
