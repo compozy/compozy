@@ -5,9 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 import { officialTextField } from "../official-text-field";
 import { officialText } from "../official-text";
-import { officialCheckBox } from "../official-inputs";
+import { officialCheckBox, officialSlider } from "../official-inputs";
 import { officialChoicePicker } from "../official-choice-picker";
-import { officialSlider } from "../official-inputs";
 import { officialColumn } from "../official-layout";
 import { officialButton } from "../official-button";
 
