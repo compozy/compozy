@@ -188,6 +188,86 @@ describe("feed block [UT-046]", () => {
     expect(feed.sendEvent).not.toHaveBeenCalledWith("range", expect.anything());
   });
 
+  it("Should trace only typed citations in either direction and return to the same unread feed", () => {
+    const block = messagesFeed(
+      [
+        { number: 12, author: "qa", spans: [{ type: "text", text: "See #77" }] },
+        {
+          number: 13,
+          author: "api",
+          spans: [
+            { type: "cite", ref: "12" },
+            { type: "cite", ref: "12" },
+          ],
+        },
+        { number: 14, author: "docs", spans: [{ type: "cite", ref: "13" }] },
+        {
+          number: 15,
+          author: "ops",
+          spans: [
+            { type: "text", text: "#13" },
+            { type: "mention", name: "api" },
+          ],
+        },
+      ],
+      { id: "swarm-messages", rail: true, unread_from: 14 }
+    );
+    const feed = renderFeed(block);
+    const viewport = feed.viewport();
+    const offset = viewport.scrollTop;
+    const trigger = within(viewport).getByRole("button", { name: "Trace citations for #13" });
+    expect(within(viewport).queryByRole("button", { name: "Trace citations for #15" })).toBeNull();
+    fireEvent.click(trigger);
+    const trace = screen.getByRole("region", { name: "Citation trace" });
+    expect(trace).toHaveFocus();
+    expect(trace).toHaveTextContent("4 loaded");
+    const outgoing = within(trace).getByRole("region", { name: "Cites" });
+    fireEvent.click(within(outgoing).getByRole("button", { name: "Trace #12 from qa" }));
+    expect(within(trace).getByRole("article")).toHaveTextContent("See #77");
+    expect(within(trace).queryByRole("button", { name: "Jump to #77" })).toBeNull();
+    fireEvent.keyDown(trace, { key: "Escape" });
+    const incoming = within(trace).getByRole("region", { name: "Cited by" });
+    fireEvent.click(within(incoming).getByRole("button", { name: "Trace #14 from docs" }));
+    fireEvent.click(within(trace).getByRole("button", { name: "Back" }));
+    expect(within(trace).getByRole("article")).toHaveTextContent("#13");
+    fireEvent.click(within(trace).getByRole("button", { name: "Close citation trace" }));
+    expect(trigger).toHaveFocus();
+    expect(feed.viewport()).toBe(viewport);
+    expect(viewport.scrollTop).toBe(offset);
+    expect(screen.getByTestId("panel-feed-unread-divider")).toHaveTextContent("2 unread");
+    expect(screen.queryByTestId("panel-feed-marked")).toBeNull();
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should request a missing reference only on explicit jump and ignore unrelated feeds", () => {
+    const block = messagesFeed(feedItems(10, 13), { rail: true });
+    const feed = renderFeed(block);
+    expect(screen.queryByRole("button", { name: "Trace citations for #10" })).toBeNull();
+    feed.rerender({ ...block, id: "swarm-messages" });
+    fireEvent.click(screen.getByRole("button", { name: "Trace citations for #10" }));
+    const trace = screen.getByRole("region", { name: "Citation trace" });
+    expect(trace).toHaveTextContent("#8 outside loaded messages");
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+    fireEvent.click(within(trace).getByRole("button", { name: "Jump to #8" }));
+    expect(screen.queryByRole("region", { name: "Citation trace" })).toBeNull();
+    expect(feed.sendEvent).toHaveBeenCalledWith("range", [
+      { block: "swarm-messages", first: 1, last: 9 },
+    ]);
+    expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#8");
+  });
+
+  it("Should drop stale trace content when the loaded page changes", () => {
+    const block = messagesFeed(feedItems(10, 13), { id: "swarm-messages", rail: true });
+    const feed = renderFeed(block);
+    fireEvent.click(screen.getByRole("button", { name: "Trace citations for #12" }));
+    const trace = screen.getByRole("region", { name: "Citation trace" });
+    expect(trace).toHaveTextContent("Entry 12");
+    feed.rerender(messagesFeed(feedItems(30, 33), { id: "swarm-messages", rail: true }));
+    expect(trace).toHaveTextContent("Message #12 is no longer loaded.");
+    expect(trace).not.toHaveTextContent("Entry 12");
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+  });
+
   it("Should ask the program for the range that holds a cited item outside the window", () => {
     const feed = renderFeed(messagesFeed(feedItems(10, 20)));
 
