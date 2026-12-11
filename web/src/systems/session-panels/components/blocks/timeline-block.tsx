@@ -235,6 +235,25 @@ function TimelinePlayback({
   );
 }
 
+function timelinePresentation(block: PanelBlock, paired: boolean): "empty" | "turns" | "chart" {
+  if (block.playhead == null && !block.lanes?.length) return "empty";
+  if (!paired || !block.replay || block.type !== "timeline") return "chart";
+  if (block.arcs?.length || block.milestones?.length) return "chart";
+  if (block.playhead == null && !block.spans?.length && !block.marks?.length && !block.window) {
+    return "empty";
+  }
+  return "turns";
+}
+
+function timelineAxisCaption(block: PanelBlock, marks: readonly LaneChartMark[], cursorMs: number) {
+  if (block.type === "lanes") {
+    const count = block.lanes?.length ?? 0;
+    return `${count} ${count === 1 ? "lane" : "lanes"}`;
+  }
+  const visible = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
+  return `${visible} ${visible === 1 ? "mark" : "marks"}`;
+}
+
 /**
  * One lane chart over a `timeline` or `lanes` block, with an operator-driven replay cursor when
  * the block asks for `replay` (US-023 AC-1, AC-2). Each new cursor position goes to the program as
@@ -245,30 +264,18 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
   const paired = use(PanelGraphViewContext) !== null;
   const timeline = usePanelTimeline(block);
   const { range, initialRatio, replay } = timeline;
-  const lanes = block.lanes ?? [];
-  const inspectTurns =
-    paired &&
-    block.replay &&
-    block.type === "timeline" &&
-    !block.arcs?.length &&
-    !block.milestones?.length;
-  const emptyTrace = inspectTurns && !block.spans?.length && !block.marks?.length && !block.window;
-  if (!range || (block.playhead == null && (lanes.length === 0 || emptyTrace))) {
+  const presentation = timelinePresentation(block, paired);
+  if (!range || presentation === "empty") {
     return <Empty icon={ChartBar} size="compact" title="No activity yet." />;
   }
 
+  const lanes = block.lanes ?? [];
   const known = new Set(lanes.map(lane => lane.id));
   const spans = chartSpans(block.spans ?? []).filter(span => known.has(span.lane));
   const marks = chartMarks(block.marks ?? []).filter(mark => known.has(mark.lane));
   const replayable = block.replay === true;
   const cursor = replayable ? replay.ratio : initialRatio;
   const cursorMs = panelTimelineAt(range, cursor);
-  const visibleMarks = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
-  const caption =
-    block.type === "lanes"
-      ? `${lanes.length} ${lanes.length === 1 ? "lane" : "lanes"}`
-      : `${visibleMarks} ${visibleMarks === 1 ? "mark" : "marks"}`;
-
   const historical = !!block.window && block.window.last < block.window.total;
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -280,7 +287,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
           historical={historical}
         />
       ) : null}
-      {inspectTurns ? (
+      {presentation === "turns" ? (
         <TimelineInspector
           lanes={lanes}
           entries={replayEntries(spans, marks, range.from, cursorMs)}
@@ -291,7 +298,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
       ) : (
         <LaneChart
           arcs={laneArcsModel(block)}
-          axisCaption={caption}
+          axisCaption={timelineAxisCaption(block, marks, cursorMs)}
           cursor={cursor}
           lanes={lanes.map(lane => ({
             id: lane.id,
