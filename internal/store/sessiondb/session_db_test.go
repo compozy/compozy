@@ -1387,6 +1387,45 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 		assertEventSequences(t, stored, []int64{1, 2})
 	})
 
+	t.Run("Should preserve grouping metadata and the last payload timestamp across chunk boundaries", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-chunk-metadata")
+		at := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+		var batch []SessionEvent
+		for i, source := range []string{"a", "a", "b", "a"} {
+			event := canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, TurnID: "turn-meta", Text: fmt.Sprint(i),
+				Timestamp: at.Add(time.Duration(i) * time.Second),
+			}, "coder")
+			event.Content = strings.TrimSuffix(event.Content, "}") + fmt.Sprintf(`,"source":{"channel":%q}}`, source)
+			event.Timestamp = at.Add(time.Hour)
+			batch = append(batch, event)
+		}
+		if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.Query(t.Context(), EventQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEventSequences(t, rows, []int64{1, 2, 3})
+		for i, want := range []string{"01", "2", "3"} {
+			var payload struct {
+				Text      string
+				Timestamp time.Time
+				Source    struct{ Channel string }
+			}
+			if err := json.Unmarshal([]byte(rows[i].Content), &payload); err != nil {
+				t.Fatal(err)
+			}
+			wantTime := at.Add(time.Duration(i+1) * time.Second)
+			if payload.Text != want || payload.Source.Channel != []string{"a", "b", "a"}[i] ||
+				!payload.Timestamp.Equal(wantTime) || !rows[i].Timestamp.Equal(wantTime) {
+				t.Fatalf("unexpected persisted chunk %d: %#v", i, rows[i])
+			}
+		}
+	})
+
 	t.Run("Should retain bounded delivery frames and all bytes in a large persistence batch", func(t *testing.T) {
 		t.Parallel()
 		sessionDB := openTestSessionDB(t, "sess-coalesce-bounded")
@@ -2988,6 +3027,56 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 		if got, want := transcript.UIMessageText(entry.Message), "hello \ufffd\ufffd€"; got != want {
 			t.Fatalf("streamed text = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should match replay after a multi-turn batch and streamed continuation", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-multi-fold")
+		var batch []SessionEvent
+		for i := range 6 {
+			turn := fmt.Sprintf("turn-%d", i)
+			batch = append(batch,
+				canonicalStoreEvent(t, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: turn, Text: "next"}, "coder"),
+				canonicalStoreEvent(t, acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: turn, Text: "start"}, "coder"),
+			)
+		}
+		events, err := db.RecordPersistedBatch(t.Context(), batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursor := events[len(events)-1].Sequence
+		for _, delta := range []string{" α", " β", " γ"} {
+			stored, err := db.RecordPersistedBatch(t.Context(), []SessionEvent{
+				canonicalStoreEvent(t, acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "turn-5", Text: delta}, "coder"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			events = append(events, stored...)
+		}
+		page, err := db.TranscriptPage(t.Context(), transcript.PageQuery{Limit: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay, err := transcript.BuildProjection(events, page.Generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []transcript.Entry
+		for _, segment := range replay.Segments {
+			if segment.Entry != nil {
+				want = append(want, *segment.Entry)
+			}
+		}
+		assertTranscriptEntriesEqual(t, page.Entries, want)
+		changes, err := db.TranscriptChanges(t.Context(), transcript.ChangeQuery{AfterSequence: cursor, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTranscriptEntriesEqual(t, changes.Entries, want[len(want)-1:])
+		if changes.HasMore || changes.NextAfter != cursor+3 || lastEntryText(t, changes.Entries) != "start α β γ" {
+			t.Fatalf("unexpected continuation: %#v", changes)
 		}
 	})
 
@@ -5162,6 +5251,47 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 		}
 		if got := turnIDs(history); !slices.Equal(got, []string{"turn-c"}) {
 			t.Fatalf("History(after, limit) turns = %v, want the newest turn starting after the cursor", got)
+		}
+	})
+
+	t.Run("Should exclude a cursor-crossing turn discovered in the oldest chunk and preserve interleaving", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-history-interleaved")
+		events := make([]SessionEvent, 600)
+		for i := range events {
+			turn := "long"
+			switch i {
+			case 0, 590:
+				turn = "crossing"
+			case 10, 520:
+				turn = "other"
+			}
+			events[i] = SessionEvent{TurnID: turn, Type: "agent_message", AgentName: "coder", Content: fmt.Sprintf("delta-%d", i)}
+		}
+		if _, err := db.RecordPersistedBatch(t.Context(), events); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.Query(t.Context(), EventQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []store.TurnHistory{{TurnID: "long"}, {TurnID: "other"}}
+		for _, row := range rows {
+			switch row.TurnID {
+			case "long":
+				want[0].Events = append(want[0].Events, row)
+			case "other":
+				want[1].Events = append(want[1].Events, row)
+			}
+		}
+		for _, limit := range []int{0, 3} {
+			got, err := db.History(t.Context(), EventQuery{Limit: limit, AfterSequence: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("limit %d: history differs from ordered rows, turns %v", limit, turnIDs(got))
+			}
 		}
 	})
 
