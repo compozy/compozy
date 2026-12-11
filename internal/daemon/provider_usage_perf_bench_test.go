@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/providerusage"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -62,6 +63,8 @@ func BenchmarkProviderUsageTargets(b *testing.B) {
 }
 
 type benchmarkUsageSecrets struct{}
+
+var _ modelcatalog.ProviderSecretResolver = benchmarkUsageSecrets{}
 
 func (benchmarkUsageSecrets) ResolveRef(context.Context, string) (string, error) {
 	return "fixture", nil

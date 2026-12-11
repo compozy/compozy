@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -115,9 +116,14 @@ type skillInjectionTurnKey struct{}
 
 type skillInjectionLogHandler struct{ slog.Handler }
 
+var _ slog.Handler = skillInjectionLogHandler{}
+
 func (h skillInjectionLogHandler) Handle(ctx context.Context, record slog.Record) error {
 	record.AddAttrs(slog.Any("turn", ctx.Value(skillInjectionTurnKey{})))
-	return h.Handler.Handle(ctx, record)
+	if err := h.Handler.Handle(ctx, record); err != nil {
+		return fmt.Errorf("handle skill injection test log: %w", err)
+	}
+	return nil
 }
 
 func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *testing.T) {

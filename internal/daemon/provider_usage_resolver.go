@@ -46,7 +46,7 @@ type providerUsageResolver struct {
 // Targets skips archived and reserved profiles so they cannot block reconciliation.
 func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) ([]providerusage.Target, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("provider usage: resolve targets: %w", err)
 	}
 	r.mu.RLock()
 	cfg := config.CloneConfig(&r.cfg)
@@ -81,7 +81,7 @@ func (r *providerUsageResolver) targetsForProfile(
 	targets := make([]providerusage.Target, 0, len(ids))
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("provider usage: resolve provider: %w", err)
 		}
 		provider, err := cfg.ResolveProvider(id)
 		warningKey := profileID + "\x00" + id
@@ -120,7 +120,7 @@ func (r *providerUsageResolver) targetsForProfile(
 				envs.clone(r.baseEnv, provider.EffectiveEnvPolicy()),
 			)
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("provider usage: resolve route: %w", err)
 			}
 			target.Route, target.RouteFingerprint = route, fingerprint
 			if routeErr != nil {
