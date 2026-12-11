@@ -30,9 +30,9 @@ import { formatGraphWeight } from "../../lib/panel-format";
 import {
   panelGraphSheetMentionCount,
   type PanelGraphLayout,
-  type PanelGraphLink,
   type PanelGraphSelection,
 } from "../../lib/panel-graph-layout";
+import type { PanelGraphLink } from "../../lib/panel-graph-links";
 import type { PanelBlock, PanelNode } from "../../types";
 import { PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
 import { GraphMessageSheet } from "./graph-message-sheet";
@@ -124,11 +124,13 @@ function GraphTable({
 
 /** A keyboard route to the busiest directed links even when the canvas is crowded. */
 function GraphRoutes({
+  partial,
   links,
   nodes,
   selectedKey,
   onSelect,
 }: {
+  partial: boolean;
   links: readonly PanelGraphLink[];
   nodes: readonly PanelNode[];
   selectedKey: string | null;
@@ -138,7 +140,7 @@ function GraphRoutes({
   const max = Math.max(1, ranked[0]?.weight ?? 0);
   return (
     <section aria-label="Top links" className="flex min-w-0 flex-col gap-1">
-      <Eyebrow>Top links</Eyebrow>
+      <Eyebrow>{partial ? "Top links in this window" : "Top links"}</Eyebrow>
       {ranked.map(link => {
         const from = nodeTitle(nodes, link.from);
         const to = nodeTitle(nodes, link.to);
@@ -359,6 +361,8 @@ function GraphCanvas({
 export function GraphBlock({ block }: { block: PanelBlock }) {
   const graph = usePanelGraphBlock(block);
   const { feed, layout, nodes, selection } = graph;
+  const partial =
+    !!block.window && (block.window.first > 1 || block.window.last < block.window.total);
 
   if (layout.links.length === 0) {
     return (
@@ -409,6 +413,7 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
         <GraphMessageSheet
           feed={feed}
           mentionCount={panelGraphSheetMentionCount(feed, layout.links)}
+          partial={partial}
           onClose={graph.clear}
           onName={name => {
             if (selection.nodeId !== name && nodes.some(node => node.id === name)) {
@@ -419,6 +424,7 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
       ) : null}
       {graph.viewOwned && graph.view === "graph" ? (
         <GraphRoutes
+          partial={partial}
           links={layout.links}
           nodes={nodes}
           onSelect={graph.selectLink}

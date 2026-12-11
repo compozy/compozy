@@ -45,6 +45,7 @@ function TimelineDetail({
   lane,
   pinned,
   onPin,
+  onInspectMark,
   onSeek,
 }: {
   entries: readonly ReplayEntry[];
@@ -52,6 +53,7 @@ function TimelineDetail({
   lane: PanelNode;
   pinned: boolean;
   onPin: (key: string | null) => void;
+  onInspectMark: (key: string) => void;
   onSeek: (at: number) => void;
 }) {
   const { onOpenSession } = usePanelBlockHost();
@@ -60,6 +62,16 @@ function TimelineDetail({
   const preceding = entries[index - 1];
   const following = entries[index + 1];
   const sessionId = lane.session_id;
+  const end = entry.end;
+  // Only the marks delivered for this lane and interval are known. The host does not
+  // supply a message-tab destination on timeline marks, so focus their recorded time.
+  const marks =
+    end === undefined
+      ? []
+      : entries.filter(
+          mark =>
+            mark.end === undefined && mark.lane === lane.id && mark.at >= entry.at && mark.at <= end
+        );
   return (
     <section
       aria-label="Event details"
@@ -115,6 +127,24 @@ function TimelineDetail({
             : null}
         </span>
       </div>
+      {marks.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          <span className="mr-1 text-micro text-muted-foreground">During this turn</span>
+          {marks.map(mark => (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              className="max-w-full"
+              key={mark.key}
+              aria-label={`Inspect ${mark.label} at ${replayClock(mark.at)}`}
+              onClick={() => onInspectMark(mark.key)}
+            >
+              <span className="truncate">{mark.label}</span>
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {entry.detail ? (
         <p className="m-0 wrap-anywhere text-muted-foreground">{entry.detail}</p>
       ) : null}
@@ -234,6 +264,7 @@ export function TimelineInspector({
                 />
                 {row.map(entry => {
                   const mark = entry.end === undefined;
+                  const elapsed = duration((entry.end ?? entry.at) - entry.at);
                   const highlighted = (selected ?? (preview ? current : undefined)) === entry;
                   const label = `${lane.title}: ${entryText(entry)}`;
                   return (
@@ -303,8 +334,15 @@ export function TimelineInspector({
                             entry.tone === "running" && "border-r-2 border-r-current"
                           )}
                         >
-                          <span className="hidden w-full truncate px-1 text-center font-mono text-micro tabular-nums @min-[4rem]/bar:block">
-                            {duration((entry.end ?? entry.at) - entry.at)}
+                          <span
+                            className={cn(
+                              "hidden w-full truncate px-1 text-center font-mono text-micro tabular-nums",
+                              elapsed.length <= 3
+                                ? "@min-[2rem]/bar:block"
+                                : "@min-[4rem]/bar:block"
+                            )}
+                          >
+                            {elapsed}
                           </span>
                         </span>
                       )}
@@ -338,6 +376,10 @@ export function TimelineInspector({
           lane={currentLane}
           pinned={!!selected}
           onPin={setPin}
+          onInspectMark={key => {
+            setPin(key);
+            buttons.current.get(key)?.focus();
+          }}
           onSeek={at => onSeek(ratio(at))}
         />
       ) : null}

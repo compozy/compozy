@@ -166,10 +166,11 @@ function TimelinePlayback({
   return (
     <section aria-label="Activity replay" className="flex min-w-0 flex-col gap-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-meta tabular-nums">
-        <div className="flex items-baseline gap-1.5">
+        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
           <strong className="text-base font-medium text-brand-cyan">{active}</strong>
           <span className="text-fg">active</span>
-          <span className="text-subtle">· Peak {peak}</span>
+          <span className="text-muted-foreground">· Peak {peak}</span>
+          <span className="text-micro text-subtle">· Visible lanes in this window</span>
         </div>
         <span className="font-mono text-micro text-muted-foreground">
           {replayClock(cursorMs)} · {formatDuration(cursorMs - from)} / {formatDuration(to - from)}
@@ -179,7 +180,7 @@ function TimelinePlayback({
         <svg
           className="block h-9 w-full overflow-visible text-brand-cyan"
           role="img"
-          aria-label={`Concurrent spans in this window: ${active} active, peak ${peak}`}
+          aria-label={`Concurrent spans on visible lanes in this window: ${active} active, peak ${peak}`}
           viewBox="0 0 1000 36"
           preserveAspectRatio="none"
         >

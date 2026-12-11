@@ -21,11 +21,13 @@ function Participant({ name }: { name: string }) {
 export function GraphMessageSheet({
   feed,
   mentionCount,
+  partial,
   onClose,
   onName,
 }: {
   feed: PanelBlock;
   mentionCount: number;
+  partial: boolean;
   onClose: () => void;
   onName: (name: string) => void;
 }) {
@@ -54,7 +56,7 @@ export function GraphMessageSheet({
       data-slot="panel-graph-message-sheet"
     >
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-line-soft bg-canvas-soft px-2 py-1.5">
-        <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5 text-meta">
+        <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-1.5 text-meta">
           {from ? <Participant name={from} /> : null}
           {to ? (
             <>
@@ -67,6 +69,7 @@ export function GraphMessageSheet({
           </span>
           <span className="shrink-0 text-muted-foreground tabular-nums">
             {mentionCount.toLocaleString()} {mentionCount === 1 ? "mention" : "mentions"}
+            {partial && !to ? " in this window" : null}
           </span>
         </div>
         {openMessages ? (

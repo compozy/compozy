@@ -2,6 +2,7 @@ import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 
 import type { PanelBlock, PanelEdge, PanelNode } from "../types";
+import { panelGraphLinkKey, panelGraphLinks, type PanelGraphLink } from "./panel-graph-links";
 
 /** Above this many nodes the graph uses the compact layout (US-023 EC-2, UT-049). */
 export const PANEL_GRAPH_COMPACT_THRESHOLD = 16;
@@ -16,14 +17,6 @@ const GEOMETRY = {
 } as const;
 
 export type PanelGraphDensity = keyof typeof GEOMETRY;
-
-/** One edge of the block with its stable key (`from→to`); repeated pairs add their weights. */
-export interface PanelGraphLink {
-  key: string;
-  from: string;
-  to: string;
-  weight: number;
-}
 
 export interface PanelGraphNodeData extends Record<string, unknown> {
   node: PanelNode;
@@ -58,31 +51,6 @@ export interface PanelGraphLayout {
   compact: boolean;
   density: PanelGraphDensity;
   height: number;
-}
-
-export function panelGraphLinkKey(from: string, to: string): string {
-  return `${from}→${to}`;
-}
-
-/**
- * The block's edges between known nodes, one per ordered pair, sorted by key. The canvas and the
- * table alternative both read this list, so they always show the same counts (UT-049).
- */
-export function panelGraphLinks(
-  nodes: readonly PanelNode[],
-  edges: readonly PanelEdge[]
-): PanelGraphLink[] {
-  const known = new Set(nodes.map(node => node.id));
-  const byKey = new Map<string, PanelGraphLink>();
-  for (const edge of edges) {
-    if (!known.has(edge.from) || !known.has(edge.to)) continue;
-    const key = panelGraphLinkKey(edge.from, edge.to);
-    const weight = Number.isFinite(edge.weight) ? edge.weight : 0;
-    const current = byKey.get(key);
-    if (current) current.weight += weight;
-    else byKey.set(key, { key, from: edge.from, to: edge.to, weight });
-  }
-  return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
 function byId(a: PanelNode, b: PanelNode): number {
