@@ -111,6 +111,9 @@ func (n *daemonNativeTools) legacySessionStop(
 		"deprecation": "Specify wait:false or wait:true; implicit synchronous stop is removed in v0.5.0",
 	}
 	if session.IsTerminalState(info.State) {
+		// A terminal row keeps its own state: an orphaned session reads as
+		// "orphaned", not as the "stopped" of a session this call stopped.
+		payload[nativePayloadStateKey] = info.State
 		payload[nativePayloadOutcomeKey] = "already-stopped"
 		return structuredResult(payload, "already-stopped")
 	}
