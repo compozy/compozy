@@ -186,3 +186,9 @@ verify a generic array or numeric-only form still declines with the named `_meta
 `untested`; automated evidence lives in `internal/acp/elicitation_test.go`,
 `internal/tools/clarify_test.go`, `internal/daemon/clarify_bridge_test.go`,
 `internal/api/core/clarify_test.go`, and the Web dock/hook suites.
+
+QA impact 2026-12-10 (clarification multi-select review): the dock enables "Send answer" for
+custom text alone on a multiple question that allows free text, and a restart-orphaned answer keeps
+its free-text note. A competing answer to the same request returns the winning set and note instead
+of collapsing one marked option into `choice`. Walk a custom-only multi-select answer and a
+duplicate orphan answer with a note; selection state is covered by the dock store suite.
