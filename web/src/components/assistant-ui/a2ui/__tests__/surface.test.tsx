@@ -353,4 +353,115 @@ describe("SessionSurfacePart", () => {
     const button = document.querySelector("button");
     expect(button).toBeNull();
   });
+
+  it("Should keep an explicit null value instead of deleting it", async () => {
+    vi.mocked(submitSurfaceAction).mockResolvedValueOnce({
+      status: "accepted",
+      delivery: "accepted",
+      idempotency_key: "key",
+      message_id: "message",
+      replayed: false,
+    });
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["button"] },
+      {
+        id: "button",
+        component: "Button",
+        child: "label",
+        action: { event: { name: "confirm", context: { value: { "@path": "/value" } } } },
+      },
+      { id: "label", component: "Text", text: "Confirm" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({ components, data_model: { name: "Ana", value: 1 } })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: "Ana", value: null },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(submitSurfaceAction).toHaveBeenCalled());
+    const submission = vi.mocked(submitSurfaceAction).mock.calls[0][3];
+    expect(submission.action.action.context).toEqual({ value: null });
+  });
+
+  it("Should keep an unrelated edit when the server changes a key the core forbids", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["input", "text"] },
+      { id: "input", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={payload({ components, data_model: { name: "Ana" } })} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(input, { target: { value: "Bia" } });
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: "Ana", constructor: "changed" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
+  });
+
+  it("Should keep an unrelated edit when the server changes an empty key", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["input", "text"] },
+      { id: "input", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={payload({ components, data_model: { name: "Ana" } })} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(input, { target: { value: "Bia" } });
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: "Ana", "": "changed" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
+  });
 });

@@ -62,13 +62,38 @@ function cloneJSON<T>(value: T): T {
 }
 
 /**
+ * Path segments the official core forbids in an incremental update. A path
+ * that carries one of them throws, so the update has to address an ancestor
+ * instead.
+ */
+const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Whether one path segment can be addressed by an incremental update.
+ * An empty segment collapses into the parent path, and the forbidden segments
+ * throw inside the official core.
+ */
+function isAddressableSegment(segment: string): boolean {
+  return segment !== "" && !FORBIDDEN_PATH_SEGMENTS.has(segment);
+}
+
+/**
  * Collect the server-owned changes between two data models. Sending only the
  * leaves the server actually changed keeps unrelated operator edits, which live
  * only in the official core's local model, intact across a surface revision.
+ *
+ * A change the official core cannot address incrementally is sent as a
+ * replacement of its nearest addressable ancestor, rebuilt from the live local
+ * model so the operator's own edits inside it survive.
+ *
+ * `previous` is the server model the last revision carried, `next` is the
+ * server model this revision carries, and `local` is the live model, which
+ * also holds the operator's own edits. All three address the same node.
  */
 function diffDataModel(
   previous: unknown,
   next: unknown,
+  local: unknown,
   path: string,
   updates: DataModelUpdate[]
 ): void {
@@ -76,17 +101,55 @@ function diffDataModel(
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
     for (const key of keys) {
       const childPath = path === "/" ? `/${escapePointer(key)}` : `${path}/${escapePointer(key)}`;
+      if (!isAddressableSegment(key)) {
+        // The segment cannot be addressed on its own: an empty segment
+        // collapses into the parent path and the forbidden ones throw inside
+        // the official core. The parent object is replaced instead.
+        updates.push({ path, value: rebuildWithServerValue(local, next) });
+        return;
+      }
       if (!(key in next)) {
+        // The server removed the key; the official core reads a null leaf as a
+        // deletion, so the leaf update carries the removal.
         updates.push({ path: childPath, value: null });
         continue;
       }
-      diffDataModel(previous[key], next[key], childPath, updates);
+      const childNext = next[key];
+      if (childNext === null && JSON.stringify(previous[key]) !== JSON.stringify(childNext)) {
+        // An explicit null is a value, not a deletion: the official core reads
+        // a null leaf as a deletion, so the parent object is replaced with the
+        // server's version instead.
+        updates.push({ path, value: rebuildWithServerValue(local, next) });
+        return;
+      }
+      diffDataModel(previous[key], childNext, localValue(local, key), childPath, updates);
     }
     return;
   }
-  if (JSON.stringify(previous) !== JSON.stringify(next)) {
-    updates.push({ path: path === "" ? "/" : path, value: next ?? null });
+  if (JSON.stringify(previous) === JSON.stringify(next)) {
+    return;
   }
+  updates.push({ path: path === "" ? "/" : path, value: next });
+}
+
+/**
+ * The live value at one key, when the live model holds an object there.
+ */
+function localValue(local: unknown, key: string): unknown {
+  return isPlainObject(local) ? local[key] : undefined;
+}
+
+/**
+ * Rebuild the object at one path from the server's version, keeping the
+ * operator's own edits for every key the server did not change.
+ */
+function rebuildWithServerValue(local: unknown, server: unknown): unknown {
+  if (!isPlainObject(local) || !isPlainObject(server)) return cloneJSON(server);
+  const rebuilt: Record<string, unknown> = { ...local };
+  for (const key of Object.keys(server)) {
+    rebuilt[key] = cloneJSON(server[key]);
+  }
+  return rebuilt;
 }
 
 export function OfficialSurface({
@@ -123,8 +186,7 @@ export function OfficialSurface({
     if (!instance || !isSupported(data)) return;
     const nextModel = data.data_model ?? {};
     const updates: DataModelUpdate[] = [];
-    diffDataModel(serverModel.current, nextModel, "/", updates);
-    serverModel.current = cloneJSON(nextModel);
+    diffDataModel(serverModel.current, nextModel, instance.surface.dataModel.get("/"), "/", updates);
     instance.processor.processMessages([
       ...updates.map(update => ({
         version: "1.0",
@@ -135,6 +197,9 @@ export function OfficialSurface({
         updateComponents: { surfaceId: data.surface_id, components: data.components ?? [] },
       },
     ] as never);
+    // The baseline advances only after the batch is processed, so a rejected
+    // update does not hide the change from the next revision.
+    serverModel.current = cloneJSON(nextModel);
   }, [instance, data]);
   useEffect(() => {
     if (!instance) return;
