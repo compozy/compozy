@@ -360,6 +360,7 @@ describe("SessionSurfacePart", () => {
       delivery: "accepted",
       idempotency_key: "key",
       message_id: "message",
+      queue_position: 0,
       replayed: false,
     });
     const components: SurfacePayload["components"] = [

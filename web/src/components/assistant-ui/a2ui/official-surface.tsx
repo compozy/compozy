@@ -101,13 +101,6 @@ function diffDataModel(
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
     for (const key of keys) {
       const childPath = path === "/" ? `/${escapePointer(key)}` : `${path}/${escapePointer(key)}`;
-      if (!isAddressableSegment(key)) {
-        // The segment cannot be addressed on its own: an empty segment
-        // collapses into the parent path and the forbidden ones throw inside
-        // the official core. The parent object is replaced instead.
-        updates.push({ path, value: rebuildWithServerValue(local, next) });
-        return;
-      }
       if (!(key in next)) {
         // The server removed the key; the official core reads a null leaf as a
         // deletion, so the leaf update carries the removal.
@@ -115,14 +108,28 @@ function diffDataModel(
         continue;
       }
       const childNext = next[key];
-      if (childNext === null && JSON.stringify(previous[key]) !== JSON.stringify(childNext)) {
-        // An explicit null is a value, not a deletion: the official core reads
-        // a null leaf as a deletion, so the parent object is replaced with the
-        // server's version instead.
-        updates.push({ path, value: rebuildWithServerValue(local, next) });
+      const childPrevious = previous[key];
+      if (!isAddressableSegment(key)) {
+        // The segment cannot be addressed on its own: an empty segment
+        // collapses into the parent path and the forbidden ones throw inside
+        // the official core. The parent object is replaced instead, carrying
+        // the server's new value for this key and the local value elsewhere.
+        updates.push({
+          path,
+          value: rebuildWithServerValue(local, next, key, childNext),
+        });
         return;
       }
-      diffDataModel(previous[key], childNext, localValue(local, key), childPath, updates);
+      if (childNext === null && JSON.stringify(childPrevious) !== JSON.stringify(childNext)) {
+        // An explicit null is a value, not a deletion: the official core reads
+        // a null leaf as a deletion, so the parent object is replaced instead.
+        updates.push({
+          path,
+          value: rebuildWithServerValue(local, next, key, childNext),
+        });
+        return;
+      }
+      diffDataModel(childPrevious, childNext, localValue(local, key), childPath, updates);
     }
     return;
   }
@@ -140,15 +147,22 @@ function localValue(local: unknown, key: string): unknown {
 }
 
 /**
- * Rebuild the object at one path from the server's version, keeping the
- * operator's own edits for every key the server did not change.
+ * Rebuild the object at one path for a replacement the official core cannot
+ * address incrementally.
+ *
+ * The server owns the key it changed, so that key takes the server's value.
+ * Every other key keeps the live value, which is where the operator's own
+ * edit lives: the server did not change it, so it must not overwrite it.
  */
-function rebuildWithServerValue(local: unknown, server: unknown): unknown {
+function rebuildWithServerValue(
+  local: unknown,
+  server: unknown,
+  changedKey: string,
+  changedValue: unknown
+): unknown {
   if (!isPlainObject(local) || !isPlainObject(server)) return cloneJSON(server);
   const rebuilt: Record<string, unknown> = { ...local };
-  for (const key of Object.keys(server)) {
-    rebuilt[key] = cloneJSON(server[key]);
-  }
+  rebuilt[changedKey] = cloneJSON(changedValue);
   return rebuilt;
 }
 

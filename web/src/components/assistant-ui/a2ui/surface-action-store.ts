@@ -49,12 +49,12 @@ type SurfaceActionEvents = {
 export const surfaceActionLogic = createStoreLogic<SurfaceActionContext, SurfaceActionEvents>({
   context: { action: { kind: "idle" }, signature: null, submission: null },
   on: {
-    actionDispatched: (context, event) => ({
+    actionDispatched: (_context, event) => ({
       action: { kind: "pending", name: event.name },
       signature: event.signature,
       submission: event.submission,
     }),
-    actionAccepted: (context, event) => ({
+    actionAccepted: (_context, event) => ({
       action: event.queueEntryId
         ? {
             kind: "queued",
@@ -67,7 +67,7 @@ export const surfaceActionLogic = createStoreLogic<SurfaceActionContext, Surface
       signature: null,
       submission: null,
     }),
-    actionExpired: (context, event) => ({
+    actionExpired: (_context, event) => ({
       action: { kind: "expired", name: event.name },
       signature: null,
       submission: null,
@@ -79,7 +79,7 @@ export const surfaceActionLogic = createStoreLogic<SurfaceActionContext, Surface
       signature: context.signature,
       submission: context.submission,
     }),
-    actionReset: context => ({
+    actionReset: _context => ({
       action: { kind: "idle" },
       signature: null,
       submission: null,
