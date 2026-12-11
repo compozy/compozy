@@ -174,13 +174,19 @@ native card with two-way-bound inputs and queue-backed actions.
 - **User state / isolation.** A new durable event type `session.surface` and a new transcript entry
   kind `EntryKindSurface` fold every surface message into one `data-compozy-surface` part. Surface
   state is reconstructed by replaying these events; no schema migration is required because events
-  append with deterministic `surface:<id>:<revision>` IDs. A tool batch commits in one writer-owned
+  append with deterministic `surface:e<epoch>:<id>:<revision>` IDs. The epoch scopes a surface event
+  to one transcript generation, so a surface id stays reusable after a conversation rewind: the
+  archived ledger keeps the removed rows addressable while the recreated surface lands in its own
+  namespace. A tool batch commits in one writer-owned
   transaction and replay folds the same per-message rules before validating the committed result, so
   a staged `createSurface` plus `updateComponents` reconstructs exactly as admitted. The folded cache
   is invalidated when a conversation clear or rewind commits, and replay reads only unarchived events.
-  Surface content is redacted across all strings and object keys before display, action-parameter
+  Surface content is redacted across all strings and object keys before display, with the collision
+  suffixes assigned in a stable key order so a rebuild does not reshuffle a data model. Action-parameter
   schemas cannot load external `$ref` resources, tombstones drop their payload, and the admission
-  budget bounds expanded template and repeated-child occurrences, not only unique component ids.
+  budget bounds expanded template and repeated-child occurrences, not only unique component ids: a
+  nested list template resolves its path inside the item it renders, so every nested occurrence
+  counts against the same budget.
   Model-authored text is never rendered as HTML, links, or media.
 - **Subagents.** A provider-native subagent's surface lands in the parent session inline, with no
   new attribution field. A hosted (delegated) child owns its own surface store; the parent records a
@@ -189,9 +195,18 @@ native card with two-way-bound inputs and queue-backed actions.
   surface owner publishes references for every write, including an operator clear's tombstone.
 - **Web / Docs / official skill.** `web/src/components/assistant-ui/a2ui/` renders the closed
   catalog over `@compozy/ui`, including the existing generic `Chart` primitive in `packages/ui`. The
-  official skill documents the new tools in `references/native-tools.md`.
+  surface action lifecycle lives in an XState store (`surface-action-store.ts`) that owns the
+  submission, its retained identity, and the operator-facing feedback, so a card owns no
+  interaction state of its own. The renderer sends only the leaves the server changed, and a leaf
+  the official core cannot address incrementally (an empty key, a forbidden path segment, an
+  explicit null) is sent as a replacement of its nearest addressable ancestor, rebuilt from the
+  live model so an operator's own edit survives the revision. The official skill documents the new
+  tools in `references/native-tools.md`.
 - **QA.** The `RT-agent-surface-action` journey covers creation, replay, deletion, queued actions,
-  subagent references, and refusal paths; its persona walk remains untested.
+  subagent references, and refusal paths. A targeted lab walked the host-owned half of the journey
+  end to end on the head binary against an isolated home — publish, inventory, action admission,
+  idempotent replay, restart replay, tombstone, rewind, and the budget and refusal paths — and the
+  browser half stays unwalked because the lab has no browser CLI.
 
 ## Global time zone and agent clock (GH-2126)
 

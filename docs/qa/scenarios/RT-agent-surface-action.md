@@ -6,12 +6,12 @@ persona: Théo
 journey: J-act-on-agent-surface
 expected: A person edits and submits a surface action once, sees truthful queue or error state, and finds the current surface and result after reload.
 entry_points: Web session timeline; compozy__ui
-qa_status: untested
+qa_status: partial
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence:
+evidence: targeted lab compozy-a2ui-surface-action-head-20261211-161231-20261211-191231-639755 (qa-artifacts/qa/evidence/journey-summary.md, journey-log.jsonl); 21 host-owned checks walked on the head binary against an isolated COMPOZY_HOME
 last_report:
 overlaps:
 ---
@@ -23,3 +23,18 @@ adjacent plain-text session as a regression canary. Publish a surface from a hos
 confirm the parent shows a reference card that opens the child without copying its content; confirm
 a provider-native subagent's surface appears inline in the parent. Cross-device continuity is not
 promised.
+
+## What the targeted lab walked (2026-12-11)
+
+The host-owned half of the journey ran end to end against the head binary in an isolated lab:
+publish a surface, read it back from the operator inventory, submit an action, resubmit the same
+idempotency key, and find the surface and the action history after a daemon restart and after a
+conversation rewind. Every refusal carried its named reason and path, and the surface survived
+the restart and the rewind at the right revision.
+
+The browser half did not run: the lab has neither `browser-use` nor `agent-browser`, so the
+pointer's own edit-and-activate step, the keyboard and narrow-viewport walk, the queued-action
+cancellation, the cross-workspace and app-token refusals, the hosted-subagent reference card, and
+the provider-native inline surface stay unwalked. The renderer behavior the pointer drives is
+covered by `web/src/components/assistant-ui/a2ui/__tests__/` instead.
+
