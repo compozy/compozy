@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Columns2, ImageIcon, Maximize2 } from "@comp
 import { useState } from "react";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { usePanelMediaStrip } from "../../hooks/use-panel-media-strip";
 import { PANEL_FOCUS_HANDLER, panelFocusArgs } from "../../lib/panel-events";
 import { panelRefLabel } from "../../lib/panel-format";
 import type { PanelBlock, PanelMedia, PanelMediaSeries } from "../../types";
@@ -24,11 +25,6 @@ function CaptureMeta({ media }: { media: PanelMedia }) {
       {media.time ? <PanelClockTime iso={media.time} /> : null}
     </span>
   );
-}
-
-/** The pair a compare shows: the selected image against the one before it (or after the first). */
-function comparePair(selected: number, total: number): [number, number] {
-  return selected > 0 ? [selected - 1, selected] : [0, Math.min(1, total - 1)];
 }
 
 function RefButton({ blockId, refValue }: { blockId?: string; refValue: string }) {
@@ -194,33 +190,6 @@ function CaptureInfo({
   );
 }
 
-/** Keep IDs, never offsets, so a streamed frame cannot switch an open viewer or selection. */
-function useCaptureIndex(images: readonly StripImage[], fallback: number) {
-  const [id, setId] = useState<string | null>(null);
-  const index = images.findIndex(image => image.id === id);
-  if (id !== null && index < 0) setId(null);
-  return {
-    index: index < 0 ? fallback : index,
-    select: (next: number) => setId(images[next]?.id ?? null),
-    clear: () => setId(null),
-  };
-}
-
-function useCapturePair(images: readonly StripImage[]) {
-  const [ids, setIds] = useState<[string, string] | null>(null);
-  const beforeIndex = images.findIndex(image => image.id === ids?.[0]);
-  const afterIndex = images.findIndex(image => image.id === ids?.[1]);
-  const pair = beforeIndex >= 0 && afterIndex >= 0 ? ids : null;
-  // A pair that leaves the window must not reopen when the user pages back.
-  if (ids && !pair) setIds(null);
-  const choosePair = (before: number, after: number) => {
-    const left = images[before];
-    const right = images[after];
-    if (left && right && left.id !== right.id) setIds([left.id, right.id]);
-  };
-  return { beforeIndex, afterIndex, pair, choosePair, clearPair: () => setIds(null) };
-}
-
 function stripItems(
   images: readonly StripImage[],
   before: number,
@@ -238,35 +207,6 @@ function stripItems(
   }));
 }
 
-function useSeriesSelection(images: readonly StripImage[]) {
-  const { index: selected, select: setSelected } = useCaptureIndex(images, images.length - 1);
-  const { beforeIndex, afterIndex, pair, choosePair, clearPair } = useCapturePair(images);
-  const isComparing = pair !== null;
-  const other = selected === beforeIndex ? afterIndex : beforeIndex;
-  const toggleComparison = () => {
-    setSelected(selected);
-    if (isComparing) clearPair();
-    else choosePair(...comparePair(selected, images.length));
-  };
-  const selectCapture = (index: number) => {
-    setSelected(index);
-    if (isComparing && index !== beforeIndex && index !== afterIndex) {
-      choosePair(beforeIndex, index);
-    }
-  };
-  return {
-    selected,
-    setSelected,
-    beforeIndex,
-    afterIndex,
-    choosePair,
-    isComparing,
-    pairedIndex: isComparing ? other : null,
-    toggleComparison,
-    selectCapture,
-  };
-}
-
 function CaptureViewer({
   viewer,
   images,
@@ -274,7 +214,7 @@ function CaptureViewer({
   onRetry,
   title,
 }: {
-  viewer: ReturnType<typeof useCaptureIndex>;
+  viewer: ReturnType<typeof usePanelMediaStrip>["viewer"];
   images: readonly StripImage[];
   blockId?: string;
   onRetry: (image: StripImage) => void;
@@ -311,8 +251,8 @@ function SeriesRail({
   images: readonly StripImage[];
   onRetry: (image: StripImage) => void;
 }) {
-  const viewer = useCaptureIndex(images, -1);
   const {
+    viewer,
     selected,
     setSelected,
     beforeIndex,
@@ -322,7 +262,7 @@ function SeriesRail({
     pairedIndex,
     toggleComparison,
     selectCapture,
-  } = useSeriesSelection(images);
+  } = usePanelMediaStrip(images);
   const current = images[selected];
   const canCompare = images.length >= 2;
   const countWord = images.length === 1 ? "image" : "images";
