@@ -282,11 +282,9 @@ func (r *monitorWaitRunner) Reconcile(ctx context.Context) error {
 		r.resume(ctx, wait, failedMonitorWaitOutcome(monitorKindFor(wait), monitorWaitReasonLimit))
 	}
 	for _, start := range toStart {
-		r.wg.Add(1)
-		go func() {
-			defer r.wg.Done()
+		r.wg.Go(func() {
 			r.watch(start.ctx, start.wait, start.token)
-		}()
+		})
 	}
 	return nil
 }

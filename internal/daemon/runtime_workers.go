@@ -89,6 +89,12 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	if w.monitorWaits != nil {
 		appendWrappedError(errs, "daemon: shutdown monitor waits", w.monitorWaits.Shutdown(ctx))
 	}
+	w.shutdownObservability(ctx, errs)
+}
+
+// shutdownObservability stops the observability and retention workers that drain
+// last, after the state-owning services above have settled.
+func (w daemonRuntimeWorkers) shutdownObservability(ctx context.Context, errs *[]error) {
 	if w.autoTitle != nil {
 		appendWrappedError(
 			errs,

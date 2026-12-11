@@ -2,6 +2,7 @@ package loop
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/hooks"
@@ -205,12 +206,7 @@ func nonEmptyTrimmed(values []string) []string {
 }
 
 func anyTemplated(values []string) bool {
-	for _, value := range values {
-		if isTemplated(value) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(values, isTemplated)
 }
 
 func isTemplated(value string) bool {

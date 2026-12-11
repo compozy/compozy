@@ -43,25 +43,12 @@ func (g *LoopRepo) ResumeWait(
 		if wait.ClaimState == looppkg.WaitClaimInterventionRequired {
 			return fmt.Errorf("%w: wait requires intervention", looppkg.ErrInvalidTransition)
 		}
-		if wait.Kind == looppkg.NodeWaitKindMonitor && wait.NextEscalationAt != nil {
-			if !mutation.RequestedAt.Before(*wait.NextEscalationAt) {
-				cell := waitEscalationCell{runID: mutation.RunID, generation: mutation.Generation,
-					nodeID: mutation.NodeID, itemIndex: mutation.ItemIndex, nextEscalationAt: *wait.NextEscalationAt}
-				due, err := loadDueWaitEscalation(ctx, exec, cell, mutation.RequestedAt)
-				if err != nil {
-					return err
-				}
-				if due.wait.EscalationCursor < len(due.expiry.Escalate) {
-					return advanceWaitEscalationEffect(ctx, exec, &due, due.wait.EscalationCursor, mutation.RequestedAt)
-				}
-				if due.expiry.Route != "" {
-					return g.resolveExpiredWaitRoute(ctx, exec, &due, mutation.RequestedAt)
-				}
-				return expireWaitWithAttention(ctx, exec, &due, mutation.RequestedAt)
-			}
-			if wait.EscalationCursor > 0 {
-				return nil
-			}
+		handled, err := g.applyDueMonitorWaitResume(ctx, exec, mutation, wait)
+		if err != nil {
+			return err
+		}
+		if handled {
+			return nil
 		}
 		if err := looppkg.ValidateWaitPayload(wait.Expect, mutation.Payload); err != nil {
 			updated, updateErr := recordWaitAdmissionFailure(ctx, exec, run, mutation, wait)
@@ -112,6 +99,40 @@ func (g *LoopRepo) ResumeWait(
 		return looppkg.WaitResumeResult{}, err
 	}
 	return result, admissionErr
+}
+
+// applyDueMonitorWaitResume enforces the persisted monitor deadline inside the
+// caller's immediate transaction. A late observation that reaches the deadline
+// takes the authored escalation or expiry route instead of being admitted, so a
+// watcher cannot beat expiry before the asynchronous scanner claims the wait.
+func (g *LoopRepo) applyDueMonitorWaitResume(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	mutation looppkg.WaitResumeMutation,
+	wait looppkg.NodeWait,
+) (bool, error) {
+	if wait.Kind != looppkg.NodeWaitKindMonitor || wait.NextEscalationAt == nil {
+		return false, nil
+	}
+	if !mutation.RequestedAt.Before(*wait.NextEscalationAt) {
+		cell := waitEscalationCell{runID: mutation.RunID, generation: mutation.Generation,
+			nodeID: mutation.NodeID, itemIndex: mutation.ItemIndex, nextEscalationAt: *wait.NextEscalationAt}
+		due, err := loadDueWaitEscalation(ctx, exec, cell, mutation.RequestedAt)
+		if err != nil {
+			return false, err
+		}
+		if due.wait.EscalationCursor < len(due.expiry.Escalate) {
+			return true, advanceWaitEscalationEffect(ctx, exec, &due, due.wait.EscalationCursor,
+				mutation.RequestedAt)
+		}
+		if due.expiry.Route != "" {
+			return true, g.resolveExpiredWaitRoute(ctx, exec, &due, mutation.RequestedAt)
+		}
+		return true, expireWaitWithAttention(ctx, exec, &due, mutation.RequestedAt)
+	}
+	// An escalated monitor wait stays parked for its remaining escalation steps
+	// even if a watcher reports after the first deadline.
+	return wait.EscalationCursor > 0, nil
 }
 
 func loadWaitForResume(
