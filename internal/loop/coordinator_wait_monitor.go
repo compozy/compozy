@@ -7,6 +7,10 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
+// maxMonitorSessionTargets bounds one wait's rendered session list, matching the linter's
+// documented limit for the same list.
+const maxMonitorSessionTargets = 32
+
 // renderMonitorWait materializes the monitor's runtime-selected fields before the
 // spec is persisted with the wait, so a restart re-arms exactly what this run saw.
 func renderMonitorWait(
@@ -49,7 +53,30 @@ func renderMonitorWait(
 	if err != nil {
 		return err
 	}
+	if monitor.Kind == dsl.MonitorKindSession {
+		if err := validateRenderedMonitorTargets(node, targets); err != nil {
+			return err
+		}
+	}
 	monitor.Targets = targets
+	return nil
+}
+
+// validateRenderedMonitorTargets enforces the linter's session target range on the rendered
+// list, which a templated definition cannot prove until it expands.
+func validateRenderedMonitorTargets(node dsl.Node, targets []string) error {
+	if len(targets) == 0 {
+		return fmt.Errorf(
+			"%w: wait node %q monitor targets must resolve to at least one session id",
+			ErrValidation, node.ID,
+		)
+	}
+	if len(targets) > maxMonitorSessionTargets {
+		return fmt.Errorf(
+			"%w: wait node %q monitor targets must resolve to at most %d sessions",
+			ErrValidation, node.ID, maxMonitorSessionTargets,
+		)
+	}
 	return nil
 }
 

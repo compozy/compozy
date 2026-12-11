@@ -2,11 +2,34 @@ package loop
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
 )
+
+// Invariant: a templated session target list is bounded after rendering, because
+// the linter can only bound a literal list.
+func TestRenderedMonitorTargetsShouldEnforceSessionRange(t *testing.T) {
+	t.Parallel()
+
+	node := dsl.Node{ID: "wait"}
+	if err := validateRenderedMonitorTargets(node, nil); !errors.Is(err, ErrValidation) {
+		t.Fatalf("empty target error = %v, want validation", err)
+	}
+	oversized := make([]string, 0, maxMonitorSessionTargets+1)
+	for index := range maxMonitorSessionTargets + 1 {
+		oversized = append(oversized, fmt.Sprintf("sess-%d", index))
+	}
+	if err := validateRenderedMonitorTargets(node, oversized); !errors.Is(err, ErrValidation) {
+		t.Fatalf("oversized target error = %v, want validation", err)
+	}
+	if err := validateRenderedMonitorTargets(node, oversized[:maxMonitorSessionTargets]); err != nil {
+		t.Fatalf("bounded target error = %v, want nil", err)
+	}
+}
 
 // Invariant: a wait.monitor node parks with the rendered spec, no timer resume,
 // and the node deadline; it is a fourth discriminator, not a second timer.

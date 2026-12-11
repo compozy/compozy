@@ -164,7 +164,7 @@ func (c *lintContext) lintSessionMonitorWait(node dsl.Node, monitor *dsl.Monitor
 	targets := nonEmptyTrimmed(monitor.Targets)
 	if len(targets) == 0 {
 		c.add(node.ID, CodeWaitShapeInvalid, "session monitor requires targets")
-	} else if len(targets) > 32 && !anyTemplated(targets) {
+	} else if len(targets) > maxMonitorSessionTargets && !anyTemplated(targets) {
 		c.add(node.ID, CodeWaitShapeInvalid, "session monitor targets must contain at most 32 sessions")
 	}
 	until := strings.TrimSpace(monitor.Until)
