@@ -45,7 +45,7 @@ func BenchmarkRuntimeStreamDB(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		b.StopTimer()
-		benchmarkRuntimeStreamBatch(b, events, want)
+		benchmarkRuntimeStreamBatch(b.Context(), b, events, want)
 		b.StartTimer()
 	}
 	b.ReportMetric(runtimeStreamCount*deltas, "deltas/op")
@@ -53,9 +53,8 @@ func BenchmarkRuntimeStreamDB(b *testing.B) {
 
 const runtimeStreamCount = 8
 
-func benchmarkRuntimeStreamBatch(b *testing.B, events []store.SessionEvent, want []string) {
+func benchmarkRuntimeStreamBatch(ctx context.Context, b *testing.B, events []store.SessionEvent, want []string) {
 	b.Helper()
-	ctx := b.Context()
 	var dbs [runtimeStreamCount]*SessionDB
 	defer func() {
 		for _, db := range dbs {
@@ -93,14 +92,14 @@ func benchmarkRuntimeStream(ctx context.Context, db *SessionDB, events []store.S
 	var after int64
 	for i := range events {
 		if _, err := db.RecordPersistedBatch(ctx, events[i:i+1]); err != nil {
-			return err
+			return fmt.Errorf("write delta %d: %w", i, err)
 		}
 		if (i+1)%60 != 0 {
 			continue
 		}
 		page, err := db.TranscriptChanges(ctx, transcript.ChangeQuery{AfterSequence: after, Limit: 1})
 		if err != nil {
-			return err
+			return fmt.Errorf("read transcript after delta %d: %w", i, err)
 		}
 		if len(page.Entries) != 1 || page.NextAfter != int64(i+1) || page.HasMore ||
 			transcript.UIMessageText(page.Entries[0].Message) != want[i] {
@@ -110,7 +109,7 @@ func benchmarkRuntimeStream(ctx context.Context, db *SessionDB, events []store.S
 	}
 	history, err := db.History(ctx, store.EventQuery{Limit: 1})
 	if err != nil {
-		return err
+		return fmt.Errorf("read history after %d deltas: %w", len(events), err)
 	}
 	if len(history) != 1 || len(history[0].Events) != len(events) {
 		return fmt.Errorf("expected one complete turn with %d events", len(events))

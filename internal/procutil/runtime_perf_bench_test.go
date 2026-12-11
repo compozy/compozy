@@ -12,9 +12,14 @@ func BenchmarkRuntimeProcessGroup(b *testing.B) {
 	startScannedGroupHelper(b, 0)
 	b.ReportAllocs()
 	for b.Loop() {
-		rows, supported, err := ScanProcessGroup(b.Context(), leader)
-		if err != nil || !supported || len(rows) != 2 {
-			b.Fatalf("read %d group members, supported=%t, error=%v", len(rows), supported, err)
+		// An unrelated PID can exit mid-scan. We need both known members,
+		// not a host-wide proof that no other process exists.
+		rows, _, err := ScanProcessGroup(b.Context(), leader)
+		if err != nil || len(rows) != 2 {
+			b.Fatalf("read %d group members, error=%v", len(rows), err)
+		}
+		if rows[0].PID == rows[1].PID {
+			b.Fatalf("duplicate member %d, want leader %d and child %d", rows[0].PID, leader, member)
 		}
 		for i := range rows {
 			row := &rows[i]

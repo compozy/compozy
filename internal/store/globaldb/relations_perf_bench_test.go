@@ -13,16 +13,17 @@ import (
 // root has two eight-level branches. Every descendant has an open work link,
 // and the odd branch also has dispatchable input.
 func BenchmarkRuntimeRelations(b *testing.B) {
-	db, err := OpenGlobalDB(b.Context(), filepath.Join(b.TempDir(), GlobalDatabaseName))
+	ctx := b.Context()
+	db, err := OpenGlobalDB(ctx, filepath.Join(b.TempDir(), GlobalDatabaseName))
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() {
-		if err := db.Close(context.Background()); err != nil {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
 			b.Error(err)
 		}
 	})
-	if _, err := db.db.ExecContext(b.Context(), runtimeRelationsSeed); err != nil {
+	if _, err := db.db.ExecContext(ctx, runtimeRelationsSeed); err != nil {
 		b.Fatal(err)
 	}
 	for _, size := range []int{1, 10, 50} {
