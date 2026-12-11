@@ -32,6 +32,7 @@ import {
   windowManagerReconnectDelay,
 } from "./window-manager-stream-liveness";
 import { windowManagerStreamLogic } from "./window-manager-stream-store";
+import { createWindowManagerEventRefresh } from "./window-manager-event-refresh";
 import { workspaceKeys } from "@/systems/workspace";
 import {
   serializeWindowManagerClientContext,
@@ -200,12 +201,12 @@ export function useWindowManagerStream({
     let recovering = false;
     let pendingMinimumRevision = -1;
     const refreshController = new AbortController();
-    const cachedAtOpen = queryClient.getQueryData<WindowManagerSnapshot>(
-      windowManagerKeys.snapshot(workspaceId, profileId)
-    );
+    const key = windowManagerKeys.snapshot(workspaceId, profileId);
+    const currentTopologyRevision = () =>
+      queryClient.getQueryData<WindowManagerSnapshot>(key)?.revision ?? -1;
     const topologyFence = Math.max(
       lifecycleStore.getSnapshot().context.topologyRevision,
-      cachedAtOpen?.revision ?? 0
+      currentTopologyRevision()
     );
     const socket = (socketFactory ?? browserWindowManagerSocket)(
       buildWindowManagerStreamUrl(workspaceId, profileId, clientId, topologyFence)
@@ -222,7 +223,7 @@ export function useWindowManagerStream({
      */
     const applySnapshot = (snapshot: WindowManagerSnapshot, authoritative = false) => {
       if (snapshot.workspaceId !== workspaceId) return;
-      const key = windowManagerKeys.snapshot(workspaceId, profileId);
+      if (authoritative) eventRefresh.cancel();
       const cached = queryClient.getQueryData<WindowManagerSnapshot>(key);
       if (authoritative && cached !== undefined && snapshot.revision <= cached.revision) {
         lifecycleStore.trigger.snapshotObserved({ revision: snapshot.revision });
@@ -267,11 +268,6 @@ export function useWindowManagerStream({
       publishClient(client);
       lifecycleStore.trigger.presentationObserved({ revision: client.presentationRevision });
     };
-
-    const currentTopologyRevision = () =>
-      queryClient.getQueryData<WindowManagerSnapshot>(
-        windowManagerKeys.snapshot(workspaceId, profileId)
-      )?.revision ?? -1;
 
     let refreshSnapshot: (minimumRevision: LayoutRevision) => void;
     const scheduleRefreshRetry = () => {
@@ -336,6 +332,12 @@ export function useWindowManagerStream({
         });
     };
 
+    const eventRefresh = createWindowManagerEventRefresh(
+      { workspaceId, profileId, clientId },
+      currentTopologyRevision,
+      refreshSnapshot
+    );
+
     const recoverMissingClient = () => {
       if (clientRecoveryRequested) return;
       clientRecoveryRequested = true;
@@ -363,6 +365,7 @@ export function useWindowManagerStream({
       if (stopped) return;
       publishError(cause);
       recovering = true;
+      eventRefresh.cancel();
       if (refreshRetryTimer !== null) clearTimeout(refreshRetryTimer);
       refreshRetryTimer = null;
       const attempt = recoveryAttemptRef.current;
@@ -442,10 +445,7 @@ export function useWindowManagerStream({
           return;
         }
         lifecycleStore.trigger.topologyObserved({ revision: frame.revision });
-        const cached = queryClient.getQueryData<WindowManagerSnapshot>(
-          windowManagerKeys.snapshot(workspaceId, profileId)
-        );
-        if (frame.revision > (cached?.revision ?? -1)) refreshSnapshot(frame.revision);
+        eventRefresh.receive(frame.event);
       } catch (cause) {
         recoverStream(
           cause instanceof Error ? cause : new Error("The window-manager stream was invalid.")
@@ -473,6 +473,7 @@ export function useWindowManagerStream({
         clearTimeout(contextRefreshTimerRef.current);
         contextRefreshTimerRef.current = null;
       }
+      eventRefresh.cancel();
       refreshController.abort();
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
       socket.close();

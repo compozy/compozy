@@ -23,6 +23,7 @@ import { windowManagerCommandsAvailable } from "../../lib/window-manager-command
 import { windowManagerKeys } from "../../lib/window-manager-query";
 import type { WindowManagerSettingsSection } from "../../lib/window-manager-settings-section";
 import { WindowManagerRuntime } from "../../runtime/window-manager-runtime";
+import { windowManagerStore } from "../../stores/window-manager-store";
 import type { WindowManagerClientCommandExecutor } from "../../lib/window-manager-client-command-frames";
 import type {
   WindowManagerClientView,
@@ -430,6 +431,107 @@ describe("useWindowManagerStream", () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(factory).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    "command reply",
+    "lost reply",
+    "different client",
+    "different profile",
+    "different command",
+    "revision gap",
+    "later foreign event",
+    "next local command",
+    "fresh fence",
+    "unmount",
+  ])(
+    "Should coalesce only the pending client's layout event with its reply (%s)",
+    async scenario => {
+      vi.useFakeTimers();
+      const queryClient = new QueryClient();
+      const binding = {
+        workspaceId: "workspace:test",
+        profileId: "marketing",
+        clientId: "client:web",
+      };
+      const key = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
+      queryClient.setQueryData(key, snapshot(1));
+      const { factory, sockets } = createSocketFactory();
+      const read = vi.mocked(fetchWindowManagerSnapshot).mockResolvedValue(snapshot(3));
+      const { trigger } = windowManagerStore;
+      trigger.bindingBound({
+        binding: scenario === "different profile" ? { ...binding, profileId: "other" } : binding,
+      });
+      trigger.commandBegan({
+        command: { id: "first", kind: "window.navigate", expectedRevision: 1 },
+      });
+      const stream = renderHook(
+        () =>
+          useWindowManagerStream({
+            ...binding,
+            registrationEpoch: 0,
+            currentClient: client(1),
+            enabled: true,
+            afterRevision: 1,
+            socketFactory: factory,
+            onStatusChange: vi.fn(),
+            onSnapshot: vi.fn(),
+            onClient: vi.fn(),
+            onClientInvalidated: vi.fn(),
+            onError: vi.fn(),
+          }),
+        { wrapper: wrapper(queryClient) }
+      );
+      try {
+        const event = rawEventFrame(scenario === "revision gap" ? 3 : 2);
+        if (scenario === "different client") event.event.actor.id = "client:other";
+        if (scenario === "different command") event.event.command_id = "window.open";
+        act(() => sockets[0]?.message(event));
+        if (scenario.startsWith("different") || scenario === "revision gap") {
+          expect(read).toHaveBeenCalledOnce();
+          return;
+        }
+        expect(read).not.toHaveBeenCalled();
+        if (scenario === "command reply" || scenario === "next local command") {
+          queryClient.setQueryData(key, snapshot(2));
+          trigger.commandCompleted({ commandId: "first" });
+          if (scenario === "next local command") {
+            trigger.commandBegan({
+              command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
+            });
+            act(() => sockets[0]?.message(rawEventFrame(3)));
+            expect(read).not.toHaveBeenCalled();
+          }
+        } else if (scenario === "later foreign event") {
+          const next = rawEventFrame(3);
+          next.event.actor.id = "client:other";
+          act(() => sockets[0]?.message(next));
+          expect(read).toHaveBeenCalledOnce();
+        } else if (scenario === "fresh fence") {
+          act(() => sockets[0]?.message(rawSnapshotFrame(1)));
+        } else if (scenario === "unmount") {
+          stream.unmount();
+        } else {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(35);
+          });
+          act(() => sockets[0]?.message(event));
+          expect(read).not.toHaveBeenCalled();
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(60);
+        });
+        const fetches = ["later foreign event", "next local command", "lost reply"].includes(
+          scenario
+        );
+        expect(read).toHaveBeenCalledTimes(fetches ? 1 : 0);
+        if (fetches) expect(queryClient.getQueryData(key)).toMatchObject({ revision: 3 });
+      } finally {
+        if (scenario !== "unmount") stream.unmount();
+        trigger.bindingUnbound();
+        read.mockReset();
+      }
+    }
+  );
 
   it("Should serialize burst refreshes until Query reaches the highest announced revision", async () => {
     const queryClient = new QueryClient();
