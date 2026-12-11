@@ -267,8 +267,14 @@ func answerForStoredResolution(
 	fallback toolspkg.ClarifyAnswer,
 ) toolspkg.ClarifyAnswer {
 	value := strings.TrimSpace(resolution)
-	if value == "" || value == fallback.Resolution(question) {
+	if value == "" || value == strings.TrimSpace(fallback.Resolution(question)) {
 		return fallback
+	}
+	if question.Multiple {
+		if restored, ok := toolspkg.ClarifyAnswerFromResolution(question, value); ok {
+			return restored
+		}
+		return toolspkg.ClarifyAnswer{ChoiceIndices: []int{}, Text: value}
 	}
 	for index, choice := range question.Choices {
 		if strings.TrimSpace(choice) == value {
