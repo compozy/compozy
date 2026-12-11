@@ -45,13 +45,19 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
   const view = counts.length === 0 ? "list" : mode;
   const backButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const filterGroup = useRef<HTMLDivElement>(null);
   const detailOpen = Boolean(selected);
   useEffect(() => {
     if (detailOpen) {
       backButton.current?.focus();
     } else if (returnFocus.current) {
-      returnFocus.current.focus({ preventScroll: true });
+      const trigger = returnFocus.current;
       returnFocus.current = null;
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      // A live regroup can remove the row or leave its summary disabled.
+      if (!trigger.isConnected || document.activeElement !== trigger) {
+        filterGroup.current?.focus({ preventScroll: true });
+      }
     }
   }, [detailOpen]);
 
@@ -80,6 +86,7 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
     view,
     filter,
     backButton,
+    filterGroup,
     inspect,
     back,
     toggleFilter: (group: string) => setFilter(current => (current === group ? null : group)),

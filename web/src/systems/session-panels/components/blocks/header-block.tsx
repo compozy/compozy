@@ -202,7 +202,7 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
       <dl className="m-0 flex flex-wrap gap-y-2 py-0.5">
         {metrics.map(metric => (
           <div
-            className="flex min-w-0 flex-1 flex-col-reverse gap-1 border-l border-line-soft px-2 first:border-0 first:pl-0 last:pr-0 @min-[30rem]/work-panel:px-4 @min-[36rem]/work-panel:flex-row-reverse @min-[36rem]/work-panel:items-baseline @min-[36rem]/work-panel:justify-end @min-[36rem]/work-panel:gap-2"
+            className="flex min-w-0 flex-1 flex-col-reverse gap-1 border-s border-line-soft px-2 first:border-s-0 first:ps-0 last:pe-0 @min-[30rem]/work-panel:px-4 @min-[36rem]/work-panel:flex-row-reverse @min-[36rem]/work-panel:items-baseline @min-[36rem]/work-panel:justify-end @min-[36rem]/work-panel:gap-2"
             key={metric.label}
             title={metric.hint}
           >
@@ -372,7 +372,7 @@ function HeaderTitle({ block }: { block: PanelBlock }) {
         aria-label={`${block.title ?? "Panel"} history`}
         render={
           <Button
-            className={cn("min-w-0 justify-start", workViews && "-ml-1 px-1")}
+            className={cn("min-w-0 justify-start", workViews && "-ms-1 px-1")}
             size="xs"
             variant="quiet"
           />

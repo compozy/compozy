@@ -183,6 +183,7 @@ export function PanelHostBody({
           "gap-5 py-4 @min-[30rem]/work-panel:px-6 [&>[data-slot=panel-text-block]>span]:text-meta [&>[data-slot=panel-text-block]>span]:text-muted-foreground"
       )}
       data-density={story ? "story" : undefined}
+      data-panel-layout={layout}
       data-revision={revision}
     >
       {currentTab ? (

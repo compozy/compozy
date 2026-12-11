@@ -32,7 +32,7 @@ export function withViewIcon(tab: View): View {
       <span data-work-view={tab.value} className="inline-flex items-center">
         <ViewGlyph
           aria-hidden="true"
-          className="mr-1.5 hidden size-3.5 @min-[35rem]/work-panel:block"
+          className="me-1.5 hidden size-3.5 @min-[35rem]/work-panel:block"
         />
         {tab.label}
       </span>

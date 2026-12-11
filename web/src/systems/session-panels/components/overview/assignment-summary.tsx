@@ -145,10 +145,10 @@ export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
                 )}
               />
               <span className="truncate text-fg-2">{part.label}</span>
-              <span className="ml-auto font-semibold text-fg-strong">
+              <span className="ms-auto font-semibold text-fg-strong">
                 {part.value.toLocaleString()}
               </span>
-              <span className="min-w-10 text-right text-muted-foreground">
+              <span className="min-w-10 text-end text-muted-foreground">
                 {share(part.value, total)}
               </span>
             </Button>
