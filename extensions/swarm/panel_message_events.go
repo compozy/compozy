@@ -22,6 +22,7 @@ type panelFeedEvent struct {
 	Newest      bool     `json:"newest"`
 	Citation    bool     `json:"citation"`
 	Member      *string  `json:"member"`
+	SwarmID     *string  `json:"swarm_id"`
 }
 
 func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) error {
@@ -37,6 +38,9 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 		return nil
 	}
 	if event.Name == panelEventFocus && isRosterBlock(payload.Block) {
+		if payload.SwarmID != nil && *payload.SwarmID != v.tree.Header.ID {
+			return nil
+		}
 		return v.focusMember(ctx, event, payload.Member)
 	}
 	if payload.Block != messagesFeed {
@@ -78,17 +82,8 @@ func (v *swarmPanelView) focusMember(ctx context.Context, event sdk.PanelEvent, 
 	}
 	// Keep the latest intent, including a clear, for refresh even if rendering or publishing fails.
 	v.memberSeq = event.Seq
-	v.input = v.panelSelectionInput()
 	v.input.selection.member = *member
-	return v.update(ctx, v.input, event.Updates)
-}
-
-func (v *swarmPanelView) updateInput(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
-	if err := v.update(ctx, input, updates); err != nil {
-		return err
-	}
-	v.input = input
-	return nil
+	return v.updateInput(ctx, v.input, event.Updates)
 }
 
 func (v *swarmPanelView) validFeedFilters(requested []string) []string {
@@ -130,7 +125,7 @@ func (v *swarmPanelView) messageRange(
 		return nil
 	}
 	query := v.input.messages
-	selection := v.panelSelectionInput().selection
+	selection := v.input.selection
 	query.first, query.last = event.First, event.Last
 	if event.Citation {
 		query = panelMessageQuery{first: event.First, last: event.Last}

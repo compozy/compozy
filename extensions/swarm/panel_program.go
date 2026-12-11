@@ -65,6 +65,7 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 	tree, _, err := renderSwarmPanel(ctx, c, view.input)
 	if err == nil {
 		view.tree = tree
+		view.input = view.input.forSwarm(tree.Header.ID)
 		p.panelViews.Store(req.ViewSession, view)
 	}
 	return tree, err
@@ -81,30 +82,40 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
-	if event.Name == panelEventTabSelect && !view.acceptTabEvent(event) {
+	previous := view.input.selection.swarmID
+	err := view.handleEvent(ctx, event)
+	// Older clients omit swarm_id, so fence delayed callbacks when an event changes the Swarm.
+	if err == nil && view.input.selection.swarmID != previous {
+		view.memberSeq = max(view.memberSeq, event.Seq)
+	}
+	return err
+}
+
+func (v *swarmPanelView) handleEvent(ctx context.Context, event sdk.PanelEvent) error {
+	if event.Name == panelEventTabSelect && !v.acceptTabEvent(event) {
 		return nil
 	}
-	if handled, err := view.activityProgressEvent(ctx, event); handled {
+	if handled, err := v.activityProgressEvent(ctx, event); handled {
 		return err
 	}
 	switch event.Name {
 	case panelEventFilter:
 		if len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
-			return view.selectHistory(ctx, event)
+			return v.selectHistory(ctx, event)
 		}
-		return view.feedEvent(ctx, event)
+		return v.feedEvent(ctx, event)
 	case panelEventRange, "search", panelEventFocus:
-		return view.feedEvent(ctx, event)
+		return v.feedEvent(ctx, event)
 	case "resync":
-		view.needsReset = true
-		return view.update(ctx, view.input, event.Updates)
+		v.needsReset = true
+		return v.updateInput(ctx, v.input, event.Updates)
 	case "visibility":
 		if len(event.Args) == 1 {
 			visible, ok := event.Args[0].(bool)
-			view.hidden = ok && !visible
+			v.hidden = ok && !visible
 		}
 	case panelEventTabSelect:
-		return view.selectTab(ctx, event)
+		return v.selectTab(ctx, event)
 	}
 	return nil
 }
@@ -173,11 +184,10 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 		header.Filters[0].ID == id {
 		input.SwarmID = ""
 	}
-	if err := v.update(ctx, input, event.Updates); err != nil {
+	if err := v.updateInput(ctx, input, event.Updates); err != nil {
 		return err
 	}
-	v.input = input
-	// An earlier focus may still be queued for a member with the same name in the previous Swarm.
+	// Explicit history selection also clears focus when the same Swarm is reselected.
 	v.memberSeq = max(v.memberSeq, event.Seq)
 	return nil
 }
@@ -187,12 +197,22 @@ func (p *provider) closePanel(_ context.Context, id string) error {
 	return nil
 }
 
-func (v *swarmPanelView) update(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
+func (v *swarmPanelView) updateInput(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
 	next, _, err := renderSwarmPanel(ctx, v.scope, input)
 	if err != nil {
 		return err
 	}
-	return v.patchTree(ctx, next, updates)
+	return v.publishInput(ctx, input, next, updates)
+}
+
+func (v *swarmPanelView) publishInput(
+	ctx context.Context, input panelReadInput, next contracts.Panel, updates sdk.PanelSession,
+) error {
+	if err := v.patchTree(ctx, next, updates); err != nil {
+		return err
+	}
+	v.input = input.forSwarm(v.tree.Header.ID)
+	return nil
 }
 
 func (v *swarmPanelView) patchTree(ctx context.Context, next contracts.Panel, updates sdk.PanelSession) error {
@@ -263,7 +283,7 @@ func (p *provider) refreshPanelViews(
 			}
 			next, _, err := refresh.render(ctx, scope, view.input, scope.db.limits().panelLiveBytes)
 			if err == nil {
-				err = view.patchTree(ctx, next, view.updates)
+				err = view.publishInput(ctx, view.input, next, view.updates)
 			}
 			if err != nil {
 				slog.WarnContext(ctx, "Could not update Swarm panel", "session_id", view.input.SessionID, "error", err)

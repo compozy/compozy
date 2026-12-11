@@ -45,9 +45,9 @@ func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.Pa
 	case panelEventTabSelect:
 		if len(event.Args) == 1 && v.input.selection.ref != 0 {
 			if tab, ok := event.Args[0].(string); ok && tab != messagesTab {
-				input := v.panelSelectionInput()
+				input := v.input
 				input.Tab, input.selection.ref = tab, 0
-				return true, v.applyPanelSelection(ctx, input, event.Updates)
+				return true, v.updateInput(ctx, input, event.Updates)
 			}
 		}
 	}
@@ -62,7 +62,7 @@ func (v *swarmPanelView) historyRange(
 		args.Last < args.First {
 		return nil
 	}
-	input := v.panelSelectionInput()
+	input := v.input
 	requested := contracts.PanelRange{From: args.First, To: args.Last}
 	switch args.Block {
 	case activityLanes:
@@ -98,7 +98,7 @@ func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEven
 	if block == nil || block.Range == nil {
 		return nil
 	}
-	input := v.panelSelectionInput()
+	input := v.input
 	input.selection.replay = nil
 	input.selection.graphWindow = contracts.PanelRange{}
 	if !args.Live || (block.Window != nil && block.Window.Last < block.Window.Total) {
@@ -119,15 +119,11 @@ func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEven
 	next := v.tree
 	next.Tabs = slices.Clone(v.tree.Tabs)
 	next.Tabs[index] = tab
-	if err := v.patchTree(ctx, next, event.Updates); err != nil {
-		return err
-	}
-	v.input = input
-	return nil
+	return v.publishInput(ctx, input, next, event.Updates)
 }
 
 func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEvent, args panelFocusEvent) error {
-	input := v.panelSelectionInput()
+	input := v.input
 	switch args.Block {
 	case activityGraph:
 		graph := findSwarmPanelBlock(v.tree.Tabs, activityGraph)
@@ -150,7 +146,7 @@ func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEve
 	default:
 		return nil
 	}
-	return v.applyPanelSelection(ctx, input, event.Updates)
+	return v.updateInput(ctx, input, event.Updates)
 }
 
 func (s swarmPanelSelection) graphFocused() bool {
@@ -164,26 +160,6 @@ func (s swarmPanelSelection) messageQuery(query panelMessageQuery) panelMessageQ
 
 func (s *swarmPanelSelection) clearMessageFocus() {
 	s.node, s.edge, s.ref = "", panelMention{}, 0
-}
-
-func (v *swarmPanelView) panelSelectionInput() panelReadInput {
-	input := v.input
-	if header := v.tree.Header; header != nil && input.selection.swarmID != header.ID {
-		input.selection = swarmPanelSelection{swarmID: header.ID}
-	}
-	return input
-}
-
-func (v *swarmPanelView) applyPanelSelection(
-	ctx context.Context,
-	input panelReadInput,
-	updates sdk.PanelSession,
-) error {
-	if err := v.update(ctx, input, updates); err != nil {
-		return err
-	}
-	v.input = input
-	return nil
 }
 
 func selectMentionGraph(s *swarmPanelSelection, block *contracts.PanelBlock, args panelFocusEvent) bool {
