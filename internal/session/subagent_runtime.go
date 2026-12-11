@@ -63,7 +63,7 @@ func (r managerSubagentRuntime) Spawn(ctx context.Context, opts *SpawnOpts) (str
 }
 func (r managerSubagentRuntime) Admit(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	text string,
 	resume bool,
 ) error {
@@ -121,7 +121,7 @@ func (r managerSubagentRuntime) Admit(
 	return nil
 }
 
-func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
+func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
 	}
@@ -443,7 +443,7 @@ func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, wake stor
 	return subagentTurnCompleted(events)
 }
 
-func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row store.SessionSubagent) error {
+func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row *store.SessionSubagent) error {
 	resumed, err := r.m.ResumeInterruptedSession(ctx, *row.ChildSessionID)
 	if err == nil && !resumed {
 		return ErrRestartContinuationSkipped

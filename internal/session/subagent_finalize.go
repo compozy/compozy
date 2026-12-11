@@ -32,17 +32,17 @@ func (s *subagentService) OnChildSettled(ctx context.Context, child string) erro
 	if err != nil {
 		return err
 	}
-	row = s.observeSettledWorktree(ctx, row)
-	unlock := s.lock(row.ParentSessionID)
-	err = s.finalize(ctx, row)
+	observed := s.observeSettledWorktree(ctx, &row)
+	unlock := s.lock(observed.ParentSessionID)
+	err = s.finalize(ctx, observed)
 	unlock()
 	if err != nil {
 		return err
 	}
-	return s.OnChildSettled(ctx, row.ParentSessionID)
+	return s.OnChildSettled(ctx, observed.ParentSessionID)
 }
 
-func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubagent) error {
 	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
 	if err != nil {
 		return err
@@ -51,10 +51,10 @@ func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagen
 		return nil
 	}
 	if store.IsSubagentStatusTerminal(current.Status) {
-		return s.refreshTerminalSubagent(ctx, row, current)
+		return s.refreshTerminalSubagent(ctx, row, &current)
 	}
 	facts := row.WorktreeState().Facts
-	row = current
+	row = &current
 	if row.Worktree != nil {
 		wt := row.WorktreeState()
 		wt.Facts = facts
@@ -89,12 +89,12 @@ func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagen
 
 func (s *subagentService) updateSubagentWorkState(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	status, work string,
 ) error {
 	updated, changed, err := s.store.UpdateSubagentState(ctx, row.ID, status, work, s.now().UTC())
 	if err == nil && changed {
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 		if (row.Status == store.SubagentStatusWaiting) != (updated.Status == store.SubagentStatusWaiting) {
 			s.runtime.PublishParent(ctx, row.ParentSessionID)
 		}
@@ -103,7 +103,7 @@ func (s *subagentService) updateSubagentWorkState(
 }
 
 func (s *subagentService) refreshTerminalSubagent(
-	ctx context.Context, observed, current store.SessionSubagent,
+	ctx context.Context, observed, current *store.SessionSubagent,
 ) error {
 	current, err := s.persistTerminalWorktreeFacts(ctx, observed, current)
 	if errors.Is(err, store.ErrSubagentNotFound) {
@@ -116,24 +116,24 @@ func (s *subagentService) refreshTerminalSubagent(
 }
 
 func (s *subagentService) persistTerminalWorktreeFacts(
-	ctx context.Context, row, current store.SessionSubagent,
-) (store.SessionSubagent, error) {
+	ctx context.Context, row, current *store.SessionSubagent,
+) (*store.SessionSubagent, error) {
 	if row.WorktreeState().Facts.PRStatus != "" && current.WorktreeState().Facts.PRStatus == "" {
 		settled, err := s.store.RecordSubagentWorktreeFacts(ctx, row)
 		if err == nil {
-			s.publish(ctx, settled)
+			s.publish(ctx, &settled)
 			if _, deferred := s.awaitingFacts.LoadAndDelete(row.ID); deferred {
-				s.dispatchSettledHook(settled)
+				s.dispatchSettledHook(&settled)
 			}
 		}
-		return settled, err
+		return &settled, err
 	}
 	return current, nil
 }
 
 func (s *subagentService) finalizeAvailable(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	child subagentSnapshot,
 	badge Badge,
 ) error {
@@ -179,7 +179,7 @@ func (s *subagentService) finalizeAvailable(
 		ctx,
 		store.SubagentFinalize{
 			ID:              row.ID,
-			WorktreeFacts:   subagentFinalFacts(&row),
+			WorktreeFacts:   subagentFinalFacts(row),
 			Status:          status,
 			WorkState:       store.SubagentWorkStateResultAvailable,
 			ChildActivity:   activity,
@@ -193,8 +193,8 @@ func (s *subagentService) finalizeAvailable(
 		return err
 	}
 	// Terminal publication precedes delivery transitions and happens only for the winning finalizer.
-	s.publishTerminal(ctx, settled)
-	if err := s.planDelivery(ctx, settled); err != nil {
+	s.publishTerminal(ctx, &settled)
+	if err := s.planDelivery(ctx, &settled); err != nil {
 		return err
 	}
 	return s.settleParent(ctx, row.ParentSessionID)
@@ -224,7 +224,10 @@ func (s *subagentService) settleParent(ctx context.Context, parent string) error
 	return s.runtime.SettleParent(ctx, parent)
 }
 
-func (s *subagentService) observeSettledWorktree(ctx context.Context, row store.SessionSubagent) store.SessionSubagent {
+func (s *subagentService) observeSettledWorktree(
+	ctx context.Context,
+	row *store.SessionSubagent,
+) *store.SessionSubagent {
 	if s.worktrees == nil || row.WorktreeState().ID == "" || row.WorktreeState().Facts.PRStatus != "" {
 		return row
 	}
@@ -254,8 +257,8 @@ func (s *subagentService) observeSettledWorktree(ctx context.Context, row store.
 }
 
 func (s *subagentService) observeSubagentWorktree(
-	ctx context.Context, row store.SessionSubagent,
-) store.SessionSubagent {
+	ctx context.Context, row *store.SessionSubagent,
+) *store.SessionSubagent {
 	wt := row.WorktreeState()
 	wt.Facts = s.worktrees.Observe(ctx, row.WorkspaceID, wt.ID, wt.BaseSHA)
 	row.Worktree = &wt

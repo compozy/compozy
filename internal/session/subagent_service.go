@@ -31,9 +31,9 @@ type subagentRuntime interface {
 	Spawn(context.Context, *SpawnOpts) (string, error)
 	// Admit sends the first prompt. resume revives a stopped child (recovery
 	// only); delegation never resumes one, since only a cancel can stop it.
-	Admit(ctx context.Context, row store.SessionSubagent, text string, resume bool) error
-	HasAdmission(context.Context, store.SessionSubagent) (bool, error)
-	ResumeChild(context.Context, store.SessionSubagent) error
+	Admit(ctx context.Context, row *store.SessionSubagent, text string, resume bool) error
+	HasAdmission(context.Context, *store.SessionSubagent) (bool, error)
+	ResumeChild(context.Context, *store.SessionSubagent) error
 	Stop(context.Context, string) error
 	// DeleteSession permanently removes a child session and its persisted history.
 	// A session that is already gone is reported as success.
@@ -68,7 +68,7 @@ type subagentTurnResult struct {
 
 // SubagentSettledDispatcher observes the one successful terminal transition.
 type SubagentSettledDispatcher interface {
-	DispatchSubagentSettled(context.Context, store.SessionSubagent) error
+	DispatchSubagentSettled(context.Context, *store.SessionSubagent) error
 }
 
 type SubagentOption func(*subagentService)
@@ -260,7 +260,7 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	if err != nil {
 		return Subagent{}, err
 	}
-	result := presentSubagent(&row)
+	result := presentSubagent(row)
 	if row.ChildSessionID == nil || store.IsSubagentStatusTerminal(row.Status) {
 		result.SubagentChildFields, err = s.readSubagentChildFields(ctx, &row)
 		if err != nil {

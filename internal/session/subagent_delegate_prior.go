@@ -70,7 +70,7 @@ func (s *subagentService) prepareIsolationOpts(
 }
 
 func subagentSpawnOptions(
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	target SubagentTarget,
 	mode compozyconfig.PermissionMode,
 	policy store.SessionPermissionPolicy,

@@ -50,7 +50,7 @@ func (s *subagentService) Cancel(
 	if store.IsSubagentStatusTerminal(row.Status) {
 		// A terminal row can still own a running child: that residual lane is
 		// exactly what cancellation must retire.
-		return s.retireCanceledChild(ctx, row, row.Status)
+		return s.retireCanceledChild(ctx, &row, row.Status)
 	}
 	unlock := s.lock(row.ParentSessionID)
 	// Delegation links the child and settlement finalizes the row under this
@@ -62,20 +62,20 @@ func (s *subagentService) Cancel(
 	}
 	if store.IsSubagentStatusTerminal(row.Status) {
 		unlock()
-		return s.retireCanceledChild(ctx, row, row.Status)
+		return s.retireCanceledChild(ctx, &row, row.Status)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	err = s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: row.ParentSessionID, IDs: []string{id}})
 	if err == nil {
-		err = s.finalizeCanceled(ctx, row)
+		err = s.finalizeCanceled(ctx, &row)
 	}
 
 	unlock()
 	if err != nil {
 		return SubagentCancelOutcome{}, err
 	}
-	return s.retireCanceledChild(ctx, row, "cancel_requested")
+	return s.retireCanceledChild(ctx, &row, "cancel_requested")
 }
 
 // retireCanceledChild freezes every live descendant before any stop signal can
@@ -85,7 +85,7 @@ func (s *subagentService) Cancel(
 // cannot cut the cleanup short.
 func (s *subagentService) retireCanceledChild(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	status string,
 ) (SubagentCancelOutcome, error) {
 	outcome := SubagentCancelOutcome{ID: row.ID, Status: status}
@@ -148,7 +148,7 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 		for i := range rows {
 			row := &rows[i]
 			if row.Origin == store.SubagentOriginDelegated && !store.IsSubagentStatusTerminal(row.Status) {
-				err = errors.Join(err, s.finalizeCanceled(ctx, *row))
+				err = errors.Join(err, s.finalizeCanceled(ctx, row))
 			}
 		}
 	}
@@ -257,23 +257,23 @@ func (s *subagentService) interruptSteerBatches(
 		for i := range rows {
 			row := &rows[i]
 			protected[row.ID] = true
-			s.publish(ctx, *row)
+			s.publish(ctx, row)
 		}
 	}
 	return protected, nil
 }
 
-func (s *subagentService) finalizeCanceled(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) finalizeCanceled(ctx context.Context, row *store.SessionSubagent) error {
 	settled, changed, err := s.store.FinalizeSubagent(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusCanceled,
 		WorkState: store.SubagentWorkStateResultAvailable, SettledAt: s.now().UTC(),
 	})
 	if err == nil && changed {
-		if s.deferSettledHookForFacts(ctx, settled) {
-			s.publish(ctx, settled)
+		if s.deferSettledHookForFacts(ctx, &settled) {
+			s.publish(ctx, &settled)
 			s.runtime.PublishParent(ctx, settled.ParentSessionID)
 		} else {
-			s.publishTerminal(ctx, settled)
+			s.publishTerminal(ctx, &settled)
 		}
 		s.logError(ctx, "cancel_parent_settle", s.settleParent(ctx, row.ParentSessionID))
 	}
@@ -294,7 +294,7 @@ func (s *subagentService) cancelDescendants(ctx context.Context, parent string) 
 				continue
 			}
 			if !store.IsSubagentStatusTerminal(row.Status) {
-				if err = s.finalizeCanceled(ctx, *row); err != nil {
+				if err = s.finalizeCanceled(ctx, row); err != nil {
 					break
 				}
 			}

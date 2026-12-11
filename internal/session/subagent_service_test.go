@@ -557,7 +557,7 @@ func TestSubagentDelegate(t *testing.T) {
 		snapshot := runtime.snapshots[*first.ChildSessionID]
 		snapshot.Held = true
 		runtime.snapshots[*first.ChildSessionID] = snapshot
-		result, err := service.wait(t.Context(), first.SessionSubagent, time.Minute)
+		result, err := service.wait(t.Context(), &first.SessionSubagent, time.Minute)
 		if err != nil || result.Delivery != "held" || result.WaitTimedOut {
 			t.Fatalf("held wait: %+v %v", result, err)
 		}
@@ -841,24 +841,24 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 		t.Parallel()
 		row := store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
-		if planSubagentDelivery(&row, parent, false) != "claim" ||
-			planSubagentDelivery(&row, parent, true) != "pending" {
+		if planSubagentDelivery(row, parent, false) != "claim" ||
+			planSubagentDelivery(row, parent, true) != "pending" {
 			t.Fatal("async route")
 		}
 		row.WakePolicy = "settled_only"
-		if planSubagentDelivery(&row, parent, false) != "none" {
+		if planSubagentDelivery(row, parent, false) != "none" {
 			t.Fatal("wait route")
 		}
 		parent.Active = false
-		if planSubagentDelivery(&row, parent, false) != "claim" {
+		if planSubagentDelivery(row, parent, false) != "claim" {
 			t.Fatal("settled wait")
 		}
 		parent.Info.State = StateStopped
-		if planSubagentDelivery(&row, parent, false) != "dispose" {
+		if planSubagentDelivery(row, parent, false) != "dispose" {
 			t.Fatal("stop route")
 		}
 		row.Delivery = "disposed"
-		if planSubagentDelivery(&row, parent, false) != "none" {
+		if planSubagentDelivery(row, parent, false) != "none" {
 			t.Fatal("final delivery changed")
 		}
 	})
@@ -1091,7 +1091,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer cancel()
-		svc.publish(ctx, settled)
+		svc.publish(ctx, &settled)
 		select {
 		case update, open := <-updates:
 			if open {
@@ -1345,7 +1345,7 @@ func TestSubagentLifecycle(t *testing.T) {
 		current.ChildSessionID = nil
 		current.ChildActivity = store.SubagentChildActivityStopped
 		db.rows[row.ID] = current
-		if err := s.onChildSessionDeleted(t.Context(), before); err != nil {
+		if err := s.onChildSessionDeleted(t.Context(), &before); err != nil {
 			t.Fatal(err)
 		}
 		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryNone ||
@@ -1376,7 +1376,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			current.ChildSessionID = nil
 			current.ChildActivity = store.SubagentChildActivityStopped
 			db.rows[row.ID] = current
-			if err := s.onChildSessionDeleted(t.Context(), before); err != nil {
+			if err := s.onChildSessionDeleted(t.Context(), &before); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -1476,7 +1476,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			}
 			if err := s.recordChildActivity(
 				t.Context(),
-				db.rows[row.ID],
+				&db.rows[row.ID],
 				store.SubagentChildActivityWorking,
 			); err != nil {
 				t.Fatal(err)
@@ -1555,7 +1555,7 @@ func TestSubagentLifecycle(t *testing.T) {
 
 type subagentTestHook struct{ calls int }
 
-func (h *subagentTestHook) DispatchSubagentSettled(context.Context, store.SessionSubagent) error {
+func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.SessionSubagent) error {
 	h.calls++
 	return nil
 }
@@ -2801,7 +2801,7 @@ type blockingSubagentSettledHook struct{ entered, release chan struct{} }
 
 var _ SubagentSettledDispatcher = (*blockingSubagentSettledHook)(nil)
 
-func (h *blockingSubagentSettledHook) DispatchSubagentSettled(ctx context.Context, _ store.SessionSubagent) error {
+func (h *blockingSubagentSettledHook) DispatchSubagentSettled(ctx context.Context, _ *store.SessionSubagent) error {
 	close(h.entered)
 	select {
 	case <-h.release:
@@ -4007,7 +4007,7 @@ func TestRecoverWakesParentAfterCallerCancellation(t *testing.T) {
 			defer cancel()
 			r.publishParent = func(context.Context, string) { cancel() }
 
-			if err := s.failRecovered(ctx, row, ""); err != nil {
+			if err := s.failRecovered(ctx, &row, ""); err != nil {
 				t.Fatalf("failRecovered() error = %v", err)
 			}
 			settled := db.rows[row.ID]
@@ -4325,7 +4325,7 @@ func TestFailDelegationPublishesTerminalWithLiveContext(t *testing.T) {
 			s.store = slowFinalizeSubagents{SubagentStore: db, delay: 3 * time.Second}
 			published, publishErr := publishContextProbe(r)
 
-			if _, err := s.failDelegation(t.Context(), db.rows["orphan"], "", testSubagentError()); err != nil {
+			if _, err := s.failDelegation(t.Context(), &db.rows["orphan"], "", testSubagentError()); err != nil {
 				t.Fatalf("failDelegation() error = %v", err)
 			}
 			if *published != 1 {
@@ -4354,7 +4354,7 @@ func TestFailIsolatedDelegationPublishesTerminalWithLiveContext(t *testing.T) {
 			published, publishErr := publishContextProbe(r)
 
 			cause := testSubagentError()
-			if _, err := s.failIsolatedDelegation(t.Context(), db.rows["orphan"], "", cause); !errors.Is(err, cause) {
+			if _, err := s.failIsolatedDelegation(t.Context(), &db.rows["orphan"], "", cause); !errors.Is(err, cause) {
 				t.Fatalf("failIsolatedDelegation() error = %v, want %v", err, cause)
 			}
 			if *published != 1 {
@@ -4519,7 +4519,7 @@ type faultySubagentAdmission struct {
 	bad string
 }
 
-func (r faultySubagentAdmission) HasAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
+func (r faultySubagentAdmission) HasAdmission(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	if row.ID == r.bad {
 		return false, errors.New("corrupt child transcript")
 	}
@@ -5306,7 +5306,7 @@ func TestSubagentIsolationRetention(t *testing.T) {
 				current.Delivery = store.SubagentDeliveryPending
 				db.rows[row.ID] = current
 				if outcome == "deleted" {
-					if err := s.onChildSessionDeleted(t.Context(), before); err != nil {
+					if err := s.onChildSessionDeleted(t.Context(), &before); err != nil {
 						t.Fatal(err)
 					}
 				} else {
@@ -5374,10 +5374,10 @@ type subagentRecordingHook struct {
 	rows []store.SessionSubagent
 }
 
-func (h *subagentRecordingHook) DispatchSubagentSettled(_ context.Context, row store.SessionSubagent) error {
+func (h *subagentRecordingHook) DispatchSubagentSettled(_ context.Context, row *store.SessionSubagent) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.rows = append(h.rows, row)
+	h.rows = append(h.rows, *row)
 	return nil
 }
 

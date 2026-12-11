@@ -41,7 +41,7 @@ func (s *subagentService) onNativeTask(ctx context.Context, parent string, ev Na
 
 func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev NativeSubagentEvent) (bool, error) {
 	call, known := s.observeNativeTaskCall(parent, ev)
-	row, err := s.store.GetSubagent(ctx, ev.WorkspaceID, subagentID(parent, ev.ProviderToolCallID))
+	stored, err := s.store.GetSubagent(ctx, ev.WorkspaceID, subagentID(parent, ev.ProviderToolCallID))
 	if errors.Is(err, store.ErrSubagentNotFound) {
 		if !known {
 			s.queueNativeTask(parent, ev)
@@ -51,6 +51,7 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 	if err != nil {
 		return false, err
 	}
+	row := &stored
 	if row.Origin != store.SubagentOriginProviderNative {
 		return false, nil
 	}
@@ -58,10 +59,11 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		return false, nil
 	}
 
-	row, resumed, err := s.resumeNativeTask(ctx, row, ev)
+	resumedRow, resumed, err := s.resumeNativeTask(ctx, row, ev)
 	if err != nil {
 		return false, err
 	}
+	row = resumedRow
 	if resumed {
 		call = s.rememberNativeCall(
 			parent,
@@ -78,7 +80,7 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		s.logger.DebugContext(ctx, "subagent.native_task_stale", "subagent_id", row.ID, "turn_id", ev.ParentTurnID)
 		return false, nil
 	}
-	if err := s.recordNativeUsage(ctx, &row, &ev); err != nil {
+	if err := s.recordNativeUsage(ctx, row, &ev); err != nil {
 		return false, err
 	}
 	status, terminal := nativeTaskOutcome(ev.Task)
@@ -132,7 +134,7 @@ func nativeTaskOutcome(task *NativeSubagentTask) (string, bool) {
 // An absent summary leaves the result NULL for a later notification to fill.
 func (s *subagentService) finalizeNativeTask(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	status string,
 	task *NativeSubagentTask,
 	at time.Time,
@@ -156,7 +158,7 @@ func (s *subagentService) finalizeNativeTask(
 	if err != nil || !changed {
 		return false, err
 	}
-	s.publishTerminal(ctx, updated)
+	s.publishTerminal(ctx, &updated)
 	return true, s.settleParent(ctx, row.ParentSessionID)
 }
 
@@ -165,7 +167,7 @@ func (s *subagentService) finalizeNativeTask(
 // hook, wake, or delivery change.
 func (s *subagentService) enrichNativeResult(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	status string,
 	task *NativeSubagentTask,
 	at time.Time,
@@ -195,7 +197,7 @@ func (s *subagentService) enrichNativeResult(
 		Result: text, Error: failure, ResultTruncated: truncated, At: at,
 	})
 	if err == nil && changed {
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 	}
 	return err
 }
@@ -365,7 +367,7 @@ func (s *subagentService) replayNativeTurn(
 	var errs []error
 	for i := range rows {
 		row := &rows[i]
-		if err := s.replayNativeCall(ctx, *row, calls[row.ProviderToolCallID]); err != nil {
+		if err := s.replayNativeCall(ctx, row, calls[row.ProviderToolCallID]); err != nil {
 			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
 		}
 	}
@@ -373,7 +375,7 @@ func (s *subagentService) replayNativeTurn(
 }
 
 func (s *subagentService) replayNativeCall(
-	ctx context.Context, row store.SessionSubagent, call *nativeReplayCall,
+	ctx context.Context, row *store.SessionSubagent, call *nativeReplayCall,
 ) error {
 	if call.result != nil {
 		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
@@ -381,7 +383,7 @@ func (s *subagentService) replayNativeCall(
 			return err
 		}
 		if !store.IsSubagentStatusTerminal(current.Status) {
-			if _, err := s.finalizeNativeToolResult(ctx, current, *call.result, call.background); err != nil {
+			if _, err := s.finalizeNativeToolResult(ctx, &current, *call.result, call.background); err != nil {
 				return err
 			}
 		}
@@ -406,7 +408,7 @@ func (s *subagentService) replayNativeCall(
 				return err
 			}
 			if changed {
-				s.publish(ctx, current)
+				s.publish(ctx, &current)
 			}
 		}
 		if current.ParentTurnID != ev.ParentTurnID {
@@ -419,9 +421,9 @@ func (s *subagentService) replayNativeCall(
 			continue
 		}
 		if store.IsSubagentStatusTerminal(current.Status) {
-			err = s.enrichNativeResult(ctx, current, status, ev.Task, ev.At)
+			err = s.enrichNativeResult(ctx, &current, status, ev.Task, ev.At)
 		} else {
-			_, err = s.finalizeNativeTask(ctx, current, status, ev.Task, ev.At)
+			_, err = s.finalizeNativeTask(ctx, &current, status, ev.Task, ev.At)
 		}
 		if err != nil {
 			return err

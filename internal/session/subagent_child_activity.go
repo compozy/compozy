@@ -10,7 +10,7 @@ import (
 // updateChildActivity records whether a settled delegation's child session is
 // working, idle, or stopped. The delegation outcome stays terminal: status,
 // settlement, result, and delivery never change here.
-func (s *subagentService) updateChildActivity(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) updateChildActivity(ctx context.Context, row *store.SessionSubagent) error {
 	if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
 		return nil
 	}
@@ -27,7 +27,7 @@ func (s *subagentService) updateChildActivity(ctx context.Context, row store.Ses
 }
 
 func (s *subagentService) recordChildActivity(
-	ctx context.Context, row store.SessionSubagent, activity store.SubagentChildActivity,
+	ctx context.Context, row *store.SessionSubagent, activity store.SubagentChildActivity,
 ) error {
 	if activity == store.SubagentChildActivityUnknown || activity == row.ChildActivity {
 		return nil
@@ -35,7 +35,7 @@ func (s *subagentService) recordChildActivity(
 	updated, changed, err := s.store.UpdateSubagentChildActivity(ctx, row.ID, activity, s.now().UTC())
 	if err == nil && changed {
 		// The parent's subagent_summary counts a working child as live.
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 		s.runtime.PublishParent(ctx, updated.ParentSessionID)
 	}
 	return err
@@ -70,7 +70,7 @@ func (s *subagentService) recoverChildActivity(ctx context.Context) error {
 		return err
 	}
 	for index := range rows {
-		s.publish(ctx, rows[index])
+		s.publish(ctx, &rows[index])
 		s.runtime.PublishParent(ctx, rows[index].ParentSessionID)
 		s.recoveryResult(ctx, rows[index].ID, "child_activity_stopped", nil)
 	}

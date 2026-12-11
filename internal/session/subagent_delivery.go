@@ -42,7 +42,7 @@ func subagentParentAcceptsWake(info *Info) bool {
 		(info.State == StateStopped && (info.StopReason == store.StopShutdown || info.StopReason == store.StopAgentCrashed)))
 }
 
-func (s *subagentService) planDelivery(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) planDelivery(ctx context.Context, row *store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, row.ParentSessionID)
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
 		return err
@@ -57,7 +57,7 @@ func (s *subagentService) planDelivery(ctx context.Context, row store.SessionSub
 			dispatched = true
 		}
 	}
-	switch planSubagentDelivery(&row, snap, dispatched) {
+	switch planSubagentDelivery(row, snap, dispatched) {
 	case subagentPlanNone:
 		return nil
 	case "dispose":
@@ -115,7 +115,7 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 		var available []string
 		for i := range pending {
 			row := &pending[i]
-			s.publish(ctx, *row)
+			s.publish(ctx, row)
 			if !s.deletingDelivery(row.ID) {
 				available = append(available, row.ID)
 			}
@@ -124,7 +124,7 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 	}
 	for i := range rows {
 		row := &rows[i]
-		s.publish(ctx, *row)
+		s.publish(ctx, row)
 	}
 	if wake.InputEntryID != "" {
 		return s.rewriteWake(ctx, wake, rows)
@@ -288,7 +288,7 @@ func (s *subagentService) deferFullWake(ctx context.Context, wake store.SessionS
 	}
 	for i := range rows {
 		row := &rows[i]
-		s.publish(ctx, *row)
+		s.publish(ctx, row)
 	}
 	s.logger.InfoContext(
 		ctx,
@@ -306,7 +306,7 @@ func (s *subagentService) deferFullWake(ctx context.Context, wake store.SessionS
 func (s *subagentService) publishID(ctx context.Context, workspace, id string) error {
 	row, err := s.store.GetSubagent(ctx, workspace, id)
 	if err == nil {
-		s.publish(ctx, row)
+		s.publish(ctx, &row)
 	}
 	return err
 }
@@ -323,7 +323,7 @@ func (s *subagentService) dispose(ctx context.Context, filter store.SubagentDisp
 	for i := range rows {
 		row := &rows[i]
 		disposed[row.ID] = true
-		s.publish(ctx, *row)
+		s.publish(ctx, row)
 	}
 	remaining := make(map[string]bool)
 	for i := range members {
