@@ -124,6 +124,30 @@ func TestDecodePreservesMultiLineData(t *testing.T) {
 	if got, want := string(seen.Data), "{\"first\":true}\n{\"second\":true}"; got != want {
 		t.Fatalf("Decode() data = %q, want %q", got, want)
 	}
+
+	t.Run("Should keep earlier events intact across scanner refills and final EOF", func(t *testing.T) {
+		t.Parallel()
+		const prefix = "id: 1\r\nevent: item\r\ndata: first\r\ndata: second\r\n\r\n"
+		large := strings.Repeat("z", maxLineBytes/2)
+		body := prefix + "id: 2\nevent: update\ndata: " + large + "\n\n: ping\nid: 3"
+		var seen []Event
+		err := Decode(t.Context(), strings.NewReader(body), func(event Event) error {
+			seen = append(seen, event)
+			return nil
+		})
+		if err != nil || len(seen) != 3 {
+			t.Fatalf("Decode() returned %d events and %v, want 3 and nil", len(seen), err)
+		}
+		if seen[0].ID != "1" || seen[0].Event != "item" || string(seen[0].Data) != "first\nsecond" {
+			t.Fatalf("first frame changed after delivery: %#v", seen[0])
+		}
+		if seen[1].ID != "2" || seen[1].Event != "update" || string(seen[1].Data) != large {
+			t.Fatalf("invalid update frame: id=%q event=%q bytes=%d", seen[1].ID, seen[1].Event, len(seen[1].Data))
+		}
+		if seen[2].ID != "3" || seen[2].Event != "" || seen[2].Data != nil {
+			t.Fatalf("final frame inherited fields: %#v", seen[2])
+		}
+	})
 }
 
 func TestDecodeRejectsOversizedPendingEvent(t *testing.T) {

@@ -3,13 +3,13 @@ package sse
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"reflect"
-	"strings"
 )
 
 const maxLineBytes = 1024 * 1024
@@ -47,20 +47,15 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 	}
 
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
+	scanner.Buffer(nil, maxLineBytes)
 
 	event := Event{}
-	dataBuffer := make([]byte, 0, 256)
 	emit := func() (bool, error) {
-		if event.ID == "" && event.Event == "" && len(dataBuffer) == 0 {
+		if event.ID == "" && event.Event == "" && len(event.Data) == 0 {
 			return false, nil
-		}
-		if len(dataBuffer) > 0 {
-			event.Data = append(json.RawMessage(nil), dataBuffer...)
 		}
 		err := handler(event)
 		event = Event{}
-		dataBuffer = dataBuffer[:0]
 		if errors.Is(err, ErrStop) {
 			return true, nil
 		}
@@ -72,7 +67,7 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 			return err
 		}
 
-		shouldEmit, err := decodeLine(scanner.Text(), &event, &dataBuffer)
+		shouldEmit, err := decodeLine(scanner.Bytes(), &event)
 		if err != nil {
 			return err
 		}
@@ -106,27 +101,29 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 	return nil
 }
 
-func decodeLine(line string, event *Event, dataBuffer *[]byte) (bool, error) {
-	if line == "" {
+// The scanner reuses line. Each emitted Event owns its fields, including Data,
+// so a handler can keep it while the decoder reads subsequent frames.
+func decodeLine(line []byte, event *Event) (bool, error) {
+	if len(line) == 0 {
 		return true, nil
 	}
-	if strings.HasPrefix(line, ":") {
+	if line[0] == ':' {
 		return false, nil
 	}
 
-	field, value, found := strings.Cut(line, ":")
+	field, value, found := bytes.Cut(line, []byte(":"))
 	if !found {
 		return false, nil
 	}
 
-	value = strings.TrimPrefix(value, " ")
-	switch field {
+	value = bytes.TrimPrefix(value, []byte(" "))
+	switch string(field) {
 	case "id":
-		event.ID = value
+		event.ID = string(value)
 	case "event":
-		event.Event = value
+		event.Event = string(value)
 	case "data":
-		if err := appendDataLine(dataBuffer, value); err != nil {
+		if err := event.appendDataLine(value); err != nil {
 			return false, err
 		}
 	}
@@ -134,18 +131,18 @@ func decodeLine(line string, event *Event, dataBuffer *[]byte) (bool, error) {
 	return false, nil
 }
 
-func appendDataLine(dataBuffer *[]byte, line string) error {
+func (e *Event) appendDataLine(line []byte) error {
 	extraBytes := len(line)
-	if len(*dataBuffer) > 0 {
+	if len(e.Data) > 0 {
 		extraBytes++
 	}
-	if len(*dataBuffer)+extraBytes > maxEventBytes {
+	if len(e.Data)+extraBytes > maxEventBytes {
 		return fmt.Errorf("sse: event exceeds %d bytes", maxEventBytes)
 	}
-	if len(*dataBuffer) > 0 {
-		*dataBuffer = append(*dataBuffer, '\n')
+	if len(e.Data) > 0 {
+		e.Data = append(e.Data, '\n')
 	}
-	*dataBuffer = append(*dataBuffer, line...)
+	e.Data = append(e.Data, line...)
 	return nil
 }
 
