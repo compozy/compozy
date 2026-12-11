@@ -16,6 +16,7 @@ import { MemberSessionState } from "../blocks/panel-session-row";
 interface InspectorProps {
   cell?: PanelMemberCell;
   scope: PanelScope;
+  swarmId: string | undefined;
   onBack: () => void;
   onOpenFull?: (id: string) => void;
 }
@@ -30,6 +31,7 @@ function UnavailableMember({ deleted = false }: { deleted?: boolean }) {
 
 function MemberDetail({
   cell,
+  swarmId,
   scope,
   onOpenFull,
 }: Omit<InspectorProps, "onBack" | "cell"> & { cell: PanelMemberCell }) {
@@ -38,9 +40,19 @@ function MemberDetail({
   const bound = useInspectedMember(row.session_id ?? "", scope);
   if (bound.kind === "loading") return <Skeleton className="h-16 w-full rounded-lg" />;
   if (bound.kind !== "live") return <UnavailableMember deleted={bound.kind === "deleted"} />;
-  const { session } = bound;
-  const facts = panelSessionFacts(session);
-  const { details, dialogs } = panelRowDetail(row.detail, false);
+  // panel_members.go emits a targeted composer only for a current, live, unarchived
+  // member of an unfinished Swarm. A historical lead can now be running another Swarm.
+  const current =
+    swarmId &&
+    row.detail?.some(
+      block =>
+        block.type === "composer" &&
+        block.submit?.action.tool === "ext__swarm__post" &&
+        block.submit.action.input?.swarm_id === swarmId
+    );
+  const session = current ? bound.session : undefined;
+  const facts = session && panelSessionFacts(session);
+  const { details, dialogs } = panelRowDetail(row.detail, !session);
   return (
     <>
       <div className="flex min-w-0 flex-col gap-3">
@@ -50,34 +62,42 @@ function MemberDetail({
             <h2 className="m-0 truncate text-body font-semibold text-fg-strong" title={row.title}>
               {row.title}
             </h2>
-            <MemberSessionState facts={facts} />
+            {facts ? (
+              <MemberSessionState facts={facts} />
+            ) : (
+              <span className="text-meta text-muted-foreground">Swarm history</span>
+            )}
           </div>
-          <RowActions actions={row.actions ?? []} dialogs={dialogs} title={row.title} />
+          {session ? (
+            <RowActions actions={row.actions ?? []} dialogs={dialogs} title={row.title} />
+          ) : null}
         </div>
         {row.subtitle ? (
           <p className="m-0 text-small-body text-fg [overflow-wrap:anywhere]">{row.subtitle}</p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
-          {facts.runtime ? <span className="min-w-0 truncate">{facts.runtime}</span> : null}
-          {facts.branch ? (
-            <span className="min-w-0 truncate font-mono text-mono-id" title={facts.branch}>
-              {facts.branch}
-            </span>
-          ) : null}
-          {onOpenFull ? (
-            <Button
-              variant="quiet"
-              size="xs"
-              type="button"
-              className="ms-auto"
-              onClick={() => onOpenFull(session.id)}
-            >
-              Open full session <ArrowUpRight aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
+        {session && facts ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
+            {facts.runtime ? <span className="min-w-0 truncate">{facts.runtime}</span> : null}
+            {facts.branch ? (
+              <span className="min-w-0 truncate font-mono text-mono-id" title={facts.branch}>
+                {facts.branch}
+              </span>
+            ) : null}
+            {onOpenFull ? (
+              <Button
+                variant="quiet"
+                size="xs"
+                type="button"
+                className="ms-auto"
+                onClick={() => onOpenFull(session.id)}
+              >
+                Open full session <ArrowUpRight aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      <MemberActivity session={session} />
+      {session ? <MemberActivity session={session} /> : null}
       {details.length ? (
         <div className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-4">
           <Eyebrow>Swarm updates</Eyebrow>
@@ -88,7 +108,7 @@ function MemberDetail({
   );
 }
 
-export function MemberInspector({ cell, scope, onBack, onOpenFull }: InspectorProps) {
+export function MemberInspector({ cell, swarmId, scope, onBack, onOpenFull }: InspectorProps) {
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     back.current?.focus({ preventScroll: true });
@@ -117,7 +137,7 @@ export function MemberInspector({ cell, scope, onBack, onOpenFull }: InspectorPr
       }}
     >
       {cell ? (
-        <MemberDetail cell={cell} scope={scope} onOpenFull={onOpenFull} />
+        <MemberDetail cell={cell} swarmId={swarmId} scope={scope} onOpenFull={onOpenFull} />
       ) : (
         <UnavailableMember />
       )}

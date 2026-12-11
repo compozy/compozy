@@ -644,7 +644,23 @@ describe("Swarm member inspection", () => {
     id: "api",
     title: "api",
     session_id: "sess-api",
-    detail: [{ type: "text", text: "Review the trace" }],
+    detail: [
+      { type: "text", text: "Review the trace" },
+      {
+        type: "composer",
+        title: "Message api",
+        id: "send-api",
+        submit: {
+          field: "text",
+          action: {
+            id: "send-api",
+            label: "Send",
+            tool: "ext__swarm__post",
+            input: { swarm_id: "run-1" },
+          },
+        },
+      },
+    ],
   };
   const members: PanelTab = {
     id: "members",
@@ -660,7 +676,7 @@ describe("Swarm member inspection", () => {
   };
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
 
-  function mountInspector(children: ReactNode) {
+  function mountInspector(children: ReactNode, initial: PanelTab = members) {
     const sendEvent = vi.fn();
     const escape = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -674,7 +690,7 @@ describe("Swarm member inspection", () => {
                 if (event.key === "Escape") escape();
               }}
             >
-              <MemberInspectorHost scope={scope} available tabs={tabs}>
+              <MemberInspectorHost scope={scope} swarmId="run-1" available tabs={tabs}>
                 {children}
               </MemberInspectorHost>
             </div>
@@ -682,14 +698,22 @@ describe("Swarm member inspection", () => {
         </UIProvider>
       </QueryClientProvider>
     );
-    const result = render(view([members]));
-    return { sendEvent, escape, client, trim: () => result.rerender(view([])) };
+    const result = render(view([initial]));
+    return {
+      sendEvent,
+      escape,
+      client,
+      trim: () => result.rerender(view([])),
+      update: (next: PanelTab) => result.rerender(view([next])),
+    };
   }
 
-  function sessionLink() {
+  function sessionLink(name = "api") {
     return (
       <PanelBlockList
-        blocks={[{ type: "text", spans: [{ type: "session", id: "sess-api", text: "Open api" }] }]}
+        blocks={[
+          { type: "text", spans: [{ type: "session", id: `sess-${name}`, text: `Open ${name}` }] },
+        ]}
       />
     );
   }
@@ -747,6 +771,55 @@ describe("Swarm member inspection", () => {
     expect(openSession).not.toHaveBeenCalled();
     await user.click(open);
     expect(openSession).toHaveBeenCalledExactlyOnceWith("sess-api");
+  });
+
+  function historicalRoster(name: string, group: string): PanelTab {
+    return {
+      ...members,
+      blocks: [
+        {
+          type: "list",
+          id: "swarm-members-2",
+          roster: true,
+          groups: [
+            {
+              title: group,
+              count: 1,
+              rows: [
+                {
+                  id: name,
+                  title: name,
+                  session_id: `sess-${name}`,
+                  detail: [{ type: "text", text: "Original Swarm update" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it("Should remove live activity on retirement while keeping the original report", async () => {
+    const user = userEvent.setup();
+    const { update } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByRole("region", { name: "Recent activity" })).toBeInTheDocument();
+    update(historicalRoster("api", "Previous members"));
+    expect(screen.getByText("Original Swarm update")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+  });
+
+  it("Should keep the reused lead's current activity out of a finished Swarm", async () => {
+    const user = userEvent.setup();
+    io.verify.mockResolvedValue(session("sess-lead", { branch: "new-swarm" }));
+    mountInspector(sessionLink("lead"), historicalRoster("lead", "Lead"));
+    await user.click(screen.getByRole("button", { name: "Open lead" }));
+    expect(await screen.findByText("Original Swarm update")).toBeVisible();
+    expect(screen.queryByText("new-swarm")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
+    expect(io.transcript).not.toHaveBeenCalled();
   });
 
   it("Should drop member content immediately when a live frame removes that binding", async () => {
