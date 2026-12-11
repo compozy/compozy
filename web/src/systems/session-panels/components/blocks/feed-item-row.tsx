@@ -187,22 +187,30 @@ function FeedItemCiteRing({
   );
 }
 
+const kindMarks = {
+  attn: TriangleAlert,
+  destructive: OctagonX,
+  success: CircleCheck,
+  neutral: null,
+};
+
+function FeedKind({ kind }: { kind: PanelItem["kind"] }) {
+  const label = feedKindLabel(kind);
+  if (!label) return null;
+  const tone = feedKindTone(kind);
+  const KindMark = kind === "brief" ? FileText : kindMarks[tone];
+  return (
+    <Pill className="max-w-full gap-1" size="xs" tone={tone}>
+      {KindMark ? <KindMark aria-hidden="true" /> : null}
+      <span className="truncate">{label}</span>
+    </Pill>
+  );
+}
+
 /** Author, kind tag, number and time. The author name filters the feed by that member. */
 function FeedItemHead({ row, onName }: { row: FeedRow; onName: (name: string) => void }) {
   const { item, number } = row;
   const author = item.author ?? "";
-  const kind = feedKindLabel(item.kind);
-  const tone = feedKindTone(item.kind);
-  const Icon =
-    tone === "attn"
-      ? TriangleAlert
-      : tone === "destructive"
-        ? OctagonX
-        : tone === "success"
-          ? CircleCheck
-          : item.kind === "brief"
-            ? FileText
-            : null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {author !== "" ? (
@@ -215,12 +223,7 @@ function FeedItemHead({ row, onName }: { row: FeedRow; onName: (name: string) =>
           {author}
         </button>
       ) : null}
-      {kind ? (
-        <Pill className="max-w-full gap-1" size="xs" tone={tone}>
-          {Icon ? <Icon aria-hidden="true" /> : null}
-          <span className="truncate">{kind}</span>
-        </Pill>
-      ) : null}
+      <FeedKind kind={item.kind} />
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
         {number !== null ? (
           <span className="font-mono text-mono-id text-subtle tabular-nums">#{number}</span>

@@ -29,7 +29,7 @@ import { WorkProgressContext } from "../components/overview/work-views";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { createPanelActionStore } from "../stores/panel-action-store";
-import type { PanelBlock } from "../types";
+import type { PanelBlock, PanelRow } from "../types";
 
 interface SessionRead {
   data?: SessionPayload;
@@ -286,6 +286,37 @@ describe("list block session-bound rows [UT-045]", () => {
     expect(screen.getByTestId("panel-list-row-web")).toBeVisible();
     await user.click(within(filters).getByRole("button", { name: "All" }));
     expect(screen.getByTestId("panel-list-row-api")).toBeVisible();
+  });
+
+  it("Should inspect the pinned member when the pointer crosses another cell", async () => {
+    const user = userEvent.setup();
+    const rows = ["api", "web"].map((title): PanelRow => {
+      const id = `sess-${title}`;
+      io.sessions.set(id, live(session(id)));
+      return {
+        id: title,
+        title,
+        session_id: id,
+        detail: [{ type: "text", text: `${title} logs` }],
+      };
+    });
+    const blocks: PanelBlock[] = [
+      { type: "list", id: "crew", roster: true, groups: [{ title: "Working", count: 2, rows }] },
+    ];
+    render(<MemberRoster blocks={blocks} />, { wrapper: Providers });
+    await user.click(screen.getByLabelText("Grid view"));
+    const api = screen.getByRole("button", { name: "api: Working" });
+    const web = screen.getByRole("button", { name: "web: Working" });
+    const preview = screen.getByRole("region", { name: "Member preview" });
+    expect(api).toHaveAttribute("aria-pressed", "false");
+    await user.hover(web);
+    expect(preview).toHaveTextContent("web");
+    await user.click(api);
+    expect(api).toHaveAttribute("aria-pressed", "true");
+    await user.hover(web);
+    expect(preview).toHaveTextContent("api");
+    await user.click(within(preview).getByRole("button", { name: "Inspect" }));
+    expect(screen.getByTestId("panel-list-row-api-detail")).toHaveTextContent("api logs");
   });
 
   it("Should suppress identity, branch and inspection for unavailable grid sessions", async () => {

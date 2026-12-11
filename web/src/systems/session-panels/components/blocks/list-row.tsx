@@ -149,6 +149,32 @@ function RowActions({
   );
 }
 
+function RowDetailsToggle({
+  title,
+  open,
+  compact,
+  onToggle,
+}: {
+  title: string;
+  open: boolean;
+  compact: boolean;
+  onToggle: () => void;
+}) {
+  const Chevron = open ? ChevronDown : ChevronRight;
+  const label = open ? "Hide" : "Details";
+  return (
+    <Button
+      aria-label={`${open ? "Hide" : "Show"} details for ${title}`}
+      onClick={onToggle}
+      size={compact ? "icon-xs" : "xs"}
+      type="button"
+      variant="quiet"
+    >
+      {compact ? <Chevron aria-hidden="true" /> : label}
+    </Button>
+  );
+}
+
 function RowTrail({
   row,
   openSession,
@@ -183,25 +209,12 @@ function RowTrail({
       ) : null}
       <RowActions actions={actions} dialogs={dialogs} title={row.title} />
       {showDetailsToggle ? (
-        <Button
-          aria-label={`${detailOpen ? "Hide" : "Show"} details for ${row.title}`}
-          onClick={onToggleDetail}
-          size={dialogs.length ? "icon-xs" : "xs"}
-          type="button"
-          variant="quiet"
-        >
-          {dialogs.length ? (
-            detailOpen ? (
-              <ChevronDown aria-hidden="true" />
-            ) : (
-              <ChevronRight aria-hidden="true" />
-            )
-          ) : detailOpen ? (
-            "Hide"
-          ) : (
-            "Details"
-          )}
-        </Button>
+        <RowDetailsToggle
+          compact={dialogs.length > 0}
+          open={detailOpen}
+          onToggle={onToggleDetail}
+          title={row.title}
+        />
       ) : null}
     </div>
   );
@@ -260,6 +273,63 @@ function RowChildren({
   );
 }
 
+type RowInteraction = "static" | "assignment" | "inspect" | "expand";
+
+function rowInteraction(
+  { row, blockId, onInspect }: RowProps,
+  hasDetail: boolean,
+  assignment: boolean
+): RowInteraction {
+  if (hasDetail) return onInspect ? "inspect" : "expand";
+  if (assignment && !blockId && !onInspect && !row.detail?.length && !row.actions?.length) {
+    return "assignment";
+  }
+  return "static";
+}
+
+function RowSummary({
+  interaction,
+  bound,
+  deleted,
+  depth,
+  onToggle,
+  open,
+  row,
+}: {
+  interaction: RowInteraction;
+  bound?: RowSession;
+  deleted: boolean;
+  depth: number;
+  onToggle: () => void;
+  open: boolean;
+  row: PanelRow;
+}) {
+  const assignment = interaction === "assignment";
+  const hasDetail = interaction === "expand" || interaction === "inspect";
+  return (
+    <button
+      aria-expanded={assignment || interaction === "expand" ? open : undefined}
+      className={cn(
+        "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
+        bound && "items-start py-2",
+        assignment && "items-center py-1.5"
+      )}
+      disabled={interaction === "static"}
+      onClick={onToggle}
+      type="button"
+    >
+      <RowLeading bound={bound} depth={depth} detailOpen={open} hasDetail={hasDetail} row={row} />
+      <RowText bound={bound} compact={assignment && !open} deleted={deleted} row={row} />
+      {assignment ? (
+        <ChevronRight
+          aria-hidden="true"
+          className={cn("size-3.5 shrink-0 text-subtle", open && "rotate-90")}
+        />
+      ) : null}
+    </button>
+  );
+}
+
 /** The row frame: leading mark, text, trailing controls, the inline detail and nested rows. */
 function ListRowFrame({
   row,
@@ -285,14 +355,12 @@ function ListRowFrame({
   });
   const { details, dialogs } = panelRowDetail(row.detail, deleted);
   const placement = use(WorkProgressContext);
-  const assignment =
-    placement === "assignment" &&
-    !blockId &&
-    !onInspect &&
-    !row.detail?.length &&
-    !row.actions?.length &&
-    bound?.kind === "live";
   const hasDetail = details.length > 0;
+  const interaction = rowInteraction(
+    { row, blockId, onInspect },
+    hasDetail,
+    placement === "assignment" && bound?.kind === "live"
+  );
   const showDetail = hasDetail && state.detailOpen;
   const children = row.children ?? [];
   return (
@@ -307,41 +375,19 @@ function ListRowFrame({
           SUBAGENT_ROSTER_ROW_FRAME,
           "min-h-10 items-center pl-2",
           bound && "gap-x-1 py-1.5 pr-1",
-          assignment && "py-0",
+          interaction === "assignment" && "py-0",
           onInspect && children.length > 0 && "grid-cols-[minmax(0,1fr)_auto_auto]"
         )}
       >
-        <button
-          aria-expanded={assignment || (hasDetail && !onInspect) ? state.detailOpen : undefined}
-          className={cn(
-            "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
-            bound && "items-start py-2",
-            assignment && "items-center py-1.5"
-          )}
-          disabled={!hasDetail && !assignment}
-          onClick={state.toggleDetail}
-          type="button"
-        >
-          <RowLeading
-            bound={bound}
-            depth={depth}
-            detailOpen={state.detailOpen}
-            hasDetail={hasDetail}
-            row={row}
-          />
-          <RowText
-            bound={bound}
-            compact={assignment && !state.detailOpen}
-            deleted={deleted}
-            row={row}
-          />
-          {assignment ? (
-            <ChevronRight
-              aria-hidden="true"
-              className={cn("size-3.5 shrink-0 text-subtle", state.detailOpen && "rotate-90")}
-            />
-          ) : null}
-        </button>
+        <RowSummary
+          interaction={interaction}
+          bound={bound}
+          deleted={deleted}
+          depth={depth}
+          onToggle={state.toggleDetail}
+          open={state.detailOpen}
+          row={row}
+        />
         {onInspect ? (
           <HelpersToggle
             count={children.length}
