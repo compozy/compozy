@@ -694,7 +694,13 @@ describe("Swarm member inspection", () => {
       .mockResolvedValue(true);
     const escape = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const blockHost = { ...host(), sendEvent, trySendEvent };
+    const jump = vi.fn();
+    const blockHost = {
+      ...host(),
+      sendEvent,
+      trySendEvent,
+      onTabLink: (id: string) => (id === "messages" ? jump : undefined),
+    };
     const view = (tabs: PanelTab[], viewSession: string | undefined) => (
       <QueryClientProvider client={client}>
         <UIProvider reducedMotion="never" skipAnimations>
@@ -721,6 +727,8 @@ describe("Swarm member inspection", () => {
     return {
       sendEvent,
       trySendEvent,
+      jump,
+      unmount: result.unmount,
       escape,
       client,
       trim: () => result.rerender(view([], "view-1")),
@@ -801,7 +809,10 @@ describe("Swarm member inspection", () => {
     update(roster(row), "view-2");
     expect(trySendEvent).toHaveBeenCalledTimes(2);
     await user.keyboard("{Escape}");
-    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "swarm-members-3", member: "" }]);
+    expect(sendEvent).not.toHaveBeenCalled();
+    expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "swarm-members-3", member: "" },
+    ]);
   });
 
   it.each([{ id: "another" }, { session_id: "sess-other" }])(
@@ -839,7 +850,103 @@ describe("Swarm member inspection", () => {
       });
     }
 
-    it("Should retry a refused focus on the live view once and retain the acknowledgement", async () => {
+    function closeWithResponse(response: Promise<boolean>) {
+      const inspector = mountInspector(sessionLink());
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      inspector.trySendEvent.mockReturnValueOnce(response);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(inspector.trySendEvent).toHaveBeenNthCalledWith(2, "focus", [
+        { block: "swarm-members-2", member: "" },
+      ]);
+      return inspector;
+    }
+
+    it("Should retry a refused clear once against the latest frame after Back", async () => {
+      const { trySendEvent, update } = closeWithResponse(Promise.resolve(false));
+      await advance(0);
+      update(roster(row, "Waiting", "swarm-members-3"));
+      await advance(delay - 1);
+      expect(trySendEvent).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(trySendEvent).toHaveBeenNthCalledWith(3, "focus", [
+        { block: "swarm-members-3", member: "" },
+      ]);
+      update(members);
+      await advance(delay * 3);
+      expect(trySendEvent).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    });
+
+    it("Should send one clear when admitted and stop after a second refusal", async () => {
+      const { trySendEvent, update } = closeWithResponse(Promise.resolve(true));
+      await advance(delay * 2);
+      update(members);
+      expect(trySendEvent).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      trySendEvent.mockResolvedValue(false);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      await advance(delay * 5);
+      expect(trySendEvent).toHaveBeenCalledTimes(5);
+      expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+        { block: "swarm-members-2", member: "" },
+      ]);
+    });
+
+    it("Should retry a refused clear without replaying a tab jump", async () => {
+      const linked = roster({
+        ...row,
+        detail: [
+          { type: "text", spans: [{ type: "tab", id: "messages", ref: "3", text: "Brief #3" }] },
+        ],
+      });
+      const { trySendEvent, jump } = mountInspector(sessionLink(), linked);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      await advance(delay);
+      trySendEvent.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole("button", { name: "Brief #3" }));
+      expect(jump).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+      await advance(delay * 2);
+      expect(trySendEvent).toHaveBeenNthCalledWith(3, "focus", [
+        { block: "swarm-members-2", member: "" },
+      ]);
+      expect(jump).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["new selection", "reconnect", "unmount", "rebind"])(
+      "Should ignore late clear refusal after %s",
+      async change => {
+        const pending = createDeferred<boolean>();
+        const { trySendEvent, update, reconnecting, unmount } = closeWithResponse(pending.promise);
+        if (change === "new selection")
+          fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+        if (change === "reconnect") {
+          reconnecting();
+          update(members, "view-2");
+        }
+        if (change === "unmount") unmount();
+        if (change === "rebind") {
+          update(roster({ ...row, session_id: "sess-other" }));
+          update(members);
+        }
+        pending.resolve(false);
+        await advance(delay * 2);
+        expect(trySendEvent).toHaveBeenCalledTimes(change === "new selection" ? 3 : 2);
+      }
+    );
+
+    it("Should cancel a scheduled clear before focusing a new selection", async () => {
+      const { trySendEvent } = closeWithResponse(Promise.resolve(false));
+      await advance(0);
+      fireEvent.click(screen.getByRole("button", { name: "Open api" }));
+      await advance(delay * 2);
+      expect(trySendEvent).toHaveBeenCalledTimes(3);
+      expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+        { block: "swarm-members-2", member: "api" },
+      ]);
+    });
+
+    it("Should retry a refused focus on the live view once and stop after admission", async () => {
       const { trySendEvent, update } = mountInspector(sessionLink());
       trySendEvent.mockResolvedValueOnce(false);
       fireEvent.click(screen.getByRole("button", { name: "Open api" }));
@@ -873,12 +980,13 @@ describe("Swarm member inspection", () => {
       await advance(delay * 2);
       expect(trySendEvent).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
-      expect(sendEvent).toHaveBeenCalledExactlyOnceWith("focus", [
+      expect(sendEvent).not.toHaveBeenCalled();
+      expect(trySendEvent).toHaveBeenNthCalledWith(2, "focus", [
         { block: "swarm-members-2", member: "" },
       ]);
       pending.resolve(false);
       await advance(delay * 2);
-      expect(trySendEvent).toHaveBeenCalledTimes(1);
+      expect(trySendEvent).toHaveBeenCalledTimes(2);
     });
 
     it("Should cancel a scheduled retry when the roster binding is replaced", async () => {
@@ -918,7 +1026,8 @@ describe("Swarm member inspection", () => {
         { block: "swarm-members-3", member: "api" },
       ]);
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
-      expect(sendEvent).toHaveBeenCalledExactlyOnceWith("focus", [
+      expect(sendEvent).not.toHaveBeenCalled();
+      expect(trySendEvent).toHaveBeenNthCalledWith(4, "focus", [
         { block: "swarm-members-3", member: "" },
       ]);
     });
@@ -963,7 +1072,10 @@ describe("Swarm member inspection", () => {
     expect(panel).not.toBeInTheDocument();
     expect(origin).toHaveFocus();
     expect(draft).toHaveValue("Still here");
-    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "swarm-members-2", member: "" }]);
+    expect(sendEvent).not.toHaveBeenCalled();
+    expect(trySendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "swarm-members-2", member: "" },
+    ]);
   });
 
   it("Should open the same inspector from roster and grid and only navigate on explicit request", async () => {

@@ -39,7 +39,7 @@ export function useMemberInspectorHost({
         cell => cell.row.session_id === selection.sessionId && cell.row.id === selection.member
       )
     : undefined;
-  const clearFocus = usePanelMemberFocus(viewSession, selected);
+  const clearFocus = usePanelMemberFocus(viewSession, selected, cells, Boolean(selection));
 
   useLayoutEffect(() => {
     if (selection || !opener.current) return;
