@@ -43,19 +43,38 @@ type retainedOutputSegment struct {
 	seq, end   uint64
 	kind       OutputSegmentKind
 	data       []byte
+	head       int
 	characters int
+}
+
+func (s retainedOutputSegment) retained() []byte {
+	return s.data[s.head:]
+}
+
+func (s *retainedOutputSegment) appendBytes(input []byte) {
+	if len(input) > cap(s.data)-len(s.data) {
+		live := s.retained()
+		// Amortize compaction over discarded bytes, even when writes are tiny.
+		if s.head >= len(live)/8 && len(input) <= cap(s.data)-len(live) {
+			s.data = s.data[:copy(s.data, live)]
+		} else {
+			s.data = live
+		}
+		s.head = 0
+	}
+	s.data = append(s.data, input...)
 }
 
 func (s retainedOutputSegment) output() OutputSegment {
 	if s.kind == OutputSegmentBytes {
-		return OutputSegment{Kind: s.kind, Text: string(s.data)}
+		return OutputSegment{Kind: s.kind, Text: string(s.retained())}
 	}
 	return RedactedInputMarker(s.characters)
 }
 
 func (s retainedOutputSegment) cost() int {
 	if s.kind == OutputSegmentBytes {
-		return len(s.data)
+		return len(s.retained())
 	}
 	return len(RenderOutputSegment(s.output()))
 }
@@ -102,7 +121,7 @@ func (r *Ring) appendSegmentLocked(segment retainedOutputSegment) {
 		last := &r.segments[len(r.segments)-1]
 		if last.kind == OutputSegmentBytes && last.end == segment.seq {
 			last.end = segment.end
-			last.data = append(last.data, segment.data...)
+			last.appendBytes(segment.data)
 			r.bytes += cost
 			return
 		}
@@ -135,9 +154,9 @@ func (r *Ring) ReplayFrom(seq uint64) Replay {
 			continue
 		}
 		if segment.kind == OutputSegmentBytes && seq > segment.seq {
-			offset := min(seq-segment.seq, uint64(len(segment.data)))
+			offset := min(seq-segment.seq, uint64(len(segment.retained())))
 			// #nosec G115 -- offset is bounded by the segment data length.
-			segment.data = segment.data[int(offset):]
+			segment.head += int(offset)
 			segment.seq = seq
 		}
 		segments = append(segments, SequencedOutputSegment{
@@ -153,7 +172,7 @@ func (r *Ring) Snapshot() ([]byte, uint64) {
 	content := make([]byte, 0, r.bytes)
 	for _, segment := range r.segments {
 		if segment.kind == OutputSegmentBytes {
-			content = append(content, segment.data...)
+			content = append(content, segment.retained()...)
 		} else {
 			content = append(content, RenderOutputSegment(segment.output())...)
 		}
@@ -189,7 +208,7 @@ func (r *Ring) trim() {
 			r.segments = r.segments[1:]
 			continue
 		}
-		data := first.data
+		data := first.retained()
 		cut := safeTrimIndex(data, excess)
 		if cut < 1 {
 			cut = excess
@@ -197,9 +216,10 @@ func (r *Ring) trim() {
 		for cut < len(data) && data[cut]&0xc0 == 0x80 {
 			cut++
 		}
-		first.data = data[cut:]
+		first.head += cut
 		if len(data)-r.capacity > r.capacity {
-			first.data = bytes.Clone(first.data)
+			first.data = bytes.Clone(first.retained())
+			first.head = 0
 		}
 		// #nosec G115 -- cut is bounded by the segment text length.
 		first.seq += uint64(cut)
@@ -212,19 +232,22 @@ func safeTrimIndex(data []byte, minimum int) int {
 	if minimum >= len(data) {
 		return len(data)
 	}
-	state := byte(0)
-	for index, value := range data {
-		state = nextEscapeState(state, value)
-		if index+1 >= minimum && state == 0 {
-			if newline := bytes.IndexByte(data[index+1:min(index+257, len(data))], '\n'); newline >= 0 {
-				return index + newline + 2
+	cut := minimum
+	if escape := bytes.IndexByte(data[:minimum], 0x1b); escape >= 0 {
+		state := byte(0)
+		cut = escape
+		for cut < len(data) {
+			state = nextEscapeState(state, data[cut])
+			cut++
+			if cut >= minimum && state == 0 {
+				break
 			}
-			return index + 1
 		}
 	}
-	// The retained suffix would otherwise begin inside an incomplete escape.
-	// Dropping the incomplete suffix preserves both the cap and replay safety.
-	return len(data)
+	if newline := bytes.IndexByte(data[cut:min(cut+256, len(data))], '\n'); newline >= 0 {
+		return cut + newline + 1
+	}
+	return cut
 }
 
 func nextEscapeState(state, value byte) byte {

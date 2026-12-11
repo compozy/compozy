@@ -7,6 +7,7 @@ package terminal
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"unicode/utf8"
@@ -133,6 +134,67 @@ func TestRingReplayContract(t *testing.T) {
 		oldest, next := ring.Bounds()
 		if string(got) != "67890" || seq != 10 || next != 10 || oldest != 5 {
 			t.Fatalf("ring = %q bounds=%d..%d seq=%d, want exact newest suffix 67890 at 5..10", got, oldest, next, seq)
+		}
+	})
+
+	t.Run("Should replay the exact retained suffix across varied chunk sizes", func(t *testing.T) {
+		t.Parallel()
+		const capacity = 257
+		ring := NewRing(capacity)
+		sizes := [...]int{1, 9, 32, 3, 61, 17, 0, 5}
+		var stream []byte
+		for step := range 256 {
+			size := sizes[step%len(sizes)]
+			if step == 127 {
+				size = 3 * capacity
+			}
+			chunk := bytes.Repeat([]byte{byte('a' + step%26)}, size)
+			before := uint64(len(stream))
+			stream = append(stream, chunk...)
+			next := uint64(len(stream))
+			if start, end := ring.Append(chunk); start != before || end != next {
+				t.Fatalf("step %d: append = %d..%d, want %d..%d", step, start, end, before, next)
+			}
+			clear(chunk)
+			want := stream[max(0, len(stream)-capacity):]
+			oldest := next - uint64(len(want))
+			if lo, hi := ring.Bounds(); lo != oldest || hi != next {
+				t.Fatalf("step %d: bounds = %d..%d, want %d..%d", step, lo, hi, oldest, next)
+			}
+			if got, seq := ring.Snapshot(); seq != next || !bytes.Equal(got, want) {
+				t.Fatalf("step %d: snapshot = %q at %d, want %q at %d", step, got, seq, want, next)
+			}
+			from := oldest + uint64(len(want)/2)
+			replay := ring.ReplayFrom(from)
+			expected := []SequencedOutputSegment{{
+				Seq: from, End: next, Segment: OutputSegment{Kind: OutputSegmentBytes, Text: string(stream[from:])},
+			}}
+			if replay.Truncated || replay.Seq != next || !slices.Equal(replay.Segments, expected) {
+				t.Fatalf("step %d: replay from %d = %#v, want %v", step, from, replay, expected)
+			}
+		}
+	})
+
+	t.Run("Should charge rendered marker bytes while preserving one sequence position after trim", func(t *testing.T) {
+		t.Parallel()
+		marker := RedactedInputMarker(9)
+		rendered := RenderOutputSegment(marker)
+		ring := NewRing(len(rendered) + 6)
+		ring.Append([]byte("discard\x1b[31mred"))
+		ring.AppendRedactedInput(9)
+		ring.Append([]byte("end"))
+
+		replay := ring.ReplayFrom(0)
+		want := []SequencedOutputSegment{
+			{Seq: 12, End: 15, Segment: OutputSegment{Kind: OutputSegmentBytes, Text: "red"}},
+			{Seq: 15, End: 16, Segment: marker},
+			{Seq: 16, End: 19, Segment: OutputSegment{Kind: OutputSegmentBytes, Text: "end"}},
+		}
+		if !replay.Truncated || replay.Seq != 19 || !slices.Equal(replay.Segments, want) {
+			t.Fatalf("truncated replay = %#v, want %v", replay, want)
+		}
+		if got := string(replay.Bytes()); got != resetSequence+"red"+rendered+"end" {
+			t.Fatalf("truncated replay rendered as %q", got)
 		}
 	})
 
