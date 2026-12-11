@@ -16,6 +16,13 @@ import (
 // ErrHostedMCPBindMissing identifies a lost proxy binding that requires native-session recovery.
 var ErrHostedMCPBindMissing = errors.New("session: hosted MCP bind is missing")
 
+// ErrHostedRunLaunchMissing reports that a run bind targeted a session with no
+// live hosted launch record. The ordinary prompt path treats this as "hosted
+// MCP is not active for this session" and continues; the async clarify-resume
+// path treats it as a failed bind and rolls back, because that turn is expected
+// to own a hosted identity.
+var ErrHostedRunLaunchMissing = errors.New("session: hosted run launch is missing")
+
 // HostedMCPReadinessError identifies a bind timeout or projection failure reported by the launcher.
 type HostedMCPReadinessError struct{ Cause error }
 

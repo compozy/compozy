@@ -21,7 +21,13 @@ func (m *Manager) startHostedPromptRun(
 	state.generation = request.Generation
 	if m.hostedMCP != nil {
 		if err := m.hostedMCP.BindRun(ctx, session.ID, state.runID, request.Generation); err != nil {
-			return nil, err
+			// A session with no hosted launch (hosted MCP inactive or the provider
+			// disabled session MCP) has no run identity to bind; the ordinary
+			// prompt still runs. The async clarify-resume path stays strict and
+			// treats this same sentinel as a failed bind (#2220 review).
+			if !errors.Is(err, ErrHostedRunLaunchMissing) {
+				return nil, err
+			}
 		}
 	}
 	if state.recovery == nil {

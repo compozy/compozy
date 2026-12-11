@@ -114,7 +114,11 @@ func (l hostedMCPLauncherAdapter) BindRun(
 	if l.service == nil {
 		return mcppkg.ErrHostedDisabled
 	}
-	return l.service.BindRun(ctx, sessionID, runID, generation)
+	err := l.service.BindRun(ctx, sessionID, runID, generation)
+	if errors.Is(err, mcppkg.ErrHostedLaunchMissing) {
+		return session.ErrHostedRunLaunchMissing
+	}
+	return err
 }
 
 func (l hostedMCPLauncherAdapter) ReleaseRun(sessionID, runID string, generation int64) {

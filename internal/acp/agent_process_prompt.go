@@ -395,7 +395,15 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 			event = event.WithToolResultUpdate()
 		}
 	}
-	if err := a.ingest.Admit(event); err != nil {
+	var err error
+	if isTerminalIngestEvent(event) {
+		// The turn-ending event uses the gate's reserved slot so a saturated
+		// ring cannot drop it in favor of a transport failure (#2220 review).
+		err = a.ingest.AdmitTerminal(event)
+	} else {
+		err = a.ingest.Admit(event)
+	}
+	if err != nil {
 		a.failIngest(err)
 		return false
 	}

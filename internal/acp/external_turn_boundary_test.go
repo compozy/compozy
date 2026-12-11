@@ -121,7 +121,7 @@ func TestCodexThreadStatusType(t *testing.T) {
 		{"malformed", `{not-json`, ""},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run("Should "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := codexThreadStatusType(json.RawMessage(tc.raw)); got != tc.want {
 				t.Fatalf("codexThreadStatusType() = %q, want %q", got, tc.want)
@@ -148,7 +148,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		return b
 	}
 
-	t.Run("no idle and short quiet does not complete", func(t *testing.T) {
+	t.Run("Should not complete without activity within the short quiet window", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil)
 		if b.evaluate(base.Add(time.Second)) {
@@ -156,7 +156,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("fallback quiet completes only after activity", func(t *testing.T) {
+	t.Run("Should complete on the fallback quiet window only after activity", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil)
 		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // arm at base
@@ -165,7 +165,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("unarmed silent start is not killed early but self-heals at startup timeout", func(t *testing.T) {
+	t.Run("Should not kill an unarmed silent start early but self-heal at startup timeout", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil) // no activity at all: slow first token / cold start
 		if b.evaluate(base.Add(61 * time.Second)) {
@@ -176,7 +176,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("idle before activity is not armed", func(t *testing.T) {
+	t.Run("Should not arm on idle reported before activity", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil)
 		b.signalIdle()
@@ -186,7 +186,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("active status arms and clears a stale idle", func(t *testing.T) {
+	t.Run("Should arm on active status and clear a stale idle", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil)
 		b.signalIdle() // ignored while unarmed
@@ -202,7 +202,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("idle armed before settle does not complete", func(t *testing.T) {
+	t.Run("Should not complete when idle is armed before settle", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil)
 		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
@@ -212,7 +212,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("idle armed after settle completes", func(t *testing.T) {
+	t.Run("Should complete when idle is armed after settle", func(t *testing.T) {
 		t.Parallel()
 		b := newBoundary(nil)
 		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
@@ -222,7 +222,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("idle completes despite a stale open tool projection", func(t *testing.T) {
+	t.Run("Should complete on idle despite a stale open tool projection", func(t *testing.T) {
 		t.Parallel()
 		// codex-acp v1 silently clears unmatched calls at turn/completed, so an
 		// unpaired projection must not pin the idle boundary forever (#2170).
@@ -235,7 +235,7 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 		}
 	})
 
-	t.Run("fallback is blocked by an open tool call", func(t *testing.T) {
+	t.Run("Should block fallback while a tool call is open", func(t *testing.T) {
 		t.Parallel()
 		tools := map[string]toolCallProjection{"tool-1": {hasResult: false}}
 		b := newBoundary(tools)

@@ -38,8 +38,15 @@ type IngestGate struct {
 	coalesced uint64
 	closed    bool
 	reason    error
-	changed   chan struct{}
-	done      chan struct{}
+	// terminal is a reserved slot for the event that ends the turn. It is
+	// delivered only after every event already admitted to the ring, and it is
+	// not rejected when the bounded ring is full while the gate is open, so
+	// saturation alone cannot replace the intended Done/terminal-error with a
+	// transport failure. If an earlier event already failed and closed the
+	// gate, terminal admission is rejected and the stored failure still wins.
+	terminal *ingestEntry
+	changed  chan struct{}
+	done     chan struct{}
 }
 
 type ingestEntry struct {
@@ -98,6 +105,33 @@ func (g *IngestGate) Admit(event AgentEvent) error {
 	return nil
 }
 
+// AdmitTerminal reserves the turn-ending event in a slot outside the bounded
+// ring. It is always accepted while the gate is open, even when normal
+// admission is saturated, and Next returns it after the ring drains so it
+// remains the last delivered event. Terminal events are not coalesced or
+// bounded by the aggregate byte budget. A repeated terminal admission keeps
+// the latest event, which is the authoritative end of the turn.
+func (g *IngestGate) AdmitTerminal(event AgentEvent) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return ErrIngestClosed
+	}
+	entry := &ingestEntry{event: event, bytes: ingestEventBytes(event)}
+	entry.text.WriteString(event.Text)
+	g.terminal = entry
+	g.signal()
+	return nil
+}
+
+// isTerminalIngestEvent reports whether an event ends the turn and therefore
+// must keep its terminal position. Done is always terminal; an Error is
+// terminal only when it carries a classified Failure (a bare build/diagnostic
+// error that does not end the stream stays on the normal bounded path).
+func isTerminalIngestEvent(event AgentEvent) bool {
+	return event.Type == EventTypeDone || (event.Type == EventTypeError && event.Failure != nil)
+}
+
 // Next drains accepted work in order. Its wait is exclusively consumer-owned.
 func (g *IngestGate) Next(ctx context.Context) (AgentEvent, error) {
 	for {
@@ -108,6 +142,12 @@ func (g *IngestGate) Next(ctx context.Context) (AgentEvent, error) {
 			g.head = (g.head + 1) % len(g.queue)
 			g.depth--
 			g.bytes -= entry.bytes
+			g.mu.Unlock()
+			return materializeIngestText(entry)
+		}
+		if g.terminal != nil {
+			entry := g.terminal
+			g.terminal = nil
 			g.mu.Unlock()
 			return materializeIngestText(entry)
 		}
