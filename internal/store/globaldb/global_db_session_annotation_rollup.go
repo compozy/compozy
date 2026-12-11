@@ -65,25 +65,27 @@ func annotatedCatalogCountsSQL(query store.SessionCatalogRelationsQuery) (string
 	}
 	where = append(where, "annotation_namespace IS NOT NULL", "id IN (SELECT value FROM json_each(?))")
 	targets := store.AppendWhere(`SELECT id AS root_id, profile_id, workspace_id,
-		annotation_namespace AS owner, annotation_key AS group_key FROM sessions`, where)
-	board, boardArgs, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+		annotation_namespace AS owner, annotation_key AS group_key FROM `+relationSessions, where)
+	board, boardArgs, err := sessionCatalogBoardSourceFrom(relationSessions, query.RepositoryKeys, query.DefaultBranches)
 	if err != nil {
 		return "", nil, err
 	}
-	// UNION deduplicates the walk if corrupt lineage contains a cycle.
+	// Carry group identity through unannotated intermediates instead of joining
+	// every descendant back to targets. UNION still breaks cycles. Materialize
+	// just the two bucket fields so filtering live shadows never repeats board work.
 	statement := fmt.Sprintf(`
-WITH RECURSIVE targets AS (%s), walk(root_id, member_id, profile_id, workspace_id) AS (
- SELECT root_id, root_id, profile_id, workspace_id FROM targets
+WITH RECURSIVE targets AS MATERIALIZED (%s),
+walk(root_id, member_id, profile_id, workspace_id, owner, group_key) AS (
+ SELECT root_id, root_id, profile_id, workspace_id, owner, group_key FROM targets
  UNION
- SELECT walk.root_id, child.id, walk.profile_id, walk.workspace_id
+ SELECT walk.root_id, child.id, walk.profile_id, walk.workspace_id, walk.owner, walk.group_key
  FROM walk JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = walk.member_id
  AND child.profile_id = walk.profile_id AND child.workspace_id = walk.workspace_id
  WHERE child.lineage_kind NOT IN ('%s', '%s', '%s')
-), buckets AS (
+), buckets AS MATERIALIZED (
  SELECT walk.root_id, COALESCE(json_extract(?, '$.' || json_quote(sessions.id)), %s) AS bucket
- FROM walk JOIN %s ON sessions.id = walk.member_id
- JOIN targets ON targets.root_id = walk.root_id
- WHERE walk.member_id <> walk.root_id AND annotation_namespace = targets.owner AND annotation_key = targets.group_key
+ FROM walk CROSS JOIN %s ON sessions.id = walk.member_id
+ WHERE walk.member_id <> walk.root_id AND annotation_namespace = walk.owner AND annotation_key = walk.group_key
  AND archived_at IS NULL AND session_type <> 'triage' AND COALESCE(spawn_role, '') <> 'auto-title'
  AND %s
 )

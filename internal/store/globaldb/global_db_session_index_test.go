@@ -4530,6 +4530,95 @@ func TestSessionCatalogBoard(t *testing.T) {
 		}
 	})
 
+	// Invariant: a leaf can inherit a predecessor's children, but never a hidden move target.
+	t.Run("Should find inherited children on an otherwise childless page", func(t *testing.T) {
+		t.Parallel()
+		db, _ := sessionWorkFamilyFixture(t)
+		ctx := t.Context()
+		q := store.SessionCatalogRelationsQuery{
+			ReadScope:  store.ReadScope{ProfileID: store.DefaultProfileID},
+			SessionIDs: []string{"family-0013"},
+		}
+		before, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || len(before.Children) != 0 {
+			t.Fatalf("leaf relations = %+v, error = %v", before, err)
+		}
+		if _, err := db.db.ExecContext(ctx, `
+UPDATE sessions SET parent_session_id='family-0000', lineage_kind='continue' WHERE id='family-0013';
+INSERT INTO session_replacements(source_session_id,child_session_id) VALUES ('family-0000','family-0013');
+INSERT INTO session_moves(move_id,role,session_id,protocol,phase,phase_entered_at,created_at,updated_at)
+SELECT 'move','target',id,'test','prepared',created_at,created_at,updated_at FROM sessions WHERE id='family-0002';`); err != nil {
+			t.Fatal(err)
+		}
+		for _, ids := range [][]string{{"family-0013"}, {"family-0006", "family-0013", "family-0013"}} {
+			q.SessionIDs = ids
+			got, err := db.SessionCatalogRelations(ctx, q)
+			if err != nil || len(got.Children) != 1 || got.Children["family-0013"].Done != 1 ||
+				got.Children["family-0013"].Total() != 1 {
+				t.Fatalf("relations for %v = %+v, error = %v", ids, got, err)
+			}
+		}
+	})
+
+	t.Run("Should seek scoped annotated members through unannotated parents", func(t *testing.T) {
+		t.Parallel()
+		db, _ := sessionWorkFamilyFixture(t)
+		ctx := t.Context()
+		if _, err := db.db.ExecContext(ctx, `
+UPDATE sessions SET annotation_namespace='tasks',annotation_key='group',annotation_name=id
+ WHERE id BETWEEN 'family-0000' AND 'family-0007' AND id <> 'family-0001';
+UPDATE sessions SET archived_at=created_at WHERE id='family-0006';
+INSERT INTO forge_pull_requests(workspace_id,repo_key,branch,pr_state)
+ VALUES ('ws-family','example.org/org/repo','topic','open');
+INSERT INTO session_work_links(session_id,workspace_id,repo_key,branch,provenance)
+ SELECT id,workspace_id,'example.org/org/repo','topic','agent' FROM sessions WHERE id IN ('family-0002','family-0003');
+INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)
+ SELECT 'next',id,'queued','queue','next',created_at,updated_at FROM sessions WHERE id='family-0002';`); err != nil {
+			t.Fatal(err)
+		}
+		const root = "family-0000"
+		q := store.SessionCatalogRelationsQuery{
+			ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceIDs:     []string{"ws-family"},
+			SessionIDs:       []string{root, "family-0007"},
+			AnnotatedRootIDs: []string{root, root, "family-0007"},
+			ActiveColumns:    map[string]string{"family-0004": store.SessionBoardNeedsYou, "family-0005": ""},
+			RepositoryKeys:   map[string]string{"ws-family": "example.org/org/repo"},
+		}
+		got, err := db.SessionCatalogRelations(ctx, q)
+		want := map[string]store.SessionBoardCounts{
+			root:          {Working: 1, InReview: 1, NeedsYou: 1},
+			"family-0007": {},
+		}
+		if err != nil || !maps.Equal(got.Annotated, want) || got.Children[root] != (store.SessionBoardCounts{Done: 1, Working: 1}) {
+			t.Fatalf("relations = %+v, error = %v", got, err)
+		}
+		children, args, err := sessionCatalogRelationsSQL(q, store.FormatTimestamp(time.Now()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		annotated, annotationArgs, err := annotatedCatalogCountsSQL(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, plan := range []string{
+			explainQueryPlan(t, db.readDB, children, args...),
+			explainQueryPlan(t, db.readDB, annotated, annotationArgs...),
+		} {
+			t.Log(plan)
+			if !strings.Contains(plan, "SEARCH child USING INDEX idx_sessions_parent (parent_session_id=?)") ||
+				!strings.Contains(plan, "SEARCH sessions USING INDEX sqlite_autoindex_sessions_1 (id=?)") ||
+				strings.Contains(plan, "SCAN sessions USING INDEX sqlite_autoindex_sessions_1") {
+				t.Fatalf("expected parent and member seeks, got %s", plan)
+			}
+		}
+		q.WorkspaceIDs = []string{"other"}
+		hidden, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || len(hidden.Annotated) != 0 || len(hidden.Children) != 0 {
+			t.Fatalf("out-of-scope relations = %+v, error = %v", hidden, err)
+		}
+	})
+
 	t.Run("Should scope direct child rollups and preserve archived parent titles", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)

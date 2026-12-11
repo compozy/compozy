@@ -8,7 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// SessionCatalogRelations reads direct-child aggregates and parent titles in one scoped query.
+// SessionCatalogRelations reads direct-child aggregates and parent titles for a scoped page.
 // Replacement successors count under their display parent. Forks and plain continuations keep their provenance.
 func (g *SessionRepo) SessionCatalogRelations(
 	ctx context.Context,
@@ -36,6 +36,12 @@ func (g *SessionRepo) SessionCatalogRelations(
 	result.ReplacementParents, err = g.readReplacementDisplayParents(ctx, displayParentIDs)
 	if err != nil {
 		return result, err
+	}
+	if len(query.ParentIDs) == 0 && len(query.AnnotatedRootIDs) == 0 {
+		possible, err := g.catalogChildrenPossible(ctx, query.SessionIDs)
+		if err != nil || !possible {
+			return result, err
+		}
 	}
 	result.Annotated, err = g.readAnnotatedCatalogCounts(ctx, query)
 	if err != nil {
@@ -75,9 +81,44 @@ func (g *SessionRepo) SessionCatalogRelations(
 	return result, nil
 }
 
+// A page without outgoing edges or replacement predecessors cannot have display
+// children. Probe both covering indexes before building the board and visibility
+// queries. A hit proves nothing about visibility and always takes the full path.
+func (g *SessionRepo) catalogChildrenPossible(ctx context.Context, ids []string) (possible bool, err error) {
+	const edges = `EXISTS (SELECT 1 FROM sessions INDEXED BY idx_sessions_parent WHERE parent_session_id = requested)
+ OR EXISTS (SELECT 1 FROM session_replacements WHERE child_session_id = requested)`
+	source := "(SELECT ? AS requested)"
+	arg := ids[0]
+	if len(ids) > 1 {
+		encoded, err := json.Marshal(ids)
+		if err != nil {
+			return false, fmt.Errorf("store: encode relation candidates: %w", err)
+		}
+		source = "(SELECT value AS requested FROM json_each(?))"
+		arg = string(encoded)
+	}
+	// dynamic-sql: detail reads bind a scalar, pages use a single JSON table.
+	rows, err := g.queryRead(ctx, "SELECT 1 FROM "+source+" WHERE "+edges+" LIMIT 1", arg)
+	if err != nil {
+		return false, fmt.Errorf("store: probe session children: %w", err)
+	}
+	possible = rows.Next()
+	if closeErr := rows.Close(); closeErr != nil {
+		err = fmt.Errorf("store: close session children probe: %w", closeErr)
+	}
+	if readErr := rows.Err(); readErr != nil {
+		joinCleanupError(&err, fmt.Errorf("store: read session children probe: %w", readErr))
+	}
+	return possible, err
+}
+
+// Drive board lookups from the hierarchy, even without planner statistics.
+// A profile or workspace index can otherwise pull in the entire catalog.
+const relationSessions = "sessions INDEXED BY sqlite_autoindex_sessions_1"
+
 func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now string) (string, []any, error) {
 	source, sourceArgs, err := sessionCatalogBoardSourceFrom(
-		"sessions",
+		relationSessions,
 		query.RepositoryKeys,
 		query.DefaultBranches,
 	)
@@ -105,8 +146,8 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	combinedArgs := append([]any{string(children)}, sourceArgs...)
 	combinedArgs = append(combinedArgs, args...)
 	statement := sessionCatalogDisplayChildrenCTE + store.AppendWhere(
-		"SELECT display_parent, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1) FROM "+source+
-			" JOIN catalog_children AS display_child ON display_child.member = sessions.id",
+		"SELECT display_parent, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1)"+
+			" FROM catalog_children AS display_child CROSS JOIN "+source+" ON display_child.member = sessions.id",
 		where,
 	)
 	statement += " GROUP BY display_parent, 3"
@@ -128,7 +169,7 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	}
 	parentWhere = append(parentWhere, "id IN (SELECT value FROM json_each(?))")
 	statement += store.AppendWhere(
-		"SELECT id, 'parent', "+sessionCatalogDisplayTitleExpression+", 0 FROM sessions",
+		"SELECT id, 'parent', "+sessionCatalogDisplayTitleExpression+", 0 FROM "+relationSessions,
 		parentWhere,
 	)
 	combinedArgs = append(combinedArgs, parentArgs...)
