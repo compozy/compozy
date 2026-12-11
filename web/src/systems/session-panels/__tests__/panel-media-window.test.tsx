@@ -10,7 +10,9 @@ import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-bl
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock } from "../types";
 
-function renderWindow(...initial: string[]) {
+type Capture = string | { name: string; asset: string };
+
+function renderWindow(...initial: Capture[]) {
   const sendEvent = vi.fn();
   const host: PanelBlockHost = {
     extensionName: "release-checks",
@@ -21,7 +23,10 @@ function renderWindow(...initial: string[]) {
     assetUrl: asset => (asset ? `/assets/${asset}` : null),
     sendEvent,
   };
-  const view = (names: string[]) => {
+  const view = (captures: Capture[]) => {
+    const items = captures.map(capture =>
+      typeof capture === "string" ? { name: capture, asset: capture } : capture
+    );
     const block: PanelBlock = {
       type: "media_strip",
       id: "captures",
@@ -29,13 +34,14 @@ function renderWindow(...initial: string[]) {
         {
           id: "checkout",
           title: "Checkout",
-          items: names.map(name => ({
-            asset: `${name}-thumb.png`,
+          items: items.map(({ name, asset }) => ({
+            asset: `${asset}-thumb.png`,
             caption: name,
             // One message can contain multiple distinct attachments.
+            time: "2026-12-11T19:30:00Z",
             ref: name === "Cart" || name === "Order" ? "42" : "43",
           })),
-          originals: names.map(name => `${name}.png`),
+          originals: items.map(({ asset }) => `${asset}.png`),
         },
       ],
     };
@@ -48,7 +54,7 @@ function renderWindow(...initial: string[]) {
     );
   };
   const result = render(view(initial));
-  return { replace: (...names: string[]) => result.rerender(view(names)), sendEvent };
+  return { replace: (...names: Capture[]) => result.rerender(view(names)), sendEvent };
 }
 
 describe("media strip window changes", () => {
@@ -109,6 +115,43 @@ describe("media strip window changes", () => {
       "true"
     );
     expect(screen.queryByRole("button", { name: "Before capture" })).toBeNull();
+  });
+
+  it("Should close the viewer and comparison when a shared asset loses the selected caption", () => {
+    const cart = { name: "Cart", asset: "shared" };
+    const order = { name: "Order", asset: "shared" };
+    const series = renderWindow(cart, order, "Receipt");
+    fireEvent.click(screen.getByRole("button", { name: "Cart, 1 of 3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.click(screen.getByRole("button", { name: "Full size" }));
+    expect(within(screen.getByRole("dialog")).getByRole("img", { name: "Cart" })).toHaveAttribute(
+      "src",
+      "/assets/shared.png"
+    );
+
+    series.replace(order, "Receipt");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Compare" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    expect(screen.getByRole("button", { name: "Receipt, 2 of 2" })).toHaveAttribute(
+      "aria-current",
+      "true"
+    );
+  });
+
+  it("Should keep the second caption open when the first copy of its asset leaves", () => {
+    const cart = { name: "Cart", asset: "shared" };
+    const order = { name: "Order", asset: "shared" };
+    const series = renderWindow(cart, order, "Receipt");
+    fireEvent.click(screen.getByRole("button", { name: "Previous capture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Full size" }));
+
+    series.replace(order, "Receipt");
+    const viewer = within(screen.getByRole("dialog"));
+    expect(viewer.getByRole("img", { name: "Order" })).toHaveAttribute("src", "/assets/shared.png");
+    expect(viewer.getByRole("button", { name: "Previous" })).toBeDisabled();
   });
 
   it("Should follow an open original across shifts and close without reopening when it leaves", () => {

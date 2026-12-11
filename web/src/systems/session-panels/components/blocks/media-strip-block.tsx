@@ -181,7 +181,7 @@ function CaptureInfo({
         <CaptureMeta media={current.media} />
         {current.media.ref ? <RefButton blockId={blockId} refValue={current.media.ref} /> : null}
         {isComparing ? (
-          <Button className="ml-auto" onClick={onOpen} size="xs" type="button" variant="quiet">
+          <Button className="ms-auto" onClick={onOpen} size="xs" type="button" variant="quiet">
             <Maximize2 aria-hidden="true" className="size-3" /> Full size
           </Button>
         ) : null}
@@ -372,8 +372,17 @@ export function MediaStripBlock({ block }: { block: PanelBlock }) {
     const occurrences = new Map<string, number>();
     return entry.items.map((media, index) => {
       const original = entry.originals?.[index] ?? media.asset;
-      // A message can attach several originals and a program can reuse an asset.
-      const identity = JSON.stringify([entry.id, original, media.ref, media.time]);
+      // The same post can attach the same bytes twice with different captions.
+      // Use an ordinal only for indistinguishable entries, never for different captures.
+      const identity = JSON.stringify([
+        entry.id,
+        original,
+        media.asset,
+        media.ref,
+        media.time,
+        media.caption,
+        media.meta,
+      ]);
       const ordinal = occurrences.get(identity) ?? 0;
       occurrences.set(identity, ordinal + 1);
       const id = `${identity}:${ordinal}`;
