@@ -562,16 +562,31 @@ func TestDeleteReturnsWhenSubagentFinalizationLockIsCanceled(t *testing.T) {
 		t.Cleanup(held)
 
 		ctx, cancel := context.WithCancel(t.Context())
+		// The delete holds the conversation lock first, so cancel only after it
+		// is held: the parent finalization lock is the wait under test.
+		canceled := make(chan error, 1)
+		go func() { canceled <- h.manager.Delete(ctx, orphanSessionID) }()
+		waitForCondition(t, "delete waiting on the parent finalization lock", func() bool {
+			return subagentParentLockRefs(service, orphanSessionID) > 1
+		})
 		cancel()
-		err := h.manager.Delete(ctx, orphanSessionID)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Delete() error = %v, want the cancellation", err)
+
+		select {
+		case err := <-canceled:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Delete() error = %v, want the cancellation", err)
+			}
+		case <-testutil.Context(t).Done():
+			t.Fatal("Delete() did not return after the parent finalization lock wait was canceled")
 		}
 		if !catalog.has(orphanSessionID) {
 			t.Fatal("Delete() removed the catalog row after the lock wait was canceled")
 		}
-		if len(db.rows) != 0 {
-			t.Fatalf("subagent rows = %d, want no export after the cancellation", len(db.rows))
+		db.mu.Lock()
+		rows := len(db.rows)
+		db.mu.Unlock()
+		if rows != 0 {
+			t.Fatalf("subagent rows = %d, want no export after the cancellation", rows)
 		}
 	})
 }
