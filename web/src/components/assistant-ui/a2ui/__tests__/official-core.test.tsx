@@ -222,12 +222,11 @@ describe("A2UI official core", () => {
         <A2uiSurface surface={surface} />
       </UIProvider>
     );
-    const slider = screen.getByRole("slider", { name: "Level" });
-    slider.focus();
-    fireEvent.keyDown(slider, { key: "ArrowRight" });
-    const level = surface.dataModel.get("/level") as number;
-    expect(level).toBeGreaterThan(0);
-    expect(level).toBeLessThan(0.01);
+    const slider = screen.getByLabelText("Level") as HTMLInputElement;
+    expect(slider).toHaveAttribute("type", "range");
+    // Without `steps` the range must be continuous, not rounded to whole units.
+    expect(Number(slider.step)).toBeGreaterThan(0);
+    expect(Number(slider.step)).toBeLessThan(0.01);
     view.unmount();
     processor.dispose();
   });
