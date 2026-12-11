@@ -84,30 +84,8 @@ func (s *SessionDB) prepareTranscriptWrite(
 		}
 	}()
 	if ifAbsent {
-		existing := make([]store.SessionEvent, 0, len(events))
-		missing := 0
-		for _, event := range events {
-			found, isExisting, err := s.findIdenticalEvent(ctx, tx, event)
-			if err != nil {
-				return plan, err
-			}
-			if !isExisting {
-				missing++
-				continue
-			}
-			existing = append(existing, found)
-		}
-		switch {
-		case missing == 0:
-			return transcriptWritePlan{events: existing, existing: true}, nil
-		case missing < len(events):
-			// Part of the batch is already durable. Inserting the rest would
-			// duplicate a boundary the replayed fold cannot reconstruct.
-			return plan, fmt.Errorf(
-				"%w: batch partially exists at %q",
-				ErrEventIdentityCollision,
-				events[0].ID,
-			)
+		if existingPlan, found, err := s.existingBatch(ctx, tx, events); err != nil || found {
+			return existingPlan, err
 		}
 	}
 	plan.before, err = loadProjectionState(ctx, tx)
@@ -159,6 +137,47 @@ func (s *SessionDB) prepareTranscriptWrite(
 	plan.after = projector.State()
 	plan.toolRoutes = projector.ToolRoutes()
 	return plan, err
+}
+
+func (s *SessionDB) existingBatch(
+	ctx context.Context, db projectionDB, events []store.SessionEvent,
+) (transcriptWritePlan, bool, error) {
+	existing, missing, err := s.findIdenticalBatch(ctx, db, events)
+	if err != nil {
+		return transcriptWritePlan{}, false, err
+	}
+	switch {
+	case missing == 0:
+		return transcriptWritePlan{events: existing, existing: true}, true, nil
+	case missing < len(events):
+		// Part of the batch is already durable. Inserting the rest would
+		// duplicate a boundary the replayed fold cannot reconstruct.
+		return transcriptWritePlan{}, false, fmt.Errorf(
+			"%w: batch partially exists at %q",
+			ErrEventIdentityCollision,
+			events[0].ID,
+		)
+	}
+	return transcriptWritePlan{}, false, nil
+}
+
+func (s *SessionDB) findIdenticalBatch(
+	ctx context.Context, db projectionDB, events []store.SessionEvent,
+) ([]store.SessionEvent, int, error) {
+	existing := make([]store.SessionEvent, 0, len(events))
+	missing := 0
+	for _, event := range events {
+		found, isExisting, err := s.findIdenticalEvent(ctx, db, event)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !isExisting {
+			missing++
+			continue
+		}
+		existing = append(existing, found)
+	}
+	return existing, missing, nil
 }
 
 func (s *SessionDB) findIdenticalEvent(

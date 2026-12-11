@@ -112,7 +112,8 @@ func (c *Catalog) Compact() (json.RawMessage, error) {
 			"Card takes one child; Row, Column and List take an array of ids or {componentId, path}",
 			"props live at the top level; bind data with {\"@path\": \"/json/pointer\"}",
 			"Button is the only interactive element and needs action.event.name",
-			"declare an action once with createSurface metadata.extensions[\"compozy_actions\"] mapping each name to {params: <json schema>} to make the surface strict",
+			"declare an action once with createSurface metadata.extensions[\"compozy_actions\"] " +
+				"mapping each name to {params: <json schema>} to make the surface strict",
 			"no HTML, JavaScript, media, URL, @checks or @call",
 			"use updateComponents and updateDataModel to change a live surface, deleteSurface to remove it",
 		},

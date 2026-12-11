@@ -367,7 +367,7 @@ func TestExpandedTreeBudget(t *testing.T) {
 	repeat := func(id string) string {
 		children := make([]string, 0, 10)
 		for range 10 {
-			children = append(children, fmt.Sprintf(`"%s"`, id))
+			children = append(children, fmt.Sprintf("%q", id))
 		}
 		return strings.Join(children, ",")
 	}
