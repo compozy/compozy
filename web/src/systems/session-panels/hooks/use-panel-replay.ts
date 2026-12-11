@@ -4,11 +4,10 @@ import { useEffect, useEffectEvent, useState } from "react";
 export type PanelReplayPreset = "start" | "mid" | "live";
 
 const PRESET_RATIO: Record<PanelReplayPreset, number> = { start: 0, mid: 0.5, live: 1 };
-const PRESET_TOLERANCE = 0.02;
 
 function presetAt(ratio: number): PanelReplayPreset | null {
   for (const preset of ["start", "mid", "live"] as const) {
-    if (Math.abs(ratio - PRESET_RATIO[preset]) <= PRESET_TOLERANCE) return preset;
+    if (ratio === PRESET_RATIO[preset]) return preset;
   }
   return null;
 }

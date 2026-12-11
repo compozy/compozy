@@ -7,11 +7,14 @@ import {
   type LaneChartSpan,
   type LaneChartSpanTone,
   PillGroup,
+  Slider,
+  formatDuration,
 } from "@compozy/ui";
 import { ChartBar, Pause, Play, RotateCcw } from "@compozy/ui/icons";
 
 import type { PanelReplayPreset, usePanelReplay } from "../../hooks/use-panel-replay";
 import { panelTimelineAt, usePanelTimeline } from "../../hooks/use-panel-timeline";
+import { replayClock, replayConcurrency } from "../../lib/panel-timeline-replay";
 import { laneSpanTone, panelRefLabel, panelShortName } from "../../lib/panel-format";
 import { laneArcsModel, laneMilestonesModel, panelIsoAt } from "../../lib/panel-viz-adapters";
 import type { PanelBlock, PanelMark, PanelSpan } from "../../types";
@@ -89,14 +92,6 @@ function legendFor(spans: readonly LaneChartSpan[]): LaneChartLegendItem[] {
   return tones.map(tone => ({ tone, label: LEGEND_LABELS[tone] }));
 }
 
-function formatCursor(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
 function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> }) {
   return (
     <>
@@ -135,30 +130,99 @@ function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> 
   );
 }
 
-function ReplayPosition({
-  replay,
+function TimelinePlayback({
+  timeline,
+  spans,
   cursorMs,
+  historical,
 }: {
-  replay: ReturnType<typeof usePanelReplay>;
+  timeline: ReturnType<typeof usePanelTimeline>;
+  spans: readonly LaneChartSpan[];
   cursorMs: number;
+  historical: boolean;
 }) {
+  const { range, replay } = timeline;
+  if (!range) return null;
+  const { from, to } = range;
+  const { active, peak, points } = replayConcurrency(spans, from, cursorMs);
+  const x = (at: number) => ((at - from) / (to - from)) * 1000;
+  const y = (value: number) => 36 - (value / Math.max(1, peak)) * 32;
+  const trace = [
+    "M0 36",
+    ...points.map(point => `H${x(point.at)}V${y(point.active)}`),
+    `H${x(cursorMs)}`,
+  ].join(" ");
+  const presets = historical
+    ? POSITION_ITEMS.map(item => (item.value === "live" ? { ...item, label: "End" } : item))
+    : POSITION_ITEMS;
   return (
-    <>
-      <PillGroup
-        aria-label="Replay position preset"
-        items={POSITION_ITEMS}
-        onChange={next => {
-          if (next !== "") replay.selectPreset(next);
-        }}
-        size="sm"
-        value={replay.activePreset ?? ""}
-      />
-      {replay.activePreset !== "live" ? (
-        <span className="shrink-0 text-micro text-subtle tabular-nums">
-          {formatCursor(cursorMs)}
+    <section aria-label="Activity replay" className="flex min-w-0 flex-col gap-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-meta tabular-nums">
+        <div className="flex items-baseline gap-1.5">
+          <strong className="text-base font-medium text-brand-cyan">{active}</strong>
+          <span className="text-fg">active</span>
+          <span className="text-subtle">· Peak {peak}</span>
+        </div>
+        <span className="font-mono text-micro text-muted-foreground">
+          {replayClock(cursorMs)} · {formatDuration(cursorMs - from)} / {formatDuration(to - from)}
         </span>
-      ) : null}
-    </>
+      </div>
+      <div className="px-1.5">
+        <svg
+          className="block h-9 w-full overflow-visible text-brand-cyan"
+          role="img"
+          aria-label={`Concurrent spans in this window: ${active} active, peak ${peak}`}
+          viewBox="0 0 1000 36"
+          preserveAspectRatio="none"
+        >
+          {[250, 500, 750].map(at => (
+            <path
+              key={at}
+              d={`M${at} 0V36`}
+              className="stroke-line"
+              vectorEffect="non-scaling-stroke"
+              strokeDasharray="2 3"
+            />
+          ))}
+          <path d={`${trace}V36Z`} fill="currentColor" fillOpacity={0.12} />
+          <path
+            d={trace}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d={`M${x(cursorMs)} 0V36`}
+            stroke="currentColor"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <Slider<number>
+          aria-label="Replay position"
+          className="-mx-1.5 data-horizontal:w-[calc(100%+0.75rem)] [&_[data-slot=slider-range]]:bg-brand-cyan/60 [&_[data-slot=slider-thumb]]:border-brand-cyan"
+          getAriaValueText={() => replayClock(cursorMs)}
+          min={0}
+          max={100}
+          value={Math.round(replay.ratio * 100)}
+          onValueChange={next => replay.scrubTo(next / 100)}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <div className="flex items-center gap-1">
+          <ReplayControls replay={replay} />
+        </div>
+        <PillGroup
+          aria-label="Replay position preset"
+          items={presets}
+          onChange={next => {
+            if (next !== "") replay.selectPreset(next);
+          }}
+          size="sm"
+          value={replay.activePreset ?? ""}
+        />
+      </div>
+    </section>
   );
 }
 
@@ -169,13 +233,15 @@ function ReplayPosition({
  * and milestones.
  */
 function PanelLaneChart({ block }: { block: PanelBlock }) {
-  const { range, initialRatio, replay } = usePanelTimeline(block);
+  const timeline = usePanelTimeline(block);
+  const { range, initialRatio, replay } = timeline;
   const lanes = block.lanes ?? [];
-  if (!range || lanes.length === 0) {
+  if (!range || (lanes.length === 0 && block.playhead == null)) {
     return <Empty icon={ChartBar} size="compact" title="No activity yet." />;
   }
 
-  const spans = chartSpans(block.spans ?? []);
+  const known = new Set(lanes.map(lane => lane.id));
+  const spans = chartSpans(block.spans ?? []).filter(span => known.has(span.lane));
   const marks = chartMarks(block.marks ?? []);
   const replayable = block.replay === true;
   const cursor = replayable ? replay.ratio : initialRatio;
@@ -186,30 +252,36 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
       ? `${lanes.length} ${lanes.length === 1 ? "lane" : "lanes"}`
       : `${visibleMarks} ${visibleMarks === 1 ? "mark" : "marks"}`;
 
+  const historical = !!block.window && block.window.last < block.window.total;
   return (
-    <LaneChart
-      arcs={laneArcsModel(block)}
-      axisCaption={caption}
-      cursor={cursor}
-      lanes={lanes.map(lane => ({
-        id: lane.id,
-        title: lane.title,
-        shortTitle: panelShortName(lane),
-        subtitle: lane.subtitle,
-        leading: <PanelMemberAvatar name={lane.title} size={22} />,
-      }))}
-      legend={legendFor(spans)}
-      marks={marks}
-      milestones={laneMilestonesModel(block)}
-      onCursorChange={replayable ? replay.scrubTo : undefined}
-      range={{ from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() }}
-      scrubberLabel="Replay position"
-      scrubberLeading={replayable ? <ReplayControls replay={replay} /> : undefined}
-      scrubberTrailing={
-        replayable ? <ReplayPosition cursorMs={cursorMs} replay={replay} /> : undefined
-      }
-      spans={spans}
-    />
+    <div className="flex min-w-0 flex-col gap-4">
+      {replayable ? (
+        <TimelinePlayback
+          timeline={timeline}
+          spans={spans}
+          cursorMs={cursorMs}
+          historical={historical}
+        />
+      ) : null}
+      <LaneChart
+        className="[&_[data-slot=lane-chart-playhead]]:bg-brand-cyan [&_[data-tone=done]]:border-success/50 [&_[data-tone=done]]:bg-success/20 [&_[data-tone=running]]:border-brand-cyan/70 [&_[data-tone=running]]:bg-brand-cyan/25 [&_[data-tone=attention]]:border-attn [&_[data-tone=attention]]:bg-attn-tint"
+        arcs={laneArcsModel(block)}
+        axisCaption={caption}
+        cursor={cursor}
+        lanes={lanes.map(lane => ({
+          id: lane.id,
+          title: lane.title,
+          shortTitle: panelShortName(lane),
+          subtitle: lane.subtitle,
+          leading: <PanelMemberAvatar name={lane.title} size={22} />,
+        }))}
+        legend={legendFor(spans)}
+        marks={marks}
+        milestones={laneMilestonesModel(block)}
+        range={{ from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() }}
+        spans={spans}
+      />
+    </div>
   );
 }
 
@@ -221,7 +293,7 @@ export function TimelineBlock({ block }: { block: PanelBlock }) {
       data-replay={block.replay === true ? "true" : undefined}
       data-slot="panel-timeline-block"
     >
-      <PanelLaneChart block={block} />
+      <PanelLaneChart key={block.window?.first} block={block} />
     </div>
   );
 }
@@ -250,7 +322,7 @@ export function LanesBlock({ block }: { block: PanelBlock }) {
         <p className="m-0 text-small-body leading-relaxed text-muted-foreground">{block.summary}</p>
       ) : null}
       <div className="rounded-lg border border-line-soft bg-canvas-soft p-3.5">
-        <PanelLaneChart block={block} />
+        <PanelLaneChart key={block.window?.first} block={block} />
       </div>
     </section>
   );

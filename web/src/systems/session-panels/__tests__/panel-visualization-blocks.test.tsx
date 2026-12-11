@@ -284,6 +284,42 @@ describe("visualization block renderers", () => {
     expect(kindSlot(container, "lanes")).toHaveTextContent("Conductor");
   });
 
+  it("Should count overlapping work through the replay cursor and report only explicit moves", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "timeline",
+          id: "trace",
+          replay: true,
+          range: { from: 1000, to: 11000 },
+          lanes: [
+            { id: "a", title: "API" },
+            { id: "b", title: "Web" },
+          ],
+          spans: [
+            { lane: "a", from: 2000, to: 7000, tone: "done" },
+            { lane: "b", from: 4000, to: 8000, tone: "done" },
+            { lane: "a", from: 7000, tone: "working" },
+          ],
+        },
+      ],
+      { sendEvent }
+    );
+    const replay = within(screen.getByRole("region", { name: "Activity replay" }));
+    expect(replay.getByRole("img", { name: /1 active, peak 2/ })).toBeVisible();
+    expect(sendEvent).not.toHaveBeenCalled();
+    fireEvent.click(replay.getByRole("button", { name: "Mid" }));
+    expect(replay.getByRole("img", { name: /2 active, peak 2/ })).toBeVisible();
+    expect(sendEvent).toHaveBeenLastCalledWith("replay", [
+      { block: "trace", at: 6000, live: false },
+    ]);
+    fireEvent.click(replay.getByRole("button", { name: "Live" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("replay", [
+      { block: "trace", at: 11000, live: true },
+    ]);
+  });
+
   it("Should draw the activity log", () => {
     const { container } = renderBlocks([ACTIVITY_LOG_BLOCK]);
     expect(kindSlot(container, "activity_log")).toHaveTextContent("Sent back for a fix");
