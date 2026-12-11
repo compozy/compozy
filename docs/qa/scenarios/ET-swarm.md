@@ -82,9 +82,12 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     wakes are held. Resume and check delivery.
 11. Add a member with a helper and retire a different member. In **Members**,
     verify the urgency sections and their shared filter legend.
-    Expand a member's helpers, then switch to Grid. Pin and inspect a live
-    avatar and a cell in Previous members with the keyboard. Open the brief,
-    check the worktree and usage details, and send a message to the member.
+    Expand a member's helpers. Select **Waiting**, switch to **Grid view**
+    and check the same group is selected. Choose **All**. Use the arrow keys
+    to preview members, pin a live member and choose **Inspect**. Return to
+    the grid and check that focus returns to **Inspect**. Repeat with a
+    retired member. For a live member, open the brief, check the worktree
+    and usage details, and send a message to the member.
     Cancel **Stop turn** first and verify the same turn keeps running.
     Confirm **Stop turn** and verify the member stands by and remains in the
     roster. Change its runtime and verify the next turn uses the selection
