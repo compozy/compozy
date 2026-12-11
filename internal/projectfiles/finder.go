@@ -2,7 +2,6 @@ package projectfiles
 
 import (
 	"bytes"
-	"container/heap"
 	"context"
 	"slices"
 	"strings"
@@ -104,9 +103,7 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 		chars := util.ToChars(scratch)
 		match, _ := algo.FuzzyMatchV2(false, true, true, &chars, pattern, false, slab)
 		if match.Start >= 0 && match.Score >= 0 {
-			ranked = append(ranked, findCandidate{
-				path: path, score: match.Score, folder: entry.Kind == workspacefiles.KindFolder,
-			})
+			ranked = append(ranked, findCandidate{entry: entry, score: match.Score})
 		}
 	}
 	if limit <= 0 || limit > 50 {
@@ -114,58 +111,75 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 	}
 	// A stale or unsafe path can drop out at resolution time. Heapify all scores
 	// so we can pull replacements in rank order without sorting every match.
-	heap.Init(&ranked)
+	for i := len(ranked)/2 - 1; i >= 0; i-- {
+		ranked.siftDown(i)
+	}
 	result.Results = make([]FindMatch, 0, min(limit, len(ranked)))
 	for len(ranked) > 0 && len(result.Results) < limit {
 		if err := ctx.Err(); err != nil {
 			return FindResult{}, err
 		}
-		candidate := heap.Pop(&ranked).(findCandidate)
-		_, sensitive, err := resolvePath(root, candidate.path)
+		candidate := ranked[0]
+		ranked[0] = ranked[len(ranked)-1]
+		ranked = ranked[:len(ranked)-1]
+		ranked.siftDown(0)
+		path := candidate.path()
+		_, sensitive, err := resolvePath(root, path)
 		if err != nil {
 			continue
 		}
-		chars := util.ToChars([]byte(candidate.path))
+		chars := util.ToChars([]byte(path))
 		_, positions := algo.FuzzyMatchV2(false, true, true, &chars, pattern, true, slab)
 		if positions == nil {
 			continue
 		}
 		kind := EntryKindFile
-		if candidate.folder {
+		if candidate.entry.Kind == workspacefiles.KindFolder {
 			kind = EntryKindDirectory
 		}
 		result.Results = append(result.Results, FindMatch{
-			Path: candidate.path, Kind: kind, Score: candidate.score, Sensitive: sensitive,
-			MatchRanges: findMatchRanges(candidate.path, *positions),
+			Path: path, Kind: kind, Score: candidate.score, Sensitive: sensitive,
+			MatchRanges: findMatchRanges(path, *positions),
 		})
 	}
 	return result, nil
 }
 
 type findCandidate struct {
-	path   string
-	score  int
-	folder bool
+	entry *workspacefiles.Entry
+	score int
+}
+
+func (c findCandidate) path() string {
+	return strings.TrimSuffix(c.entry.Path, "/")
+}
+
+func (c findCandidate) aheadOf(other findCandidate) bool {
+	if c.score != other.score {
+		return c.score > other.score
+	}
+	return c.path() < other.path()
 }
 
 type findCandidates []findCandidate
 
-var _ heap.Interface = (*findCandidates)(nil)
-
-func (h findCandidates) Len() int { return len(h) }
-func (h findCandidates) Less(i, j int) bool {
-	if h[i].score != h[j].score {
-		return h[i].score > h[j].score
+// Both bottom-up heap construction and removing the best remaining path
+// need only this operation. Keep the index entries in their original order.
+func (h findCandidates) siftDown(parent int) {
+	for {
+		child := 2*parent + 1
+		if child >= len(h) {
+			return
+		}
+		if child+1 < len(h) && h[child+1].aheadOf(h[child]) {
+			child++
+		}
+		if !h[child].aheadOf(h[parent]) {
+			return
+		}
+		h[parent], h[child] = h[child], h[parent]
+		parent = child
 	}
-	return h[i].path < h[j].path
-}
-func (h findCandidates) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
-func (h *findCandidates) Push(x any)   { *h = append(*h, x.(findCandidate)) }
-func (h *findCandidates) Pop() any {
-	last := len(*h) - 1
-	item := (*h)[last]
-	*h = (*h)[:last]
-	return item
 }
 
 func findMatchRanges(path string, positions []int) [][2]int {
