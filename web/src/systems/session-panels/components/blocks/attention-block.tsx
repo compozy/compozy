@@ -1,6 +1,6 @@
-import { AgentAvatar, Dock, Skeleton, StateGlyph, Time } from "@compozy/ui";
-import { Lock } from "@compozy/ui/icons";
-import { useState } from "react";
+import { AgentAvatar, cn, Dock, Eyebrow, Skeleton, StateGlyph, Time } from "@compozy/ui";
+import { Lock, TriangleAlert } from "@compozy/ui/icons";
+import { use, useState } from "react";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
@@ -10,6 +10,7 @@ import { panelAttentionAsks, uniqueSessionIds } from "../../lib/panel-attention"
 import { panelBoundSession } from "../../lib/panel-bound-session";
 import { panelKeyedEntries } from "../../lib/panel-keys";
 import type { PanelBlock, PanelItem } from "../../types";
+import { WorkViewsContext } from "../overview/work-views";
 import { AttentionSessionAsk } from "./attention-session-ask";
 import { PanelActionButton } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
@@ -80,6 +81,7 @@ function UnavailableSessions({ count }: { count: number }) {
  */
 export function AttentionBlock({ block }: { block: PanelBlock }) {
   const { workspaceId } = usePanelBlockHost();
+  const workViews = use(WorkViewsContext);
   const reads = useSessionDetails(uniqueSessionIds(block.sessions));
   const sessions = reads.map(read => panelBoundSession(read, workspaceId));
   // Asks answered here leave at once, before the session read model catches up.
@@ -108,7 +110,18 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
   }
   const countLabel = (index: number) => (total > 1 ? `${index + 1} of ${total}` : null);
   return (
-    <div className="flex min-w-0 flex-col gap-2.5" data-slot="panel-attention-block">
+    <div
+      className={cn("flex min-w-0 flex-col gap-2.5", workViews && "gap-3")}
+      data-slot="panel-attention-block"
+    >
+      {workViews && block.title && total > 0 ? (
+        <div className="flex items-center gap-2 text-warning">
+          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+          <Eyebrow className="text-warning">{block.title}</Eyebrow>
+          <span className="text-meta tabular-nums">{total.toLocaleString()}</span>
+          <span aria-hidden="true" className="h-px flex-1 bg-warning/20" />
+        </div>
+      ) : null}
       {asks.map((entry, index) => (
         <AttentionSessionAsk
           countLabel={countLabel(index)}

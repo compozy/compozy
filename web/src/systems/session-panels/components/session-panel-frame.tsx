@@ -122,6 +122,7 @@ export function SessionPanelFrame({
                     "[&_[data-slot=tabs-trigger]]:grow [&_[data-slot=tabs-trigger]]:justify-center [&_[data-slot=tabs-trigger]]:text-meta",
                     "[&_[data-slot=tabs-trigger]]:data-active:after:bg-brand-teal [&_[data-slot=tabs-trigger]]:data-active:[&_svg]:text-brand-teal",
                     "[&_[data-slot=tabs-trigger-count]]:rounded-sm [&_[data-slot=tabs-trigger-count]]:bg-surface-2 [&_[data-slot=tabs-trigger-count]]:px-1 [&_[data-slot=tabs-trigger-count]]:text-micro [&_[data-slot=tabs-trigger-count]]:text-fg-2",
+                    "[&_[data-slot=tabs-trigger]:has([data-work-view=overview])_[data-slot=tabs-trigger-count]]:bg-warning-tint [&_[data-slot=tabs-trigger]:has([data-work-view=overview])_[data-slot=tabs-trigger-count]]:text-warning",
                   ]
                 )}
                 onChange={tab => onTabChange?.(tab)}
@@ -134,7 +135,10 @@ export function SessionPanelFrame({
           className={cn(
             "flex min-h-0 flex-1 flex-col overflow-y-auto",
             views &&
-              "[&>div[data-revision]]:gap-5 [&>div[data-revision]]:py-4 @min-[30rem]/work-panel:[&>div[data-revision]]:px-6"
+              "[&>div[data-revision]]:gap-5 [&>div[data-revision]]:py-4 @min-[30rem]/work-panel:[&>div[data-revision]]:px-6",
+            views &&
+              activeTab === "overview" &&
+              "[&>div>[data-slot=panel-text-block]>span]:text-meta [&>div>[data-slot=panel-text-block]>span]:text-muted-foreground"
           )}
           data-slot="session-panel-body"
         >

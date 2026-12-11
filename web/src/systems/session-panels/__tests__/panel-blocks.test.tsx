@@ -793,6 +793,124 @@ function renderHost(
   };
 }
 
+/** Aggregate work from progress blocks, including collapsed groups, without reading labels as state. */
+function assignmentTree(): PanelTree {
+  const group = (id: string, total: number, finished: number, failed: number): PanelBlock => ({
+    id: "group-" + id,
+    type: "section",
+    title: id,
+    collapsed: true,
+    blocks: [
+      {
+        type: "progress",
+        label: "Group progress",
+        total,
+        segments: [
+          { label: "Errors", value: failed, tone: "destructive" },
+          { label: "Delivered", value: finished, tone: "neutral" },
+        ],
+      },
+      { type: "text", text: id + " details" },
+    ],
+  });
+  return {
+    protocol_version: 1,
+    header: {
+      type: "header",
+      title: "Release",
+      subtitle: "Publish the command line tool and the migration guide together.",
+      state: { word: "Preparing", tone: "neutral" },
+      metrics: [{ label: "Budget", value: 300 }],
+    },
+    tabs: [
+      {
+        id: "overview",
+        title: "Overview",
+        blocks: [
+          {
+            type: "section",
+            id: "assignments",
+            title: "Assignments",
+            blocks: [group("CLI", 3, 1, 1), group("Guide", 2, 1, 0)],
+          },
+        ],
+      },
+      { id: "messages", title: "Log", blocks: [] },
+      { id: "members", title: "Crew", blocks: [] },
+      { id: "activity", title: "History", blocks: [] },
+      { id: "progress", title: "Captures", blocks: [] },
+    ],
+  };
+}
+
+describe("panel assignment overview", () => {
+  it("Should count folded groups, distinguish errors from completion and pin a status through inspection", async () => {
+    renderHost(assignmentTree(), "overview");
+    expect(await screen.findByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
+    expect(screen.queryByText("CLI details")).toBeNull();
+    const legend = within(screen.getByRole("group", { name: "Highlight assignments by status" }));
+    const failures = legend.getByRole("button", { name: /Failed/ });
+    const open = legend.getByRole("button", { name: /Open/ });
+    fireEvent.click(failures);
+    expect(failures).toHaveAttribute("aria-pressed", "true");
+    fireEvent.focus(open);
+    expect(screen.getByRole("img", { name: "Open 2 of 5" })).toBeVisible();
+    fireEvent.blur(open);
+    expect(screen.getByRole("img", { name: "Failed 1 of 5" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "CLI" }));
+    expect(screen.getByText("CLI details")).toBeVisible();
+    expect(screen.getByText("1 failed")).toBeVisible();
+    fireEvent.click(failures);
+    expect(screen.getByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
+  });
+
+  it.each([
+    ["Crew", "members"],
+    ["History", "activity"],
+  ])("Should open %s through the panel's own tab event exactly once", async (label, id) => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(assignmentTree(), "overview");
+    const reveal = await screen.findByRole("button", { name: "Show full text" });
+    fireEvent.click(reveal);
+    expect(reveal).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    host.showTab(id);
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: [id] })
+      )
+    );
+    expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Show summary" })).toBeVisible();
+  });
+
+  it("Should keep the supplied blocks without reporting partial totals for an unfamiliar group", async () => {
+    const tree = assignmentTree();
+    tree.tabs?.[0].blocks[0].blocks?.push({
+      type: "section",
+      id: "group-extra",
+      title: "Extra",
+      blocks: [{ type: "text", text: "Waiting for estimates" }],
+    });
+    renderHost(tree, "overview");
+    expect(await screen.findByText("Waiting for estimates")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Highlight assignments by status" })).toBeNull();
+  });
+
+  it("Should keep the generic progress legend for other panels with assignment sections", async () => {
+    const tree = assignmentTree();
+    tree.tabs = tree.tabs?.slice(0, 2);
+    renderHost(tree, "overview");
+    fireEvent.click(await screen.findByRole("button", { name: "CLI" }));
+    expect(screen.getByText("Delivered")).toBeVisible();
+    expect(screen.getByText("Errors")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Highlight assignments by status" })).toBeNull();
+  });
+});
+
 describe("panel presentation hints [UT-044]", () => {
   it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
     const close = vi.mocked(closePanelViewSession);

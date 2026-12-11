@@ -7,6 +7,9 @@ import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { panelSignalTone } from "../../lib/panel-format";
 import { panelNoticeGlyph } from "../../lib/panel-viz-status";
 import type { PanelBlock } from "../../types";
+import { assignmentTotals } from "../overview/assignment-counts";
+import { AssignmentLinks, AssignmentSummary } from "../overview/assignment-summary";
+import { WorkProgressContext, WorkViewsContext } from "../overview/work-views";
 
 /** The `(?)` beside a section title: the section's `hint`. */
 function SectionHelp({ block }: { block: PanelBlock }) {
@@ -119,9 +122,18 @@ function DisclosureSection({ block, framed }: { block: PanelBlock; framed: boole
 /** A titled section with a flat hairline heading that folds its children. */
 function PlainSection({ block }: { block: PanelBlock }) {
   const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
+  const views = use(WorkViewsContext);
+  const { depth } = use(PanelSectionContext);
+  const assignments = views && depth === 0 && block.id === "assignments";
+  const group = views && depth === 1 && block.id?.startsWith("group-");
+  const totals = assignments ? assignmentTotals(block) : null;
   return (
     <section
-      className="flex min-w-0 flex-col gap-1.5 border-t border-line-soft pt-2.5 first:border-t-0 first:pt-0"
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5 border-t border-line-soft pt-2.5 first:border-t-0 first:pt-0",
+        assignments && "gap-3 pt-4",
+        group && "gap-2 pt-3"
+      )}
       data-slot="panel-section-block"
     >
       {block.title ? (
@@ -139,17 +151,44 @@ function PlainSection({ block }: { block: PanelBlock }) {
                 !collapsed && "rotate-90"
               )}
             />
-            <Eyebrow className="text-muted-foreground group-hover:text-fg">{block.title}</Eyebrow>
+            {assignments || group ? (
+              <span
+                className={cn(
+                  "min-w-0 text-small-body font-medium text-fg-strong [overflow-wrap:anywhere]",
+                  assignments && "text-item-title font-semibold"
+                )}
+              >
+                {block.title}
+              </span>
+            ) : (
+              <Eyebrow className="text-muted-foreground group-hover:text-fg">{block.title}</Eyebrow>
+            )}
+            {totals ? (
+              <span className="text-meta text-muted-foreground tabular-nums">
+                {totals.total.toLocaleString()}
+              </span>
+            ) : null}
             {block.subtitle ? (
-              <span className="ml-auto text-micro text-subtle">{block.subtitle}</span>
+              <span
+                className={cn(
+                  "ml-auto text-micro text-subtle",
+                  group && "text-right text-meta text-muted-foreground tabular-nums"
+                )}
+              >
+                {block.subtitle}
+              </span>
             ) : null}
           </button>
           <SectionHelp block={block} />
+          {assignments ? <AssignmentLinks /> : null}
         </div>
       ) : null}
       {collapsed ? null : (
-        <div className="flex min-w-0 flex-col gap-2">
-          <SectionChildren block={block} card={false} />
+        <div className={cn("flex min-w-0 flex-col gap-2", assignments && "gap-4")}>
+          {totals ? <AssignmentSummary counts={totals} /> : null}
+          <WorkProgressContext value={group ? "assignment" : null}>
+            <SectionChildren block={block} card={false} />
+          </WorkProgressContext>
         </div>
       )}
     </section>
