@@ -187,7 +187,7 @@ function LiveMemberCell({
             onClick={unavailable || loading ? undefined : controls.onClick}
             aria-label={facts ? `${name}: ${facts.word}` : name}
             className={cn(
-              "relative flex min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-3 text-left hover:bg-surface-2",
+              "relative flex min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-3 text-start hover:bg-surface-2",
               controls.className
             )}
             data-member-cell=""

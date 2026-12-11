@@ -303,6 +303,70 @@ describe("list block session-bound rows [UT-045]", () => {
     expect(screen.getByTestId("panel-list-row-api")).toBeVisible();
   });
 
+  it("Should retain sibling blocks and return focus to filters after a member changes groups", async () => {
+    const user = userEvent.setup();
+    const view = (title: string) => (
+      <MemberRoster
+        blocks={[
+          {
+            type: "list",
+            id: "roster",
+            roster: true,
+            groups: [
+              {
+                title,
+                count: 1,
+                rows: [
+                  { id: "api", title: "api", detail: [{ type: "text", text: "In progress" }] },
+                ],
+              },
+            ],
+          },
+          { type: "text", text: "Release notes" },
+        ]}
+      />
+    );
+    const result = render(view("Working"), { wrapper: Providers });
+    const filters = screen.getByRole("group", { name: "Filter members by state" });
+    await user.click(within(filters).getByRole("button", { name: /^Working/ }));
+    const notes = screen.getByText("Release notes");
+    await user.click(screen.getByText("api"));
+    result.rerender(view("Failed"));
+    await user.click(screen.getByRole("button", { name: "Members" }));
+    expect(filters).toHaveFocus();
+    expect(notes).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show all members" }));
+    expect(screen.getByText("api")).toBeVisible();
+    expect(notes).toBeVisible();
+  });
+
+  it("Should recover focus when a refreshed row can no longer expand", async () => {
+    const user = userEvent.setup();
+    const view = (detail: PanelBlock[]) => (
+      <MemberRoster
+        blocks={[
+          {
+            type: "list",
+            id: "roster",
+            roster: true,
+            groups: [
+              {
+                title: "Working",
+                count: 1,
+                rows: [{ id: "api", title: "api", detail }],
+              },
+            ],
+          },
+        ]}
+      />
+    );
+    const result = render(view([{ type: "text", text: "In progress" }]), { wrapper: Providers });
+    await user.click(screen.getByText("api"));
+    result.rerender(view([]));
+    await user.click(screen.getByRole("button", { name: "Members" }));
+    expect(screen.getByRole("group", { name: "Filter members by state" })).toHaveFocus();
+  });
+
   it("Should inspect the pinned member when the pointer crosses another cell", async () => {
     const user = userEvent.setup();
     const rows = ["api", "web"].map((title): PanelRow => {

@@ -69,7 +69,7 @@ function MemberDetail({
               variant="quiet"
               size="xs"
               type="button"
-              className="ml-auto"
+              className="ms-auto"
               onClick={() => onOpenFull(session.id)}
             >
               Open full session <ArrowUpRight aria-hidden="true" />

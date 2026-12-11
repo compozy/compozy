@@ -261,7 +261,7 @@ function RowChildren({
 }) {
   if (rows.length === 0) return null;
   return (
-    <div className="pl-3">
+    <div className="ps-3">
       <TreeBranch>
         {rows.map(child => (
           <TreeBranchNode key={child.id}>
@@ -313,7 +313,7 @@ function RowSummary({
       aria-label={member ? `Inspect ${row.title}` : undefined}
       aria-expanded={assignment || interaction === "expand" ? open : undefined}
       className={cn(
-        "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
+        "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-start outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
         bound && "items-start py-2",
         (assignment || compact) && "items-center py-1.5"
       )}
@@ -388,8 +388,8 @@ function ListRowFrame({
       <div
         className={cn(
           SUBAGENT_ROSTER_ROW_FRAME,
-          "min-h-10 items-center pl-2",
-          bound && "gap-x-1 py-1.5 pr-1",
+          "min-h-10 items-center ps-2",
+          bound && "gap-x-1 py-1.5 pe-1",
           interaction === "assignment" && "py-0",
           onInspect && children.length > 0 && "grid-cols-[minmax(0,1fr)_auto_auto]"
         )}
@@ -422,7 +422,7 @@ function ListRowFrame({
       </div>
       {showDetail ? (
         <div
-          className="my-2 ml-2 flex min-w-0 flex-col gap-3 border-l border-line-strong px-3 py-1"
+          className="my-2 ms-2 flex min-w-0 flex-col gap-3 border-s border-line-strong px-3 py-1"
           data-testid={`panel-list-row-${row.id}-detail`}
         >
           {state.renderBlocks(details)}

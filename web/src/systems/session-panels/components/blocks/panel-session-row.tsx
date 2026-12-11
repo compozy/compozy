@@ -97,9 +97,9 @@ export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts;
 
 function SessionRowActivity({ facts }: { facts: PanelSessionFacts }) {
   return facts.needsYou ? (
-    <Time className="ml-auto text-micro text-muted-foreground" iso={facts.lastActivity} />
+    <Time className="ms-auto text-micro text-muted-foreground" iso={facts.lastActivity} />
   ) : (
-    <PanelClockTime className="ml-auto text-micro text-subtle" iso={facts.lastActivity} />
+    <PanelClockTime className="ms-auto text-micro text-subtle" iso={facts.lastActivity} />
   );
 }
 
