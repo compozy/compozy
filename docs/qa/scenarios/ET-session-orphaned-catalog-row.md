@@ -11,8 +11,8 @@ bug_ids: []
 fix_status: fixed
 retest_status: pending
 fix_commits:
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md
+last_report: docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md
 overlaps: RT-session-clarification-roundtrip; ET-session-move-to-profile
 ---
 
@@ -26,6 +26,14 @@ export, and API detail lives in `internal/session/orphaned_sweep_test.go`,
 `internal/daemon/boot_orphan_sessions_test.go`, `internal/daemon/daemon_integration_test.go`,
 and `internal/api/core/session_detail_orphaned_test.go`; that coverage does not replace
 the end-to-end walk.
+
+The gap and the reason it was not walked are recorded in
+`docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md`. That report lists
+the steps the automated suites do not cover: the rendered web detail view, `compozy
+doctor` as an operator command, `compozy session remove` against a row whose directory
+was removed while the daemon was stopped, and the removal of a row that owns an
+unresolved token receipt. The delivery of this PR stays open on that point until an
+operator walks it or records a waiver.
 
 Walk (isolated lab, one workspace):
 

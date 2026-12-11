@@ -10,7 +10,10 @@ directory under `~/.compozy/sessions/<id>/` is gone. The row survives while `met
   `meta.json` with `state: orphaned` is refused. Filesystem-backed execution cannot open a
   missing directory.
 - `GET /api/sessions/{id}` returns `200` with `state: "orphaned"` and the diagnostic
-  `session_directory_missing` instead of `404 session_not_found`.
+  `session_directory_missing` instead of `404 session_not_found`. The health read behind that
+  detail is derived from the catalog row, so the route keeps answering `200` with
+  `include_health=true`. The row reads as `detached` health and is never wake-eligible: it has no
+  process and no runtime.
 - `compozy session remove <id>` and `DELETE /api/workspaces/{ws}/sessions/{id}` delete the
   row and its cascades.
 - Boot reconciliation marks missing directories `orphaned` (as before) and a following sweep
@@ -59,8 +62,12 @@ telemetry `event_summaries` remains the audit-log safety net for the missing his
 ## Verification
 
 - `internal/session/orphaned_sweep_test.go` covers `CatalogStatus`, delete, the sweep and its
-  idempotency, instance-main and budget retention, and subagent export.
-- `internal/api/core/session_detail_orphaned_test.go` covers the `200` + diagnostic detail read.
+  idempotency, instance-main and budget retention, the subagent export and its serialization with
+  a concurrent child finalization, the canceled delete, and the health read of a residual row.
+- `internal/api/core/session_detail_orphaned_test.go` covers the `200` + diagnostic detail read,
+  including with `include_health=true`.
 - `internal/daemon/boot_orphan_sessions_test.go` covers the non-fatal sweep and corruption
   classification; `internal/daemon/daemon_integration_test.go` covers boot with a real corrupt
   `events.db`.
+- The operator walk for `ET-session-orphaned-catalog-row` has not been run; the gap is recorded in
+  `docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md`.
