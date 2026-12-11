@@ -44,12 +44,20 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
   const selected = cells.find(cell => cell.row.id === selectedId);
   const view = counts.length === 0 ? "list" : mode;
   const backButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const detailOpen = Boolean(selected);
   useEffect(() => {
-    if (detailOpen) backButton.current?.focus();
+    if (detailOpen) {
+      backButton.current?.focus();
+    } else if (returnFocus.current) {
+      returnFocus.current.focus({ preventScroll: true });
+      returnFocus.current = null;
+    }
   }, [detailOpen]);
 
   const inspect = (cell: PanelMemberCell) => {
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedId(cell.row.id);
     sendEvent?.("focus", [{ block: cell.blockId, member: cell.row.id }]);
   };

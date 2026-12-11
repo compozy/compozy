@@ -8,58 +8,58 @@ import { PanelListRow } from "./list-row";
 import { MemberGrid } from "./member-grid";
 import type { RosterMode } from "../../hooks/use-panel-member-roster";
 
-const GROUP_DOT: Readonly<Record<string, string>> = {
-  "Needs you": "bg-attn",
-  Failed: "bg-destructive",
-  Stuck: "bg-destructive",
-  "Failed and stuck": "bg-destructive",
-  Working: "bg-fg-3",
-  Waiting: "bg-viz-bar",
-  "Standing by": "border border-line-strong bg-surface-2",
-  [PREVIOUS_MEMBERS]: "bg-viz-other",
-};
-
 function MemberRosterToolbar({
   counts,
   mode,
   onMode,
   filter,
   onFilter,
+  onClear,
 }: {
   counts: readonly [string, number][];
   mode: RosterMode;
   onMode: (mode: RosterMode) => void;
   filter: string | null;
   onFilter: (group: string) => void;
+  onClear: () => void;
 }) {
   const legend = counts.filter(([group]) => mode === "grid" || group !== PREVIOUS_MEMBERS);
   return (
-    <div className="sticky top-0 z-10 flex h-10 shrink-0 items-center gap-1.5 border-b border-line bg-canvas px-3">
+    <div className="sticky top-0 z-10 flex min-h-12 shrink-0 items-center gap-2 border-b border-line-soft bg-canvas px-4 py-2">
       <div
         aria-label="Filter members by state"
-        className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto [scrollbar-width:none]"
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
         role="group"
       >
         {legend.length === 0 ? (
           <span className="px-1 text-micro text-subtle">No live members</span>
         ) : null}
+        {legend.length > 0 ? (
+          <Button
+            size="xs"
+            type="button"
+            variant={filter === null ? "secondary" : "quiet"}
+            aria-pressed={filter === null}
+            onClick={onClear}
+          >
+            All
+          </Button>
+        ) : null}
         {legend.map(([group, count]) => {
           const key = memberGroupKey(group);
           return (
-            <button
+            <Button
               aria-pressed={filter === key}
-              className={cn(
-                "inline-flex h-6 shrink-0 items-center gap-1 rounded-sm px-1 text-micro whitespace-nowrap text-muted-foreground outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring",
-                filter === key && "bg-selected text-fg-strong",
-                filter && filter !== key && "opacity-60"
-              )}
+              className="max-w-full"
+              size="xs"
+              variant={filter === key ? "secondary" : "quiet"}
               key={key}
               onClick={() => onFilter(key)}
               type="button"
             >
-              <span aria-hidden="true" className={cn("size-1.5 rounded-pill", GROUP_DOT[group])} />
-              <span className="tabular-nums">{count}</span> {group.toLowerCase()}
-            </button>
+              <span className="truncate">{group}</span>
+              <span className={cn("tabular-nums", filter !== key && "text-subtle")}>{count}</span>
+            </Button>
           );
         })}
       </div>
@@ -97,12 +97,24 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
           filter={filter}
           mode={view}
           onFilter={roster.toggleFilter}
+          onClear={roster.clearFilter}
           onMode={roster.changeMode}
         />
-        {view === "grid" ? (
+        {filter && !counts.some(([group]) => memberGroupKey(group) === filter) ? (
+          <Empty
+            action={
+              <Button onClick={roster.clearFilter} size="xs" variant="secondary">
+                Show all members
+              </Button>
+            }
+            icon={Users}
+            size="compact"
+            title="No members match this state"
+          />
+        ) : view === "grid" ? (
           <MemberGrid cells={cells} filter={filter} onInspect={inspect} />
         ) : (
-          <div className="flex flex-col gap-2 px-3 py-2">
+          <div className="flex flex-col gap-3 px-3 py-3">
             {lists.map(block => {
               const groups = (block.groups ?? []).filter(
                 group => !filter || memberGroupKey(group.title) === filter
@@ -119,24 +131,12 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
                 />
               );
             })}
-            {filter && !counts.some(([group]) => memberGroupKey(group) === filter) ? (
-              <Empty
-                action={
-                  <Button onClick={roster.clearFilter} size="xs" variant="secondary">
-                    Show all members
-                  </Button>
-                }
-                icon={Users}
-                size="compact"
-                title="No members match this state"
-              />
-            ) : null}
             {renderBlocks(blocks.filter(block => !isRosterList(block)))}
           </div>
         )}
       </div>
       {selected ? (
-        <div className="flex min-w-0 flex-col gap-2 px-3 py-2">
+        <div className="flex min-w-0 flex-col gap-3 px-4 py-3">
           <Button
             className="self-start"
             onClick={back}

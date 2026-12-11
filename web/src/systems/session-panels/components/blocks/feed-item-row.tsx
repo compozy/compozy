@@ -1,5 +1,5 @@
-import { AgentAvatar, cn, Marker, Pill } from "@compozy/ui";
-import { Info } from "@compozy/ui/icons";
+import { cn, Marker, Pill } from "@compozy/ui";
+import { Info, TriangleAlert, OctagonX, CircleCheck, FileText } from "@compozy/ui/icons";
 
 import { MessageClampToggle } from "@/components/assistant-ui/message-clamp-toggle";
 import {
@@ -14,15 +14,15 @@ import {
   formatMessageTimestampFull,
 } from "@/systems/session/lib/format-timestamp";
 
-import { feedKindLabel, type FeedRow } from "../../lib/panel-feed";
-import { panelSignalTone } from "../../lib/panel-format";
+import { feedKindLabel, feedKindTone, type FeedRow } from "../../lib/panel-feed";
+import { PanelMemberAvatar } from "./panel-member-avatar";
 import type { PanelItem } from "../../types";
 import { PanelHighlight } from "./panel-highlight";
 import { PanelSpanRun } from "./text-block";
 
 export interface PanelFeedItemRowProps {
   row: FeedRow;
-  /** A new author run starts here: more space above, no hairline. */
+  /** A new author run starts here. */
   separated: boolean;
   marked: boolean;
   /** The cited item flashes once, then the static mark shows. */
@@ -77,14 +77,14 @@ function FeedItemBody({
       >
         {spans.length > 0 ? (
           <PanelSpanRun
-            className="whitespace-pre-wrap"
+            className="text-body whitespace-pre-wrap [&_[data-cite]]:text-brand-strong"
             highlight={highlight}
             onCite={onCite}
             onMention={onName}
             spans={spans}
           />
         ) : (
-          <span className="text-small-body leading-relaxed whitespace-pre-wrap text-fg">
+          <span className="text-body leading-relaxed whitespace-pre-wrap text-fg">
             <PanelHighlight query={highlight} text={item.text ?? ""} />
           </span>
         )}
@@ -115,14 +115,11 @@ function FeedItemMedia({
         // A reference the host refuses (a remote URL) gets no image, only its caption.
         const src = assetUrl(entry.asset);
         return (
-          <figure
-            className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
-            key={entry.asset}
-          >
+          <figure className="m-0 flex min-w-0 max-w-full items-center gap-2" key={entry.asset}>
             {src ? (
               <img
                 alt={entry.caption ?? ""}
-                className="h-9 w-14 rounded-xxs object-cover"
+                className="h-14 w-20 shrink-0 rounded-sm object-cover object-top"
                 loading="lazy"
                 src={src}
               />
@@ -195,11 +192,22 @@ function FeedItemHead({ row, onName }: { row: FeedRow; onName: (name: string) =>
   const { item, number } = row;
   const author = item.author ?? "";
   const kind = feedKindLabel(item.kind);
+  const tone = feedKindTone(item.kind);
+  const Icon =
+    tone === "attn"
+      ? TriangleAlert
+      : tone === "destructive"
+        ? OctagonX
+        : tone === "success"
+          ? CircleCheck
+          : item.kind === "brief"
+            ? FileText
+            : null;
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {author !== "" ? (
         <button
-          className="max-w-[22ch] shrink-0 truncate rounded-xxs text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
+          className="min-w-0 max-w-full truncate rounded-xxs text-item-title font-semibold text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
           onClick={() => onName(author)}
           title={author}
           type="button"
@@ -208,12 +216,9 @@ function FeedItemHead({ row, onName }: { row: FeedRow; onName: (name: string) =>
         </button>
       ) : null}
       {kind ? (
-        <Pill
-          className="shrink-0"
-          size="xs"
-          tone={panelSignalTone(item.kind) === "danger" ? "destructive" : "neutral"}
-        >
-          {kind}
+        <Pill className="max-w-full gap-1" size="xs" tone={tone}>
+          {Icon ? <Icon aria-hidden="true" /> : null}
+          <span className="truncate">{kind}</span>
         </Pill>
       ) : null}
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -228,7 +233,7 @@ function FeedItemHead({ row, onName }: { row: FeedRow; onName: (name: string) =>
 
 /**
  * One flat feed entry (`_uiux.md` S8): avatar by author name, author, kind tag, number and time,
- * then the clamped body with live mentions, citations and session links. No card, no hairline.
+ * then the clamped body with live mentions, citations and session links.
  */
 export function PanelFeedItemRow({
   row,
@@ -244,11 +249,12 @@ export function PanelFeedItemRow({
   const { item, number } = row;
   if (item.kind === "system") return <FeedSystemRow row={row} separated={separated} />;
   const author = item.author ?? "";
+  const tone = feedKindTone(item.kind);
   return (
     <article
       className={cn(
-        "relative grid grid-cols-[24px_minmax(0,1fr)] gap-x-2.5 rounded-md px-1.5 py-1",
-        separated && "mt-2"
+        "relative grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-1 py-2.5",
+        separated && "border-t border-line-soft pt-3.5"
       )}
       data-feed-number={number ?? undefined}
       data-flashing={flashing || undefined}
@@ -256,18 +262,18 @@ export function PanelFeedItemRow({
       data-slot="panel-feed-item"
     >
       <FeedItemCiteRing flashing={flashing} marked={marked} onFlashEnd={onFlashEnd} />
-      <div className="pt-0.5">
-        {author !== "" ? (
-          <AgentAvatar
-            appearance={{ avatar: "generated", seed: author }}
-            label={author}
-            quietIdle
-            size={24}
-            state="idle"
-          />
-        ) : null}
+      <div className="flex flex-col items-center gap-2">
+        {author ? <PanelMemberAvatar name={author} size={28} /> : null}
+        <span
+          aria-hidden="true"
+          className={cn("w-px flex-1 bg-line-soft", {
+            "bg-attn/50": tone === "attn",
+            "bg-destructive/50": tone === "destructive",
+            "bg-success/50": tone === "success",
+          })}
+        />
       </div>
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <FeedItemHead onName={onName} row={row} />
         <FeedItemBody highlight={highlight} item={item} onCite={onCite} onName={onName} />
         <FeedItemMedia assetUrl={assetUrl} item={item} />
