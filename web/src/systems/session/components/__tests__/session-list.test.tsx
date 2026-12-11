@@ -907,6 +907,39 @@ describe("SessionList selection", () => {
     expect(running).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("Should keep a keyboard menu on its own row and dismiss it when that row leaves", async () => {
+    const user = userEvent.setup();
+    const { update, actions } = renderList();
+    const first = screen.getByTestId("session-row-actions-running");
+    const second = screen.getByTestId("session-row-actions-stopped");
+    first.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByTestId("session-row-archive-running")).toHaveTextContent(
+      "Stop and archive session"
+    );
+    expect(first).toHaveAttribute("aria-expanded", "true");
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(first).toHaveFocus());
+    await user.click(second);
+    expect(await screen.findByTestId("session-row-archive-stopped")).toBeVisible();
+    expect(screen.queryByTestId("session-row-archive-running")).not.toBeInTheDocument();
+    update([
+      { ...sessions[0]!, name: "Updated neighbor" },
+      { ...sessions[1]!, state: "active" },
+      sessions[2]!,
+    ]);
+    expect(screen.getByTestId("session-row-archive-stopped")).toHaveTextContent(
+      "Stop and archive session"
+    );
+    update([sessions[0]!, sessions[2]!]);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(actions.onArchive).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("session-row-actions-running"));
+    await user.click(await screen.findByTestId("session-row-archive-running"));
+    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(sessions[0]);
+  });
+
   it("offers stop and archive on a running session row in one action", async () => {
     const user = userEvent.setup();
     const { actions } = renderList();
