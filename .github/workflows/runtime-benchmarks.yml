@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - ".github/workflows/runtime-benchmarks.yml"
+      - "scripts/check-runtime-benchmarks.py"
+      - "internal/session/perf_bench_test.go"
+      - "internal/projectfiles/reader_test.go"
+      - "internal/workspacefiles/index_test.go"
+      - "internal/terminal/ring_test.go"
+      - "internal/sse/perf_bench_test.go"
+      - "internal/tools/perf_bench_test.go"
       - "internal/**/runtime_perf_bench_test.go"
       - "internal/daemon/provider_usage_perf_bench_test.go"
       - "internal/logger/runtime_log_perf_bench_test.go"
@@ -54,7 +61,8 @@ jobs:
           echo "REPORT=$REPORT" >> "$GITHUB_ENV"
           mkdir -p "$REPORT" .benchmark-base/web/scripts
           printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
-          cp --parents internal/{daemon,mcp,session,skills,sse,store/globaldb}/runtime_perf_bench_test.go .benchmark-base/
+          python3 scripts/check-runtime-benchmarks.py --base .benchmark-base
+          cp --parents internal/{daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
           cp --parents internal/{daemon/provider_usage,logger/runtime_log,projectfiles/filequery}_perf_bench_test.go .benchmark-base/
           cp --parents internal/{store/globaldb/relations,store/sessiondb/stream,transcript/events}_perf_bench_test.go .benchmark-base/
           cp web/scripts/{runtime-measure,session-*.perf}.ts .benchmark-base/web/scripts/
@@ -96,7 +104,7 @@ jobs:
           measure_go() {
             local revision=$1
             local directory=$2
-            (cd "$directory" && go test -p 1 ./internal/{daemon,logger,mcp,projectfiles,session,skills,sse,store/globaldb,store/sessiondb,terminal,transcript,workspacefiles} -run '^$' \
+            (cd "$directory" && go test -p 1 ./internal/{daemon,logger,mcp,procutil,projectfiles,session,skills,sse,store/globaldb,store/sessiondb,terminal,tools,transcript,workspacefiles} -run '^$' \
               -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog|BenchmarkProviderUsageTargets|BenchmarkRing(Append|Read)Retention|BenchmarkFileFinder100k|BenchmarkSnapshotRankBroadQuery|BenchmarkDecode(SingleLine|MultiLineData)Events)$' \
               -benchmem -benchtime=300ms -count=3 -timeout=15m) |
               tee -a "$REPORT/$revision.txt"
@@ -105,6 +113,7 @@ jobs:
           measure_go head .
           measure_go head .
           measure_go base .benchmark-base
+          python3 scripts/check-runtime-benchmarks.py --report "$REPORT"
 
       - uses: actions/upload-artifact@v7
         if: always()

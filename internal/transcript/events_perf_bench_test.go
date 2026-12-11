@@ -68,8 +68,9 @@ func BenchmarkRuntimeEventCodec(b *testing.B) {
 		}.WithTool("Write", input, false)
 		b.ReportAllocs()
 		b.SetBytes(int64(len(raw)))
+		var content string
 		for b.Loop() {
-			content, err := MarshalAgentEvent(event)
+			content, err = MarshalAgentEvent(event)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -80,6 +81,24 @@ func BenchmarkRuntimeEventCodec(b *testing.B) {
 			if decoded.ToolCallID != event.ToolCallID || !bytes.Equal(decoded.ToolInput(), input) {
 				b.Fatal("incomplete tool round trip")
 			}
+		}
+		// UnmarshalAgentEvent returns the tool metadata. Validate the stored
+		// result separately so dropping large fields cannot look like a speedup.
+		var expected struct {
+			Output json.RawMessage `json:"rawOutput"`
+		}
+		if err := json.Unmarshal(raw, &expected); err != nil {
+			b.Fatal(err)
+		}
+		wantPatch, err := json.Marshal([]string{body})
+		if err != nil {
+			b.Fatal(err)
+		}
+		payload, err := decodeAgentEventPayload([]byte(content))
+		if err != nil || payload.ToolResult == nil || payload.ToolResult.Content != body ||
+			!bytes.Equal(payload.ToolResult.RawOutput, expected.Output) ||
+			!bytes.Equal(payload.ToolResult.StructuredPatch, wantPatch) {
+			b.Fatalf("incomplete stored tool result: %v", err)
 		}
 	})
 }
