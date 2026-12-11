@@ -79,16 +79,9 @@ func testPanelMemberHistory(t *testing.T) {
 	view := openActivityView(t, p, c)
 	updates := &panelTestUpdates{}
 	requirePanelEvent(t, p, memberFocusEvent(1, membersList, roleLead, updates))
-	if _, err := finish(t.Context(), c, finishInput{Summary: "Billing migrated."}); err != nil {
-		t.Fatal(err)
-	}
-	current, err := p.start(t.Context(), c, startInput{RequestID: "next", Objective: "Reconcile receipts"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	postLeadReports(t, c)
+	current := nextPanelSwarm(t, p, c)
 	requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 2, Name: "resync", Updates: updates})
-	if view.tree.Header.ID != current.SwarmID {
+	if view.tree.Header.ID != current {
 		t.Fatal("view did not follow the lead to the new Swarm")
 	}
 	assertLeadReports(t, updates.reset, 1)
@@ -104,6 +97,101 @@ func testPanelMemberHistory(t *testing.T) {
 	requirePanelEvent(t, p, memberFocusEvent(5, membersList, roleLead, updates))
 	if view.input.selection.swarmID != previous.SwarmID || view.input.selection.member != roleLead {
 		t.Fatal("a new focus did not target the selected Swarm")
+	}
+}
+
+func nextPanelSwarm(t *testing.T, p *provider, c call) string {
+	t.Helper()
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Billing migrated."}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := p.start(t.Context(), c, startInput{RequestID: "next", Objective: "Reconcile receipts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postLeadReports(t, c)
+	return current.SwarmID
+}
+
+func testPanelMemberRollover(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, transition string }{
+		{"Should fence a delayed unscoped focus after resync", "resync"},
+		{"Should recover from a failed publication on background refresh", "refresh"},
+		{"Should discard the prior query when a foreground event publishes the next Swarm", "search"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, _ := newTestSwarm(t)
+			previous := startTestSwarm(t, p, c).SwarmID
+			postLeadReports(t, c)
+			view := openActivityView(t, p, c)
+			updates := &panelTestUpdates{}
+			view.updates = updates
+			focus := func(seq int64, id, member string) {
+				t.Helper()
+				requirePanelEvent(t, p, sdk.PanelEvent{
+					ViewSession: "view", Seq: seq, Name: panelEventFocus, Updates: updates,
+					Args: []any{map[string]any{"block": membersList, "member": member, "swarm_id": id}},
+				})
+			}
+			focus(1, previous, roleLead)
+			requirePanelEvent(t, p, sdk.PanelEvent{
+				ViewSession: "view", Seq: 2, Name: panelEventFilter, Updates: updates,
+				Args: []any{map[string]any{
+					"block": messagesFeed, "filters": []string{"kind:note"}, "query": "Invoices",
+				}},
+			})
+			assertFocusedPanelMessages(t, view.tree, 2)
+			assertLeadReports(t, view.tree, 2)
+			current := nextPanelSwarm(t, p, c)
+
+			search := sdk.PanelEvent{
+				ViewSession: "view", Seq: 4, Name: "search", Updates: updates,
+				Args: []any{map[string]any{"block": messagesFeed, "query": "Receipts"}},
+			}
+			switch tc.transition {
+			case "resync":
+				requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 4, Name: "resync", Updates: updates})
+				requirePanelEvent(t, p, memberFocusEvent(3, membersList, roleLead, updates))
+			case "refresh":
+				updates.patchOnce = errInterrupted
+				if err := p.panelEvent(t.Context(), search); !errors.Is(err, errInterrupted) {
+					t.Fatalf("rollover patch failure = %v", err)
+				}
+				if view.tree.Header.ID != previous || view.input.selection.member != roleLead ||
+					view.input.messages.search != "Invoices" {
+					t.Fatal("a failed publication replaced the previous Swarm's selection or search")
+				}
+				p.refreshPanelViews(t.Context(), c.workspace, nil)
+			case "search":
+				requirePanelEvent(t, p, search)
+			}
+			if view.tree.Header.ID != current || view.input.selection.swarmID != current {
+				t.Fatal("published tree and selected Swarm must both follow the lead")
+			}
+			if view.input.messages.search != "" || len(view.input.messages.filters) != 0 {
+				t.Fatal("the previous Swarm's search or filters survived publication")
+			}
+			focus(12, previous, roleLead)
+			assertLeadReports(t, view.tree, 1)
+			assertFocusedPanelMessages(t, view.tree, 1, 2, 3)
+			requirePanelEvent(t, p, sdk.PanelEvent{
+				ViewSession: "view", Seq: 5, Name: panelEventFilter, Updates: updates,
+				Args: []any{map[string]any{"block": messagesFeed, "filters": []string{"member:lead"}}},
+			})
+			assertFocusedPanelMessages(t, view.tree, 2, 3)
+			search.Seq = 6
+			requirePanelEvent(t, p, search)
+			assertFocusedPanelMessages(t, view.tree, 3)
+			focus(7, current, roleLead)
+			focus(13, previous, "")
+			assertLeadReports(t, view.tree, 2)
+			requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 9, Name: "resync", Updates: updates})
+			focus(8, current, "")
+			assertLeadReports(t, view.tree, 1)
+			assertFocusedPanelMessages(t, view.tree, 3)
+		})
 	}
 }
 
