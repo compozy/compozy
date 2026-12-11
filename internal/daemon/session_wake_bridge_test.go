@@ -810,6 +810,17 @@ func TestMonitorSessionTargets(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
 		}
+
+		got = targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-foreign"},
+			TargetScopes: []monitorpkg.TargetScope{
+				{SessionID: "sess-foreign", WorkspaceID: "ws-2", ProfileID: "p"},
+			},
+		})
+		if len(got) != 1 || got[0].State != monitorpkg.TargetStateIdle ||
+			got[0].Name == "Secret" || got[0].Name == "" {
+			t.Fatalf("authorized cross-scope target = %+v, want idle with a redacted name", got)
+		}
 	})
 
 	t.Run("Should read again when a queued turn starts between the first read and the queue read", func(t *testing.T) {
