@@ -256,7 +256,7 @@ describe("feed block [UT-046]", () => {
     expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#8");
   });
 
-  it("Should drop stale trace content when the loaded page changes", () => {
+  it("Should drop stale trace content and return focus to the feed when the page changes", () => {
     const block = messagesFeed(feedItems(10, 13), { id: "swarm-messages", rail: true });
     const feed = renderFeed(block);
     fireEvent.click(screen.getByRole("button", { name: "Trace citations for #12" }));
@@ -265,6 +265,9 @@ describe("feed block [UT-046]", () => {
     feed.rerender(messagesFeed(feedItems(30, 33), { id: "swarm-messages", rail: true }));
     expect(trace).toHaveTextContent("Message #12 is no longer loaded.");
     expect(trace).not.toHaveTextContent("Entry 12");
+    fireEvent.keyDown(trace, { key: "Escape" });
+    expect(trace).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Swarm messages" })).toHaveFocus();
     expect(feed.sendEvent).not.toHaveBeenCalled();
   });
 
