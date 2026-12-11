@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/runtime-benchmarks.yml"
       - "internal/**/runtime_perf_bench_test.go"
+      - "internal/daemon/provider_usage_perf_bench_test.go"
       - "web/scripts/runtime-measure.ts"
       - "web/scripts/session-*.perf.ts"
 
@@ -23,6 +24,8 @@ jobs:
     env:
       CGO_ENABLED: 0
       GOMAXPROCS: 2
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
@@ -47,6 +50,7 @@ jobs:
           mkdir -p "$REPORT" .benchmark-base/web/scripts
           printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
           cp --parents internal/{daemon,mcp,session,skills,store/globaldb}/runtime_perf_bench_test.go .benchmark-base/
+          cp --parents internal/daemon/provider_usage_perf_bench_test.go .benchmark-base/
           cp web/scripts/{runtime-measure,session-*.perf}.ts .benchmark-base/web/scripts/
           (cd .benchmark-base && bun install --frozen-lockfile)
 
@@ -65,6 +69,19 @@ jobs:
           measure_web head .
           measure_web base .benchmark-base
 
+      - name: Compare Web checksums across both repetitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for revision in base head; do
+            jq -sce '
+              group_by(.name)[] | map({name, iterations, checksum}) |
+              if length == 2 and .[0] == .[1] and (.[0].checksum | type == "number")
+              then .[0] else error("Invalid repetitions: \(.)") end
+            ' "$REPORT/$revision.jsonl" > "$REPORT/$revision.checksums"
+          done
+          diff -u "$REPORT/base.checksums" "$REPORT/head.checksums"
+
       - name: Measure Go time, allocations and workspace reads
         if: ${{ !cancelled() && env.REPORT != '' }}
         shell: bash
@@ -74,7 +91,8 @@ jobs:
             local revision=$1
             local directory=$2
             (cd "$directory" && go test -p 1 ./internal/{daemon,mcp,session,skills,store/globaldb} -run '^$' \
-              -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog)$' -benchmem -benchtime=300ms -count=3 -timeout=15m) |
+              -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog|BenchmarkProviderUsageTargets)$' \
+              -benchmem -benchtime=300ms -count=3 -timeout=15m) |
               tee -a "$REPORT/$revision.txt"
           }
           measure_go base .benchmark-base
