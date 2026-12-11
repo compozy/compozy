@@ -1,0 +1,91 @@
+name: Runtime benchmarks
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/runtime-benchmarks.yml"
+      - "internal/**/runtime_perf_bench_test.go"
+      - "web/scripts/runtime-measure.ts"
+      - "web/scripts/session-*.perf.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-benchmarks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Runtime base and head comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: 0
+      GOMAXPROCS: 2
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .benchmark-base
+          persist-credentials: false
+
+      - name: Install identical workloads on the base revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="$RUNNER_TEMP/runtime-benchmarks"
+          echo "REPORT=$REPORT" >> "$GITHUB_ENV"
+          mkdir -p "$REPORT" .benchmark-base/web/scripts
+          printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
+          cp --parents internal/{daemon,mcp,session,skills,store/globaldb}/runtime_perf_bench_test.go .benchmark-base/
+          cp web/scripts/{runtime-measure,session-*.perf}.ts .benchmark-base/web/scripts/
+          (cd .benchmark-base && bun install --frozen-lockfile)
+
+      - name: Measure Web transformations
+        shell: bash
+        run: |
+          set -euo pipefail
+          measure_web() {
+            local revision=$1
+            local directory=$2
+            (cd "$directory/web" && bun run scripts/session-catalog.perf.ts && bun run scripts/session-transcript.perf.ts) |
+              tee -a "$REPORT/$revision.jsonl"
+          }
+          measure_web base .benchmark-base
+          measure_web head .
+          measure_web head .
+          measure_web base .benchmark-base
+
+      - name: Measure Go time, allocations and workspace reads
+        if: ${{ !cancelled() && env.REPORT != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          measure_go() {
+            local revision=$1
+            local directory=$2
+            (cd "$directory" && go test -p 1 ./internal/{daemon,mcp,session,skills,store/globaldb} -run '^$' \
+              -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog)$' -benchmem -benchtime=300ms -count=3 -timeout=15m) |
+              tee -a "$REPORT/$revision.txt"
+          }
+          measure_go base .benchmark-base
+          measure_go head .
+          measure_go head .
+          measure_go base .benchmark-base
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: runtime-benchmarks-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/runtime-benchmarks
+          if-no-files-found: error
+          retention-days: 14
