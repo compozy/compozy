@@ -840,25 +840,42 @@ func TestMonitorSessionTargets(t *testing.T) {
 			},
 		}
 		targets := monitorSessionTargets{sessions: func() any { return stub }}
-		got := targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
-			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-orphan", "sess-foreign-orphan"},
-		})
-		want := []monitorpkg.TargetStatus{
-			{SessionID: "sess-orphan", State: monitorpkg.TargetStateGone},
-			{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateUnknown},
-		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
-		}
-
-		got = targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
-			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-foreign-orphan"},
-			TargetScopes: []monitorpkg.TargetScope{
-				{SessionID: "sess-foreign-orphan", WorkspaceID: "ws-2", ProfileID: "p"},
+		for _, testCase := range []struct {
+			name string
+			spec monitorpkg.Spec
+			want []monitorpkg.TargetStatus
+		}{
+			{
+				name: "Should read an in-scope orphaned target as gone",
+				spec: monitorpkg.Spec{
+					WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-orphan", "sess-foreign-orphan"},
+				},
+				want: []monitorpkg.TargetStatus{
+					{SessionID: "sess-orphan", State: monitorpkg.TargetStateGone},
+					{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateUnknown},
+				},
 			},
-		})
-		if len(got) != 1 || got[0].State != monitorpkg.TargetStateGone {
-			t.Fatalf("authorized cross-scope orphan = %+v, want gone", got)
+			{
+				name: "Should read an authorized cross-scope orphaned target as gone",
+				spec: monitorpkg.Spec{
+					WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-foreign-orphan"},
+					TargetScopes: []monitorpkg.TargetScope{
+						{SessionID: "sess-foreign-orphan", WorkspaceID: "ws-2", ProfileID: "p"},
+					},
+				},
+				want: []monitorpkg.TargetStatus{
+					{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateGone},
+				},
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				got := targets.ReadTargets(testutil.Context(t), testCase.spec)
+				if !slices.Equal(got, testCase.want) {
+					t.Fatalf("ReadTargets() = %+v, want %+v", got, testCase.want)
+				}
+			})
 		}
 	})
 

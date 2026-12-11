@@ -3788,6 +3788,36 @@ func TestServiceSessionMonitorConditions(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should retain the authorized target scopes of a recovered session watch", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Invariant: a recovered session watch keeps the target ownership the
+			// monitor was authorized with. Without it a foreign target reads as
+			// unknown, so a target that became an orphaned row while the daemon
+			// was down would never satisfy the condition.
+			store, waker := newMemoryStore(), &recordingWaker{}
+			targets := newFakeTargets(map[string]string{"sess-a": TargetStateGone})
+			first := newTargetService(t, targets, waker, store)
+			spec := sessionSpec("sess-o", "sess-a")
+			spec.TargetScopes = []TargetScope{{SessionID: "sess-a", WorkspaceID: "ws-2", ProfileID: "p-2"}}
+			if _, err := first.Create(t.Context(), spec); err != nil {
+				t.Fatal(err)
+			}
+			first.SuspendSession("sess-o")
+			if err := first.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+
+			recovered := newTargetService(t, targets, waker, store)
+			if err := recovered.Recover(t.Context()); err != nil {
+				t.Fatalf("Recover() error = %v", err)
+			}
+			got := wokenTargets(t, waker, 1)
+			if got[0].Outcome.Reason != ReasonConditionMet ||
+				got[0].Outcome.Targets[0].State != TargetStateGone {
+				t.Fatalf("outcome = %+v, want the recovered watch to read the gone target", got[0].Outcome)
+			}
+		})
+	})
 	t.Run("Should wake once with every target state after all targets settle", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			targets := newFakeTargets(map[string]string{"sess-a": "running", "sess-b": "running"})

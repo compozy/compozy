@@ -11,26 +11,35 @@ import (
 func TestRefreshActionProgressTreatsOrphanedSessionAsTerminal(t *testing.T) {
 	t.Parallel()
 
-	sessions := &fakeSessionManager{infos: []*session.Info{
-		{ID: "sess-live", State: session.StateActive},
-		{ID: "sess-orphan", State: session.StateOrphaned},
-	}}
-	runtime := &loopActionRuntime{sessions: sessions, now: time.Now}
+	// Invariant: a residual catalog row has no process and no runtime, so it
+	// cannot keep the Loop node alive. Owner: daemon loop liveness; canonical
+	// suite: loop action liveness.
+	for _, testCase := range []struct {
+		name         string
+		sessionID    string
+		wantEvidence bool
+	}{
+		{name: "Should report progress for a live session", sessionID: "sess-live", wantEvidence: true},
+		{name: "Should report no progress for an orphaned session", sessionID: "sess-orphan"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	live := newLoopActionUsageState(time.Now, nil)
-	live.ReportActionSessionBound("sess-live")
-	evidence, err := runtime.refreshActionProgress(testutil.Context(t), live)
-	if err != nil || !evidence {
-		t.Fatalf("refreshActionProgress(live) = %v, %v, want evidence without error", evidence, err)
-	}
+			sessions := &fakeSessionManager{infos: []*session.Info{
+				{ID: "sess-live", State: session.StateActive},
+				{ID: "sess-orphan", State: session.StateOrphaned},
+			}}
+			runtime := &loopActionRuntime{sessions: sessions, now: time.Now}
 
-	orphan := newLoopActionUsageState(time.Now, nil)
-	orphan.ReportActionSessionBound("sess-orphan")
-	evidence, err = runtime.refreshActionProgress(testutil.Context(t), orphan)
-	if err != nil {
-		t.Fatalf("refreshActionProgress(orphaned) error = %v", err)
-	}
-	if evidence {
-		t.Fatal("refreshActionProgress(orphaned) reported progress; a residual row must not keep the Loop node alive")
+			usage := newLoopActionUsageState(time.Now, nil)
+			usage.ReportActionSessionBound(testCase.sessionID)
+			evidence, err := runtime.refreshActionProgress(testutil.Context(t), usage)
+			if err != nil {
+				t.Fatalf("refreshActionProgress(%s) error = %v", testCase.sessionID, err)
+			}
+			if evidence != testCase.wantEvidence {
+				t.Fatalf("refreshActionProgress(%s) = %v, want %v", testCase.sessionID, evidence, testCase.wantEvidence)
+			}
+		})
 	}
 }
