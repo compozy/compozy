@@ -3,7 +3,7 @@ package doctor
 import (
 	"context"
 	"errors"
-	"strings"
+	"fmt"
 	"testing"
 	"time"
 
@@ -83,7 +83,11 @@ func TestOrphanedSessionsProbeWrapsSourceError(t *testing.T) {
 	sourceErr := errors.New("catalog unavailable")
 	probe := &OrphanedSessionsProbe{Source: orphanedSessionStub{err: sourceErr}}
 	_, err := probe.Run(t.Context(), &ProbeEnv{})
-	if !errors.Is(err, sourceErr) || !strings.Contains(err.Error(), OrphanedSessionsProbeID) {
-		t.Fatalf("Run() error = %v, want source error wrapped with probe id", err)
+	if !errors.Is(err, sourceErr) {
+		t.Fatalf("Run() error = %v, want the source error preserved", err)
+	}
+	want := fmt.Sprintf("doctor: orphaned sessions probe %q: catalog unavailable", OrphanedSessionsProbeID)
+	if err == nil || err.Error() != want {
+		t.Fatalf("Run() error = %v, want %q", err, want)
 	}
 }
