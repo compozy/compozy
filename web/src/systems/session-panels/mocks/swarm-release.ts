@@ -5,7 +5,7 @@ import type { PanelAction, PanelBlock, PanelTab } from "../types";
 
 export const swarmId = "sw_pix05";
 export const workspaceId = primarySessionFixture.workspace_id;
-export const start = Date.parse("2026-12-11T12:00:00Z");
+export const start = Date.parse("2026-12-11T13:00:00Z");
 export const at = (minute: number) => start + minute * 60_000;
 export const timestamp = (minute: number) => new Date(at(minute)).toISOString();
 export const sessionId = (name: string) => `sess-pix-${name}`;
@@ -30,7 +30,7 @@ export const participants = [
   },
   {
     name: "checkout",
-    title: "Show the Pix code expiry time",
+    title: "Move the Pix code above order details",
     badge: "done",
     minute: 19,
     tokens: 4630,
