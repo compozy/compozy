@@ -3,10 +3,12 @@ package session
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/compozy/compozy/internal/acp"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -115,6 +117,26 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep literal slash args out of skill and mention parsing", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+		request := command("deploy", "/run --dry-run")
+		request.AllowUnadvertised = true
+		result, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand() error = %v, want literal args preserved", err)
+		}
+		collectEvents(t, result.Events)
+		calls := promptCalls(t, h)
+		if len(calls) != 1 || calls[0].Message != "/deploy /run --dry-run" ||
+			!calls[0].AgentCommand {
+			t.Fatalf("prompt calls = %#v, want the literal command with slash args", calls)
+		}
+	})
+
 	t.Run("Should route an advertised compaction through the maintenance path", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -139,6 +161,65 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 		if len(calls) != 1 || calls[0].Message != "/compact keep decisions" ||
 			!calls[0].Maintenance {
 			t.Fatalf("prompt calls = %#v, want the resolved maintenance command", calls)
+		}
+	})
+
+	t.Run("Should run pre-submit hooks for an advertised compaction", func(t *testing.T) {
+		t.Parallel()
+		var hookCalls atomic.Int32
+		dispatcher := &spyHookDispatcher{
+			dispatchInputPreSubmitFn: func(
+				_ context.Context,
+				payload hookspkg.InputPreSubmitPayload,
+			) (hookspkg.InputPreSubmitPayload, error) {
+				hookCalls.Add(1)
+				return payload, nil
+			},
+		}
+		h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "compact")
+
+		result, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, command("compact", ""))
+		if err != nil {
+			t.Fatalf("RequestAgentCommand() error = %v", err)
+		}
+		collectEvents(t, result.Events)
+		if hookCalls.Load() != 1 {
+			t.Fatalf("pre-submit hook calls = %d, want 1", hookCalls.Load())
+		}
+		calls := promptCalls(t, h)
+		if len(calls) != 1 || calls[0].Message != "/compact" || !calls[0].Maintenance {
+			t.Fatalf("prompt calls = %#v, want the literal maintenance command", calls)
+		}
+	})
+
+	t.Run("Should block an advertised compaction denied by a pre-submit hook", func(t *testing.T) {
+		t.Parallel()
+		denied := errors.New("compaction denied")
+		dispatcher := &spyHookDispatcher{
+			dispatchInputPreSubmitFn: func(
+				_ context.Context,
+				payload hookspkg.InputPreSubmitPayload,
+			) (hookspkg.InputPreSubmitPayload, error) {
+				return payload, denied
+			},
+		}
+		h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "compact")
+
+		if _, err := h.manager.RequestAgentCommand(
+			t.Context(),
+			sess.ID,
+			command("compact", ""),
+		); !errors.Is(err, denied) {
+			t.Fatalf("RequestAgentCommand() error = %v, want the hook denial", err)
+		}
+		if calls := promptCalls(t, h); len(calls) != 0 {
+			t.Fatalf("prompt calls = %d, want none for a denied compaction", len(calls))
 		}
 	})
 
@@ -210,6 +291,140 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 		}
 		if calls := promptCalls(t, h); len(calls) != 1 {
 			t.Fatalf("prompt calls = %d, want the admitted turn once", len(calls))
+		}
+	})
+
+	t.Run("Should replay a running admitted command before refusing busy", func(t *testing.T) {
+		t.Parallel()
+		admissionStore := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionPromptAdmissionStore(admissionStore))
+		registerManagerInputQueueWorkspace(t, admissionStore, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, admissionStore, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "deploy")
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releasePrompt := func() { releaseOnce.Do(func() { close(release) }) }
+		defer releasePrompt()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			events := make(chan acp.AgentEvent)
+			go func() {
+				defer close(events)
+				close(entered)
+				<-release
+				emitDonePromptEvents(events, sess.ID, req.TurnID)
+			}()
+			return events, nil
+		}
+
+		request := command("deploy", "")
+		request.MessageID = "msg-running"
+		request.IdempotencyKey = "key-running"
+		first, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand() error = %v", err)
+		}
+		<-entered
+
+		replay, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand(replay while running) error = %v", err)
+		}
+		if !replay.Replayed || replay.TurnID != first.TurnID {
+			t.Fatalf("replay = %#v, want the original running turn replayed", replay)
+		}
+		releasePrompt()
+		collectEvents(t, first.Events)
+		if calls := promptCalls(t, h); len(calls) != 1 {
+			t.Fatalf("prompt calls = %d, want the admitted turn once", len(calls))
+		}
+	})
+
+	t.Run("Should replay a running advertised compaction before refusing busy", func(t *testing.T) {
+		t.Parallel()
+		admissionStore := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionPromptAdmissionStore(admissionStore))
+		registerManagerInputQueueWorkspace(t, admissionStore, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, admissionStore, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "compact")
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releasePrompt := func() { releaseOnce.Do(func() { close(release) }) }
+		defer releasePrompt()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			events := make(chan acp.AgentEvent)
+			go func() {
+				defer close(events)
+				close(entered)
+				<-release
+				emitDonePromptEvents(events, sess.ID, req.TurnID)
+			}()
+			return events, nil
+		}
+
+		request := command("compact", "")
+		request.MessageID = "msg-compact-running"
+		request.IdempotencyKey = "key-compact-running"
+		first, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand() error = %v", err)
+		}
+		<-entered
+
+		replay, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand(replay while running) error = %v", err)
+		}
+		if !replay.Replayed || replay.TurnID != first.TurnID ||
+			replay.ResolvedCommand != "compact" {
+			t.Fatalf("replay = %#v, want the original running compaction replayed", replay)
+		}
+		releasePrompt()
+		collectEvents(t, first.Events)
+		if calls := promptCalls(t, h); len(calls) != 1 {
+			t.Fatalf("prompt calls = %d, want the compaction dispatched once", len(calls))
+		}
+	})
+
+	t.Run("Should keep a hook rewrite as command_rewritten before durable dispatch", func(t *testing.T) {
+		t.Parallel()
+		dispatcher := &spyHookDispatcher{
+			dispatchInputPreSubmitFn: func(
+				_ context.Context,
+				payload hookspkg.InputPreSubmitPayload,
+			) (hookspkg.InputPreSubmitPayload, error) {
+				payload.Message = payload.Message + " and add a summary"
+				return payload, nil
+			},
+		}
+		admissionStore := openManagerInputQueueStore(t)
+		h := newHarness(
+			t,
+			WithSessionPromptAdmissionStore(admissionStore),
+			WithHookSet(fullHookSet(dispatcher)),
+		)
+		registerManagerInputQueueWorkspace(t, admissionStore, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, admissionStore, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "deploy")
+
+		request := command("deploy", "")
+		request.MessageID = "msg-rewrite"
+		request.IdempotencyKey = "key-rewrite"
+		_, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if !errors.Is(err, ErrCommandRewritten) {
+			t.Fatalf("RequestAgentCommand() error = %v, want command_rewritten", err)
+		}
+		if calls := promptCalls(t, h); len(calls) != 0 {
+			t.Fatalf("prompt calls = %d, want none after a hook rewrite", len(calls))
 		}
 	})
 }

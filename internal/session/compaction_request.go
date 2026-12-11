@@ -91,9 +91,9 @@ func (m *Manager) RequestCompactionWithOpts(
 			session.Info().State,
 		)
 	}
-	if session.IsPrompting() {
-		return CompactionRequestResult{}, nil, ErrPromptInProgress
-	}
+	// Busy is refused by the admission/submission path below, after a durable
+	// replay check, so a retried compaction identity can recover its receipt
+	// while the original turn is still running.
 	command, ok := ResolveCompactionCommand(session.Info().AdvertisedCommands)
 	if !ok {
 		return CompactionRequestResult{}, nil, ErrCompactionUnsupported

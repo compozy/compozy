@@ -94,7 +94,13 @@ func (m *Manager) RequestAgentCommand(
 	if err != nil {
 		return AgentCommandResult{}, err
 	}
-	session, err := m.lookupPromptSession(ctx, strings.TrimSpace(id))
+	target := strings.TrimSpace(id)
+	ctx, releaseMove, err := m.guardMove(ctx, target, moveWrite)
+	if err != nil {
+		return AgentCommandResult{}, err
+	}
+	defer releaseMove()
+	session, err := m.lookupPromptSession(ctx, target)
 	if err != nil {
 		return AgentCommandResult{}, err
 	}
@@ -103,13 +109,12 @@ func (m *Manager) RequestAgentCommand(
 		return AgentCommandResult{}, fmt.Errorf(
 			"%w: %s (%s)",
 			ErrSessionNotActive,
-			strings.TrimSpace(id),
+			target,
 			infoState(info),
 		)
 	}
-	if session.IsPrompting() {
-		return AgentCommandResult{}, ErrPromptInProgress
-	}
+	// Busy is enforced by the dispatch path after a durable replay check, so a
+	// retried idempotency key returns its receipt even while the turn is running.
 	catalog, err := m.CommandCatalog(ctx, session.ID)
 	if err != nil {
 		return AgentCommandResult{}, err
@@ -282,16 +287,16 @@ func (m *Manager) submitForcedAgentCommand(
 		Mode:           BusyInputModeSteer,
 		Caller:         request.Caller,
 		AllowCommands:  true,
+		// A forced command owns its exact text: the shared ingress must not
+		// reinterpret authored args as skill invocations or mentions.
+		ForceAgentCommand: true,
 	}
 	preparation, _, err := m.prepareSendPrompt(ctx, session.ID, opts)
 	if err != nil {
 		return AgentCommandResult{}, err
 	}
-	// The command path owns delivery: it never reinterprets authored args as
-	// mentions or skill invocations and never downgrades on a hook rewrite.
-	preparation.request.delivery = PromptDeliveryAgentCommand
-	preparation.request.skillInvocations = nil
-	preparation.request.mentions = nil
+	// Busy is refused rather than steered, and a hook rewrite keeps the
+	// command_rewritten error instead of downgrading to a normal prompt.
 	preparation.request.rejectIfBusy = true
 
 	var result SendPromptResult
