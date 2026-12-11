@@ -199,11 +199,13 @@ native card with two-way-bound inputs and queue-backed actions.
   submission, its retained identity, and the operator-facing feedback, so a card owns no
   interaction state of its own. The renderer sends only the leaves the server changed, and a leaf
   the official core cannot address incrementally (an empty key, a forbidden path segment, an
-  explicit null) is sent as a replacement of its nearest addressable ancestor, rebuilt from the
-  server's key set: the key the server changed takes the server's value, a key the server removed
-  stays removed, and every other key keeps the live value, so an operator's own edit survives the
-  revision without resurrecting a deleted value. The official skill documents the new
-  tools in `references/native-tools.md`.
+  explicit null) is sent as a replacement of its nearest addressable ancestor: the key the server
+  changed takes the server's value, a key the server removed stays removed, a key the server never
+  carried stays as the operator typed it, and every other key keeps the live value, so an operator's
+  own edit survives the revision without resurrecting a deleted value. The cancellation of a
+  queued action resets only its own queue entry, so a cancellation that settles after a newer
+  action was dispatched cannot clear the newer action's retained identity. The official skill
+  documents the new tools in `references/native-tools.md`.
 - **QA.** The `RT-agent-surface-action` journey covers creation, replay, deletion, queued actions,
   subagent references, and refusal paths. A targeted lab walked the host-owned half of the journey
   end to end on the head binary against an isolated home — publish, inventory, action admission,
