@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -46,6 +45,9 @@ type providerUsageResolver struct {
 
 // Targets skips archived and reserved profiles so they cannot block reconciliation.
 func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) ([]providerusage.Target, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.mu.RLock()
 	cfg := config.CloneConfig(&r.cfg)
 	r.mu.RUnlock()
@@ -67,11 +69,14 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 	if err := config.ApplyProviderUsageProfile(r.home, profileName, &cfg); err != nil {
 		return nil, fmt.Errorf("provider usage: load profile layer: %w", err)
 	}
-	ids := config.BuiltinProviders()
-	maps.Copy(ids, cfg.Providers)
+	ids := config.ProviderInventoryIDs(&cfg)
 	r.pruneUnresolvedWarnings(profileID, ids)
+	var envs usageRouteEnvs
 	targets := make([]providerusage.Target, 0, len(ids))
-	for _, id := range slices.Sorted(maps.Keys(ids)) {
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		provider, err := cfg.ResolveProvider(id)
 		warningKey := profileID + "\x00" + id
 		if err != nil {
@@ -106,7 +111,11 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 				target.CollectorID,
 				provider,
 				cfg.ProviderUsage.KeychainAccess(target.CollectorID),
+				envs.clone(r.baseEnv, provider.EffectiveEnvPolicy()),
 			)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			target.Route, target.RouteFingerprint = route, fingerprint
 			if routeErr != nil {
 				target.Error = providerusage.AsUsageError(routeErr, id)
@@ -120,6 +129,26 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 	return targets, nil
 }
 
+// One resolution filters each policy at most once. Routes own their slices
+// because launch overrides and credential removal can mutate the environment.
+type usageRouteEnvs struct {
+	filtered []string
+	isolated []string
+}
+
+func (e *usageRouteEnvs) clone(base []string, policy config.ProviderEnvPolicy) []string {
+	if policy == config.ProviderEnvPolicyIsolated {
+		if e.isolated == nil {
+			e.isolated = procutil.IsolatedDaemonEnv(base)
+		}
+		return slices.Clone(e.isolated)
+	}
+	if e.filtered == nil {
+		e.filtered = procutil.FilteredDaemonEnv(base)
+	}
+	return slices.Clone(e.filtered)
+}
+
 // collectorFamily picks the collector family that owns a provider's usage among registered collectors.
 func (r *providerUsageResolver) collectorFamily(id string, provider config.ProviderConfig) string {
 	return config.ProviderUsageFamily(id, provider, func(family string) bool { return r.collectors[family] != nil })
@@ -127,11 +156,8 @@ func (r *providerUsageResolver) collectorFamily(id string, provider config.Provi
 
 func (r *providerUsageResolver) route(
 	ctx context.Context, profileID, profileName, id, collectorID string, provider config.ProviderConfig, keychain bool,
+	env []string,
 ) (providerusage.ResolvedRoute, string, error) {
-	env := procutil.FilteredDaemonEnv(r.baseEnv)
-	if provider.EffectiveEnvPolicy() == config.ProviderEnvPolicyIsolated {
-		env = procutil.IsolatedDaemonEnv(r.baseEnv)
-	}
 	parsed, err := config.ParseLaunchCommand(provider.Command)
 	if err != nil {
 		return providerusage.ResolvedRoute{}, "", providerusage.NewUsageError(
@@ -189,8 +215,10 @@ func (r *providerUsageResolver) route(
 		provider,
 		&modelcatalog.LiveProviderSourcesConfig{HomePaths: r.home, BaseEnv: env, SecretResolver: r.secrets},
 	)
-	fingerprint := config.CommandFingerprint(provider.Command)
-	if err == nil {
+	var fingerprint string
+	if err != nil {
+		fingerprint = config.CommandFingerprint(provider.Command)
+	} else {
 		fingerprint, err = source.CatalogExecutionFingerprint()
 		if err != nil {
 			return route, "", providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)
@@ -265,10 +293,10 @@ func (r *providerUsageResolver) aliasSelectorError(
 	return usageErr
 }
 
-func (r *providerUsageResolver) pruneUnresolvedWarnings(profileID string, providers map[string]config.ProviderConfig) {
+func (r *providerUsageResolver) pruneUnresolvedWarnings(profileID string, ids []string) {
 	r.unresolvedWarned.Range(func(key, _ any) bool {
 		owner, id, _ := strings.Cut(fmt.Sprint(key), "\x00")
-		if _, exists := providers[id]; owner == profileID && !exists {
+		if _, exists := slices.BinarySearch(ids, id); owner == profileID && !exists {
 			r.unresolvedWarned.Delete(key)
 		}
 		return true
