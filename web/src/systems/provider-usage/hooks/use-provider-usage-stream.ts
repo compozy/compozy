@@ -59,9 +59,9 @@ function acquireStreamLease(
 
 /**
  * Frames carry only `{revision, boot_id}`; the envelope is always re-read.
- * A reconnect is authoritative even if revisions restarted with the daemon.
- * A read already in flight may predate the frame, so follow it with one read
- * covering all frames received before it settles, including on failure.
+ * A warm reconnect supersedes a possibly stuck read and its queued follow-up.
+ * Changes and cold starts join the active read, then reread once to cover
+ * frames that may have arrived after the daemon took its snapshot.
  */
 function openProviderUsageStream(
   queryClient: QueryClient,
@@ -70,18 +70,22 @@ function openProviderUsageStream(
 ): () => void {
   const filter = { queryKey: providerUsageKeys.envelope(profile), exact: true };
   let closed = false;
-  let trailing = false;
-  const reread: EventListener = () => {
-    if (closed || trailing) return;
-    if (!queryClient.isFetching(filter)) {
+  let pending: Promise<void> | undefined;
+  const reread: EventListener = event => {
+    if (closed) return;
+    const state = queryClient.getQueryState(filter.queryKey);
+    if (state?.fetchStatus !== "fetching" || (event.type === "ready" && state.data !== undefined)) {
+      pending = undefined;
       void queryClient.invalidateQueries(filter);
       return;
     }
-
-    trailing = true;
-    void queryClient.invalidateQueries(filter, { cancelRefetch: false }).then(() => {
-      trailing = false;
-      if (!closed) void queryClient.invalidateQueries(filter, { cancelRefetch: false });
+    if (pending) return;
+    const joined = queryClient.invalidateQueries(filter, { cancelRefetch: false });
+    pending = joined;
+    void joined.then(() => {
+      if (closed || pending !== joined) return;
+      pending = undefined;
+      void queryClient.invalidateQueries(filter, { cancelRefetch: false });
     });
   };
   const source = factory(providerUsageStreamPath(profile));

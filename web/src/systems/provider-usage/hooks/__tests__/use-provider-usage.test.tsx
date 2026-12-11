@@ -642,6 +642,32 @@ describe("provider usage hooks", () => {
       }).toEqual({ attempts: 2, aborts: 0 });
     });
 
+    it("Should replace a stuck warm read and its queued follow-up on reconnect", async () => {
+      const stale = createDeferred<Response>();
+      const fetch = vi.mocked(globalThis.fetch);
+      fetch.mockResolvedValueOnce(jsonResponse(defaultUsageEnvelope()));
+      const { source, usage } = openUsage("default", setup());
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(14));
+      fetch.mockClear();
+      fetch
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce(jsonResponse(usageEnvelope([], { revision: 1 })));
+
+      source.emit("provider_usage_changed");
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      source.emit("provider_usage_changed");
+      source.emit("ready");
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(1));
+      expect(fetchRequest(0).signal.aborted).toBe(true);
+
+      await act(async () => {
+        stale.resolve(jsonResponse(usageEnvelope([], { revision: 15 })));
+        await stale.promise;
+      });
+      expect(usage.result.current.viewModel?.revision).toBe(1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     it("Should cover a reconnect during the first read and changes during a failed follow-up", async () => {
       const initial = createDeferred<Response>();
       const reconnect = createDeferred<Response>();
