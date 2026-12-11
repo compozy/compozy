@@ -400,7 +400,7 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 				_ context.Context,
 				payload hookspkg.InputPreSubmitPayload,
 			) (hookspkg.InputPreSubmitPayload, error) {
-				payload.Message = payload.Message + " and add a summary"
+				payload.Message += " and add a summary"
 				return payload, nil
 			},
 		}
