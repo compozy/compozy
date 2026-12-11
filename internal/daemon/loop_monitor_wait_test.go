@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -374,6 +375,25 @@ func TestMonitorWaitWatchersShouldSettleAndFailClosed(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not spin on a closed change signal", func(t *testing.T) {
+		t.Parallel()
+		targets := &fakeClosedChangeTargets{}
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err := (sessionMonitorWaiter{targets: func() monitorpkg.SessionTargets {
+			return targets
+		}}).Wait(ctx, monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindSession, Targets: []string{"sess-a"},
+			Until: dsl.MonitorUntilAll, States: []string{monitorpkg.TargetStateIdle},
+		}})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("closed signal error = %v, want deadline", err)
+		}
+		if reads := targets.reads.Load(); reads > 4 {
+			t.Fatalf("closed change signal drove %d reads, want the sweep to bound them", reads)
+		}
+	})
+
 	t.Run("Should classify pull request settle predicates", func(t *testing.T) {
 		t.Parallel()
 		payload := &contract.SessionPullRequestPayload{
@@ -629,6 +649,29 @@ func (s *fakeSessionTargets) TargetChanges(
 	monitorpkg.Spec,
 ) (<-chan struct{}, func(), error) {
 	return nil, func() {}, nil
+}
+
+// fakeClosedChangeTargets reports a catalog subscription that closed, which leaves a
+// previously received channel ready forever.
+type fakeClosedChangeTargets struct {
+	reads atomic.Int64
+}
+
+func (s *fakeClosedChangeTargets) ReadTargets(
+	context.Context,
+	monitorpkg.Spec,
+) []monitorpkg.TargetStatus {
+	s.reads.Add(1)
+	return []monitorpkg.TargetStatus{{SessionID: "sess-a", State: monitorpkg.TargetStateUnknown}}
+}
+
+func (s *fakeClosedChangeTargets) TargetChanges(
+	context.Context,
+	monitorpkg.Spec,
+) (<-chan struct{}, func(), error) {
+	closed := make(chan struct{})
+	close(closed)
+	return closed, func() {}, nil
 }
 
 type fakeMonitorPullRequestReader struct {

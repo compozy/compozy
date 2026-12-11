@@ -153,7 +153,11 @@ func (w sessionMonitorWaiter) Wait(
 		select {
 		case <-ctx.Done():
 			return monitorWaitOutcome{}, ctx.Err()
-		case <-changes:
+		case _, open := <-changes:
+			if !open {
+				// A closed signal stays ready forever; drop it and let the sweep drive reads.
+				changes = nil
+			}
 		case <-ticker.C:
 		}
 	}
