@@ -382,6 +382,20 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 			t.Fatalf("Registry.Call(global extensions_logs as operator) error = %v", err)
 		}
 		requireNativeStructuredContains(t, globalLogs, []byte(`"stream_epoch":"`))
+		scopedOperatorLogs, err := registry.Call(t.Context(), toolspkg.Scope{
+			Operator: true, WorkspaceID: workspaceRegistrationID, ProfileID: store.DefaultProfileID,
+		}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDExtensionsLogs, Input: json.RawMessage(`{"name":"global-native"}`)})
+		if err != nil {
+			t.Fatalf("Registry.Call(global extensions_logs as workspace operator) error = %v", err)
+		}
+		var globalSnapshot, scopedSnapshot contract.ExtensionLogsResponse
+		if err := errors.Join(json.Unmarshal(globalLogs.Structured, &globalSnapshot),
+			json.Unmarshal(scopedOperatorLogs.Structured, &scopedSnapshot)); err != nil {
+			t.Fatalf("decode global log snapshots: %v", err)
+		}
+		if scopedSnapshot.StreamEpoch == "" || scopedSnapshot.StreamEpoch != globalSnapshot.StreamEpoch {
+			t.Fatalf("scope changed the profile log stream: %#v and %#v", globalSnapshot, scopedSnapshot)
+		}
 
 		_, err = registry.Call(t.Context(), toolspkg.Scope{
 			SessionID:   "session-a",
@@ -397,6 +411,12 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 		}
 		if !errors.Is(err, extensionpkg.ErrExtensionNotDevLinked) {
 			t.Fatalf("workspace-scoped agent logs error = %v, want no development instance", err)
+		}
+		status := core.StatusForToolError(err)
+		wire := core.ToolErrorResponseForError(err, status, true)
+		if status != http.StatusConflict || wire.Error.Code != "extension_logs_scope_unavailable" ||
+			!strings.Contains(wire.Error.Message, "require operator scope") {
+			t.Fatalf("workspace-scoped extension logs response = %+v", wire.Error)
 		}
 
 		_, err = registry.Call(t.Context(), scope, toolspkg.CallRequest{

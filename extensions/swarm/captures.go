@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/gif"  // register the GIF decoder
 	_ "image/jpeg" // register the JPEG decoder
@@ -24,12 +25,23 @@ import (
 const (
 	captureCapacity = 1 << 30
 	captureNotImage = "not_image"
+	maxCaptures     = 8
+	maxCaptionBytes = 500
+	maxSeriesBytes  = 64
 	thumbnailEdge   = 480
 	maxDecodePixels = 40_000_000
-	captureSchema   = `{"type":"array","items":{"type":"object","additionalProperties":false,
-		"required":["path","caption","series"],"properties":{
-			"path":{"type":"string"},"caption":{"type":"string"},"series":{"type":"string"}}}}`
 )
+
+var captureSchema = `{"type":"array","description":"Optional image captures attached to this message. More than eight will be rejected from v0.9.0. ` +
+	`Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",` +
+	`"items":{"type":"object","additionalProperties":false,"required":["path","caption","series"],` +
+	`"properties":{` +
+	`"path":{"type":"string","description":"File path to a PNG, JPEG, WebP, or GIF image ` +
+	`(up to 10 MiB). A member in an own working copy may pass paths in that working copy or ` +
+	`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
+	`Swarm rejects them with outside_root."},` +
+	`"caption":{"type":"string","description":"Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."},` +
+	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
 
 type captureInput struct {
 	Path    string `json:"path"`
@@ -48,9 +60,10 @@ type capture struct {
 
 type stagedCapture struct {
 	capture
-	media           string
-	path, thumbnail string
-	thumbnailBytes  int64
+	media             string
+	path, thumbnail   string
+	thumbnailBytes    int64
+	asset, thumbAsset string
 }
 
 func captureRejected(reason string, limit int) error {
@@ -61,98 +74,147 @@ func captureRejected(reason string, limit int) error {
 	return failure("capture_rejected", "Capture rejected: "+reason+".", data)
 }
 
-func ingestCaptures(
-	ctx context.Context, tx *sql.Tx, c call, a actor, seq int, inputs []captureInput,
-) (err error) {
-	if len(inputs) == 0 {
-		return nil
+func prepareCaptures(
+	ctx context.Context, c call, a actor, draft messageDraft,
+) (staged []stagedCapture, release func(committed bool), err error) {
+	if len(draft.captures) == 0 {
+		return nil, nil, nil
 	}
-	roots, err := captureRoots(ctx, tx, c.workspaceRoot, a)
+	// The scope shares content-addressed assets across posts. Serialize publication,
+	// rollback, and retention without holding the SQLite connection or the lifecycle gate.
+	unlock, err := c.db.assets.lock(ctx, "captures")
 	if err != nil {
-		return err
+		return nil, nil, fmt.Errorf("lock Swarm capture publication: %w", err)
+	}
+	ownedByRelease := false
+	defer func() {
+		if !ownedByRelease {
+			unlock()
+		}
+	}()
+	if _, found, err := lookupPost(ctx, c.db, a.swarmID, draft); err != nil || found {
+		return nil, nil, err
+	}
+	if err := requireMutableSwarm(ctx, c.db, a.swarmID); err != nil {
+		return nil, nil, err
+	}
+	if c.db.readOnly {
+		return nil, nil, invalidState("read_only")
+	}
+	roots, err := captureRoots(ctx, c.db, c.workspaceRoot, a)
+	if err != nil {
+		return nil, nil, err
 	}
 	var used int64
-	err = tx.QueryRowContext(ctx,
+	if err := c.db.QueryRowContext(ctx,
 		"SELECT COALESCE(SUM(bytes + thumb_bytes), 0) FROM captures WHERE swarm_id = ?", a.swarmID,
-	).Scan(&used)
-	if err != nil {
-		return err
+	).Scan(&used); err != nil {
+		return nil, nil, err
 	}
 	root, err := os.OpenRoot(c.db.dir)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer func() { err = errors.Join(err, root.Close()) }()
+	registered := make(map[string]struct{}, 2*len(draft.captures))
+	ownedByRelease = true
+	release = func(committed bool) {
+		defer unlock()
+		var cleanupErr error
+		if !committed {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().captureRollbackTimeout)
+			cleanupErr = discardCaptureAssets(cleanup, c.db, root, registered)
+			cancel()
+		}
+		if err := errors.Join(cleanupErr, root.Close()); err != nil {
+			slog.WarnContext(ctx, "Could not release Swarm capture resources", "swarm_id", a.swarmID, "error", err)
+		}
+	}
+	defer func() {
+		if err != nil {
+			release(false)
+			release = nil
+		}
+	}()
+	staged, err = stageAndRegisterCaptures(ctx, c, root, roots, draft.captures, used, registered)
+	return staged, release, err
+}
+
+func stageAndRegisterCaptures(
+	ctx context.Context, c call, root *os.Root, roots []string, inputs []captureInput,
+	used int64, registered map[string]struct{},
+) (staged []stagedCapture, err error) {
 	staging := filepath.Join("captures", ".capture-"+uuid.NewV4().String())
 	if err := root.MkdirAll(staging, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, root.RemoveAll(staging)) }()
-	staged := make([]stagedCapture, 0, len(inputs))
+	staged = make([]stagedCapture, 0, len(inputs))
 	for _, input := range inputs {
 		item, err := stageCapture(ctx, root, staging, roots, input, captureCapacity-used)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		used += item.Bytes + item.thumbnailBytes
 		staged = append(staged, item)
 	}
-	registered, err := registerCaptures(ctx, tx, c, a, seq, staged)
-	if err != nil && len(registered) > 0 {
-		if cleanupErr := discardCaptureAssets(ctx, tx, root, a.swarmID, seq, registered); cleanupErr != nil {
-			slog.WarnContext(ctx, "Could not discard unreferenced capture assets", "swarm_id", a.swarmID)
-		}
-	}
-	return err
+	return staged, registerCaptures(ctx, c, staged, registered)
 }
 
-func captureRoots(ctx context.Context, tx *sql.Tx, workspaceRoot string, a actor) ([]string, error) {
+func captureRoots(ctx context.Context, q rowQuery, workspaceRoot string, a actor) ([]string, error) {
 	if a.role == roleOperator {
 		return []string{workspaceRoot}, nil
 	}
 	var worktree string
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(worktree_path, '') FROM members
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(worktree_path, '') FROM members
 		WHERE swarm_id = ? AND name = ?`, a.swarmID, a.name).Scan(&worktree)
 	return []string{worktree, workspaceRoot}, err
 }
 
-func registerCaptures(
-	ctx context.Context, tx *sql.Tx, c call, a actor, seq int, staged []stagedCapture,
-) (map[string]struct{}, error) {
-	registered := make(map[string]struct{}, 2*len(staged))
-	for _, item := range staged {
+func registerCaptures(ctx context.Context, c call, staged []stagedCapture, registered map[string]struct{}) error {
+	for i := range staged {
+		item := &staged[i]
 		var result contracts.AssetsRegisterResult
 		err := c.host.Request(ctx, sdk.HostAPIMethodAssetsRegister, contracts.AssetsRegisterParams{
 			WorkspaceID: c.workspace, Path: item.path, ThumbPath: item.thumbnail,
 		}, &result)
+		for _, id := range []string{result.Asset, result.ThumbAsset} {
+			if id != "" {
+				registered[id] = struct{}{}
+			}
+		}
 		if err != nil {
-			return registered, err
+			return fmt.Errorf("register capture %s and its thumbnail: %w", item.ID, err)
 		}
 		if result.Asset == "" || result.ThumbAsset == "" {
-			return registered, errors.New("host did not register both capture assets")
+			return errors.New("host did not register both capture assets")
 		}
-		registered[result.Asset], registered[result.ThumbAsset] = struct{}{}, struct{}{}
-		_, err = tx.ExecContext(ctx, `INSERT INTO captures
+		item.asset, item.thumbAsset = result.Asset, result.ThumbAsset
+	}
+	return nil
+}
+
+func storeCaptures(ctx context.Context, tx *sql.Tx, a actor, seq int, staged []stagedCapture) error {
+	for _, item := range staged {
+		_, err := tx.ExecContext(ctx, `INSERT INTO captures
 			(id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
 			 asset_id, thumb_asset_id, thumb_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			item.ID, a.swarmID, seq, a.name, item.Series, item.Caption, item.media,
-			item.Bytes, item.Width, item.Height, result.Asset, result.ThumbAsset, item.thumbnailBytes)
+			item.Bytes, item.Width, item.Height, item.asset, item.thumbAsset, item.thumbnailBytes)
 		if err != nil {
-			return registered, err
+			return fmt.Errorf("persist capture %s: %w", item.ID, err)
 		}
 	}
-	return registered, nil
+	return nil
 }
 
 func discardCaptureAssets(
-	ctx context.Context, tx *sql.Tx, root *os.Root, swarmID string, seq int, registered map[string]struct{},
+	ctx context.Context, q rowQuery, root *os.Root, registered map[string]struct{},
 ) error {
 	unused := make([]string, 0, len(registered))
 	for id := range registered {
 		var used bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM captures
-			WHERE (swarm_id <> ? OR seq <> ?) AND (asset_id = ? OR thumb_asset_id = ?))`,
-			swarmID, seq, id, id).Scan(&used)
+		err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM captures WHERE asset_id = ? OR thumb_asset_id = ?)`,
+			id, id).Scan(&used)
 		if err != nil {
 			return err
 		}

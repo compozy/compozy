@@ -12,38 +12,45 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // SessionListQuery captures the CLI filters for one session catalog page.
 type SessionListQuery struct {
-	Columns       []string
-	HideChildren  bool
-	Subagents     string
-	Workspace     string
-	Worktree      string
-	State         string
-	Type          string
-	Agent         string
-	Parent        string
-	Root          string
-	Query         string
-	Resumable     bool
-	Attention     bool
-	Badges        []session.Badge
-	Archive       string
-	Later         string
-	Pinned        string
-	IncludeHealth bool
-	Limit         int
-	Sort          string
-	Cursor        string
+	Facets           *store.SessionListFacets
+	WorkspaceIDs     []string
+	IncludeAncestors bool
+	AncestorScope    string
+	Columns          []string
+	HideChildren     bool
+	Subagents        string
+	Workspace        string
+	Worktree         string
+	State            string
+	Type             string
+	Agent            string
+	Parent           string
+	Root             string
+	Query            string
+	Resumable        bool
+	Attention        bool
+	Badges           []session.Badge
+	Archive          string
+	Later            string
+	Pinned           string
+	IncludeHealth    bool
+	Limit            int
+	Sort             string
+	Cursor           string
 }
 
 // SessionListPage is the counted catalog required by CLI list output.
 type SessionListPage struct {
-	Sessions   []SessionRecord                   `json:"sessions"`
-	Page       contract.CountedCursorPagePayload `json:"page"`
-	computerID string
+	Sessions         []SessionRecord                   `json:"sessions"`
+	Ancestors        []SessionRecord                   `json:"ancestors,omitempty"`
+	Page             contract.CountedCursorPagePayload `json:"page"`
+	computerID       string
+	includeAncestors bool
 }
 
 func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery) (SessionListPage, error) {
@@ -55,8 +62,10 @@ func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery)
 		return SessionListPage{}, fmt.Errorf("cli: counted session catalog omitted total")
 	}
 	return SessionListPage{
-		Sessions:   response.Sessions,
-		computerID: c.target.computerID,
+		Sessions:         response.Sessions,
+		Ancestors:        response.Ancestors,
+		computerID:       c.target.computerID,
+		includeAncestors: query.IncludeAncestors,
 		Page: contract.CountedCursorPagePayload{
 			NextCursor: response.Page.NextCursor,
 			HasMore:    response.Page.HasMore,
@@ -122,6 +131,7 @@ func (c *daemonClient) sessionWorkspaceRef(ctx context.Context, sessionID string
 func sessionListValues(query SessionListQuery) url.Values {
 	values := url.Values{}
 	appendSessionBoardValues(values, query)
+	appendSessionListFacetValues(values, &query)
 	if query.Subagents != "" {
 		values.Set("subagents", query.Subagents)
 	}

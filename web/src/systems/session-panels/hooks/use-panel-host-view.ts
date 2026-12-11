@@ -1,19 +1,20 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { FEED_RANGE_PAGE } from "../lib/panel-feed";
-import { PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
+import { panelReconnectDelay, PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
+import type { PanelAttachmentSource } from "./use-panel-connection";
 import { usePanelFocusTab } from "./use-panel-focus-tab";
 import { usePanelHostSession } from "./use-panel-host-session";
 
 export interface PanelHostViewInput {
   scope: PanelScope;
   descriptor: PanelDescriptor;
-  attachmentToken: string;
+  attachment: PanelAttachmentSource;
   activeTab?: string;
   onSelectTab: (tab: string) => void;
   eventSourceFactory?: (url: string) => StreamEventSource;
@@ -49,7 +50,7 @@ function focusFeedOf(tree: PanelTree | undefined, currentTab: PanelTab | undefin
 export function usePanelHostView({
   scope,
   descriptor,
-  attachmentToken,
+  attachment,
   activeTab,
   onSelectTab,
   eventSourceFactory,
@@ -61,7 +62,7 @@ export function usePanelHostView({
   const { connection, actions } = usePanelHostSession({
     scope,
     panelId: descriptor.id,
-    attachmentToken,
+    attachment,
     blocks,
     eventSourceFactory,
     healthy: descriptor.healthy,
@@ -74,7 +75,45 @@ export function usePanelHostView({
   const focusFeed = focusFeedOf(tree, currentTab);
   const focusRef = tree?.focus?.ref;
 
+  const requestedTab = useRef<{ viewSession: string; tab?: string } | undefined>(undefined);
+  const syncRestoredTab = useEffectEvent((tab: string) =>
+    connection.trySendEvent(PANEL_TAB_SELECT_HANDLER, [tab])
+  );
+  const viewSession = connection.viewSession;
+  const tabToSync = currentTab?.id;
+  const firstTab = tabs[0]?.id;
+  const canSelectTab = connection.state.handlers.includes(PANEL_TAB_SELECT_HANDLER);
+  useEffect(() => {
+    if (!viewSession || !canSelectTab || !tabToSync) return;
+    const previous = requestedTab.current;
+    if (previous?.viewSession === viewSession && previous.tab === tabToSync) return;
+    const request = { viewSession, tab: tabToSync };
+    // A change back to the old tab must supersede any pending selection.
+    requestedTab.current = request;
+    if (previous?.viewSession !== viewSession && tabToSync === firstTab) {
+      return;
+    }
+    let disposed = false;
+    let retry: number | undefined;
+    const send = async (canRetry: boolean) => {
+      if (disposed || requestedTab.current !== request) return;
+      const accepted = await syncRestoredTab(tabToSync);
+      if (accepted || disposed || requestedTab.current !== request) return;
+      if (canRetry) {
+        retry = window.setTimeout(() => void send(false), panelReconnectDelay(0));
+      } else {
+        requestedTab.current = { viewSession };
+      }
+    };
+    void send(true);
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+    };
+  }, [canSelectTab, firstTab, tabToSync, viewSession]);
+
   const selectTab = (tab: string) => {
+    if (viewSession) requestedTab.current = { viewSession, tab };
     setFeedCitation(undefined);
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
@@ -88,6 +127,7 @@ export function usePanelHostView({
     const number = Number(ref);
     if (!block || !Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
     return () => {
+      if (viewSession) requestedTab.current = { viewSession, tab: id };
       setFeedCitation({ block, number });
       onSelectTab(id);
       connection.sendEvent("range", [

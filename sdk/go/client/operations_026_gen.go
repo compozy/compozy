@@ -9,6 +9,99 @@ import (
 	"strings"
 )
 
+// ListSettingsApplyRecords List config apply records for desired and active generation reconciliation
+func (c *Client) ListSettingsApplyRecords(ctx context.Context, params ListSettingsApplyRecordsParams) (*ConfigApplyRecordsResponse, error) {
+	path := "/api/settings/apply"
+	query := url.Values{}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
+	if params.Actor != nil {
+		query.Set("actor", *params.Actor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ConfigApplyRecordsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSettingsHooksParams carries the path, query, and header parameters.
+type ListSettingsHooksParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ListSettingsHooks List settings-backed hook declarations
+func (c *Client) ListSettingsHooks(ctx context.Context, params ListSettingsHooksParams) (*SettingsHooksResponse, error) {
+	path := "/api/settings/hooks"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsHooksResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSettingsMCPServersParams carries the path, query, and header parameters.
+type ListSettingsMCPServersParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ListSettingsMCPServers List manual and extension-owned MCP servers
+func (c *Client) ListSettingsMCPServers(ctx context.Context, params ListSettingsMCPServersParams) (*SettingsMCPServersResponse, error) {
+	path := "/api/settings/mcp-servers"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPServersResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSettingsProviders List settings-backed providers
+func (c *Client) ListSettingsProviders(ctx context.Context) (*SettingsProvidersResponse, error) {
+	path := "/api/settings/providers"
+	var out SettingsProvidersResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListSkillsParams carries the path, query, and header parameters.
 type ListSkillsParams struct {
 	Workspace *string `url:"workspace"`
@@ -311,6 +404,7 @@ type ListWorkspaceSessionsParams struct {
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	IncludeHealth             *bool     `url:"include_health"`
 	IncludeAncestors          *bool     `url:"include_ancestors"`
+	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
@@ -320,6 +414,12 @@ type ListWorkspaceSessionsParams struct {
 	Agent                     *string   `url:"agent"`
 	AnnotationNamespace       *string   `url:"annotation_namespace"`
 	AnnotationKey             *string   `url:"annotation_key"`
+	Kind                      *[]string `url:"kind"`
+	KindMatch                 *string   `url:"kind_match"`
+	Agents                    *[]string `url:"agents"`
+	AgentsMatch               *string   `url:"agents_match"`
+	Model                     *[]string `url:"model"`
+	ModelMatch                *string   `url:"model_match"`
 	Subagents                 *string   `url:"subagents"`
 	Children                  *string   `url:"children"`
 	Parent                    *string   `url:"parent"`

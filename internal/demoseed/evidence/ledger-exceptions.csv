@@ -1,0 +1,4 @@
+intent,amount_brl,provider_debits,ledger_entries,duplicate_webhooks,repair
+PX-2814,128.00,1,2,1,reverse_shadow_entry
+PX-2819,74.50,1,2,1,reverse_shadow_entry
+PX-2831,219.90,1,2,1,reverse_shadow_entry

@@ -27,8 +27,7 @@ func catchUpTurnSpans(
 	if err != nil || covered {
 		return err
 	}
-	// Re-read the cursor under the lifecycle gate in case it advanced since
-	// this workspace check began.
+	// Re-read the cursor in case it advanced since this workspace check began.
 	var cursor int64
 	if err := c.db.QueryRowContext(ctx, "SELECT events_cursor FROM members WHERE swarm_id = ? AND name = ?",
 		id, m.name).Scan(&cursor); err != nil {
@@ -77,7 +76,7 @@ func storeTurnEventPage(
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE members SET events_cursor = ?
+		_, err := tx.ExecContext(ctx, `UPDATE members SET events_cursor = MAX(events_cursor, ?)
 			WHERE swarm_id = ? AND name = ?`, cursor, id, name)
 		return err
 	})

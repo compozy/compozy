@@ -38,3 +38,15 @@ export interface PanelBlockHost {
 
 export const PanelBlockHostContext = createContext<PanelBlockHost | null>(null);
 export const PanelGraphViewContext = createContext<"graph" | "table" | null>(null);
+
+/**
+ * Where a block sits among sections: `depth` counts the enclosing sections, and `card` is true
+ * inside a notice card. A collapsed section at the tab root draws as a framed disclosure; a
+ * section inside a card draws as a quiet inline toggle.
+ */
+export interface PanelSectionPlacement {
+  depth: number;
+  card: boolean;
+}
+
+export const PanelSectionContext = createContext<PanelSectionPlacement>({ depth: 0, card: false });

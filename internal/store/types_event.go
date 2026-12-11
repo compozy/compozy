@@ -121,6 +121,7 @@ type EventQuery struct {
 	AgentName      string
 	TurnID         string
 	Since          time.Time
+	Until          time.Time // An exclusive upper timestamp bound.
 	Limit          int
 	AfterSequence  int64
 	BeforeSequence int64
@@ -138,7 +139,8 @@ func (q EventQuery) Validate() error {
 	if q.BeforeSequence < 0 {
 		return fmt.Errorf("store: invalid event before sequence %d", q.BeforeSequence)
 	}
-	if (q.AfterSequence > 0 || q.Forward) && q.BeforeSequence > 0 {
+	// An explicit forward read may bound both ends. Backward paging keeps one cursor.
+	if q.AfterSequence > 0 && q.BeforeSequence > 0 && !q.Forward {
 		return fmt.Errorf(
 			"store: event after sequence %d cannot be combined with before sequence %d",
 			q.AfterSequence,

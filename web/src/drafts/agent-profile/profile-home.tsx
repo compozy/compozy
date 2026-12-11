@@ -15,7 +15,7 @@ import { ActivitySection, PlanCard, RhythmSection } from "./profile-activity";
 import type { ProfileData, ProfilePlace } from "./profile-fixtures";
 import { ProfilePanels } from "./profile-panels";
 import { SetupPanel, type ProfilePanel } from "./profile-setup";
-import { FindingsPanel, RecentWork } from "./profile-work";
+import { AgentFindingsSection, RecentWork } from "./profile-work";
 import { AddPlace, WorkingNow } from "./where-it-works";
 
 const ORDER: AgentState[] = ["needs-you", "failed", "working", "paused"];
@@ -167,7 +167,7 @@ export function ProfileHome({
           )}
         </div>
         <aside className="flex min-w-0 flex-col gap-6">
-          <FindingsPanel data={data} />
+          <AgentFindingsSection data={data} />
           <RecentWork data={data} />
           {data.fresh ? null : <PlanCard />}
           <SetupPanel agent={data.agent} onOpen={setPanel} readOnly={data.readOnly} />

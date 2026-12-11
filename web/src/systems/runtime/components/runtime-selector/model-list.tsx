@@ -167,6 +167,8 @@ export interface ModelListProps {
   onToggleFavorite: (row: RuntimeGroupModel) => void;
   onCustomCommit: (id: string) => void;
   onStartExactEntry: () => void;
+  /** Several rows can be chosen at once (a filter); the runtime selector picks one. */
+  multiselectable?: boolean;
 }
 
 export function ModelList({
@@ -175,6 +177,7 @@ export function ModelList({
   listModel,
   highlightIndex,
   loading = false,
+  multiselectable = false,
   providerName,
   providerKind,
   onSelect,
@@ -215,6 +218,7 @@ export function ModelList({
           role={showsOptions ? "listbox" : "status"}
           id={listId}
           aria-label={showsOptions ? "Models" : undefined}
+          aria-multiselectable={showsOptions && multiselectable ? true : undefined}
           aria-live={showsOptions ? undefined : "polite"}
           data-testid="runtime-selector-list"
         >

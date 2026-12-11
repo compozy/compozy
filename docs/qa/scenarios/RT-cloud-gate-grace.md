@@ -21,4 +21,7 @@ qa_status: pending
    request. Verify that offline grace starts, its deadline survives a restart, and a signed
    enforce policy ends it. Confirm a fresh home remains gated after the same responses.
 
+7. Check the offline grace banner and the sign-in error during the Cloud outage.
+   Verify **Try again** is available and the UI offers no **Status** link.
+
 Use UT-134 and IT-112 for the related automated evidence.

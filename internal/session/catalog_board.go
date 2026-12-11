@@ -148,6 +148,9 @@ func automationRunCandidate(info *store.SessionInfo) (store.SessionAutomationRun
 }
 
 func (m *Manager) activeCatalogSnapshots(ctx context.Context, query ListQuery) ([]*Info, []string) {
+	if query.IncludeAncestors && query.AncestorScope == AncestorScopeThread {
+		query = query.threadAncestorQuery()
+	}
 	return m.activeCatalogSnapshotsWithSides(ctx, query, false)
 }
 
@@ -288,7 +291,7 @@ func catalogWorkspaceIDs(query ListQuery) []string {
 	if query.WorkspaceID != "" {
 		return []string{query.WorkspaceID}
 	}
-	return query.WorkspaceIDs
+	return query.CatalogWorkspaceIDs()
 }
 
 func (m *Manager) catalogDefaultBranches(ctx context.Context, query ListQuery) map[string][]string {

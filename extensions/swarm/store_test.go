@@ -2,13 +2,18 @@ package swarm
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/extensionassets"
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/pressly/goose/v3"
 )
 
@@ -21,6 +26,9 @@ func closeStore(t *testing.T, db *swarmStore) {
 
 func TestStoreMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should serialize one workspace's open independently of other workspaces", testStoreOpenScopes)
+	t.Run("Should retain shared assets and only expire completed swarms after the grace period", testFinishedRetention)
+	t.Run("Should signal a failed integrity check and stop members without a write", testReadOnlyStore)
 	t.Run("Should preserve legacy messages and cursors during the messaging upgrade", testMessageStoreUpgrade)
 	t.Run("Should migrate, reopen without loss and refuse an ahead schema without writing", func(t *testing.T) {
 		t.Parallel()
@@ -94,6 +102,185 @@ func TestStoreMigration(t *testing.T) {
 	})
 }
 
+func testFinishedRetention(t *testing.T) {
+	t.Parallel()
+	p, c, host := newTestSwarm(t)
+	old := startTestSwarm(t, p, c).SwarmID
+	c.workspaceRoot = t.TempDir()
+	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "shared.png"), 20, 20)
+	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "old-only.png"), 40, 40)
+	assets := newCaptureTestHost(t, &c, host)
+	requirePost(t, c, postInput{Text: "Old evidence", RequestID: "old-capture",
+		Captures: []captureInput{{Path: "shared.png"}, {Path: "old-only.png"}}})
+	var oldOnly, shared string
+	if err := c.db.QueryRowContext(t.Context(), `SELECT asset_id FROM captures WHERE swarm_id = ? ORDER BY rowid DESC LIMIT 1`, old).
+		Scan(&oldOnly); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	expired := now.AddDate(0, 0, -60).Format(time.RFC3339Nano)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = ? WHERE id = ?", expired, old)
+	active, err := p.start(t.Context(), c, startInput{RequestID: "new-retention", Objective: "Retained objective"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requirePost(
+		t,
+		c,
+		postInput{
+			Text:      "Current evidence",
+			RequestID: "shared-capture",
+			Captures:  []captureInput{{Path: "shared.png"}},
+		},
+	)
+	if err := c.db.QueryRowContext(t.Context(), "SELECT asset_id FROM captures WHERE swarm_id = ?", active.SwarmID).
+		Scan(&shared); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", expired)
+	if err := sweepFinishedSwarms(
+		t.Context(),
+		c.db,
+		now,
+	); err != nil ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms") != 2 {
+		t.Fatalf("disabled retention removed saved history: %v", err)
+	}
+	operator := c
+	operator.caller.Kind = callerHuman
+	if _, err := configure(
+		t.Context(),
+		operator,
+		settingsInput{Set: &settingsUpdate{FinishedRetentionDays: new(30)}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", now.Format(time.RFC3339Nano))
+	if err := sweepFinishedSwarms(
+		t.Context(),
+		c.db,
+		now,
+	); err != nil ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms") != 2 {
+		t.Fatalf("retention expired migrated history during its grace period: %v", err)
+	}
+	// Expiry may be revoked after candidate discovery, while cleanup waits
+	// for the capture lock. Revalidate the policy in the delete transaction.
+	applySQL(
+		t,
+		c.db,
+		"UPDATE swarm_retention_state SET started_at = ?",
+		now.AddDate(0, 0, -366).Format(time.RFC3339Nano),
+	)
+	for _, days := range []int{365, 0} {
+		cutoff := now.AddDate(0, 0, -30)
+		ids, err := expiredSwarmIDs(t.Context(), c.db, cutoff)
+		if err != nil || len(ids) != 1 || ids[0] != old {
+			t.Fatalf("expected an expiry candidate before changing the policy: %v, %v", ids, err)
+		}
+		if _, err := configure(t.Context(), operator, settingsInput{
+			Set: &settingsUpdate{FinishedRetentionDays: &days},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeFinishedSwarm(t.Context(), c.db, old, now); err != nil ||
+			number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE id = ?", old) != 1 {
+			t.Fatalf("stale expiry decision deleted history with policy %d: %v", days, err)
+		}
+	}
+	if _, err := configure(t.Context(), operator, settingsInput{
+		Set: &settingsUpdate{FinishedRetentionDays: new(30)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", expired)
+	if err := sweepFinishedSwarms(t.Context(), c.db, now); err != nil {
+		t.Fatal(err)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE state = 'open'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE swarm_id = ?", old) != 0 {
+		t.Fatal("retention preserved the expired history or discarded the active swarm")
+	}
+	if _, _, err := assets.scope.Read(oldOnly); !errors.Is(err, extensionassets.ErrNotFound) {
+		t.Fatalf("expired asset read = %v", err)
+	}
+	if _, _, err := assets.scope.Read(shared); err != nil {
+		t.Fatalf("shared asset read = %v", err)
+	}
+}
+
+func testReadOnlyStore(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	applySQL(t, c.db, "PRAGMA foreign_keys = OFF")
+	applySQL(t, c.db, "INSERT INTO groups VALUES ('missing-swarm', 'api', 'API', 0)")
+	applySQL(t, c.db, "PRAGMA foreign_keys = ON")
+	db, err := openStore(t.Context(), c.db.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeStore(t, db) })
+	c.db = db
+	got, err := status(t.Context(), c, statusInput{})
+	if err != nil || !got.ReadOnly || got.SwarmID != id {
+		t.Fatalf("read-only status = %+v, %v", got, err)
+	}
+	listed, err := list(t.Context(), c, listInput{})
+	if err != nil || !listed.ReadOnly || len(listed.Swarms) != 1 || !listed.Swarms[0].ReadOnly {
+		t.Fatalf("read-only list = %+v, %v", listed, err)
+	}
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	member := snapshot(id, "sess-api", roleMember, "api", activityWorking)
+	member.CreatedByExtension = true
+	setReconcileCatalog(t, host, lead, member)
+	stopped, err := stop(t.Context(), c, controlInput{})
+	if err != nil || !stopped.ReadOnly || !slices.Equal(stopped.Stopped, []string{"api"}) ||
+		!slices.Equal(host.retired, []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop}) {
+		t.Fatalf("read-only stop = %+v, %v, host = %v", stopped, err, host.retired)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE state = 'open'") != 1 {
+		t.Fatal("emergency stop changed the store")
+	}
+}
+
+func testStoreOpenScopes(t *testing.T) {
+	t.Parallel()
+	s := stores{paths: config.HomePaths{ExtensionDataRoot: t.TempDir()}, profile: "00000000000000000000000000"}
+	t.Cleanup(func() {
+		if err := s.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	unlock, err := s.opening.lock(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.open(t.Context(), "b")
+		done <- err
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	unlock()
+	if err != nil {
+		t.Fatalf("unrelated workspace open = %v", err)
+	}
+	first, err := s.open(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.open(ctx, "a")
+	if err != nil || again != first {
+		t.Fatalf("cached workspace handle differs: %v", err)
+	}
+}
+
 func testMessageStoreUpgrade(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -143,5 +330,9 @@ func testMessageStoreUpgrade(t *testing.T) {
 	if number(t, upgraded, `SELECT COUNT(*) FROM members WHERE name = 'lead' AND retire_step = 0
 		AND retire_reason IS NULL AND finish_member = 0`) != 1 {
 		t.Fatal("legacy roster row acquired a retirement journal")
+	}
+	if number(t, upgraded, `SELECT COUNT(*) FROM members WHERE name = 'lead' AND usage_baseline_tokens = 0
+		AND usage_baseline_cost IS NULL AND usage_baseline_currency = ''`) != 1 {
+		t.Fatal("legacy roster row lost its zero usage baseline")
 	}
 }

@@ -488,6 +488,24 @@ The Go SDK exposes `CreateChildSession`, `AnnotateSession`, and `ListAnnotatedSe
 `HostAPI`. The TypeScript equivalents are `host.sessions.createChild`,
 `host.sessions.annotate`, and `host.sessions.listAnnotated`.
 
+### Archive session processes
+
+Pass `processes: "terminate"` to `sessions/archive` to terminate process
+trees owned by a stopped child the calling extension created in this
+workspace and profile. Provenance must identify the calling extension as
+the creator. Other targets return `processes_not_owned`. Hosts without process
+inspection return `processes_unsupported`. Omitting the option or passing
+`"keep"` preserves archive behavior and its existing permissions. If cleanup
+fails after the archive commits, retry the same request to finish cleanup.
+The Go SDK accepts `contracts.SessionArchiveParams` with
+`HostAPI.Request(ctx, sdk.HostAPIMethodSessionsArchive, ...)` or the generated
+`HostAPISessionsArchiveWithProcessesContract`. The original
+`HostAPISessionsArchiveContract` still accepts `SessionTargetParams` for the
+compatibility release. Migrate to the extended symbol before v0.9.0. TypeScript
+accepts the option as `host.sessions.archive({ workspace_id, session_id, processes: "terminate" })`. A failed ownership capture before Stop returns
+`processes_capture_incomplete` on a later termination request. The extension
+can still request plain archive and surface the cleanup warning.
+
 ### Paged collection results
 
 These methods return bounded envelopes, not bare arrays. Continue with the cursor from the envelope
@@ -579,6 +597,16 @@ exact group key. The host returns one `{ session_id, usage }` row per match in t
 acting profile, including archived sessions. Each row uses the same usage fields
 as `sessions/usage`. A row without reported total tokens leaves `total_tokens`
 absent and sets the summary's `complete` flag to false. A reported zero is complete.
+
+To read historical usage, include `windows: [{ session_id, from, to }]`. The
+timestamps are RFC 3339. The host uses each durable `Done` event's timestamp to
+select turns from `from` inclusive to `to` exclusive. It looks up their receipts
+by turn ID in the acting workspace and profile. The bounded response reports tokens
+and turns. It sets `complete: false` when a completed turn has no receipt, a receipt
+lacks token counts, or the session event history is unavailable. An explicitly
+reported zero still counts as known. A local cancellation or a Goal command
+response without usage evidence never gets a receipt, so it does not count as a turn.
+Omitting `windows` keeps the lifetime summary.
 
 Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.
 

@@ -83,3 +83,21 @@ export const Error: Story = {
   },
   render: () => <StorybookWorkspaceSetup />,
 };
+
+export const CloudUnavailable: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/settings/account"),
+    ...storybookMswParameters({
+      settings: [
+        http.get("/api/account/devices", () =>
+          HttpResponse.json(
+            { code: "account_cloud_unreachable", error: "Can't reach Compozy Cloud." },
+            { status: 503 }
+          )
+        ),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};

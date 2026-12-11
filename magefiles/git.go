@@ -11,7 +11,6 @@ import (
 )
 
 func gitShowFile(ctx context.Context, repoDir string, ref string, path string) (string, bool, error) {
-	//nolint:gosec // Trusted repository inputs are passed as separate Git arguments, without a shell.
 	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "show", ref+":"+path)
 	output, err := cmd.CombinedOutput()
 	if err == nil {

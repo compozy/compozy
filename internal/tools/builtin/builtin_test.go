@@ -145,6 +145,47 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
+	t.Run("Should enforce the session list facet input contract", func(t *testing.T) {
+		t.Parallel()
+		descriptor := descriptors[toolspkg.ToolIDSessionList]
+		schema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+		for _, tc := range []struct {
+			name, input string
+			matchesKind func(jsonschema.ErrorKind) bool
+		}{
+			{"Should accept the legacy agent selector", `{"agent":"reviewer"}`, nil},
+			{"Should accept repeatable agents", `{"agents":["reviewer","coder"]}`, nil},
+			{"Should reject both agent selectors", `{"agent":"","agents":["reviewer"]}`, validationErrorKindIsNot},
+			{"Should accept exact and provider-wide models", `{"model":["codex/*","claude/opus","openrouter/vendor/model"]}`, nil},
+			{"Should reject a bare provider", `{"model":["codex"]}`, validationErrorKindIsPattern},
+			{"Should reject a partial model wildcard", `{"model":["codex/gpt-*"]}`, validationErrorKindIsPattern},
+			{
+				"Should reject the aggregate project match parameter",
+				`{"workspace":"ws-a","workspace_match":"is_not"}`,
+				validationErrorKindIsAdditionalProperties,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var input any
+				if err := json.Unmarshal([]byte(tc.input), &input); err != nil {
+					t.Fatal(err)
+				}
+				err := schema.Validate(input)
+				if tc.matchesKind == nil {
+					if err != nil {
+						t.Fatalf("Validate(%s) = %v, want nil", tc.input, err)
+					}
+					return
+				}
+				validationErr, ok := errors.AsType[*jsonschema.ValidationError](err)
+				if !ok || !validationErrorContainsKind(validationErr, tc.matchesKind) {
+					t.Fatalf("Validate(%s) = %v, want the expected schema violation", tc.input, err)
+				}
+			})
+		}
+	})
+
 	t.Run("Should expose exactly the MVP native tool scope", func(t *testing.T) {
 		t.Parallel()
 
@@ -2375,6 +2416,11 @@ func validationErrorKindIsRequired(errorKind jsonschema.ErrorKind) bool {
 
 func validationErrorKindIsMinLength(errorKind jsonschema.ErrorKind) bool {
 	_, ok := errorKind.(*jsonschemakind.MinLength)
+	return ok
+}
+
+func validationErrorKindIsPattern(errorKind jsonschema.ErrorKind) bool {
+	_, ok := errorKind.(*jsonschemakind.Pattern)
 	return ok
 }
 

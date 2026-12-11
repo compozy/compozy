@@ -5,6 +5,7 @@ import { DropdownMenuSeparator } from "../dropdown-menu";
 import { Input } from "../input";
 import { Kbd } from "../kbd";
 import type { FilterFieldConfig } from "./filter-types";
+import { fieldOpensSubmenu } from "./hooks/filter-helpers";
 import type { FilterI18nConfig } from "./hooks/use-filter-context";
 import type { FiltersMenuAction } from "./hooks/use-filters";
 
@@ -88,10 +89,7 @@ function FiltersMenuSearchInput<T = unknown>({
               rootHighlightedIndex >= 0
             ) {
               const field = filteredFields[rootHighlightedIndex];
-              const hasSubMenu =
-                field &&
-                (field.type === "select" || field.type === "multiselect") &&
-                field.options?.length;
+              const hasSubMenu = fieldOpensSubmenu(field);
 
               if (event.key === "ArrowRight" && hasSubMenu) {
                 event.preventDefault();
@@ -107,10 +105,7 @@ function FiltersMenuSearchInput<T = unknown>({
               event.preventDefault();
               const field = filteredFields[rootHighlightedIndex];
               if (field.key) {
-                const hasSubMenu =
-                  (field.type === "select" || field.type === "multiselect") &&
-                  field.options?.length;
-                if (!hasSubMenu) addFilter(field.key);
+                if (!fieldOpensSubmenu(field)) addFilter(field.key);
                 else if (openSubMenu === field.key) {
                   setMenuState({ openSubMenu: null, activeMenu: "root" });
                 } else {

@@ -91,6 +91,11 @@ func (i sessionEventQueryInput) eventQuery(id toolspkg.ToolID) (store.EventQuery
 	default:
 		return store.EventQuery{}, nativeInputError(id, errors.New("archive must be active, archived, or all"))
 	}
+	if i.AfterSequence != nil && i.BeforeSequence > 0 {
+		return store.EventQuery{}, nativeInputError(
+			id, errors.New("after_sequence cannot be combined with before_sequence"),
+		)
+	}
 	query := store.EventQuery{
 		Type:           strings.TrimSpace(i.Type),
 		AgentName:      strings.TrimSpace(i.AgentName),

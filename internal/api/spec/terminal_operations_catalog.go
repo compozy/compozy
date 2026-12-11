@@ -63,7 +63,7 @@ func terminalCreateOperation(transports []Transport, workspace ParameterSpec) Op
 		withProfileSelector(
 			workspace,
 			terminalClientIdentityHeaderParam(),
-			terminalClientWorkspaceHeaderParam(),
+			clientWorkspaceHeaderParam(),
 		),
 		contract.TerminalCreateRequest{},
 		[]ResponseSpec{
@@ -125,7 +125,7 @@ func terminalTicketOperation(transports []Transport, workspace, id ParameterSpec
 			workspace,
 			id,
 			terminalClientIdentityHeaderParam(),
-			terminalClientWorkspaceHeaderParam(),
+			clientWorkspaceHeaderParam(),
 		),
 		contract.TerminalAttachTicketRequest{},
 		[]ResponseSpec{

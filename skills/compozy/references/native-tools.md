@@ -665,6 +665,15 @@ session they carry, `only` returns just those, and `sort: "pinned"` requires `on
 operator's Pinned order (a new pin on top) and pages by pin, each page holding whole subtrees, so a
 pin with a large subtree returns all of it on its page. Only an active pin carries, and only within
 its own workspace and profile; an archived or parked pin still lists itself as pinned.
+Use `kind: ["root", "child", "subagent", "always_on"]`, `agents: ["reviewer", "coder"]`, or
+`model: ["codex/*", "claude/claude-sonnet-4-6"]` to match any selected value within each filter.
+Different filters combine with AND. Use `kind_match`, `agents_match`, and `model_match` with
+`"is_not"` to exclude selected values. Use either `agent` or `agents`. Model selectors match the
+effective `provider/model`, and `provider/*` matches any model of that provider. Use
+`include_ancestors: true, ancestor_scope: "thread"` to include scoped parents outside the page,
+even when filters hide them. Read `ancestors` alongside `sessions`. The total and cursor refer to
+the filtered session page.
+
 Rows report `pinned_at` only for the pinned session itself. Pinning has no native tool: use
 `compozy session pin <id>` and `compozy session unpin <id>`; subagent sessions and always-on mains
 are refused. `compozy__session_reorder` with `pinned: true` orders the Pinned section: the listed

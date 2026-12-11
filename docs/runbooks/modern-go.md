@@ -2,8 +2,9 @@
 
 ## Checked modules
 
-`make go-lint` runs the root source policy and golangci-lint v2.13.1 using the
-repository `.golangci.yml`. `make lint` and the CI Go lint job call that same lane.
+`make go-lint` runs the root source policy and vxlint (vxc v0.4.0) using the
+repository `vxc.yml`. `make lint` and the CI Go lint job call that same lane.
+`make fmt` and `make fmt-check` run vxfmt with the `fmt:` section of the same file.
 An unset `COMPOZY_GO_LINT_SCOPES`, or `./...`, checks every row below.
 The Mage suite compares the dispatch list with tracked nested `go.mod` files,
 so adding a module requires updating lint coverage.
@@ -43,18 +44,26 @@ COMPOZY_GO_LINT_SCOPES='./magefiles/...' mise exec -- make go-lint
 Scopes are space-separated repository-relative package patterns. A nested-module
 scope is translated to a pattern relative to that module. A root package scope
 stays narrow; a recursive ancestor also selects supported modules below it.
+vxlint reads one directory tree per run, so each scope is one run, and both
+`./x` and `./x/...` lint the tree rooted at `./x`.
 Root scopes run both the full default-tag lint set and an `integration`-tag pass
-restricted to `modernize,forbidigo,depguard,copyloopvar` with `--enable-only`.
+restricted to `import-policy` (depguard) and the typed `modernize,forbidigo,copyloopvar`
+with `-rules` and `-typed`.
 This includes integration-tagged tests and `scripts/gate_integration_test.go`
 when their root scopes are selected; default `./...` covers them in CI.
 Nested modules and Mage retain their existing tag sets (no integration-only
 source files exist there). The first failing pass returns a nonzero exit status.
 
-`COMPOZY_GO_LINT_CONCURRENCY` applies to each sequential invocation. The existing
-cache override remains supported, including relative paths resolved from the
-repository root. `COMPOZY_GO_LINT_FORMATTERS=run` checks formatters with each
-module; `split` checks changed Go files across module boundaries before analysis.
-The default is `run` in CI and `split` locally.
+`COMPOZY_GO_LINT_CONCURRENCY` sets the vxlint workers of each sequential invocation.
+`COMPOZY_GO_LINT_CACHE` sets an isolated vxlint cache directory. Relative paths
+resolve from the repository root. When it is unset, vxlint uses its shared user
+cache. Before analysis, `make go-lint` runs one `vxfmt -check` on the trees of
+the selected scopes. vxfmt skips `testdata` directories below a root, so each
+`testdata` tree is an explicit root. `make fmt` and `make fmt-check` use the
+repository root and every `testdata` tree. All three formatters (gofmt, goimports,
+golines) apply to `testdata` Go files. A fixture that needs exact bytes must be a
+generated file or use a different file extension.
+A root is checked once: `make go-lint` drops a root that another root reaches.
 
 `bash scripts/gate.sh plan` reports the selected commands. SDK Go changes select
 module lint and race tests. Go source, `go.mod`, and `go.sum` changes under SDK
@@ -69,8 +78,8 @@ those heavy E2E journeys remain owned by CI. Mage changes select tagged lint plu
 Mage/script tests. Each module lane keeps its own content-keyed evidence record. When root lint
 uses `./...`, module/Mage lint records reference its current passing log instead
 of rerunning lint. Module race tests and fixture build/vet still run.
-CI classifies nested module manifests as backend changes, and its lint cache key
-includes every module manifest and sum file.
+CI classifies nested module manifests as backend changes, and its vxc cache key
+includes every module manifest and sum file, `vxc.yml` and the ISO week.
 
 ## Rule enforcement map
 
@@ -78,8 +87,9 @@ The version-pinned CLI returns 54 IDs for Go 1.27.1 and 48 for Go 1.26.4.
 The first six rows below are root-only. The map is based on the installed binary's
 `go version -m` output (`golang.org/x/tools v0.49.0`) and that version's
 [modernize suite](https://pkg.go.dev/golang.org/x/tools@v0.49.0/go/analysis/passes/modernize).
-The golangci adapter uses `modernize.Suite`, not every analyzer exported by that
-package: `bloop` and `fmtappendf` exist but are explicitly omitted upstream.
+vxlint runs the `modernize.Suite` analyzers at the `golang.org/x/tools` version
+golangci-lint v2.15.0 pinned, not every analyzer exported by that package:
+`bloop` and `fmtappendf` exist but are explicitly omitted upstream.
 `stditerators` handles standard-library Len/At APIs, not arbitrary collection loops.
 
 “Review” means no complete mechanical check: the reviewer must establish lifetime,
@@ -138,7 +148,7 @@ their generators and drift gates retain ownership.
 | `context_cancel_cause` | Review: observable cancellation causes |
 | `fmt_appendf` | Review: upstream intentionally omits `fmtappendf` from its default suite |
 | `atomic_types` | modernize `atomictypes`; review layout and ownership |
-| `any` | modernize `any`; gofmt rewrite rule |
+| `any` | modernize `any`; vxfmt gofmt rewrite rule |
 | `bytes_cut` | modernize `stringscut` also handles bytes |
 | `strings_cut` | modernize `stringscut` |
 | `errors_is` | Review: wrapped matching versus intentional identity comparisons |

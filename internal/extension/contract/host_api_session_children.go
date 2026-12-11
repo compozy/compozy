@@ -66,6 +66,7 @@ type AnnotatedSessionSummary struct {
 	Annotation         apicontract.SessionAnnotationPayload `json:"annotation"`
 	Activity           string                               `json:"activity"`
 	Archived           bool                                 `json:"archived"`
+	Later              bool                                 `json:"later,omitempty"`
 	Released           bool                                 `json:"released"`
 	Pending            SessionAnnotationPending             `json:"pending"`
 	CreatedByExtension bool                                 `json:"created_by_extension,omitempty"`
