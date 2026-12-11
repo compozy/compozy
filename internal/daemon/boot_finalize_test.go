@@ -27,11 +27,12 @@ func TestSkillsRegistryConfigKeepsProfileSkillsScoped(t *testing.T) {
 	writeDaemonSkill(t, homePaths.SkillsDir, "review", "Disabled only by pv1")
 
 	d := newTestDaemon(t, homePaths, nil)
-
-	registryConfig, err := d.skillsRegistryConfig()
+	base, err := compozyconfig.LoadForHome(homePaths)
 	if err != nil {
-		t.Fatalf("skillsRegistryConfig() error = %v", err)
+		t.Fatalf("LoadForHome() error = %v", err)
 	}
+
+	registryConfig := d.skillsRegistryConfig(&base)
 	if got, want := registryConfig.DisabledSkills, []string{"global-only"}; !slices.Equal(got, want) {
 		t.Fatalf("skillsRegistryConfig() DisabledSkills = %#v, want the profile-free base %#v", got, want)
 	}

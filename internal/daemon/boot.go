@@ -65,6 +65,9 @@ type bootState struct {
 	agentInstances      *core.AgentInstanceAPI
 	subagents           session.SubagentService
 	cfg                 compozyconfig.Config
+	// profileFreeCfg is the boot config before the remembered profile layer. The shared skills
+	// registry reads this base so one profile cannot disable skills for another.
+	profileFreeCfg      compozyconfig.Config
 	logger              *slog.Logger
 	closeLogger         func() error
 	lock                *Lock
@@ -333,10 +336,7 @@ func (d *Daemon) bootSkillsPromptProvider(
 	ctx context.Context,
 	state *bootState,
 ) (session.PromptProvider, error) {
-	skillsCfg, err := d.skillsRegistryConfig()
-	if err != nil {
-		return nil, err
-	}
+	skillsCfg := d.skillsRegistryConfig(&state.profileFreeCfg)
 	state.skillsRegistry = skills.NewRegistry(
 		skillsCfg,
 		skills.WithLogger(state.logger),

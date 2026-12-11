@@ -17,6 +17,7 @@ type daemonSettingsRuntimeApplier struct {
 func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	ctx context.Context,
 	snap *compozyconfig.Config,
+	base *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
 	if a.daemon == nil || a.state == nil || snap == nil {
 		return nil
@@ -44,7 +45,7 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if failure := a.applyAttentionConfigChange(&previous, &next); failure != nil {
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, []settingspkg.ApplyFailure{*failure})
 	}
-	if failures := a.applySkillSourceConfigChange(ctx, &previous, &next); len(failures) > 0 {
+	if failures := a.applySkillSourceConfigChange(ctx, &previous, &next, base); len(failures) > 0 {
 		if rollback := a.applyAttentionConfigChange(&next, &previous); rollback != nil {
 			failures = append(failures, *rollback)
 		}

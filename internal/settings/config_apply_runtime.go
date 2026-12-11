@@ -42,7 +42,7 @@ func (s *service) persistRuntimeApply(
 	}
 	if plan.applied && !noChanges {
 		plan.partialFailures = s.reconcileRuntimeConfig(
-			ctx, &projection.reconciled, configLifecycle, plan.generation,
+			ctx, &projection.reconciled, &projection.global, configLifecycle, plan.generation,
 		)
 		if len(plan.partialFailures) > 0 {
 			plan.status = lifecycle.StatusFailed
@@ -118,6 +118,7 @@ func diagnosticsFromApplyFailures(
 func (s *service) reconcileRuntimeConfig(
 	ctx context.Context,
 	desired *compozyconfig.Config,
+	base *compozyconfig.Config,
 	configLifecycle lifecycle.Lifecycle,
 	generation int64,
 ) []ApplyFailure {
@@ -125,7 +126,16 @@ func (s *service) reconcileRuntimeConfig(
 		return nil
 	}
 	snapshot := cloneActiveConfig(desired)
-	return s.runtimeApplier.ApplyActiveConfig(skillspkg.WithConfigGeneration(ctx, generation), &snapshot)
+	var baseSnapshot *compozyconfig.Config
+	if base != nil {
+		cloned := cloneActiveConfig(base)
+		baseSnapshot = &cloned
+	}
+	return s.runtimeApplier.ApplyActiveConfig(
+		skillspkg.WithConfigGeneration(ctx, generation),
+		&snapshot,
+		baseSnapshot,
+	)
 }
 
 func requiresRuntimeReconcile(configLifecycle lifecycle.Lifecycle) bool {

@@ -22,6 +22,7 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	ctx context.Context,
 	previous *compozyconfig.Config,
 	next *compozyconfig.Config,
+	base *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
 	if a.state.skillsRegistry == nil || !skillSourceApplyRequired(ctx, previous, next) {
 		return nil
@@ -34,10 +35,7 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 		generation = a.state.skillsRegistry.ConfigGeneration() + 1
 		ctx = skillspkg.WithConfigGeneration(ctx, generation)
 	}
-	registryConfig, err := a.daemon.skillsRegistryConfig()
-	if err != nil {
-		return skillSourceApplyFailures(err)
-	}
+	registryConfig := a.daemon.skillsRegistryConfig(base)
 	needsPublication, err := a.state.skillsRegistry.ApplyConfigGeneration(
 		ctx,
 		generation,

@@ -53,7 +53,7 @@ func (c *failAfterInvalidationCatalog) Catalog(
 type runtimeApplierFunc func(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
 
 func (fn runtimeApplierFunc) ApplyActiveConfig(
-	ctx context.Context, snap *compozyconfig.Config,
+	ctx context.Context, snap *compozyconfig.Config, _ *compozyconfig.Config,
 ) []ApplyFailure {
 	return fn(ctx, snap)
 }

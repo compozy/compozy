@@ -1626,7 +1626,7 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 				next := previous
 				next.Agents.Heartbeat.TriageModels = map[string]string{acpmock.ProviderName: "fixed-model"}
 				applier := daemonSettingsRuntimeApplier{daemon: &Daemon{config: previous}, state: state}
-				if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
+				if failures := applier.ApplyActiveConfig(t.Context(), &next, &next); len(failures) != 0 {
 					t.Fatalf("apply failures=%+v", failures)
 				}
 			case "agent":

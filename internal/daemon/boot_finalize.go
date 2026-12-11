@@ -28,21 +28,17 @@ func (d *Daemon) bootFinalize(ctx context.Context, state *bootState) error {
 	return nil
 }
 
-// skillsRegistryConfig builds the shared skills registry from the profile-free base config.
+// skillsRegistryConfig builds the shared skills registry from a captured profile-free base config.
 //
 // The registry outlives one profile: its base disabled list is unioned into every workspace and
-// profile projection, so it must never carry the remembered profile's skills layer. A profile's
+// profile projection, so it must never carry a remembered profile's skills layer. A profile's
 // disabled skills reach only the scopes resolved under that profile, through the workspace/profile
-// config the resolver loads. Reading the base here instead of the profile-aware daemon snapshot
-// keeps one profile from disabling skills for every other profile and workspace.
-func (d *Daemon) skillsRegistryConfig() (skills.RegistryConfig, error) {
+// config the resolver loads. The base is passed in rather than loaded here so boot and every live
+// apply use the same captured generation instead of rereading the global file.
+func (d *Daemon) skillsRegistryConfig(base *compozyconfig.Config) skills.RegistryConfig {
 	cfg := compozyconfig.DefaultWithHome(d.homePaths)
-	if d.loadConfig != nil {
-		loaded, err := d.loadConfig()
-		if err != nil {
-			return skills.RegistryConfig{}, fmt.Errorf("daemon: load skills base config: %w", err)
-		}
-		cfg = loaded
+	if base != nil {
+		cfg = *base
 	}
 
 	return skills.RegistryConfig{
@@ -50,7 +46,7 @@ func (d *Daemon) skillsRegistryConfig() (skills.RegistryConfig, error) {
 		GlobalSkillRoots: compozyconfig.ResolveGlobalSkillRoots(&cfg.Skills, d.homePaths),
 		GlobalAgentsDir:  d.homePaths.AgentsDir,
 		DisabledSkills:   append([]string(nil), cfg.Skills.DisabledSkills...),
-	}, nil
+	}
 }
 
 func startSkillsWatcher(

@@ -169,8 +169,13 @@ type MCPCachedRuntimeProvider interface {
 
 // ConfigRuntimeApplier reconciles a validated config snapshot with daemon-owned runtime state.
 type ConfigRuntimeApplier interface {
-	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired config.
-	ApplyActiveConfig(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
+	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired
+	// config. base is the profile-free global layer captured for the same generation.
+	ApplyActiveConfig(
+		ctx context.Context,
+		snap *compozyconfig.Config,
+		base *compozyconfig.Config,
+	) []ApplyFailure
 }
 
 // ProviderSecretStore stores provider-bound secrets and returns redacted metadata.

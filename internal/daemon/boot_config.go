@@ -52,6 +52,7 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 	compozyconfig.RouteRetiredProviderWarnings(logger)
 	cfg.WarnRetiredProviderReferences()
 
+	state.profileFreeCfg = compozyconfig.CloneConfig(&cfg)
 	state.cfg = cfg
 	d.localComputers.Store(new(cfg.Computers))
 	state.logger = logger
