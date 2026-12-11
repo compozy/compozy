@@ -175,7 +175,15 @@ func (m *Manager) CatalogStatus(ctx context.Context, id string) (*Info, error) {
 		return nil, err
 	}
 	durable, durableErr := m.durableSessionInfoForLifecycleTransition(ctx, id)
-	if durableErr != nil || durable == nil || durable.State != StateOrphaned {
+	if durableErr != nil {
+		// A catalog read failure is not a missing session: reporting it as
+		// ErrSessionNotFound would hide an existing orphaned row behind a 404.
+		if errors.Is(durableErr, ErrSessionNotFound) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("session: read orphaned catalog row %q: %w", id, durableErr)
+	}
+	if durable == nil || durable.State != StateOrphaned {
 		return nil, err
 	}
 	return durable, nil

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -122,6 +123,29 @@ func TestCatalogStatusResolvesOrphanedCatalogRow(t *testing.T) {
 	if _, err := h.manager.CatalogStatus(t.Context(), "sess-unknown"); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("CatalogStatus(unknown) error = %v, want ErrSessionNotFound", err)
 	}
+}
+
+func TestCatalogStatusPropagatesCatalogReadFailure(t *testing.T) {
+	// Invariant: a catalog read failure is not a missing session, so the detail
+	// route must not answer 404 for a row the catalog could not be read for.
+	// Owner: AC-2; canonical suite: orphaned session sweep.
+	t.Run("Should report the catalog failure instead of a missing session", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newOrphanSweepCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		catalog.putOrphan(orphanSessionID)
+		failure := errors.New("catalog read unavailable")
+		catalog.listErr = failure
+
+		_, err := h.manager.CatalogStatus(t.Context(), orphanSessionID)
+		if !errors.Is(err, failure) {
+			t.Fatalf("CatalogStatus() error = %v, want the catalog failure", err)
+		}
+		if errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("CatalogStatus() error = %v, want no missing-session result", err)
+		}
+	})
 }
 
 func TestDeleteOrphanedCatalogRow(t *testing.T) {
@@ -283,11 +307,13 @@ func subagentParentLockHeld(service *subagentService, parent string) bool {
 	if lock == nil {
 		return false
 	}
-	if lock.mu.TryLock() {
-		lock.mu.Unlock()
+	select {
+	case <-lock.token:
+		lock.token <- struct{}{}
 		return false
+	default:
+		return true
 	}
-	return true
 }
 
 // gatedSubagentStore snapshots the parent's rows and then pauses before the
@@ -519,6 +545,37 @@ func TestDeletePreparedSessionHoldsSubagentLockAcrossExport(t *testing.T) {
 	})
 }
 
+func TestDeleteReturnsWhenSubagentFinalizationLockIsCanceled(t *testing.T) {
+	// Invariant: a delete that waits for the parent finalization lock honors the
+	// caller's cancellation instead of blocking until the holder is done.
+	// Owner: deletion stability; canonical suite: orphaned session sweep.
+	t.Run("Should abort the delete without exporting when the lock wait is canceled", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newOrphanSweepCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		service, db, _ := newSubagentTestService(t)
+		h.manager.SetSubagentService(service)
+		catalog.putOrphan(orphanSessionID)
+
+		held := service.lock(orphanSessionID)
+		t.Cleanup(held)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := h.manager.Delete(ctx, orphanSessionID)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Delete() error = %v, want the cancellation", err)
+		}
+		if !catalog.has(orphanSessionID) {
+			t.Fatal("Delete() removed the catalog row after the lock wait was canceled")
+		}
+		if len(db.rows) != 0 {
+			t.Fatalf("subagent rows = %d, want no export after the cancellation", len(db.rows))
+		}
+	})
+}
+
 func TestRecoverPendingStopsSkipsMissingSessionDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -533,4 +590,48 @@ func TestRecoverPendingStopsSkipsMissingSessionDirectory(t *testing.T) {
 	if _, ok := h.manager.Get(orphanSessionID); ok {
 		t.Fatal("recovery started a session without a directory")
 	}
+}
+
+func TestGetSessionHealthReadsOrphanedCatalogRow(t *testing.T) {
+	// Invariant: a residual catalog row keeps a readable health row, so the
+	// session detail can show it instead of answering 404. Owner: AC-2;
+	// canonical suite: orphaned session sweep.
+	t.Run("Should derive health from the catalog row when the directory is gone", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newOrphanSweepCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		catalog.putOrphan(orphanSessionID)
+
+		health, err := h.manager.GetSessionHealth(t.Context(), orphanSessionID)
+		if err != nil {
+			t.Fatalf("GetSessionHealth() error = %v, want the orphaned row to stay readable", err)
+		}
+		if health.SessionID != orphanSessionID {
+			t.Fatalf("health.SessionID = %q, want %q", health.SessionID, orphanSessionID)
+		}
+		if health.WorkspaceID != h.workspaceID {
+			t.Fatalf("health.WorkspaceID = %q, want %q", health.WorkspaceID, h.workspaceID)
+		}
+		if health.State != heartbeat.SessionHealthStateDetached {
+			t.Fatalf("health.State = %q, want %q", health.State, heartbeat.SessionHealthStateDetached)
+		}
+		if health.Health != heartbeat.SessionHealthUnknown {
+			t.Fatalf("health.Health = %q, want %q", health.Health, heartbeat.SessionHealthUnknown)
+		}
+		if health.EligibleForWake || health.Attachable || health.ActivePrompt {
+			t.Fatalf("health = %#v, want a residual row that can never be woken or attached", health)
+		}
+	})
+
+	t.Run("Should still report a missing session that no catalog row owns", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newOrphanSweepCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+
+		if _, err := h.manager.GetSessionHealth(t.Context(), "sess-unknown"); !errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("GetSessionHealth() error = %v, want ErrSessionNotFound", err)
+		}
+	})
 }
