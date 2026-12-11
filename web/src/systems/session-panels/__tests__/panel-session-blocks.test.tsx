@@ -25,6 +25,7 @@ import type {
 } from "@/systems/session/types";
 
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock } from "../types";
@@ -181,6 +182,99 @@ describe("list block session-bound rows [UT-045]", () => {
 
     await userEvent.click(within(row).getByTestId("panel-list-row-api-open"));
     expect(openSession).toHaveBeenCalledWith("sess-api");
+  });
+
+  it("Should preview the focused member, inspect diagnostics and restore focus on return", async () => {
+    const user = userEvent.setup();
+    io.sessions.set("sess-api", live(session("sess-api")));
+    io.sessions.set("sess-web", live(session("sess-web", { badge: "failed" })));
+    const blocks: PanelBlock[] = [
+      {
+        type: "list",
+        id: "crew",
+        roster: true,
+        groups: [
+          {
+            title: "Working",
+            count: 1,
+            rows: [{ id: "api", title: "api", session_id: "sess-api" }],
+          },
+          {
+            title: "Failed",
+            count: 1,
+            rows: [
+              {
+                id: "web",
+                title: "web",
+                session_id: "sess-web",
+                subtitle: "Repair checkout",
+                detail: [{ type: "text", text: "Failed to read cart" }],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    render(<MemberRoster blocks={blocks} />, { wrapper: Providers });
+    await user.click(screen.getByLabelText("Grid view"));
+    const first = screen.getByRole("button", { name: "api: Working" });
+    await user.tab();
+    expect(first).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("button", { name: "web: Failed" })).toHaveFocus();
+    const preview = screen.getByRole("region", { name: "Member preview" });
+    expect(preview).toHaveTextContent("Repair checkout");
+    const inspect = within(preview).getByRole("button", { name: "Inspect" });
+    await user.click(inspect);
+    expect(screen.getByTestId("panel-list-row-web-detail")).toHaveTextContent(
+      "Failed to read cart"
+    );
+    const back = screen.getByRole("button", { name: "Members" });
+    expect(back).toHaveFocus();
+    await user.click(back);
+    expect(inspect).toHaveFocus();
+
+    const filters = screen.getByRole("group", { name: "Filter members by state" });
+    await user.click(within(filters).getByRole("button", { name: /^Failed/ }));
+    expect(screen.queryByRole("button", { name: "api: Working" })).toBeNull();
+    await user.click(screen.getByLabelText("List view"));
+    expect(screen.queryByTestId("panel-list-row-api")).toBeNull();
+    expect(screen.getByTestId("panel-list-row-web")).toBeVisible();
+    await user.click(within(filters).getByRole("button", { name: "All" }));
+    expect(screen.getByTestId("panel-list-row-api")).toBeVisible();
+  });
+
+  it("Should suppress identity, branch and inspection for unavailable grid sessions", async () => {
+    io.sessions.set(
+      "sess-other",
+      live(session("sess-other", { workspace_id: "ws-other", branch: "secret/branch" }))
+    );
+    const blocks: PanelBlock[] = [
+      {
+        type: "list",
+        id: "crew",
+        roster: true,
+        groups: [
+          {
+            title: "Working",
+            count: 1,
+            rows: [
+              {
+                id: "other",
+                title: "billing",
+                session_id: "sess-other",
+                subtitle: "Private assignment",
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    render(<MemberRoster blocks={blocks} />, { wrapper: Providers });
+    await userEvent.click(screen.getByLabelText("Grid view"));
+    expect(screen.getByRole("button", { name: "Session unavailable" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Inspect" })).toBeNull();
+    expect(screen.queryByText(/billing|secret\/branch|Private assignment/)).toBeNull();
   });
 
   it("Should show a deleted session as no longer existing with no Open control", () => {

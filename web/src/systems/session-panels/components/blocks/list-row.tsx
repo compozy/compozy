@@ -1,4 +1,4 @@
-import { AgentAvatar, Button, cn, DropdownMenuItem, TreeBranch, TreeBranchNode } from "@compozy/ui";
+import { Button, cn, DropdownMenuItem, TreeBranch, TreeBranchNode } from "@compozy/ui";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -13,6 +13,7 @@ import type { PanelAction, PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { usePanelListRow } from "../../hooks/use-panel-list-row";
+import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelBlockDialog } from "./panel-block-dialog";
 import {
   DeletedSessionRow,
@@ -60,17 +61,7 @@ function RowLeading({
   depth: number;
 }) {
   if (bound) {
-    // Member identity is the avatar by name; the state mark sits beside the title.
-    return (
-      <AgentAvatar
-        appearance={{ avatar: "generated", seed: row.title }}
-        className="shrink-0"
-        label={row.title}
-        quietIdle
-        size={depth > 0 ? 20 : 24}
-        state="idle"
-      />
-    );
+    return <PanelMemberAvatar name={row.title} size={depth > 0 ? 24 : 30} />;
   }
   if (hasDetail) {
     const Chevron = detailOpen ? ChevronDown : ChevronRight;
@@ -164,7 +155,7 @@ function RowTrail({
 }) {
   const actions = row.actions ?? [];
   if (!openSession && actions.length === 0 && !hasDetail && !dialogs.length) return null;
-  const showDetailsToggle = actions.length === 0 && hasDetail;
+  const showDetailsToggle = hasDetail && (actions.length === 0 || dialogs.length > 0);
   return (
     <div className="flex shrink-0 items-center gap-1 self-center">
       {openSession ? (
@@ -184,11 +175,21 @@ function RowTrail({
         <Button
           aria-label={`${detailOpen ? "Hide" : "Show"} details for ${row.title}`}
           onClick={onToggleDetail}
-          size="xs"
+          size={dialogs.length ? "icon-xs" : "xs"}
           type="button"
           variant="quiet"
         >
-          {detailOpen ? "Hide" : "Details"}
+          {dialogs.length ? (
+            detailOpen ? (
+              <ChevronDown aria-hidden="true" />
+            ) : (
+              <ChevronRight aria-hidden="true" />
+            )
+          ) : detailOpen ? (
+            "Hide"
+          ) : (
+            "Details"
+          )}
         </Button>
       ) : null}
     </div>
@@ -282,10 +283,20 @@ function ListRowFrame({
       data-session-access={deleted ? "deleted" : undefined}
       data-testid={`panel-list-row-${row.id}`}
     >
-      <div className={cn(SUBAGENT_ROSTER_ROW_FRAME, "min-h-10 items-center pl-2")}>
+      <div
+        className={cn(
+          SUBAGENT_ROSTER_ROW_FRAME,
+          "min-h-10 items-center pl-2",
+          bound && "gap-x-1 py-1.5 pr-1",
+          onInspect && children.length > 0 && "grid-cols-[minmax(0,1fr)_auto_auto]"
+        )}
+      >
         <button
           aria-expanded={hasDetail && !onInspect ? state.detailOpen : undefined}
-          className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default"
+          className={cn(
+            "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
+            bound && "items-start py-2"
+          )}
           disabled={!hasDetail}
           onClick={state.toggleDetail}
           type="button"
@@ -318,7 +329,7 @@ function ListRowFrame({
       </div>
       {showDetail ? (
         <div
-          className="mt-1 mb-1 ml-2 flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-canvas-soft p-2.5"
+          className="my-2 ml-2 flex min-w-0 flex-col gap-3 border-l border-line-strong px-3 py-1"
           data-testid={`panel-list-row-${row.id}-detail`}
         >
           {state.renderBlocks(details)}
