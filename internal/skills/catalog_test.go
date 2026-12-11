@@ -144,7 +144,10 @@ func TestBuildCatalogWithinBudgetPreservesEverySkillIdentityAndStructure(t *test
 				t.Parallel()
 
 				input := []*Skill{
-					{Enabled: true, Meta: SkillMeta{Name: "&", Description: strings.Repeat("&", catalogDescriptionLimit)}},
+					{
+						Enabled: true,
+						Meta:    SkillMeta{Name: "&", Description: strings.Repeat("&", catalogDescriptionLimit)},
+					},
 					{Enabled: true, Meta: SkillMeta{Name: `"`, Description: "a<b>c"}},
 				}
 				full := test.unbounded(input)
