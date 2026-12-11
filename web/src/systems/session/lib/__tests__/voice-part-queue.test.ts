@@ -80,10 +80,17 @@ describe("voice dictation part filter", () => {
     expect(partWorthSending(partAt(1, true, false), 10, 10_500)).toBe(false);
   });
 
-  it("Should drop a tail too short for a word even when it made a sound", () => {
+  it("Should drop a tail begun at a pause too short for a word even when it made a sound", () => {
     // A 0.2 s tail with a click came back from Whisper as "Thank you." in an operator walk.
-    expect(partWorthSending(partAt(1, true, true), 10, 10_200)).toBe(false);
-    expect(partWorthSending(partAt(0, true, true), 10, 10_200)).toBe(true);
+    const afterPause = { ...partAt(1, true, true), startedInPause: true };
+    expect(partWorthSending(afterPause, 10, 10_200)).toBe(false);
+    expect(partWorthSending({ ...afterPause, index: 0 }, 10, 10_200)).toBe(true);
+  });
+
+  it("Should send a short tail with speech after a forced cut", () => {
+    // A cut at the length ceiling does not wait for a pause; the tail can end a word.
+    expect(partWorthSending(partAt(1, true, true), 10, 10_300)).toBe(true);
+    expect(partWorthSending(partAt(1, false, false), 10, 10_300)).toBe(false);
   });
 
   it("Should skip only parts that never rose above silence", () => {

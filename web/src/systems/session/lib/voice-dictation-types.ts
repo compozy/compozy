@@ -89,6 +89,12 @@ export interface Part {
   heard: boolean;
   /** Set when the part is close to the upload ceiling; the next level check cuts it. */
   cutNow: boolean;
+  /** Recorded time of the last failed cut; the next attempt waits a full part length from it. */
+  cutTriedAtMs: number;
+  /** The part began at a measured pause, so a very short last one holds no whole word. */
+  startedInPause: boolean;
+  /** The recorder reported an error, so capture may have ended before the operator stopped. */
+  captureFailed: boolean;
   /** True once a newer part took over while the operator kept recording. */
   replaced: boolean;
   /** Recorded time when a newer part took over. */

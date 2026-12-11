@@ -12,6 +12,7 @@ import {
 } from "../lib/voice-dictation-parts";
 import {
   DISCARD_UNDO_MS,
+  captureEndedNotice,
   FALLBACK_MICROPHONE_NOTICE,
   MAX_RECORDING_MS,
   MIN_RECORDING_MS,
@@ -86,17 +87,11 @@ export function useVoiceDictation({
   } = usePendingDiscard();
   // A discarded recorder may still fire `stop` after a new dictation began; it must not touch it.
   const discardedRef = useRef(new WeakSet<MediaRecorder>());
-  const callbacksRef = useRef({
-    onText,
-    onProgress,
-    onError,
-    onWarning,
-    onNotice,
-    onUntranscribed,
-  });
+  const callbacks = { onText, onProgress, onError, onWarning, onNotice, onUntranscribed };
+  const callbacksRef = useRef(callbacks);
   // The recorder callbacks outlive the render that created them; read the newest handlers.
   useLayoutEffect(() => {
-    callbacksRef.current = { onText, onProgress, onError, onWarning, onNotice, onUntranscribed };
+    callbacksRef.current = callbacks;
   });
 
   const resetDictationClock = useCallback(() => {
@@ -191,6 +186,7 @@ export function useVoiceDictation({
         const live = recorder.state === "recording";
         if (addChunk(part, event.data, live, maxBytes)) checkCutRef.current();
       };
+      recorder.onerror = () => (part.captureFailed = true);
       recorder.onstop = () => {
         const recording = new Blob(part.chunks, { type });
         if (part.replaced) {
@@ -227,17 +223,15 @@ export function useVoiceDictation({
           resetDictationClock();
           return;
         }
-        if (microphoneLostRef.current) {
-          callbacksRef.current.onNotice?.(
-            "The microphone disconnected. Transcribing what was recorded."
-          );
-        }
+        const ended = captureEndedNotice(microphoneLostRef.current, part);
+        if (ended !== null) callbacksRef.current.onNotice?.(ended);
         if (held === null) enterPhase("transcribing");
         partQueue().addPart(part, recording, recordedMsRef.current);
         partQueue().finish();
       };
       partRef.current = part;
       recorderRef.current = recorder;
+      return part;
     },
     [
       elapsedNow,
@@ -259,13 +253,16 @@ export function useVoiceDictation({
    */
   const cutPart = useCallback(
     (part: Part, media: MediaStream) => {
+      // After Finish the recorder is stopping: a new part would outlive it and record on.
+      if (finishingRef.current !== null) return false;
+      const startedInPause = quietSinceRef.current !== null;
       quietSinceRef.current = null;
       const endedAtMs = elapsedNow();
       try {
-        beginPart(media);
+        beginPart(media).startedInPause = startedInPause;
       } catch {
         part.cutNow = false;
-        part.startedAtMs = endedAtMs;
+        part.cutTriedAtMs = endedAtMs;
         return false;
       }
       part.replaced = true;
@@ -280,7 +277,8 @@ export function useVoiceDictation({
   const watchLevel = useCallback(() => {
     const part = partRef.current;
     const media = streamRef.current;
-    if (part === null || media === null || phaseRef.current !== "recording") {
+    const live = phaseRef.current === "recording" && finishingRef.current === null;
+    if (part === null || media === null || !live) {
       quietSinceRef.current = null;
       return;
     }
@@ -295,7 +293,7 @@ export function useVoiceDictation({
     }
     const quietMs = quietSinceRef.current === null ? 0 : now - quietSinceRef.current;
     const atMax = elapsedNow() >= MAX_RECORDING_MS;
-    if (!atMax && !part.cutNow && !shouldCutPart(elapsedNow() - part.startedAtMs, quietMs)) return;
+    if (!atMax && !part.cutNow && !shouldCutPart(elapsedNow() - part.cutTriedAtMs, quietMs)) return;
     cutPart(part, media);
     if (!atMax) return;
     // At the limit what was said is transcribed now; the dictation waits paused, never finished.
@@ -387,6 +385,7 @@ export function useVoiceDictation({
         request: switchRequestRef,
         attempt: attemptRef,
         cancelled: cancelledRef,
+        finishing: finishingRef,
         showStream: setStream,
         watchTracks,
         cutPart,

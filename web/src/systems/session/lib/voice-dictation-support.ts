@@ -1,4 +1,5 @@
 import { VoiceTranscriptionError } from "../adapters/session-voice-api";
+import type { Part } from "./voice-dictation-types";
 
 /** Opus first: it is small and every speech-to-text endpoint accepts it; Safari records AAC. */
 const PREFERRED_RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
@@ -42,6 +43,14 @@ export function voiceRecordingSupported(): boolean {
     typeof navigator.mediaDevices?.getUserMedia === "function" &&
     typeof MediaRecorder !== "undefined"
   );
+}
+
+/** Why capture ended before the operator finished, or null when it did not. */
+export function captureEndedNotice(microphoneLost: boolean, part: Part): string | null {
+  if (microphoneLost) return "The microphone disconnected. Transcribing what was recorded.";
+  if (part.captureFailed)
+    return "Recording stopped early with an error. Transcribing what was recorded.";
+  return null;
 }
 
 export const FALLBACK_MICROPHONE_NOTICE =

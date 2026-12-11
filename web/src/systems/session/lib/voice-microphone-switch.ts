@@ -20,6 +20,8 @@ export interface MicrophoneSwitchTarget {
   attempt: Ref<number>;
   /** Set once the dictation was left, as when the composer unmounts. */
   cancelled: Ref<boolean>;
+  /** The recorder Finish is stopping; no new part may start once it is set. */
+  finishing: Ref<MediaRecorder | null>;
   showStream: (media: MediaStream) => void;
   watchTracks: (media: MediaStream) => void;
   /** False when the new part could not start; the current one then keeps recording. */
@@ -37,7 +39,9 @@ export async function switchMicrophone(
   id: string,
   target: MicrophoneSwitchTarget
 ): Promise<MicrophoneSwitchResult> {
-  const capturing = () => target.phase.current === "recording" || target.phase.current === "paused";
+  const capturing = () =>
+    (target.phase.current === "recording" || target.phase.current === "paused") &&
+    target.finishing.current === null;
   if (target.part.current === null || target.stream.current === null || !capturing()) {
     saveMicrophoneId(id);
     return id;

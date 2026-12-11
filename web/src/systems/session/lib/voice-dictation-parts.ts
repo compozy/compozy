@@ -141,6 +141,9 @@ export function newPart(
     // Stays false without Web Audio, so every part is sent when silence can't be measured.
     heard: false,
     cutNow: false,
+    cutTriedAtMs: startedAtMs,
+    startedInPause: false,
+    captureFailed: false,
     replaced: false,
     endedAtMs: 0,
   };
@@ -158,18 +161,19 @@ export function addChunk(part: Part, data: Blob, live: boolean, maxBytes: number
   return true;
 }
 
-/** A last part shorter than this is never sent: it starts in a pause and holds no whole word. */
+/** A last part shorter than this holds no whole word unless it carries on speech cut mid-way. */
 export const MIN_TAIL_MS = 500;
 
 /**
- * A part is skipped when it is empty, measurably silent, or the last part and too short for a
- * word; Whisper turns such a tail (a click, a breath) into "Thank you.". A part cut while recording
- * went on (a microphone switch can cut one early) and any part whose level could not be measured
- * are always sent.
+ * A part is skipped when it is empty, measurably silent, or a short last part that cannot hold a
+ * word: one begun at a pause, or one with no measured speech, such as the empty tail the time limit
+ * leaves. Whisper turns such a tail (a click, a breath) into "Thank you.". A short tail with speech
+ * after a forced cut can finish a word, so it is sent, as is a part cut while recording went on (a
+ * microphone switch can cut one early).
  */
 export function partWorthSending(part: Part, size: number, endedAtMs: number): boolean {
   const silent = part.heard && !part.voiced;
-  const tail = part.index > 0 && !part.replaced;
+  const tail = part.index > 0 && !part.replaced && (part.startedInPause || !part.voiced);
   const crumb = tail && endedAtMs - part.startedAtMs < MIN_TAIL_MS;
   return size > 0 && !silent && !crumb;
 }

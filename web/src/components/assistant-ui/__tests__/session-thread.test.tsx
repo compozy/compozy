@@ -8821,6 +8821,7 @@ describe("SessionThread composer dictation in parts", () => {
     mimeType = "audio/webm;codecs=opus";
     ondataavailable: ((event: { data: Blob }) => void) | null = null;
     onstop: (() => void) | null = null;
+    onerror: (() => void) | null = null;
     /** The recording's bytes name its microphone, so a test can tell the uploads apart. */
     private readonly source: string;
     constructor(stream?: MediaStream) {
@@ -8847,6 +8848,12 @@ describe("SessionThread composer dictation in parts", () => {
     requestData() {
       this.emitChunk();
     }
+    /** A capture failure: the browser reports `error`, then stops the recorder. */
+    fail() {
+      this.onerror?.();
+      this.state = "inactive";
+      this.onstop?.();
+    }
     stop() {
       this.state = "inactive";
       this.emitChunk();
@@ -8868,8 +8875,11 @@ describe("SessionThread composer dictation in parts", () => {
       .map(([input]) => input as Request);
     return Promise.all(
       requests.map(async request => {
-        const form = await request.clone().formData();
-        return (form.get("file") as Blob).text();
+        // Reads the raw multipart body: parsing it with formData() builds a File that the
+        // jsdom globals reject on some Node versions.
+        const body = await request.clone().text();
+        const file = /name="file"[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n([\s\S]*?)\r\n--/.exec(body);
+        return file?.[1] ?? "";
       })
     );
   }
@@ -9342,9 +9352,19 @@ describe("SessionThread composer dictation in parts", () => {
     await waitFor(() =>
       expect(requireComposerAui().composer.getState().text).toBe("Por favor, ditado final")
     );
+    expect(screen.getByTestId("composer-voice-button")).toBeInTheDocument();
+    // The transcript landed while the key is still down: its repeats stay out of the composer.
+    for (let i = 0; i < 3; i += 1) fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    expect(reachedComposer).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([input]) => getPathname(input).endsWith("/prompt"))).toBe(
       false
     );
+
+    // Once released, a fresh press reaches the composer again.
+    fireEvent.keyUp(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(reachedComposer).toHaveBeenCalledWith(false);
   });
 
   it("Should let Enter press a focused composer button while recording", async () => {
@@ -9371,6 +9391,76 @@ describe("SessionThread composer dictation in parts", () => {
       expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um inteira")
     );
     expect(transcriptionCalls(fetchMock)).toBe(1);
+  });
+
+  it("Should send a later part whose rollover failed, even when finished right after", async () => {
+    const { fetchMock, user } = await startDictation(["parte um", "parte dois inteira"]);
+    speakFor(29_000);
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+    );
+    failingStarts = 1;
+    speakFor(29_000);
+    speakFor(200);
+    // The failed rollover kept 29 s of speech in this part; it is not a short tail.
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe(
+        "Por favor, parte um parte dois inteira"
+      )
+    );
+    expect(transcriptionCalls(fetchMock)).toBe(2);
+  });
+
+  it("Should not start a new part from a microphone switch made after Finish", async () => {
+    stubTwoMicrophones(
+      async () =>
+        ({
+          getTracks: () => [{ label: "Headset Microphone", stop: vi.fn(), onended: null }],
+        }) as unknown as MediaStream
+    );
+    try {
+      const { fetchMock, user } = await startDictation(["ditado final"]);
+      speakFor(3_000);
+      deferredStops = [];
+      await user.click(screen.getByTestId("composer-voice-done"));
+      const finishing = recorder;
+      // The recorder has not delivered `stop` yet, so the picker is still on screen.
+      await chooseHeadset(user);
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(recorder).toBe(finishing);
+
+      const pending = deferredStops;
+      deferredStops = null;
+      act(() => {
+        for (const deliver of pending) deliver();
+      });
+      await waitFor(() =>
+        expect(requireComposerAui().composer.getState().text).toBe("Por favor, ditado final")
+      );
+      expect(screen.getByTestId("composer-voice-button")).toBeInTheDocument();
+      expect(transcriptionCalls(fetchMock)).toBe(1);
+    } finally {
+      window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);
+    }
+  });
+
+  it("Should say capture ended early when the recorder fails after earlier parts", async () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("toast");
+    await startDictation(["parte um"]);
+    speakFor(29_000);
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+    );
+    act(() => (recorder as unknown as { fail: () => void }).fail());
+
+    await waitFor(() => expect(screen.getByTestId("composer-voice-button")).toBeInTheDocument());
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um");
+    expect(info).toHaveBeenCalledWith(
+      "Recording stopped early with an error. Transcribing what was recorded."
+    );
   });
 
   it("Should not repeat shown text when switching to a blocked microphone", async () => {

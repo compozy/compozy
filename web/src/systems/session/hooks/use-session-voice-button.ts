@@ -208,6 +208,28 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
   }, [aui, cancelDictation, canUndoCancel, ownsDraft, readDraft, undoCancel]);
 
   const anchorRef = useRef<HTMLElement | null>(null);
+  // An Enter the dictation used stays its own until released: when the transcript lands first, the
+  // key's repeats must still not send the draft the operator has not read yet.
+  const heldEnterRef = useRef(false);
+  useEffect(() => {
+    const onRepeat = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || !event.repeat || !heldEnterRef.current) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const onRelease = (event: KeyboardEvent) => {
+      if (event.key === "Enter") heldEnterRef.current = false;
+    };
+    const onBlur = () => (heldEnterRef.current = false);
+    window.addEventListener("keydown", onRepeat, true);
+    window.addEventListener("keyup", onRelease, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onRepeat, true);
+      window.removeEventListener("keyup", onRelease, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
   useEffect(() => {
     if (phase === "idle") return;
     const capturing = phase === "recording" || phase === "paused";
@@ -225,6 +247,7 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
       if (!plain || event.isComposing) return;
       const enter = event.key === "Enter" && !event.shiftKey;
       if (enter && isControlTarget(event.target)) return;
+      if (enter && (capturing || phase === "failed")) heldEnterRef.current = true;
       if (enter && event.repeat) {
         // A held Enter finishes once; only a fresh press may send the draft afterwards.
         event.preventDefault();
