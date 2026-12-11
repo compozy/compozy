@@ -164,7 +164,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
   // Size containment keeps the virtual spacer out of that intrinsic measurement.
   return (
     <div
-      className="relative -mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 @min-[0px]/work-panel:min-h-auto"
+      className="relative -mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 [[data-panel-layout=feed]>&]:min-h-auto [[data-panel-layout=feed]>&_[data-slot=panel-feed-scroll]]:min-h-24 [[data-panel-layout=feed]>&_[data-slot=panel-feed-scroll]]:[contain:size]"
       data-slot="panel-feed-block"
     >
       <div inert={trace.origin !== null} className="flex min-h-0 flex-1 flex-col">
@@ -174,7 +174,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
         {rows.length === 0 ? (
           <FeedEmpty block={block} feed={feed} />
         ) : (
-          <div className="relative flex min-h-0 flex-1 @min-[0px]/work-panel:min-h-24 @min-[0px]/work-panel:[contain:size]">
+          <div className="relative flex min-h-0 flex-1" data-slot="panel-feed-scroll">
             <VirtualList
               aria-label="Feed"
               className="min-w-0 flex-1 px-3 py-2"

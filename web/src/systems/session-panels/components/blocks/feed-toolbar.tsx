@@ -166,7 +166,7 @@ function MemberChips({ feed }: { feed: PanelFeed }) {
           <Pill
             active={active}
             className={cn(
-              "max-w-40 gap-1.5 pl-1.5 hover:text-fg focus-visible:shadow-focus-inset",
+              "max-w-40 gap-1.5 ps-1.5 hover:text-fg focus-visible:shadow-focus-inset",
               active ? "text-fg-strong" : "bg-transparent text-muted-foreground"
             )}
             data-testid={`panel-feed-filter-${member.id}`}
@@ -239,9 +239,9 @@ export function PanelFeedToolbar({ feed }: { feed: PanelFeed }) {
       data-slot="panel-feed-toolbar"
     >
       {hasShortcuts && filters.members.length ? <MemberChips feed={feed} /> : null}
-      <div className="flex min-h-10 items-center gap-1 pr-3">
+      <div className="flex min-h-10 items-center gap-1 pe-3">
         {hasShortcuts ? (
-          <div className="min-w-0 flex-1 pl-3">
+          <div className="min-w-0 flex-1 ps-3">
             <KindShortcuts feed={feed} />
           </div>
         ) : filters.members.length ? (

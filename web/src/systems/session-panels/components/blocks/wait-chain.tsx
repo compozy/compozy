@@ -23,7 +23,7 @@ import { PanelSpanRun } from "./text-block";
 
 function WaitSource({ report }: { report: WaitReport }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 border-l-2 border-attn/50 pl-3">
+    <div className="flex min-w-0 flex-col gap-1 border-s-2 border-attn/50 ps-3">
       <div className="flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
         <span className="break-all font-medium text-fg-2">{report.name}</span> reported a wait
         {report.time && Number.isFinite(Date.parse(report.time)) ? (
@@ -59,7 +59,7 @@ function WaitPicker({
             <PanelMemberAvatar name={report.name} size={18} />
             <span className="truncate">{report.name}</span>
             {report.cycle.length ? (
-              <Repeat2 className="ml-auto text-attn" aria-label="Cycle" />
+              <Repeat2 className="ms-auto text-attn" aria-label="Cycle" />
             ) : null}
           </DropdownMenuItem>
         ))}
@@ -104,7 +104,7 @@ function WaitNeighbors({
       ) : null}
       {names.length === 0 ? (
         <span
-          className={cn("py-2 text-micro text-subtle", incoming && "@min-[32rem]/waits:text-right")}
+          className={cn("py-2 text-micro text-subtle", incoming && "@min-[32rem]/waits:text-end")}
         >
           None reported
         </span>
@@ -144,7 +144,7 @@ function WaitNeighbors({
             aria-label={`Follow ${name}`}
             type="button"
             onClick={() => follow(name)}
-            className="group my-0.5 flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line-soft bg-canvas-soft px-2 py-1 text-left text-meta font-medium text-fg outline-none hover:border-line-strong hover:bg-selected focus-visible:shadow-focus-ring"
+            className="group my-0.5 flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line-soft bg-canvas-soft px-2 py-1 text-start text-meta font-medium text-fg outline-none hover:border-line-strong hover:bg-selected focus-visible:shadow-focus-ring"
           >
             <PanelMemberAvatar name={name} size={18} />
             <span className="min-w-0 flex-1 truncate" title={name}>
@@ -295,12 +295,7 @@ export function WaitChain({
   const sessions = useSessionDetails(ids);
   if (
     sessions.length !== reports.length ||
-    sessions.some(
-      (read, i) =>
-        read.error ||
-        read.data?.id !== ids[i] ||
-        panelBoundSession(read, workspaceId).kind !== "live"
-    )
+    sessions.some((read, i) => panelBoundSession(read, workspaceId, ids[i]).kind !== "live")
   )
     return children;
   return <WaitExplorer reports={reports} />;
