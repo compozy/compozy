@@ -69,7 +69,13 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 	if err := config.ApplyProviderUsageProfile(r.home, profileName, &cfg); err != nil {
 		return nil, fmt.Errorf("provider usage: load profile layer: %w", err)
 	}
-	ids := config.ProviderInventoryIDs(&cfg)
+	return r.targetsForProfile(ctx, profileID, profileName, &cfg)
+}
+
+func (r *providerUsageResolver) targetsForProfile(
+	ctx context.Context, profileID, profileName string, cfg *config.Config,
+) ([]providerusage.Target, error) {
+	ids := config.ProviderInventoryIDs(cfg)
 	r.pruneUnresolvedWarnings(profileID, ids)
 	var envs usageRouteEnvs
 	targets := make([]providerusage.Target, 0, len(ids))
