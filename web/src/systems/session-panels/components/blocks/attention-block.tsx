@@ -16,16 +16,56 @@ import { PanelActionButton } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelSpanRun } from "./text-block";
 
+function ProgramItemOrigin({ item }: { item: PanelItem }) {
+  const { extensionName } = usePanelBlockHost();
+  return (
+    <span className="inline-flex items-center gap-1.5 text-micro text-subtle">
+      {item.author ? (
+        <AgentAvatar
+          appearance={{ avatar: "generated", seed: item.author }}
+          label={item.author}
+          quietIdle
+          size={18}
+          state="idle"
+        />
+      ) : null}
+      <span className="truncate">{item.author || extensionName}</span>
+      {item.since ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <Time className="shrink-0" iso={item.since} />
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function ProgramItemActions({ item, inline }: { item: PanelItem; inline: boolean }) {
+  const actions = item.actions ?? [];
+  if (actions.length === 0 && !item.spans?.length) return null;
+  return (
+    <Dock.Actions
+      className={cn(
+        "flex-wrap justify-end border-t border-line pt-2.5",
+        inline && "@min-[32rem]/work-panel:border-t-0 @min-[32rem]/work-panel:pt-0"
+      )}
+    >
+      {item.spans?.length ? <PanelSpanRun spans={item.spans} /> : null}
+      {actions.map(action => (
+        <PanelActionButton action={action} key={action.id} size="sm" />
+      ))}
+    </Dock.Actions>
+  );
+}
+
+function isSessionShortcut(item: PanelItem) {
+  return !item.actions?.length && item.spans?.length === 1 && item.spans[0]?.type === "session";
+}
+
 /** A program item (a stall, a reached limit): text and actions that run the program's tools. */
 function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean }) {
-  const { extensionName } = usePanelBlockHost();
-  const actions = item.actions ?? [];
   const workViews = use(WorkViewsContext);
-  const inline =
-    workViews &&
-    actions.length === 0 &&
-    item.spans?.length === 1 &&
-    item.spans[0]?.type === "session";
+  const inline = Boolean(workViews) && isSessionShortcut(item);
   const failed = workViews && (item.kind === "failed" || item.kind === "failed_add");
   return (
     <Dock
@@ -48,39 +88,10 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
           <Dock.Title className="text-small-body leading-snug" multiline>
             {item.text}
           </Dock.Title>
-          <span className="inline-flex items-center gap-1.5 text-micro text-subtle">
-            {item.author ? (
-              <AgentAvatar
-                appearance={{ avatar: "generated", seed: item.author }}
-                label={item.author}
-                quietIdle
-                size={18}
-                state="idle"
-              />
-            ) : null}
-            <span className="truncate">{item.author || extensionName}</span>
-            {item.since ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <Time className="shrink-0" iso={item.since} />
-              </>
-            ) : null}
-          </span>
+          <ProgramItemOrigin item={item} />
         </span>
       </Dock.Head>
-      {actions.length > 0 || item.spans?.length ? (
-        <Dock.Actions
-          className={cn(
-            "flex-wrap justify-end border-t border-line pt-2.5",
-            inline && "@min-[32rem]/work-panel:border-t-0 @min-[32rem]/work-panel:pt-0"
-          )}
-        >
-          {item.spans?.length ? <PanelSpanRun spans={item.spans} /> : null}
-          {actions.map(action => (
-            <PanelActionButton action={action} key={action.id} size="sm" />
-          ))}
-        </Dock.Actions>
-      ) : null}
+      <ProgramItemActions item={item} inline={inline} />
     </Dock>
   );
 }
