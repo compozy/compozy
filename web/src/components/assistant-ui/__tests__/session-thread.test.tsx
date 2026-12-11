@@ -8868,20 +8868,33 @@ describe("SessionThread composer dictation in parts", () => {
     ).length;
   }
 
-  /** The audio of each transcription request, in request order. */
-  async function uploadedRecordings(fetchMock: ReturnType<typeof createFetchMock>) {
-    const requests = fetchMock.mock.calls
-      .filter(([input]) => getPathname(input) === "/api/voice/transcriptions")
-      .map(([input]) => input as Request);
-    return Promise.all(
-      requests.map(async request => {
-        // Reads the raw multipart body: parsing it with formData() builds a File that the
-        // jsdom globals reject on some Node versions.
-        const body = await request.clone().text();
-        const file = /name="file"[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n([\s\S]*?)\r\n--/.exec(body);
-        return file?.[1] ?? "";
-      })
-    );
+  /**
+   * Collects the audio attached to each upload, in order. It reads the form rather than the sent
+   * request: how Node serializes a jsdom form differs between Node versions.
+   */
+  function collectUploads() {
+    const recordings: Blob[] = [];
+    const append = FormData.prototype.append;
+    const spy = vi.spyOn(FormData.prototype, "append").mockImplementation(function (
+      this: FormData,
+      ...args: unknown[]
+    ) {
+      if (args[0] === "file") recordings.push(args[1] as Blob);
+      Reflect.apply(append, this, args);
+    });
+    const texts = () =>
+      Promise.all(
+        recordings.map(
+          recording =>
+            new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () => reject(reader.error);
+              reader.readAsText(recording);
+            })
+        )
+      );
+    return { texts, restore: () => spy.mockRestore() };
   }
 
   /** Lets recorded time pass, then delivers one recorded chunk. */
@@ -9183,6 +9196,7 @@ describe("SessionThread composer dictation in parts", () => {
         removeEventListener: vi.fn(),
       },
     });
+    const uploads = collectUploads();
     try {
       const { fetchMock, user } = await startDictation(["parte um", "parte dois"]);
       const firstPart = recorder;
@@ -9214,11 +9228,12 @@ describe("SessionThread composer dictation in parts", () => {
       );
       expect(transcriptionCalls(fetchMock)).toBe(2);
       // Each upload holds only what its own microphone recorded, in recording order.
-      const [laptopPart, headsetPart] = await uploadedRecordings(fetchMock);
+      const [laptopPart, headsetPart] = await uploads.texts();
       expect(laptopPart).toMatch(/^(opus-Laptop Microphone)+$/);
       expect(headsetPart).toMatch(/^(opus-Headset Microphone)+$/);
       expect(headsetStop).toHaveBeenCalled();
     } finally {
+      uploads.restore();
       window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);
     }
   });
@@ -9445,6 +9460,32 @@ describe("SessionThread composer dictation in parts", () => {
     } finally {
       window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);
     }
+  });
+
+  it("Should keep cutting parts when restarted before the finished recorder stopped", async () => {
+    vi.spyOn(toast, "info").mockReturnValue("toast");
+    const { user } = await startDictation(["parte um"]);
+    speakFor(3_000);
+    deferredStops = [];
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await user.keyboard("{Escape}");
+    trackStop.mockClear();
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+    // The first dictation's microphone is freed even though its recorder never reported back.
+    expect(trackStop).toHaveBeenCalled();
+
+    const pending = deferredStops;
+    deferredStops = null;
+    act(() => {
+      for (const deliver of pending) deliver();
+    });
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+    speakFor(29_000);
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+    );
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
   });
 
   it("Should say capture ended early when the recorder fails after earlier parts", async () => {

@@ -113,6 +113,7 @@ export function useVoiceDictation({
     for (const track of streamRef.current?.getTracks() ?? []) track.stop();
     streamRef.current = null;
     recorderRef.current = null;
+    finishingRef.current = null;
     partRef.current = null;
     setStream(null);
   }, []);
@@ -196,7 +197,6 @@ export function useVoiceDictation({
           return;
         }
         if (recorderRef.current !== recorder) return;
-        if (finishingRef.current === recorder) finishingRef.current = null;
         if (pendingDiscard()?.recorder === recorder) {
           // The microphone went away during the Undo window: the discard simply becomes final.
           forgetDiscard();
@@ -327,6 +327,7 @@ export function useVoiceDictation({
       callbacksRef.current.onError("Dictation needs a secure connection (https or localhost).");
       return;
     }
+    releaseMicrophone(); // A discarded recorder may not have delivered `stop` yet.
     cancelledRef.current = false;
     microphoneLostRef.current = false;
     attemptRef.current += 1;
