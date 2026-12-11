@@ -172,6 +172,10 @@ func TestGlobalDBLoopWaitMonitorShouldExpireWhenLateResultArrives(t *testing.T) 
 	if err != nil || result.Won {
 		t.Fatalf("late ResumeWait() = %#v, %v, want expiry to win", result, err)
 	}
+	if result.Wait.ClaimState != looppkg.WaitClaimResumed || result.Wait.ClaimedByKind != "expiry" ||
+		result.Wait.ClaimedByID != "ci_timeout" || result.Wait.NextEscalationAt != nil {
+		t.Fatalf("late ResumeWait() wait = %#v, want the committed expiry provenance", result.Wait)
+	}
 
 	var claimState, claimedByKind, claimedByID, outputStatus, outputRef string
 	if err := globalDB.db.QueryRowContext(ctx, `SELECT wait.claim_state, wait.claimed_by_kind,

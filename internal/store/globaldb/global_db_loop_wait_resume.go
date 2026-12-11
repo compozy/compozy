@@ -48,6 +48,13 @@ func (g *LoopRepo) ResumeWait(
 			return err
 		}
 		if handled {
+			// The expiry route committed its own provenance and cleared the deadline; report that
+			// committed wait, not the waiting row read before the route ran.
+			committed, loadErr := loadWaitForResume(ctx, exec, mutation)
+			if loadErr != nil {
+				return loadErr
+			}
+			result.Wait = committed
 			return nil
 		}
 		if err := looppkg.ValidateWaitPayload(wait.Expect, mutation.Payload); err != nil {
