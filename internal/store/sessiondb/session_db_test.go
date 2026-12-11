@@ -257,6 +257,30 @@ func TestOpenSessionDBCreatesSchemaAndEnablesWAL(t *testing.T) {
 			t.Fatalf("corrupt database verdict = %v, want confirmed corruption", err)
 		}
 	})
+	// Invariant: a damaged header (SQLITE_NOTADB) is corruption, not a transient guard failure.
+	t.Run("Should classify a damaged database header as confirmed corruption", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		damaged := openTestSessionDB(t, "sess-notadb-fixture")
+		if err := damaged.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		contents, err := os.ReadFile(damaged.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copy(contents[:16], []byte("not a sqlite db!"))
+		if err := os.WriteFile(damaged.path, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = verifySessionDBOwnerWithDriver(ctx, &sqlite.Driver{}, damaged.path, damaged.owner)
+		typed, notADB := errors.AsType[*sqlite.Error](err)
+		if !notADB || typed.Code()&0xff != 26 || errors.Is(err, errTransientOwnerGuard) ||
+			!errors.Is(err, store.ErrSQLiteCorrupt) ||
+			!strings.Contains(err.Error(), "corruption confirmed by integrity check") {
+			t.Fatalf("damaged header verdict = %v, want confirmed corruption", err)
+		}
+	})
 	t.Run("Should open a healthy WAL family during a partially applied checkpoint", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
