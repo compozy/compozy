@@ -17,7 +17,12 @@ func BenchmarkRuntimeHostedProjection(b *testing.B) {
 					}
 					initial, err := buildHostedProjection(b.Context(), registry, record)
 					if err != nil || len(initial.Tools) != count || initial.Digest == "" {
-						b.Fatalf("initial projection tools=%d, digest=%q, err=%v", len(initial.Tools), initial.Digest, err)
+						b.Fatalf(
+							"initial projection tools=%d, digest=%q, err=%v",
+							len(initial.Tools),
+							initial.Digest,
+							err,
+						)
 					}
 					b.ReportAllocs()
 					for b.Loop() {
@@ -26,7 +31,12 @@ func BenchmarkRuntimeHostedProjection(b *testing.B) {
 						}
 						response, err := buildHostedProjection(b.Context(), registry, record)
 						if err != nil || len(response.Tools) != count || response.Digest != initial.Digest {
-							b.Fatalf("projection tools=%d, digest=%q, err=%v", len(response.Tools), response.Digest, err)
+							b.Fatalf(
+								"projection tools=%d, digest=%q, err=%v",
+								len(response.Tools),
+								response.Digest,
+								err,
+							)
 						}
 					}
 				})

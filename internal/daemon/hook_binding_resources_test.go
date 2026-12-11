@@ -468,38 +468,41 @@ func TestHookAgentEventHelpersHandlePointerAndAliasInputs(t *testing.T) {
 }
 
 func TestNewHookBindingPublisherUsesResourceBackedSync(t *testing.T) {
-	t.Run("Should resolve each registration once per rebuild and include restored hooks immediately", func(t *testing.T) {
-		t.Parallel()
-		loader := workspace.WithConfigLoader(func(string) (config.Config, error) {
-			var cfg config.Config
-			cfg.Hooks.Declarations = []hookspkg.HookDecl{
-				{Name: "agent", Event: hookspkg.HookSessionPostCreate,
-					Source: hookspkg.HookSourceAgentDefinition, Command: "./agent.sh"},
-				{Name: "config", Event: hookspkg.HookSessionPostCreate,
-					Source: hookspkg.HookSourceConfig, Command: "./config.sh"},
+	t.Run(
+		"Should resolve each registration once per rebuild and include restored hooks immediately",
+		func(t *testing.T) {
+			t.Parallel()
+			loader := workspace.WithConfigLoader(func(string) (config.Config, error) {
+				var cfg config.Config
+				cfg.Hooks.Declarations = []hookspkg.HookDecl{
+					{Name: "agent", Event: hookspkg.HookSessionPostCreate,
+						Source: hookspkg.HookSourceAgentDefinition, Command: "./agent.sh"},
+					{Name: "config", Event: hookspkg.HookSessionPostCreate,
+						Source: hookspkg.HookSourceConfig, Command: "./config.sh"},
+				}
+				return cfg, nil
+			})
+			registry, resolver, _, rows := runtimeRootFixture(t, 0, loader)
+			state := &bootState{registry: registry, workspaceResolver: resolver, logger: discardLogger(),
+				skillsRegistry: skills.NewRegistry(skills.RegistryConfig{})}
+			load := chainDeclarationProviders(new(Daemon).hookBindingProviders(state, nil)...)
+			decls, err := load(t.Context())
+			if err != nil || len(decls) != 0 || registry.reads != len(rows) {
+				t.Fatalf("missing roots: %v, %d declarations, %d reads", err, len(decls), registry.reads)
 			}
-			return cfg, nil
-		})
-		registry, resolver, _, rows := runtimeRootFixture(t, 0, loader)
-		state := &bootState{registry: registry, workspaceResolver: resolver, logger: discardLogger(),
-			skillsRegistry: skills.NewRegistry(skills.RegistryConfig{})}
-		load := chainDeclarationProviders(new(Daemon).hookBindingProviders(state, nil)...)
-		decls, err := load(t.Context())
-		if err != nil || len(decls) != 0 || registry.reads != len(rows) {
-			t.Fatalf("missing roots: %v, %d declarations, %d reads", err, len(decls), registry.reads)
-		}
-		if err := os.Mkdir(rows[0].RootDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		decls, err = load(t.Context())
-		if err != nil || len(decls) != 2 || registry.reads != 2*len(rows) {
-			t.Fatalf("recovered root: %v, %d declarations, %d reads", err, len(decls), registry.reads)
-		}
-		if decls[0].Name != "config" || decls[1].Name != "agent" ||
-			decls[0].WorkingDir == "" || decls[1].WorkingDir != decls[0].WorkingDir {
-			t.Fatalf("unexpected hook order or scope: %#v", decls)
-		}
-	})
+			if err := os.Mkdir(rows[0].RootDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			decls, err = load(t.Context())
+			if err != nil || len(decls) != 2 || registry.reads != 2*len(rows) {
+				t.Fatalf("recovered root: %v, %d declarations, %d reads", err, len(decls), registry.reads)
+			}
+			if decls[0].Name != "config" || decls[1].Name != "agent" ||
+				decls[0].WorkingDir == "" || decls[1].WorkingDir != decls[0].WorkingDir {
+				t.Fatalf("unexpected hook order or scope: %#v", decls)
+			}
+		},
+	)
 
 	t.Run("Should require the codec and publish concurrent hook snapshots without conflicts", func(t *testing.T) {
 		t.Parallel()
