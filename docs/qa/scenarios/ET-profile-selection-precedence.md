@@ -72,3 +72,10 @@ remembered profile layer), so runtime logs and persisted event summaries follow 
 including across restarts. Automated coverage lives in
 `internal/daemon/boot_runtime_foundation_test.go` and `internal/logger/logger_test.go`; the live
 walk of this addition remains owned by the next QA cycle.
+
+QA impact 2026-12-11 (profile-runtime skills isolation): the remembered profile may also set
+`skills.disabled_skills`. The shared skills registry keeps the profile-free global base, and a
+profile's disabled list applies only to scopes resolved under that profile, so a workspace or
+session bound to another profile keeps its skills enabled. Automated coverage lives in
+`internal/daemon/boot_finalize_test.go`; the live walk of this addition remains owned by the next QA
+cycle.

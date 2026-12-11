@@ -17,17 +17,21 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   reconciled snapshot and the global layers separately, while pending-restart detection compares
   the global layer and the read view separately, so a profile overlay cannot mask a blocked global
   change. A profile config edit remains a restart-required apply until the next boot, even if the
-  read view already shows the new value. No SQLite shape, secret, or workspace-boundary change.
+  read view already shows the new value. The shared skills registry keeps a profile-free base
+  disabled list: the remembered profile's `skills.disabled_skills` reach only scopes resolved under
+  that profile and never union into another profile or workspace. No SQLite shape, secret, or
+  workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
-  profile is also a config layer for effective runtime reads. QA scenarios are unchanged because
-  the observable surfaces and payloads keep their shapes.
+  profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
+  records the redaction and skills-isolation additions; no route, flag or payload shape changed.
 - **Tests:** `internal/settings/config_apply_state_test.go` covers the profile layer, default,
   no-profile, hash/generation, lookup-error recovery, reload after a switch, partial applies
   re-projecting only the allowed field over the active global base, a managed profile edit staying
   pending until boot, and a profile overlay not masking a pending global field;
   `internal/api/core/agent_handlers_test.go` covers the global, `--profile` and workspace reads;
   `agent_conversions_test.go` pins config-get parity; `internal/cli/config_display_test.go` guards
-  the CLI profile-scope read.
+  the CLI profile-scope read; `internal/daemon/boot_finalize_test.go` proves the registry base
+  stays profile-free and two profiles keep their skill-disabled lists isolated.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

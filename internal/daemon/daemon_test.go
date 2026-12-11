@@ -6928,7 +6928,10 @@ func TestSkillsRegistryConfigUsesDaemonHomeAndDisabledSkills(t *testing.T) {
 
 	d := newTestDaemon(t, homePaths, &cfg)
 
-	registryCfg := d.skillsRegistryConfig(&cfg)
+	registryCfg, err := d.skillsRegistryConfig()
+	if err != nil {
+		t.Fatalf("skillsRegistryConfig() error = %v", err)
+	}
 	if registryCfg.BundledFS == nil {
 		t.Fatal("skillsRegistryConfig() BundledFS = nil")
 	}

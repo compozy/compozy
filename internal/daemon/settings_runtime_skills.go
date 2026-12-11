@@ -34,10 +34,14 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 		generation = a.state.skillsRegistry.ConfigGeneration() + 1
 		ctx = skillspkg.WithConfigGeneration(ctx, generation)
 	}
+	registryConfig, err := a.daemon.skillsRegistryConfig()
+	if err != nil {
+		return skillSourceApplyFailures(err)
+	}
 	needsPublication, err := a.state.skillsRegistry.ApplyConfigGeneration(
 		ctx,
 		generation,
-		a.daemon.skillsRegistryConfig(next),
+		registryConfig,
 	)
 	if err != nil {
 		return skillSourceApplyFailures(a.state.skillsRegistry.SourceApplyFailureError(ctx, generation, err))

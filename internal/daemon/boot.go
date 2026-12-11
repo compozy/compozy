@@ -333,7 +333,10 @@ func (d *Daemon) bootSkillsPromptProvider(
 	ctx context.Context,
 	state *bootState,
 ) (session.PromptProvider, error) {
-	skillsCfg := d.skillsRegistryConfig(&state.cfg)
+	skillsCfg, err := d.skillsRegistryConfig()
+	if err != nil {
+		return nil, err
+	}
 	state.skillsRegistry = skills.NewRegistry(
 		skillsCfg,
 		skills.WithLogger(state.logger),
