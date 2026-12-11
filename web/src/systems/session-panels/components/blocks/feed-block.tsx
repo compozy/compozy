@@ -157,9 +157,11 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
   const citation = host.feedCitation?.block === block.id ? host.feedCitation?.number : undefined;
   const feed = usePanelFeed(block, host.sendEvent, citation);
   const { list, rows } = feed;
+  // In a work panel only the controls and a small reading area set the minimum.
+  // Size containment keeps the virtual spacer out of that intrinsic measurement.
   return (
     <div
-      className="-mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3"
+      className="-mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 @min-[0px]/work-panel:min-h-auto"
       data-slot="panel-feed-block"
     >
       <PanelFeedToolbar feed={feed} />
@@ -168,7 +170,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
       {rows.length === 0 ? (
         <FeedEmpty block={block} feed={feed} />
       ) : (
-        <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1 @min-[0px]/work-panel:min-h-24 @min-[0px]/work-panel:[contain:size]">
           <VirtualList
             aria-label="Feed"
             className="min-w-0 flex-1 px-3 py-2"

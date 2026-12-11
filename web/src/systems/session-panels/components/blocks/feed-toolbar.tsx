@@ -22,7 +22,7 @@ import {
   X,
 } from "@compozy/ui/icons";
 
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
 import type { PanelFeed } from "../../hooks/use-panel-feed";
 import { PanelMemberAvatar } from "./panel-member-avatar";
@@ -34,10 +34,52 @@ const shortcuts = [
   { id: "mentions_me", icon: AtSign, color: "text-muted-foreground" },
 ];
 
+/** Both the visible width and the width of the streamed filter set can change. */
+function observeFilterRail(rail: HTMLDivElement | null) {
+  if (!rail) return;
+  const update = () => {
+    const left = rail.scrollLeft > 1;
+    const right = rail.scrollWidth - rail.clientWidth - rail.scrollLeft > 1;
+    const start = left ? "transparent, black 20px" : "black";
+    const end = right ? "black calc(100% - 20px), transparent" : "black";
+    rail.style.maskImage = left || right ? `linear-gradient(to right, ${start}, ${end})` : "";
+  };
+  update();
+  const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+  observer?.observe(rail);
+  if (rail.firstElementChild) observer?.observe(rail.firstElementChild);
+  rail.addEventListener("scroll", update, { passive: true });
+  return () => {
+    observer?.disconnect();
+    rail.removeEventListener("scroll", update);
+  };
+}
+
+function FilterRail({
+  children,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  className: string;
+}) {
+  return (
+    <div
+      aria-label={label}
+      className="min-w-0 scroll-px-5 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]"
+      ref={observeFilterRail}
+      role="group"
+    >
+      <div className={cn("flex w-max items-center", className)}>{children}</div>
+    </div>
+  );
+}
+
 function KindShortcuts({ feed }: { feed: PanelFeed }) {
   const { filters } = feed;
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:thin]">
+    <FilterRail label="Filter by kind" className="gap-1 py-1">
       {shortcuts.map(({ id, icon: Icon, color }) => {
         const kind = filters.kinds.find(option => option.id === id);
         if (!kind) return null;
@@ -57,7 +99,7 @@ function KindShortcuts({ feed }: { feed: PanelFeed }) {
           </Button>
         );
       })}
-    </div>
+    </FilterRail>
   );
 }
 
@@ -109,11 +151,7 @@ function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) 
 function MemberChips({ feed }: { feed: PanelFeed }) {
   const { filters } = feed;
   return (
-    <div
-      aria-label="Filter by author"
-      role="group"
-      className="flex min-w-0 items-center gap-1.5 overflow-x-auto px-4 pt-2 pb-1 [scrollbar-width:thin]"
-    >
+    <FilterRail label="Filter by author" className="gap-1.5 px-4 pt-2 pb-1">
       <Pill
         active={filters.member === null && filters.kind === null}
         className="text-fg focus-visible:shadow-focus-inset"
@@ -144,7 +182,7 @@ function MemberChips({ feed }: { feed: PanelFeed }) {
           </Pill>
         );
       })}
-    </div>
+    </FilterRail>
   );
 }
 
