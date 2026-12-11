@@ -110,6 +110,44 @@ function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
   return <PanelBlockList blocks={blocks} />;
 }
 
+/** Only the dedicated feed owns the scroll. Mixed block trees keep their natural height. */
+function workBodyLayout(tree: PanelTree, tab: PanelTab | undefined) {
+  if (!tab) return "standard";
+  const { blocks } = tab;
+  if (!tree.blocks?.length && blocks[0]?.type === "feed") {
+    if (blocks.length === 1 || (blocks.length === 2 && blocks[1]?.type === "composer")) {
+      return "feed";
+    }
+  }
+  // The feed cancels the standard gutters. Only assignment overviews need extra room.
+  if (
+    tab.id === "overview" &&
+    blocks.some(block => block.type === "section" && block.id === "assignments") &&
+    !blocks.some(block => block.type === "feed")
+  )
+    return "overview";
+  return "standard";
+}
+
+function CurrentTabBlocks({
+  tab,
+  headerId,
+  citationKey,
+}: {
+  tab: PanelTab;
+  headerId?: string;
+  citationKey: string | number | undefined;
+}) {
+  if (hasRosterList(tab.blocks)) {
+    return (
+      <PanelBlockBoundary blockType="list" key={headerId}>
+        <MemberRoster blocks={tab.blocks} />
+      </PanelBlockBoundary>
+    );
+  }
+  return <PanelBlockList blocks={tab.blocks} key={`${headerId ?? ""}:${tab.id}:${citationKey}`} />;
+}
+
 /**
  * The panel body: the tab on screen, then the tree's root blocks. A tab whose list sets the
  * `roster` hint draws its lists as a roster with list and grid views; the extension name never
@@ -127,48 +165,27 @@ export function PanelHostBody({
   citationKey: string | number | undefined;
 }) {
   const views = use(WorkViewsContext);
-  // Only a dedicated feed owns the scroll. Mixed block trees keep their natural height.
-  const feedPane =
-    views &&
-    !tree.blocks?.length &&
-    currentTab?.blocks[0]?.type === "feed" &&
-    (currentTab.blocks.length === 1 ||
-      (currentTab.blocks.length === 2 && currentTab.blocks[1]?.type === "composer"));
-  // The feed cancels the standard body gutters. Only assignment overviews need extra room.
-  const workOverview =
-    views &&
-    currentTab?.id === "overview" &&
-    currentTab.blocks.some(block => block.type === "section" && block.id === "assignments") &&
-    !currentTab.blocks.some(block => block.type === "feed");
-  const showMembers = currentTab ? hasRosterList(currentTab.blocks) : false;
+  const layout = views ? workBodyLayout(tree, currentTab) : "standard";
   // A tab of rich visualizations reads as a story: a larger sentence, wider padding, 28 px
   // sections and no dividers (`_uiux.md` density calibration). The blocks decide, never the name.
-  const story = currentTab ? hasPanelVisualizations(currentTab.blocks) : false;
+  const story = hasPanelVisualizations(currentTab?.blocks);
   return (
     <div
       className={cn(
         "flex min-w-0 flex-1 flex-col",
-        feedPane && "min-h-0 [&>[data-slot=panel-composer-block]]:shrink-0",
+        layout === "feed" && "min-h-0 [&>[data-slot=panel-composer-block]]:shrink-0",
         story
           ? "@container/panel-body gap-7 px-4 py-5 @min-[26rem]/panel-body:px-6 [&>[data-slot=panel-text-block]:first-child_span]:text-body"
           : "gap-3 px-4 py-3",
-        workOverview &&
+        layout === "overview" &&
           !story &&
           "gap-5 py-4 @min-[30rem]/work-panel:px-6 [&>[data-slot=panel-text-block]>span]:text-meta [&>[data-slot=panel-text-block]>span]:text-muted-foreground"
       )}
       data-density={story ? "story" : undefined}
       data-revision={revision}
     >
-      {currentTab && showMembers ? (
-        <PanelBlockBoundary blockType="list" key={tree.header?.id}>
-          <MemberRoster blocks={currentTab.blocks} />
-        </PanelBlockBoundary>
-      ) : null}
-      {currentTab && !showMembers ? (
-        <PanelBlockList
-          blocks={currentTab.blocks}
-          key={`${tree.header?.id ?? ""}:${currentTab.id}:${citationKey}`}
-        />
+      {currentTab ? (
+        <CurrentTabBlocks tab={currentTab} headerId={tree.header?.id} citationKey={citationKey} />
       ) : null}
       <PanelBlockList blocks={tree.blocks} />
     </div>

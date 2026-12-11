@@ -24,13 +24,16 @@ export function workViews(tabs: readonly View[] | undefined) {
 }
 
 export function withViewIcon(tab: View): View {
-  const Icon = viewIcons.get(tab.value);
-  if (!Icon) return tab;
+  const ViewGlyph = viewIcons.get(tab.value);
+  if (!ViewGlyph) return tab;
   return {
     ...tab,
     label: (
       <span data-work-view={tab.value} className="inline-flex items-center">
-        <Icon aria-hidden="true" className="mr-1.5 hidden size-3.5 @min-[35rem]/work-panel:block" />
+        <ViewGlyph
+          aria-hidden="true"
+          className="mr-1.5 hidden size-3.5 @min-[35rem]/work-panel:block"
+        />
         {tab.label}
       </span>
     ),
