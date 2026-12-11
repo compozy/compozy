@@ -71,34 +71,51 @@ func (g *LoopRepo) ResumeWait(
 		if err := claimAndResolveWait(ctx, exec, mutation, wait, outputRef); err != nil {
 			return err
 		}
-		parkedFor := max(mutation.RequestedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
-		if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
-			return err
-		}
-		if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID,
-			loopRunEventNodeWaitResumed, waitResumeEventPayload(mutation, wait), mutation.RequestedAt); err != nil {
-			return err
-		}
-		coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
-			ctx, exec, run, waitResumeOrigin(mutation), mutation.RequestedAt,
-			waitResumeIdempotencyKey(mutation, wait.IssuedEpoch),
-		)
+		resumed, err := g.completeWaitResume(ctx, exec, mutation, run, wait, outputRef)
 		if err != nil {
 			return err
 		}
-		claimedAt := mutation.RequestedAt.UTC()
-		wait.ClaimState = looppkg.WaitClaimResumed
-		wait.ClaimedByKind = strings.TrimSpace(mutation.ClaimedByKind)
-		wait.ClaimedByID = strings.TrimSpace(mutation.ClaimedByID)
-		wait.ClaimedAt = &claimedAt
-		wait.AheadPayload = append([]byte(nil), mutation.Payload...)
-		result = looppkg.WaitResumeResult{Wait: wait, Coordinator: &coordinator, Won: true}
+		result = resumed
 		return nil
 	})
 	if err != nil {
 		return looppkg.WaitResumeResult{}, err
 	}
 	return result, admissionErr
+}
+
+// completeWaitResume records the un-parked wall clock, the resume event, and the
+// reserved coordinator for a wait claimed inside the caller's immediate transaction.
+func (g *LoopRepo) completeWaitResume(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	mutation looppkg.WaitResumeMutation,
+	run looppkg.Run,
+	wait looppkg.NodeWait,
+	outputRef string,
+) (looppkg.WaitResumeResult, error) {
+	parkedFor := max(mutation.RequestedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
+	if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
+	if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID,
+		loopRunEventNodeWaitResumed, waitResumeEventPayload(mutation, wait), mutation.RequestedAt); err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
+		ctx, exec, run, waitResumeOrigin(mutation), mutation.RequestedAt,
+		waitResumeIdempotencyKey(mutation, wait.IssuedEpoch),
+	)
+	if err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
+	claimedAt := mutation.RequestedAt.UTC()
+	wait.ClaimState = looppkg.WaitClaimResumed
+	wait.ClaimedByKind = strings.TrimSpace(mutation.ClaimedByKind)
+	wait.ClaimedByID = strings.TrimSpace(mutation.ClaimedByID)
+	wait.ClaimedAt = &claimedAt
+	wait.AheadPayload = append([]byte(nil), mutation.Payload...)
+	return looppkg.WaitResumeResult{Wait: wait, Coordinator: &coordinator, Won: true}, nil
 }
 
 // applyDueMonitorWaitResume enforces the persisted monitor deadline inside the
