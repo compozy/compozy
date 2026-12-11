@@ -50,7 +50,11 @@ func queryOlderHistoryTurns(
 	if err != nil {
 		return nil, fmt.Errorf("store: query earlier turn events: %w", err)
 	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("store: close earlier turn rows: %w", closeErr))
+		}
+	}()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
@@ -58,5 +62,8 @@ func queryOlderHistoryTurns(
 		}
 		incomplete = append(incomplete, id)
 	}
-	return incomplete, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate earlier turn rows: %w", err)
+	}
+	return incomplete, nil
 }

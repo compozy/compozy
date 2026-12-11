@@ -5347,7 +5347,7 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := reader.Close(context.Background()); err != nil {
+				if err := reader.Close(testutil.Context(t)); err != nil {
 					t.Error(err)
 				}
 			})
