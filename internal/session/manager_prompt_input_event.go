@@ -33,7 +33,10 @@ type promptRequest struct {
 	inputRecorded          bool
 	releaseSlotBeforeHooks bool
 	// rejectIfBusy refuses a busy target instead of steering or queueing.
-	rejectIfBusy        bool
+	rejectIfBusy bool
+	// forceAgentCommand marks the operator command admission path, whose exact
+	// text must pass the pre-submit hook before the durable dispatch commit.
+	forceAgentCommand   bool
 	resumeStopped       bool
 	refuseIfStoppedBy   []string
 	commitDispatch      func(context.Context) error

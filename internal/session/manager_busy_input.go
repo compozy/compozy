@@ -189,6 +189,7 @@ func (m *Manager) prepareSendPrompt(
 			)
 		}
 		req.delivery = PromptDeliveryAgentCommand
+		req.forceAgentCommand = true
 	}
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
