@@ -77,7 +77,12 @@ export function SessionListThreadList({
     };
   };
   return (
-    <SessionListThreadCatalog threads={threads} collapsedThreads={collapsedThreads}>
+    <SessionListThreadCatalog
+      threads={threads}
+      collapsedThreads={collapsedThreads}
+      currentSessionId={currentSessionId}
+      selectedIds={selection?.selectedIds}
+    >
       {threads.map(thread => {
         const rowKey = sessionRowKeyFor(thread.session);
         return (

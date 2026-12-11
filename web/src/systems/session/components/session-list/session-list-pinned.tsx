@@ -180,7 +180,11 @@ function SessionListPinnedRows({
     <SessionListLocationContext value={locationOf}>
       <SessionListBadgeContext value={badgeOf}>
         <div className="flex flex-col gap-0.5">
-          <SessionListThreadCatalog threads={threads} collapsedThreads={collapsedThreads}>
+          <SessionListThreadCatalog
+            threads={threads}
+            collapsedThreads={collapsedThreads}
+            currentSessionId={currentSessionId}
+          >
             {threads.map(thread => {
               const computerId = sessionComputerOf(thread.session);
               const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });

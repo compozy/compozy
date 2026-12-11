@@ -164,7 +164,6 @@ function SessionListThreadView({
       selection={selection}
       session={session}
       childSessions={topRows}
-      selectedIds={selection?.selectedIds}
       collapsed={collapsed}
       subagentThreads={subagentThreads}
       onThreadBranchChange={onThreadBranchChange}
@@ -347,7 +346,6 @@ function sameOwner(a: ProfileOwner | undefined, b: ProfileOwner | undefined): bo
 interface BranchRowProps {
   session: SessionPayload;
   childSessions: readonly SessionPayload[];
-  selectedIds?: ReadonlySet<string>;
   /** The list's bulk selection, which delegated subagent rows join. */
   selection?: SessionRowSelection;
   collapsed: boolean;
@@ -364,39 +362,22 @@ interface BranchRowProps {
   shownRowKeys?: ReadonlySet<string>;
 }
 
-function SessionListBranchRow(props: BranchRowProps) {
-  const { session } = props;
-  if (session.annotation && !session.annotation.fold && session.annotated) {
-    return <AnnotatedBranchRow {...props} />;
-  }
-  return renderBranchRow(props, null);
-}
-
-// Only group heads can have a panel badge. The toggle and model share its observer.
-function AnnotatedBranchRow(props: BranchRowProps) {
-  const summary = useAnnotatedGroupSummary(props.session);
-  return renderBranchRow(props, summary);
-}
-
-function renderBranchRow(
-  {
-    session,
-    childSessions,
-    collapsed,
-    subagentThreads,
-    onThreadBranchChange,
-    currentSessionId,
-    onSelectSession,
-    testIdPrefix,
-    row,
-    childRow,
-    selectedIds,
-    selection,
-    shownRowKeys,
-    nested = false,
-  }: BranchRowProps,
-  summary: AnnotatedGroupSummary | null
-) {
+function SessionListBranchRow({
+  session,
+  childSessions,
+  collapsed,
+  subagentThreads,
+  onThreadBranchChange,
+  currentSessionId,
+  onSelectSession,
+  testIdPrefix,
+  row,
+  childRow,
+  selection,
+  shownRowKeys,
+  nested = false,
+}: BranchRowProps) {
+  const summary = useAnnotatedGroupSummary(session);
   const rowKey = sessionRowKeyFor(session);
   const subagentCounts = sessionSubagentCounts(session);
   const segment = sessionThreadSegment({
@@ -420,10 +401,8 @@ function renderBranchRow(
   const list = (shown: SessionThreadSegment) =>
     shown === "children" ? (
       <SessionListChildBranch
-        sessionId={session.id}
+        session={session}
         childSessions={childSessions}
-        currentSessionId={currentSessionId}
-        selectedIds={selectedIds}
         childRow={child => childRow?.(child)}
         testIdPrefix={testIdPrefix}
       />

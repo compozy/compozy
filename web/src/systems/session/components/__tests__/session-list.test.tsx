@@ -23,6 +23,7 @@ import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
   clearActiveWorkspaceSelection,
+  focusUser,
   rehydrateActiveWorkspaceStore,
   setActiveWorkspaceId,
   workspacesListOptions,
@@ -183,16 +184,19 @@ function catalogModel(provider: string, id: string, displayName: string): Provid
   };
 }
 /** The rail lives in a session window whose composer has already read the runtime catalog. */
-function seedRuntimeCatalog(queryClient: QueryClient) {
-  queryClient.setQueryData(providerListOptions().queryKey, {
+function seedRuntimeCatalog(queryClient: QueryClient, computerId?: SessionPayload["computerId"]) {
+  queryClient.setQueryData(providerListOptions({ computerId }).queryKey, {
     providers: [catalogProvider("codex", "Codex"), catalogProvider("claude", "Claude Code")],
   });
-  queryClient.setQueryData(allModelsListOptions({ view: "all", includeStale: true }).queryKey, {
-    models: [
-      catalogModel("codex", "gpt-6.1-sol", "GPT-6.1 Sol"),
-      catalogModel("claude", "claude-opus-5-5", "Claude Opus 5.5"),
-    ],
-  });
+  queryClient.setQueryData(
+    allModelsListOptions({ view: "all", includeStale: true, computerId }).queryKey,
+    {
+      models: [
+        catalogModel("codex", "gpt-6.1-sol", "GPT-6.1 Sol"),
+        catalogModel("claude", "claude-opus-5-5", "Claude Opus 5.5"),
+      ],
+    }
+  );
 }
 function renderList(
   overrides: {
@@ -1245,6 +1249,104 @@ describe("SessionList subagents", () => {
 
       expect(childRowIds()).toHaveLength(6);
       expect(screen.queryByTestId("session-sidebar-children-more-parent")).toBeNull();
+    });
+
+    it("Should subscribe to a capped group's owner only while its children are shown", async () => {
+      const user = userEvent.setup();
+      const owner = { profile_id: "design", profile_name: "design" };
+      const items = parentWithChildren(8, { 7: owner, 8: owner });
+      const { queryClient, update } = renderList({ sessions: items });
+      const queryKey = agentsListOptions(items[7]!.workspace_id, "design").queryKey;
+      const catalog = () => queryClient.getQueryCache().find({ queryKey, exact: true });
+      expect(catalog()).toBeUndefined();
+
+      await user.click(screen.getByRole("button", { name: "Show 2 more" }));
+      expect(childRowIds()).toHaveLength(8);
+      expect(catalog()?.getObserversCount()).toBe(1);
+      act(() => {
+        queryClient.setQueryData(queryKey, [
+          { ...primaryAgentFixture, name: items[7]!.agent_name, label: "Design lead" },
+        ]);
+      });
+      const seventh = () => screen.getByTestId("session-sidebar-session-child-7");
+      await waitFor(() => expect(seventh()).toHaveAccessibleName(/Design lead/));
+      await user.click(screen.getByRole("button", { name: "Show less" }));
+      expect(catalog()?.getObserversCount()).toBe(0);
+
+      update(items, view, "child-7");
+      expect(seventh()).toHaveAccessibleName(/Design lead/);
+      update(items, view, "parent");
+      expect(seventh()).toHaveAccessibleName(/Design lead/);
+      expect(catalog()?.getObserversCount()).toBe(1);
+      expect(childRowIds()).toHaveLength(7);
+    });
+
+    it("Should defer an open nested branch until its parent passes the cap", async () => {
+      const user = userEvent.setup();
+      const helper = row("helper", {
+        lineage: { ...lineage("child-7"), root_session_id: "parent", spawn_depth: 2 },
+        annotation: { namespace: "swarm", key: "sw_1", kind: "helper", name: "helper", fold: true },
+        profile_name: "design",
+      });
+      const { queryClient } = renderList({
+        sessions: [...parentWithChildren(7), helper],
+        view: { ...view, openThreadIds: ["parent", "child-7"] },
+      });
+      const queryKey = agentsListOptions(helper.workspace_id, helper.profile_name).queryKey;
+      expect(queryClient.getQueryState(queryKey)).toBeUndefined();
+      expect(screen.queryByTestId("session-sidebar-session-helper")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Show 1 more" }));
+      expect(screen.getByTestId("session-sidebar-session-helper")).toBeVisible();
+      expect(queryClient.getQueryCache().find({ queryKey })?.getObserversCount()).toBe(1);
+    });
+
+    it("Should keep the expanded branch and its keyboard menu when annotations change", async () => {
+      const user = userEvent.setup();
+      const items = parentWithChildren(8);
+      const { queryClient, update } = renderList({ sessions: items });
+      const parent = items[0]!;
+      const panelKey = sessionPanelKeys.list({
+        workspaceId: parent.workspace_id!,
+        sessionId: parent.id,
+        profile: parent.profile_name,
+      });
+      queryClient.setQueryData(panelKey, {
+        panels: [
+          {
+            extension: "swarm",
+            id: "members",
+            icon: "puzzle",
+            title: "Members",
+            healthy: true,
+            badge: { count: 2, tone: "attention" },
+          },
+        ],
+      });
+      await user.click(screen.getByRole("button", { name: "Show 2 more" }));
+      const trigger = screen.getByTestId("session-row-actions-child-8");
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      expect(await screen.findByTestId("session-row-archive-child-8")).toBeVisible();
+
+      update([
+        {
+          ...parent,
+          annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+          annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
+        },
+        ...items.slice(1),
+      ]);
+      expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
+        "aria-label",
+        "Toggle 8 members · 2 need you"
+      );
+      expect(screen.getByTestId("session-row-archive-child-8")).toBeVisible();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+      update(items);
+      expect(trigger).toHaveFocus();
+      expect(childRowIds()).toHaveLength(8);
+      expect(queryClient.getQueryCache().find({ queryKey: panelKey })?.getObserversCount()).toBe(0);
     });
 
     // Invariant (#1732): children that need you or are running lead the open list in their list
@@ -3818,6 +3920,54 @@ describe("SessionList provider marks", () => {
     await waitFor(() => expect(rowButton("fresh")).toHaveAccessibleName(/Codex · GPT-6\.1 Sol/));
     expect(rowButton("selected")).toHaveAccessibleName(/Claude Code · Claude Opus 5.5/);
   });
+
+  it.each([undefined, "cmp_remote"] as const)(
+    "Should keep User defaults and labels separate from the last project on computer %s",
+    async computerId => {
+      await rehydrateActiveWorkspaceStore();
+      setActiveWorkspaceId("ws-project");
+      focusUser();
+      try {
+        const { queryClient, update } = renderList({ sessions: [] });
+        const fresh = row("fresh", {
+          scope: "user",
+          workspace_id: undefined,
+          workspace_path: undefined,
+          profile_name: "marketing",
+          computerId,
+          runtime: { status: "unbound", selection_revision: 0 },
+        });
+        if (computerId) seedRuntimeCatalog(queryClient, computerId);
+        const agent = (label: string, provider: string, model: string) => ({
+          ...primaryAgentFixture,
+          name: fresh.agent_name,
+          label,
+          effective_runtime: {
+            provider,
+            model,
+            sources: { provider: "project_default", model: "provider_default" },
+          },
+        });
+        queryClient.setQueryData(
+          agentsListOptions("ws-project", "marketing", computerId).queryKey,
+          [agent("Project agent", "claude", "claude-opus-5-5")]
+        );
+        queryClient.setQueryData(agentsListOptions(null, "marketing", computerId).queryKey, [
+          agent("User agent", "codex", "gpt-6.1-sol"),
+        ]);
+        update([
+          fresh,
+          { ...fresh, id: "project", scope: "workspace", workspace_id: "ws-project" },
+        ]);
+        expect(rowButton("fresh")).toHaveAccessibleName(/Codex · GPT-6\.1 Sol User agent/);
+        expect(rowButton("project")).toHaveAccessibleName(
+          /Claude Code · Claude Opus 5\.5 Project agent/
+        );
+      } finally {
+        act(() => clearActiveWorkspaceSelection());
+      }
+    }
+  );
 
   // Invariant: every child retains its runtime and agent, even when they match its root.
   it("shows a child's runtime even when it repeats its root", () => {

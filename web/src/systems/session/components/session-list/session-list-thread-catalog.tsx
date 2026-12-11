@@ -1,31 +1,39 @@
 import type { ReactNode } from "react";
 
-import { threadVisibleOrder, type SessionThreadModel } from "../../lib/session-list-threads";
-import { sessionRowKeyFor } from "../../lib/session-row-ref";
-import type { SessionThreadFoldSet } from "../../lib/session-sidebar-scope";
+import {
+  AnnotatedGroupSummaryContext,
+  useAnnotatedGroupSummaries,
+} from "../../hooks/use-annotated-group-summary";
+import {
+  ChildBranchesContext,
+  useSessionListChildBranches,
+  type ThreadCatalogInput,
+} from "../../hooks/use-session-list-child-branches";
 import type { SessionPayload } from "../../types";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 
-/** Share the board's catalog readers per list, without opening scopes hidden by a fold. */
-export function SessionListThreadCatalog({
-  threads,
-  collapsedThreads,
+/** Panel polling updates only group heads, independently of the runtime catalog. */
+function SessionListGroupSummaries({
+  sessions,
   children,
 }: {
-  threads: readonly SessionThreadModel[];
-  collapsedThreads: SessionThreadFoldSet;
+  sessions: readonly SessionPayload[];
   children: ReactNode;
 }) {
-  const sessions: SessionPayload[] = [];
-  for (const thread of threads) {
-    sessions.push(thread.session);
-    if (thread.childSessions.length === 0) continue;
-    const visible = new Set(threadVisibleOrder([thread], collapsedThreads));
-    for (const child of thread.childSessions) {
-      if (visible.has(sessionRowKeyFor(child))) sessions.push(child);
-    }
-  }
+  const summaries = useAnnotatedGroupSummaries(sessions);
+  return <AnnotatedGroupSummaryContext value={summaries}>{children}</AnnotatedGroupSummaryContext>;
+}
+
+export function SessionListThreadCatalog({
+  children,
+  ...input
+}: ThreadCatalogInput & { children: ReactNode }) {
+  const { sessions, branches } = useSessionListChildBranches(input);
   return (
-    <SessionCatalogMetadataProvider sessions={sessions}>{children}</SessionCatalogMetadataProvider>
+    <ChildBranchesContext value={branches}>
+      <SessionCatalogMetadataProvider sessions={sessions}>
+        <SessionListGroupSummaries sessions={sessions}>{children}</SessionListGroupSummaries>
+      </SessionCatalogMetadataProvider>
+    </ChildBranchesContext>
   );
 }
