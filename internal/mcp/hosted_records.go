@@ -133,50 +133,52 @@ func (s *HostedService) projectionReadOnly(
 	return s.projectionForGeneration(ctx, record, registry, buildHostedProjection)
 }
 
-// hostedProjectionResponse returns isolated, ID-sorted views and a digest over their canonical empty form.
+// Bootstrap callers can mutate the result independently of later projections.
 func hostedProjectionResponse(views []tools.ToolView, memo *hostedProjectionDigestMemo) HostedProjectionResponse {
-	sorted := cloneToolViews(views)
-	if len(sorted) == 0 {
-		sorted = nil
+	response := memo.snapshot(views)
+	if memo == nil {
+		return response
 	}
+	return cloneHostedProjectionResponse(response)
+}
+
+type hostedProjectionDigestMemo struct {
+	mu       sync.Mutex
+	previous HostedProjectionResponse
+}
+
+// Only an exact match after policy and availability evaluation can reuse the immutable snapshot.
+func (m *hostedProjectionDigestMemo) snapshot(views []tools.ToolView) HostedProjectionResponse {
+	if len(views) == 0 {
+		views = nil
+	}
+	if m != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.previous.Digest != "" && toolViewsEqual(m.previous.Tools, views) {
+			return m.previous
+		}
+	}
+
+	sorted := cloneToolViews(views)
 	compareToolViewID := func(left, right tools.ToolView) int {
 		return strings.Compare(left.Descriptor.ID.String(), right.Descriptor.ID.String())
 	}
 	if !slices.IsSortedFunc(sorted, compareToolViewID) {
 		slices.SortFunc(sorted, compareToolViewID)
+		if m != nil && m.previous.Digest != "" && toolViewsEqual(m.previous.Tools, sorted) {
+			return m.previous
+		}
 	}
-	return HostedProjectionResponse{
+	response := HostedProjectionResponse{
 		Catalog: tools.NewAdvertisedCatalog(sorted),
 		Tools:   sorted,
-		Digest:  memo.digestFor(sorted),
+		Digest:  hostedProjectionDigest(sorted),
 	}
-}
-
-type hostedProjectionDigestMemo struct {
-	mu     sync.Mutex
-	views  []tools.ToolView
-	digest string
-}
-
-// digestFor synchronizes exact-view digest reuse and never caches a failed encoding.
-// On a miss, it clones views so caller mutations to the returned Tools slice cannot
-// corrupt the cached snapshot; on a steady-state hit, it compares without allocating.
-func (m *hostedProjectionDigestMemo) digestFor(views []tools.ToolView) string {
-	if m == nil {
-		return hostedProjectionDigest(views)
+	if m != nil && response.Digest != "" {
+		m.previous = response
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	// Complete equality avoids repeated JSON schema encoding without omitting present or future view fields.
-	if m.digest != "" && toolViewsEqual(m.views, views) {
-		return m.digest
-	}
-	digest := hostedProjectionDigest(views)
-	if digest != "" {
-		m.views = cloneToolViews(views)
-		m.digest = digest
-	}
-	return digest
+	return response
 }
 
 func toolViewsEqual(a, b []tools.ToolView) bool {

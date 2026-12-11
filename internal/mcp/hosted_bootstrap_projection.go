@@ -42,17 +42,17 @@ func (s *HostedService) bootstrapProjection(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	response := hostedProjectionResponse(views, record.digestMemo)
+	response := record.digestMemo.snapshot(views)
 	var after string
 	var stillKnown bool
 	if known {
 		after, stillKnown = s.bootstrapProjectionGeneration(ctx, record)
 	}
 	if redaction != projectionRedactionRevision(registry) {
-		return filterUnsafeMCPMetadata(response, record), nil
+		return cloneHostedProjectionResponse(filterUnsafeMCPMetadata(response, record)), nil
 	}
 	if !stillKnown || after != generation {
-		return response, nil
+		return cloneHostedProjectionResponse(response), nil
 	}
 	key := hostedProjectionFlightKey{bindID: record.bindID, generation: generation}
 	if !s.finishProjectionGeneration(key, record, response, true) {

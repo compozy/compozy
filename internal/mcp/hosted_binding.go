@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
@@ -78,10 +77,7 @@ func (s *HostedService) Bind(
 			active.releaseCatalog = runtime.BindHostedCatalog(record.scope())
 		}
 		active.initialToolDigest = projection.Catalog.Digest
-		active.initialCatalog = tools.AdvertisedCatalog{
-			Digest: projection.Catalog.Digest, Servers: maps.Clone(projection.Catalog.Servers),
-			ServerDigests: maps.Clone(projection.Catalog.ServerDigests),
-		}
+		active.initialCatalog = cloneHostedCatalog(projection.Catalog)
 	}
 	s.mu.Unlock()
 	if active == nil {

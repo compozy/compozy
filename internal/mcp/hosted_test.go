@@ -65,6 +65,16 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
+		catalog, _, err := service.ActivationCatalog(t.Context(), "sess-receipt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(catalog.Servers, "echo")
+		delete(catalog.ServerDigests, "echo")
+		fresh, _, err := service.ActivationCatalog(t.Context(), "sess-receipt")
+		if err != nil || fresh.Servers["echo"] != 1 || fresh.ServerDigests["echo"] != bound.Catalog.Digest {
+			t.Fatalf("activation catalog changed through a caller's maps: %+v, err=%v", fresh, err)
+		}
 		registry.replaceViews(nil)
 		current, served, err := service.ActivationCatalog(t.Context(), "sess-receipt")
 		if err != nil || served != bound.Catalog.Digest || current.Digest == served {
@@ -660,6 +670,45 @@ func TestHostedProjectionResponse(t *testing.T) {
 		}
 		if got, want := hostedToolIDs(views), []string{"compozy__zeta", "compozy__alpha"}; !slices.Equal(got, want) {
 			t.Fatalf("registry-owned views = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should reuse only identical snapshots after a fresh listing", func(t *testing.T) {
+		t.Parallel()
+
+		view := hostedToolView("mcp__echo__ping")
+		view.Descriptor.Source = tools.SourceRef{Kind: tools.SourceMCP, RawServerName: "echo"}
+		registry := &hostedRegistryStub{views: []tools.ToolView{view}}
+		record := &hostedBindRecord{digestMemo: new(hostedProjectionDigestMemo)}
+		read := func() HostedProjectionResponse {
+			t.Helper()
+			response, err := buildHostedProjection(t.Context(), registry, record)
+			if err != nil || len(response.Tools) != 1 {
+				t.Fatalf("projection tools=%d, err=%v", len(response.Tools), err)
+			}
+			requireHostedProjectionDigest(t, response)
+			return response
+		}
+		first := read()
+		if again := read(); &again.Tools[0] != &first.Tools[0] {
+			t.Fatal("identical listing rebuilt the immutable tool snapshot")
+		}
+		if got := registry.listCallCount(); got != 2 {
+			t.Fatalf("registry listings = %d, want 2", got)
+		}
+		view.Decision.ApprovalRequired = true
+		registry.replaceViews([]tools.ToolView{view})
+		changed := read()
+		if !changed.Tools[0].Decision.ApprovalRequired || first.Tools[0].Decision.ApprovalRequired ||
+			changed.Digest == first.Digest || changed.Catalog.Digest != first.Catalog.Digest {
+			t.Fatal("policy change must update the projection alone and preserve the prior snapshot")
+		}
+		view.Descriptor.Source.RawServerName = "replacement"
+		registry.replaceViews([]tools.ToolView{view})
+		replaced := read()
+		if replaced.Catalog.Servers["replacement"] != 1 || replaced.Catalog.Servers["echo"] != 0 ||
+			replaced.Catalog.Digest == changed.Catalog.Digest || changed.Catalog.Servers["echo"] != 1 {
+			t.Fatal("source change must replace the advertised catalog without mutating the prior snapshot")
 		}
 	})
 
