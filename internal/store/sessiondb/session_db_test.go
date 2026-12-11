@@ -269,7 +269,7 @@ func TestOpenSessionDBCreatesSchemaAndEnablesWAL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		copy(contents[:16], []byte("not a sqlite db!"))
+		copy(contents[:16], "not a sqlite db!")
 		if err := os.WriteFile(damaged.path, contents, 0o600); err != nil {
 			t.Fatal(err)
 		}
