@@ -212,16 +212,30 @@ func (s *PullRequestService) Refresh(ctx context.Context, key PullRequestKey) (P
 }
 
 // RefreshDue is Refresh for a background watcher: while a recorded failure's
-// RetryAfter still holds it returns that cached entry without contacting the forge,
-// and a successful read is reused for the polling interval so watchers that start
-// on different ticks share one forge request per branch instead of multiplying it.
+// RetryAfter still holds it returns that cached entry without contacting the forge.
 func (s *PullRequestService) RefreshDue(ctx context.Context, key PullRequestKey) (PullRequestEntry, error) {
 	entries, err := s.store.ReadPullRequests(ctx, []PullRequestKey{key})
 	if err != nil {
 		return PullRequestEntry{}, err
 	}
-	now := s.now()
+	if entry, ok := entries[key]; ok && entry.RetryAfter != nil && s.now().Before(*entry.RetryAfter) {
+		entry.Stale = s.stale(key, entry, s.now())
+		return entry, nil
+	}
+	return s.Refresh(ctx, key)
+}
+
+// RefreshPolled is RefreshDue for a loop wait watcher whose poll interval is the display window:
+// a successful read is reused for that interval, so watchers that start on different ticks share
+// one forge request per branch instead of multiplying it. Session monitors keep RefreshDue,
+// because their stored display facts omit the review activity they fire on.
+func (s *PullRequestService) RefreshPolled(ctx context.Context, key PullRequestKey) (PullRequestEntry, error) {
+	entries, err := s.store.ReadPullRequests(ctx, []PullRequestKey{key})
+	if err != nil {
+		return PullRequestEntry{}, err
+	}
 	if entry, ok := entries[key]; ok {
+		now := s.now()
 		if entry.RetryAfter != nil && now.Before(*entry.RetryAfter) {
 			entry.Stale = s.stale(key, entry, now)
 			return entry, nil

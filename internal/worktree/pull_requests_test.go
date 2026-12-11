@@ -95,7 +95,7 @@ func TestPullRequestService(t *testing.T) {
 		service.now = func() time.Time { return now }
 		key := PullRequestKey{"ws", "github.com/acme/repo", "shared"}
 		for range 3 {
-			entry, err := service.RefreshDue(t.Context(), key)
+			entry, err := service.RefreshPolled(t.Context(), key)
 			if err != nil || entry.LookupState != "ok" {
 				t.Fatalf("cached read = %+v err = %v", entry, err)
 			}
@@ -104,7 +104,7 @@ func TestPullRequestService(t *testing.T) {
 			t.Fatalf("forge calls within one interval = %d, want 1", calls.Load())
 		}
 		now = now.Add(pullRequestOpenTTL)
-		if _, err := service.RefreshDue(t.Context(), key); err != nil {
+		if _, err := service.RefreshPolled(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
 		if calls.Load() != 2 {
