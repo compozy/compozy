@@ -2504,7 +2504,7 @@ describe("WindowPaneHosts", () => {
   });
 
   it("Should sweep scroll containers an in-window navigation removed [R13-04]", () => {
-    const { hosts, scroller, surface, first, scrollTo, cleanup } = setup();
+    const { hosts, content, scroller, surface, first, scrollTo, cleanup } = setup();
     hosts.place("w", first);
     scrollTo(30);
     // Page after page of new content, each scrolled once, while the pane stays shown.
@@ -2524,6 +2524,17 @@ describe("WindowPaneHosts", () => {
     // At most twice what the pane still holds (the floor of 16), never one entry per page.
     expect(retained.size).toBeLessThanOrEqual(17);
     expect(retained.has(scroller)).toBe(true);
+
+    // A single detached list can hold an entire sidebar. A route change releases
+    // it immediately, even if no further scroll ever reaches the next sweep.
+    content.route = { pathname: "/files", search: { path: "next" } };
+    hosts.syncRoutes();
+    expect([...retained.keys()]).toEqual([scroller]);
+    surface.hidden = true;
+    scroller.remove();
+    content.route = { pathname: "/files", search: { path: "final" } };
+    hosts.syncRoutes();
+    expect(retained.size).toBe(0);
     cleanup();
   });
 
