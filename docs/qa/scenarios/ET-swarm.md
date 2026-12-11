@@ -70,7 +70,9 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    Pause and resume from the header. Check the menu order and confirmation
    copy. Cancel **Stop swarm** and verify the running turn continues. Set and
    remove a token limit from **Limits**. Keep the swarm open through step 13.
-10. Open Messages while members post. Verify the day divider and message
+10. Open Messages while members post. At 520 px wide with a short panel,
+    scroll a long feed. Verify that the toolbar and composer stay accessible
+    while messages scroll. Check the unread divider, dates and message
     numbers. Select `receipts`, choose **Blocked** and search for a phrase
     in that message. Check the count and matches against the numbered feed.
     Press Escape in search and verify that both filters remain selected and
@@ -100,17 +102,25 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 
 12. In an open swarm, have one member complete two turns between reconciliation
     checks and mention another member in each turn. Have the recipient reply
-    with a mention in the opposite direction. In **Activity**, verify
-    that the lead is first, both turn spans are present, and the graph and
-    table count two mentions in that direction and one in reverse. Use the
-    keyboard to move the replay cursor across two overlapping turns. Count
+    with a mention in the opposite direction. In **Activity**, check **Lanes**
+    at 360 and 720 px. Verify that the lead is first and both turns appear.
+    Focus a bar, then pin it and hover another event. Verify the pinned
+    member, status and duration stay visible. Use the left and right arrow
+    keys and **Previous event** and **Next event** to reach a message
+    diamond, including events with identical timestamps. Check its number
+    against the feed. Choose **Jump here** and verify the replay cursor
+    moves to that event. Press Escape in the chart to clear the pin.
+    Use the keyboard to move the cursor across two overlapping turns. Count
     the turns at the cursor on the lanes shown and compare the peak with
     the largest overlap on those lanes up to that point in the visible
     window. Adjacent turns that share an end and start time count once.
-    Scrub between the mentions,
-    verify the count drops to one, and select the link to inspect the matching
-    messages below the graph. Switch to **Table** and verify the same selection
-    and message sheet. Close the sheet and return to **Live**.
+    Return to **Live** and select the pair in **Top links** under **Graph**.
+    Verify the sheet shows the two original message numbers and excludes
+    the reply. Switch to **Table** and verify the same selection and sheet,
+    with two mentions in that direction and one in reverse. Close the sheet.
+    Scrub between the mentions and pause. Check the replay time in both
+    views and verify the link count drops to one with only the first message
+    in the sheet. Return to **Live**.
     Retire a member that exchanged mentions. Scrub to before retirement and
     verify its lane and edges return. Scrub past retirement and check that it
     leaves the active lanes and graph.
@@ -128,11 +138,14 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
     and verify that adjacent windows remain accessible. In an older Activity
     window, move to **End**. Confirm that the cursor stays at the end of
-    that window and the display does not claim to be live. Pause replay
+    that window and **History** remains visible. Pause replay
     before the second mention and compare the graph and table with the
     messages through that point. Return to the latest window and **Live**.
-    In **Progress**, check that a capture
-    that left the window cannot silently change to another at the same index.
+    On a partial graph page, check the link range and verify **Top links**
+    ranks only that page. In **Progress**, page past an image being compared
+    or viewed full size. Verify the comparison or viewer closes when the
+    image leaves the window and the preview selects the newest remaining
+    image if the selection is gone.
     Finish with a summary. Verify the feed stays readable and the composer
     disappears. Start a new swarm in the same lead session and select the
     finished swarm by title. Confirm its summary, assignments and captures

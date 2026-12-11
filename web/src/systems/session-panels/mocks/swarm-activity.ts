@@ -270,47 +270,90 @@ function mentionEdges(): PanelEdge[] {
 }
 const edges = mentionEdges();
 
-export const releaseActivity: PanelTab = {
-  id: "activity",
-  title: "Activity",
-  blocks: [
+export interface GraphFocus {
+  block: string;
+  node?: MemberName;
+  edge?: { from: MemberName; to: MemberName };
+}
+
+// The graph's focused feed uses the original message numbers, including gaps.
+// Match panel_activity_sheet.go and the node/edge predicates in panel_message_store.go.
+function graphMessages(focus?: GraphFocus): PanelBlock[] {
+  const from = focus?.node ?? focus?.edge?.from;
+  const to = focus?.edge?.to;
+  if (!from) return [];
+  const matches = items.filter(item => {
+    const mentioned = item.spans?.some(
+      span => span.type === "mention" && span.name === (to ?? from)
+    );
+    return to ? item.author === from && mentioned : item.author === from || mentioned;
+  });
+  return [
     {
-      type: "tabs",
-      id: "activity-views-" + swarmId,
-      label: "Activity view",
-      tabs: [
-        {
-          id: "lanes",
-          title: "Lanes",
-          blocks: [
-            {
-              type: "timeline",
-              id: "activity-lanes",
-              replay: true,
-              range: { from: at(0), to: at(32) },
-              lanes: nodes,
-              spans,
-              marks,
-              window: completeWindow(spans.length + marks.length),
-            },
-          ],
-        },
-        {
-          id: "graph",
-          title: "Graph",
-          blocks: [
-            {
-              type: "graph",
-              id: "activity-graph",
-              table_label: "Who mentioned whom",
-              text: "Nobody has mentioned anyone yet.",
-              nodes,
-              edges,
-              window: completeWindow(edges.length),
-            },
-          ],
-        },
+      type: "feed",
+      id: "activity-messages",
+      title: to ? `Messages where ${from} mentioned ${to}` : `Messages involving ${from}`,
+      text: "No messages recorded in the current replay window.",
+      spans: [
+        mention(from),
+        ...(to ? [mention(to)] : []),
+        { type: "tab", id: "messages", text: "Messages" },
       ],
+      items: matches,
+      window: {
+        first: matches[0]?.number ?? 0,
+        last: matches.at(-1)?.number ?? 0,
+        total: matches.length,
+        has_earlier: false,
+      },
     },
-  ],
-};
+  ];
+}
+
+export function releaseActivity(focus?: GraphFocus): PanelTab {
+  return {
+    id: "activity",
+    title: "Activity",
+    blocks: [
+      {
+        type: "tabs",
+        id: "activity-views-" + swarmId,
+        label: "Activity view",
+        tabs: [
+          {
+            id: "lanes",
+            title: "Lanes",
+            blocks: [
+              {
+                type: "timeline",
+                id: "activity-lanes",
+                replay: true,
+                range: { from: at(0), to: at(32) },
+                lanes: nodes,
+                spans,
+                marks,
+                window: completeWindow(spans.length + marks.length),
+              },
+            ],
+          },
+          {
+            id: "graph",
+            title: "Graph",
+            blocks: [
+              {
+                type: "graph",
+                id: "activity-graph",
+                table_label: "Who mentioned whom",
+                text: "Nobody has mentioned anyone yet.",
+                nodes,
+                edges,
+                window: completeWindow(edges.length),
+                blocks: graphMessages(focus),
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}

@@ -5,7 +5,9 @@ import { expect, fn, userEvent, within } from "storybook/test";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
-import { releaseMessages, releaseActivity } from "../../mocks/swarm-activity";
+import { PANEL_FRAME_EVENT } from "../../adapters/session-panels-api";
+import { PANEL_FOCUS_HANDLER } from "../../lib/panel-events";
+import { releaseMessages, releaseActivity, type GraphFocus } from "../../mocks/swarm-activity";
 import { releaseMembers } from "../../mocks/swarm-members";
 import { releaseProgress, captureHandler } from "../../mocks/swarm-progress";
 import { fullFrame } from "../../mocks/panel-fixtures";
@@ -21,7 +23,15 @@ import { SUPPORTED_PANEL_BLOCKS } from "../blocks/panel-block-registry";
 import { SessionPanelHost } from "../session-panel-host";
 import { SessionPanelLinksContext } from "../session-panel-links";
 
-const tabs = [releaseOverview, releaseMessages, releaseMembers, releaseActivity, releaseProgress];
+function releaseTabs(focus?: GraphFocus) {
+  return [
+    releaseOverview,
+    releaseMessages,
+    releaseMembers,
+    releaseActivity(focus),
+    releaseProgress,
+  ];
+}
 const descriptor = {
   id: "ext.swarm.swarm",
   extension: "swarm",
@@ -35,14 +45,22 @@ const attachment = { current: { workspace: workspaceId, token: "storybook" } };
 const links = { onOpenSession: fn() };
 const onClose = fn();
 
-// A single revision at the I/O boundary. The production host owns tab state, action
-// confirmations, session lookups and every block, including the lazy graph renderer.
+// Only the graph focus event needs a second frame for the inspection stories.
+function releaseFrame(session: string, seq: number, focus?: GraphFocus) {
+  const frame = fullFrame("pix-release-" + seq, {
+    protocol_version: 1,
+    header: releaseHeader,
+    tabs: releaseTabs(focus),
+  });
+  return { ...frame, view_session: session, handlers: ["tab.select", PANEL_FOCUS_HANDLER] };
+}
+
 function openRelease(): PanelOpenResponse {
-  const frame = fullFrame("pix-release", { protocol_version: 1, header: releaseHeader, tabs });
+  const frame = releaseFrame(crypto.randomUUID(), 0);
   return {
     view_session: frame.view_session,
     revision: frame.revision,
-    stream_token: "storybook",
+    stream_token: frame.view_session,
     capabilities: {
       protocol_version: 1,
       blocks: [...SUPPORTED_PANEL_BLOCKS],
@@ -52,14 +70,43 @@ function openRelease(): PanelOpenResponse {
   };
 }
 
-function snapshotStream() {
-  return Object.assign(new EventTarget(), {
+const streams = new Map<string, EventTarget>();
+
+function snapshotStream(url: string) {
+  const session = new URL(url, window.location.origin).searchParams.get("token");
+  if (!session) throw new Error("Missing panel stream token");
+  const stream = new EventTarget();
+  streams.set(session, stream);
+  return Object.assign(stream, {
     onopen: null,
     onmessage: null,
     onerror: null,
-    close: () => undefined,
+    close: () => {
+      streams.delete(session);
+    },
   });
 }
+
+interface StoryEvent {
+  seq: number;
+  handler: string;
+  args?: GraphFocus[];
+}
+
+const eventHandler = http.post<{ session: string }, StoryEvent>(
+  "*/api/cmd-palette/view-sessions/:session/events",
+  async ({ request, params }) => {
+    const event = await request.json();
+    const focus = event.args?.[0];
+    if (event.handler === PANEL_FOCUS_HANDLER && focus?.block === "activity-graph") {
+      const frame = releaseFrame(params.session, event.seq, focus);
+      streams
+        .get(params.session)
+        ?.dispatchEvent(new MessageEvent(PANEL_FRAME_EVENT, { data: JSON.stringify(frame) }));
+    }
+    return new HttpResponse(null, { status: 204 });
+  }
+);
 
 interface SwarmPanelProps {
   tab: string;
@@ -104,10 +151,7 @@ const meta = {
             ? HttpResponse.json({ session })
             : HttpResponse.json({ error: "Session not found" }, { status: 404 });
         }),
-        http.post(
-          "*/api/cmd-palette/view-sessions/:session/events",
-          () => new HttpResponse(null, { status: 204 })
-        ),
+        eventHandler,
         http.delete(
           "*/api/cmd-palette/view-sessions/:session",
           () => new HttpResponse(null, { status: 204 })
@@ -123,7 +167,7 @@ const meta = {
   },
   args: { tab: "overview", width: 720 },
   argTypes: {
-    tab: { control: "select", options: tabs.map(tab => tab.id) },
+    tab: { control: "select", options: releaseTabs().map(tab => tab.id) },
     width: { control: { type: "range", min: 360, max: 720, step: 20 } },
   },
 } satisfies Meta<typeof SwarmPanel>;
@@ -135,13 +179,34 @@ export const NarrowOverview: Story = { args: { width: 360 } };
 
 export const Messages: Story = { args: { tab: "messages" } };
 export const Members: Story = { args: { tab: "members" } };
-export const Activity: Story = { args: { tab: "activity" } };
+export const Activity: Story = {
+  args: { tab: "activity" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: /^deploy: Turn, Failed/ }));
+    const details = within(canvas.getByRole("region", { name: "Event details" }));
+    await expect(details.getByRole("button", { name: "Unpin event" })).toBeVisible();
+  },
+};
 export const Graph: Story = {
   args: { tab: "activity" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByText("Graph"));
+    await userEvent.click(await canvas.findByRole("button", { name: "Graph" }));
     await expect(await canvas.findByRole("figure", { name: "Who mentioned whom" })).toBeVisible();
+  },
+};
+export const GraphHandoff: Story = {
+  args: { tab: "activity" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Graph" }));
+    const top = within(await canvas.findByRole("region", { name: "Top links" }));
+    await userEvent.click(top.getByRole("button", { name: "qa to ledger, 2 mentions" }));
+    const sheet = await canvas.findByRole("region", { name: "Messages where qa mentioned ledger" });
+    await expect(sheet).toHaveTextContent("I can reproduce");
+    await expect(sheet).toHaveTextContent("corrected journal");
+    await expect(sheet).not.toHaveTextContent("Three callbacks produced duplicate rows");
   },
 };
 export const Progress: Story = { args: { tab: "progress" } };
