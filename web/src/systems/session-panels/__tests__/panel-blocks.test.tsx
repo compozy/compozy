@@ -37,6 +37,7 @@ import {
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
@@ -759,7 +760,8 @@ function renderHost(
   tree: PanelTree,
   activeTab: string,
   attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
-  lastEventSeq = 0
+  lastEventSeq = 0,
+  descriptor = FIXTURE_PANEL
 ) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
@@ -770,24 +772,28 @@ function renderHost(
     first_frame: fullFrame("r1", tree),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const links = { onOpenSession: vi.fn() };
   const element = (proof: PanelAttachmentSource, tab = activeTab) => (
     <UIProvider>
       <QueryClientProvider client={client}>
-        <SessionPanelHost
-          activeTab={tab}
-          attachment={proof}
-          descriptor={FIXTURE_PANEL}
-          eventSourceFactory={quietEventSource}
-          onClose={() => undefined}
-          onSelectTab={() => undefined}
-          scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
-        />
+        <SessionPanelLinksContext value={links}>
+          <SessionPanelHost
+            activeTab={tab}
+            attachment={proof}
+            descriptor={descriptor}
+            eventSourceFactory={quietEventSource}
+            onClose={() => undefined}
+            onSelectTab={() => undefined}
+            scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
+          />
+        </SessionPanelLinksContext>
       </QueryClientProvider>
     </UIProvider>
   );
   const host = render(element(attachment));
   return {
     ...host,
+    links,
     replaceAttachment: (proof: PanelAttachmentSource) => host.rerender(element(proof)),
     showTab: (tab: string) => host.rerender(element(attachment, tab)),
   };
@@ -844,6 +850,31 @@ function assignmentTree(): PanelTree {
 }
 
 describe("panel assignment overview", () => {
+  it("Should keep a trimmed Swarm target local while preserving other extensions' session links", async () => {
+    const tree: PanelTree = {
+      ...assignmentTree(),
+      blocks: [
+        { type: "text", spans: [{ type: "session", id: "sess-api", text: "Inspect release" }] },
+      ],
+    };
+    const generic = renderHost(tree, "overview");
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect release" }));
+    expect(generic.links.onOpenSession).toHaveBeenCalledExactlyOnceWith("sess-api");
+    generic.unmount();
+
+    const swarm = renderHost(tree, "overview", undefined, 0, {
+      ...FIXTURE_PANEL,
+      id: "ext.swarm.swarm",
+      extension: "swarm",
+      title: "Swarm",
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect release" }));
+    expect(screen.getByRole("region", { name: "Member inspector" })).toBeInTheDocument();
+    expect(swarm.links.onOpenSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+  });
+
   it("Should count folded groups, distinguish errors from completion and pin a status through inspection", async () => {
     renderHost(assignmentTree(), "overview");
     expect(await screen.findByRole("img", { name: "Finished 2 of 5" })).toBeVisible();

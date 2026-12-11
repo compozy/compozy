@@ -10,6 +10,7 @@ import { sessionClarificationsOptions } from "@/systems/session/lib/query-option
 import { pendingInteractionPermission } from "@/systems/session/lib/session-pending-interactions";
 import type { SessionPendingInteraction } from "@/systems/session/types";
 
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import type { PanelAttentionAsk } from "../../lib/panel-attention";
 
 /** A question that the session read model lists before its clarification read has it. */
@@ -83,16 +84,29 @@ export function AttentionSessionAsk({
   countLabel: string | null;
   onResolved: () => void;
 }) {
+  const { inspectMember } = usePanelBlockHost();
   const { ask, session } = entry;
   const workspaceId = session.workspace_id ?? "";
   const name = session.name?.trim() || session.agent_name;
+  const origin = <AskOrigin first={first} name={name} since={ask.created_at} />;
   return (
     <div
       className="flex min-w-0 flex-col gap-1.5"
       data-kind={ask.kind}
       data-testid={`panel-attention-ask-${ask.interaction_id}`}
     >
-      <AskOrigin first={first} name={name} since={ask.created_at} />
+      {inspectMember ? (
+        <button
+          type="button"
+          aria-label={`Inspect ${name}`}
+          className="min-w-0 max-w-full self-start rounded-sm outline-none hover:underline focus-visible:shadow-focus-ring"
+          onClick={event => inspectMember(session.id, event.currentTarget)}
+        >
+          {origin}
+        </button>
+      ) : (
+        origin
+      )}
       {ask.kind === "permission" ? (
         <PermissionDock
           countLabel={countLabel}

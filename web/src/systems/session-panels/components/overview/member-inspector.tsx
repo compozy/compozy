@@ -8,6 +8,7 @@ import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { panelSessionFacts } from "../../lib/panel-bound-session";
 import { panelRowDetail } from "../../lib/panel-list-row";
 import type { PanelMemberCell } from "../../lib/panel-member-roster";
+import { MemberActivity } from "./member-activity";
 import { RowActions } from "../blocks/list-row";
 import { PanelMemberAvatar } from "../blocks/panel-member-avatar";
 import { MemberSessionState } from "../blocks/panel-session-row";
@@ -76,6 +77,7 @@ function MemberDetail({
           ) : null}
         </div>
       </div>
+      <MemberActivity session={session} />
       {details.length ? (
         <div className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-4">
           <Eyebrow>Swarm updates</Eyebrow>

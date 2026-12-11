@@ -12,5 +12,5 @@ export function usePanelBoundSession(
   sessionId: string,
   workspaceId: string | undefined
 ): PanelBoundSession {
-  return panelBoundSession(useSession(sessionId), workspaceId);
+  return panelBoundSession(useSession(sessionId), workspaceId, sessionId);
 }

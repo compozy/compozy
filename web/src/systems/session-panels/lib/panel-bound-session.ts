@@ -26,15 +26,17 @@ export interface PanelSessionRead {
  */
 export function panelBoundSession(
   read: PanelSessionRead,
-  workspaceId: string | undefined
+  workspaceId: string | undefined,
+  sessionId: string | undefined
 ): PanelBoundSession {
+  // Query retains the last good data after a failed revalidation. A refusal wins.
+  if (read.error)
+    return isSessionUnavailable(read.error) ? { kind: "deleted" } : { kind: "unavailable" };
   if (read.data) {
-    return workspaceId && read.data.workspace_id === workspaceId
+    return workspaceId && read.data.workspace_id === workspaceId && read.data.id === sessionId
       ? { kind: "live", session: read.data }
       : { kind: "unavailable" };
   }
-  if (read.error)
-    return isSessionUnavailable(read.error) ? { kind: "deleted" } : { kind: "unavailable" };
   return read.fetchStatus === "idle" ? { kind: "deleted" } : { kind: "loading" };
 }
 

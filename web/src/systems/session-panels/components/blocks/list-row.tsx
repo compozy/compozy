@@ -1,6 +1,6 @@
 import { Button, cn, DropdownMenuItem, TreeBranch, TreeBranchNode } from "@compozy/ui";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "@compozy/ui/icons";
-import { use, useState } from "react";
+import { use, useState, type MouseEventHandler } from "react";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
@@ -273,7 +273,7 @@ function RowChildren({
   );
 }
 
-type RowInteraction = "static" | "assignment" | "inspect" | "expand";
+type RowInteraction = "member" | "static" | "assignment" | "inspect" | "expand";
 
 function rowInteraction(
   { row, blockId, onInspect }: RowProps,
@@ -300,27 +300,35 @@ function RowSummary({
   bound?: RowSession;
   deleted: boolean;
   depth: number;
-  onToggle: () => void;
+  onToggle: MouseEventHandler<HTMLButtonElement>;
   open: boolean;
   row: PanelRow;
 }) {
   const assignment = interaction === "assignment";
+  const member = interaction === "member";
+  const compact = member && !row.detail?.length;
   const hasDetail = interaction === "expand" || interaction === "inspect";
   return (
     <button
+      aria-label={member ? `Inspect ${row.title}` : undefined}
       aria-expanded={assignment || interaction === "expand" ? open : undefined}
       className={cn(
         "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
         bound && "items-start py-2",
-        assignment && "items-center py-1.5"
+        (assignment || compact) && "items-center py-1.5"
       )}
       disabled={interaction === "static"}
       onClick={onToggle}
       type="button"
     >
       <RowLeading bound={bound} depth={depth} detailOpen={open} hasDetail={hasDetail} row={row} />
-      <RowText bound={bound} compact={assignment && !open} deleted={deleted} row={row} />
-      {assignment ? (
+      <RowText
+        bound={bound}
+        compact={compact || (assignment && !open)}
+        deleted={deleted}
+        row={row}
+      />
+      {assignment || member ? (
         <ChevronRight
           aria-hidden="true"
           className={cn("size-3.5 shrink-0 text-subtle", open && "rotate-90")}
@@ -346,6 +354,11 @@ function ListRowFrame({
   sessionId?: string;
   deleted?: boolean;
 }) {
+  const { inspectMember } = usePanelBlockHost();
+  const inspect: MouseEventHandler<HTMLButtonElement> | undefined =
+    inspectMember && sessionId && bound?.kind === "live"
+      ? event => inspectMember(sessionId, event.currentTarget)
+      : undefined;
   const state = usePanelListRow({
     row,
     blockId,
@@ -356,11 +369,13 @@ function ListRowFrame({
   const { details, dialogs } = panelRowDetail(row.detail, deleted);
   const placement = use(WorkProgressContext);
   const hasDetail = details.length > 0;
-  const interaction = rowInteraction(
-    { row, blockId, onInspect },
-    hasDetail,
-    placement === "assignment" && bound?.kind === "live"
-  );
+  const interaction = inspect
+    ? "member"
+    : rowInteraction(
+        { row, blockId, onInspect },
+        hasDetail,
+        placement === "assignment" && bound?.kind === "live"
+      );
   const showDetail = hasDetail && state.detailOpen;
   const children = row.children ?? [];
   return (
@@ -384,7 +399,7 @@ function ListRowFrame({
           bound={bound}
           deleted={deleted}
           depth={depth}
-          onToggle={state.toggleDetail}
+          onToggle={inspect ?? state.toggleDetail}
           open={state.detailOpen}
           row={row}
         />
@@ -399,9 +414,9 @@ function ListRowFrame({
         <RowTrail
           detailOpen={state.detailOpen}
           dialogs={dialogs}
-          hasDetail={hasDetail}
+          hasDetail={hasDetail && !(inspect && onInspect)}
           onToggleDetail={state.toggleDetail}
-          openSession={state.openSession}
+          openSession={inspect ? null : state.openSession}
           row={deleted ? { ...row, actions: [] } : row}
         />
       </div>

@@ -34,7 +34,7 @@ function useRosterLists(blocks: readonly PanelBlock[], workspaceId?: string) {
 }
 
 export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
-  const { renderBlocks, sendEvent, workspaceId } = usePanelBlockHost();
+  const { renderBlocks, sendEvent, workspaceId, inspectMember } = usePanelBlockHost();
   const [mode, setMode] = useState<RosterMode>("list");
   const [filter, setFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -56,6 +56,10 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
   }, [detailOpen]);
 
   const inspect = (cell: PanelMemberCell) => {
+    if (inspectMember && cell.row.session_id) {
+      inspectMember(cell.row.session_id);
+      return;
+    }
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedId(cell.row.id);
