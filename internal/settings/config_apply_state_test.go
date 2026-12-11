@@ -319,7 +319,9 @@ disabled_skills = ["beta"]
 			t.Fatalf("Reload() error = %v", err)
 		}
 		if !result.Applied || applier.calls != 1 || len(applier.snapshots) != 1 ||
-			len(applier.snapshots[0].Skills.DisabledSkills) != 1 || applier.snapshots[0].Skills.DisabledSkills[0] != "beta" {
+			len(
+				applier.snapshots[0].Skills.DisabledSkills,
+			) != 1 || applier.snapshots[0].Skills.DisabledSkills[0] != "beta" {
 			t.Fatalf("Reload() = %+v, snapshots = %+v", result, applier.snapshots)
 		}
 		active, err := service.ActiveConfig(ctx)
