@@ -32,7 +32,7 @@ func TestPublishSurfaceRef(t *testing.T) {
 	if err != nil || len(events) != 1 {
 		t.Fatalf("surface reference events = %#v, %v; want one idempotent event", events, err)
 	}
-	if events[0].ID != a2ui.SurfaceRefEventID(child.ID, "booking", 2) {
+	if events[0].ID != a2ui.SurfaceRefEventID(ref.ChildEpoch, child.ID, "booking", 2) {
 		t.Fatalf("event id = %q", events[0].ID)
 	}
 	var published a2ui.SurfaceRef

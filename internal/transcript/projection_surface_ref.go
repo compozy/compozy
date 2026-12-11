@@ -14,6 +14,7 @@ import (
 // child session remains the only owner of the surface content.
 func projectSurfaceRefEntry(events []store.SessionEvent, identity EntryIdentity) (*Entry, error) {
 	latest := a2ui.SurfaceRef{}
+	latestEpoch := int64(-1)
 	found := false
 	for _, stored := range events {
 		var ref a2ui.SurfaceRef
@@ -24,10 +25,20 @@ func projectSurfaceRefEntry(events []store.SessionEvent, identity EntryIdentity)
 			ref.Revision < 1 {
 			continue
 		}
-		if found && ref.Revision < latest.Revision {
-			continue
+		// A child conversation generation outranks its revision: a cleared or
+		// rewound child restarts its revisions, and the newest generation owns
+		// the card even when its revision is lower than the removed one.
+		epoch := a2ui.SurfaceRefEventEpoch(stored.ID)
+		if found {
+			if epoch < latestEpoch {
+				continue
+			}
+			if epoch == latestEpoch && ref.Revision < latest.Revision {
+				continue
+			}
 		}
 		latest = ref
+		latestEpoch = epoch
 		found = true
 	}
 	if !found || latest.Deleted {

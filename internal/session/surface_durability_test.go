@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/ui/a2ui"
 )
 
@@ -146,5 +147,87 @@ func TestClearSurfacePublishesDeletedChildReference(t *testing.T) {
 	}
 	if !ref.Deleted || ref.Revision != 2 || ref.SurfaceID != "booking" || ref.ChildSessionID != child.ID {
 		t.Fatalf("operator clear reference = %#v, want a deleted revision 2 reference", ref)
+	}
+}
+
+// A conversation rewind archives the suffix that owned the surface event id and
+// restarts the surface at revision 1. The archived row keeps its id, so a
+// recreated surface must land in its own identity namespace instead of
+// colliding with the removed history.
+func TestSurfaceIDIsReusableAfterConversationRewind(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	sess := createSession(t, h)
+	t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+	create := json.RawMessage(
+		`{"version":"1.0","createSurface":{"surfaceId":"booking","catalogId":"compozy/ui/v1","components":[{"id":"root","component":"Text","text":"first"}]}}`,
+	)
+	if _, err := h.manager.PublishSurface(t.Context(), SurfaceBatch{
+		SessionID: sess.ID,
+		Messages:  []json.RawMessage{create},
+	}); err != nil {
+		t.Fatalf("PublishSurface() error = %v", err)
+	}
+	events, err := h.manager.Events(t.Context(), sess.ID, store.EventQuery{
+		Type:    a2ui.SurfaceEventType,
+		Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("surface events = %#v, %v; want the published surface", events, err)
+	}
+	originalID := events[0].ID
+
+	// Rewind past the surface: the surface suffix is archived and the epoch
+	// advances, so the agent gets a fresh transcript generation.
+	page, err := h.manager.TranscriptPage(testutil.Context(t), sess.ID, transcript.PageQuery{Limit: 20})
+	if err != nil {
+		t.Fatalf("TranscriptPage() error = %v", err)
+	}
+	result, err := h.manager.RewindConversation(testutil.Context(t), sess.ID, ConversationRewindOptions{
+		MessageID:           page.Entries[0].Message.ID,
+		IdempotencyKey:      "idem-surface-rewind",
+		ExpectedEpoch:       sess.Info().TranscriptEpoch,
+		ExpectedGeneration:  page.Generation,
+		ExpectedMaxSequence: page.MaxSequence,
+	})
+	if err != nil {
+		t.Fatalf("RewindConversation() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := h.manager.Stop(testutil.Context(t), result.Session.ID); err != nil {
+			t.Errorf("cleanup Stop() error = %v", err)
+		}
+	})
+
+	// The agent must be able to reuse the surface id after the rewind.
+	if _, err := h.manager.PublishSurface(testutil.Context(t), SurfaceBatch{
+		SessionID: sess.ID,
+		Messages:  []json.RawMessage{create},
+	}); err != nil {
+		t.Fatalf("PublishSurface() after rewind error = %v", err)
+	}
+	events, err = h.manager.Events(testutil.Context(t), sess.ID, store.EventQuery{
+		Type:    a2ui.SurfaceEventType,
+		Archive: store.EventArchiveAll,
+	})
+	if err != nil {
+		t.Fatalf("Events(after rewind) error = %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("surface events after rewind = %#v; want the archived row and the recreated one", events)
+	}
+	if events[1].ID == originalID {
+		t.Fatalf("recreated surface reused the archived event id %q", originalID)
+	}
+	surface, err := h.manager.Surface(testutil.Context(t), sess.ID, "booking")
+	if err != nil {
+		t.Fatalf("Surface() after rewind error = %v", err)
+	}
+	if surface.Deleted {
+		t.Fatalf("recreated surface = %#v; want a live surface", surface)
+	}
+	if _, ok := surface.Component("root"); !ok {
+		t.Fatalf("recreated surface lost its root component: %#v", surface.Components)
 	}
 }

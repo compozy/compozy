@@ -24,7 +24,7 @@ func TestSurfaceRefProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			events = append(events, store.SessionEvent{
-				ID:      a2ui.SurfaceRefEventID(ref.ChildSessionID, ref.SurfaceID, ref.Revision),
+				ID:      a2ui.SurfaceRefEventID(1, ref.ChildSessionID, ref.SurfaceID, ref.Revision),
 				Type:    a2ui.SurfaceRefEventType,
 				Content: string(raw),
 			})

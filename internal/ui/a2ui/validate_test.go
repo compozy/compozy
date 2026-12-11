@@ -68,7 +68,7 @@ func TestApplyBatchAcceptsSpecWireExample(t *testing.T) {
 	if payload := surface.Payload(); payload.DataModel == nil {
 		t.Fatalf("payload lost the data model")
 	}
-	if got, want := EventID("booking", 1), "surface:booking:1"; got != want {
+	if got, want := EventID(0, "booking", 1), "surface:e0:booking:1"; got != want {
 		t.Fatalf("EventID = %q, want %q", got, want)
 	}
 }

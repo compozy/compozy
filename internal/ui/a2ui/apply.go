@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -15,14 +16,44 @@ type Applied struct {
 }
 
 // EventID is the deterministic durable event id for one accepted message.
-func EventID(surfaceID string, revision int) string {
-	return fmt.Sprintf("surface:%s:%d", surfaceID, revision)
+//
+// The epoch scopes the id to one transcript generation. A conversation rewind
+// archives the suffix that owned `surface:<id>:<revision>` and restarts the
+// surface at revision 1, so the same id would address an archived row whose
+// archived flag and timestamp differ. The archived ledger stays intact and a
+// recreated surface after a rewind gets its own namespace, so the agent can
+// reuse a surface id without colliding with the removed history.
+func EventID(epoch int64, surfaceID string, revision int) string {
+	return fmt.Sprintf("surface:e%d:%s:%d", epoch, surfaceID, revision)
 }
 
 // SurfaceRefEventID is the deterministic parent-side event id for one accepted
 // child surface message. A retried publish appends nothing new.
-func SurfaceRefEventID(childSessionID, surfaceID string, revision int) string {
-	return fmt.Sprintf("surface-ref:%s:%s:%d", childSessionID, surfaceID, revision)
+//
+// The epoch scopes the id to one child transcript generation, so a child
+// conversation that is cleared and recreates the same surface at the same
+// revision is a new reference instead of a duplicate of the removed one.
+func SurfaceRefEventID(epoch int64, childSessionID, surfaceID string, revision int) string {
+	return fmt.Sprintf("surface-ref:e%d:%s:%s:%d", epoch, childSessionID, surfaceID, revision)
+}
+
+// SurfaceRefEventEpoch reads the child transcript generation a reference event
+// id belongs to. An id without the epoch prefix predates the scoped identity
+// and belongs to generation zero.
+func SurfaceRefEventEpoch(eventID string) int64 {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(eventID), "surface-ref:e")
+	if !ok {
+		return 0
+	}
+	digits, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return 0
+	}
+	epoch, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || epoch < 0 {
+		return 0
+	}
+	return epoch
 }
 
 // ApplyBatch validates every message, folds it into surface state, and returns

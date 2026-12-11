@@ -36,6 +36,11 @@ type SurfaceRefBatch struct {
 	Deleted        bool
 	TurnID         string
 	AgentName      string
+	// ChildEpoch scopes the reference identity to one child transcript
+	// generation. A cleared or rewound child conversation restarts its surface
+	// revisions, and the recreated surface must not reuse the removed
+	// generation's reference id.
+	ChildEpoch int64
 }
 
 // SurfaceSummary is the minimal acknowledgement for one accepted surface.
@@ -96,12 +101,12 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if agentName == "" {
 		agentName = info.AgentName
 	}
-	through, err := m.appendAppliedSurfaceEvents(ctx, sessionID, batch.TurnID, applied, timestamp, agentName)
+	through, err := m.appendAppliedSurfaceEvents(ctx, sessionID, batch.TurnID, applied, timestamp, agentName, info.TranscriptEpoch)
 	if err != nil {
 		return SurfacePublishResult{}, err
 	}
 	m.storeSurfaceState(sessionID, next, through)
-	m.publishHostedSurfaceRefs(ctx, sessionID, info.WorkspaceID, next, applied)
+	m.publishHostedSurfaceRefs(ctx, sessionID, info.WorkspaceID, next, applied, info.TranscriptEpoch)
 	result := SurfacePublishResult{Surfaces: make([]SurfaceSummary, 0, len(applied))}
 	for _, item := range applied {
 		result.Surfaces = append(result.Surfaces, SurfaceSummary{
@@ -133,6 +138,7 @@ func (m *Manager) appendAppliedSurfaceEvents(
 	applied []a2ui.Applied,
 	timestamp time.Time,
 	agentName string,
+	epoch int64,
 ) (int64, error) {
 	events := make([]store.SessionEvent, 0, len(applied))
 	for _, item := range applied {
@@ -145,7 +151,7 @@ func (m *Manager) appendAppliedSurfaceEvents(
 			eventTurnID = "surface:" + item.Envelope.SurfaceID
 		}
 		events = append(events, store.SessionEvent{
-			ID:        a2ui.EventID(item.Envelope.SurfaceID, item.Envelope.Revision),
+			ID:        a2ui.EventID(epoch, item.Envelope.SurfaceID, item.Envelope.Revision),
 			SessionID: sessionID,
 			TurnID:    eventTurnID,
 			Type:      a2ui.SurfaceEventType,
@@ -226,6 +232,7 @@ func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) er
 		timestamp = m.now()
 	}
 	agentName := strings.TrimSpace(ref.AgentName)
+	childEpoch := ref.ChildEpoch
 	if agentName == "" {
 		info, err := m.Status(ctx, sessionID)
 		if err != nil {
@@ -233,11 +240,18 @@ func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) er
 		}
 		agentName = info.AgentName
 	}
+	if childEpoch <= 0 {
+		childInfo, err := m.Status(ctx, childSessionID)
+		if err != nil {
+			return fmt.Errorf("session: resolve surface reference child epoch for %q: %w", childSessionID, err)
+		}
+		childEpoch = childInfo.TranscriptEpoch
+	}
 	turnID := strings.TrimSpace(ref.TurnID)
 	if turnID == "" {
 		turnID = "surface-ref:" + childSessionID
 	}
-	eventID := a2ui.SurfaceRefEventID(childSessionID, surfaceID, ref.Revision)
+	eventID := a2ui.SurfaceRefEventID(childEpoch, childSessionID, surfaceID, ref.Revision)
 	// A retried publish must not depend on a fresh timestamp: the durable event
 	// identity includes it, so read the deterministic id first and reuse the
 	// stored revision instead of colliding.
@@ -293,6 +307,7 @@ func (m *Manager) publishHostedSurfaceRefs(
 	childSessionID, workspaceID string,
 	next map[string]*a2ui.Surface,
 	applied []a2ui.Applied,
+	childEpoch int64,
 ) {
 	if m == nil || m.subagents == nil || len(applied) == 0 {
 		return
@@ -328,6 +343,7 @@ func (m *Manager) publishHostedSurfaceRefs(
 			Revision:       revision,
 			CatalogID:      surface.CatalogID,
 			Deleted:        surface.Deleted,
+			ChildEpoch:     childEpoch,
 		})
 		if err != nil {
 			m.clearLogger().Warn(
