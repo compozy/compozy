@@ -16,7 +16,10 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SessionNotFoundError } from "@/systems/session/adapters/session-api-errors";
+import {
+  SessionApiError,
+  SessionNotFoundError,
+} from "@/systems/session/adapters/session-api-errors";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type {
   ClarificationPending,
@@ -665,18 +668,21 @@ describe("Swarm member inspection", () => {
       },
     ],
   };
-  const members: PanelTab = {
-    id: "members",
-    title: "Members",
-    blocks: [
-      {
-        type: "list",
-        id: "swarm-members-2",
-        roster: true,
-        groups: [{ title: "Working", count: 1, rows: [row] }],
-      },
-    ],
-  };
+  function roster(member: PanelRow, group = "Working", block = "swarm-members-2"): PanelTab {
+    return {
+      id: "members",
+      title: "Members",
+      blocks: [
+        {
+          type: "list",
+          id: block,
+          roster: true,
+          groups: [{ title: group, count: 1, rows: [member] }],
+        },
+      ],
+    };
+  }
+  const members = roster(row);
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
 
   function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
@@ -684,7 +690,7 @@ describe("Swarm member inspection", () => {
     const escape = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const blockHost = { ...host(), sendEvent };
-    const view = (tabs: PanelTab[]) => (
+    const view = (tabs: PanelTab[], viewSession: string | undefined) => (
       <QueryClientProvider client={client}>
         <UIProvider reducedMotion="never" skipAnimations>
           <PanelBlockHostContext value={blockHost}>
@@ -693,7 +699,12 @@ describe("Swarm member inspection", () => {
                 if (event.key === "Escape") escape();
               }}
             >
-              <MemberInspectorHost scope={scope} swarmId={swarmId} available tabs={tabs}>
+              <MemberInspectorHost
+                scope={scope}
+                swarmId={swarmId}
+                viewSession={viewSession}
+                tabs={tabs}
+              >
                 {children}
               </MemberInspectorHost>
             </div>
@@ -701,13 +712,15 @@ describe("Swarm member inspection", () => {
         </UIProvider>
       </QueryClientProvider>
     );
-    const result = render(view([initial]));
+    const result = render(view([initial], "view-1"));
     return {
       sendEvent,
       escape,
       client,
-      trim: () => result.rerender(view([])),
-      update: (next: PanelTab) => result.rerender(view([next])),
+      trim: () => result.rerender(view([], "view-1")),
+      reconnecting: () => result.rerender(view([initial], undefined)),
+      update: (next: PanelTab, viewSession = "view-1") =>
+        result.rerender(view([next], viewSession)),
     };
   }
 
@@ -720,6 +733,87 @@ describe("Swarm member inspection", () => {
       />
     );
   }
+
+  it("Should keep the ask answerable but only offer inspection for its active roster session", async () => {
+    const user = userEvent.setup();
+    io.clarifications.mockResolvedValue([QUESTION]);
+    io.sessions.set(
+      "sess-api",
+      live(session("sess-api", { name: "API worker", pending_interactions: [ask({})] }))
+    );
+    const { trim, update, reconnecting } = mountInspector(
+      <PanelBlockList blocks={[attentionBlock()]} />
+    );
+    const inspect = () => screen.queryByRole("button", { name: "Inspect API worker" });
+    expect(await screen.findByTestId("clarification-dock")).toBeVisible();
+    expect(inspect()).toBeVisible();
+    trim();
+    expect(inspect()).toBeNull();
+    expect(screen.getByTestId("clarification-dock")).toBeVisible();
+    update(roster({ ...row, session_id: "sess-other" }));
+    expect(inspect()).toBeNull();
+    update(roster(row, "Previous members"));
+    expect(inspect()).toBeNull();
+    reconnecting();
+    expect(inspect()).toBeNull();
+    update(members, "view-2");
+    await user.click(screen.getByRole("button", { name: "Inspect API worker" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    expect(openSession).not.toHaveBeenCalled();
+  });
+
+  it("Should reject session clicks while disconnected and allow local inspection after recovery", async () => {
+    const user = userEvent.setup();
+    const { reconnecting, update, sendEvent } = mountInspector(sessionLink());
+    reconnecting();
+    const link = screen.getByRole("button", { name: "Open api" });
+    expect(link).toBeDisabled();
+    await user.click(link);
+    expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    expect(sendEvent).not.toHaveBeenCalled();
+    update(members, "view-2");
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    expect(openSession).not.toHaveBeenCalled();
+  });
+
+  it("Should focus the same binding once per backend view using its current roster block", async () => {
+    const user = userEvent.setup();
+    const { reconnecting, update, sendEvent } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    update(roster({ ...row, subtitle: "Working" }));
+    reconnecting();
+    expect(screen.queryByText("Review the trace")).toBeNull();
+    expect(sendEvent).toHaveBeenCalledTimes(1);
+    update(roster(row, "Waiting", "swarm-members-3"), "view-2");
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "swarm-members-3", member: "api" },
+    ]);
+    update(roster(row), "view-2");
+    expect(sendEvent).toHaveBeenCalledTimes(2);
+    await user.keyboard("{Escape}");
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "swarm-members-3", member: "" }]);
+  });
+
+  it.each([{ id: "another" }, { session_id: "sess-other" }])(
+    "Should withhold focus and details when a reopened view changes the binding: %o",
+    async change => {
+      const user = userEvent.setup();
+      const { reconnecting, update, sendEvent } = mountInspector(sessionLink());
+      await user.click(screen.getByRole("button", { name: "Open api" }));
+      expect(await screen.findByText("Review the trace")).toBeVisible();
+      reconnecting();
+      io.verify.mockClear();
+      update(roster({ ...row, ...change }), "view-2");
+      expect(screen.getByText("Member details unavailable.")).toBeVisible();
+      expect(io.verify).not.toHaveBeenCalled();
+      await user.keyboard("{Escape}");
+      expect(sendEvent).toHaveBeenCalledTimes(1);
+      expect(openSession).not.toHaveBeenCalled();
+    }
+  );
 
   it("Should inspect a waiting row by session, keep the original draft and consume Escape locally", async () => {
     const user = userEvent.setup();
@@ -777,30 +871,15 @@ describe("Swarm member inspection", () => {
   });
 
   function historicalRoster(name: string, group: string): PanelTab {
-    return {
-      ...members,
-      blocks: [
-        {
-          type: "list",
-          id: "swarm-members-2",
-          roster: true,
-          groups: [
-            {
-              title: group,
-              count: 1,
-              rows: [
-                {
-                  id: name,
-                  title: name,
-                  session_id: `sess-${name}`,
-                  detail: [{ type: "text", text: "Original Swarm update" }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    };
+    return roster(
+      {
+        id: name,
+        title: name,
+        session_id: `sess-${name}`,
+        detail: [{ type: "text", text: "Original Swarm update" }],
+      },
+      group
+    );
   }
 
   it("Should let Escape reach the panel after returning to an unpinned grid cell", async () => {
@@ -870,22 +949,102 @@ describe("Swarm member inspection", () => {
       mountInspector(sessionLink());
       await user.click(screen.getByRole("button", { name: "Open api" }));
       expect(await screen.findByText("Member details unavailable.")).toBeInTheDocument();
+      expect(screen.queryByText("Review the trace")).toBeNull();
       expect(io.transcript).not.toHaveBeenCalled();
       expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
       expect(openSession).not.toHaveBeenCalled();
     }
   );
 
-  it("Should discard stale access on a refused refresh and never refetch a trimmed member", async () => {
+  it("Should keep a deleted member's retained report without exposing live controls or activity", async () => {
     const user = userEvent.setup();
-    const { client, trim } = mountInspector(sessionLink());
+    io.verify.mockRejectedValue(new SessionNotFoundError("sess-api"));
+    const retired = roster(
+      {
+        ...row,
+        actions: [
+          {
+            id: "stop",
+            label: "Stop turn",
+            tool: "ext__swarm__stop_member",
+            input: { name: "api" },
+          },
+        ],
+        detail: [
+          ...(row.detail ?? []),
+          {
+            type: "section",
+            title: "Last messages",
+            blocks: [
+              {
+                type: "text",
+                spans: [
+                  { type: "tab", id: "messages", ref: "42", text: "#42" },
+                  { type: "text", text: " api · Release completed" },
+                ],
+              },
+            ],
+          },
+          {
+            type: "form",
+            id: "edit",
+            fields: [{ id: "name", label: "Name", type: "text", required: true }],
+            submit: {
+              action: {
+                id: "rename",
+                label: "Save",
+                tool: "ext__swarm__rename",
+                fields: ["name"],
+                input: {},
+              },
+            },
+          },
+        ],
+      },
+      "Previous members"
+    );
+    mountInspector(sessionLink(), retired);
     await user.click(screen.getByRole("button", { name: "Open api" }));
-    expect(await screen.findByText("Review the trace")).toBeInTheDocument();
+    const panel = within(screen.getByRole("region", { name: "Member inspector" }));
+    expect(await panel.findByText("This session no longer exists.")).toBeVisible();
+    expect(panel.getByText(/Release completed/)).toBeVisible();
+    expect(panel.queryByRole("region", { name: "Recent activity" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Open full session" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "More actions for api" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Stop turn" })).toBeNull();
+    expect(panel.queryByRole("textbox")).toBeNull();
+    expect(io.transcript).not.toHaveBeenCalled();
+  });
+
+  it("Should remove stale live data on confirmed deletion and retain the Swarm report", async () => {
+    const user = userEvent.setup();
+    io.verify.mockResolvedValue(session("sess-api", { branch: "swarm/active" }));
+    const { client } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("swarm/active")).toBeVisible();
+    expect(screen.getByRole("button", { name: "More actions for api" })).toBeVisible();
     io.verify.mockRejectedValue(new SessionNotFoundError("sess-api"));
     await act(async () => {
       await client.refetchQueries({ type: "active" });
     });
     expect(await screen.findByText("This session no longer exists.")).toBeInTheDocument();
+    expect(screen.getByText("Review the trace")).toBeVisible();
+    expect(screen.queryByText("swarm/active")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions for api" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+  });
+
+  it("Should discard stale access on a refused refresh and never refetch a trimmed member", async () => {
+    const user = userEvent.setup();
+    const { client, trim } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeInTheDocument();
+    io.verify.mockRejectedValue(new SessionApiError("Forbidden", 403, "sess-api"));
+    await act(async () => {
+      await client.refetchQueries({ type: "active" });
+    });
+    expect(await screen.findByText("Member details unavailable.")).toBeVisible();
     expect(screen.queryByText("Review the trace")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back" }));
     trim();

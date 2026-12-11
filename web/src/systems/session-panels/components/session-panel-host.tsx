@@ -276,7 +276,9 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
           key={JSON.stringify([scope.workspaceId, scope.profile, scope.sessionId, tree.header?.id])}
           scope={scope}
           swarmId={tree.header?.id}
-          available={state.phase === "open" && Boolean(props.attachment.current && tree.header?.id)}
+          viewSession={
+            state.phase === "open" && props.attachment.current ? connection.viewSession : undefined
+          }
           tabs={view.tabs}
         >
           {content}
