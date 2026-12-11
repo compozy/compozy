@@ -23,7 +23,7 @@ func StatusForToolError(err error) int {
 		return http.StatusBadRequest
 	}
 	if toolErr, ok := errors.AsType[*toolspkg.ToolError](err); ok {
-		// Remove this boundary translation in v0.8.7, after the v0.8.6 transition release.
+		// Remove this boundary translation in v0.8.8, after the v0.8.7 transition release.
 		if slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSessionRequired) {
 			return http.StatusBadRequest
 		}
@@ -178,7 +178,7 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 				payload.Details = make(map[string]json.RawMessage)
 			}
 			payload.Details[contract.ToolOperatorRecoveryDetailKey] = json.RawMessage(
-				`"Pass a session with --session, or call this tool from a session. In v0.8.7 this error changes to tool_denied / session_required."`,
+				`"Pass a session with --session, or call this tool from a session. In v0.8.8 this error changes to tool_denied / session_required."`,
 			)
 		}
 		if toolErr.PartialResult != nil {

@@ -7382,8 +7382,8 @@ Owner: session-scope-required spec, branch `spec/session-scope-required`.
   `unavailable`/`callable: false` without a session and never reuse one scope's answer for another.
   Admission precedes input validation, so a sessionless call reports the scope before any schema
   error; with a session the existing schema-first order is unchanged.
-- **CLI / HTTP / UDS.** During v0.8.6 error payloads preserve HTTP 400 / `tool_invalid_input` / `schema_invalid`,
-  while cause and recovery explain the missing session and warn that v0.8.7 changes the code to
+- **CLI / HTTP / UDS.** During v0.8.7 error payloads preserve HTTP 400 / `tool_invalid_input` / `schema_invalid`,
+  while cause and recovery explain the missing session and warn that v0.8.8 changes the code to
   `tool_denied` / `session_required`. The reason-code enum
   in the OpenAPI document gains `session_required`; no route, DTO or config key changes.
 - **Extensibility, hooks and state.** No new tools, hooks, extension contracts, config keys,

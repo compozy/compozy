@@ -182,7 +182,7 @@ See [targeted runtime evidence](../reports/2026-11-17-daemon-cpu-hot-paths.md).
 Session tools classify a missing caller session internally and preserve the public error during the transition. `compozy__monitor_create`,
 `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and
 `compozy__agent_memory_*` invoked without `--session` return HTTP 400 / `tool_invalid_input` / `schema_invalid` with
-`operator_cause: session_id is required` and recovery warning of the v0.8.7 transition to `tool_denied` / `session_required`. `tool info`/`tool list` report
+`operator_cause: session_id is required` and recovery warning of the v0.8.8 transition to `tool_denied` / `session_required`. `tool info`/`tool list` report
 the affected tools as `unavailable` with `callable: false` until a session is in scope.
 
 Re-walk: `tool invoke compozy__monitor_list --input '{}'` without a session shows the new contract;
