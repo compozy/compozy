@@ -12,6 +12,9 @@ export type ProviderUsageEventSourceFactory = (url: string) => StreamEventSource
 
 export const PROVIDER_USAGE_STREAM_EVENTS = ["ready", "provider_usage_changed"] as const;
 
+// Cap the wait from the first queued change, even if more frames keep arriving.
+const WARM_READ_MAX_WAIT_MS = 5_000;
+
 export interface UseProviderUsageStreamOptions {
   enabled?: boolean;
   /** Test seam; the ticketed browser source is the default. */
@@ -71,27 +74,38 @@ function openProviderUsageStream(
   const filter = { queryKey: providerUsageKeys.envelope(profile), exact: true };
   let closed = false;
   let pending: Promise<void> | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const clearFollowup = () => {
+    pending = undefined;
+    clearTimeout(timeout);
+    timeout = undefined;
+  };
   const reread: EventListener = event => {
     if (closed) return;
     const state = queryClient.getQueryState(filter.queryKey);
     if (state?.fetchStatus !== "fetching" || (event.type === "ready" && state.data !== undefined)) {
-      pending = undefined;
+      clearFollowup();
       void queryClient.invalidateQueries(filter);
       return;
     }
     if (pending) return;
     const joined = queryClient.invalidateQueries(filter, { cancelRefetch: false });
     pending = joined;
-    void joined.then(() => {
-      if (closed || pending !== joined) return;
-      pending = undefined;
-      void queryClient.invalidateQueries(filter, { cancelRefetch: false });
-    });
+    const followup = (cancelRefetch: boolean) => {
+      if (pending !== joined) return;
+      clearFollowup();
+      void queryClient.invalidateQueries(filter, { cancelRefetch });
+    };
+    if (state.data !== undefined) {
+      timeout = setTimeout(() => followup(true), WARM_READ_MAX_WAIT_MS);
+    }
+    void joined.then(() => followup(false));
   };
   const source = factory(providerUsageStreamPath(profile));
   for (const name of PROVIDER_USAGE_STREAM_EVENTS) source.addEventListener(name, reread);
   return () => {
     closed = true;
+    clearFollowup();
     for (const name of PROVIDER_USAGE_STREAM_EVENTS) source.removeEventListener(name, reread);
     source.close();
   };

@@ -642,6 +642,50 @@ describe("provider usage hooks", () => {
       }).toEqual({ attempts: 2, aborts: 0 });
     });
 
+    it.each([
+      { action: "replace a stalled warm read after five seconds", closed: false },
+      { action: "leave the warm read alone after the stream closes", closed: true },
+    ])("Should $action even during a burst", async ({ closed }) => {
+      const stale = createDeferred<Response>();
+      const fetch = vi.mocked(globalThis.fetch);
+      fetch.mockResolvedValueOnce(jsonResponse(defaultUsageEnvelope()));
+      const { source, usage, stream } = openUsage("default", setup());
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(14));
+      fetch.mockClear();
+      fetch
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce(jsonResponse(usageEnvelope([], { revision: 34 })));
+
+      vi.useFakeTimers();
+      try {
+        source.emit("provider_usage_changed");
+        source.emit("provider_usage_changed");
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(4_999);
+        });
+        for (let i = 0; i < 18; i++) source.emit("provider_usage_changed");
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetchRequest(0).signal.aborted).toBe(false);
+
+        if (closed) stream.unmount();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10);
+        });
+        expect(fetch).toHaveBeenCalledTimes(closed ? 1 : 2);
+        expect(fetchRequest(0).signal.aborted).toBe(!closed);
+        expect(usage.result.current.viewModel?.revision).toBe(closed ? 14 : 34);
+
+        stale.resolve(jsonResponse(usageEnvelope([], { revision: 15 })));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(usage.result.current.viewModel?.revision).toBe(closed ? 15 : 34);
+        expect(fetch).toHaveBeenCalledTimes(closed ? 1 : 2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("Should replace a stuck warm read and its queued follow-up on reconnect", async () => {
       const stale = createDeferred<Response>();
       const fetch = vi.mocked(globalThis.fetch);
