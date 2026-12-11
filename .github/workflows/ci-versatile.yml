@@ -1,0 +1,175 @@
+name: CI (vtc shards)
+
+# Shadow of the "Go (race test shard N/8)" jobs of ci.yml, run through vtc
+# (shinsoku): one job plans 8 shards balanced by recorded test time, one job
+# per shard runs exactly its packages, and a last job proves every package ran
+# exactly once. Each shard runs its packages through vxtest -all (go test
+# with a result cache). Same tests and race flags as the mage lane; manual only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.3"
+  VTC_REF: 872c9b7aeb9a
+  CGO_ENABLED: 1
+  GOFLAGS: -gcflags=modernc.org/...=-d=checkptr=0
+  TASK: test
+  VXC_VERSION: v0.4.0
+
+jobs:
+  plan:
+    name: Plan shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          save-cache: "false"
+      - name: Install vxtest
+        run: |
+          GOFLAGS= CGO_ENABLED=0 GOBIN="$RUNNER_TEMP/bin" go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$VXC_VERSION"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build vtc
+        run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc"
+          git -C "$RUNNER_TEMP/vtc" checkout -q "$VTC_REF"
+          (cd "$RUNNER_TEMP/vtc" && GOFLAGS= CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin/shinsoku
+      - uses: actions/cache/restore@v6
+        with:
+          path: .shinsoku/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+          restore-keys: vtc-times-${{ env.TASK }}-
+      - name: Plan 8 shards
+        run: '"$RUNNER_TEMP/bin/shinsoku" plan "$TASK" --shards 8'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plan
+          path: .shinsoku/plan.json
+          include-hidden-files: true
+
+  shard:
+    name: Go (vtc race shard ${{ matrix.shard }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-key-suffix: -vtc-${{ matrix.shard }}
+          save-cache: "false"
+      - name: Build ACP mock fixture driver
+        timeout-minutes: 5
+        env:
+          COMPOZY_TEST_ACPMOCK_DRIVER_BIN: ${{ runner.temp }}/acpmock-driver
+        run: |
+          go build -o "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" ./internal/testutil/acpmock/cmd/acpmock-driver
+          printf 'COMPOZY_TEST_ACPMOCK_DRIVER_BIN=%s\n' "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" >> "$GITHUB_ENV"
+      - name: Set up Bun for codegen contract tests
+        uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "false"
+      - name: Install zsh and fish for shell contracts
+        run: |
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          bash .github/scripts/apt-mirror-fallback.sh
+          sudo apt-get "${apt_sources[@]}" update
+          # fish covers the SSH setup login-shell regression test.
+          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes zsh fish
+          # Runner-provided completion directories can be group/world writable.
+          # Repair their permissions so global compinit can pass its security audit.
+          mapfile -t insecure_paths < <(zsh -fc 'autoload -Uz compaudit; compaudit' 2>/dev/null)
+          if (( ${#insecure_paths[@]} > 0 )); then
+            sudo chmod go-w -- "${insecure_paths[@]}"
+          fi
+          zsh -fc 'autoload -Uz compaudit; compaudit'
+          zsh --version
+          fish --version
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v8
+        with:
+          name: plan
+          path: .shinsoku
+      - name: Install vxtest
+        run: |
+          GOFLAGS= CGO_ENABLED=0 GOBIN="$RUNNER_TEMP/bin" go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$VXC_VERSION"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/vxc/test
+          key: vxtest-results-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: vxtest-results-${{ matrix.shard }}-
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku"
+      - name: Run this shard
+        run: '"$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: shard-${{ matrix.shard }}
+          path: .shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/vxc/test
+          key: vxtest-results-${{ matrix.shard }}-${{ github.run_id }}
+
+  check:
+    name: Every package ran exactly once
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v8
+        with:
+          name: plan
+          path: .shinsoku
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-*
+          path: .shinsoku/shards
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku"
+      - name: Check the shards against the plan
+        run: '"$RUNNER_TEMP/bin/shinsoku" check .shinsoku/plan.json .shinsoku/shards/shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/restore@v6
+        with:
+          path: .shinsoku/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+          restore-keys: vtc-times-${{ env.TASK }}-
+      - if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/bin/shinsoku" times merge .shinsoku/times.json .shinsoku/shards/shard-* --task "$TASK"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: .shinsoku/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}

@@ -1,0 +1,13 @@
+version: 1
+gates:
+  check:
+    steps:
+      - id: test
+        run: vxtest -all ./... -- -race -parallel=4 -p 1 -timeout 30m
+        split:
+          by: gotest
+          shards: 8
+          tests: true
+          timeout-scope: process
+          command: "vxtest -all {packages} -- {flags}"
+          flags: "-race -parallel=4 -p 1 -timeout 30m"
