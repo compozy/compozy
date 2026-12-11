@@ -246,26 +246,35 @@ const (
 	catalogRowEnd   = "</skill>\n"
 )
 
-// catalogBudget prices each possible description limit in one pass. Charge
-// escapers only when their rune becomes visible, including the three runes
-// that replace the ellipsis when a description first fits in full.
 func catalogBudget(entries []catalogEntry, openTag, closeTag, instructions string, maxRunes int) (int, int) {
-	size := utf8.RuneCountInString(
-		openTag,
-	) + utf8.RuneCountInString(
-		closeTag,
-	) + utf8.RuneCountInString(
-		instructions,
-	) + 3
-	size += len(entries) * len(catalogRowStart+catalogRowBody+catalogRowEnd)
-	var ending, escapes [catalogDescriptionLimit + 1]int
+	framing := len(entries)*len(catalogRowStart+catalogRowBody+catalogRowEnd) + 3
+	size := framing + len(openTag) + len(closeTag) + len(instructions)
+	// Byte counts bound rune counts, even when the visible prefix is entirely multibyte.
 	for i := range entries {
 		entry := &entries[i]
 		entry.name = escapeCatalogAttr(entry.name)
+		description := entry.description[:min(len(entry.description), catalogDescriptionLimit*utf8.UTFMax)]
+		escaped := min(len(description), catalogDescriptionLimit)
+		escaped += strings.Count(description, "&") * (len("&amp;") - 1)
+		escaped += (strings.Count(description, "<") + strings.Count(description, ">")) * (len("&lt;") - 1)
+		size += len(entry.name) + min(escaped, catalogDescriptionLimit*len("&amp;"))
+	}
+	if maxRunes <= 0 || size <= maxRunes {
+		return catalogDescriptionLimit, size
+	}
+	framing += utf8.RuneCountInString(openTag) + utf8.RuneCountInString(closeTag)
+	framing += utf8.RuneCountInString(instructions)
+	return boundedCatalogBudget(entries, framing, maxRunes)
+}
+
+// Charge escaped runes when they become visible, including those that replace the ellipsis.
+func boundedCatalogBudget(entries []catalogEntry, size, maxRunes int) (int, int) {
+	var ending, escapes [catalogDescriptionLimit + 1]int
+	for _, entry := range entries {
 		size += utf8.RuneCountInString(entry.name)
 		n := utf8.RuneCountInString(entry.description)
 		ending[min(n, catalogDescriptionLimit)]++
-		if !strings.ContainsAny(entry.description, "&<>") {
+		if !needsCatalogTextEscape(entry.description) {
 			continue
 		}
 		position := 0
@@ -283,13 +292,13 @@ func catalogBudget(entries []catalogEntry, openTag, closeTag, instructions strin
 			}
 		}
 	}
-	if maxRunes > 0 && size > maxRunes {
+	if size > maxRunes {
 		return -1, 0
 	}
 	growing := len(entries) - ending[0]
 	for limit := 1; limit <= catalogDescriptionLimit; limit++ {
 		next := size + growing + escapes[limit]
-		if maxRunes > 0 && next > maxRunes {
+		if next > maxRunes {
 			return limit - 1, size
 		}
 		size = next
@@ -332,7 +341,7 @@ func truncateCatalogDescriptionToLimit(description string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
-	if utf8.RuneCountInString(description) <= limit {
+	if len(description) <= limit || utf8.RuneCountInString(description) <= limit {
 		return description
 	}
 
@@ -352,7 +361,16 @@ func truncateCatalogDescriptionToLimit(description string, limit int) string {
 }
 
 func escapeCatalogText(value string) string {
+	if !needsCatalogTextEscape(value) {
+		return value
+	}
 	return catalogTextReplacer.Replace(value)
+}
+
+func needsCatalogTextEscape(value string) bool {
+	return strings.IndexByte(value, '&') >= 0 ||
+		strings.IndexByte(value, '<') >= 0 ||
+		strings.IndexByte(value, '>') >= 0
 }
 
 func escapeCatalogAttr(value string) string {

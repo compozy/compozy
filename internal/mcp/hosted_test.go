@@ -712,6 +712,36 @@ func TestHostedProjectionResponse(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reuse sorted snapshots when cloning normalizes empty metadata", func(t *testing.T) {
+		t.Parallel()
+
+		memo := new(hostedProjectionDigestMemo)
+		views := []tools.ToolView{hostedToolView("compozy__alpha")}
+		first := memo.snapshot(views)
+		view := &views[0]
+		view.Descriptor.Toolsets = []tools.ToolsetID{}
+		view.Descriptor.Tags = []string{}
+		view.Descriptor.SearchHints = []string{}
+		view.Availability.ReasonCodes = []tools.ReasonCode{}
+		view.Decision.ReasonCodes = []tools.ReasonCode{}
+		again := memo.snapshot(views)
+		requireHostedProjectionDigest(t, again)
+		if &again.Tools[0] != &first.Tools[0] || again.Digest != first.Digest {
+			t.Fatal("canonical empty metadata rebuilt the snapshot")
+		}
+		if view.Descriptor.Tags == nil || view.Decision.ReasonCodes == nil {
+			t.Fatal("normalization mutated the registry listing")
+		}
+
+		view.Descriptor.Backend.RequiresCapabilities = []string{}
+		changed := memo.snapshot(views)
+		requireHostedProjectionDigest(t, changed)
+		if changed.Tools[0].Descriptor.Backend.RequiresCapabilities == nil ||
+			first.Tools[0].Descriptor.Backend.RequiresCapabilities != nil {
+			t.Fatal("snapshot lost the distinction between nil and empty backend capabilities")
+		}
+	})
+
 	t.Run("Should preserve empty projection encoding and digest", func(t *testing.T) {
 		t.Parallel()
 

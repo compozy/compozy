@@ -140,6 +140,29 @@ func TestBuildCatalogWithinBudgetPreservesEverySkillIdentityAndStructure(t *test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
+			t.Run("Should sort raw names and fit escaped descriptions exactly", func(t *testing.T) {
+				t.Parallel()
+
+				input := []*Skill{
+					{Enabled: true, Meta: SkillMeta{Name: "&", Description: strings.Repeat("&", catalogDescriptionLimit)}},
+					{Enabled: true, Meta: SkillMeta{Name: `"`, Description: "a<b>c"}},
+				}
+				full := test.unbounded(input)
+				rows := `  <skill name="&quot;">a&lt;b&gt;c</skill>` + "\n" +
+					`  <skill name="&amp;">` + strings.Repeat("&amp;", catalogDescriptionLimit) + "</skill>"
+				if !strings.Contains(full, rows) {
+					t.Fatalf("unexpected row order or escaping in %q", full)
+				}
+				budget := utf8.RuneCountInString(full)
+				if got := test.bounded(input, budget); got != full {
+					t.Fatalf("exact fit changed the catalog to %q", got)
+				}
+				short := strings.Replace(full, strings.Repeat("&amp;", 4)+"</skill>", "...</skill>", 1)
+				if got := test.bounded(input, budget-1); got != short {
+					t.Fatalf("one rune below full budget got %q, want %q", got, short)
+				}
+			})
+
 			// Compare every boundary against actual rendered text. Short
 			// descriptions expose their last escaped runes all at once.
 			descriptions := []string{
@@ -150,6 +173,8 @@ func TestBuildCatalogWithinBudgetPreservesEverySkillIdentityAndStructure(t *test
 				"文<>&",
 				"a界b<c&d>",
 				strings.Repeat("é", 196) + "<&>x",
+				strings.Repeat("🚀", 199) + "&",
+				strings.Repeat("文", 270) + "<ignored>",
 				strings.Repeat("y", 204),
 			}
 			mixed := make([]*Skill, len(descriptions))
@@ -183,6 +208,9 @@ func TestBuildCatalogWithinBudgetPreservesEverySkillIdentityAndStructure(t *test
 			}
 
 			const budget = 16_000
+			if got := test.bounded(mixed, budget); got != candidates[catalogDescriptionLimit] {
+				t.Fatalf("roomy budget changed the mixed catalog to %q", got)
+			}
 			unbounded := test.unbounded(skills)
 			if got := utf8.RuneCountInString(unbounded); got <= budget {
 				t.Fatalf("unbounded catalog runes = %d, want more than %d", got, budget)

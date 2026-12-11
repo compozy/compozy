@@ -166,9 +166,10 @@ func (m *hostedProjectionDigestMemo) snapshot(views []tools.ToolView) HostedProj
 	}
 	if !slices.IsSortedFunc(sorted, compareToolViewID) {
 		slices.SortFunc(sorted, compareToolViewID)
-		if m != nil && m.previous.Digest != "" && toolViewsEqual(m.previous.Tools, sorted) {
-			return m.previous
-		}
+	}
+	// Cloning normalizes empty metadata even when the listing was already sorted.
+	if m != nil && m.previous.Digest != "" && toolViewsEqual(m.previous.Tools, sorted) {
+		return m.previous
 	}
 	response := HostedProjectionResponse{
 		Catalog: tools.NewAdvertisedCatalog(sorted),
