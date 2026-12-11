@@ -127,12 +127,14 @@ export function PanelHostBody({
   citationKey: string | number | undefined;
 }) {
   const views = use(WorkViewsContext);
+  // Let the virtual feed shrink to the space left by the composer and own its scroll.
+  const hasFeed = currentTab?.blocks.some(block => block.type === "feed");
   // The feed cancels the standard body gutters. Only assignment overviews need extra room.
   const workOverview =
     views &&
     currentTab?.id === "overview" &&
     currentTab.blocks.some(block => block.type === "section" && block.id === "assignments") &&
-    !currentTab.blocks.some(block => block.type === "feed");
+    !hasFeed;
   const showMembers = currentTab ? hasRosterList(currentTab.blocks) : false;
   // A tab of rich visualizations reads as a story: a larger sentence, wider padding, 28 px
   // sections and no dividers (`_uiux.md` density calibration). The blocks decide, never the name.
@@ -141,6 +143,7 @@ export function PanelHostBody({
     <div
       className={cn(
         "flex min-w-0 flex-1 flex-col",
+        views && hasFeed && "min-h-0",
         story
           ? "@container/panel-body gap-7 px-4 py-5 @min-[26rem]/panel-body:px-6 [&>[data-slot=panel-text-block]:first-child_span]:text-body"
           : "gap-3 px-4 py-3",
