@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { Spinner } from "@compozy/ui";
+import { Button, Empty, Spinner } from "@compozy/ui";
+import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
 
 import { isHostedOriginCandidate } from "@/lib/hosted-browser-auth";
 
@@ -13,7 +14,34 @@ import { BrowserSignInGate } from "./browser-sign-in-gate";
 
 const loadHostedPhoneApp = () =>
   import("./hosted-phone-app").then(module => ({ default: module.HostedPhoneApp }));
-const HostedPhoneApp = lazy(loadHostedPhoneApp);
+// The root route error screen also mounts this boundary. Keep import recovery
+// outside the phone chunk and reload the document to clear React.lazy's cache.
+const HostedPhoneApp = lazy(() => loadHostedPhoneApp().catch(() => ({ default: PhoneLoadError })));
+
+function PhoneLoadError() {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-8 text-foreground">
+      <Empty
+        className="max-w-xl"
+        description="This screen didn't load. Reload to try again."
+        icon={AlertTriangle}
+        title="Something went wrong"
+        titleAs="h1"
+        action={
+          <Button
+            onClick={() => window.location.reload()}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            <RefreshCw className="size-3" />
+            Retry
+          </Button>
+        }
+      />
+    </main>
+  );
+}
 
 export interface HostedBrowserAccessBoundaryProps {
   children: ReactNode;

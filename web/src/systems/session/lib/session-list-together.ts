@@ -147,7 +147,13 @@ export function mergeTogetherFlatRows(
 ): TogetherMergedRow[] {
   // Keep timestamp parsing, badge lookup and title normalization out of the comparator.
   const keyed: Array<{ row: TogetherMergedRow; key: TogetherSortKey }> = [];
+  // Attention pages put finished sessions before running ones and order by
+  // attention changes. Any loaded row can be last in the window's display order.
+  const attentionTails =
+    sort === "attention" ? new Map<TogetherFlatPageEntry, TogetherSortKey>() : null;
   for (const entry of entries) {
+    const trackTail = attentionTails && canAdvance(entry);
+    let tail: TogetherSortKey | undefined;
     const offline = entry.source.read === "offline";
     for (const session of entry.sessions) {
       const row = {
@@ -156,11 +162,14 @@ export function mergeTogetherFlatRows(
         computerName: entry.source.name,
         offline,
       };
-      keyed.push({ row, key: togetherSortKey(row, sort) });
+      const key = togetherSortKey(row, sort);
+      keyed.push({ row, key });
+      if (trackTail && (!tail || compareTogetherKeys(key, tail) > 0)) tail = key;
     }
+    if (tail) attentionTails?.set(entry, tail);
   }
   keyed.sort((left, right) => compareTogetherKeys(left.key, right.key));
-  const tailKey = nextTogetherPage(entries, sort)?.tail;
+  const tailKey = nextTogetherPage(entries, sort, attentionTails)?.tail;
   // Upper bound includes every row tied with the frontier, even duplicate row keys.
   let end = keyed.length;
   if (tailKey) {
@@ -253,11 +262,22 @@ export function selectNextTogetherComputer(
   entries: readonly TogetherFlatPageEntry[],
   sort: SessionListSort = "last_activity"
 ): NextTogetherComputer | null {
-  return nextTogetherPage(entries, sort)?.target ?? null;
+  const candidates = entries.filter(canAdvance);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return pageTarget(candidates[0]!);
+  return nextTogetherPage(candidates, sort)?.target ?? null;
 }
 
-// Daemon pages and the window break ties differently. In a tied group the last
-// fetched row may sort before a visible row, so take the last one in display order.
+function canAdvance(entry: TogetherFlatPageEntry) {
+  return entry.hasMore && !!entry.nextCursor && entry.source.read === "ok";
+}
+
+function pageTarget({ source, nextCursor }: TogetherFlatPageEntry): NextTogetherComputer {
+  return { computerId: source.key, computerName: source.name, nextCursor };
+}
+
+// Attention can invert entire ranks, so cursor selection must consider every
+// loaded row. The other sorts only look back through the trailing tie.
 function loadedTail(entry: TogetherFlatPageEntry, sort: SessionListSort) {
   const { sessions, source } = entry;
   const last = sessions.at(-1);
@@ -265,21 +285,24 @@ function loadedTail(entry: TogetherFlatPageEntry, sort: SessionListSort) {
   let tail = togetherSortKey({ session: last, computerId: source.key }, sort);
   for (let i = sessions.length - 2; i >= 0; i--) {
     const key = togetherSortKey({ session: sessions[i]!, computerId: source.key }, sort);
-    if (key.created !== tail.created || key.rank !== tail.rank) break;
+    if (sort === "created" && key.created !== tail.created) break;
     if (sort === "name" && titleCollator.compare(key.title, tail.title) !== 0) break;
-    if (sort !== "name" && sort !== "created" && key.updated !== tail.updated) break;
+    if ((sort === "last_activity" || sort === "manual") && key.updated !== tail.updated) break;
     if (compareTogetherKeys(key, tail) > 0) tail = key;
   }
   return tail;
 }
 
-function nextTogetherPage(entries: readonly TogetherFlatPageEntry[], sort: SessionListSort) {
+function nextTogetherPage(
+  entries: readonly TogetherFlatPageEntry[],
+  sort: SessionListSort,
+  attentionTails?: ReadonlyMap<TogetherFlatPageEntry, TogetherSortKey> | null
+) {
   let next: { target: NextTogetherComputer; tail: TogetherSortKey | null } | null = null;
   for (const entry of entries) {
-    if (!entry.hasMore || !entry.nextCursor || entry.source.read !== "ok") continue;
-    const computerId = entry.source.key;
-    const target = { computerId, computerName: entry.source.name, nextCursor: entry.nextCursor };
-    const tail = loadedTail(entry, sort);
+    if (!canAdvance(entry)) continue;
+    const target = pageTarget(entry);
+    const tail = attentionTails?.get(entry) ?? loadedTail(entry, sort);
     if (!tail) return { target, tail: null };
     if (!next?.tail || compareTogetherKeys(tail, next.tail) < 0) next = { target, tail };
   }
