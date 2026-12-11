@@ -102,10 +102,12 @@ describe("reported waits", () => {
       report("qa", "api", 22),
     ]);
     const waits = screen.getByRole("region", { name: "Reported waits" });
+    expect(within(waits).queryByRole("button", { name: "Back" })).toBeNull();
     expect(waits).toHaveTextContent("Cycle detected");
     expect(waits).not.toHaveTextContent("@operator");
     const outgoing = within(waits).getByRole("group", { name: "Waits on" });
     fireEvent.click(within(outgoing).getByRole("button", { name: "Follow data" }));
+    expect(waits).toHaveFocus();
     expect(waits).toHaveTextContent("+1 indirect");
     expect(open).not.toHaveBeenCalled();
     const inspect = within(waits).getByRole("button", { name: "Inspect data" });
@@ -121,6 +123,8 @@ describe("reported waits", () => {
     expect(waits).toHaveTextContent("#22");
     expect(waits).not.toHaveTextContent("Cycle detected");
     fireEvent.click(within(waits).getByRole("button", { name: "Back" }));
+    expect(waits).toHaveFocus();
+    expect(within(waits).queryByRole("button", { name: "Back" })).toBeNull();
     expect(waits).toHaveTextContent("#12");
   });
 
