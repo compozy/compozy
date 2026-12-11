@@ -3,7 +3,7 @@
 // Only the transcript request is replaced at the I/O boundary.
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -127,19 +127,59 @@ describe("member activity", () => {
     await user.click(screen.getByRole("button", { name: "Errors" }));
     expect(screen.queryByText("Read")).not.toBeInTheDocument();
     expect(screen.getByText("Bash")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /1 tool call/ }));
+    const group = screen.getByRole("button", { name: /1 tool call/ });
+    const calls = screen.getByRole("list", { name: "Tool calls" });
+    expect(group).toHaveAttribute("aria-controls", calls.id);
+    await user.click(group);
     expect(screen.getByText("Failed")).not.toBeVisible();
-    screen.getByRole("button", { name: "Show context" }).focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Show context" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("One mismatch")).toBeVisible();
     const toggle = screen.getByRole("button", { name: /2 tool calls/ });
     expect(document.activeElement).toContainElement(toggle);
+    expect(toggle.closest("li")).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Bash")).toBeVisible();
     await user.click(toggle);
     expect(screen.getByText("Failed")).not.toBeVisible();
     await user.keyboard("{Enter}");
     expect(screen.getByText("Failed")).toBeVisible();
+  });
+
+  it("Should restore a session error between the original input and reply with its timestamp", async () => {
+    const user = userEvent.setup();
+    const timestamp = "2026-12-11T21:42:00Z";
+    read.mockResolvedValue(
+      transcript(
+        { id: "input", role: "user", parts: [{ type: "text", text: "Reconcile the journal" }] },
+        {
+          id: "diagnostic",
+          role: "assistant",
+          parts: [
+            {
+              type: "data-compozy-event",
+              data: { type: "error", timestamp, error: "private diagnostic" },
+            },
+          ],
+        },
+        reply("Retrying reconciliation")
+      )
+    );
+    renderActivity();
+    const history = within(await screen.findByRole("list", { name: "Activity history" }));
+    await user.click(screen.getByRole("button", { name: "Errors" }));
+    expect(history.getAllByRole("listitem")).toHaveLength(1);
+    await user.click(history.getByRole("button", { name: "Show context" }));
+    const entries = history.getAllByRole("listitem");
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toHaveTextContent("Reconcile the journal");
+    expect(entries[1]).toHaveFocus();
+    expect(entries[1]).toHaveTextContent("Session error");
+    expect(within(entries[1]).getByRole("time")).toHaveAttribute("datetime", timestamp);
+    expect(entries[2]).toHaveTextContent("Retrying reconciliation");
+    expect(history.queryByText(/private/)).not.toBeInTheDocument();
   });
 
   it("Should separate a stopped turn from a tool failure reported inside a successful response", async () => {

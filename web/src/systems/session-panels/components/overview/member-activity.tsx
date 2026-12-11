@@ -1,4 +1,4 @@
-import { Button, cn, Icon, Spinner } from "@compozy/ui";
+import { Button, cn, Icon, Spinner, Timeline, TimelineEvent } from "@compozy/ui";
 import {
   ChevronRight,
   CircleAlert,
@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Terminal,
 } from "@compozy/ui/icons";
-import { useId, useRef, useState } from "react";
+import { type Ref, useId, useRef, useState } from "react";
 
 import { getToolIcon } from "@/systems/session/lib/tool-labels";
 import type { SessionPayload } from "@/systems/session/types";
@@ -57,35 +57,62 @@ function CallLine({ call }: { call: MemberCall }) {
   );
 }
 
-function ToolGroup({ calls, onContext }: { calls: MemberCall[]; onContext?: () => void }) {
+interface ActivityEventProps {
+  ref: Ref<HTMLLIElement>;
+  onContext?: () => void;
+}
+
+// The shared rail uses physical offsets. Mirror its marker and time with the panel.
+const eventClass = cn(
+  "min-w-0 scroll-my-6 rounded-sm outline-none focus-visible:shadow-focus-ring rtl:pl-0 rtl:pr-6",
+  "rtl:[&_[data-slot=timeline-event-marker]]:left-auto rtl:[&_[data-slot=timeline-event-marker]]:right-2 rtl:[&_[data-slot=timeline-event-marker]]:translate-x-1/2",
+  "rtl:[&_[data-slot=timeline-event-time]]:ml-0 rtl:[&_[data-slot=timeline-event-time]]:mr-auto"
+);
+
+function ToolGroup({ calls, onContext, ref }: ActivityEventProps & { calls: MemberCall[] }) {
   const listId = useId();
   const failures = calls.filter(failedCall).length;
   const [choice, setChoice] = useState<boolean>();
   const expanded = choice ?? (Boolean(onContext) || failures > 0);
   const names = [...new Set(calls.map(call => call.name))].join(" · ");
   return (
-    <>
-      <button
-        type="button"
-        className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded-sm text-start text-meta text-fg-strong outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        onClick={() => setChoice(!expanded)}
+    <TimelineEvent
+      ref={ref}
+      tabIndex={-1}
+      className={cn(eventClass, "[&_[data-slot=timeline-event-title]]:flex-1")}
+      icon={Terminal}
+      tone={failures ? "destructive" : "neutral"}
+      title={
+        <button
+          type="button"
+          className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-start text-meta tracking-normal text-fg-strong outline-none hover:bg-surface-2 focus-visible:shadow-focus-inset"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setChoice(!expanded)}
+        >
+          <span className="shrink-0 font-medium tabular-nums">
+            {calls.length} {calls.length === 1 ? "tool call" : "tool calls"}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {!expanded && names}
+          </span>
+          {failures > 0 && <span className="shrink-0 text-destructive">{failures} failed</span>}
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform",
+              expanded && "rotate-90"
+            )}
+          />
+        </button>
+      }
+    >
+      <ol
+        id={listId}
+        aria-label="Tool calls"
+        hidden={!expanded}
+        className="divide-y divide-line-soft"
       >
-        <span className="shrink-0 font-medium tabular-nums">
-          {calls.length} {calls.length === 1 ? "tool call" : "tool calls"}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{!expanded && names}</span>
-        {failures > 0 && <span className="shrink-0 text-destructive">{failures} failed</span>}
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform",
-            expanded && "rotate-90"
-          )}
-        />
-      </button>
-      <ol id={listId} hidden={!expanded} className="divide-y divide-line-soft">
         {calls.map(call => (
           <CallLine key={call.id} call={call} />
         ))}
@@ -98,7 +125,7 @@ function ToolGroup({ calls, onContext }: { calls: MemberCall[]; onContext?: () =
           }}
         />
       )}
-    </>
+    </TimelineEvent>
   );
 }
 
@@ -108,7 +135,7 @@ function ContextLink({ onClick }: { onClick: () => void }) {
       variant="quiet"
       size="xs"
       type="button"
-      className="mt-1 text-brand-cyan"
+      className="mt-1 self-start text-brand-cyan"
       onClick={onClick}
     >
       Show context
@@ -118,33 +145,36 @@ function ContextLink({ onClick }: { onClick: () => void }) {
 
 const rowLabels = { input: "Input", reply: "Reply", error: "Session error" };
 
-const rowIcons = {
-  input: CornerDownRight,
-  reply: MessageSquare,
-  error: CircleAlert,
-  tools: Terminal,
-};
+const rowIcons = { input: CornerDownRight, reply: MessageSquare, error: CircleAlert };
+const rowTones = { input: "neutral", reply: "info", error: "destructive" } as const;
 
-function ActivityEntry({ row, onContext }: { row: MemberActivityRow; onContext?: () => void }) {
-  if (row.kind === "tools") return <ToolGroup calls={row.calls} onContext={onContext} />;
+function ActivityEntry({ row, onContext, ref }: ActivityEventProps & { row: MemberActivityRow }) {
+  if (row.kind === "tools") return <ToolGroup calls={row.calls} onContext={onContext} ref={ref} />;
   return (
-    <>
-      <div
-        className={cn(
-          "flex min-h-6 items-center gap-2 text-meta font-medium",
-          row.kind === "error" ? "text-destructive" : "text-fg-strong"
-        )}
-      >
-        {rowLabels[row.kind]}
-        <ActivityTime timestamp={row.timestamp} />
-      </div>
-      {row.kind !== "error" && (
-        <p className="m-0 text-small-body leading-relaxed whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">
-          {row.text}
-        </p>
-      )}
+    <TimelineEvent
+      ref={ref}
+      tabIndex={-1}
+      className={eventClass}
+      icon={rowIcons[row.kind]}
+      tone={rowTones[row.kind]}
+      title={
+        <span
+          className={cn("text-meta tracking-normal", row.kind === "error" && "text-destructive")}
+        >
+          {rowLabels[row.kind]}
+        </span>
+      }
+      time={row.timestamp && <ActivityTime timestamp={row.timestamp} />}
+      description={
+        row.kind !== "error" && (
+          <span className="text-small-body leading-relaxed whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">
+            {row.text}
+          </span>
+        )
+      }
+    >
       {onContext && <ContextLink onClick={onContext} />}
-    </>
+    </TimelineEvent>
   );
 }
 
@@ -210,46 +240,33 @@ function ActivityList({ rows, partial }: { rows: MemberActivityRow[]; partial: b
           No {filter.toLowerCase()} in recent activity.
         </p>
       )}
-      <ol className="mt-2">
-        {visible.map(row => {
-          const Glyph = rowIcons[row.kind];
-          return (
-            <li
+      {visible.length > 0 && (
+        <Timeline
+          ariaLabel="Activity history"
+          className="mt-2 min-w-0 before:bg-line-soft rtl:before:left-auto rtl:before:right-2"
+        >
+          {visible.map(row => (
+            <ActivityEntry
               key={row.id}
-              tabIndex={-1}
+              row={row}
               ref={node => {
                 if (!node || focusRow.current !== row.id || filter !== "All") return;
                 focusRow.current = null;
                 node.focus({ preventScroll: true });
                 node.scrollIntoView?.({ block: "center" });
               }}
-              className="relative grid min-w-0 scroll-my-6 grid-cols-[1rem_minmax(0,1fr)] gap-2.5 rounded-sm pb-3 outline-none before:absolute before:bottom-0 before:top-6 before:start-2 before:w-px before:bg-line-soft last:before:hidden focus-visible:shadow-focus-ring"
-            >
-              <Glyph
-                aria-hidden="true"
-                className={cn(
-                  "mt-1.5 size-4 text-muted-foreground",
-                  row.kind === "reply" && "text-brand-cyan",
-                  row.kind === "error" && "text-destructive"
-                )}
-              />
-              <div className="min-w-0">
-                <ActivityEntry
-                  row={row}
-                  onContext={
-                    filter === "All"
-                      ? undefined
-                      : () => {
-                          focusRow.current = row.id;
-                          setFilter("All");
-                        }
-                  }
-                />
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+              onContext={
+                filter === "All"
+                  ? undefined
+                  : () => {
+                      focusRow.current = row.id;
+                      setFilter("All");
+                    }
+              }
+            />
+          ))}
+        </Timeline>
+      )}
     </>
   );
 }
