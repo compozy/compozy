@@ -15,6 +15,11 @@ func TestNativeSessionStopLegacyPayloadKeepsTerminalState(t *testing.T) {
 	// Invariant: the legacy stop response reports the target's own terminal
 	// state, so an orphaned residual row is not reported as "stopped".
 	// Owner: native session stop contract; canonical suite: native tool session stop.
+	const (
+		workspaceID = "ws-native"
+		callerID    = "sess-caller"
+		targetID    = "sess-target"
+	)
 	for _, testCase := range []struct {
 		name      string
 		state     session.State
@@ -27,21 +32,35 @@ func TestNativeSessionStopLegacyPayloadKeepsTerminalState(t *testing.T) {
 			t.Parallel()
 
 			manager := &nativeOrchestrationSessionManager{
-				StubSessionManager: *nativeTestSessionManager("ws-native"),
+				StubSessionManager: *nativeTestSessionManager(workspaceID),
 			}
 			manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
-				return &session.Info{
-					ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
-					WorkspaceID: "ws-native", State: testCase.state,
-				}, nil
+				switch id {
+				case callerID:
+					return &session.Info{
+						ID: callerID, ProfileID: store.DefaultProfileID, AgentName: "creator",
+						WorkspaceID: workspaceID, State: session.StateActive,
+					}, nil
+				case targetID:
+					return &session.Info{
+						ID: targetID, ProfileID: store.DefaultProfileID, AgentName: "worker",
+						WorkspaceID: workspaceID, State: testCase.state,
+					}, nil
+				default:
+					return nil, session.ErrSessionNotFound
+				}
 			}
 			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 				Sessions: manager, Workspaces: nativeTestWorkspaceService(t),
 			}, nativeApproveAllPolicyInputs())
-			scope := toolspkg.Scope{WorkspaceID: "ws-native", SessionID: "sess-caller", AgentName: "coder"}
+			scope := toolspkg.Scope{
+				WorkspaceID: workspaceID, SessionID: callerID, AgentName: "creator",
+				ProfileID: store.DefaultProfileID,
+			}
 
 			result, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
-				ToolID: toolspkg.ToolIDSessionStop, Input: json.RawMessage(`{"session_id":"sess-target"}`),
+				ToolID: toolspkg.ToolIDSessionStop,
+				Input:  json.RawMessage(`{"session_id":"` + targetID + `"}`),
 			})
 			if err != nil {
 				t.Fatalf("Registry.Call(session_stop) error = %v", err)
