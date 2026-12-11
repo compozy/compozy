@@ -46,7 +46,7 @@ export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
   const { total, finished, failed, open } = counts;
   const parts = [
     { key: "finished", label: "Finished", value: finished, offset: 0, tone: "text-success" },
-    { key: "open", label: "Open", value: open, offset: finished, tone: "text-brand-teal" },
+    { key: "open", label: "Open", value: open, offset: finished, tone: "text-info" },
     {
       key: "failed",
       label: "Failed",
