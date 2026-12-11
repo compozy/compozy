@@ -249,14 +249,15 @@ function WaitExplorer({ reports }: { reports: readonly WaitReport[] }) {
     section.current?.focus({ preventScroll: true });
     setHistory(next);
   };
-  const back = trail.length > 1 ? () => move(trail.slice(0, -1)) : undefined;
+  const canGoBack = trail.length > 1;
+  const back = () => move(trail.slice(0, -1));
   const follow = (name: string) => move([...(trail.length ? trail : [active]), name].slice(-50));
   return (
     <section
       aria-label="Reported waits"
       tabIndex={-1}
       ref={section}
-      onKeyDown={event => navigateWaits(event, back)}
+      onKeyDown={event => navigateWaits(event, canGoBack ? back : undefined)}
       className="@container/waits flex min-w-0 flex-col gap-2 rounded-md outline-none focus-visible:shadow-focus-ring"
       data-slot="panel-list-block"
     >
@@ -264,7 +265,7 @@ function WaitExplorer({ reports }: { reports: readonly WaitReport[] }) {
         <Route className="size-3.5 text-attn" aria-hidden="true" />
         <Eyebrow className="text-muted-foreground">Reported waits</Eyebrow>
         <span className="h-px flex-1 bg-line-soft" />
-        {back ? (
+        {canGoBack ? (
           <Button type="button" size="xs" variant="quiet" onClick={back}>
             <ArrowLeft aria-hidden="true" />
             Back

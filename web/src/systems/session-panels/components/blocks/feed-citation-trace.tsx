@@ -1,8 +1,8 @@
 import { Button, cn, Eyebrow, Pill } from "@compozy/ui";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, Link2, X } from "@compozy/ui/icons";
-import { useRef, useState } from "react";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { usePanelCitationHistory } from "../../hooks/use-panel-citation-history";
 import { citationText, type CitationEntry } from "../../lib/panel-citations";
 import { feedKindLabel, feedKindTone } from "../../lib/panel-feed";
 import { PanelClockTime } from "./panel-clock-time";
@@ -153,19 +153,8 @@ export function FeedCitationTrace({
   onClose: () => void;
   onJump: (number: number) => void;
 }) {
-  const [path, setPath] = useState([origin]);
-  const current = path.at(-1) ?? origin;
+  const { body, path, current, back, follow } = usePanelCitationHistory(origin, onClose);
   const entry = entries.get(current);
-  const body = useRef<HTMLDivElement>(null);
-  const move = (next: number[]) => {
-    if (body.current) {
-      body.current.scrollTop = 0;
-      body.current.focus({ preventScroll: true });
-    }
-    setPath(next);
-  };
-  const back = () => (path.length > 1 ? move(path.slice(0, -1)) : onClose());
-  const follow = (number: number) => move([...path, number].slice(-100));
   const jump = (number: number) => {
     onClose();
     onJump(number);
