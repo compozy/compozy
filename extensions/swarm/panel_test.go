@@ -20,6 +20,8 @@ func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
+	t.Run("Should anchor reported waits to the current blocked post and isolate circular reports", testPanelWaits)
+	t.Run("Should keep wait summaries before dropping tabs at the wire limit", testPanelWaitBudget)
 	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
