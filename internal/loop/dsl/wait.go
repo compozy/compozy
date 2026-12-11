@@ -58,14 +58,14 @@ func (t *MonitorTargets) UnmarshalYAML(value *yaml.Node) error {
 	case yaml.ScalarNode:
 		var single string
 		if err := value.Decode(&single); err != nil {
-			return err
+			return fmt.Errorf("decode monitor target: %w", err)
 		}
 		*t = MonitorTargets{single}
 		return nil
 	case yaml.SequenceNode:
 		var items []string
 		if err := value.Decode(&items); err != nil {
-			return err
+			return fmt.Errorf("decode monitor targets: %w", err)
 		}
 		*t = MonitorTargets(items)
 		return nil

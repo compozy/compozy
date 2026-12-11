@@ -14,7 +14,6 @@ import (
 // the linter can only bound a literal list.
 func TestRenderedMonitorTargetsShouldEnforceSessionRange(t *testing.T) {
 	t.Parallel()
-
 	node := dsl.Node{ID: "wait"}
 	if err := validateRenderedMonitorTargets(node, nil); !errors.Is(err, ErrValidation) {
 		t.Fatalf("empty target error = %v, want validation", err)
@@ -28,6 +27,34 @@ func TestRenderedMonitorTargetsShouldEnforceSessionRange(t *testing.T) {
 	}
 	if err := validateRenderedMonitorTargets(node, oversized[:maxMonitorSessionTargets]); err != nil {
 		t.Fatalf("bounded target error = %v, want nil", err)
+	}
+}
+
+// Invariant: the persisted monitor spec carries the canonical kind and states the
+// watcher compares, not the authored padding.
+func TestWaitIntentShouldCanonicalizeMonitorFields(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
+	intent, err := buildNodeWaitIntent(dsl.Node{ID: "wait"}, GenerationOutput{NodeID: "wait"}, dsl.WaitParams{
+		Monitor: &dsl.MonitorWait{
+			Kind: " session ", Until: " all ", Targets: []string{"sess-a"},
+			States: []string{" idle ", "idle"},
+		},
+		Expires: &dsl.WaitExpiry{After: "1h"},
+	}, now)
+	if err != nil {
+		t.Fatalf("buildNodeWaitIntent() error = %v", err)
+	}
+	var spec dsl.MonitorWait
+	if err := json.Unmarshal(intent.MonitorSpec, &spec); err != nil {
+		t.Fatalf("decode monitor spec error = %v", err)
+	}
+	if spec.Kind != dsl.MonitorKindSession {
+		t.Fatalf("persisted kind = %q, want session", spec.Kind)
+	}
+	if len(spec.States) != 2 || spec.States[0] != "idle" || spec.States[1] != "idle" {
+		t.Fatalf("persisted states = %#v, want trimmed values", spec.States)
 	}
 }
 

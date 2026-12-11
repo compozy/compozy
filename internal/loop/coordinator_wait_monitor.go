@@ -28,6 +28,9 @@ func renderMonitorWait(
 		return err
 	}
 	monitor := params.Monitor
+	monitor.Kind = strings.TrimSpace(monitor.Kind)
+	monitor.Until = strings.TrimSpace(monitor.Until)
+	monitor.States = trimMonitorStates(monitor.States)
 	var renderErr error
 	if monitor.TerminalID, renderErr = renderMonitorString(
 		node, "params.monitor.terminal_id", monitor.TerminalID, namespace,
@@ -166,5 +169,22 @@ func renderMonitorTargets(
 			)
 		}
 	}
-	return rendered, nil
+	normalized := make([]string, 0, len(rendered))
+	for _, target := range rendered {
+		if trimmed := strings.TrimSpace(target); trimmed != "" {
+			normalized = append(normalized, trimmed)
+		}
+	}
+	return normalized, nil
+}
+
+// trimMonitorStates folds authored padding into the state vocabulary the watcher compares.
+func trimMonitorStates(states []string) []string {
+	trimmed := make([]string, 0, len(states))
+	for _, state := range states {
+		if value := strings.TrimSpace(state); value != "" {
+			trimmed = append(trimmed, value)
+		}
+	}
+	return trimmed
 }

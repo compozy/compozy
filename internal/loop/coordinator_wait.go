@@ -378,6 +378,9 @@ func buildNodeWaitIntent(
 				"%w: wait node %q monitor kind %q is invalid", ErrValidation, node.ID, params.Monitor.Kind,
 			)
 		}
+		// Persist the canonical kind the watcher map is keyed by, not the authored padding.
+		params.Monitor.Kind = kind
+		params.Monitor.States = trimMonitorStates(params.Monitor.States)
 		spec, err := json.Marshal(params.Monitor)
 		if err != nil {
 			return NodeWaitIntent{}, fmt.Errorf(
