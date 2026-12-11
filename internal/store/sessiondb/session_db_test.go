@@ -1159,11 +1159,11 @@ func TestSessionDBAppendEventIfAbsent(t *testing.T) {
 		timestamp := time.Date(2026, 7, 10, 18, 30, 0, 0, time.UTC)
 		events := []SessionEvent{
 			{
-				ID: "batch-event:1", TurnID: "turn", Type: "goal_snapshot_changed",
+				ID: "batch-event:1", TurnID: "turn", Type: "goal_snapshot_changed", AgentName: "system",
 				Content: `{"session_id":"sess-idempotent-batch","revision":1}`, Timestamp: timestamp,
 			},
 			{
-				ID: "batch-event:2", TurnID: "turn", Type: "goal_snapshot_changed",
+				ID: "batch-event:2", TurnID: "turn", Type: "goal_snapshot_changed", AgentName: "system",
 				Content: `{"session_id":"sess-idempotent-batch","revision":2}`, Timestamp: timestamp,
 			},
 		}
@@ -1179,7 +1179,7 @@ func TestSessionDBAppendEventIfAbsent(t *testing.T) {
 			t.Fatalf("idempotent batch = %#v, %t, %v", replayed, replayInserted, err)
 		}
 		partial := []SessionEvent{events[0], {
-			ID: "batch-event:3", TurnID: "turn", Type: "goal_snapshot_changed",
+			ID: "batch-event:3", TurnID: "turn", Type: "goal_snapshot_changed", AgentName: "system",
 			Content: `{"session_id":"sess-idempotent-batch","revision":3}`, Timestamp: timestamp,
 		}}
 		if _, _, err := sessionDB.AppendEventsIfAbsent(ctx, partial); !errors.Is(err, ErrEventIdentityCollision) {

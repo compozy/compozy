@@ -136,8 +136,8 @@ func TestValidateActionRejectsExternalSchemaReference(t *testing.T) {
 		CatalogID: CatalogID,
 		Revision:  1,
 		Components: []Component{
-			{ID: "root", Kind: "Button", Raw: json.RawMessage(
-				`{"id":"root","component":"Button","child":"label","action":{"event":{"name":"confirm"}}}`,
+			{ID: "confirm", Kind: "Button", Raw: json.RawMessage(
+				`{"id":"confirm","component":"Button","child":"label","action":{"event":{"name":"confirm"}}}`,
 			)},
 			{ID: "label", Kind: "Text", Raw: json.RawMessage(`{"id":"label","component":"Text","text":"Confirm"}`)},
 		},
@@ -159,8 +159,8 @@ func TestValidateActionAllowsInDocumentSchemaReference(t *testing.T) {
 		CatalogID: CatalogID,
 		Revision:  1,
 		Components: []Component{
-			{ID: "root", Kind: "Button", Raw: json.RawMessage(
-				`{"id":"root","component":"Button","child":"label","action":{"event":{"name":"confirm"}}}`,
+			{ID: "confirm", Kind: "Button", Raw: json.RawMessage(
+				`{"id":"confirm","component":"Button","child":"label","action":{"event":{"name":"confirm"}}}`,
 			)},
 			{ID: "label", Kind: "Text", Raw: json.RawMessage(`{"id":"label","component":"Text","text":"Confirm"}`)},
 		},

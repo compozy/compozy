@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
@@ -382,110 +381,6 @@ func (m *Manager) lockSurfaces(ctx context.Context, sessionID string) (func(), e
 		return nil, err
 	}
 	return release, nil
-}
-
-func (m *Manager) surfaceCache(sessionID string) *surfaceSessionState {
-	m.surfacesMu.Lock()
-	defer m.surfacesMu.Unlock()
-	if m.surfaces == nil {
-		m.surfaces = make(map[string]*surfaceSessionState)
-	}
-	cached := m.surfaces[sessionID]
-	if cached == nil {
-		cached = &surfaceSessionState{surfaces: make(map[string]*a2ui.Surface)}
-		m.surfaces[sessionID] = cached
-	}
-	return cached
-}
-
-func (m *Manager) storeSurfaceState(sessionID string, surfaces map[string]*a2ui.Surface, through int64) {
-	m.surfacesMu.Lock()
-	defer m.surfacesMu.Unlock()
-	if m.surfaces == nil {
-		m.surfaces = make(map[string]*surfaceSessionState)
-	}
-	m.surfaces[sessionID] = &surfaceSessionState{surfaces: surfaces, through: through}
-	if through > m.surfacesHighWater {
-		m.surfacesHighWater = through
-	}
-}
-
-// loadSurfaceState replays durable surface events for a session, extending the
-// cached state from the last observed sequence.
-func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surfaceSessionState, error) {
-	cached := m.surfaceCache(sessionID)
-	validator, err := a2ui.NewValidator()
-	if err != nil {
-		return nil, err
-	}
-	state := &surfaceSessionState{
-		surfaces: make(map[string]*a2ui.Surface, len(cached.surfaces)),
-		through:  cached.through,
-	}
-	maps.Copy(state.surfaces, cached.surfaces)
-	after := state.through
-	highWater := after
-	touched := make(map[string]struct{})
-	for {
-		events, err := m.Events(ctx, sessionID, store.EventQuery{
-			Type:          a2ui.SurfaceEventType,
-			AfterSequence: after,
-			Forward:       true,
-			Limit:         500,
-			Archive:       store.EventArchiveUnarchived,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if len(events) == 0 {
-			break
-		}
-		for _, event := range events {
-			after = event.Sequence
-			if event.Sequence > highWater {
-				highWater = event.Sequence
-			}
-			var envelope a2ui.Envelope
-			if err := json.Unmarshal([]byte(event.Content), &envelope); err != nil {
-				continue
-			}
-			if envelope.SurfaceID == "" || envelope.Revision < 1 {
-				continue
-			}
-			if current := state.surfaces[envelope.SurfaceID]; current != nil && envelope.Revision <= current.Revision {
-				continue
-			}
-			applied, next, err := validator.ApplyStored(state.surfaces, envelope.Message)
-			if err != nil || applied.Envelope.SurfaceID != envelope.SurfaceID ||
-				applied.Envelope.Revision != envelope.Revision {
-				continue
-			}
-			state.surfaces = next
-			touched[envelope.SurfaceID] = struct{}{}
-		}
-		if len(events) < 500 {
-			break
-		}
-	}
-	// Replay folds each durable message the way admission did, then validates
-	// the committed result once: an accepted batch may stage a create without a
-	// root before its updateComponents message arrives. A touched surface that
-	// still fails validation was never admitted as a whole; keep the last valid
-	// snapshot instead of surfacing partial durable state.
-	for surfaceID := range touched {
-		surface := state.surfaces[surfaceID]
-		if surface == nil {
-			continue
-		}
-		if err := validator.ValidateSurfaceState(surface); err != nil {
-			delete(state.surfaces, surfaceID)
-		}
-	}
-	state.through = highWater
-	m.surfacesMu.Lock()
-	m.surfacesHighWater = highWater
-	m.surfacesMu.Unlock()
-	return state, nil
 }
 
 func (m *Manager) validateSurfaceAdmission(
