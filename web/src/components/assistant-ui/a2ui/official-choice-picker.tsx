@@ -19,7 +19,17 @@ export const officialChoicePicker = createComponentImplementation(
   },
   ({ props, accessibilityRef }) => {
     const id = useId();
-    const selected = props.value ?? [];
+    const resolved = props.value ?? [];
+    const validSelection =
+      Array.isArray(resolved) && resolved.every(value => typeof value === "string");
+    if (!validSelection) {
+      return (
+        <p role="alert" className="text-caption text-destructive">
+          This selection has an invalid value.
+        </p>
+      );
+    }
+    const selected = resolved as string[];
     const selectedValues = new Set(selected);
     return (
       <fieldset className="flex flex-col gap-1.5 border-0 p-0" ref={accessibilityRef}>

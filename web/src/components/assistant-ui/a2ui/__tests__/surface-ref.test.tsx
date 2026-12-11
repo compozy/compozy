@@ -32,7 +32,7 @@ describe("SessionSurfaceRefPart", () => {
     expect(screen.getByText(/booking · revision 3/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open subagent session" }));
     expect(openSession).toHaveBeenCalledWith(
-      { sessionId: "sess-child", agentName: "", workspaceId: "workspace" },
+      { sessionId: "sess-child", agentName: "", workspaceId: "workspace", computerId: "local" },
       { newWindow: false }
     );
   });

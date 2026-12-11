@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 import { submitSurfaceAction } from "@/systems/session/adapters/surface-action-api";
 import { SessionSurfaceScopeProvider } from "../surface-scope";
+import { SessionThreadReadOnlyProvider } from "../../session-thread-read-only-provider";
 import { SessionSurfacePart } from "../session-surface-part";
 import { SurfaceMarkdown } from "../markdown";
 import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
@@ -125,7 +126,9 @@ describe("SessionSurfacePart", () => {
               context: { name: "Bia" },
             }),
           }),
-        })
+        }),
+        undefined,
+        "local"
       )
     );
     expect(await screen.findByText(/queued at position 2/)).toBeInTheDocument();
@@ -207,6 +210,142 @@ describe("SessionSurfacePart", () => {
   it("Should render a truncated surface as a marker, not the payload", () => {
     render(<SessionSurfacePart data={payload({ truncated: true, marker: "surface truncated" })} />);
     expect(screen.getByText(/too large to display/)).toBeInTheDocument();
+  });
+
+  it("Should disable and not dispatch a surface action in a read-only transcript", async () => {
+    vi.mocked(submitSurfaceAction).mockReset();
+    const data = payload({
+      components: [
+        { id: "root", component: "Button", child: "label", action: { event: { name: "confirm" } } },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionThreadReadOnlyProvider readOnly>
+          <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+            <SessionSurfacePart data={data} />
+          </SessionSurfaceScopeProvider>
+        </SessionThreadReadOnlyProvider>
+      </UIProvider>
+    );
+    const button = screen.getByRole("button", { name: "Confirm" });
+    expect(button.closest("fieldset")).toBeDisabled();
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(submitSurfaceAction).not.toHaveBeenCalled();
+    // The surface stays visible for inspection.
+    expect(screen.getByText("Confirm")).toBeInTheDocument();
+  });
+
+  it("Should address surface actions at the owning remote computer", async () => {
+    vi.mocked(submitSurfaceAction).mockReset();
+    vi.mocked(submitSurfaceAction).mockResolvedValueOnce({
+      status: "accepted",
+      delivery: "direct",
+      idempotency_key: "key",
+      message_id: "message",
+      queue_position: 0,
+      replayed: false,
+    });
+    const data = payload({
+      components: [
+        { id: "root", component: "Button", child: "label", action: { event: { name: "confirm" } } },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider
+          computerId="remote-1"
+          workspaceId="workspace"
+          sessionId="session"
+        >
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(submitSurfaceAction).toHaveBeenCalledWith(
+        "workspace",
+        "session",
+        "booking",
+        expect.objectContaining({ idempotency_key: expect.any(String) }),
+        undefined,
+        "remote-1"
+      )
+    );
+  });
+
+  it("Should reuse the submission identity when a failed action is retried", async () => {
+    vi.mocked(submitSurfaceAction).mockReset();
+    vi.mocked(submitSurfaceAction)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({
+        status: "accepted",
+        delivery: "direct",
+        idempotency_key: "key",
+        message_id: "message",
+        queue_position: 0,
+        replayed: false,
+      });
+    const data = payload({
+      components: [
+        { id: "root", component: "Button", child: "label", action: { event: { name: "confirm" } } },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Action not queued")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(submitSurfaceAction).toHaveBeenCalledTimes(2));
+    const first = vi.mocked(submitSurfaceAction).mock.calls[0][3];
+    const second = vi.mocked(submitSurfaceAction).mock.calls[1][3];
+    expect(second.idempotency_key).toBe(first.idempotency_key);
+    expect(second.action.action.timestamp).toBe(first.action.action.timestamp);
+    expect(await screen.findByText("confirm sent to the session.")).toBeInTheDocument();
+  });
+
+  it("Should preserve an in-progress edit across an unrelated surface update", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["input", "text"] },
+      { id: "input", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={payload({ components, data_model: { name: "Ana" } })} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(input, { target: { value: "Bia" } });
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components: components.map(component =>
+                component.id === "text" ? { ...component, text: "Updated" } : component
+              ),
+              data_model: { name: "Ana", progress: 20 },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("Updated")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
   });
 
   it("Should disable actions when there is no owning session scope", () => {

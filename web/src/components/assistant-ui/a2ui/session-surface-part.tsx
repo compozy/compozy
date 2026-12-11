@@ -1,13 +1,54 @@
 import { Alert, AlertDescription, AlertTitle, Button, Card, CardContent, Pill } from "@compozy/ui";
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 
 import { cancelQueuedSessionPrompt } from "@/systems/session/adapters/session-input-api";
-import { submitSurfaceAction } from "@/systems/session/adapters/surface-action-api";
+import {
+  submitSurfaceAction,
+  type SurfaceActionSubmission,
+} from "@/systems/session/adapters/surface-action-api";
 import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
 import type { SurfacePayload } from "@/systems/session/lib/surface-payload";
 
+import { SessionThreadReadOnlyContext } from "../session-thread-read-only-context";
 import { OfficialSurface, type SurfaceActionEvent } from "./official-surface";
 import { useSessionSurfaceScope } from "./hooks/use-session-surface-scope";
+
+interface RetainedSubmission {
+  signature: string;
+  submission: SurfaceActionSubmission;
+}
+
+function actionSignature(event: SurfaceActionEvent, revision: number): string {
+  return JSON.stringify([
+    event.name,
+    event.componentId,
+    event.context,
+    event.userMessage ?? null,
+    revision,
+  ]);
+}
+
+function newSubmission(
+  surfaceId: string,
+  revision: number,
+  event: SurfaceActionEvent
+): SurfaceActionSubmission {
+  return {
+    action: {
+      version: "1.0",
+      action: {
+        name: event.name,
+        surfaceId,
+        sourceComponentId: event.componentId,
+        timestamp: new Date().toISOString(),
+        context: event.context,
+        ...(event.userMessage ? { userMessage: event.userMessage } : {}),
+      },
+    },
+    expected_revision: revision,
+    idempotency_key: `surface-${surfaceId}-${crypto.randomUUID()}`,
+  };
+}
 
 type ActionState =
   | { kind: "idle" }
@@ -43,8 +84,11 @@ export function SessionSurfacePart({ data }: { data: SurfacePayload }) {
  */
 function SurfaceCard({ data }: { data: SurfacePayload }) {
   const scope = useSessionSurfaceScope();
+  const readOnly = use(SessionThreadReadOnlyContext);
   const [action, setAction] = useState<ActionState>({ kind: "idle" });
   const pendingAction = useRef(false);
+  const lastSubmission = useRef<RetainedSubmission | null>(null);
+  const canDispatch = Boolean(scope) && !readOnly;
   if (!data.components?.some(component => component.id === "root")) {
     return (
       <Card size="sm">
@@ -58,25 +102,28 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
   }
 
   const dispatch = (event: SurfaceActionEvent) => {
-    if (!scope || pendingAction.current) return;
+    if (!scope || !canDispatch || pendingAction.current) return;
     pendingAction.current = true;
     setAction({ kind: "pending", name: event.name });
-    void submitSurfaceAction(scope.workspaceId, scope.sessionId, data.surface_id, {
-      action: {
-        version: "1.0",
-        action: {
-          name: event.name,
-          surfaceId: data.surface_id,
-          sourceComponentId: event.componentId,
-          timestamp: new Date().toISOString(),
-          context: event.context,
-          ...(event.userMessage ? { userMessage: event.userMessage } : {}),
-        },
-      },
-      expected_revision: data.revision,
-      idempotency_key: `surface-${data.surface_id}-${crypto.randomUUID()}`,
-    })
+    // A retry after an unknown outcome must reuse the exact submission, key and
+    // timestamp included; a new identity would let the daemon admit it twice.
+    const signature = actionSignature(event, data.revision);
+    const retained = lastSubmission.current;
+    const submission =
+      retained?.signature === signature
+        ? retained.submission
+        : newSubmission(data.surface_id, data.revision, event);
+    lastSubmission.current = { signature, submission };
+    void submitSurfaceAction(
+      scope.workspaceId,
+      scope.sessionId,
+      data.surface_id,
+      submission,
+      undefined,
+      scope.computerId
+    )
       .then(result => {
+        lastSubmission.current = null;
         if (result.status === "queued") {
           setAction({
             kind: "queued",
@@ -90,6 +137,8 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
       })
       .catch((error: unknown) => {
         if (error instanceof SessionApiError && error.status === 409) {
+          // The surface changed: the retained identity can never succeed.
+          lastSubmission.current = null;
           setAction({ kind: "expired", name: event.name });
           return;
         }
@@ -105,8 +154,14 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
   };
 
   const cancelQueued = () => {
-    if (!scope || action.kind !== "queued" || !action.queueEntryId) return;
-    void cancelQueuedSessionPrompt(scope.workspaceId, scope.sessionId, action.queueEntryId)
+    if (!scope || !canDispatch || action.kind !== "queued" || !action.queueEntryId) return;
+    void cancelQueuedSessionPrompt(
+      scope.workspaceId,
+      scope.sessionId,
+      action.queueEntryId,
+      undefined,
+      scope.computerId
+    )
       .then(() => setAction({ kind: "idle" }))
       .catch((error: unknown) => {
         setAction({
@@ -131,7 +186,7 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
           </div>
           <OfficialSurface
             data={data}
-            disabled={!scope || action.kind === "pending"}
+            disabled={!canDispatch || action.kind === "pending"}
             onAction={dispatch}
           />
           <ActionFeedback action={action} onCancelQueued={cancelQueued} />

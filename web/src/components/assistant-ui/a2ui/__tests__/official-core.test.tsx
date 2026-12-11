@@ -6,6 +6,8 @@ import { UIProvider } from "@compozy/ui";
 import { officialTextField } from "../official-text-field";
 import { officialText } from "../official-text";
 import { officialCheckBox } from "../official-inputs";
+import { officialChoicePicker } from "../official-choice-picker";
+import { officialSlider } from "../official-inputs";
 import { officialColumn } from "../official-layout";
 import { officialButton } from "../official-button";
 
@@ -147,6 +149,86 @@ describe("A2UI official core", () => {
     );
     fireEvent.click(screen.getByRole("checkbox", { name: "Confirm" }));
     expect(surface.dataModel.get("/accepted")).toBe(true);
+    view.unmount();
+    processor.dispose();
+  });
+
+  it("renders a local error when a choice binding resolves to a non-array", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialChoicePicker], []);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      {
+        version: "1.0",
+        updateDataModel: { surfaceId: "sample", path: "/", value: { chosen: 7 } },
+      },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [
+            {
+              id: "root",
+              component: "ChoicePicker",
+              label: "Pick",
+              options: [{ label: "One", value: "one" }],
+              value: { "@path": "/chosen" },
+            },
+          ],
+        },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(
+      <UIProvider>
+        <A2uiSurface surface={surface} />
+      </UIProvider>
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/invalid value/);
+    view.unmount();
+    processor.dispose();
+  });
+
+  it("keeps a slider continuous when steps is omitted", () => {
+    const catalog = new Catalog("compozy/ui/v1", "1.0", [officialSlider], []);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([
+      { version: "1.0", createSurface: { surfaceId: "sample", catalogId: catalog.id } },
+      {
+        version: "1.0",
+        updateDataModel: { surfaceId: "sample", path: "/", value: { level: 0 } },
+      },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId: "sample",
+          components: [
+            {
+              id: "root",
+              component: "Slider",
+              label: "Level",
+              min: 0,
+              max: 1,
+              value: { "@path": "/level" },
+            },
+          ],
+        },
+      },
+    ]);
+    const surface = processor.model.surfacesMap.get("sample");
+    if (!surface) throw new Error("Surface was not created");
+    const view = render(
+      <UIProvider>
+        <A2uiSurface surface={surface} />
+      </UIProvider>
+    );
+    const slider = screen.getByRole("slider", { name: "Level" });
+    slider.focus();
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    const level = surface.dataModel.get("/level") as number;
+    expect(level).toBeGreaterThan(0);
+    expect(level).toBeLessThan(0.01);
     view.unmount();
     processor.dispose();
   });

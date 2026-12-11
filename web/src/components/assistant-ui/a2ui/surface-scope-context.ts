@@ -1,9 +1,12 @@
 import { createContext } from "react";
 
-/** The session a transcript surface belongs to; actions post back to it. */
+import type { ComputerId } from "@/lib/computer-scope";
+
+/** The session a transcript surface belongs to; actions post back to its owner. */
 export interface SessionSurfaceScope {
   sessionId: string;
   workspaceId: string;
+  computerId: ComputerId;
 }
 
 export const SurfaceScopeContext = createContext<SessionSurfaceScope | null>(null);

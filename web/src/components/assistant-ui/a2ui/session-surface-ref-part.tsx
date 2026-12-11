@@ -44,6 +44,7 @@ export function SessionSurfaceRefPart({ data }: { data: SurfaceRefPayload }) {
                     sessionId: data.child_session_id,
                     agentName: "",
                     workspaceId: scope.workspaceId,
+                    computerId: scope.computerId,
                   },
                   { newWindow: false }
                 );

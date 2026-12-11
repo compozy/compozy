@@ -37,6 +37,10 @@ export const officialSlider = createComponentImplementation(
     const min = props.min ?? 0;
     const max = props.max ?? 100;
     const steps = props.steps ?? 0;
+    const range = max - min;
+    // A2UI `steps` is optional: without it the range is continuous, so a small
+    // fraction of the range is used instead of Base UI's whole-unit default.
+    const step = steps > 0 ? range / steps : range > 0 ? range / 1000 : 0.001;
     return (
       <div className="flex w-full flex-col gap-1.5">
         {props.label ? <Label>{props.label}</Label> : null}
@@ -45,7 +49,7 @@ export const officialSlider = createComponentImplementation(
           aria-label={props.label ?? "Slider"}
           min={min}
           max={max}
-          step={steps > 0 ? (max - min) / steps : undefined}
+          step={step}
           value={props.value ?? min}
           onValueChange={value => {
             const next = Array.isArray(value) ? value[0] : value;
