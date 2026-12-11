@@ -412,6 +412,51 @@ describe("visualization block renderers", () => {
     expect(within(details).getByRole("button", { name: "Pin event" })).toBeVisible();
   });
 
+  it("Should open only the pinned turn's own marks and move focus without a replay request", () => {
+    const sendEvent = vi.fn();
+    renderBlocks([ACTIVITY_VIEWS], { sendEvent });
+    fireEvent.click(screen.getByRole("button", { name: /^Web: Review/ }));
+    const detail = within(screen.getByRole("region", { name: "Event details" }));
+    expect(detail.queryByRole("button", { name: /^Inspect #/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^API: Build/ }));
+    fireEvent.click(detail.getByRole("button", { name: /^Inspect #13 at/ }));
+    const mark = screen.getByRole("button", { name: /^API: #13/ });
+    expect(mark).toHaveFocus();
+    expect(mark).toHaveAttribute("aria-pressed", "true");
+    expect(sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should distinguish a paused replay and the separate event and link windows", async () => {
+    const history = { first: 41, last: 80, total: 125, has_earlier: true };
+    const graph = {
+      type: "graph",
+      table_label: "Mentions",
+      nodes: ACTIVITY_NODES,
+      edges: [{ from: "api", to: "web", weight: 3 }],
+      window: { first: 2, last: 2, total: 2, has_earlier: true },
+    };
+    renderBlocks([
+      {
+        ...ACTIVITY_VIEWS,
+        tabs: [
+          {
+            id: "lanes",
+            title: "Lanes",
+            blocks: [{ ...ACTIVITY_TIMELINE, playhead: 5000, window: history }],
+          },
+          { id: "graph", title: "Graph", blocks: [graph] },
+        ],
+      },
+    ]);
+    expect(screen.getByText(/History · Replay .* · 2 lanes · Events 41–80 of 125/)).toBeVisible();
+    const views = within(screen.getByRole("group", { name: "Activity view" }));
+    fireEvent.click(views.getByRole("button", { name: "Graph" }));
+    expect(await screen.findByText("Top links in this window")).toBeVisible();
+    expect(screen.getByText(/^Replay .* · Links 2–2 of 2$/)).toBeVisible();
+    fireEvent.click(views.getByRole("button", { name: "Table" }));
+    expect(screen.getByText(/^Replay .* · Links 2–2 of 2 · 3 mentions$/)).toBeVisible();
+  });
+
   it("Should keep window navigation separate from replay, including at an empty playhead", () => {
     const sendEvent = vi.fn();
     renderBlocks(
