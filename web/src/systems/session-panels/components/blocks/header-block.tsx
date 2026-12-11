@@ -199,10 +199,10 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
   if (metrics.length === 0) return null;
   if (workViews) {
     return (
-      <dl className="m-0 flex flex-wrap gap-y-2 py-1">
+      <dl className="m-0 flex flex-wrap gap-y-2 py-0.5">
         {metrics.map(metric => (
           <div
-            className="flex min-w-0 flex-1 flex-col-reverse gap-1 border-l border-line-soft px-2 first:border-0 first:pl-0 last:pr-0 @min-[30rem]/work-panel:px-4"
+            className="flex min-w-0 flex-1 flex-col-reverse gap-1 border-l border-line-soft px-2 first:border-0 first:pl-0 last:pr-0 @min-[30rem]/work-panel:px-4 @min-[36rem]/work-panel:flex-row-reverse @min-[36rem]/work-panel:items-baseline @min-[36rem]/work-panel:justify-end @min-[36rem]/work-panel:gap-2"
             key={metric.label}
             title={metric.hint}
           >
@@ -236,7 +236,18 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
 /** Keep even a long objective accessible at narrow widths, without burying the tab list. */
 function WorkMeta({ block }: { block: PanelBlock }) {
   const [expanded, setExpanded] = useState(false);
-  const expandable = (block.subtitle?.length ?? 0) > 48 || block.subtitle?.includes("\n");
+  const [overflowing, setOverflowing] = useState(false);
+
+  // Measure the clamped paragraph, since a resize can change how many lines fit.
+  const observeText = (node: HTMLParagraphElement | null) => {
+    if (!node || expanded) return;
+    const measure = () => setOverflowing(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  };
   return (
     <div className="flex min-w-0 items-start gap-2">
       <div
@@ -255,14 +266,15 @@ function WorkMeta({ block }: { block: PanelBlock }) {
           <p
             className={cn(
               "m-0 min-w-0 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]",
-              expandable && !expanded && "line-clamp-2"
+              !expanded && "line-clamp-2"
             )}
+            ref={observeText}
           >
             {block.subtitle}
           </p>
         ) : null}
       </div>
-      {expandable ? (
+      {expanded || overflowing ? (
         <HeaderExpandToggle
           label={expanded ? "Show less" : "Show full text"}
           expanded={expanded}
@@ -316,13 +328,13 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
     <header
       className={cn(
         "flex flex-col gap-1.5 px-4 py-2.5",
-        workViews && "gap-2 py-3 @min-[30rem]/work-panel:px-6"
+        workViews && "gap-1.5 py-2 @min-[30rem]/work-panel:px-6"
       )}
       data-density="full"
       data-slot="panel-header-block"
     >
       {topRow}
-      {workViews ? <WorkMeta key={block.id} block={block} /> : <HeaderMeta block={block} />}
+      {workViews ? <WorkMeta key={block.subtitle} block={block} /> : <HeaderMeta block={block} />}
       <HeaderMetrics metrics={block.metrics ?? NO_METRICS} />
       {workViews && details?.length ? (
         <WorkProgressContext value="usage">
