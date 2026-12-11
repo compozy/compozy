@@ -144,6 +144,11 @@ Owner: branch `spec/orphaned-session`.
 - **Persistence and compatibility.** No schema or migration change: `sessions.state` accepts the
   text value the reconciler already wrote and the `deleted_session_budget_lineage` trigger still
   records lineage before deletion. Existing clients that already read `"orphaned"` are unaffected.
+- **Monitor targets.** A session monitor and a native Loop `wait` read a target's state through the
+  same reader. An orphaned row reads as `gone` — the same state a deleted or superseded target
+  reads — so the orphaned row can never satisfy a condition as if it were still working. A Loop wait
+  keeps its own scope guard: a target outside the run's workspace and profile stays `unknown` and
+  discloses nothing, not even that its directory is gone.
 - **Docs and QA.** `docs/runbooks/orphaned-session.md` covers inspection and removal; the session
   detail diagnostic is part of the API reference. CLI, tool, hook, extension and config surfaces
   are unchanged.
@@ -205,6 +210,29 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
   inherited zone and clears overrides with the shared `TimezonePicker`. The config reference,
   automation schedules page, and `skills/compozy/references/{configuration,tools-and-skills}.md`
   describe the keys and the clock block. QA owner: `TA-web-automations-shell-entry`.
+
+## Loop monitor waits (`wait.params.monitor`)
+
+Owner: native Loop wait implementation, branch `spec/monitor-wait`.
+
+- **Native tools / CLI / HTTP / UDS:** no new tool, verb, route, or DTO. `kind: wait` accepts a fourth
+  discriminator, `params.monitor`, with kinds `terminal`, `timer`, `pull_request`, and `session`. The
+  resumed output is a uniform JSON envelope (`kind`, `status`, `reason`, `observed_at`,
+  `elapsed_ms`) plus the kind object; `pull_request` reuses the `session pr --refresh` payload.
+- **Extensibility / hooks / config:** no hook or config change. The extension `watch-source` and the
+  session `compozy__monitor_create` path keep their current contracts; `wait.for`, `wait.until`, and
+  `wait.event` are unchanged.
+- **User state / isolation:** migration `00239_schema.sql` adds nullable `monitor_spec_json` and the
+  `monitor` kind to `loop_node_waits`, preserving every existing row. The daemon observes only the
+  run's workspace/profile through existing terminal, session, and pull request readers. Terminal
+  screens stay untrusted. Limits are per run (8), workspace (64), and daemon (256).
+- **Web / Docs / official skill:** the loop reference documents the discriminator, kinds, deadline
+  requirement, envelope, and fail-closed causes. The external `create-pr` catalog loop is
+  operator-owned outside this repository; the documented replacement pattern drops the agent waiter
+  and reads `pull_request.checks.state`.
+- **QA:** `docs/qa/scenarios/LP-durable-wait-restart.md` gains the restart re-arm and expiry steps.
+  Unit/store suites cover the linter, coordinator intent, runner resume/cancel/caps/boot, watchers,
+  parked listing, and expiry routing. No live scenario lab was walked in this session.
 
 ## Sessions by computer
 

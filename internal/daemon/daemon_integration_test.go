@@ -147,8 +147,9 @@ func TestBootRecoversOrphanedLoopExecutionsOnBoot(t *testing.T) {
 		t.Fatalf("CompareAndSwapLoopRunStatus(paused) error = %v", err)
 	}
 
-	nowText := now.Format(time.RFC3339Nano)
-	futureText := now.Add(time.Hour).Format(time.RFC3339Nano)
+	// Seed the canonical store layout. The terminal command guard compares lease_until as text.
+	nowText := store.FormatTimestamp(now)
+	futureText := store.FormatTimestamp(now.Add(time.Hour))
 	type seededExec struct {
 		id        string
 		nodeID    string

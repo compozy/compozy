@@ -787,6 +787,81 @@ func TestMonitorSessionTargets(t *testing.T) {
 		}
 	})
 
+	t.Run("Should never observe a target outside the run scope", func(t *testing.T) {
+		t.Parallel()
+
+		const secret = "sk-proj-AbCdEf0123456789xyzQRS"
+		stub := &monitorTargetManagerStub{
+			reads: map[string]int{},
+			infos: map[string]*session.Info{
+				"sess-mine": {ID: "sess-mine", Name: "Mine", WorkspaceID: "ws-1", ProfileID: "p",
+					State: session.StateActive},
+				"sess-foreign": {ID: "sess-foreign", Name: "Deploy " + secret, WorkspaceID: "ws-2",
+					ProfileID: "p", State: session.StateActive},
+			},
+		}
+		targets := monitorSessionTargets{sessions: func() any { return stub }}
+		got := targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-mine", "sess-foreign"},
+		})
+		want := []monitorpkg.TargetStatus{
+			{SessionID: "sess-mine", Name: "Mine", State: monitorpkg.TargetStateIdle},
+			{SessionID: "sess-foreign", State: monitorpkg.TargetStateUnknown},
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
+		}
+
+		got = targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-foreign"},
+			TargetScopes: []monitorpkg.TargetScope{
+				{SessionID: "sess-foreign", WorkspaceID: "ws-2", ProfileID: "p"},
+			},
+		})
+		if len(got) != 1 || got[0].State != monitorpkg.TargetStateIdle ||
+			got[0].Name == "" || strings.Contains(got[0].Name, secret[:12]) ||
+			!strings.Contains(got[0].Name, "REDACTED") {
+			t.Fatalf("authorized cross-scope target = %+v, want idle with a redacted name", got)
+		}
+	})
+
+	t.Run("Should read an orphaned target as gone and hide it outside the scope", func(t *testing.T) {
+		t.Parallel()
+
+		// Invariant: an orphaned row has no process and no runtime, so it reads as gone for a
+		// monitor that may observe it, and stays unknown for a scope that may not.
+		stub := &monitorTargetManagerStub{
+			reads: map[string]int{},
+			infos: map[string]*session.Info{
+				"sess-orphan": {ID: "sess-orphan", Name: "Orphan", WorkspaceID: "ws-1", ProfileID: "p",
+					State: session.StateOrphaned},
+				"sess-foreign-orphan": {ID: "sess-foreign-orphan", Name: "Foreign", WorkspaceID: "ws-2",
+					ProfileID: "p", State: session.StateOrphaned},
+			},
+		}
+		targets := monitorSessionTargets{sessions: func() any { return stub }}
+		got := targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-orphan", "sess-foreign-orphan"},
+		})
+		want := []monitorpkg.TargetStatus{
+			{SessionID: "sess-orphan", State: monitorpkg.TargetStateGone},
+			{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateUnknown},
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
+		}
+
+		got = targets.ReadTargets(testutil.Context(t), monitorpkg.Spec{
+			WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-foreign-orphan"},
+			TargetScopes: []monitorpkg.TargetScope{
+				{SessionID: "sess-foreign-orphan", WorkspaceID: "ws-2", ProfileID: "p"},
+			},
+		})
+		if len(got) != 1 || got[0].State != monitorpkg.TargetStateGone {
+			t.Fatalf("authorized cross-scope orphan = %+v, want gone", got)
+		}
+	})
+
 	t.Run("Should read again when a queued turn starts between the first read and the queue read", func(t *testing.T) {
 		t.Parallel()
 

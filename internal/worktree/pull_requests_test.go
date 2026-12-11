@@ -80,6 +80,37 @@ func TestPullRequestService(t *testing.T) {
 			t.Fatalf("live entry lost review activity: %+v", due.Facts)
 		}
 	})
+	t.Run("Should reuse a successful watcher read for the polling interval", func(t *testing.T) {
+		t.Parallel()
+		cache := newPullRequestMemoryStore()
+		now := statusTestClock()
+		var calls atomic.Int32
+		state := "open"
+		provider := pullRequestTestForge{status: func(context.Context, ForgeStatusRequest) (*ForgeStatus, error) {
+			calls.Add(1)
+			return &ForgeStatus{PRState: &state}, nil
+		}}
+		service := NewPullRequestService(t.Context(), cache, provider, nil, nil)
+		t.Cleanup(service.Close)
+		service.now = func() time.Time { return now }
+		key := PullRequestKey{"ws", "github.com/acme/repo", "shared"}
+		for range 3 {
+			entry, err := service.RefreshPolled(t.Context(), key)
+			if err != nil || entry.LookupState != "ok" {
+				t.Fatalf("cached read = %+v err = %v", entry, err)
+			}
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("forge calls within one interval = %d, want 1", calls.Load())
+		}
+		now = now.Add(pullRequestOpenTTL)
+		if _, err := service.RefreshPolled(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("forge calls after the interval = %d, want 2", calls.Load())
+		}
+	})
 	t.Run("Should bypass backoff when joining a queued automatic flight", func(t *testing.T) {
 		t.Parallel()
 		cache := newPullRequestMemoryStore()
