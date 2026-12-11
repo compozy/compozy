@@ -16,11 +16,13 @@ interface Selection {
 /** The frame stays mounted at the same size, including its feed, drafts and replay controls. */
 export function MemberInspectorHost({
   scope,
+  swarmId,
   tabs,
   available,
   children,
 }: {
   scope: PanelScope;
+  swarmId: string | undefined;
   tabs: readonly PanelTab[];
   available: boolean;
   children: ReactNode;
@@ -93,6 +95,7 @@ export function MemberInspectorHost({
         <PanelBlockHostContext value={detail}>
           <MemberInspector
             cell={selected}
+            swarmId={swarmId}
             scope={scope}
             onBack={close}
             onOpenFull={selection.sessionId !== scope.sessionId ? host.onOpenSession : undefined}

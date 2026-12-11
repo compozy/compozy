@@ -275,6 +275,7 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
         <MemberInspectorHost
           key={JSON.stringify([scope.workspaceId, scope.profile, scope.sessionId, tree.header?.id])}
           scope={scope}
+          swarmId={tree.header?.id}
           available={state.phase === "open" && Boolean(props.attachment.current && tree.header?.id)}
           tabs={view.tabs}
         >
