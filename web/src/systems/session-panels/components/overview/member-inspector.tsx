@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { PanelScope } from "../../adapters/session-panels-api";
 import { useInspectedMember } from "../../hooks/use-inspected-member";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
-import { panelSessionFacts } from "../../lib/panel-bound-session";
+import { panelSessionFacts, type PanelSessionFacts } from "../../lib/panel-bound-session";
 import { panelRowDetail } from "../../lib/panel-list-row";
 import type { PanelMemberCell } from "../../lib/panel-member-roster";
 import { MemberActivity } from "./member-activity";
@@ -29,6 +29,51 @@ function UnavailableMember({ deleted = false }: { deleted?: boolean }) {
   );
 }
 
+// panel_members.go emits a targeted composer only for a current, live, unarchived
+// member of an unfinished Swarm. A historical lead can now be running another Swarm.
+function hasCurrentComposer(row: PanelMemberCell["row"], swarmId: string | undefined) {
+  if (!swarmId) return false;
+  return (
+    row.detail?.some(block => {
+      if (block.type !== "composer") return false;
+      const action = block.submit?.action;
+      return action?.tool === "ext__swarm__post" && action.input?.swarm_id === swarmId;
+    }) ?? false
+  );
+}
+
+function MemberRuntime({
+  facts,
+  sessionId,
+  onOpenFull,
+}: {
+  facts: PanelSessionFacts;
+  sessionId: string;
+  onOpenFull: InspectorProps["onOpenFull"];
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
+      {facts.runtime ? <span className="min-w-0 truncate">{facts.runtime}</span> : null}
+      {facts.branch ? (
+        <span className="min-w-0 truncate font-mono text-mono-id" title={facts.branch}>
+          {facts.branch}
+        </span>
+      ) : null}
+      {onOpenFull ? (
+        <Button
+          variant="quiet"
+          size="xs"
+          type="button"
+          className="ms-auto"
+          onClick={() => onOpenFull(sessionId)}
+        >
+          Open full session <ArrowUpRight aria-hidden="true" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function MemberDetail({
   cell,
   swarmId,
@@ -40,17 +85,7 @@ function MemberDetail({
   const bound = useInspectedMember(row.session_id ?? "", scope);
   if (bound.kind === "loading") return <Skeleton className="h-16 w-full rounded-lg" />;
   if (bound.kind !== "live") return <UnavailableMember deleted={bound.kind === "deleted"} />;
-  // panel_members.go emits a targeted composer only for a current, live, unarchived
-  // member of an unfinished Swarm. A historical lead can now be running another Swarm.
-  const current =
-    swarmId &&
-    row.detail?.some(
-      block =>
-        block.type === "composer" &&
-        block.submit?.action.tool === "ext__swarm__post" &&
-        block.submit.action.input?.swarm_id === swarmId
-    );
-  const session = current ? bound.session : undefined;
+  const session = hasCurrentComposer(row, swarmId) ? bound.session : undefined;
   const facts = session && panelSessionFacts(session);
   const { details, dialogs } = panelRowDetail(row.detail, !session);
   return (
@@ -76,25 +111,7 @@ function MemberDetail({
           <p className="m-0 text-small-body text-fg [overflow-wrap:anywhere]">{row.subtitle}</p>
         ) : null}
         {session && facts ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
-            {facts.runtime ? <span className="min-w-0 truncate">{facts.runtime}</span> : null}
-            {facts.branch ? (
-              <span className="min-w-0 truncate font-mono text-mono-id" title={facts.branch}>
-                {facts.branch}
-              </span>
-            ) : null}
-            {onOpenFull ? (
-              <Button
-                variant="quiet"
-                size="xs"
-                type="button"
-                className="ms-auto"
-                onClick={() => onOpenFull(session.id)}
-              >
-                Open full session <ArrowUpRight aria-hidden="true" />
-              </Button>
-            ) : null}
-          </div>
+          <MemberRuntime facts={facts} sessionId={session.id} onOpenFull={onOpenFull} />
         ) : null}
       </div>
       {session ? <MemberActivity session={session} /> : null}

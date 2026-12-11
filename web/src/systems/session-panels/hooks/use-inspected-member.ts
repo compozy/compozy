@@ -13,12 +13,12 @@ import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options"
 import type { PanelScope } from "../adapters/session-panels-api";
 import { panelBoundSession, type PanelBoundSession } from "../lib/panel-bound-session";
 
-/** Revalidate on entry. A list's cached data alone cannot authorize a transcript read. */
-export function useInspectedMember(sessionId: string, scope: PanelScope): PanelBoundSession {
+/** Match the owner against the active profile before starting a local detail read. */
+function useMemberReadScope(sessionId: string, ownerProfile?: string) {
   const computerId = useCurrentComputerId();
   const params = useProfileReadScopeParams();
   const activeProfile = "profile" in params ? params.profile : undefined;
-  const profile = scope.profile || activeProfile;
+  const profile = ownerProfile || activeProfile;
   const pending = useSessionDeletionPending(sessionId, computerId);
   const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const enabled = Boolean(
@@ -28,6 +28,12 @@ export function useInspectedMember(sessionId: string, scope: PanelScope): PanelB
     !pending &&
     !deleted
   );
+  return { computerId, profile, enabled, deleted };
+}
+
+/** Revalidate on entry. A list's cached data alone cannot authorize a transcript read. */
+export function useInspectedMember(sessionId: string, scope: PanelScope): PanelBoundSession {
+  const { computerId, profile, enabled, deleted } = useMemberReadScope(sessionId, scope.profile);
   const read = useQuery({
     ...sessionScopedDetailOptions(sessionId, { profile: profile ?? "" }, { computerId, enabled }),
     refetchOnMount: "always",
