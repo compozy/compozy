@@ -276,6 +276,19 @@ func (m *Manager) deleteSessionCatalogRow(
 	return cleanupStore.DeleteArchivedSession(ctx, guarded)
 }
 
+// lockSubagentFinalization takes the per-parent lock that commits a child's
+// settled result. A delete holds it across the export snapshot and the catalog
+// cascade, so a result cannot be committed between them and then erased by the
+// session_subagents cascade. Acquire it before lifecycleMu: finalization takes
+// this lock and then reads runtime state, which locks lifecycleMu.
+func (m *Manager) lockSubagentFinalization(parent string) func() {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok || service == nil {
+		return func() {}
+	}
+	return service.lock(parent)
+}
+
 // Deletion takes profile-move locks before conversation locks, as profile moves do.
 func (m *Manager) lockSessionDelete(ctx context.Context, target string) (context.Context, func(), error) {
 	ctx, unlock, err := m.lockLifecycleFamilies(ctx, target, true)
