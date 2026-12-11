@@ -153,9 +153,11 @@ func ClarifyAnswerFromResolution(question ClarifyQuestion, resolution string) (C
 		return ClarifyAnswer{}, false
 	}
 	labels, text := value, ""
+	hasTextLine := false
 	if index := strings.Index(value, clarifyResolutionTextSeparator); index >= 0 {
 		labels = strings.TrimSpace(value[:index])
 		text = strings.TrimSpace(value[index+len(clarifyResolutionTextSeparator):])
+		hasTextLine = true
 	}
 	indices := make([]int, 0, len(question.Choices))
 	rest := labels
@@ -167,6 +169,18 @@ func ClarifyAnswerFromResolution(question ClarifyQuestion, resolution string) (C
 		indices = append(indices, index)
 		rest = strings.TrimSpace(strings.TrimPrefix(rest, label))
 		rest = strings.TrimSpace(strings.TrimPrefix(rest, ","))
+	}
+	if !hasTextLine && len(indices) > 0 {
+		// Without a trailing text line the whole value must be the canonical
+		// rendered label list; otherwise it is only free text that happens to
+		// start like a choice label.
+		matched := make([]string, 0, len(indices))
+		for _, index := range indices {
+			matched = append(matched, strings.TrimSpace(question.Choices[index]))
+		}
+		if strings.Join(matched, ", ") != labels {
+			return ClarifyAnswer{ChoiceIndices: []int{}, Text: value}, true
+		}
 	}
 	if rest != "" {
 		switch {

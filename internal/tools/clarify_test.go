@@ -231,6 +231,12 @@ func TestClarifyAnswerFromResolution(t *testing.T) {
 			wantOK:     true,
 		},
 		{
+			name:       "Should keep a text-only answer that starts like a choice label",
+			resolution: "One, honestly",
+			want:       ClarifyAnswer{ChoiceIndices: []int{}, Text: "One, honestly"},
+			wantOK:     true,
+		},
+		{
 			name:       "Should restore labels and text written on the following line",
 			resolution: "One, Three\nship after the backup",
 			want:       ClarifyAnswer{ChoiceIndices: []int{0, 2}, Text: "ship after the backup"},
