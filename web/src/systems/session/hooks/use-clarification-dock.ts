@@ -1,11 +1,14 @@
+import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { ClarificationNotAnswerableError, SessionApiError } from "../adapters/session-api";
 import { isEditableTarget } from "../lib/editable-target";
 import type { AnswerClarificationBody, ClarificationPending } from "../types";
+import { createSessionClarificationDockLogic } from "./session-clarification-dock-store";
 import { useAnswerSessionClarification } from "./use-session-clarifications";
 
 const CHOICE_KEY_LIMIT = 9;
+const clarificationDockLogic = createSessionClarificationDockLogic();
 
 /** The question already settled (answered elsewhere, timed out, canceled) or no longer exists. */
 export function isClarificationTerminalGone(error: unknown): boolean {
@@ -45,6 +48,8 @@ export function useClarificationDock({
   onResolved,
 }: UseClarificationDockOptions) {
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
+  const selectionStore = useStore(clarificationDockLogic);
+  const selectedIndices = useSelector(selectionStore, snapshot => snapshot.context.selectedIndices);
   const [text, setText] = useState("");
   const [submittedChoice, setSubmittedChoice] = useState<number | null>(null);
   const requestId = clarification.request_id;
@@ -52,7 +57,6 @@ export function useClarificationDock({
   const hasChoices = choices.length > 0;
   const multiple = clarification.multiple === true;
   const freeTextAllowed = !hasChoices || clarification.choices_only === false;
-  const [selectedIndices, setSelectedIndices] = useState<readonly number[]>([]);
   const isSubmitting = answerMutation.isPending;
 
   const submit = (body: AnswerClarificationBody) => {
@@ -81,9 +85,7 @@ export function useClarificationDock({
   /** Toggles one choice of a multiple question. Nothing is sent while marking. */
   const toggleChoice = (index: number) => {
     if (isSubmitting) return;
-    setSelectedIndices(previous =>
-      previous.includes(index) ? previous.filter(marked => marked !== index) : [...previous, index]
-    );
+    selectionStore.trigger.choiceToggled({ index });
   };
 
   const canSubmitChoices = !isSubmitting && selectedIndices.length > 0;
