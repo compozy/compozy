@@ -58,7 +58,7 @@ function escapePointer(token: string): string {
 }
 
 function cloneJSON<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  return structuredClone(value);
 }
 
 /**
@@ -98,8 +98,12 @@ export function OfficialSurface({
   disabled: boolean;
   onAction: (action: SurfaceActionEvent) => void;
 }) {
-  const [instance] = useState(() => createSurface(data));
-  const serverModel = useRef<unknown>(cloneJSON(data.data_model ?? {}));
+  const [initial] = useState(() => ({
+    instance: createSurface(data),
+    baseline: cloneJSON(data.data_model ?? {}),
+  }));
+  const instance = initial.instance;
+  const serverModel = useRef<unknown>(initial.baseline);
   const dispatchAction = useEffectEvent(
     (action: {
       sourceComponentId: string;
