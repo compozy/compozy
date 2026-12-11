@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -232,7 +233,7 @@ func (s *PullRequestService) RefreshDue(ctx context.Context, key PullRequestKey)
 func (s *PullRequestService) RefreshPolled(ctx context.Context, key PullRequestKey) (PullRequestEntry, error) {
 	entries, err := s.store.ReadPullRequests(ctx, []PullRequestKey{key})
 	if err != nil {
-		return PullRequestEntry{}, err
+		return PullRequestEntry{}, fmt.Errorf("worktree: read polled pull request cache: %w", err)
 	}
 	if entry, ok := entries[key]; ok {
 		now := s.now()

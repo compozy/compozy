@@ -819,7 +819,8 @@ func TestMonitorSessionTargets(t *testing.T) {
 			},
 		})
 		if len(got) != 1 || got[0].State != monitorpkg.TargetStateIdle ||
-			got[0].Name == "" || strings.Contains(got[0].Name, secret) {
+			got[0].Name == "" || strings.Contains(got[0].Name, secret[:12]) ||
+			!strings.Contains(got[0].Name, "REDACTED") {
 			t.Fatalf("authorized cross-scope target = %+v, want idle with a redacted name", got)
 		}
 	})

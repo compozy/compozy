@@ -281,9 +281,6 @@ func (r *monitorWaitRunner) Reconcile(ctx context.Context) error {
 		toStart = append(toStart, start)
 	}
 	r.mu.Unlock()
-	for _, wait := range toLimit {
-		r.resume(ctx, wait, failedMonitorWaitOutcome(monitorKindFor(wait), monitorWaitReasonLimit))
-	}
 	for _, start := range toStart {
 		r.wg.Go(func() {
 			// Release the child context once the observation and its admission finish, so completed
@@ -291,6 +288,11 @@ func (r *monitorWaitRunner) Reconcile(ctx context.Context) error {
 			defer start.cancel()
 			r.watch(start.ctx, start.wait, start.token)
 		})
+	}
+	// Over-cap resumes activate a coordinator synchronously, so admitted watchers start first and
+	// are not pushed past their deadline by that activation.
+	for _, wait := range toLimit {
+		r.resume(ctx, wait, failedMonitorWaitOutcome(monitorKindFor(wait), monitorWaitReasonLimit))
 	}
 	return nil
 }
