@@ -3,6 +3,8 @@
 // and locale for both runs. From web/ run each script separately.
 // bun run scripts/session-catalog.perf.ts
 // bun run scripts/session-transcript.perf.ts
+import type { OsAppId, OsWindow } from "../src/systems/os/lib/os-types";
+import { appRunState, mruWindowInstance } from "../src/systems/os/lib/window-instance-lookup";
 import { annotatedThreadBranches } from "../src/systems/session/lib/session-annotated-fold";
 import {
   mergeTogetherFlatRows,
@@ -71,3 +73,51 @@ function foldCase(name: string, members: number, width: number, fanout: number) 
 foldCase("shallow", 12, 5, 4);
 foldCase("branching", 8, 31, 2);
 foldCase("chain", 1, 128, 1);
+
+// Rebuild the projection on each measurement, just as the manager does on a snapshot.
+// Read the dock states independently of the last-focused instance lookup.
+const apps: OsAppId[] = [
+  "dashboard",
+  "session",
+  "terminal",
+  "agents",
+  "files",
+  "loops",
+  "automations",
+  "marketplace",
+  "vault",
+  "usage",
+  "settings",
+  "new-tab",
+];
+for (const size of [32, 256]) {
+  const windows: Record<string, OsWindow> = {};
+  const focusOrder: string[] = [];
+  for (let i = 0; i < size; i++) {
+    const id = "w-" + String((i * 73) % size).padStart(4, "0");
+    windows[id] = {
+      id,
+      app: i % 3 ? "session" : apps[(i / 3) % 8],
+      instanceKey: "instance-" + i,
+    } as OsWindow;
+    focusOrder.unshift(id);
+  }
+  measure(`windows/dock/${size}`, 200, () => {
+    const snapshot = { ...windows };
+    let result = 0;
+    for (const app of apps) {
+      const state = appRunState(snapshot, focusOrder[0]!, app);
+      result = result * 3 + (state === "focused" ? 2 : state === "open" ? 1 : 0);
+    }
+    return result;
+  });
+  measure(`windows/focus/${size}`, 200, () => {
+    const last = mruWindowInstance(windows, focusOrder, { app: "session" });
+    const exact = mruWindowInstance(windows, focusOrder, {
+      app: "session",
+      instanceKey: "instance-1",
+    });
+    if (!last || !exact) throw new Error("Missing window");
+    return Number(last.id.slice(2)) * size + Number(exact.id.slice(2));
+  });
+}
