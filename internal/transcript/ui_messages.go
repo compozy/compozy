@@ -314,9 +314,9 @@ func (b *uiMessageBuilder) appendStreamText(index int, text string) {
 		// Start buffering on the second chunk. Builder appends preserve earlier snapshots.
 		if b.activeText.Len() == 0 {
 			b.activeText.Grow(len(part.Text) + len(text))
-			b.activeText.WriteString(part.Text)
+			b.activeText.WriteString(part.Text) // strings.Builder.WriteString always returns a nil error.
 		}
-		b.activeText.WriteString(text)
+		b.activeText.WriteString(text) // strings.Builder.WriteString always returns a nil error.
 		part.Text = b.activeText.String()
 	} else if b.partChanges != nil && text != "" {
 		b.partForUpdate(index)
