@@ -2,16 +2,29 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyTranscriptDelta,
+  applyTranscriptSnapshot,
   flattenTranscriptEntries,
   flattenTranscriptMessages,
   reconcileAdmittedPrompt,
+  transcriptPageFromResponse,
   type SessionTranscriptData,
 } from "../session-transcript-query";
-import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
+import {
+  threadMessagesForTranscript,
+  toReadonlyThreadMessages,
+} from "@/systems/session/lib/session-thread-repository";
 import type { SessionMessage, SessionTranscriptPage } from "../../types";
 
 function message(id: string, parts: NonNullable<SessionMessage["parts"]>): SessionMessage {
   return { id, role: "assistant", parts };
+}
+
+function entry(start: number, sequence: number, text: string) {
+  return {
+    message: message(`m${start}`, [{ type: "text", text }]),
+    sequence,
+    start_sequence: start,
+  };
 }
 
 function transcriptData(messages: SessionMessage[]): SessionTranscriptData {
@@ -71,11 +84,6 @@ describe("session transcript presentation", () => {
   // and a no-op delta keeps the held entries array. Owner: transcript cache;
   // canonical suite: this file.
   it("Should merge streamed deltas by start sequence without reordering loaded history", () => {
-    const entry = (start: number, sequence: number, text: string) => ({
-      message: message(`m${start}`, [{ type: "text", text }]),
-      sequence,
-      start_sequence: start,
-    });
     const data = transcriptData([]);
     const head = data.pages[0]!;
     head.entries = [entry(1, 1, "a"), entry(2, 2, "b"), entry(4, 4, "d")];
@@ -160,6 +168,95 @@ describe("session transcript presentation", () => {
     ]);
   });
 
+  it("orders HTTP history before a stale single delta and replaces it on reset", () => {
+    const data = transcriptData([]);
+    const first = entry(1, 1, "first");
+    const latest = entry(2, 7, "latest");
+    const response = { ...data.pages[0]!, entries: [latest, first], max_sequence: 7 };
+    const head = transcriptPageFromResponse(response);
+    expect(head.entries).toEqual([first, latest]);
+    expect(response.entries).toEqual([latest, first]);
+    const delta = { ...head, session_id: "chat", entries: [entry(2, 6, "stale")], has_more: false };
+    const streamed = applyTranscriptDelta({ ...data, pages: [head] }, delta, 9);
+    expect(streamed.pages[0]!.entries).toBe(head.entries);
+    expect(streamed.pages[0]!.cursor).toBe(9);
+    const raw = applyTranscriptDelta({ ...data, pages: [response] }, delta, 9);
+    expect(flattenTranscriptEntries(raw)).toEqual([first, latest]);
+
+    const zero = entry(0, 0, "legacy");
+    const reset = applyTranscriptSnapshot(
+      streamed,
+      {
+        ...head,
+        generation: 2,
+        session_id: "chat",
+        reset: true,
+        entries: [first, zero],
+        max_sequence: 1,
+      },
+      2
+    );
+    expect(flattenTranscriptEntries(reset)).toEqual([zero, first]);
+    expect(reset.pages[0]).toMatchObject({ cursor: 2, generation: 2, max_sequence: 1 });
+  });
+
+  it.each([undefined, NaN, Infinity, -1, 1.5, "2", null])(
+    "keeps distinct valid rows across malformed HTTP and stream positions (%s)",
+    invalid => {
+      const data = transcriptData([]);
+      const valid = entry(2, 7, "valid");
+      const next = entry(4, 8, "next");
+      const malformed = { ...entry(3, 9, "legacy"), start_sequence: invalid } as typeof valid;
+      const invalidUpdate = { ...entry(2, 10, "bad revision"), sequence: invalid } as typeof valid;
+      const page = transcriptPageFromResponse({ ...data.pages[0]!, entries: [valid, next] });
+      const delta = { ...page, session_id: "chat", has_more: false };
+      const result = applyTranscriptDelta(
+        { ...data, pages: [page] },
+        {
+          ...delta,
+          entries: [entry(1, 1, "first"), malformed],
+        },
+        9
+      );
+      expect(flattenTranscriptEntries(result)).toEqual([
+        entry(1, 1, "first"),
+        valid,
+        next,
+        malformed,
+      ]);
+      const stale = applyTranscriptDelta(
+        { ...data, pages: [{ ...page, entries: [valid] }] },
+        { ...delta, entries: [invalidUpdate] },
+        10
+      );
+      expect(flattenTranscriptEntries(stale)).toEqual([valid]);
+      const repaired = transcriptPageFromResponse({
+        ...page,
+        entries: [malformed, invalidUpdate, next, valid],
+      });
+      expect(repaired.entries).toEqual([valid, next, malformed]);
+    }
+  );
+
+  it("keeps distinct legacy messages across overlapping pages until a positioned row arrives", () => {
+    const page = transcriptData([]).pages[0]!;
+    const legacy = (id: string) =>
+      ({
+        message: message(id, [{ type: "text", text: id }]),
+      }) as SessionTranscriptPage["entries"][number];
+    const first = legacy("a");
+    const second = legacy("b");
+    const latest = entry(2, 7, "latest");
+    const history = {
+      pages: [
+        { ...page, entries: [latest, first, second] },
+        { ...page, entries: [entry(2, 6, "stale"), legacy("m2"), first] },
+      ],
+      pageParams: [undefined, undefined],
+    };
+    expect(flattenTranscriptEntries(history)).toEqual([latest, first, second]);
+  });
+
   // Invariant: immutable replacements, reordered history, and another session's
   // projection cannot change a view already held by a transcript consumer.
   // Owning layer: thread projection; canonical suite: transcript presentation.
@@ -167,6 +264,7 @@ describe("session transcript presentation", () => {
     const first = message("first", [{ type: "text", text: "First answer" }]);
     const second = message("second", [{ type: "text", text: "Streaming answer" }]);
     const initial = toReadonlyThreadMessages([first, second]);
+    expect(threadMessagesForTranscript(transcriptData([first, second]))).toBe(initial);
     const replacement = message("second", [{ type: "text", text: "Completed answer" }]);
     const completed = toReadonlyThreadMessages([first, replacement]);
     const removed = toReadonlyThreadMessages([first]);
@@ -193,6 +291,15 @@ describe("session transcript presentation", () => {
       text("first", "First answer"),
     ]);
     expect(view(toReadonlyThreadMessages([first, second]))).toEqual(view(initial));
+    expect(toReadonlyThreadMessages([first, second])).toBe(initial);
+    expect(toReadonlyThreadMessages([first])).toBe(removed);
+    expect(toReadonlyThreadMessages([replacement, first])).toBe(reordered);
+    const other = message("first", [{ type: "text", text: "Another session" }]);
+    const otherView = threadMessagesForTranscript(transcriptData([other, second]));
+    expect(otherView[0]).not.toBe(initial[0]);
+    expect(otherView[1]).toBe(initial[1]);
+    expect(threadMessagesForTranscript(transcriptData([first, second]))).toBe(initial);
+    expect(toReadonlyThreadMessages([other, second])).toBe(otherView);
   });
 
   // Invariant: provider failure precedence is recomputed across the current
@@ -216,16 +323,22 @@ describe("session transcript presentation", () => {
         },
       },
     ]);
-    expect(flattenTranscriptMessages(transcriptData([mixed, marker]))).toEqual([
-      { ...mixed, parts: [text] },
-      marker,
-    ]);
-    expect(flattenTranscriptMessages(transcriptData([mixed]))).toEqual([mixed]);
-    const replacement = message("mixed", [text]);
-    expect(flattenTranscriptMessages(transcriptData([replacement, marker]))).toEqual([
-      replacement,
-      marker,
-    ]);
+    const data = transcriptData([mixed, marker]);
+    const held = threadMessagesForTranscript(data);
+    expect(threadMessagesForTranscript(data)).toBe(held);
+    expect(flattenTranscriptMessages(data)).toEqual([{ ...mixed, parts: [text] }, marker]);
+    const removed = transcriptData([mixed]);
+    expect(flattenTranscriptMessages(removed)).toEqual([mixed]);
+    expect(threadMessagesForTranscript(removed)[0]!.content).toHaveLength(2);
+    const replacement = message("mixed", [{ ...text, text: "Revised answer" }]);
+    const revised = transcriptData([replacement, marker]);
+    expect(flattenTranscriptMessages(revised)).toEqual([replacement, marker]);
+    const updated = threadMessagesForTranscript(revised);
+    expect(updated[0]!.content).toEqual([expect.objectContaining({ text: "Revised answer" })]);
+    expect(updated[1]).toBe(held[1]);
+    expect(threadMessagesForTranscript(data)).toBe(held);
+    expect(held.map(item => item.id)).toEqual(["mixed", "marker"]);
+    expect(held[0]!.content).toEqual([expect.objectContaining(text)]);
     expect(flattenTranscriptMessages(transcriptData([]))).toEqual([]);
   });
 

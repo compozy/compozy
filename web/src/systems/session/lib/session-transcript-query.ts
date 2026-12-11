@@ -2,7 +2,11 @@ import type { InfiniteData } from "@tanstack/react-query";
 
 import { isAgentEventPayload } from "./message-parts";
 import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error";
-import { flattenPageEntries, mergeTranscriptEntries } from "./session-transcript-merge";
+import {
+  flattenPageEntries,
+  mergeTranscriptEntries,
+  normalizeTranscriptPageEntries,
+} from "./session-transcript-merge";
 
 import type {
   NormalizedSessionTranscriptEntry,
@@ -33,7 +37,11 @@ interface TranscriptFence {
 export function transcriptPageFromResponse(
   response: NormalizedSessionTranscriptResponse
 ): SessionTranscriptPage {
-  return { ...response, cursor: response.max_sequence };
+  return {
+    ...response,
+    entries: normalizeTranscriptPageEntries(response.entries),
+    cursor: response.max_sequence,
+  };
 }
 
 export function transcriptPageRequest(
@@ -78,12 +86,6 @@ export function flattenTranscriptEntries(
   const flattened = flattenPageEntries(data.pages);
   flattenedEntriesByData.set(data, flattened);
   return flattened;
-}
-
-export function flattenTranscriptMessages(
-  data: SessionTranscriptData | undefined
-): SessionMessage[] {
-  return projectTranscriptMessages(flattenTranscriptEntries(data).map(entry => entry.message));
 }
 
 /** Reconcile an admitted input without advancing past assistant events still owned by the POST. */
@@ -162,32 +164,30 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
 }
 
 /**
- * Turn ids that recorded a provider failure, split by which record should
- * survive projection: the daemon emits both a raw `error` event and a
+ * Collect failure turn IDs while extracting messages so ordinary updates
+ * need only one pass. The daemon emits both a raw `error` event and a
  * `provider_failure` marker for the same turn, and the transcript shows one.
  * The marker wins by default; an `error` carrying an actionable provider
  * diagnostic (auth lapse, rate limit) wins instead because it names the
  * provider, the next step, and the occurrence context the marker lacks.
  */
-function providerFailureTurnIDs(messages: readonly SessionMessage[]): {
-  markerTurnIDs: ReadonlySet<string>;
-  diagnosticTurnIDs: ReadonlySet<string>;
-} {
-  const markerTurnIDs = new Set<string>();
-  const diagnosticTurnIDs = new Set<string>();
-  for (const message of messages) {
+export function flattenTranscriptMessages(
+  data: SessionTranscriptData | undefined
+): SessionMessage[] {
+  const entries = flattenTranscriptEntries(data);
+  const messages = new Array<SessionMessage>(entries.length);
+  let markerTurnIDs: Set<string> | undefined;
+  let diagnosticTurnIDs: Set<string> | undefined;
+  for (let index = 0; index < entries.length; index++) {
+    const message = entries[index]!.message;
+    messages[index] = message;
+    if (message.parts?.length === 1 && message.parts[0]?.type !== "data-compozy-event") continue;
     for (const failure of providerFailureParts(message)) {
-      if (failure.kind === "marker") markerTurnIDs.add(failure.turnID);
-      else if (failure.kind === "diagnostic") diagnosticTurnIDs.add(failure.turnID);
+      if (failure.kind === "marker") (markerTurnIDs ??= new Set()).add(failure.turnID);
+      else if (failure.kind === "diagnostic") (diagnosticTurnIDs ??= new Set()).add(failure.turnID);
     }
   }
-  return { markerTurnIDs, diagnosticTurnIDs };
-}
-
-/** Projects an array the caller owns; it is returned as is when nothing hides. */
-function projectTranscriptMessages(messages: SessionMessage[]): SessionMessage[] {
-  const { markerTurnIDs, diagnosticTurnIDs } = providerFailureTurnIDs(messages);
-  if (markerTurnIDs.size === 0) return messages;
+  if (!markerTurnIDs) return messages;
 
   const projected: SessionMessage[] = [];
   for (const message of messages) {
@@ -198,7 +198,7 @@ function projectTranscriptMessages(messages: SessionMessage[]): SessionMessage[]
       if (
         markerTurnIDs.has(failure.turnID) &&
         (failure.kind === "error" ||
-          (failure.kind === "marker" && diagnosticTurnIDs.has(failure.turnID)))
+          (failure.kind === "marker" && diagnosticTurnIDs?.has(failure.turnID)))
       ) {
         hidden ??= new Set<number>();
         hidden.add(failure.index);
@@ -243,7 +243,7 @@ export function applyTranscriptSnapshot(
   const existingHead = data?.pages[0];
   const reset = snapshot.reset || !data || !existingHead;
   const entries = reset
-    ? mergeTranscriptEntries(snapshot.entries)
+    ? normalizeTranscriptPageEntries(snapshot.entries)
     : mergeTranscriptEntries(existingHead.entries, snapshot.entries);
   const head: SessionTranscriptPage = {
     cursor: reset
