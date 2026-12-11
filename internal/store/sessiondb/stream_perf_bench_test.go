@@ -35,7 +35,11 @@ func BenchmarkRuntimeStreamDB(b *testing.B) {
 			b.Fatal(err)
 		}
 		events[i] = store.SessionEvent{
-			TurnID: event.TurnID, Type: "agent_message", AgentName: "coder", Content: content, Timestamp: event.Timestamp,
+			TurnID:    event.TurnID,
+			Type:      "agent_message",
+			AgentName: "coder",
+			Content:   content,
+			Timestamp: event.Timestamp,
 		}
 	}
 	b.ReportAllocs()
@@ -53,17 +57,21 @@ func benchmarkRuntimeStreamBatch(b *testing.B, events []store.SessionEvent, want
 	b.Helper()
 	ctx := b.Context()
 	var dbs [runtimeStreamCount]*SessionDB
+	defer func() {
+		for _, db := range dbs {
+			if db != nil {
+				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+					b.Error(err)
+				}
+			}
+		}
+	}()
 	for i := range dbs {
 		owner := testSessionDBOwner(fmt.Sprintf("sess-stream-%d", i))
 		db, err := OpenSessionDB(ctx, owner, filepath.Join(b.TempDir(), store.SessionDatabaseName))
 		if err != nil {
 			b.Fatal(err)
 		}
-		defer func() {
-			if err := db.Close(ctx); err != nil {
-				b.Error(err)
-			}
-		}()
 		dbs[i] = db
 	}
 	var failures [runtimeStreamCount]error

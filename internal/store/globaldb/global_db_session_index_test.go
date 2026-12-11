@@ -4567,7 +4567,7 @@ SELECT 'move','target',id,'test','prepared',created_at,created_at,updated_at FRO
 		if _, err := db.db.ExecContext(ctx, `
 UPDATE sessions SET annotation_namespace='tasks',annotation_key='group',annotation_name=id
  WHERE id BETWEEN 'family-0000' AND 'family-0007' AND id <> 'family-0001';
-UPDATE sessions SET archived_at=created_at WHERE id='family-0006';
+UPDATE sessions SET state='stopped', archived_at=created_at WHERE id='family-0006';
 INSERT INTO forge_pull_requests(workspace_id,repo_key,branch,pr_state)
  VALUES ('ws-family','example.org/org/repo','topic','open');
 INSERT INTO session_work_links(session_id,workspace_id,repo_key,branch,provenance)
@@ -4590,7 +4590,8 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			root:          {Working: 1, InReview: 1, NeedsYou: 1},
 			"family-0007": {},
 		}
-		if err != nil || !maps.Equal(got.Annotated, want) || got.Children[root] != (store.SessionBoardCounts{Done: 1, Working: 1}) {
+		if err != nil || !maps.Equal(got.Annotated, want) ||
+			got.Children[root] != (store.SessionBoardCounts{Done: 1, Working: 1}) {
 			t.Fatalf("relations = %+v, error = %v", got, err)
 		}
 		children, args, err := sessionCatalogRelationsSQL(q, store.FormatTimestamp(time.Now()))

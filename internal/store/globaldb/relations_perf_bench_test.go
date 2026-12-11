@@ -83,7 +83,8 @@ INSERT INTO workspaces(id,root_dir,name,created_at,updated_at)
 VALUES ('ws-rel','/relations','Relations','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z');
 WITH RECURSIVE noise(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM noise WHERE i<1999)
 INSERT INTO sessions(id,profile_id,workspace_id,agent_name,provider,state,created_at,updated_at,archived_at)
-SELECT printf('leaf-%d',i),'00000000000000000000000000','ws-rel','coder','codex','active',
+SELECT printf('leaf-%d',i),'00000000000000000000000000','ws-rel','coder','codex',
+ CASE WHEN i>=1000 THEN 'stopped' ELSE 'active' END,
  '2026-11-01T00:00:00Z','2026-11-01T00:00:00Z',CASE WHEN i>=1000 THEN '2026-11-02T00:00:00Z' END FROM noise;
 WITH RECURSIVE roots(r) AS (SELECT 0 UNION ALL SELECT r+1 FROM roots WHERE r<49),
  nodes(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM nodes WHERE n<16)

@@ -66,7 +66,11 @@ func annotatedCatalogCountsSQL(query store.SessionCatalogRelationsQuery) (string
 	where = append(where, "annotation_namespace IS NOT NULL", "id IN (SELECT value FROM json_each(?))")
 	targets := store.AppendWhere(`SELECT id AS root_id, profile_id, workspace_id,
 		annotation_namespace AS owner, annotation_key AS group_key FROM `+relationSessions, where)
-	board, boardArgs, err := sessionCatalogBoardSourceFrom(relationSessions, query.RepositoryKeys, query.DefaultBranches)
+	board, boardArgs, err := sessionCatalogBoardSourceFrom(
+		relationSessions,
+		query.RepositoryKeys,
+		query.DefaultBranches,
+	)
 	if err != nil {
 		return "", nil, err
 	}
