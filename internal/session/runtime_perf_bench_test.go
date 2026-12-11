@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -16,16 +17,16 @@ func BenchmarkRuntimeCanceledSessionReads(b *testing.B) {
 	b.Run("Detail", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := manager.Status(ctx, "sess-read-000"); err == nil {
-				b.Fatal("canceled detail succeeded")
+			if _, err := manager.Status(ctx, "sess-read-000"); !errors.Is(err, context.Canceled) {
+				b.Fatalf("Status() error = %v, want context.Canceled", err)
 			}
 		}
 	})
 	b.Run("Inventory", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := manager.ListAll(ctx); err == nil {
-				b.Fatal("canceled inventory succeeded")
+			if _, err := manager.ListAll(ctx); !errors.Is(err, context.Canceled) {
+				b.Fatalf("ListAll() error = %v, want context.Canceled", err)
 			}
 		}
 	})
@@ -35,8 +36,8 @@ func BenchmarkRuntimeCanceledSessionReads(b *testing.B) {
 			if _, err := manager.ListPage(
 				ctx,
 				ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, Limit: 50},
-			); err == nil {
-				b.Fatal("canceled page succeeded")
+			); !errors.Is(err, context.Canceled) {
+				b.Fatalf("ListPage() error = %v, want context.Canceled", err)
 			}
 		}
 	})

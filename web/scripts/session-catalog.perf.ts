@@ -1,6 +1,8 @@
-// Copy this file unchanged to the same path on base and head. With dependencies installed,
-// run from web/ on each revision with the same Bun version and locale:
+// Copy session-catalog.perf.ts, session-transcript.perf.ts and runtime-measure.ts unchanged
+// into web/scripts/ on both revisions. Install dependencies and use the same Bun version
+// and locale for both runs. From web/ run each script separately.
 // bun run scripts/session-catalog.perf.ts
+// bun run scripts/session-transcript.perf.ts
 import { annotatedThreadBranches } from "../src/systems/session/lib/session-annotated-fold";
 import {
   mergeTogetherFlatRows,
