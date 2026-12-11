@@ -123,6 +123,25 @@ func (n *daemonNativeTools) sessionStop(
 	return structuredResult(payload, payload.Status)
 }
 
+func (n *daemonNativeTools) legacySessionStop(
+	ctx context.Context, toolID toolspkg.ToolID, target string, info *session.Info, detail string,
+) (toolspkg.ToolResult, error) {
+	payload := map[string]any{
+		watchEventsPayloadSessionIDKey: target, nativePayloadStateKey: session.StateStopped,
+		"deprecation": "Specify wait:false or wait:true; implicit synchronous stop is removed in v0.5.0",
+	}
+	if session.IsTerminalState(info.State) {
+		// A terminal row keeps its own state: an orphaned session reads as
+		// "orphaned", not as the "stopped" of a session this call stopped.
+		payload[nativePayloadStateKey] = info.State
+		payload[nativePayloadOutcomeKey] = "already-stopped"
+		return structuredResult(payload, "already-stopped")
+	}
+	if err := n.deps.Sessions.StopWithCause(ctx, target, session.CauseUserRequested, detail); err != nil {
+		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(toolID, err)
+	}
+	return structuredResult(payload, "stopped")
+}
 func (n *daemonNativeTools) continueSessionProcessCleanup(id string, policy contract.SessionProcessPolicy, err error) {
 	if policy != contract.SessionProcessesTerminate ||
 		(!errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled)) {
