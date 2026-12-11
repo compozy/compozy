@@ -202,7 +202,43 @@ export const ReportedWaits: Story = {
 };
 
 export const Messages: Story = { args: { tab: "messages" } };
+export const CitationTrace: Story = {
+  args: { tab: "messages" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Trace citations for #18" }));
+    const trace = within(canvas.getByRole("region", { name: "Citation trace" }));
+    await expect(trace.getByRole("button", { name: "Trace #10 from ledger" })).toBeVisible();
+    await expect(trace.getByRole("button", { name: "Trace #11 from qa" })).toBeVisible();
+    await userEvent.click(trace.getByRole("button", { name: "Trace #19 from ledger" }));
+    await expect(trace.getByRole("button", { name: "Trace #20 from lead" })).toBeVisible();
+    await userEvent.click(trace.getByRole("button", { name: "Back" }));
+    await expect(trace.getByRole("button", { name: "Trace #19 from ledger" })).toBeVisible();
+  },
+};
 export const Members: Story = { args: { tab: "members" } };
+
+async function showFailedCallContext(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const recent = within(await canvas.findByRole("region", { name: "Recent activity" }));
+  await userEvent.click(await recent.findByRole("button", { name: "Errors" }));
+  await expect(recent.getByText("Failed")).toBeVisible();
+  await userEvent.click(recent.getByRole("button", { name: "Show context" }));
+  return recent;
+}
+
+export const WaitInspector: Story = {
+  args: { width: 520 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const waits = within(await canvas.findByRole("region", { name: "Reported waits" }));
+    const outgoing = within(waits.getByRole("group", { name: "Waits on" }));
+    await userEvent.click(outgoing.getByRole("button", { name: "Follow qa" }));
+    await userEvent.click(waits.getByRole("button", { name: "Inspect qa" }));
+    const recent = await showFailedCallContext(canvasElement);
+    await expect(recent.getByText(/Three callbacks appear twice/)).toBeVisible();
+  },
+};
 export const Activity: Story = {
   args: { tab: "activity" },
   play: async ({ canvasElement }) => {
@@ -220,10 +256,7 @@ export const MemberInspector: Story = {
     const details = within(canvas.getByRole("region", { name: "Event details" }));
     await userEvent.click(details.getByRole("button", { name: "Inspect deploy" }));
     await expect(await canvas.findByRole("button", { name: "Open full session" })).toBeVisible();
-    const recent = within(await canvas.findByRole("region", { name: "Recent activity" }));
-    await userEvent.click(await recent.findByRole("button", { name: "Errors" }));
-    await expect(recent.getByText("Failed")).toBeVisible();
-    await userEvent.click(recent.getByRole("button", { name: "Show context" }));
+    const recent = await showFailedCallContext(canvasElement);
     await expect(recent.getByText(/The deployment lock is still held/)).toBeVisible();
   },
 };

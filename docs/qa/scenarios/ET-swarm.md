@@ -93,13 +93,15 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     Press Escape in search and verify that both filters remain selected and
     focus returns to Search. Switch to **Done**, then clear the filters.
     Have two replies cite the same post. Cite one of those replies from a
-    later post. Follow the references in both directions and verify only
-    loaded replies appear. Compare each number with the original feed.
-    Return to the starting message and check that the scroll position,
-    filters and unsent draft survive. Previewing a citation must not mark
-    the feed read. Inspect a citation outside the loaded window, load earlier
-    messages to the start, and return to the newest. Verify that **Load earlier**
-    disappears when the earliest message arrives. Change filters and select a
+    later post. Choose **Trace** on the intermediate reply. Follow **Cites**
+    and **Cited by** in both directions. Verify only loaded replies appear.
+    Compare each number with the original feed. Use **Back** and Escape
+    to retrace one step at a time. Close the trace and check that focus,
+    scroll position, filters and unsent draft survive. Previewing a citation
+    must not mark the feed read. Verify an unloaded reference requests its
+    page only after **Jump to**. Load earlier messages to the start and check
+    that **Load earlier** disappears when the earliest message arrives.
+    Return to the newest message. Change filters and select a
     range in quick succession and verify the feed and navigation reflect the
     final selection without a reload. Navigate the position rail by pointer
     and keyboard, including the unread tick and a preview tooltip. Mark the
@@ -110,15 +112,16 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     verify the urgency sections and their shared filter legend.
     Expand a member's helpers. Select **Waiting**, switch to **Grid view**
     and check the same group is selected. Choose **All**. Use the arrow keys
-    to preview members, pin a live member and choose **Inspect**. Return to
-    the grid and check that focus returns to **Inspect**. Repeat with a
+    to preview members. Press Enter on a live member and check that the
+    inspector opens immediately. Return to the grid and check that the
+    original cell regains focus. Repeat from the **Inspect** button and with a
     retired member. For a live member, select **Tools**, expand a group
     and check each outcome in **Recent activity**. Choose **Errors** and
     use **Show context** on a failed call. Check that the original call
     regains focus alongside its neighboring messages. Compare the member
     and call with the full session using **Open full session**. Only this
     explicit action should navigate away. At both 360 and 720 px, reopen
-    the inspector, press Escape and verify the pinned member stays selected.
+    the inspector, press Escape and verify the original grid filter survives.
     With two panels open, inspect different members and switch one panel
     to an earlier swarm. Check that neither panel shows the other member's
     activity. Verify a deleted or inaccessible session exposes no transcript,
