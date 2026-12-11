@@ -24,6 +24,7 @@ import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
 import { PanelBlockBoundary } from "./blocks/panel-block-states";
+import { MemberInspectorHost } from "./overview/member-inspector-host";
 import { WorkViewsContext } from "./overview/work-views";
 import { SessionPanelFrame } from "./session-panel-frame";
 import { SessionPanelLinksContext } from "./session-panel-links";
@@ -241,29 +242,46 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
       tree={tree}
     />
   );
+  const content = (
+    <SessionPanelFrame
+      {...frame}
+      activeTab={currentTab?.id}
+      className={crashed ? CRASHED_TABS_CLASS : undefined}
+      header={
+        // The frame draws its header strip only when the slot has content.
+        crashed || tree.header ? (
+          <PanelHeaderSlot
+            crashed={crashed}
+            extensionName={descriptor.extension}
+            header={tree.header ? <PanelBlockView block={tree.header} /> : null}
+            onRetry={connection.retry}
+          />
+        ) : null
+      }
+      onTabChange={view.selectTab}
+      tabs={frameTabs(view.tabs)}
+      titleAccessory={state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined}
+    >
+      {crashed ? <PanelDimmed>{body}</PanelDimmed> : body}
+    </SessionPanelFrame>
+  );
+  // Session activity is private to this panel. Matching another extension's tab IDs
+  // or roster hint must never grant it access to the inspector.
+  const scope = props.scope;
   return (
     <PanelBlockHostContext value={view.host}>
-      <SessionPanelFrame
-        {...frame}
-        activeTab={currentTab?.id}
-        className={crashed ? CRASHED_TABS_CLASS : undefined}
-        header={
-          // The frame draws its header strip only when the slot has content.
-          crashed || tree.header ? (
-            <PanelHeaderSlot
-              crashed={crashed}
-              extensionName={descriptor.extension}
-              header={tree.header ? <PanelBlockView block={tree.header} /> : null}
-              onRetry={connection.retry}
-            />
-          ) : null
-        }
-        onTabChange={view.selectTab}
-        tabs={frameTabs(view.tabs)}
-        titleAccessory={state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined}
-      >
-        {crashed ? <PanelDimmed>{body}</PanelDimmed> : body}
-      </SessionPanelFrame>
+      {descriptor.id === "ext.swarm.swarm" ? (
+        <MemberInspectorHost
+          key={JSON.stringify([scope.workspaceId, scope.profile, scope.sessionId, tree.header?.id])}
+          scope={scope}
+          available={state.phase === "open" && Boolean(props.attachment.current && tree.header?.id)}
+          tabs={view.tabs}
+        >
+          {content}
+        </MemberInspectorHost>
+      ) : (
+        content
+      )}
       <PanelActionConfirm actions={view.actions} />
     </PanelBlockHostContext>
   );

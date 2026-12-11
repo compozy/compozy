@@ -112,7 +112,7 @@ function RowText({
 }
 
 /** The row actions: a primary button and the overflow menu, which also opens the row dialogs. */
-function RowActions({
+export function RowActions({
   title,
   actions,
   dialogs,

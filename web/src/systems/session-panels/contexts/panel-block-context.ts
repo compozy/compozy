@@ -24,6 +24,9 @@ export interface PanelBlockHost {
   feedCitation?: { block: string; number: number };
   onTabLink?: (id: string, ref?: string) => (() => void) | undefined;
   onOpenSession?: (sessionId: string) => void;
+  /** A local member destination, available only inside the owning panel. */
+  inspectMember?: (sessionId: string, trigger?: HTMLElement) => void;
+  memberSessionId?: (name: string) => string | undefined;
   /**
    * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn
    * revision. A handler the latest frame did not declare is dropped. Absent outside a live view.
