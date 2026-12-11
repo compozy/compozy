@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -125,4 +127,39 @@ func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
 		}
 	}
 	b.ReportMetric(float64(registry.reads)/float64(b.N), "workspace-reads/op")
+}
+
+func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
+	root := b.TempDir()
+	profile := sessionSkillInjectionProfile{
+		sessionID: "session", provider: "claude", nativeRoots: map[string]struct{}{root: {}},
+		logger: slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	}
+	rows := make([]skills.Skill, 96)
+	for i := range rows {
+		name := fmt.Sprintf("skill-%03d", i)
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		path := filepath.Join(dir, "SKILL.md")
+		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+			b.Fatal(err)
+		}
+		rows[i] = skills.Skill{
+			Meta:     skills.SkillMeta{Name: name},
+			RootDir:  root,
+			FilePath: path,
+			Origin:   "claude",
+			Enabled:  true,
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for i := range rows {
+			if profile.filter(&rows[i]) {
+				b.Fatal("native winner was injected")
+			}
+		}
+	}
 }

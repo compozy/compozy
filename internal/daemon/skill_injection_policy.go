@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -123,7 +124,7 @@ func (r *skillInjectionPolicyResolver) newProfile(
 }
 
 func (p *sessionSkillInjectionProfile) filter(skill *skillspkg.Skill) bool {
-	if p == nil || skill == nil || canonicalNativeSkillProvider(p.provider) == "" {
+	if p == nil || skill == nil || len(p.nativeRoots) == 0 {
 		return true
 	}
 	if !p.hasNativeExposure(skill) {
@@ -133,12 +134,12 @@ func (p *sessionSkillInjectionProfile) filter(skill *skillspkg.Skill) bool {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Info(
-		"skills.injection.suppressed",
-		"session_id", p.sessionID,
-		"skill", strings.TrimSpace(skill.Meta.Name),
-		"source", strings.TrimSpace(skill.Origin),
-		"provider", p.provider,
+	logger.LogAttrs(
+		context.Background(), slog.LevelInfo, "skills.injection.suppressed",
+		slog.String("session_id", p.sessionID),
+		slog.String("skill", strings.TrimSpace(skill.Meta.Name)),
+		slog.String("source", strings.TrimSpace(skill.Origin)),
+		slog.String("provider", p.provider),
 	)
 	return false
 }
@@ -153,6 +154,12 @@ func (p *sessionSkillInjectionProfile) hasNativeExposure(skill *skillspkg.Skill)
 	winner, err := os.Stat(skill.FilePath)
 	if err != nil || !winner.Mode().IsRegular() {
 		return false
+	}
+	// The stat above already checked this exact path. Keep the same-file
+	// comparison for aliases, symlinked roots, and homonyms.
+	if _, native := p.nativeRoots[skill.RootDir]; native &&
+		skill.FilePath == filepath.Join(skill.RootDir, skill.Meta.Name, "SKILL.md") {
+		return true
 	}
 	for root := range p.nativeRoots {
 		exposed, statErr := os.Stat(filepath.Join(root, skill.Meta.Name, "SKILL.md"))

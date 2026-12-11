@@ -159,6 +159,12 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 		if filter(workspaceClaude) {
 			t.Fatal("workspace claude winner retained, want suppressed for Claude")
 		}
+		if err := os.Remove(workspaceClaude.FilePath); err != nil {
+			t.Fatal(err)
+		}
+		if !filter(workspaceClaude) {
+			t.Fatal("a removed winner must no longer suppress the skill")
+		}
 		if !filter(workspaceAgents) {
 			t.Fatal("agents winner suppressed, want retained because no provider reads .agents/skills natively")
 		}
