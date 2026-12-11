@@ -3171,7 +3171,7 @@ func TestBootRecoveryPreservesUnsupportedLifecycleArtifactsIntegration(t *testin
 			t.Fatalf("boot() error = %v", err)
 		}
 		t.Cleanup(func() {
-			if err := d.Shutdown(context.Background()); err != nil {
+			if err := d.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 				t.Errorf("Shutdown() error = %v", err)
 			}
 		})
@@ -3269,7 +3269,7 @@ func TestBootArchivedWorkspaceIntegration(t *testing.T) {
 		t.Fatalf("boot archived workspace: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := d.Shutdown(context.Background()); err != nil {
+		if err := d.Shutdown(context.WithoutCancel(ctx)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -3411,7 +3411,7 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 				t.Fatalf("boot() error = %v; logs = %s", err, logs.String())
 			}
 			t.Cleanup(func() {
-				if err := d.Shutdown(context.Background()); err != nil {
+				if err := d.Shutdown(context.WithoutCancel(ctx)); err != nil {
 					t.Error(err)
 				}
 			})
