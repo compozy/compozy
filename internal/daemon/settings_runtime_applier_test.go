@@ -455,7 +455,8 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 				return errors.New("mcp sync boom")
 			}),
 		}
-		failures := daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}.ApplyActiveConfig(t.Context(), &next, &next)
+		failures := daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}.
+			ApplyActiveConfig(t.Context(), &next, &next)
 		if syncCalls != 2 {
 			t.Fatalf("MCP Sync calls = %d, want 2 (apply + rollback)", syncCalls)
 		}
