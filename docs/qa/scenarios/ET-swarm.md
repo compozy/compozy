@@ -60,8 +60,23 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    only when the objective is cut off. Expand the text and check that all
    tabs remain reachable. Distinguish the waiting member from the failed
    turn that needs operator attention.
-   Open the affected session and check its ID. Focus **Open** in the
-   assignment summary and pin it with the keyboard. Move focus away and
+   Select the failed member and check that the inspector opens over the
+   panel. Verify that the current session and tab count stay unchanged.
+   Close the inspector and check focus returns to the original control.
+   Have a third member also report waiting on `invoices`. Have `invoices`
+   report waiting on `receipts`. In **Reported waits**, follow the path
+   from the third member to `invoices`. Verify both incoming reports,
+   the outgoing link to `receipts` and a cycle containing only `invoices`
+   and `receipts`. Compare with `blocked_on`. The lead's automatic wake
+   creates no dependency. Check the source time and message number after
+   an unrelated note. Use the arrow keys to reach a neighbor, follow it
+   and use **Back** to return. Activate the source number and confirm the
+   exact report opens in **Messages**. Replace the third member's report,
+   then have `receipts` finish. Verify the old target and cycle disappear
+   on refresh. In a size-limited frame, confirm the plain list still names
+   the correct targets when the extra evidence is omitted.
+   Focus **Open** in the assignment summary and pin it with the keyboard.
+   Move focus away and
    check that the share stays selected. Fold a contributing group. Verify
    the breakdown still counts that group's open assignments and the counts
    reflect new completions. Use the **Members** shortcut and confirm the
@@ -77,8 +92,13 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     in that message. Check the count and matches against the numbered feed.
     Press Escape in search and verify that both filters remain selected and
     focus returns to Search. Switch to **Done**, then clear the filters.
-    Inspect a citation outside the loaded window, load earlier messages to
-    the start, and return to the newest. At the start, verify that **Load earlier**
+    Have two replies cite the same post. Cite one of those replies from a
+    later post. Follow the references in both directions and verify only
+    loaded replies appear. Compare each number with the original feed.
+    Return to the starting message and check that the scroll position,
+    filters and unsent draft survive. Previewing a citation must not mark
+    the feed read. Inspect a citation outside the loaded window, load earlier
+    messages to the start, and return to the newest. Verify that **Load earlier**
     disappears when the earliest message arrives. Change filters and select a
     range in quick succession and verify the feed and navigation reflect the
     final selection without a reload. Navigate the position rail by pointer
@@ -92,7 +112,18 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     and check the same group is selected. Choose **All**. Use the arrow keys
     to preview members, pin a live member and choose **Inspect**. Return to
     the grid and check that focus returns to **Inspect**. Repeat with a
-    retired member. For a live member, open the brief, check the worktree
+    retired member. For a live member, select **Tools**, expand a group
+    and check each outcome in **Recent activity**. Choose **Errors** and
+    use **Show context** on a failed call. Check that the original call
+    regains focus alongside its neighboring messages. Compare the member
+    and call with the full session using **Open full session**. Only this
+    explicit action should navigate away. At both 360 and 720 px, reopen
+    the inspector, press Escape and verify the pinned member stays selected.
+    With two panels open, inspect different members and switch one panel
+    to an earlier swarm. Check that neither panel shows the other member's
+    activity. Verify a deleted or inaccessible session exposes no transcript,
+    including after a profile switch or a late response.
+    For a live member, open the brief, check the worktree
     and usage details, and send a message to the member.
     Cancel **Stop turn** first and verify the same turn keeps running.
     Confirm **Stop turn** and verify the member stands by and remains in the
@@ -108,7 +139,9 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     member, status and duration stay visible. Use the left and right arrow
     keys and **Previous event** and **Next event** to reach a message
     diamond, including events with identical timestamps. Check its number
-    against the feed. Choose **Jump here** and verify the replay cursor
+    against the feed. Inspect the member from a pinned turn and return.
+    Verify the replay cursor, pin and original keyboard focus survive.
+    Choose **Jump here** and verify the replay cursor
     moves to that event. Press Escape in the chart to clear the pin.
     Use the keyboard to move the cursor across two overlapping turns. Count
     the turns at the cursor on the lanes shown and compare the peak with
@@ -116,7 +149,8 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     window. Adjacent turns that share an end and start time count once.
     Return to **Live** and select the pair in **Top links** under **Graph**.
     Verify the sheet shows the two original message numbers and excludes
-    the reply. Switch to **Table** and verify the same selection and sheet,
+    the reply. Inspect a participant and return to the same link and
+    message sheet. Switch to **Table** and verify the same selection and sheet,
     with two mentions in that direction and one in reverse. Close the sheet.
     Scrub between the mentions and pause. Check the replay time in both
     views and verify the link count drops to one with only the first message

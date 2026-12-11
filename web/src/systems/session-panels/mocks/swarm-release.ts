@@ -2,7 +2,7 @@ import { storyWorkspaceIds, storyWorkspacePaths } from "@/storybook/fintech-scen
 import { primarySessionFixture, sessionRuntimeWithModel } from "@/systems/session/mocks/fixtures";
 import type { SessionPayload } from "@/systems/session/types";
 
-import type { PanelAction, PanelBlock, PanelTab } from "../types";
+import type { PanelAction, PanelBlock } from "../types";
 
 export const swarmId = "sw_pix05";
 export const workspaceId = storyWorkspaceIds.product;
@@ -163,89 +163,6 @@ export const releaseHeader: PanelBlock = {
             input: { ...limits.input, spend_tokens: null },
           },
         },
-      ],
-    },
-  ],
-};
-
-function group(id: string, title: string, names: MemberName[]): PanelBlock {
-  const members = participants.filter(member => names.includes(member.name));
-  const completed = members.filter(member => member.badge === "done");
-  const failed = members.filter(member => member.badge === "failed");
-  const label = `${completed.length} of ${members.length} finished`;
-  const rows = [...members.filter(member => member.badge !== "done"), ...completed].map(member => ({
-    id: member.name,
-    title: member.name,
-    subtitle: member.title,
-    session_id: sessionId(member.name),
-    secondary_state: member.badge === "done" ? "Finished" : undefined,
-  }));
-  return {
-    type: "section",
-    id: "group-" + id,
-    title,
-    subtitle: label,
-    blocks: [
-      {
-        type: "progress",
-        label,
-        total: rows.length,
-        segments: [
-          { label: "Finished", tone: "neutral", value: completed.length },
-          { label: "Failed", tone: "destructive", value: failed.length },
-        ],
-      },
-      { type: "list", groups: [{ title: "", count: rows.length, rows }] },
-    ],
-  };
-}
-
-// A failed turn needs the operator. QA waiting on ledger is a separate member dependency.
-export const releaseOverview: PanelTab = {
-  id: "overview",
-  title: "Overview",
-  badge: 1,
-  blocks: [
-    {
-      type: "attention",
-      id: "operator-attention",
-      title: "Needs you",
-      items: [
-        {
-          id: "failed-deploy",
-          kind: "failed",
-          author: "deploy",
-          since: timestamp(28),
-          text: "deploy failed. Review the session before restarting the turn.",
-          spans: [{ type: "session", id: sessionId("deploy"), text: "Open deploy" }],
-        },
-      ],
-    },
-    {
-      type: "list",
-      id: "waiting-chain",
-      groups: [
-        {
-          title: "Waiting on another member",
-          count: 1,
-          rows: [
-            {
-              id: "waiting-qa",
-              title: "qa",
-              subtitle: "waits on ledger",
-              session_id: sessionId("qa"),
-            },
-          ],
-        },
-      ],
-    },
-    {
-      type: "section",
-      id: "assignments",
-      title: "Assignments",
-      blocks: [
-        group("payments", "Payment integrity", ["routing", "ledger", "checkout"]),
-        group("release", "Release checks", ["deploy", "qa", "docs"]),
       ],
     },
   ],

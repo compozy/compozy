@@ -1,5 +1,5 @@
 import type { PanelAction, PanelBlock, PanelRow, PanelTab } from "../types";
-import { composer, messages } from "./swarm-activity";
+import { composer, messages, messageText, reports } from "./swarm-activity";
 import {
   branch,
   type MemberName,
@@ -32,13 +32,16 @@ function memberActions({ name, badge }: Participant) {
   return actions;
 }
 
-function memberRow(member: Participant): PanelRow {
+function memberRow(member: Participant, selected?: MemberName): PanelRow {
   const { name, title, tokens } = member;
   const lead = name === "lead";
-  const latest = messages.map(message => message.author).lastIndexOf(name);
-  const line = messages[latest]?.spans
-    .map(span => (span.type === "mention" ? "@" + span.name : span.text))
-    .join("");
+  const recent = messages
+    .flatMap((message, index) =>
+      message.author === name ? [{ number: index + 1, line: messageText(message) }] : []
+    )
+    .reverse()
+    .slice(0, selected === name ? 5 : 1);
+  const report = reports.get(name);
   const brief = participants.indexOf(member);
   const detail: PanelBlock[] = [
     {
@@ -55,19 +58,17 @@ function memberRow(member: Participant): PanelRow {
     },
     { type: "text", text: tokens + " tokens" },
   ];
-  if (line)
+  if (recent.length)
     detail.push({
       type: "section",
       title: "Last messages",
-      blocks: [
-        {
-          type: "text",
-          spans: [
-            { type: "tab", id: "messages", ref: String(latest + 1), text: "#" + (latest + 1) },
-            { type: "text", text: ` ${name} · ${line}` },
-          ],
-        },
-      ],
+      blocks: recent.map(({ number, line }) => ({
+        type: "text",
+        spans: [
+          { type: "tab", id: "messages", ref: String(number), text: "#" + number },
+          { type: "text", text: ` ${name} · ${line}` },
+        ],
+      })),
     });
   detail.push(composer(name));
   if (!lead) {
@@ -92,36 +93,38 @@ function memberRow(member: Participant): PanelRow {
     id: name,
     title: name,
     session_id: sessionId(name),
-    subtitle: [lead ? "" : title, line].filter(Boolean).join(" · "),
-    secondary_state: name === "qa" ? "Waiting on ledger" : undefined,
+    subtitle: [lead ? "" : title, recent[0]?.line].filter(Boolean).join(" · "),
+    secondary_state: report ? "Waiting on " + report.targets.join(", ") : undefined,
     actions: lead ? undefined : memberActions(member),
     detail,
   };
 }
 
-function rosterGroup(title: string, names: MemberName[]) {
-  const rows = participants
-    .filter(p => names.includes(p.name))
-    .map(memberRow)
-    .sort((a, b) => a.title.localeCompare(b.title));
-  return { title, rows, count: rows.length };
-}
+export function releaseMembers(selected?: MemberName): PanelTab {
+  function rosterGroup(title: string, names: MemberName[]) {
+    const rows = participants
+      .filter(p => names.includes(p.name))
+      .map(member => memberRow(member, selected))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    return { title, rows, count: rows.length };
+  }
 
-export const releaseMembers: PanelTab = {
-  id: "members",
-  title: "Members",
-  blocks: [
-    {
-      type: "list",
-      id: "swarm-members",
-      roster: true,
-      groups: [
-        rosterGroup("Lead", ["lead"]),
-        rosterGroup("Failed", ["deploy"]),
-        rosterGroup("Working", ["ledger", "docs"]),
-        rosterGroup("Waiting", ["qa"]),
-        rosterGroup("Standing by", ["routing", "checkout"]),
-      ],
-    },
-  ],
-};
+  return {
+    id: "members",
+    title: "Members",
+    blocks: [
+      {
+        type: "list",
+        id: "swarm-members",
+        roster: true,
+        groups: [
+          rosterGroup("Lead", ["lead"]),
+          rosterGroup("Failed", ["deploy"]),
+          rosterGroup("Working", ["ledger", "docs"]),
+          rosterGroup("Waiting", ["qa"]),
+          rosterGroup("Standing by", ["routing", "checkout"]),
+        ],
+      },
+    ],
+  };
+}
