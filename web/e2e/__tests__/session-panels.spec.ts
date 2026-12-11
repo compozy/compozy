@@ -809,8 +809,9 @@ test("a panel of rich visualization blocks draws every kind with its production 
 
     await test.step("Parts draws the dependency map", async () => {
       await openTab("Parts");
+      // The producer sends the full scope in the title and the face name in short_label.
       await expect(
-        kind("dag").getByText("Async export queue runner and retry policy").first()
+        kind("dag").getByRole("button", { name: /^Async export queue Backend/ })
       ).toBeVisible();
     });
 
@@ -845,7 +846,7 @@ test("a panel of rich visualization blocks draws every kind with its production 
         })
       ).toBeVisible();
       await expect(
-        kind("checks").getByRole("button", { name: /Web type check, Failed/ })
+        kind("checks").getByRole("button", { name: /Web type check\s*, Failed/ })
       ).toBeVisible();
       await browserArtifacts.captureScreenshot("session-panel-viz-delivery", page);
     });
