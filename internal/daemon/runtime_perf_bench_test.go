@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -124,6 +125,46 @@ func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
 		}
 		if len(list.Worktrees) != 40 {
 			b.Fatalf("listed %d worktrees, want 40", len(list.Worktrees))
+		}
+	}
+	b.ReportMetric(float64(registry.reads)/float64(b.N), "workspace-reads/op")
+}
+
+func runtimeCatalogFixture(tb testing.TB) (*runtimeRootRegistry, *session.Manager, session.ListQuery) {
+	tb.Helper()
+	registry, resolver, home, rows := runtimeRootFixture(tb, 0)
+	git, err := worktree.NewRealGitRunner(0)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	prs := worktree.NewPullRequestService(tb.Context(), registry.Worktrees, nil, git, nil)
+	tb.Cleanup(prs.Close)
+	manager, err := session.NewManager(session.WithHomePaths(home), session.WithSessionCatalog(registry.GlobalDB))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		if err := manager.Shutdown(context.Background()); err != nil {
+			tb.Error(err)
+		}
+	})
+	manager.ConfigurePullRequests(sessionPullRequestAdapter{
+		service: prs, resolver: daemonWorktreeWorkspaceResolver{resolver: resolver, homePaths: home},
+	}, registry.GlobalDB)
+	query := session.ListQuery{ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, AllWorkspaces: true}
+	for _, row := range rows {
+		query.WorkspaceIDs = append(query.WorkspaceIDs, row.ID)
+	}
+	return registry, manager, query
+}
+
+func BenchmarkRuntimeMissingWorkspaceCatalogFacets(b *testing.B) {
+	registry, manager, query := runtimeCatalogFixture(b)
+	registry.reads = 0
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := manager.CatalogFacets(b.Context(), query); err != nil {
+			b.Fatal(err)
 		}
 	}
 	b.ReportMetric(float64(registry.reads)/float64(b.N), "workspace-reads/op")

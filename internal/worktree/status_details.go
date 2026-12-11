@@ -82,7 +82,7 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 	}
 	// The daemon owns the workspace error taxonomy. Only a confirmed missing
 	// root is stable for this listing. Retry transient resolver and Git errors.
-	classifier, _ := s.resolver.(interface{ IsWorkspaceRootMissing(error) bool })
+	classifier, canClassify := s.resolver.(interface{ IsWorkspaceRootMissing(error) bool })
 	repositories := make(map[string]string)
 	keys := make([]PullRequestKey, 0, len(inspections))
 	active := make(map[PullRequestKey]bool)
@@ -95,7 +95,7 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 		if !resolved {
 			workspace, err := s.resolveWorkspace(ctx, item.WorkspaceID)
 			if err != nil {
-				if classifier != nil && classifier.IsWorkspaceRootMissing(err) {
+				if canClassify && classifier.IsWorkspaceRootMissing(err) {
 					repositories[item.WorkspaceID] = ""
 				}
 				continue

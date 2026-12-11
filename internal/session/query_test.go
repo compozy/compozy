@@ -6424,12 +6424,15 @@ func TestManagerBoardCatalog(t *testing.T) {
 	})
 }
 
-func (r *pullRequestQueryReader) DefaultBranchNames(context.Context, store.ReadScope, []string) map[string][]string {
-	result := make(map[string][]string)
-	for workspace := range r.repositories {
-		result[workspace] = []string{"main", "master"}
+func (r *pullRequestQueryReader) CatalogRepositories(
+	ctx context.Context, scope store.ReadScope, ids []string,
+) (map[string]string, map[string][]string) {
+	keys := r.RepositoryKeys(ctx, scope, ids)
+	defaults := make(map[string][]string, len(keys))
+	for workspace := range keys {
+		defaults[workspace] = []string{"main", "master"}
 	}
-	return result
+	return keys, defaults
 }
 
 type displayPullRequestQueryReader struct {

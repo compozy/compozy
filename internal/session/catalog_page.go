@@ -207,8 +207,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	var repositoryKeys map[string]string
 	var defaultBranches map[string][]string
 	if !normalized.SkipDecorations || len(normalized.Columns) > 0 {
-		repositoryKeys = m.catalogRepositoryKeys(ctx, normalized)
-		defaultBranches = m.catalogDefaultBranches(ctx, normalized)
+		repositoryKeys, defaultBranches = m.catalogRepositories(ctx, normalized)
 	}
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
