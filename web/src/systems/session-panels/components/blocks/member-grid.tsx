@@ -164,6 +164,22 @@ interface MemberCellControls {
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
+/** The grid label, tooltip and controls share the same disclosure rules. */
+function memberCellDisplay(cell: PanelMemberCell, bound: PanelBoundSession) {
+  if (cell.row.session_id && bound.kind === "unavailable") {
+    return { name: "Session unavailable", mark: "lock", facts: null, disabled: true };
+  }
+  if (cell.row.session_id && bound.kind === "loading") {
+    return { name: "Loading member…", mark: "loading", facts: null, disabled: true };
+  }
+  return {
+    name: cell.row.title,
+    mark: "avatar",
+    facts: bound.kind === "live" ? panelSessionFacts(bound.session) : null,
+    disabled: false,
+  };
+}
+
 function LiveMemberCell({
   cell,
   controls,
@@ -173,18 +189,15 @@ function LiveMemberCell({
 }) {
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(cell.row.session_id ?? "", workspaceId);
-  const facts = bound.kind === "live" ? panelSessionFacts(bound.session) : null;
-  const unavailable = Boolean(cell.row.session_id) && bound.kind === "unavailable";
-  const loading = Boolean(cell.row.session_id) && bound.kind === "loading";
-  const name = unavailable ? "Session unavailable" : loading ? "Loading member…" : cell.row.title;
+  const { name, mark, facts, disabled } = memberCellDisplay(cell, bound);
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <button
             {...controls}
-            aria-disabled={unavailable || loading || undefined}
-            onClick={unavailable || loading ? undefined : controls.onClick}
+            aria-disabled={disabled || undefined}
+            onClick={disabled ? undefined : controls.onClick}
             aria-label={facts ? `${name}: ${facts.word}` : name}
             className={cn(
               "relative flex min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-3 text-start hover:bg-surface-2",
@@ -195,11 +208,10 @@ function LiveMemberCell({
           />
         }
       >
-        {unavailable ? (
+        {mark === "lock" ? (
           <Lock aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-        ) : !loading ? (
-          <PanelMemberAvatar name={name} size={26} />
         ) : null}
+        {mark === "avatar" ? <PanelMemberAvatar name={name} size={26} /> : null}
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-small-body font-medium text-fg-strong">{name}</span>
           {facts ? <MemberSessionState facts={facts} /> : null}

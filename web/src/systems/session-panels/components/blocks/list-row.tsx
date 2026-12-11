@@ -8,11 +8,11 @@ import { SUBAGENT_ROSTER_ROW_FRAME } from "@/systems/session/components/subagent
 
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import type { PanelBoundSession } from "../../lib/panel-bound-session";
-import { panelRowActionSlots, panelRowDetail } from "../../lib/panel-list-row";
+import { panelRowActionSlots } from "../../lib/panel-list-row";
 import type { PanelAction, PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
-import { usePanelListRow } from "../../hooks/use-panel-list-row";
+import { usePanelListRow, type RowInteraction } from "../../hooks/use-panel-list-row";
 import { WorkProgressContext } from "../overview/work-views";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelBlockDialog } from "./panel-block-dialog";
@@ -273,20 +273,6 @@ function RowChildren({
   );
 }
 
-type RowInteraction = "member" | "static" | "assignment" | "inspect" | "expand";
-
-function rowInteraction(
-  { row, blockId, onInspect }: RowProps,
-  hasDetail: boolean,
-  assignment: boolean
-): RowInteraction {
-  if (hasDetail) return onInspect ? "inspect" : "expand";
-  if (assignment && !blockId && !onInspect && !row.detail?.length && !row.actions?.length) {
-    return "assignment";
-  }
-  return "static";
-}
-
 function RowSummary({
   interaction,
   bound,
@@ -338,45 +324,20 @@ function RowSummary({
   );
 }
 
-/** The row frame: leading mark, text, trailing controls, the inline detail and nested rows. */
-function ListRowFrame({
-  row,
-  depth,
-  bound,
-  sessionId,
-  blockId,
-  deleted = false,
-  onInspect,
-  initiallyExpanded = false,
-}: RowProps & {
+interface ListRowFrameProps extends RowProps {
   depth: number;
   bound?: RowSession;
   sessionId?: string;
   deleted?: boolean;
-}) {
-  const { inspectMember } = usePanelBlockHost();
-  const inspect: MouseEventHandler<HTMLButtonElement> | undefined =
-    inspectMember && sessionId && bound?.kind === "live"
-      ? event => inspectMember(sessionId, event.currentTarget)
-      : undefined;
-  const state = usePanelListRow({
-    row,
-    blockId,
-    onInspect,
-    initiallyExpanded,
-    liveSessionId: bound?.kind === "live" ? sessionId : undefined,
-  });
-  const { details, dialogs } = panelRowDetail(row.detail, deleted);
+}
+
+/** The row frame: leading mark, text, trailing controls, the inline detail and nested rows. */
+function ListRowFrame(props: ListRowFrameProps) {
+  const { row, depth, bound, blockId, deleted = false, onInspect } = props;
   const placement = use(WorkProgressContext);
-  const hasDetail = details.length > 0;
-  const interaction = inspect
-    ? "member"
-    : rowInteraction(
-        { row, blockId, onInspect },
-        hasDetail,
-        placement === "assignment" && bound?.kind === "live"
-      );
-  const showDetail = hasDetail && state.detailOpen;
+  const { state, details, dialogs, interaction, onToggle, openSession, showDetailsToggle } =
+    usePanelListRow(props, placement === "assignment");
+  const showDetail = details.length > 0 && state.detailOpen;
   const children = row.children ?? [];
   return (
     <div
@@ -399,7 +360,7 @@ function ListRowFrame({
           bound={bound}
           deleted={deleted}
           depth={depth}
-          onToggle={inspect ?? state.toggleDetail}
+          onToggle={onToggle}
           open={state.detailOpen}
           row={row}
         />
@@ -414,9 +375,9 @@ function ListRowFrame({
         <RowTrail
           detailOpen={state.detailOpen}
           dialogs={dialogs}
-          hasDetail={hasDetail && !(inspect && onInspect)}
+          hasDetail={showDetailsToggle}
           onToggleDetail={state.toggleDetail}
-          openSession={inspect ? null : state.openSession}
+          openSession={openSession}
           row={deleted ? { ...row, actions: [] } : row}
         />
       </div>
