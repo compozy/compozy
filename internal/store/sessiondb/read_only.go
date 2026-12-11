@@ -260,7 +260,7 @@ func closeReadOnlySessionDBAfterOpenError(db *sql.DB, openErr error) error {
 func (s *ReadOnlySessionDB) Query(
 	ctx context.Context,
 	query store.EventQuery,
-) (events []store.SessionEvent, err error) {
+) ([]store.SessionEvent, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("store: read-only session database is required")
 	}
@@ -277,25 +277,7 @@ func (s *ReadOnlySessionDB) Query(
 	if err != nil {
 		return nil, fmt.Errorf("store: query read-only session events: %w", err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			joinSessionCleanupError(&err, fmt.Errorf("store: close read-only session event rows: %w", closeErr))
-		}
-	}()
-
-	events = make([]store.SessionEvent, 0)
-	for rows.Next() {
-		event, scanErr := s.scanSessionEvent(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate read-only session events: %w", err)
-	}
-
-	return events, nil
+	return scanSessionEvents(rows, s.owner.SessionID, "read-only session event")
 }
 
 // EventWindowSequences finds the sequence bounds for events in [since, until).
@@ -349,7 +331,7 @@ func (s *ReadOnlySessionDB) QueryEventMetadata(
 
 // History returns ordered session events grouped by turn id.
 func (s *ReadOnlySessionDB) History(ctx context.Context, query store.EventQuery) ([]store.TurnHistory, error) {
-	return queryTurnHistory(ctx, query, s.Query)
+	return queryTurnHistory(ctx, query, s.Query, s.olderHistoryTurns)
 }
 
 // Close closes the read-only database handle without checkpointing.
@@ -365,31 +347,4 @@ func (s *ReadOnlySessionDB) Close(ctx context.Context) error {
 	}
 	s.db = nil
 	return nil
-}
-
-func (s *ReadOnlySessionDB) scanSessionEvent(scanner rowScanner) (store.SessionEvent, error) {
-	var (
-		event     store.SessionEvent
-		timestamp string
-	)
-	if err := scanner.Scan(
-		&event.ID,
-		&event.Sequence,
-		&event.TurnID,
-		&event.Type,
-		&event.AgentName,
-		&event.Content,
-		&event.Archived,
-		&timestamp,
-	); err != nil {
-		return store.SessionEvent{}, fmt.Errorf("store: scan read-only session event: %w", err)
-	}
-
-	parsed, err := store.ParseTimestamp(timestamp)
-	if err != nil {
-		return store.SessionEvent{}, err
-	}
-	event.Timestamp = parsed
-	event.SessionID = s.owner.SessionID
-	return event, nil
 }

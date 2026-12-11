@@ -34,6 +34,24 @@ func buildEventQuerySQL(columns string, query store.EventQuery) (string, []any, 
 		// A bounded sequence cursor must advance without sorting the whole time window again.
 		baseQuery += " INDEXED BY idx_events_sequence"
 	}
+	where, args := eventQueryFilters(query)
+	baseQuery = store.AppendWhere(baseQuery, where)
+	if query.Limit <= 0 {
+		return baseQuery + sessionEventsOrderASCClause, args, nil
+	}
+
+	if query.AfterSequence > 0 || query.Forward {
+		return baseQuery + " ORDER BY sequence ASC LIMIT ?", append(args, query.Limit), nil
+	}
+
+	return "SELECT " + projection +
+			" FROM (" + baseQuery + " ORDER BY sequence DESC LIMIT ?) AS recent_events" +
+			" ORDER BY sequence ASC",
+		append(args, query.Limit),
+		nil
+}
+
+func eventQueryFilters(query store.EventQuery) ([]string, []any) {
 	where, args := store.BuildClauses(
 		store.StringClause("id", query.ID),
 		store.StringClause("type", query.Type),
@@ -68,18 +86,5 @@ func buildEventQuerySQL(columns string, query store.EventQuery) (string, []any, 
 		where = append(where, "archived = ?")
 		args = append(args, 1)
 	}
-	baseQuery = store.AppendWhere(baseQuery, where)
-	if query.Limit <= 0 {
-		return baseQuery + sessionEventsOrderASCClause, args, nil
-	}
-
-	if query.AfterSequence > 0 || query.Forward {
-		return baseQuery + " ORDER BY sequence ASC LIMIT ?", append(args, query.Limit), nil
-	}
-
-	return "SELECT " + projection +
-			" FROM (" + baseQuery + " ORDER BY sequence DESC LIMIT ?) AS recent_events" +
-			" ORDER BY sequence ASC",
-		append(args, query.Limit),
-		nil
+	return where, args
 }

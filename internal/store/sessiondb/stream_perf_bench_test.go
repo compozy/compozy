@@ -146,3 +146,67 @@ func BenchmarkRuntimeLastTurn(b *testing.B) {
 		})
 	}
 }
+
+// Exercise the bounded page path with several fully represented turns in
+// the newest event chunk and older turns outside it.
+func BenchmarkRuntimeHistoryPage(b *testing.B) {
+	const turns, eventsPerTurn, limit = 128, 16, 10
+	db := openBenchmarkSessionDB(b, "sess-history-page")
+	ctx := b.Context()
+	events := make([]store.SessionEvent, turns*eventsPerTurn)
+	for i := range events {
+		events[i] = store.SessionEvent{
+			TurnID: fmt.Sprintf("turn-%03d", i/eventsPerTurn),
+			Type:   benchmarkSessionEventType(i), AgentName: benchmarkSessionAgentName(i),
+			Content: fmt.Sprintf(`{"index":%d}`, i),
+		}
+	}
+	if _, err := db.RecordPersistedBatch(ctx, events); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("Metadata", func(b *testing.B) {
+		const size = 256
+		b.ReportAllocs()
+		for b.Loop() {
+			rows, err := db.QueryEventMetadata(ctx, store.EventQuery{Limit: size})
+			if err != nil || len(rows) != size {
+				b.Fatalf("metadata returned %d rows, error = %v", len(rows), err)
+			}
+			for i, row := range rows {
+				index := len(events) - size + i
+				if row.Sequence != int64(index+1) || row.TurnID != events[index].TurnID ||
+					row.Type != events[index].Type {
+					b.Fatalf("incorrect metadata at index %d", i)
+				}
+			}
+		}
+	})
+	for _, tc := range []struct {
+		name  string
+		after int
+		want  int
+	}{
+		{name: "Newest", want: limit},
+		{name: "AfterCursor", after: len(events) - 2*eventsPerTurn, want: 2},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			query := store.EventQuery{Limit: limit, AfterSequence: int64(tc.after)}
+			b.ReportAllocs()
+			for b.Loop() {
+				page, err := db.History(ctx, query)
+				if err != nil || len(page) != tc.want {
+					b.Fatalf("History() returned %d turns, error = %v", len(page), err)
+				}
+				for i, turn := range page {
+					first := (turns - tc.want + i) * eventsPerTurn
+					if turn.TurnID != events[first].TurnID || len(turn.Events) != eventsPerTurn ||
+						turn.Events[0].Sequence != int64(
+							first+1,
+						) || turn.Events[eventsPerTurn-1].Sequence != int64(first+eventsPerTurn) {
+						b.Fatalf("incomplete or misplaced turn at index %d", i)
+					}
+				}
+			}
+		})
+	}
+}

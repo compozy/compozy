@@ -1301,6 +1301,35 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 	// Invariant UT-113: independent single Record calls awaiting the writer may
 	// share a durable chunk row; every acknowledged byte survives and rows stay bounded.
 	// Owner: session writer; existing persistence/coalescing suite.
+	t.Run("Should preserve an archive boundary within one streamed turn in either order", func(t *testing.T) {
+		t.Parallel()
+		for _, firstArchived := range []bool{true, false} {
+			db := openTestSessionDB(t, fmt.Sprintf("sess-archived-%t", firstArchived))
+			var batch []SessionEvent
+			for i, text := range []string{"first", "second"} {
+				event := canonicalStoreEvent(t, acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: text,
+				}, "coder")
+				event.Archived = (i == 0) == firstArchived
+				batch = append(batch, event)
+			}
+			if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+				t.Fatal(err)
+			}
+			for i := range batch {
+				filter := store.EventArchiveUnarchived
+				if batch[i].Archived {
+					filter = store.EventArchiveArchived
+				}
+				rows, err := db.Query(t.Context(), EventQuery{Archive: filter})
+				if err != nil || len(rows) != 1 || rows[0].Archived != batch[i].Archived ||
+					storedAgentText(t, rows[0]) != storedAgentText(t, batch[i]) {
+					t.Fatalf("archive filter %v returned %+v, error %v", filter, rows, err)
+				}
+			}
+		}
+	})
+
 	t.Run("Should coalesce concurrent single writes before acknowledging durability", func(t *testing.T) {
 		t.Parallel()
 		db := openTestSessionDB(t, "sess-single-writes")
@@ -5313,7 +5342,16 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 					want[1].Events = append(want[1].Events, row)
 				}
 			}
-			for _, limit := range []int{0, 3} {
+			reader, err := OpenSessionDBReadOnly(t.Context(), testSessionDBOwner("sess-history-interleaved"), db.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := reader.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			for _, limit := range []int{0, 2, 3} {
 				got, err := db.History(t.Context(), EventQuery{Limit: limit, AfterSequence: 1})
 				if err != nil {
 					t.Fatal(err)
@@ -5321,9 +5359,53 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("limit %d: history differs from ordered rows, turns %v", limit, turnIDs(got))
 				}
+				readOnly, err := reader.History(t.Context(), EventQuery{Limit: limit, AfterSequence: 1})
+				if err != nil || !reflect.DeepEqual(readOnly, want) {
+					t.Fatalf("read-only limit %d: turns %v, error %v", limit, turnIDs(readOnly), err)
+				}
+			}
+			got, err := db.History(t.Context(), EventQuery{Limit: 1, BeforeSequence: 590})
+			if err != nil || !reflect.DeepEqual(got, want[1:]) {
+				t.Fatalf("newest interleaved turn = %v, error %v, want complete other", turnIDs(got), err)
 			}
 		},
 	)
+
+	t.Run("Should stop before older payloads once the newest chunk reaches the cursor", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-recent-history")
+		events := make([]SessionEvent, historyEventChunkSize*3)
+		for i := range events {
+			events[i] = SessionEvent{
+				TurnID: "old", AgentName: "coder", Type: "agent_message", Content: fmt.Sprintf("delta-%d", i),
+			}
+		}
+		// Only one event of "crossing" is in the last chunk. The old event
+		// of "recent" falls outside the requested type filter.
+		events[0].TurnID = "crossing"
+		events[1].TurnID, events[1].Type = "recent", "tool_call"
+		events[len(events)-3].TurnID = "recent"
+		events[len(events)-2].TurnID = "crossing"
+		events[len(events)-1].TurnID = "recent"
+		if _, err := db.RecordPersistedBatch(ctx, events); err != nil {
+			t.Fatal(err)
+		}
+		reads := 0
+		queryEvents := func(ctx context.Context, query store.EventQuery) ([]store.SessionEvent, error) {
+			reads++
+			return db.Query(ctx, query)
+		}
+		query := EventQuery{AfterSequence: int64(len(events) - 4), Type: "agent_message", Limit: 10}
+		got, err := queryTurnHistory(ctx, query, queryEvents, db.olderHistoryTurns)
+		if err != nil || len(got) != 1 || got[0].TurnID != "recent" || len(got[0].Events) != 2 ||
+			got[0].Events[0].Sequence != int64(len(events)-2) || got[0].Events[1].Sequence != int64(len(events)) {
+			t.Fatalf("recent history turns = %v, error = %v", turnIDs(got), err)
+		}
+		if reads != 1 {
+			t.Fatalf("read %d payload windows for a cursor in the newest chunk, want one", reads)
+		}
+	})
 
 	t.Run("Should read bounded history in chunks without splitting returned turns", func(t *testing.T) {
 		t.Parallel()
@@ -5358,7 +5440,11 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 			return append([]store.SessionEvent(nil), filtered...), nil
 		}
 
-		history, err := queryTurnHistory(testutil.Context(t), store.EventQuery{Limit: 3}, queryEvents)
+		unexpectedProbe := func(context.Context, store.EventQuery, []string) ([]string, error) {
+			t.Fatal("turn probe before reading the oldest chunk")
+			return nil, nil
+		}
+		history, err := queryTurnHistory(testutil.Context(t), store.EventQuery{Limit: 3}, queryEvents, unexpectedProbe)
 		if err != nil {
 			t.Fatalf("queryTurnHistory() error = %v", err)
 		}

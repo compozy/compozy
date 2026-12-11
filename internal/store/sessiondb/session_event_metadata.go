@@ -61,11 +61,23 @@ func queryEventMetadata(
 			joinSessionCleanupError(&err, fmt.Errorf("store: close session event metadata rows: %w", closeErr))
 		}
 	}()
+	event := store.EventMetadata{SessionID: sessionID}
+	var timestamp string
 	events = make([]store.EventMetadata, 0)
 	for rows.Next() {
-		event, scanErr := scanEventMetadata(rows, sessionID)
-		if scanErr != nil {
-			return nil, scanErr
+		if err := rows.Scan(
+			&event.ID,
+			&event.Sequence,
+			&event.TurnID,
+			&event.Type,
+			&event.AgentName,
+			&timestamp,
+		); err != nil {
+			return nil, fmt.Errorf("store: scan session event metadata: %w", err)
+		}
+		event.Timestamp, err = store.ParseTimestamp(timestamp)
+		if err != nil {
+			return nil, err
 		}
 		events = append(events, event)
 	}
@@ -73,21 +85,4 @@ func queryEventMetadata(
 		return nil, fmt.Errorf("store: iterate session event metadata: %w", err)
 	}
 	return events, nil
-}
-
-func scanEventMetadata(row rowScanner, sessionID string) (store.EventMetadata, error) {
-	var event store.EventMetadata
-	var timestampRaw string
-	if err := row.Scan(
-		&event.ID, &event.Sequence, &event.TurnID, &event.Type, &event.AgentName, &timestampRaw,
-	); err != nil {
-		return store.EventMetadata{}, fmt.Errorf("store: scan session event metadata: %w", err)
-	}
-	timestamp, err := store.ParseTimestamp(timestampRaw)
-	if err != nil {
-		return store.EventMetadata{}, err
-	}
-	event.SessionID = sessionID
-	event.Timestamp = timestamp
-	return event, nil
 }

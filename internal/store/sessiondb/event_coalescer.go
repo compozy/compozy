@@ -92,7 +92,7 @@ func coalesceSessionEventBatch(events []store.SessionEvent) ([]store.SessionEven
 			out = append(out, event)
 			continue
 		}
-		if pending != nil && pending.key == candidate.key &&
+		if pending != nil && pending.event.Archived == candidate.event.Archived && pending.key == candidate.key &&
 			pending.text.Len()+len(candidate.text) <= sessionEventCoalesceMaxTextBytes {
 			pending.append(candidate)
 			continue

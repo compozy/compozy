@@ -35,39 +35,12 @@ func (s *SessionDB) Query(ctx context.Context, query store.EventQuery) ([]store.
 	if err != nil {
 		return nil, fmt.Errorf("store: query session events: %w", err)
 	}
-	return s.scanSessionEvents(rows)
+	return scanSessionEvents(rows, s.owner.SessionID, "session event")
 }
 
 // History returns ordered session events grouped by turn id.
 func (s *SessionDB) History(ctx context.Context, query store.EventQuery) ([]store.TurnHistory, error) {
-	return queryTurnHistory(ctx, query, s.Query)
-}
-
-func (s *SessionDB) scanSessionEvent(scanner rowScanner) (store.SessionEvent, error) {
-	var (
-		event     store.SessionEvent
-		timestamp string
-	)
-	if err := scanner.Scan(
-		&event.ID,
-		&event.Sequence,
-		&event.TurnID,
-		&event.Type,
-		&event.AgentName,
-		&event.Content,
-		&event.Archived,
-		&timestamp,
-	); err != nil {
-		return store.SessionEvent{}, fmt.Errorf("store: scan session event: %w", err)
-	}
-
-	parsed, err := store.ParseTimestamp(timestamp)
-	if err != nil {
-		return store.SessionEvent{}, err
-	}
-	event.Timestamp = parsed
-	event.SessionID = s.owner.SessionID
-	return event, nil
+	return queryTurnHistory(ctx, query, s.Query, s.olderHistoryTurns)
 }
 
 func currentMaxSequence(ctx context.Context, db *sql.DB) (int64, error) {

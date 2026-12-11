@@ -31,24 +31,32 @@ func (s *SessionDB) scanHookRunRecords(
 	return records, nil
 }
 
-func (s *SessionDB) scanSessionEvents(
-	rows *sql.Rows,
+// Reuse destinations for a single result set. Scanning into strings and
+// appending the event by value keeps every payload independent of Next.
+func scanSessionEvents(
+	rows *sql.Rows, sessionID, label string,
 ) (events []store.SessionEvent, err error) {
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("store: close session event rows: %w", closeErr))
+			joinSessionCleanupError(&err, fmt.Errorf("store: close %s rows: %w", label, closeErr))
 		}
 	}()
+	event := store.SessionEvent{SessionID: sessionID}
+	var timestamp string
 	events = make([]store.SessionEvent, 0)
 	for rows.Next() {
-		event, scanErr := s.scanSessionEvent(rows)
-		if scanErr != nil {
-			return nil, scanErr
+		if err := rows.Scan(&event.ID, &event.Sequence, &event.TurnID, &event.Type,
+			&event.AgentName, &event.Content, &event.Archived, &timestamp); err != nil {
+			return nil, fmt.Errorf("store: scan %s: %w", label, err)
+		}
+		event.Timestamp, err = store.ParseTimestamp(timestamp)
+		if err != nil {
+			return nil, err
 		}
 		events = append(events, event)
 	}
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return nil, fmt.Errorf("store: iterate session events: %w", rowsErr)
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate %ss: %w", label, err)
 	}
 	return events, nil
 }
