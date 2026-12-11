@@ -8,18 +8,7 @@ import {
 } from "../src/systems/session/lib/session-list-together";
 import type { SessionPayload } from "../src/systems/session/types";
 
-function measure(name: string, iterations: number, run: () => number) {
-  let checksum = 0;
-  const batch = () => {
-    const start = performance.now();
-    for (let i = 0; i < iterations; i++) checksum += run();
-    return (performance.now() - start) / iterations;
-  };
-  for (let i = 0; i < 3; i++) batch();
-  const ms = Array.from({ length: 9 }, batch);
-  const medianMs = [...ms].sort((a, b) => a - b)[4];
-  console.log(JSON.stringify({ name, iterations, medianMs, ms, checksum }));
-}
+import { measure } from "./runtime-measure";
 
 // Four individually ordered pages, interleaved globally. Each title ties across computers,
 // with update time breaking ties. One computer has exhausted its cursor.

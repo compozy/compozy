@@ -5,6 +5,7 @@ import {
 } from "@assistant-ui/react";
 
 import type { SessionMessage } from "../types";
+import { flattenTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
 import { toolPartResult } from "./tool-part-error";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
@@ -357,4 +358,19 @@ export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMess
   // all prior transcript arrays as the stream grows, even after views drop them.
   node.result = new WeakRef(result);
   return result;
+}
+
+// TanStack Query replaces the data object on a transcript change. Scope the
+// complete projection to that exact value so unrelated renders skip both walks.
+const threadByTranscript = new WeakMap<SessionTranscriptData, ThreadMessage[]>();
+
+export function threadMessagesForTranscript(
+  data: SessionTranscriptData | undefined
+): ThreadMessage[] {
+  if (!data) return emptyThreadMessages;
+  const cached = threadByTranscript.get(data);
+  if (cached) return cached;
+  const messages = toReadonlyThreadMessages(flattenTranscriptMessages(data));
+  threadByTranscript.set(data, messages);
+  return messages;
 }

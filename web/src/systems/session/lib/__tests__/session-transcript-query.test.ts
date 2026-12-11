@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyTranscriptDelta,
+  flattenTranscriptEntries,
   flattenTranscriptMessages,
   reconcileAdmittedPrompt,
   type SessionTranscriptData,
@@ -62,6 +64,100 @@ describe("session transcript presentation", () => {
     expect(reconcileAdmittedPrompt(data, { ...response, epoch: 2 }, "input")).toBe(data);
     expect(reconcileAdmittedPrompt(data, { ...response, generation: 2 }, "input")).toBe(data);
     expect(reconcileAdmittedPrompt(data, response, "other-input")).toBe(data);
+  });
+
+  // Invariant: live deltas merge by start sequence (highest sequence wins, a
+  // tie takes the delta, stale entries never apply) into one ascending list,
+  // and a no-op delta keeps the held entries array. Owner: transcript cache;
+  // canonical suite: this file.
+  it("Should merge streamed deltas by start sequence without reordering loaded history", () => {
+    const entry = (start: number, sequence: number, text: string) => ({
+      message: message(`m${start}`, [{ type: "text", text }]),
+      sequence,
+      start_sequence: start,
+    });
+    const data = transcriptData([]);
+    const head = data.pages[0]!;
+    head.entries = [entry(1, 1, "a"), entry(2, 2, "b"), entry(4, 4, "d")];
+    head.cursor = 4;
+    head.max_sequence = 4;
+    const fence = {
+      cursor: 7,
+      epoch: 1,
+      generation: 1,
+      max_sequence: 7,
+      has_more: false,
+      session_id: "chat",
+    };
+    const positions = (value: SessionTranscriptData) =>
+      flattenTranscriptEntries(value).map(item => [item.start_sequence, item.sequence]);
+
+    const merged = applyTranscriptDelta(
+      data,
+      { ...fence, entries: [entry(2, 1, "stale"), entry(3, 5, "c"), entry(4, 6, "d2")] },
+      7
+    );
+    expect(positions(merged)).toEqual([
+      [1, 1],
+      [2, 2],
+      [3, 5],
+      [4, 6],
+    ]);
+    expect(merged.pages[0]!.cursor).toBe(7);
+
+    const stale = applyTranscriptDelta(merged, { ...fence, entries: [entry(4, 5, "old")] }, 7);
+    expect(stale.pages[0]!.entries).toBe(merged.pages[0]!.entries);
+
+    const unordered = applyTranscriptDelta(
+      merged,
+      { ...fence, entries: [entry(6, 8, "f"), entry(5, 7, "e")] },
+      8
+    );
+    expect(positions(unordered).map(([start]) => start)).toEqual([1, 2, 3, 4, 5, 6]);
+
+    // The prefix can itself be unsorted after a refetch. An append must still
+    // deduplicate earlier starts, and the incoming entry wins a sequence tie.
+    const repeated = entry(4, 6, "new content at the same sequence");
+    const repaired = applyTranscriptDelta(
+      {
+        ...data,
+        pages: [
+          {
+            ...head,
+            entries: [head.entries[1]!, head.entries[0]!, ...head.entries, entry(4, 6, "previous")],
+          },
+        ],
+      },
+      { ...fence, entries: [repeated, entry(5, 7, "e")] },
+      7
+    );
+    expect(positions(repaired)).toEqual([
+      [1, 1],
+      [2, 2],
+      [4, 6],
+      [5, 7],
+    ]);
+    expect(flattenTranscriptEntries(repaired)[2]).toBe(repeated);
+
+    const paged = applyTranscriptDelta(
+      { ...unordered, pages: [{ ...unordered.pages[0]!, limit: 2 }] },
+      { ...fence, entries: [entry(7, 9, "g")] },
+      9
+    );
+    expect(paged.pages.map(page => page.entries.length)).toEqual([2, 2, 2, 1]);
+    expect(positions(paged).map(([start]) => start)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const overlapping: SessionTranscriptData = {
+      pages: [
+        paged.pages[0]!,
+        { ...paged.pages[1]!, entries: [entry(3, 5, "c"), entry(6, 9, "f2")] },
+      ],
+      pageParams: [undefined, undefined],
+    };
+    expect(positions(overlapping)).toEqual([
+      [3, 5],
+      [6, 9],
+      [7, 9],
+    ]);
   });
 
   // Invariant: immutable replacements, reordered history, and another session's
