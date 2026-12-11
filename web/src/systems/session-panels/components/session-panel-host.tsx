@@ -127,6 +127,13 @@ export function PanelHostBody({
   citationKey: string | number | undefined;
 }) {
   const views = use(WorkViewsContext);
+  // Only a dedicated feed owns the scroll. Mixed block trees keep their natural height.
+  const feedPane =
+    views &&
+    !tree.blocks?.length &&
+    currentTab?.blocks[0]?.type === "feed" &&
+    (currentTab.blocks.length === 1 ||
+      (currentTab.blocks.length === 2 && currentTab.blocks[1]?.type === "composer"));
   // The feed cancels the standard body gutters. Only assignment overviews need extra room.
   const workOverview =
     views &&
@@ -141,6 +148,7 @@ export function PanelHostBody({
     <div
       className={cn(
         "flex min-w-0 flex-1 flex-col",
+        feedPane && "min-h-0 [&>[data-slot=panel-composer-block]]:shrink-0",
         story
           ? "@container/panel-body gap-7 px-4 py-5 @min-[26rem]/panel-body:px-6 [&>[data-slot=panel-text-block]:first-child_span]:text-body"
           : "gap-3 px-4 py-3",

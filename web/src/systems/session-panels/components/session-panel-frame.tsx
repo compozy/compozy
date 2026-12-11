@@ -116,7 +116,10 @@ export function SessionPanelFrame({
                 listClassName={cn(
                   "flex w-full min-w-0 flex-nowrap items-center justify-start gap-0 border-b-0",
                   "overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                  "[&_[data-slot=tabs-trigger]]:shrink-0 [&_[data-slot=tabs-trigger]]:gap-1 [&_[data-slot=tabs-trigger]]:px-1.5 [&_[data-slot=tabs-trigger]]:after:bottom-0",
+                  "[&_[data-slot=tabs-trigger]]:shrink-0 [&_[data-slot=tabs-trigger]]:gap-1 [&_[data-slot=tabs-trigger]]:after:bottom-0",
+                  views
+                    ? "[&_[data-slot=tabs-trigger]]:px-1"
+                    : "[&_[data-slot=tabs-trigger]]:px-1.5",
                   "[&_[data-slot=tabs-trigger-label]]:shrink-0",
                   views && [
                     "[&_[data-slot=tabs-trigger]]:grow [&_[data-slot=tabs-trigger]]:justify-center [&_[data-slot=tabs-trigger]]:text-meta",
