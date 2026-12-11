@@ -1,24 +1,5 @@
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Empty,
-  ImageCompare,
-  MediaStrip,
-  type MediaStripItem,
-} from "@compozy/ui";
-import {
-  ArrowRightLeft,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Columns2,
-  ImageIcon,
-  Maximize2,
-} from "@compozy/ui/icons";
+import { Button, cn, Empty, MediaStrip, type MediaStripItem } from "@compozy/ui";
+import { ChevronLeft, ChevronRight, Columns2, ImageIcon, Maximize2 } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
@@ -26,9 +7,10 @@ import { PANEL_FOCUS_HANDLER, panelFocusArgs } from "../../lib/panel-events";
 import { panelRefLabel } from "../../lib/panel-format";
 import type { PanelBlock, PanelMedia, PanelMediaSeries } from "../../types";
 import { PanelMediaViewer, type PanelMediaViewerItem } from "../panel-media-viewer";
+import { CaptureComparison } from "./compare-block";
 import { PanelClockTime } from "./panel-clock-time";
 
-interface StripImage extends PanelMediaViewerItem {
+export interface StripImage extends PanelMediaViewerItem {
   media: PanelMedia;
   originalSrc: string | null;
 }
@@ -44,60 +26,9 @@ function CaptureMeta({ media }: { media: PanelMedia }) {
   );
 }
 
-/** One side of a compare, drawn from the original capture; a missing one reads as an error. */
-function compareSide(image: StripImage | undefined, label: string) {
-  return {
-    src: image?.originalSrc ?? "",
-    alt: image?.caption ?? label,
-    label,
-    caption: image?.caption,
-    timestamp: image?.media.time,
-    state: image?.originalSrc ? ("ready" as const) : ("error" as const),
-  };
-}
-
 /** The pair a compare shows: the selected image against the one before it (or after the first). */
 function comparePair(selected: number, total: number): [number, number] {
   return selected > 0 ? [selected - 1, selected] : [0, Math.min(1, total - 1)];
-}
-
-function CapturePicker({
-  images,
-  selected,
-  other,
-  label,
-  onSelect,
-}: {
-  images: readonly StripImage[];
-  selected: number;
-  other: number;
-  label: string;
-  onSelect: (index: number) => void;
-}) {
-  const image = images[selected];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`${label} capture`}
-        render={<Button className="min-w-0 flex-1 justify-between" size="xs" variant="secondary" />}
-      >
-        <span className="truncate">{image?.caption}</span>
-        <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto">
-        {images.map((option, index) => (
-          <DropdownMenuItem
-            disabled={index === other}
-            key={option.id}
-            onClick={() => onSelect(index)}
-          >
-            <span className="min-w-0 flex-1 truncate">{option.caption}</span>
-            {option.media.time ? <PanelClockTime iso={option.media.time} /> : null}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 function RefButton({ blockId, refValue }: { blockId?: string; refValue: string }) {
@@ -179,6 +110,196 @@ function CapturePreview({
   );
 }
 
+function CaptureNavigation({
+  selected,
+  total,
+  isComparing,
+  onSelect,
+  onToggle,
+}: {
+  selected: number;
+  total: number;
+  isComparing: boolean;
+  onSelect: (index: number) => void;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        variant="quiet"
+        size="icon-xs"
+        aria-label="Previous capture"
+        disabled={selected === 0}
+        onClick={() => onSelect(selected - 1)}
+      >
+        <ChevronLeft aria-hidden="true" />
+      </Button>
+      <span className="text-micro text-muted-foreground tabular-nums">
+        {selected + 1} / {total}
+      </span>
+      <Button
+        variant="quiet"
+        size="icon-xs"
+        aria-label="Next capture"
+        disabled={selected === total - 1}
+        onClick={() => onSelect(selected + 1)}
+      >
+        <ChevronRight aria-hidden="true" />
+      </Button>
+      <Button
+        aria-pressed={isComparing}
+        onClick={onToggle}
+        size="xs"
+        type="button"
+        variant={isComparing ? "secondary" : "quiet"}
+      >
+        <Columns2 aria-hidden="true" className="size-3" />
+        {isComparing ? "Comparing" : "Compare"}
+      </Button>
+    </div>
+  );
+}
+
+function CaptureInfo({
+  current,
+  blockId,
+  isComparing,
+  onOpen,
+}: {
+  current: StripImage;
+  blockId?: string;
+  isComparing: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {!isComparing ? (
+        <span
+          className="line-clamp-3 text-body leading-relaxed text-fg [overflow-wrap:anywhere]"
+          title={current.caption}
+        >
+          {current.caption}
+        </span>
+      ) : null}
+      <div className="flex min-w-0 items-center gap-2 text-meta text-muted-foreground">
+        <CaptureMeta media={current.media} />
+        {current.media.ref ? <RefButton blockId={blockId} refValue={current.media.ref} /> : null}
+        {isComparing ? (
+          <Button className="ml-auto" onClick={onOpen} size="xs" type="button" variant="quiet">
+            <Maximize2 aria-hidden="true" className="size-3" /> Full size
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Keep IDs, never offsets, so a streamed frame cannot switch an open viewer or selection. */
+function useCaptureIndex(images: readonly StripImage[], fallback: number) {
+  const [id, setId] = useState<string | null>(null);
+  const index = images.findIndex(image => image.id === id);
+  if (id !== null && index < 0) setId(null);
+  return {
+    index: index < 0 ? fallback : index,
+    select: (next: number) => setId(images[next]?.id ?? null),
+    clear: () => setId(null),
+  };
+}
+
+function useCapturePair(images: readonly StripImage[]) {
+  const [ids, setIds] = useState<[string, string] | null>(null);
+  const beforeIndex = images.findIndex(image => image.id === ids?.[0]);
+  const afterIndex = images.findIndex(image => image.id === ids?.[1]);
+  const pair = beforeIndex >= 0 && afterIndex >= 0 ? ids : null;
+  // A pair that leaves the window must not reopen when the user pages back.
+  if (ids && !pair) setIds(null);
+  const choosePair = (before: number, after: number) => {
+    const left = images[before];
+    const right = images[after];
+    if (left && right && left.id !== right.id) setIds([left.id, right.id]);
+  };
+  return { beforeIndex, afterIndex, pair, choosePair, clearPair: () => setIds(null) };
+}
+
+function stripItems(
+  images: readonly StripImage[],
+  before: number,
+  after: number
+): MediaStripItem[] {
+  return images.map((image, index) => ({
+    id: image.id,
+    src: image.src ?? undefined,
+    // The tile button carries the caption. Only the stage names the displayed image.
+    alt: "",
+    timestamp: image.media.time,
+    caption: image.caption,
+    state: image.src === null ? "unavailable" : "ready",
+    tag: index === before ? "Before" : index === after ? "After" : undefined,
+  }));
+}
+
+function useSeriesSelection(images: readonly StripImage[]) {
+  const { index: selected, select: setSelected } = useCaptureIndex(images, images.length - 1);
+  const { beforeIndex, afterIndex, pair, choosePair, clearPair } = useCapturePair(images);
+  const isComparing = pair !== null;
+  const other = selected === beforeIndex ? afterIndex : beforeIndex;
+  const toggleComparison = () => {
+    setSelected(selected);
+    if (isComparing) clearPair();
+    else choosePair(...comparePair(selected, images.length));
+  };
+  const selectCapture = (index: number) => {
+    setSelected(index);
+    if (isComparing && index !== beforeIndex && index !== afterIndex) {
+      choosePair(beforeIndex, index);
+    }
+  };
+  return {
+    selected,
+    setSelected,
+    beforeIndex,
+    afterIndex,
+    choosePair,
+    isComparing,
+    pairedIndex: isComparing ? other : null,
+    toggleComparison,
+    selectCapture,
+  };
+}
+
+function CaptureViewer({
+  viewer,
+  images,
+  blockId,
+  onRetry,
+  title,
+}: {
+  viewer: ReturnType<typeof useCaptureIndex>;
+  images: readonly StripImage[];
+  blockId?: string;
+  onRetry: (image: StripImage) => void;
+  title: string;
+}) {
+  if (viewer.index < 0) return null;
+  return (
+    <PanelMediaViewer
+      index={viewer.index}
+      items={images.map(image => ({ ...image, src: image.originalSrc }))}
+      onIndexChange={viewer.select}
+      onOpenChange={open => {
+        if (!open) viewer.clear();
+      }}
+      onRetry={onRetry}
+      open
+      renderActions={image =>
+        image.media.ref ? <RefButton blockId={blockId} refValue={image.media.ref} /> : null
+      }
+      renderDescription={image => <CaptureMeta media={image.media} />}
+      title={title}
+    />
+  );
+}
+
 function SeriesRail({
   blockId,
   series,
@@ -190,52 +311,20 @@ function SeriesRail({
   images: readonly StripImage[];
   onRetry: (image: StripImage) => void;
 }) {
-  // Only the UI primitives use offsets. A frame can move a capture without changing its ID.
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [pair, setPair] = useState<[string, string] | null>(null);
-  const [viewerId, setViewerId] = useState<string | null>(null);
-  const selectedIndex = images.findIndex(image => image.id === selectedId);
-  const viewerIndex = images.findIndex(image => image.id === viewerId);
-  const beforeIndex = images.findIndex(image => image.id === pair?.[0]);
-  const afterIndex = images.findIndex(image => image.id === pair?.[1]);
-  const safeSelected = selectedIndex < 0 ? images.length - 1 : selectedIndex;
+  const viewer = useCaptureIndex(images, -1);
+  const {
+    selected,
+    setSelected,
+    beforeIndex,
+    afterIndex,
+    choosePair,
+    isComparing,
+    pairedIndex,
+    toggleComparison,
+    selectCapture,
+  } = useSeriesSelection(images);
+  const current = images[selected];
   const canCompare = images.length >= 2;
-  const isComparing = beforeIndex >= 0 && afterIndex >= 0;
-
-  // Discard departed IDs so returning to an earlier page never revives a dialog or a pair.
-  if (selectedId !== null && selectedIndex < 0) setSelectedId(null);
-  if (viewerId !== null && viewerIndex < 0) setViewerId(null);
-  if (pair && !isComparing) setPair(null);
-
-  const onOpen = (index: number) => setViewerId(images[index]?.id ?? null);
-  const choosePair = (before: number, after: number) => {
-    const left = images[before];
-    const right = images[after];
-    if (left && right && left.id !== right.id) setPair([left.id, right.id]);
-  };
-  const selectCapture = (index: number) => {
-    setSelectedId(images[index]?.id ?? null);
-    if (isComparing && index !== beforeIndex && index !== afterIndex) {
-      choosePair(beforeIndex, index);
-    }
-  };
-  const current = images[safeSelected];
-  const stripItems: MediaStripItem[] = images.map((image, index) => ({
-    id: image.id,
-    src: image.src ?? undefined,
-    // The tile button carries the caption. Only the stage names the displayed image.
-    alt: "",
-    timestamp: image.media.time,
-    caption: image.caption,
-    state: image.src === null ? "unavailable" : "ready",
-    tag: isComparing
-      ? index === beforeIndex
-        ? "Before"
-        : index === afterIndex
-          ? "After"
-          : undefined
-      : undefined,
-  }));
   const countWord = images.length === 1 ? "image" : "images";
 
   return (
@@ -256,43 +345,13 @@ function SeriesRail({
           </h3>
         </div>
         {canCompare ? (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              variant="quiet"
-              size="icon-xs"
-              aria-label="Previous capture"
-              disabled={safeSelected === 0}
-              onClick={() => selectCapture(safeSelected - 1)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <span className="text-micro text-muted-foreground tabular-nums">
-              {safeSelected + 1} / {images.length}
-            </span>
-            <Button
-              variant="quiet"
-              size="icon-xs"
-              aria-label="Next capture"
-              disabled={safeSelected === images.length - 1}
-              onClick={() => selectCapture(safeSelected + 1)}
-            >
-              <ChevronRight aria-hidden="true" />
-            </Button>
-            <Button
-              aria-pressed={isComparing}
-              onClick={() => {
-                setSelectedId(current?.id ?? null);
-                if (isComparing) setPair(null);
-                else choosePair(...comparePair(safeSelected, images.length));
-              }}
-              size="xs"
-              type="button"
-              variant={isComparing ? "secondary" : "quiet"}
-            >
-              <Columns2 aria-hidden="true" className="size-3" />
-              {isComparing ? "Comparing" : "Compare"}
-            </Button>
-          </div>
+          <CaptureNavigation
+            selected={selected}
+            total={images.length}
+            isComparing={isComparing}
+            onSelect={selectCapture}
+            onToggle={toggleComparison}
+          />
         ) : null}
       </div>
 
@@ -307,118 +366,54 @@ function SeriesRail({
           <CapturePreview
             key={current.src ?? current.id}
             image={current}
-            onOpen={() => onOpen(safeSelected)}
+            onOpen={() => viewer.select(selected)}
             onRetry={() => onRetry(current)}
           />
         ) : null}
 
         <div className="flex min-w-0 flex-col gap-3">
           {current ? (
-            <div className="flex min-w-0 flex-col gap-1.5">
-              {!isComparing ? (
-                <span
-                  className="line-clamp-3 text-body leading-relaxed text-fg [overflow-wrap:anywhere]"
-                  title={current.caption}
-                >
-                  {current.caption}
-                </span>
-              ) : null}
-              <div className="flex min-w-0 items-center gap-2 text-meta text-muted-foreground">
-                <CaptureMeta media={current.media} />
-                {current.media.ref ? (
-                  <RefButton blockId={blockId} refValue={current.media.ref} />
-                ) : null}
-                {isComparing ? (
-                  <Button
-                    className="ml-auto"
-                    onClick={() => onOpen(safeSelected)}
-                    size="xs"
-                    type="button"
-                    variant="quiet"
-                  >
-                    <Maximize2 aria-hidden="true" className="size-3" /> Full size
-                  </Button>
-                ) : null}
-              </div>
-            </div>
+            <CaptureInfo
+              current={current}
+              blockId={blockId}
+              isComparing={isComparing}
+              onOpen={() => viewer.select(selected)}
+            />
           ) : null}
           {canCompare ? (
             <MediaStrip
               ariaLabel={`${series.title} images`}
-              items={stripItems}
-              onActivateItem={onOpen}
+              items={stripItems(images, beforeIndex, afterIndex)}
+              onActivateItem={viewer.select}
               onRetryItem={item => {
                 const image = images.find(entry => entry.id === item.id);
                 if (image) onRetry(image);
               }}
               onSelectIndex={selectCapture}
-              pairedIndex={
-                isComparing ? (safeSelected === beforeIndex ? afterIndex : beforeIndex) : null
-              }
-              selectedIndex={safeSelected}
+              pairedIndex={pairedIndex}
+              selectedIndex={selected}
             />
           ) : null}
         </div>
       </div>
 
       {isComparing ? (
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex items-center gap-1.5">
-            <CapturePicker
-              images={images}
-              label="Before"
-              onSelect={index => {
-                setSelectedId(images[index]?.id ?? null);
-                choosePair(index, afterIndex);
-              }}
-              other={afterIndex}
-              selected={beforeIndex}
-            />
-            <Button
-              aria-label="Swap before and after captures"
-              onClick={() => choosePair(afterIndex, beforeIndex)}
-              size="icon-xs"
-              type="button"
-              variant="quiet"
-            >
-              <ArrowRightLeft aria-hidden="true" className="size-3" />
-            </Button>
-            <CapturePicker
-              images={images}
-              label="After"
-              onSelect={index => {
-                setSelectedId(images[index]?.id ?? null);
-                choosePair(beforeIndex, index);
-              }}
-              other={beforeIndex}
-              selected={afterIndex}
-            />
-          </div>
-          <ImageCompare
-            after={compareSide(images[afterIndex], "After")}
-            ariaLabel={`Compare ${series.title}`}
-            before={compareSide(images[beforeIndex], "Before")}
-            key={JSON.stringify(pair)}
-          />
-        </div>
-      ) : null}
-      {viewerIndex >= 0 ? (
-        <PanelMediaViewer
-          index={viewerIndex}
-          items={images.map(image => ({ ...image, src: image.originalSrc }))}
-          onIndexChange={onOpen}
-          onOpenChange={open => {
-            if (!open) setViewerId(null);
-          }}
-          onRetry={onRetry}
-          open
-          renderActions={image =>
-            image.media.ref ? <RefButton blockId={blockId} refValue={image.media.ref} /> : null
-          }
-          renderDescription={image => <CaptureMeta media={image.media} />}
+        <CaptureComparison
+          images={images}
           title={series.title}
+          beforeIndex={beforeIndex}
+          afterIndex={afterIndex}
+          choosePair={choosePair}
+          onSelect={setSelected}
         />
       ) : null}
+      <CaptureViewer
+        viewer={viewer}
+        images={images}
+        blockId={blockId}
+        onRetry={onRetry}
+        title={series.title}
+      />
     </section>
   );
 }

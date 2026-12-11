@@ -57,16 +57,15 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
   const visible = cells.filter(cell => !filter || memberGroupKey(cell.group) === filter);
   const live = visible.filter(cell => cell.group !== "Lead" && cell.group !== PREVIOUS_MEMBERS);
   const previous = visible.filter(cell => cell.group === PREVIOUS_MEMBERS);
-  const [pinnedId, setPinnedId] = useState<string | null>(
-    () => live[0]?.row.id ?? previous[0]?.row.id ?? null
-  );
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const candidates = [...live, ...previous];
   const pinned = candidates.find(cell => cell.row.id === pinnedId);
   const focused = candidates.find(cell => cell.row.id === focusedId);
   const hovered = candidates.find(cell => cell.row.id === hoveredId);
-  const preview = hovered ?? focused ?? pinned ?? candidates[0];
+  // A pointer crossing other cells on its way to Inspect must not change the target.
+  const preview = pinned ?? hovered ?? focused ?? candidates[0];
   const tabStop = (focused ?? pinned ?? candidates[0])?.row.id;
 
   const cellProps = ({ row }: PanelMemberCell) => ({
