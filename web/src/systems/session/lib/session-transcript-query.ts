@@ -175,12 +175,11 @@ export function flattenTranscriptMessages(
   data: SessionTranscriptData | undefined
 ): SessionMessage[] {
   const entries = flattenTranscriptEntries(data);
-  const messages = new Array<SessionMessage>(entries.length);
+  const messages: SessionMessage[] = [];
   let markerTurnIDs: Set<string> | undefined;
   let diagnosticTurnIDs: Set<string> | undefined;
-  for (let index = 0; index < entries.length; index++) {
-    const message = entries[index]!.message;
-    messages[index] = message;
+  for (const { message } of entries) {
+    messages.push(message);
     if (message.parts?.length === 1 && message.parts[0]?.type !== "data-compozy-event") continue;
     for (const failure of providerFailureParts(message)) {
       if (failure.kind === "marker") (markerTurnIDs ??= new Set()).add(failure.turnID);
