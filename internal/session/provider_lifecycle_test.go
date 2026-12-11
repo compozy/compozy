@@ -1023,10 +1023,29 @@ func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
 	active.mu.RLock()
 	reboundMode, reboundDigest := active.activation.runtimeMCP, active.activation.runtimeDigest
 	active.mu.RUnlock()
+	// Commit the same production catalog the rebind accepted; without it commitActivation
+	// clears both bound digests and the next decision would exit at the empty-digest guard
+	// instead of comparing the saved native fingerprint.
+	catalog, bound := launcher.BoundActivationCatalog(active.ID)
+	if !bound || catalog.NativeDigest == "" {
+		t.Fatalf("bound activation catalog = %+v, bound=%v, want a native projection", catalog, bound)
+	}
 	h.manager.commitActivation(active, &sessionStartRuntime{
-		activationMode:   reboundMode,
-		activationDigest: reboundDigest,
+		activationMode:    reboundMode,
+		activationDigest:  reboundDigest,
+		activationCatalog: &catalog,
 	})
+	active.mu.RLock()
+	boundDigest, boundNativeDigest := active.activation.boundDigest, active.activation.boundNativeDigest
+	active.mu.RUnlock()
+	if boundDigest == "" || boundNativeDigest != catalog.NativeDigest {
+		t.Fatalf(
+			"commit bound digest=%q native=%q, want non-empty digest and native=%q",
+			boundDigest,
+			boundNativeDigest,
+			catalog.NativeDigest,
+		)
+	}
 	if changed, reason := h.manager.needsActivationReload(t.Context(), active); changed {
 		t.Fatalf("stable native projection reloaded every turn: %q", reason)
 	}
