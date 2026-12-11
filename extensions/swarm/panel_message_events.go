@@ -21,7 +21,7 @@ type panelFeedEvent struct {
 	ReadThrough int64    `json:"read_through"`
 	Newest      bool     `json:"newest"`
 	Citation    bool     `json:"citation"`
-	Member      string   `json:"member"`
+	Member      *string  `json:"member"`
 }
 
 func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) error {
@@ -36,11 +36,8 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 	if err := jsonv2.Unmarshal(wire, &payload); err != nil {
 		return nil
 	}
-	if event.Name == panelEventFocus &&
-		(payload.Block == membersList || strings.HasPrefix(payload.Block, membersList+"-")) {
-		input := v.input
-		input.member = payload.Member
-		return v.updateInput(ctx, input, event.Updates)
+	if event.Name == panelEventFocus && isRosterBlock(payload.Block) {
+		return v.focusMember(ctx, event, payload.Member)
 	}
 	if payload.Block != messagesFeed {
 		return nil
@@ -64,6 +61,26 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 	query.first, query.last = 0, 0
 	input.selection.clearMessageFocus()
 	return v.updateInput(ctx, input, event.Updates)
+}
+
+func isRosterBlock(id string) bool {
+	suffix, ok := strings.CutPrefix(id, membersList+"-")
+	if !ok {
+		return id == membersList
+	}
+	index, err := strconv.Atoi(suffix)
+	return err == nil && index > 0 && strconv.Itoa(index) == suffix
+}
+
+func (v *swarmPanelView) focusMember(ctx context.Context, event sdk.PanelEvent, member *string) error {
+	if event.Seq <= v.memberSeq || member == nil || (*member != "" && *member != roleLead && !validName(*member)) {
+		return nil
+	}
+	// Keep the latest intent, including a clear, for refresh even if rendering or publishing fails.
+	v.memberSeq = event.Seq
+	v.input = v.panelSelectionInput()
+	v.input.selection.member = *member
+	return v.update(ctx, v.input, event.Updates)
 }
 
 func (v *swarmPanelView) updateInput(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
