@@ -256,15 +256,31 @@ export function selectNextTogetherComputer(
   return nextTogetherPage(entries, sort)?.target ?? null;
 }
 
+// Daemon pages and the window break ties differently. In a tied group the last
+// fetched row may sort before a visible row, so take the last one in display order.
+function loadedTail(entry: TogetherFlatPageEntry, sort: SessionListSort) {
+  const { sessions, source } = entry;
+  const last = sessions.at(-1);
+  if (!last) return null;
+  let tail = togetherSortKey({ session: last, computerId: source.key }, sort);
+  for (let i = sessions.length - 2; i >= 0; i--) {
+    const key = togetherSortKey({ session: sessions[i]!, computerId: source.key }, sort);
+    if (key.created !== tail.created || key.rank !== tail.rank) break;
+    if (sort === "name" && titleCollator.compare(key.title, tail.title) !== 0) break;
+    if (sort !== "name" && sort !== "created" && key.updated !== tail.updated) break;
+    if (compareTogetherKeys(key, tail) > 0) tail = key;
+  }
+  return tail;
+}
+
 function nextTogetherPage(entries: readonly TogetherFlatPageEntry[], sort: SessionListSort) {
   let next: { target: NextTogetherComputer; tail: TogetherSortKey | null } | null = null;
   for (const entry of entries) {
     if (!entry.hasMore || !entry.nextCursor || entry.source.read !== "ok") continue;
     const computerId = entry.source.key;
     const target = { computerId, computerName: entry.source.name, nextCursor: entry.nextCursor };
-    const session = entry.sessions.at(-1);
-    if (!session) return { target, tail: null };
-    const tail = togetherSortKey({ session, computerId }, sort);
+    const tail = loadedTail(entry, sort);
+    if (!tail) return { target, tail: null };
     if (!next?.tail || compareTogetherKeys(tail, next.tail) < 0) next = { target, tail };
   }
   return next;

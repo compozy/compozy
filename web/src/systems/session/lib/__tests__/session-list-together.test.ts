@@ -299,6 +299,41 @@ describe("Together layout helpers (T-F6)", () => {
     ]);
   });
 
+  it.each(["created", "name", "last_activity", "attention"] as const)(
+    "Should keep loaded rows visible when the %s cursor advances through a tie",
+    sort => {
+      const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+      const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+      // Each daemon breaks equal timestamps by descending ID. The window uses ascending ID.
+      const sessions = ["z", "b", "a"].map(id => makeSession({ id, name: "Review" }));
+      const later = makeSession({
+        id: "later",
+        name: "Zulu",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
+      const page = (count: number) => {
+        const more = count < sessions.length;
+        const entries = [
+          { source: remote, sessions: [later], hasMore: false, nextCursor: null },
+          {
+            source: local,
+            sessions: sessions.slice(0, count),
+            hasMore: more,
+            nextCursor: more ? `page-${count}` : null,
+          },
+        ];
+        return {
+          ids: mergeTogetherFlatRows(entries, sort).map(row => row.session.id),
+          cursor: selectNextTogetherComputer(entries, sort)?.nextCursor ?? null,
+        };
+      };
+      expect(page(1)).toEqual({ ids: ["z"], cursor: "page-1" });
+      expect(page(2)).toEqual({ ids: ["b", "z"], cursor: "page-2" });
+      expect(page(3)).toEqual({ ids: ["a", "b", "z", "later"], cursor: null });
+    }
+  );
+
   it("Should keep a remote parent behind the merge frontier as context for its visible child", () => {
     const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
     const remote = makeSource({ key: "cmp_devbox", name: "Devbox" });
