@@ -292,6 +292,11 @@ func (s *service) reloadWithEnabledProjection(
 			strings.Join(providerIDs, ", "), err)
 		return ApplyResult{}, []string{warning}, false, nil
 	}
+	if err := validateEnabledProjection(&projection.reconciled); err != nil {
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
+	}
 	if projection.viewHash == state.hash {
 		// Every changed provider is still pending its definition, so nothing applies live and the
 		// whole reload stays pending for restart.
