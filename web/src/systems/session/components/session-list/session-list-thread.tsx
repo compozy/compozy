@@ -7,6 +7,7 @@ import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { useAnnotatedGroupSummary } from "../../hooks/use-annotated-group-summary";
 import {
   annotatedThreadBranches,
+  type AnnotatedGroupSummary,
   foldsByDefault as branchFoldsByDefault,
   sessionBranchFolded,
 } from "../../lib/session-annotated-fold";
@@ -133,6 +134,7 @@ function SessionListThreadView({
   const childRowView = (
     child: SessionPayload,
     trailing: React.ReactNode,
+    group: AnnotatedGroupSummary | null,
     marks?: Pick<SessionListRowProps, "descendantsRunning" | "descendantsEscalation">
   ) => {
     const childOwner = ownerOf?.(child);
@@ -151,6 +153,7 @@ function SessionListThreadView({
         sessionActions={sessionActions}
         showActions={showActions}
         testIdPrefix={testIdPrefix}
+        group={group}
         trailing={trailing}
       />
     );
@@ -168,7 +171,7 @@ function SessionListThreadView({
       currentSessionId={currentSessionId}
       onSelectSession={onSelectSession}
       testIdPrefix={testIdPrefix}
-      row={trailing => (
+      row={(trailing, group) => (
         <SessionListRow
           {...layoutFor?.(session)}
           session={session}
@@ -185,6 +188,7 @@ function SessionListThreadView({
           sessionActions={sessionActions}
           showActions={showActions}
           testIdPrefix={testIdPrefix}
+          group={group}
           trailing={trailing}
         />
       )}
@@ -205,8 +209,8 @@ function SessionListThreadView({
               onSelectSession={onSelectSession}
               testIdPrefix={testIdPrefix}
               nested
-              row={trailing =>
-                childRowView(child, trailing, {
+              row={(trailing, group) =>
+                childRowView(child, trailing, group, {
                   descendantsRunning: hasRunningDescendant(child, below),
                   descendantsEscalation: nestedCollapsed(child, below)
                     ? branchEscalation(below)
@@ -226,7 +230,7 @@ function SessionListThreadView({
                     currentSessionId={currentSessionId}
                     onSelectSession={onSelectSession}
                     testIdPrefix={testIdPrefix}
-                    row={trailing => childRowView(nestedChild, trailing)}
+                    row={(trailing, group) => childRowView(nestedChild, trailing, group)}
                   />
                 </TreeBranchNode>
               )}
@@ -257,7 +261,7 @@ function SessionListThreadView({
                 currentSessionId={currentSessionId}
                 onSelectSession={onSelectSession}
                 testIdPrefix={testIdPrefix}
-                row={trailing => (
+                row={(trailing, group) => (
                   <SessionListRow
                     {...layoutFor?.(child)}
                     session={child}
@@ -269,6 +273,7 @@ function SessionListThreadView({
                     sessionActions={sessionActions}
                     showActions={showActions}
                     testIdPrefix={testIdPrefix}
+                    group={group}
                     trailing={trailing}
                   />
                 )}
@@ -339,22 +344,7 @@ function sameOwner(a: ProfileOwner | undefined, b: ProfileOwner | undefined): bo
  * A session row with its branch toggle and the fold beneath it. A root row
  * may unfold child sessions or subagents; a child row only its subagents.
  */
-function SessionListBranchRow({
-  session,
-  childSessions,
-  collapsed,
-  subagentThreads,
-  onThreadBranchChange,
-  currentSessionId,
-  onSelectSession,
-  testIdPrefix,
-  row,
-  childRow,
-  selectedIds,
-  selection,
-  shownRowKeys,
-  nested = false,
-}: {
+interface BranchRowProps {
   session: SessionPayload;
   childSessions: readonly SessionPayload[];
   selectedIds?: ReadonlySet<string>;
@@ -366,16 +356,49 @@ function SessionListBranchRow({
   currentSessionId: string | undefined;
   onSelectSession: (session: SessionListTarget) => void;
   testIdPrefix: string;
-  row: (trailing: React.ReactNode) => React.ReactNode;
+  row: (trailing: React.ReactNode, group: AnnotatedGroupSummary | null) => React.ReactNode;
   childRow?: (child: SessionPayload) => React.ReactNode;
   /** An annotated member's helpers: the toggle is the "+N" chip (US-018). */
   nested?: boolean;
   /** Sessions the thread shows outside its fold, which the subagent roster leaves out. */
   shownRowKeys?: ReadonlySet<string>;
-}) {
+}
+
+function SessionListBranchRow(props: BranchRowProps) {
+  const { session } = props;
+  if (session.annotation && !session.annotation.fold && session.annotated) {
+    return <AnnotatedBranchRow {...props} />;
+  }
+  return renderBranchRow(props, null);
+}
+
+// Only group heads can have a panel badge. The toggle and model share its observer.
+function AnnotatedBranchRow(props: BranchRowProps) {
+  const summary = useAnnotatedGroupSummary(props.session);
+  return renderBranchRow(props, summary);
+}
+
+function renderBranchRow(
+  {
+    session,
+    childSessions,
+    collapsed,
+    subagentThreads,
+    onThreadBranchChange,
+    currentSessionId,
+    onSelectSession,
+    testIdPrefix,
+    row,
+    childRow,
+    selectedIds,
+    selection,
+    shownRowKeys,
+    nested = false,
+  }: BranchRowProps,
+  summary: AnnotatedGroupSummary | null
+) {
   const rowKey = sessionRowKeyFor(session);
   const subagentCounts = sessionSubagentCounts(session);
-  const summary = useAnnotatedGroupSummary(session);
   const segment = sessionThreadSegment({
     hasChildren: childSessions.length > 0,
     hasSubagents: subagentCounts !== null,
@@ -388,7 +411,8 @@ function SessionListBranchRow({
     return row(
       summary ? (
         <SessionListGroupSummary session={session} summary={summary} testIdPrefix={testIdPrefix} />
-      ) : undefined
+      ) : undefined,
+      summary
     );
   }
 
@@ -441,7 +465,8 @@ function SessionListBranchRow({
           onChange={next => onThreadBranchChange(rowKey, next)}
           branchId={branchId}
           testIdPrefix={testIdPrefix}
-        />
+        />,
+        summary
       )}
       <div id={branchId}>
         <SessionListBranch segment={segment} render={list} />

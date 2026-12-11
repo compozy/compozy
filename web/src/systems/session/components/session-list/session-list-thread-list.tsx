@@ -20,6 +20,7 @@ import {
 } from "../../hooks/use-session-list-dnd";
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
+import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread } from "./session-list-thread";
 import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 
@@ -76,7 +77,7 @@ export function SessionListThreadList({
     };
   };
   return (
-    <>
+    <SessionListThreadCatalog threads={threads} collapsedThreads={collapsedThreads}>
       {threads.map(thread => {
         const rowKey = sessionRowKeyFor(thread.session);
         return (
@@ -111,6 +112,6 @@ export function SessionListThreadList({
           title={emptyMessage}
         />
       ) : null}
-    </>
+    </SessionListThreadCatalog>
   );
 }

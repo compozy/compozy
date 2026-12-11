@@ -30,6 +30,7 @@ import {
   type DataScope,
 } from "@/systems/workspace";
 import { rehydrateProfileViewStore, resetProfileViews, setProfileView } from "@/systems/profiles";
+import { sessionPanelKeys } from "@/systems/session-panels/lib/query-options";
 import { providerListOptions, type ProviderSummary } from "@/systems/providers";
 import { computerRegistryKeys } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
@@ -3666,6 +3667,22 @@ describe("SessionList provider marks", () => {
     ...patch,
   });
   const rowButton = (id: string) => screen.getByTestId(`session-sidebar-session-${id}`);
+
+  it("Should share runtime observers and skip session panels for ordinary rows", () => {
+    const items = Array.from({ length: 24 }, (_, index) =>
+      row(`ordinary-${index}`, { runtime: runtime("codex", "gpt-6.1-sol") })
+    );
+    const { queryClient } = renderList({ sessions: items });
+    expect(rowButton("ordinary-23")).toBeInTheDocument();
+    const cache = queryClient.getQueryCache();
+    const subscriptions = (queryKey: readonly unknown[]) =>
+      cache.find({ queryKey, exact: true })?.getObserversCount();
+    expect(subscriptions(providerListOptions().queryKey)).toBe(1);
+    expect(subscriptions(allModelsListOptions({ view: "all", includeStale: true }).queryKey)).toBe(
+      1
+    );
+    expect(cache.findAll({ queryKey: sessionPanelKeys.all })).toHaveLength(0);
+  });
 
   it("names root and nested rows and identifies an unselected runtime", () => {
     renderList({
