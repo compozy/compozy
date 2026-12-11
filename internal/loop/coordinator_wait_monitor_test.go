@@ -38,7 +38,7 @@ func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
 	runner := newCoordinatorRunnerForControlTest(
 		t,
 		loopRun,
-		coordinatorRun,
+		&coordinatorRun,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 			{Generation: 1, NodeID: "ci_wait", Status: generationOutputPending, Attempt: 1},
@@ -51,14 +51,14 @@ func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if plan.Terminal != nil || len(plan.NodeRuns) != 0 || !plan.Yield || !plan.GenerationInFlight {
+	if plan.Terminal != nil || len(plan.NodeExecutions) != 0 || !plan.Yield || !plan.GenerationInFlight {
 		t.Fatalf("monitor wait plan = terminal:%#v runs:%d yield:%v live:%v, want parked in-flight yield",
-			plan.Terminal, len(plan.NodeRuns), plan.Yield, plan.GenerationInFlight)
+			plan.Terminal, len(plan.NodeExecutions), plan.Yield, plan.GenerationInFlight)
 	}
 	payload := coordinatorSnapshotPayloadForTest(t, plan)
 	outputs := outputsByNodeAndItemForTest(payload.Outputs)
 	waitOutput := outputs["ci_wait/0"]
-	if waitOutput.Status != generationOutputWaiting || waitOutput.Epoch != 1 || waitOutput.TaskRunID != "" {
+	if waitOutput.Status != generationOutputWaiting || waitOutput.Epoch != 1 || waitOutput.ExecutionID != "" {
 		t.Fatalf("wait output = %#v, want waiting epoch 1 without worker", waitOutput)
 	}
 	if len(payload.Waits) != 1 {
