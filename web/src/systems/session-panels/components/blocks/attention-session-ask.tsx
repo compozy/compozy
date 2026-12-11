@@ -84,7 +84,7 @@ export function AttentionSessionAsk({
   countLabel: string | null;
   onResolved: () => void;
 }) {
-  const { inspectMember } = usePanelBlockHost();
+  const { inspectMember, canInspectActiveMember } = usePanelBlockHost();
   const { ask, session } = entry;
   const workspaceId = session.workspace_id ?? "";
   const name = session.name?.trim() || session.agent_name;
@@ -95,7 +95,7 @@ export function AttentionSessionAsk({
       data-kind={ask.kind}
       data-testid={`panel-attention-ask-${ask.interaction_id}`}
     >
-      {inspectMember ? (
+      {inspectMember && ask.session_id === session.id && canInspectActiveMember?.(session.id) ? (
         <button
           type="button"
           aria-label={`Inspect ${name}`}

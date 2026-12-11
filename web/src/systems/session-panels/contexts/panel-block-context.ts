@@ -26,6 +26,8 @@ export interface PanelBlockHost {
   onOpenSession?: (sessionId: string) => void;
   /** A local member destination, available only inside the owning panel. */
   inspectMember?: (sessionId: string, trigger?: HTMLElement) => void;
+  /** A live ask can outlast the visible roster when the panel drops a tab for space. */
+  canInspectActiveMember?: (sessionId: string) => boolean;
   memberSessionId?: (name: string) => string | undefined;
   /**
    * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn
