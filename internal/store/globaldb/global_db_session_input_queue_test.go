@@ -3604,7 +3604,7 @@ func TestGlobalDBSubagentMigration(t *testing.T) {
 		}
 		if _, _, err = db.ReserveSubagent(
 			ctx,
-			store.SessionSubagent{
+			&store.SessionSubagent{
 				ID:              "invalid",
 				WorkspaceID:     workspace,
 				ParentSessionID: id,
@@ -3619,7 +3619,7 @@ func TestGlobalDBSubagentMigration(t *testing.T) {
 		}
 		if _, _, err = db.ReserveSubagent(
 			ctx,
-			store.SessionSubagent{
+			&store.SessionSubagent{
 				ID:              "foreign",
 				WorkspaceID:     "foreign",
 				ParentSessionID: id,

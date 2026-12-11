@@ -339,7 +339,7 @@ func (s *subagentService) recoverDeletedChildFacts(ctx context.Context, row *sto
 	observed := s.observeSettledWorktree(ctx, row)
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
-	_, err := s.persistTerminalWorktreeFacts(ctx, &observed, row)
+	_, err := s.persistTerminalWorktreeFacts(ctx, observed, row)
 	return err
 }
 

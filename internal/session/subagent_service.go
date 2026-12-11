@@ -260,7 +260,7 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	if err != nil {
 		return Subagent{}, err
 	}
-	result := presentSubagent(row)
+	result := presentSubagent(&row)
 	if row.ChildSessionID == nil || store.IsSubagentStatusTerminal(row.Status) {
 		result.SubagentChildFields, err = s.readSubagentChildFields(ctx, &row)
 		if err != nil {

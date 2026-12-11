@@ -38,7 +38,7 @@ var _ store.SubagentStore = (*memorySubagents)(nil)
 
 func (d *memorySubagents) ReserveSubagent(
 	_ context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 ) (store.SessionSubagent, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -51,8 +51,8 @@ func (d *memorySubagents) ReserveSubagent(
 			return old, false, nil
 		}
 	}
-	d.rows[row.ID] = row
-	return row, true, nil
+	d.rows[row.ID] = *row
+	return *row, true, nil
 }
 func (d *memorySubagents) LinkChild(_ context.Context, id, child string, at time.Time) (store.SessionSubagent, error) {
 	d.mu.Lock()
@@ -256,7 +256,7 @@ func (d *memorySubagents) FinalizeSubagent(
 }
 
 func (d *memorySubagents) RecordSubagentWorktreeFacts(
-	_ context.Context, observed store.SessionSubagent,
+	_ context.Context, observed *store.SessionSubagent,
 ) (store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -1012,7 +1012,7 @@ func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionS
 	return nil
 }
 
-func (d *memorySubagents) AssociateSubagentWorktree(_ context.Context, row store.SessionSubagent) error {
+func (d *memorySubagents) AssociateSubagentWorktree(_ context.Context, row *store.SessionSubagent) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	old := d.rows[row.ID]

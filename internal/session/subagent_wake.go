@@ -47,7 +47,7 @@ func (s *subagentService) Status(ctx context.Context, caller SubagentCaller, id 
 			}
 		}
 	}
-	return presentSubagent(row), nil
+	return presentSubagent(&row), nil
 }
 func (s *subagentService) OnWakeDispatched(ctx context.Context, parent, id string) error {
 	unlock := s.lockWakeDispatch(ctx, parent)

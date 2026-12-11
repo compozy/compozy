@@ -22,14 +22,14 @@ func (m *Manager) prepareSubagentSessionDelete(ctx context.Context, child string
 	if err != nil {
 		return nil, err
 	}
-	row = service.observeSettledWorktree(ctx, &row)
+	observed := service.observeSettledWorktree(ctx, &row)
 	return func(deleted bool) {
 		if !deleted {
 			return
 		}
 		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		m.logSubagentError(service.onChildSessionDeleted(settleCtx, &row))
+		m.logSubagentError(service.onChildSessionDeleted(settleCtx, observed))
 	}, nil
 }
 

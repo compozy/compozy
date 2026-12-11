@@ -839,7 +839,7 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	}
 	t.Run("Should apply wake policy and disposition UT-022 UT-024 UT-025 UT-026", func(t *testing.T) {
 		t.Parallel()
-		row := store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
+		row := &store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
 		if planSubagentDelivery(row, parent, false) != "claim" ||
 			planSubagentDelivery(row, parent, true) != "pending" {
@@ -931,7 +931,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			Origin: store.SubagentOriginDelegated, IdempotencyKey: "archive", RequestFingerprint: "archive",
 			Title: "Child", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		now := child.Info().CreatedAt
@@ -1027,7 +1027,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			Origin: store.SubagentOriginDelegated, IdempotencyKey: "tree", RequestFingerprint: "tree",
 			Title: root.Name, Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(ctx, row.ID, root.ID, root.UpdatedAt); err != nil {
@@ -1137,7 +1137,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			Origin: store.SubagentOriginDelegated, IdempotencyKey: "title", RequestFingerprint: "title",
 			Title: "Original", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, child.UpdatedAt); err != nil {
@@ -1474,9 +1474,10 @@ func TestSubagentLifecycle(t *testing.T) {
 				got.ChildActivity != store.SubagentChildActivityIdle {
 				t.Fatal(got)
 			}
+			activityRow := db.rows[row.ID]
 			if err := s.recordChildActivity(
 				t.Context(),
-				&db.rows[row.ID],
+				&activityRow,
 				store.SubagentChildActivityWorking,
 			); err != nil {
 				t.Fatal(err)
@@ -2600,7 +2601,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 			PendingTask:        new("task"),
 			CreatedAt:          s.now().Add(-5 * time.Minute),
 		}
-		if _, _, err := h.db.ReserveSubagent(t.Context(), stale); err != nil {
+		if _, _, err := h.db.ReserveSubagent(t.Context(), &stale); err != nil {
 			t.Fatal(err)
 		}
 		running := stale
@@ -2609,7 +2610,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 		running.RequestFingerprint = "running"
 		running.CreatedAt = s.now()
 		running.PendingTask = new("recover task")
-		if _, _, err := h.db.ReserveSubagent(t.Context(), running); err != nil {
+		if _, _, err := h.db.ReserveSubagent(t.Context(), &running); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(t.Context(), running.ID, child.ID, s.now()); err != nil {
@@ -4325,7 +4326,8 @@ func TestFailDelegationPublishesTerminalWithLiveContext(t *testing.T) {
 			s.store = slowFinalizeSubagents{SubagentStore: db, delay: 3 * time.Second}
 			published, publishErr := publishContextProbe(r)
 
-			if _, err := s.failDelegation(t.Context(), &db.rows["orphan"], "", testSubagentError()); err != nil {
+			orphanRow := db.rows["orphan"]
+			if _, err := s.failDelegation(t.Context(), &orphanRow, "", testSubagentError()); err != nil {
 				t.Fatalf("failDelegation() error = %v", err)
 			}
 			if *published != 1 {
@@ -4354,7 +4356,8 @@ func TestFailIsolatedDelegationPublishesTerminalWithLiveContext(t *testing.T) {
 			published, publishErr := publishContextProbe(r)
 
 			cause := testSubagentError()
-			if _, err := s.failIsolatedDelegation(t.Context(), &db.rows["orphan"], "", cause); !errors.Is(err, cause) {
+			orphanRow := db.rows["orphan"]
+			if _, err := s.failIsolatedDelegation(t.Context(), &orphanRow, "", cause); !errors.Is(err, cause) {
 				t.Fatalf("failIsolatedDelegation() error = %v, want %v", err, cause)
 			}
 			if *published != 1 {
@@ -5219,7 +5222,7 @@ func TestSubagentIsolationRecoveryMatrix(t *testing.T) {
 			}
 			if state != "reserved" && state != "unassociated" {
 				associateSubagentWorktree(&row, wt.worktree)
-				if err := db.AssociateSubagentWorktree(t.Context(), row); err != nil {
+				if err := db.AssociateSubagentWorktree(t.Context(), &row); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -5297,7 +5300,8 @@ func TestSubagentIsolationRetention(t *testing.T) {
 				}
 				before := db.rows[row.ID]
 				if outcome == "deleted" {
-					before = s.observeSettledWorktree(t.Context(), before)
+					observed := s.observeSettledWorktree(t.Context(), &before)
+					before = *observed
 				}
 				current := db.rows[row.ID]
 				current.Status = store.SubagentStatusInterrupted
@@ -5325,8 +5329,9 @@ func TestSubagentIsolationRetention(t *testing.T) {
 					if err := s.Recover(t.Context()); err != nil {
 						t.Fatal(err)
 					}
-					if len(runtime.queues) != 1 || db.rows[second.ID].WorktreeState().Facts.PRStatus != "none" {
-						t.Fatalf("batched recovery lost checkout facts: %+v, %+v", runtime.queues, db.rows[second.ID])
+					secondRow := db.rows[second.ID]
+					if len(runtime.queues) != 1 || secondRow.WorktreeState().Facts.PRStatus != "none" {
+						t.Fatalf("batched recovery lost checkout facts: %+v, %+v", runtime.queues, secondRow)
 					}
 					for _, text := range runtime.queues {
 						if !strings.Contains(text, "first-branch") || !strings.Contains(text, "second-branch") ||
