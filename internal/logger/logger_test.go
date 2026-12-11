@@ -235,13 +235,50 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 }
 
 func TestRedactingHandler(t *testing.T) {
+	t.Run(
+		"Should capture nested mutable attributes at binding and recheck that snapshot on registration",
+		func(t *testing.T) {
+			t.Parallel()
+			var output bytes.Buffer
+			const original = "runtime-object-test-material"
+			payload := map[string]any{"note": original, "attempt": 1}
+			log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
+				With(slog.Group("context", slog.Any("payload", payload)))
+			payload["note"] = "later"
+			log.Warn("first")
+			unregister := redact.RegisterDynamicSecret(original)
+			t.Cleanup(unregister)
+			log.Warn("second")
+			unregister()
+			log.Warn("third")
+
+			decoder := json.NewDecoder(&output)
+			for i, want := range []string{original, redact.Marker, original} {
+				var got struct {
+					Context struct {
+						Payload struct {
+							Note    string
+							Attempt int
+						}
+					}
+				}
+				if err := decoder.Decode(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Context.Payload.Note != want || got.Context.Payload.Attempt != 1 {
+					t.Fatalf("warning %d lost the bound payload: %+v", i, got)
+				}
+			}
+		},
+	)
+
 	t.Run("Should preserve repeated scoped warnings across secret registration changes", func(t *testing.T) {
 		t.Parallel()
 
 		var output bytes.Buffer
-		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
-			With("component", "session").WithGroup("scope")
 		const value = "runtime-log-test-material"
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
+			With("component", "session", "path", value).WithGroup("scope").With("location", value)
 		warn := func() {
 			log.Warn("missing root", "session_id", value, "path", value,
 				slog.Group("details", "api_key", "hidden", "reason", value))
@@ -262,9 +299,9 @@ func TestRedactingHandler(t *testing.T) {
 			}
 			delete(got, "time")
 			expected := map[string]any{
-				"level": "WARN", "msg": "missing root", "component": "session",
+				"level": "WARN", "msg": "missing root", "component": "session", "path": want,
 				"scope": map[string]any{
-					"session_id": value, "path": want,
+					"location": want, "session_id": value, "path": want,
 					"details": map[string]any{"api_key": redact.Marker, "reason": want},
 				},
 			}

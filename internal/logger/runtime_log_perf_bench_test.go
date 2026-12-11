@@ -44,3 +44,12 @@ func runtimeBenchmarkLogger(b *testing.B) *slog.Logger {
 	})
 	return log
 }
+
+func BenchmarkRuntimeLogScoped(b *testing.B) {
+	log := runtimeBenchmarkLogger(b).With("component", "session", "path", "/workspace/project").
+		WithGroup("workspace").With("id", "ws-0123456789abcdef")
+	b.ReportAllocs()
+	for b.Loop() {
+		log.Warn("missing root", "session_id", "sess-0123456789abcdef")
+	}
+}
