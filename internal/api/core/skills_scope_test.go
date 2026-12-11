@@ -262,7 +262,7 @@ func TestProfileOnlySkillScopePreservesProfileIdentity(t *testing.T) {
 	t.Run("Should retain both Profile ID and name", func(t *testing.T) {
 		t.Parallel()
 		handlers := &BaseHandlers{HomePaths: newSkillScopeTestHome(t)}
-		resolved, err := handlers.profileOnlySkillScope("profile-work", "work")
+		resolved, err := handlers.profileOnlySkillScope(t.Context(), "profile-work", "work")
 		if err != nil {
 			t.Fatalf("profileOnlySkillScope() error = %v", err)
 		}
@@ -311,7 +311,7 @@ func TestProfileOnlySkillScopeAppliesProfileDisabledSkills(t *testing.T) {
 		t.Fatalf("LoadAll() error = %v", err)
 	}
 	handlers := &BaseHandlers{HomePaths: homePaths, SkillsRegistry: registry}
-	resolved, err := handlers.profileOnlySkillScope("profile-work", profileName)
+	resolved, err := handlers.profileOnlySkillScope(t.Context(), "profile-work", profileName)
 	if err != nil {
 		t.Fatalf("profileOnlySkillScope() error = %v", err)
 	}

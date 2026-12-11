@@ -133,7 +133,7 @@ func (h *BaseHandlers) resolveProfiledSkillScope(
 		if profileName == "" || profileName == compozyconfig.DefaultProfileDirName {
 			return nil, agentName, nil
 		}
-		resolved, err := h.profileOnlySkillScope(selection.Scope.ProfileID, profileName)
+		resolved, err := h.profileOnlySkillScope(c.Request.Context(), selection.Scope.ProfileID, profileName)
 		if err != nil {
 			return nil, "", err
 		}
@@ -151,12 +151,14 @@ func (h *BaseHandlers) resolveProfiledSkillScope(
 
 // profileOnlySkillScope carries the selected profile's skills layer so a profile-only read sees
 // the same disabled list the profile config declares. The shared registry base stays profile-free.
+// It reads configuration files, so it takes the caller's context and propagates it to the load.
 func (h *BaseHandlers) profileOnlySkillScope(
+	ctx context.Context,
 	profileID string,
 	profileName string,
 ) (*workspacepkg.ResolvedWorkspace, error) {
 	profileName = strings.TrimSpace(profileName)
-	cfg, err := compozyconfig.LoadForHome(h.HomePaths, compozyconfig.WithProfile(profileName))
+	cfg, err := compozyconfig.LoadForHomeContext(ctx, h.HomePaths, compozyconfig.WithProfile(profileName))
 	if err != nil {
 		return nil, fmt.Errorf("api: load profile skills config %q: %w", profileName, err)
 	}

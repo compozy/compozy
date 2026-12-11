@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 
 	"os"
@@ -116,6 +117,13 @@ func Load(opts ...LoadOption) (Config, error) {
 // LoadForHome reads defaults, global config, optional profile layers, and the optional workspace
 // overlay using the supplied Compozy home layout instead of the ambient process home.
 func LoadForHome(homePaths HomePaths, opts ...LoadOption) (Config, error) {
+	return LoadForHomeContext(context.Background(), homePaths, opts...)
+}
+
+// LoadForHomeContext reads the same layers as LoadForHome and honors the caller's context while
+// it loads them. A caller that owns a request must use this variant so a canceled request stops
+// the file reads instead of running them to completion.
+func LoadForHomeContext(ctx context.Context, homePaths HomePaths, opts ...LoadOption) (Config, error) {
 	options := loadOptions{}
 	for _, opt := range opts {
 		if opt != nil {
@@ -135,6 +143,13 @@ func LoadForHome(homePaths HomePaths, opts ...LoadOption) (Config, error) {
 			return Config{}, err
 		}
 		lookup = layeredEnvLookup(processEnvLookup, dotenvLookup)
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return Config{}, err
 	}
 
 	return loadWithHome(

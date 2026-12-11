@@ -24,7 +24,11 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	next *compozyconfig.Config,
 	base *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
-	if a.state.skillsRegistry == nil || !skillSourceApplyRequired(ctx, previous, next) {
+	if a.state.skillsRegistry == nil {
+		return nil
+	}
+	registryConfig := a.daemon.skillsRegistryConfig(base)
+	if !skillSourceApplyRequired(ctx, previous, next, a.state.skillsRegistry, registryConfig) {
 		return nil
 	}
 	if a.state.workspaceResolver != nil {
@@ -35,7 +39,6 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 		generation = a.state.skillsRegistry.ConfigGeneration() + 1
 		ctx = skillspkg.WithConfigGeneration(ctx, generation)
 	}
-	registryConfig := a.daemon.skillsRegistryConfig(base)
 	needsPublication, err := a.state.skillsRegistry.ApplyConfigGeneration(
 		ctx,
 		generation,
@@ -67,16 +70,37 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	return nil
 }
 
+// skillSourceApplyRequired reports whether the shared registry must be rebuilt. The registry
+// publishes the profile-free global base, so the candidate base is compared against the policy the
+// registry actually installed: a global-only change is invisible in the profile-aware snapshots and
+// would otherwise leave the registry on the previous base while Settings records the new one.
 func skillSourceApplyRequired(
 	ctx context.Context,
 	previous *compozyconfig.Config,
 	next *compozyconfig.Config,
+	registry *skillspkg.Registry,
+	candidate skillspkg.RegistryConfig,
 ) bool {
 	if skillRegistryConfigChanged(previous, next) {
 		return true
 	}
+	if registryBaseChanged(registry, candidate) {
+		return true
+	}
 	scope := skillspkg.SourceEventCorrelationFromContext(ctx).Scope
 	return scope == string(settingspkg.ScopeProfile) || scope == string(settingspkg.ScopeWorkspace)
+}
+
+// registryBaseChanged reports whether the registry still carries the candidate profile-free base.
+func registryBaseChanged(registry *skillspkg.Registry, candidate skillspkg.RegistryConfig) bool {
+	if registry == nil {
+		return false
+	}
+	installedDisabled, installedRoots := registry.InstalledGlobalPolicy()
+	if !slices.Equal(installedDisabled, candidate.DisabledSkills) {
+		return true
+	}
+	return !slices.Equal(installedRoots, candidate.GlobalSkillRoots)
 }
 
 func (a daemonSettingsRuntimeApplier) abortAndRestoreSkillSources(

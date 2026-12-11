@@ -105,6 +105,49 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		}
 	})
 
+	t.Run("Should apply a global base change the profile-aware snapshots hide", func(t *testing.T) {
+		t.Parallel()
+
+		// Invariant: the shared registry publishes the profile-free global base, so a global-only
+		// change must rebuild the registry even when the profile-aware snapshots are unchanged.
+		// Owner: daemon settings runtime applier; canonical suite: settings_runtime_applier_test.go.
+		homePaths := testHomePaths(t)
+		writeDaemonSkill(t, homePaths.SkillsDir, "review", "Review")
+		writeDaemonSkill(t, homePaths.SkillsDir, "global-only", "Global only")
+		// The profile overlay owns the disabled list, so the profile-aware snapshot stays identical
+		// while the global base changes underneath it.
+		profileAware := testConfig(t, homePaths)
+		profileAware.Skills.DisabledSkills = []string{"review"}
+		installedBase := testConfig(t, homePaths)
+
+		daemonInstance := &Daemon{
+			config:     profileAware,
+			homePaths:  homePaths,
+			loadConfig: func() (compozyconfig.Config, error) { return profileAware, nil },
+		}
+		registry := skillspkg.NewRegistry(daemonInstance.skillsRegistryConfig(&installedBase))
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v", err)
+		}
+		// The global base now disables a skill the profile-aware snapshot does not mention.
+		nextBase := testConfig(t, homePaths)
+		nextBase.Skills.DisabledSkills = []string{"global-only"}
+		failures := daemonSettingsRuntimeApplier{
+			daemon: daemonInstance,
+			state:  &bootState{cfg: profileAware, skillsRegistry: registry},
+		}.ApplyActiveConfig(t.Context(), &profileAware, &nextBase)
+		if len(failures) != 0 {
+			t.Fatalf("ApplyActiveConfig() failures = %#v, want none", failures)
+		}
+		skill, ok := registry.Get("global-only")
+		if !ok {
+			t.Fatal("global-only skill missing from the live projection")
+		}
+		if skill.Enabled {
+			t.Fatal("global-only stayed enabled, want the captured global base to disable it")
+		}
+	})
+
 	t.Run("Should roll back staged skill resources when generation commit fails", func(t *testing.T) {
 		t.Parallel()
 
