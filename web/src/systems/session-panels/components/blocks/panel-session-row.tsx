@@ -95,6 +95,38 @@ export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts;
   );
 }
 
+function SessionRowActivity({ facts }: { facts: PanelSessionFacts }) {
+  return facts.needsYou ? (
+    <Time className="ml-auto text-micro text-muted-foreground" iso={facts.lastActivity} />
+  ) : (
+    <PanelClockTime className="ml-auto text-micro text-subtle" iso={facts.lastActivity} />
+  );
+}
+
+function SessionRowMetadata({ facts, tags }: { facts: PanelSessionFacts; tags: PanelRow["tags"] }) {
+  if (!facts.runtime && !facts.branch && !tags?.length) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted-foreground">
+      {facts.runtime ? (
+        <span className="inline-flex min-w-0 items-center gap-1" title={facts.runtime}>
+          <Cpu aria-hidden="true" className="size-3 shrink-0" />
+          <span className="truncate">{facts.runtime}</span>
+        </span>
+      ) : null}
+      {facts.branch ? (
+        <span
+          className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id"
+          title={facts.branch}
+        >
+          <GitBranch aria-hidden="true" className="size-3 shrink-0" />
+          <span className="truncate">{facts.branch}</span>
+        </span>
+      ) : null}
+      <PanelRowTags tags={tags} />
+    </span>
+  );
+}
+
 /**
  * The text of a session-bound row (US-031): the program's title and subtitle with the live
  * state glyph and word, runtime, working copy and last activity that the host fills. The
@@ -133,13 +165,7 @@ export function PanelSessionRowText({
             {row.secondary_state}
           </span>
         ) : null}
-        {facts ? (
-          facts.needsYou ? (
-            <Time className="ml-auto text-micro text-muted-foreground" iso={facts.lastActivity} />
-          ) : (
-            <PanelClockTime className="ml-auto text-micro text-subtle" iso={facts.lastActivity} />
-          )
-        ) : null}
+        {facts ? <SessionRowActivity facts={facts} /> : null}
       </span>
       {row.subtitle ? (
         <span
@@ -152,26 +178,7 @@ export function PanelSessionRowText({
           {row.subtitle}
         </span>
       ) : null}
-      {!compact && facts && (facts.runtime || facts.branch || row.tags?.length) ? (
-        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted-foreground">
-          {facts.runtime ? (
-            <span className="inline-flex min-w-0 items-center gap-1" title={facts.runtime}>
-              <Cpu aria-hidden="true" className="size-3 shrink-0" />
-              <span className="truncate">{facts.runtime}</span>
-            </span>
-          ) : null}
-          {facts.branch ? (
-            <span
-              className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id"
-              title={facts.branch}
-            >
-              <GitBranch aria-hidden="true" className="size-3 shrink-0" />
-              <span className="truncate">{facts.branch}</span>
-            </span>
-          ) : null}
-          <PanelRowTags tags={row.tags} />
-        </span>
-      ) : null}
+      {!compact && facts ? <SessionRowMetadata facts={facts} tags={row.tags} /> : null}
     </span>
   );
 }
