@@ -13,7 +13,6 @@ import {
   useSessionCatalogMetadata,
 } from "../hooks/use-session-catalog-metadata";
 import type { SessionPayload } from "../types";
-import { SessionRowMenus } from "./session-row-actions";
 
 /**
  * Deduplicates provider, model, and agent catalog queries across every card or row in a session
@@ -38,7 +37,7 @@ export function SessionCatalogMetadataProvider({
       <PreloadedAgentCatalogMapContext value={agentState}>
         <SessionRuntimeCatalogContext value={usePreloadedRuntimeCatalog}>
           <SessionAgentDefaultsContext value={usePreloadedAgentDefaults}>
-            <SessionRowMenus>{children}</SessionRowMenus>
+            {children}
           </SessionAgentDefaultsContext>
         </SessionRuntimeCatalogContext>
       </PreloadedAgentCatalogMapContext>
