@@ -98,8 +98,10 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     Compare each number with the original feed. Use **Back** and Escape
     to retrace one step at a time. Close the trace and check that focus,
     scroll position, filters and unsent draft survive. Previewing a citation
-    must not mark the feed read. Verify an unloaded reference requests its
-    page only after **Jump to**. Load earlier messages to the start and check
+    must not mark the feed read. Verify an unloaded reference in the trace
+    requests its page only after **Jump to**. In the feed, click a citation
+    number directly. Check that it jumps to and highlights the target
+    without opening the trace. Load earlier messages to the start and check
     that **Load earlier** disappears when the earliest message arrives.
     Return to the newest message. Change filters and select a
     range in quick succession and verify the feed and navigation reflect the
@@ -112,10 +114,11 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     verify the urgency sections and their shared filter legend.
     Expand a member's helpers. Select **Waiting**, switch to **Grid view**
     and check the same group is selected. Choose **All**. Use the arrow keys
-    to preview members. Press Enter on a live member and check that the
-    inspector opens immediately. Return to the grid and check that the
-    original cell regains focus. Repeat from the **Inspect** button and with a
-    retired member. For a live member, select **Tools**, expand a group
+    to preview members. Click a live member and check that the inspector
+    opens immediately. Choose **Back** and check that the cell regains
+    focus. Repeat with Enter and Escape. Open from the preview's **Inspect**
+    button and verify focus returns to that button on close.
+    For a live member, select **Tools**, expand a group
     and check each outcome in **Recent activity**. Choose **Errors** and
     use **Show context** on a failed call. Check that the original call
     regains focus alongside its neighboring messages. Compare the member
@@ -131,8 +134,11 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     Cancel **Stop turn** first and verify the same turn keeps running.
     Confirm **Stop turn** and verify the member stands by and remains in the
     roster. Change its runtime and verify the next turn uses the selection
-    and that Messages records the change. Retire the member, then verify
-    it appears under the folded Previous members group.
+    and that Messages records the change. Retire the member while its
+    inspector is open. Verify that **Recent activity**, **Open full session**
+    and the targeted composer disappear, including after any in-flight
+    response arrives. Reopen the member from **Previous members** and
+    confirm the saved brief and Swarm posts remain available.
 
 12. In an open swarm, have one member complete two turns between reconciliation
     checks and mention another member in each turn. Have the recipient reply
@@ -184,9 +190,14 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     image leaves the window and the preview selects the newest remaining
     image if the selection is gone.
     Finish with a summary. Verify the feed stays readable and the composer
-    disappears. Start a new swarm in the same lead session and select the
-    finished swarm by title. Confirm its summary, assignments and captures
-    remain readable and its live controls are absent.
+    disappears. Start a new swarm in the same lead session. Give the lead
+    a distinctive second-swarm update and confirm it appears in its current
+    activity. Select the finished swarm by title. Confirm its summary,
+    assignments and captures remain readable. Inspect the original lead.
+    Check that the saved posts belong to the first swarm and the new update,
+    **Recent activity**, **Open full session** and composer are absent.
+    Verify that this inspection requests no live transcript, even with a
+    cached response for the same session, workspace and profile.
 14. With a child-create fixture, write a staged change in a new checkout and
     fail session acceptance. Verify the checkout and change remain and the
     host reports the path. After clearing the change, verify that the owner
