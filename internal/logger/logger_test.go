@@ -235,6 +235,72 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 }
 
 func TestRedactingHandler(t *testing.T) {
+	t.Run("Should freeze text-handler fields and recheck their original values after registration", func(t *testing.T) {
+		t.Parallel()
+		var output bytes.Buffer
+		const original = "runtime-text-test-material"
+		tags := []string{"first"}
+		payload := map[string]any{"note": original, "tags": tags}
+		log := WithRedaction(slog.New(slog.NewTextHandler(&output, nil))).
+			WithGroup("scope").With("payload", payload)
+		payload["note"] = "later"
+		tags[0] = "changed"
+		log.Warn("first")
+		unregister := redact.RegisterDynamicSecret(original)
+		t.Cleanup(unregister)
+		log.Warn("second")
+		unregister()
+		log.Warn("third")
+
+		lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+		if len(lines) != 3 {
+			t.Fatalf("got %d records, want 3", len(lines))
+		}
+		for i, want := range []string{original, redact.Marker, original} {
+			if !strings.Contains(lines[i], "scope.payload=") || !strings.Contains(lines[i], "note:"+want) ||
+				!strings.Contains(lines[i], "tags:[first]") || strings.Contains(lines[i], "later") ||
+				(i == 1 && strings.Contains(lines[i], original)) {
+				t.Fatalf("text record %d lost its original fields or redaction: %s", i, lines[i])
+			}
+		}
+	})
+
+	t.Run("Should expose identical concrete values to ReplaceAttr before and after a rebind", func(t *testing.T) {
+		t.Parallel()
+		type detail struct{ Values []int }
+		var output bytes.Buffer
+		handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				switch value := attr.Value.Any().(type) {
+				case json.Number:
+					return slog.String(attr.Key, "number="+value.String())
+				case *detail:
+					if value != nil && len(value.Values) == 1 && value.Values[0] == 7 {
+						return slog.String(attr.Key, "bound detail")
+					}
+				}
+				return attr
+			},
+		})
+		data := &detail{Values: []int{7}}
+		log := WithRedaction(slog.New(handler)).With("bound", json.Number("42"), "extra", data)
+		data.Values[0] = 9
+		log.Info("first", "record", json.Number("42"))
+		t.Cleanup(redact.RegisterDynamicSecret("runtime-number-test-material"))
+		log.Info("second", "record", json.Number("42"))
+
+		decoder := json.NewDecoder(&output)
+		for i := range 2 {
+			var got struct{ Bound, Record, Extra string }
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Bound != "number=42" || got.Record != got.Bound || got.Extra != "bound detail" {
+				t.Fatalf("record %d changed ReplaceAttr values: %+v", i, got)
+			}
+		}
+	})
+
 	t.Run(
 		"Should capture nested mutable attributes at binding and recheck that snapshot on registration",
 		func(t *testing.T) {
